@@ -1346,6 +1346,8 @@ interface PieceSolid {
 
 /** How far a solid made of a piece's triangles may be off its volume, as a fraction of it. */
 const SAME_VOLUME = 1e-5
+/** The same for one cut out of the result (mm³): nothing changes it, but it may have lost a void. */
+const CUT_VOLUME = 0.02
 
 /**
  * The piece of triangles `tris` (volume `v`, box `whole`) of the boolean result `solid` as a solid.
@@ -1377,28 +1379,53 @@ function pieceSolidOf(
           isOwn: (original: number, face: number) => original === own && face === 1,
         })),
     )
-  // most of the result is as soon cut out of it as built, and that never changes it
-  const most = 2 * tris.length > ix.length / 3
-  if (!most) {
-    const built = build()
-    const volume = built.andThen((x) => s.volume(x.solid))
-    if (volume.isOk() && Math.abs(volume.unwrap() - v) <= SAME_VOLUME * v) return built
+  let nearest: { readonly piece: PieceSolid; readonly off: number } | undefined
+  /** Whether a solid has the piece's volume; the nearest to it is kept for when none has. */
+  const fits = (piece: PieceSolid, by: number): boolean => {
+    const volume = s.volume(piece.solid)
+    if (volume.isErr()) return false
+    const off = Math.abs(volume.unwrap() - v)
+    if (nearest === undefined || off < nearest.off) nearest = { piece, off }
+    return off <= by
   }
-  const parts = s
+  const built = (): boolean => {
+    const x = build()
+    return x.isOk() && fits(x.unwrap(), SAME_VOLUME * v)
+  }
+  // most of the result is as soon cut out of it as built
+  const most = 2 * tris.length > ix.length / 3
+  if (!most && built()) return Ok(nearest!.piece)
+  const cut = s
     .reserveOriginalId()
     .andThen((x) => s.fromMesh(boxMesh(grownBox(whole, 1)), x))
     .andThen((box) => s.intersect(solid, box))
-    .andThen((cut) => s.decompose(cut))
-  if (parts.isErr()) return Err(parts.unwrapErr())
-  for (const part of parts.unwrap()) {
-    const mesh = s.toMesh(part)
-    if (mesh.isErr()) return Err(mesh.unwrapErr())
-    const { positions, indices } = mesh.unwrap()
-    const b = emptyBox()
-    for (const i of indices) grow(b, positions, i)
-    if (b.join() === whole.join()) return Ok({ solid: part, isOwn: isOwnOriginal })
+  const parts = cut.andThen((x) => s.decompose(x))
+  if (parts.isOk()) {
+    for (const part of parts.unwrap()) {
+      const mesh = s.toMesh(part)
+      if (mesh.isErr()) continue
+      const { positions, indices } = mesh.unwrap()
+      const b = emptyBox()
+      for (const i of indices) grow(b, positions, i)
+      if (b.join() !== whole.join()) continue
+      if (fits({ solid: part, isOwn: isOwnOriginal }, CUT_VOLUME)) return Ok(nearest!.piece)
+      if (most && built()) return Ok(nearest!.piece)
+      // the kernel takes a hollow piece apart into its outside, filled, and its voids: what the
+      // cut has within that outside, without other pieces that lie in the voids
+      const others = parts.unwrap().filter((o) => o !== part && s.volume(o).unwrapOr(0) > 0)
+      const hollow = s
+        .intersect(cut.unwrap(), part)
+        .andThen((x) =>
+          others.length === 0 ? Ok(x) : s.union(others).andThen((o) => s.subtract(x, o)),
+        )
+      if (hollow.isOk() && fits({ solid: hollow.unwrap(), isOwn: isOwnOriginal }, CUT_VOLUME))
+        return Ok(nearest!.piece)
+      break
+    }
   }
-  return build()
+  if (most && nearest === undefined) built()
+  if (nearest !== undefined) return Ok(nearest.piece)
+  return parts.isErr() ? Err(parts.unwrapErr()) : build()
 }
 
 /** A region of a piece: its farthest point, the box of its material and the volume of it. */
@@ -2296,13 +2323,17 @@ function sheetOf(
     // the slot over its own heights (`b` is 1 mm larger than the part)
     const low = l.slot[0] <= z0 + 1 + 1e-6 ? z0 : l.slot[0]
     const high = l.slot[1] >= z1 - 1 - 1e-6 ? z1 : l.slot[1]
-    // a slot's width apart, the two sides make one prism with a hole: to cut the one out of the
-    // other took the library up to 0.5 s, as their caps lie in one plane (DF1409)
     const ring = (from: number, to: number) =>
-      prism(round.length === 0 ? [] : [...round, ...hole.map((x) => [...x].reverse())], from, to)
-    const band = ring(low, high).andThen((o) =>
-      minus(slots, outer).andThen((rest) => plus(rest, o)),
+      prism(l.outside ? l.far : l.wall, from, to).andThen((o) => minus(o, inner))
+    // only its volume is asked for: a prism with a hole does, and cutting the one side out of the
+    // other took the library up to 0.5 s, as their caps lie in one plane (DF1409). What the part
+    // is cut by (`uncut`) stays as it is: other triangles there move the samples
+    const slot = prism(
+      round.length === 0 ? [] : [...round, ...hole.map((x) => [...x].reverse())],
+      low,
+      high,
     )
+    const band = slot.andThen((o) => minus(slots, outer).andThen((rest) => plus(rest, o)))
     if (band.isErr()) return Err(band.unwrapErr())
     slots = band.unwrap()
     let off = minus(uncut, outer)
@@ -2440,18 +2471,7 @@ export function compareBoolean(
         otherParts.volume += v.unwrap()
       }
       if (slots !== undefined) {
-        // the sheet first: with the reference cut out of it, it has ten times the triangles
-        const v = s.scope((k) =>
-          k
-            .intersect(whole.unwrap(), slots)
-            .andThen((held) =>
-              k
-                .volume(held)
-                .andThen((all) =>
-                  all <= EPSILON_VOLUME ? Ok(0) : k.subtract(held, ref).andThen((x) => k.volume(x)),
-                ),
-            ),
-        )
+        const v = s.scope((k) => k.intersect(all, slots).andThen((x) => k.volume(x)))
         if (v.isErr()) return Err(v.unwrapErr())
         tabs = v.unwrap()
       }

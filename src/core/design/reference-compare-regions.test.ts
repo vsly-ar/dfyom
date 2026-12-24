@@ -113,6 +113,20 @@ describe('regions have the size of what deviates (DF1398)', () => {
     expect(shut.below.volume).toBeLessThan(0.01)
   })
 
+  it('a hollow piece keeps its void: skins all round a block with a hole left out', async () => {
+    // the design is a film larger on every side, so its extra is a shell round the reference
+    const film = 0.05
+    const block = box(0, 0, 60, 40, -T, 0)
+    const c = await compare(
+      box(-film, -film, 60 + film, 40 + film, -T - film, film),
+      block.subtract(box(20, 20, 23, 23, -T, 0)),
+    )
+    expect(c.pieces).toHaveLength(1)
+    complete(c)
+    near(c.pieces[0]!.volume, 9 * T, 0.05)
+    near(c.below.volume, 2 * film * (60 * 40 + 60 * T + 40 * T), 0.05)
+  })
+
   it('a floor just over the threshold too deep, with ribs across it, is one region', async () => {
     const [deep, block] = [0.11, box(0, 0, 100, 60, -T, 0)]
     const pocket = (floor: number) =>

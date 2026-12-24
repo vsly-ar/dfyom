@@ -224,8 +224,8 @@ One boolean piece can hold several deviations that hang together by a film under
 - **What keeps it cheap (DF1409).** Every shortcut is exact: it answers only what it can prove, and else the full way decides. Three quarters of the time is the kernel's booleans, so they come last and small:
   - A triangle of the result that lies within the threshold of one triangle of the other surface has no samples; triangles of a mesh are skipped by their planes before a distance is taken.
   - Two samples are joined without steps between them when no triangle of the other surface comes near the way.
-  - A deviation whose samples alone cover the whole piece is not cut, and a piece with most of the result's triangles is cut out of it at once, not built first.
-  - On a sheet, a slot is one prism with a hole; the tabs are cut from the part, not from the extra material; a point of the reference well inside a part of the sheet says that it is the reference's; and the reference is not subtracted beyond the slots when, seen from above, it surely does not reach there.
+  - A deviation whose samples alone cover the whole piece is not cut, and a piece with most of the result's triangles is cut out of it at once, not built first. The kernel takes a hollow solid apart into its filled outside and its voids, so what is cut out is taken only when it has the piece's volume.
+  - On a sheet, the slots, of which only the volume left in them is asked, are prisms with a hole; a point of the reference well inside a part of the sheet says that it is the reference's; and the reference is not subtracted beyond the slots when, seen from above, it surely does not reach there.
   - The order of the booleans for the part's own extra material stays `(design − reference) ∩ own`: another order triangulates the result differently, which moves samples and with them the regions.
   - Each stage frees its solids when it ends (`SolidPort.scope`, [geometry.md](../architecture/geometry.md#wasm-lifetime-and-ownership)).
 - **Cost** and what is left to save: DF1409 in [hardening.md](../plans/hardening.md).
