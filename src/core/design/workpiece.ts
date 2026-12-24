@@ -171,6 +171,8 @@ function shiftOperation(op: Operation, d: readonly [Rational, Rational]): Operat
     case 'profile':
     case 'mark':
       return { ...op, shape: shiftShape(op.shape, d) } as Operation
+    case 'surfaceFinish':
+      return op.shape === undefined ? op : { ...op, shape: shiftShape(op.shape, d) }
     case 'drilling':
       return { ...op, center: shiftPoint(op.center, d) }
     case 'chamfer':

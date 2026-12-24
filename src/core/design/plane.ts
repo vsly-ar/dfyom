@@ -8,6 +8,7 @@ import { issueSummary, type Issue } from '../../shared/errors/app-error'
 import { collect, fail, Ok, type AppResult } from '../../shared/result'
 import type { Direction } from '../geometry/face'
 import {
+  PLANE_ID_PATTERN,
   PLANE_ANGLE_MAX,
   PLANE_ANGLE_MIN,
   planeFrame,
@@ -154,6 +155,11 @@ export function planeRefusal(op: Operation): string | undefined {
         : op.angle !== undefined
           ? "a layer joint's groove cannot stand on a plane"
           : undefined
+    // DF1359: a plane has no outline of its own
+    case 'surfaceFinish':
+      return op.shape === undefined && PLANE_ID_PATTERN.test(op.on)
+        ? 'a surface finish on a plane needs a shape'
+        : undefined
   }
 }
 

@@ -7,6 +7,7 @@
 // machining order); toolpath generation and the gCode export (of the window's setup when the plan
 // has several). Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/modes/plan-v0.1.md#commands-and-queries-v01
+import type { PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
@@ -58,6 +59,7 @@ import {
   statusChoices,
   notCut,
   toolpathState,
+  machinedIn,
 } from './model'
 import {
   usePlanCommand,
@@ -660,11 +662,12 @@ function ToolpathSection({
   const showCut = usePlanState((s) => s.showCutToolpaths)
   const ids = { generate: useId(), export: useId() }
   // RE4: chamfers that are not cut need no toolpath
-  const cut = (o: { readonly id: string }) => !notCut(data?.toolpaths[o.id])
+  // DF1359: a surface finish's toolpath is its pass's
+  const entryOf = (o: PlanOperationDTO) => data?.toolpaths[machinedIn(plan, o).id]
+  const failureOf = (o: PlanOperationDTO) => failures[o.id] ?? failures[machinedIn(plan, o).id]
+  const cut = (o: PlanOperationDTO) => !notCut(entryOf(o))
   const ops = allPlanOperations(plan).filter(cut)
-  const ready = ops.filter(
-    (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) === 'ready',
-  ).length
+  const ready = ops.filter((o) => toolpathState(entryOf(o), failureOf(o)) === 'ready').length
   const blocked = (data?.warnings ?? []).some(isError)
   // DF305: Generate skips the operations with errors; blocked only when nothing is left
   const errored = erroredOperations(data?.warnings ?? [], plan)
@@ -711,7 +714,7 @@ function ToolpathSection({
   // DF305: the export's own setup's toolpaths, counted for "Generates N first"
   const setupOps = several ? setup.operations.filter(cut) : ops
   const setupMissing = setupOps.filter(
-    (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) !== 'ready',
+    (o) => toolpathState(entryOf(o), failureOf(o)) !== 'ready',
   ).length
   const exportWhy: Reason | null =
     plan.status === 'archived'

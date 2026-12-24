@@ -2,6 +2,7 @@
 // tool-change row's run, else the selected operation) and its ghost (`RunScene.holder`,
 // holder-ghost.ts) with the tool's own holder, else the machine's (H6).
 // Docs: docs/modes/tool-holder.md#implementation-h5, docs/modes/tool-holder.md#viewport
+import { machinedOperation } from '../../../../core/plan/passes/roughing'
 import { resolveHolder } from '../../../../core/library/holder'
 import { setupProgram } from '../../../../core/plan/program-tools'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -33,7 +34,10 @@ export function shownHolderOperation(
   runs: readonly ToolRun[],
 ): PlanOperationDTO | undefined {
   const run = preview === undefined ? undefined : runs.find((r) => r.operations[0]?.id === preview)
-  if (run === undefined) return setup.operations.find((o) => o.id === selected)
+  if (run === undefined) {
+    const op = setup.operations.find((o) => o.id === selected)
+    return op === undefined ? undefined : machinedOperation(setup, op)
+  }
   const colliding = run.operations.find((o) =>
     data.warnings.some(
       (w) =>

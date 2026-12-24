@@ -123,6 +123,7 @@ function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort):
       // a groove leaves no flat face a patch could stand on (engraved-patterns.md E1)
       return []
     case 'mark':
+    case 'surfaceFinish':
       // DF234 LZ7: removes nothing
       return []
     case 'facing':

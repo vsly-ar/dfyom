@@ -174,6 +174,8 @@ export function editPasses(
   const defaults = passTypesOf(plan, op)
   const own = (p: PassDTO) => targetOf(p, id) !== undefined
   const design = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  // DF234 LZ7, DF1359: a mark and a surface finish are made by their one pass, which stays
+  const onePass = design?.kind === 'mark' || design?.kind === 'surfaceFinish'
   const replaces = (p: PassDTO) => isLaserWorkType(p.type) && laserReplacesCut(p.type, design)
   const drawing = () => work.find((p) => isLaserWorkType(p.type) && p.enabled && own(p))
   /** Its cutting pass as its own one: a shared one is off for this operation only. */
@@ -209,6 +211,16 @@ export function editPasses(
       const type: PassType = a.type
       pass = work.find((p) => p.type === type && own(p))
       if (pass === undefined) {
+        // DF1359: spots are an operation of their own now; a pass a plan has stays
+        // (docs/modes/surface-finish.md#perlée-on-a-facing-or-pocket)
+        if (type === 'perlee' && a.remove !== true)
+          return refused(where, 'spots are added as a surface finish (design.surfaceFinish.add)', [
+            {
+              path: ['passes', i, 'type'],
+              rule: 'notForOperation',
+              message: 'add a surface finish on this face in the design instead',
+            },
+          ])
         if (!defaults.includes(type) || a.remove === true)
           return refused(where, `the operation has no ${type} pass`, [
             {
@@ -223,7 +235,7 @@ export function editPasses(
       }
     } else {
       // neither: the operation's cutting pass (DF234 LZ7: a mark's laser pass)
-      pass = work.find((p) => (design?.kind === 'mark' || isCutType(p.type)) && own(p))
+      pass = work.find((p) => (onePass || isCutType(p.type)) && own(p))
       if (pass === undefined)
         return refused(where, 'no pass cuts the operation', [
           { path: ['passes', i], rule: 'noCutPass', message: 'name the pass by id or type' },
@@ -233,8 +245,7 @@ export function editPasses(
     const cut = isCutType(p.type)
     if (a.remove === true) {
       if (cut) return lastCut(where, i, 'remove')
-      // DF234 LZ7: a mark is drawn by its one laser pass (off: enabled false)
-      if (design?.kind === 'mark') return lastCut(where, i, 'remove')
+      if (onePass) return lastCut(where, i, 'remove')
       if (p.type === 'skin')
         return refused(where, 'a skin pass comes with the profile: switch it off instead', [
           {
@@ -246,8 +257,8 @@ export function editPasses(
       dropTarget(p)
       continue
     }
-    // DF234 LZ7: a mark is drawn by its one laser pass: it stays on (the operation switches off)
-    if (a.enabled === false && design?.kind === 'mark') return lastCut(where, i, 'enabled')
+    // it stays on: the operation switches off
+    if (a.enabled === false && onePass) return lastCut(where, i, 'enabled')
     if (a.enabled === false && cut) cutOff = i
     let at = a.enabled === false && cut ? ownCut()! : p
     if (a.separate === true && at.targets.length > 1) {

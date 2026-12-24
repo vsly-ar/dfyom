@@ -33,6 +33,7 @@ import {
   type StockGeometry,
   type Vec2,
   type Vec3,
+  removesMaterial,
 } from './model'
 import { pocketRegion, profileChain, profileLoops, profileOutlines, regionPocket } from './outline'
 import { generalTabBands } from './tab-bands'
@@ -725,8 +726,8 @@ export function materialBands(
   for (const op of ops) {
     // a chamfer or a Line (engraved-patterns.md E1) starts on material it does not clear first
     if (op.kind === 'chamfer' || op.kind === 'line') continue
-    // DF234 LZ7: a mark removes nothing
-    if (op.kind === 'mark') continue
+    // DF234 LZ7, DF1359: a mark and a surface finish leave the solid as it is
+    if (!removesMaterial(op)) continue
     const direction = op.direction ?? '+z'
     const local = localStock(direction, stock)
     const face = rectangle(local.length, local.width)

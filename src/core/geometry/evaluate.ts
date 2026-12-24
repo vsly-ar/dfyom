@@ -20,6 +20,7 @@ import {
   type EdgeBreakEdge,
   type PartGeometryInput,
   type SurfaceId,
+  removesMaterial,
 } from './model'
 import {
   operationSolids,
@@ -420,8 +421,8 @@ function composeOnce(
     // DF108: a pattern's roughing pocket removes a part of what the pattern's pocket removes
     // DF122 R4: a roughing profile likewise
     if ((op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true) continue
-    // DF234 LZ7: a mark removes nothing (the laser draws it)
-    if (op.kind === 'mark') continue
+    // DF234 LZ7, DF1359: a mark and a surface finish leave the solid as it is
+    if (!removesMaterial(op)) continue
     const known = bevels.get(op.id)
     if (dropped.has(op.id) || known?.bevel === 'none') continue
     if (op.kind === 'chamfer' && known?.runs !== undefined) {

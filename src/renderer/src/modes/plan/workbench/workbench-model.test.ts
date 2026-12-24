@@ -11,6 +11,7 @@ import {
   type ToolpathLines,
 } from '../../../viewport/toolpath-lines'
 import {
+  addablePassTypes,
   canvasKey,
   canvasViewOf,
   canvasViewsOf,
@@ -128,6 +129,22 @@ describe('passes', () => {
     ])
     expect(passOfField(rows, 'pocket', 'strategy.finishAllowance')).toBe(rows[1]!.id)
     expect(passOfField(rows, 'pocket', 'feedRate')).toBeUndefined()
+  })
+
+  it('DF1359: a surface finish has its one pass, locked; a facing is offered no perlée', async () => {
+    const s = await planSetup()
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5 mm' })
+    await s.run('design.surfaceFinish.add', { partId: s.partId, on: 'facing1.floor' })
+    await s.run('project.apply', {})
+    const plan = s.plan(await s.create({ machineLibraryItemId: s.machineId }))
+    const of = (id: string) => opsOf(plan).find((o) => o.designOperationIds[0] === id)!
+    expect(passRows(plan, of('finish1')).map((r) => [r.type, r.toggles])).toEqual([
+      ['perlee', false],
+    ])
+    expect(addablePassTypes(plan, of('finish1'))).toEqual([])
+    const facing = addablePassTypes(plan, of('facing1'))
+    expect(facing).toContain('raster')
+    expect(facing).not.toContain('perlee')
   })
 
   it('shows the chosen pass while listed, else the first; [ and ] stop at the ends', () => {

@@ -25,7 +25,11 @@ import { partFromDTO } from '../../../../core/design/operation'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
 import { fieldsOf } from '../../../../core/plan/passes/fields'
 import { isLaserType } from '../../../../core/plan/passes/model'
-import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
+import {
+  machinedOperation,
+  machiningDTO,
+  roughPlanOperationId,
+} from '../../../../core/plan/passes/roughing'
 import { feedFieldsOf } from '../../../../core/plan/plan.dto'
 import { isLaserMark } from '../../../../core/plan/aids'
 import { planOpLabel } from '../../../../core/plan/labels'
@@ -934,7 +938,7 @@ export function setupOverreach(
 ): Overreach | undefined {
   const list: Overreach[] = []
   for (const op of setup.operations) {
-    const e = toolpaths[op.id]
+    const e = toolpaths[machinedOperation(setup, op).id]
     if (notCut(e)) continue
     if (e === undefined || toolpathState(e, undefined) !== 'ready' || !e.overreach) return undefined
     list.push(e.overreach)
@@ -1180,10 +1184,20 @@ export function shownStrategyKeys(
       case 'mark':
         // DF234 LZ7: only its laser pass's (shown with the pass)
         return false
+      case 'surfaceFinish':
+        // DF1359: only its decorative pass's (shown with the pass)
+        return false
     }
   }
   return STRATEGY_KEYS[kind].filter((k) => !LASER_ONLY.has(k) && applies(k))
 }
+
+/** DF1359: `machinedOperation` of an operation of `plan`: what its row, toolpath and tool are. */
+export const machinedIn = (plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): PlanOperationDTO =>
+  machinedOperation(
+    plan.setups.find((s) => s.operations.some((o) => o.id === (op.tileOf ?? op.id))),
+    op,
+  )
 
 /** DF258: the tool copy's diameter (mm) from the plan's snapshot; undefined without one. */
 export function toolDiameter(plan: PlanDTO, snapshotId: string | undefined): number | undefined {

@@ -749,6 +749,31 @@ export function operationIssues(
         )
       break
     }
+    case 'surfaceFinish': {
+      if (op.shape !== undefined) {
+        checkShape(c, op.shape)
+        c.check(
+          !factsOf({ id: op.id, shape: op.shape }, shapeFacts).open,
+          'shape',
+          'openNeedsOn',
+          'an open path has no area',
+        )
+      }
+      if (on === undefined || on.owner < 0) break
+      // (a sloped floor is no target at all, `onSurface`)
+      const base = ops[on.owner]
+      const floor = (base?.kind === 'facing' || base?.kind === 'pocket') && !on.id.includes('.tab')
+      c.check(
+        floor,
+        'on',
+        'finishFace',
+        'must be a stock face or the floor of a facing or pocket',
+        {
+          actual: op.on,
+        },
+      )
+      break
+    }
     case 'line': {
       // every depth > 0 and above the stock's far face (engraved-patterns.md § Line operation)
       const depths: [string, Quantity][] =

@@ -20,6 +20,8 @@ const ICON: Record<OperationDTO['kind'], IconName> = {
   line: 'groove',
   // DF234 LZ7: the laser's line (an outline) or fill
   mark: 'pass-laserLine',
+  // DF1359: its one finish so far, perlage
+  surfaceFinish: 'pass-perlee',
 }
 
 /** A profile cut on its line is a groove (B22-5: the bent slot); EB7: a fillet's round. */

@@ -29,6 +29,7 @@ import {
   laserDrawn,
   machineFeedsLevel,
   type PlanOperationView,
+  machinedIn,
 } from '../model'
 import { machineValues } from '../snapshot-values'
 import { FeedsLevel } from '../FeedsLevel'
@@ -107,7 +108,7 @@ export function OperationEditor({
   const hasTool = view?.tool != null
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
   const entries = usePlanData(plan.id)?.toolpaths
-  const toolpathEntry = entries?.[op.id]
+  const toolpathEntry = entries?.[machinedIn(plan, op).id]
   // a laser mark, or a line or area the laser draws instead of the cut, has no tool
   const drawn = laserDrawn(plan, op)
   const toolpath = toolpathEntry?.toolpath

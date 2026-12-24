@@ -158,6 +158,8 @@ function materialUnder(plan: LoadedPlan, op: Operation | undefined): number | un
   if (op?.kind === 'facing') return plan.stock.thickness.canonical - flatDepth(op)
   if (op?.kind === 'pocket' && op.through !== true)
     return materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes) - flatDepth(op)
+  if (op?.kind === 'surfaceFinish')
+    return materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes)
   return undefined
 }
 

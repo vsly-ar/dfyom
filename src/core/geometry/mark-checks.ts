@@ -75,11 +75,38 @@ function over(s: MarkOp['shapes'][number], region: Region, port: Region2dPort): 
   return drawn.andThen((r) => port.intersect(r, region)).mapOr(false, (x) => x.pieces.length > 0)
 }
 
+/** How far bounds `b` on the face of `op` reach over its edges, and where; undefined: they do not. */
+export function beyondFace(
+  op: { readonly direction?: OperationGeometry['direction'] },
+  b: Bounds2,
+  stock: StockGeometry,
+): { sides: string[]; by: number; wholly: boolean } | undefined {
+  const face = localStock(op.direction ?? '+z', stock)
+  const [vMin, uMax, vMax, uMin] = adjacentStockFaces(op.direction ?? '+z')
+  const margins: [string, number][] = [
+    [vMin, b.min[1]],
+    [uMax, face.length - b.max[0]],
+    [vMax, face.width - b.max[1]],
+    [uMin, b.min[0]],
+  ]
+  const sides = margins.filter(([, m]) => m < -EPS).map(([s]) => s)
+  if (sides.length === 0) return undefined
+  return {
+    sides,
+    by: -Math.min(...margins.map(([, m]) => m)),
+    wholly:
+      b.max[0] <= EPS ||
+      b.max[1] <= EPS ||
+      b.min[0] >= face.length - EPS ||
+      b.min[1] >= face.width - EPS,
+  }
+}
+
 /**
  * The region and the depth range (face frame, w ≤ 0) another operation removes at the mark's face;
  * undefined when it removes nothing there that a check can tell (grooves, profiles, holes).
  */
-function removal(
+export function removal(
   o: OperationGeometry,
   stock: StockGeometry,
 ): { region: Region | 'face'; top: number; floor: number } | undefined {
@@ -102,24 +129,11 @@ export function markChecks(
   port: Region2dPort | undefined,
 ): DfmWarning[] {
   const out: DfmWarning[] = []
-  const face = localStock(op.direction ?? '+z', stock)
   const b = bounds(op)
   if (b !== undefined && op.plane === undefined) {
-    const [vMin, uMax, vMax, uMin] = adjacentStockFaces(op.direction ?? '+z')
-    const margins: [string, number][] = [
-      [vMin, b.min[1]],
-      [uMax, face.length - b.max[0]],
-      [vMax, face.width - b.max[1]],
-      [uMin, b.min[0]],
-    ]
-    const sides = margins.filter(([, m]) => m < -EPS).map(([s]) => s)
-    if (sides.length > 0) {
-      const by = -Math.min(...margins.map(([, m]) => m))
-      const wholly =
-        b.max[0] <= EPS ||
-        b.max[1] <= EPS ||
-        b.min[0] >= face.length - EPS ||
-        b.min[1] >= face.width - EPS
+    const beyond = beyondFace(op, b, stock)
+    if (beyond !== undefined) {
+      const { sides, by, wholly } = beyond
       out.push(
         warn(
           'dfm.shapeOutsideFace',

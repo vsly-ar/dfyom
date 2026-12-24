@@ -333,6 +333,7 @@ export type OperationGeometry = FacePlacement &
     | WallChamferFields
     | LineFields
     | MarkFields
+    | SurfaceFinishFields
   )
 
 /** The tabs of a through profile (mm). docs/modes/design.md */
@@ -521,10 +522,28 @@ interface MarkFields {
 
 export type MarkGeometry = FacePlacement & MarkFields
 
-/** Whether the operation removes material (every kind but a mark). */
+/**
+ * DF1359: a surface finish on the face at `onZ`; it leaves the face where it is, so the solid, the
+ * checks of cuts and the material bands leave it out, as a mark. Absent `shape`: the whole face;
+ * `floor`: the pocket's or region facing's floor it stands on, whose walls the tool keeps clear of.
+ * Doc: docs/modes/surface-finish.md#model
+ */
+interface SurfaceFinishFields {
+  readonly kind: 'surfaceFinish'
+  readonly id: string
+  readonly onZ: number
+  readonly shape?: Shape
+  readonly floor?: { readonly shape: Shape; readonly radius: number }
+  readonly finish: { readonly kind: 'perlage' }
+}
+
+export type SurfaceFinishGeometry = FacePlacement & SurfaceFinishFields
+
+/** Whether the operation changes the solid (every kind but a mark and a surface finish). */
 export const removesMaterial = (
   op: OperationGeometry,
-): op is Exclude<OperationGeometry, { kind: 'mark' }> => op.kind !== 'mark'
+): op is Exclude<OperationGeometry, { kind: 'mark' | 'surfaceFinish' }> =>
+  op.kind !== 'mark' && op.kind !== 'surfaceFinish'
 
 /**
  * v0.4: a cone frustum at the mouth of `edgeOf` (an earlier drilling, circle pocket or inside
@@ -979,6 +998,8 @@ export const DFM_WARNING_CODES = [
   // DF234 LZ7: a mark (docs/modes/design-mark.md#checks-dfm)
   'dfm.markCutAway',
   'dfm.markFillOpen',
+  // DF1359: a surface finish (docs/modes/surface-finish.md#checks)
+  'dfm.finishCutAway',
   'dfm.shapeHeavy',
   // roughing passes (DF122): docs/modes/roughing.md#tool-automatic-or-the-users-choice
   'dfm.roughingNoGain',

@@ -72,6 +72,7 @@ import {
   type GeneralTolerance,
   type Line,
   type Mark,
+  type SurfaceFinish,
   type LineDepth,
   type LineTabs,
   type LinePath,
@@ -104,6 +105,7 @@ import {
   PROFILE_SIDES,
   LINE_PATHS_MAX,
   MARK_SHAPES_MAX,
+  SurfaceFinishKindSchema,
   SurfaceIdSchema,
   type OperationKind,
   UserPlaneDtoSchema,
@@ -333,6 +335,13 @@ const markParams = {
   shape: MarkShapeArg,
   anchor: AnchorArg.optional(),
   fill: z.boolean().optional().describe('Fill the area with lines; default: trace the outline'),
+}
+/** DF1359: a surface finish (docs/modes/surface-finish.md#agent-api). */
+const surfaceFinishParams = {
+  on: OnArg.optional(),
+  shape: ShapeArg.nullable().optional().describe('Absent/null = whole face'),
+  anchor: AnchorArg.optional(),
+  finish: SurfaceFinishKindSchema.optional(),
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -3423,6 +3432,42 @@ const markSpec: KindSpec<typeof markParams, Mark> = {
   }),
 }
 
+/**
+ * DF1359: a surface finish: no depth and no tool; `shape: null` is the whole face again.
+ * Doc: docs/modes/surface-finish.md#agent-api
+ */
+const surfaceFinishSpec: KindSpec<typeof surfaceFinishParams, SurfaceFinish> = {
+  kind: 'surfaceFinish',
+  params: surfaceFinishParams,
+  required: [],
+  // callable, not in tools/list (its budget): the primer names it
+  unlisted: true,
+  build: (a, prev, { f, id, name, ops }) => {
+    const shape =
+      a.shape === null || (a.shape === undefined && prev?.shape === undefined)
+        ? undefined
+        : f.placedShape(
+            // sharp corners unless given: nothing is cut that a tool's radius would limit
+            a.shape?.kind === 'rectangle' &&
+              a.shape.cornerRadius === undefined &&
+              a.shape.round !== true
+              ? { ...a.shape, cornerRadius: '0' }
+              : a.shape,
+            a.anchor,
+            prev?.shape,
+          )
+    return {
+      kind: 'surfaceFinish',
+      id,
+      name,
+      generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
+      on: a.on ?? prev?.on ?? defaultOn(ops),
+      ...(shape === undefined ? {} : { shape }),
+      finish: a.finish ?? prev?.finish ?? { kind: 'perlage' },
+    }
+  },
+}
+
 const KIND_SPECS = {
   facing: facingSpec,
   pocket: pocketSpec,
@@ -3431,6 +3476,7 @@ const KIND_SPECS = {
   chamfer: chamferSpec,
   line: lineSpec,
   mark: markSpec,
+  surfaceFinish: surfaceFinishSpec,
 } as const
 
 type AnyParamKey =
@@ -3453,7 +3499,14 @@ export const OPERATION_UPDATE_ARGS = {
     Object.values(KIND_SPECS)
       // a Line's `paths` and `{ start, end }` are not edited from a plan (its `depth` string is);
       // a mark's `fill` neither (its shape shares the pocket's args; tools/list budget)
-      .filter((spec) => spec.kind !== 'chamfer' && spec.kind !== 'line' && spec.kind !== 'mark')
+      // nor a surface finish's (its shape may be null)
+      .filter(
+        (spec) =>
+          spec.kind !== 'chamfer' &&
+          spec.kind !== 'line' &&
+          spec.kind !== 'mark' &&
+          spec.kind !== 'surfaceFinish',
+      )
       .flatMap((spec) =>
         Object.entries(spec.params).map(([k, schema]) => [k, (schema as z.ZodType).optional()]),
       ),
@@ -3512,6 +3565,7 @@ export const DESIGN_COMMANDS: readonly AnyCommand[] = [
   ...kindCommands(lineSpec, true),
   // a mark has no tool (docs/modes/design-mark.md#model)
   ...kindCommands(markSpec, true),
+  ...kindCommands(surfaceFinishSpec, true),
   operationRemove,
   operationMove,
   partEvaluate,

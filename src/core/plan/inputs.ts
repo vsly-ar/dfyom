@@ -863,7 +863,12 @@ function computeInputs(
     const stockEdge =
       e.kind === 'chamfer' && e.ops.some((o) => o.kind === 'chamfer' && isStockEdgeId(o.edgeOf))
     const keepOutOf = (h: typeof holding): KeepOut | undefined =>
-      (e.kind === 'facing' || e.kind === 'pocket' || widening || stockEdge) && h.prisms.length > 0
+      (e.kind === 'facing' ||
+        e.kind === 'pocket' ||
+        e.kind === 'surfaceFinish' ||
+        widening ||
+        stockEdge) &&
+      h.prisms.length > 0
         ? {
             zones: h.prisms.map((p) => ({
               itemId: p.itemId,

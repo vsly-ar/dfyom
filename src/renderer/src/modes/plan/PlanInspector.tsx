@@ -13,7 +13,7 @@ import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { LabelInfo, PanelHeader, StepScaleProvider } from '../../ui'
 import { planStepScale } from './machine-limits'
-import { allPlanOperations, pieceBlank } from './model'
+import { allPlanOperations, machinedIn, pieceBlank } from './model'
 import { OperationInspector } from './OperationInspector'
 import styles from './Plan.module.css'
 import { usePlanData } from './plan-store'
@@ -55,7 +55,8 @@ function PlanInspectorBody({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       </>
     )
   const op = allPlanOperations(plan).find((o) => o.id === selected)
-  const view = data?.operations?.find((o) => o.id === selected)
+  const machined = op === undefined ? undefined : machinedIn(plan, op).id
+  const view = data?.operations?.find((o) => o.id === machined)
   // a setup selected in the setup panel (task F6)
   const setup = plan.setups.find((s) => s.id === selected)
   if (setup !== undefined)

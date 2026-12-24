@@ -13,11 +13,11 @@ import { isLaserMark } from '../plan/aids'
 import type { AidDTO } from '../plan/alignment.dto'
 import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
-import type { PassDTO, PlanDTO } from '../plan/plan.dto'
+import type { PassDTO, PlanDTO, PlanOperationDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
 import { drawnOperations } from '../plan/passes/laser'
 import { DECOR_TYPES } from '../plan/passes/model'
-import { decorPlanOperationId, machiningDTO } from '../plan/passes/roughing'
+import { decorPlanOperationId, machinedOperation, machiningDTO } from '../plan/passes/roughing'
 import type { TileDTO } from '../plan/tiling.dto'
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
@@ -468,17 +468,24 @@ export class ResultShaper {
       // DF225 U2: each current toolpath's class totals, by operation
       const classesOfOp = new Map<string, ClassStats>()
       // DF59: the per-side maximum of the current toolpaths' reach past the stock (mm)
+      const madeBy = new Map<string, string>()
       let reach: Record<Side, number> | null = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 }
       const operations = ((s['operations'] as Obj[]) ?? []).map((o) => {
         const id = o['id'] as string
-        const listed = ops.get(id)
-        const tp = peek('plan.toolpath.get', { planId, planOperationId: id })
+        // DF1359: a surface finish is made by its one pass's operation (`<op>_perlee`)
+        const made = machinedOperation(
+          { passes: (s['passes'] as PassDTO[] | undefined) ?? [] },
+          o as unknown as PlanOperationDTO,
+        )
+        if (made.id !== id) madeBy.set(id, made.id)
+        const listed = ops.get(made.id)
+        const tp = peek('plan.toolpath.get', { planId, planOperationId: made.id })
         const path = tp?.['toolpath'] as {
           stats?: { estimatedSeconds?: number; byClass?: ClassStats }
         } | null
         const seconds = path?.stats?.estimatedSeconds ?? null
         if (tp?.['stale'] !== true && path?.stats?.byClass !== undefined)
-          classesOfOp.set(id, path.stats.byClass)
+          classesOfOp.set(made.id, path.stats.byClass)
         if (cut.has(id)) {
           // not in the program, nor in its time
         } else if (seconds === null || tp?.['stale'] === true) setupSeconds = null
@@ -533,7 +540,7 @@ export class ResultShaper {
           // a tile copy: the tile 1 operation it follows (tiling.md#agent-api)
           ...(typeof o['tileOf'] === 'string' ? { tileOf: o['tileOf'] } : {}),
           ...(cut.has(id) ? { alreadyCut: true } : {}),
-          tool: nameOf(o['tool']),
+          tool: nameOf(made.tool),
           // PW4: the passes that cut it (the setup's `passes`)
           ...(Array.isArray(listed?.['passes']) ? { passes: listed['passes'] } : {}),
           feeds,
@@ -556,7 +563,7 @@ export class ResultShaper {
         }
       })
       // DF979: the passes with a tool of their own, machined as operations of theirs
-      const secondsOf = new Map(operations.map((o) => [o.id, o.seconds]))
+      const secondsOf = new Map(operations.map((o) => [madeBy.get(o.id) ?? o.id, o.seconds]))
       const machined = rawSetups[si]?.operations ?? []
       for (const o of machined) {
         if (secondsOf.has(o.id) || isCut(o) || isLaserMark(o)) continue

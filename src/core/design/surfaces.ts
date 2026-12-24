@@ -601,7 +601,8 @@ export function operationReferences(op: Operation): AppResult<OperationReference
     op.kind === 'drilling' ||
     op.kind === 'chamfer' ||
     op.kind === 'line' ||
-    op.kind === 'mark'
+    op.kind === 'mark' ||
+    op.kind === 'surfaceFinish'
   )
     out.push({ param: 'on', reference: op.on, surface: op.on })
   // FR6: a blind profile may start on an earlier floor

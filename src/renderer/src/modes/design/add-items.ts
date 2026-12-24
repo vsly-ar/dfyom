@@ -45,6 +45,13 @@ export const ADD_ITEMS: readonly AddItem[] = [
     command: 'design.mark.add',
     laser: true,
   },
+  // DF1359: a look on a face that stays (docs/modes/surface-finish.md#ui)
+  {
+    id: 'surfaceFinish',
+    group: 'operations',
+    icon: 'pass-perlee',
+    command: 'design.surfaceFinish.add',
+  },
   { id: 'hole', group: 'features', icon: 'hole-counterbore', command: 'design.hole.add' },
   // EB2 (proposal-edge-finishes.md § Entry points): an edge break, its edges added in its inspector
   { id: 'chamfer', group: 'features', icon: 'chamfer', command: 'design.edgeBreak.add' },

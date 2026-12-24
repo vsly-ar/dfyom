@@ -8,6 +8,7 @@
  * `plan.toolpath.generate` (job) and `plan.toolpath.get` come with tasks 2.9/2.10 on the seam in
  * inputs.ts.
  */
+import { finishOf, finishToolCopy } from './passes/finish'
 import type { Draft } from 'immer'
 import { z } from 'zod'
 import { type Issue, issueSummary } from '../../shared/errors/app-error'
@@ -2327,6 +2328,16 @@ const operationUpdate = defineCommand({
       // slope finish's by the slope's angle (passes/slope.ts `slopeTool`)
       if (isDecorType(p.type)) {
         const target = plan.part.operations.find((o) => o.id === op.designOperationIds[0])
+        // DF1359: a surface finish's: a flat end mill of the plan first (passes/finish.ts)
+        const finish = finishOf(plan.dto, op)
+        if (finish !== undefined) {
+          const id = finishToolCopy(draftPlan as PlanDTO, finish, c, (item) =>
+            toolCopyOf(draftPlan as PlanDTO, item, c),
+          )
+          if (id.isErr()) return Err(id.unwrapErr().withContext(where))
+          changeTool(draftPlan as PlanDTO, p, id.unwrap())
+          continue
+        }
         const tilt = slopeOf(plan.part, target)
         const item =
           p.type === 'slope' && tilt !== undefined
@@ -2867,7 +2878,16 @@ const operationList = defineQuery({
     operations: z.array(
       z.object({
         id: PlanRecordIdSchema,
-        kind: z.enum(['facing', 'pocket', 'drilling', 'profile', 'chamfer', 'line', 'mark']),
+        kind: z.enum([
+          'facing',
+          'pocket',
+          'drilling',
+          'profile',
+          'chamfer',
+          'line',
+          'mark',
+          'surfaceFinish',
+        ]),
         designOperationIds: z.array(OperationIdSchema),
         passes: z
           .array(z.string())

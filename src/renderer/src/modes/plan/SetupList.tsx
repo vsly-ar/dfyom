@@ -21,6 +21,7 @@
 // settings), then the setups, each collapsible by its chevron (remembered per plan for this
 // window) with its operations one indent step in on a guide line.
 // Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4
+import { machinedOperation } from '../../../../core/plan/passes/roughing'
 import {
   useEffect,
   useId,
@@ -784,10 +785,12 @@ function OperationRow({
   // the cards its Checks block shows, not the places (DF761)
   const errors = findingCards(findings.filter(isError), plan, units)
   const warnings = findingCards(findings.filter(isWarning), plan, units)
-  const state = toolpathState(data?.toolpaths[op.id], failure)
+  // DF1359: a surface finish's toolpath and tool are its pass's
+  const machined = machinedOperation(setup, op)
+  const state = toolpathState(data?.toolpaths[machined.id], failure)
   const stale = rowStale(data?.stale, op.designOperationIds)
   // DF234 LZ4, LZ6: what the laser makes has no tool: its head
-  const tool = laserDrawn(plan, op) ? m.aid.heads.laser : snapshotName(plan, op.tool)
+  const tool = laserDrawn(plan, op) ? m.aid.heads.laser : snapshotName(plan, machined.tool)
   // DF122, PW8: after its rough pass (machining view) the operation cuts only the rest
   const rest = roughingBefore(plan, op)?.name
   const others = sameDirectionSetups(plan, setup)

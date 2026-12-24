@@ -466,6 +466,18 @@ export const MarkGeometrySchema = z.strictObject({
   fillOpen: z.literal(true).exactOptional(),
 })
 
+/** DF1359: a surface finish (docs/modes/surface-finish.md#model): the face stays where it is. */
+export const SurfaceFinishGeometrySchema = z.strictObject({
+  kind: z.literal('surfaceFinish'),
+  id: z.string(),
+  direction,
+  plane,
+  onZ: z.number(),
+  shape: ShapeSchema.exactOptional(),
+  floor: z.strictObject({ shape: ShapeSchema, radius: z.number() }).exactOptional(),
+  finish: z.strictObject({ kind: z.literal('perlage') }),
+})
+
 // two chamfer shapes share `kind`: the circular one first (it needs `center`), then the loop one
 export const OperationGeometrySchema = exactSchema<OperationGeometry>()(
   z.union([
@@ -477,6 +489,7 @@ export const OperationGeometrySchema = exactSchema<OperationGeometry>()(
       ChamferGeometrySchema,
       LineGeometrySchema,
       MarkGeometrySchema,
+      SurfaceFinishGeometrySchema,
     ]),
     LoopChamferGeometrySchema,
     WallChamferGeometrySchema,

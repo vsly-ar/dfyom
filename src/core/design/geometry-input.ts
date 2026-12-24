@@ -82,6 +82,7 @@ import {
   type Shape,
   roughingOwnerId,
   stockFaceUnder,
+  leavesSolid,
 } from './operation'
 import {
   defaultBeforeStaying,
@@ -363,7 +364,7 @@ function edgeBreakGroups(ops: readonly Operation[]): { edgeBreaks?: EdgeBreakEdg
   let copies: string | undefined
   for (const op of ops) {
     // removes nothing of its own: a roughing pass, a laser mark
-    if (op.kind === 'mark' || ('roughing' in op && op.roughing === true)) continue
+    if (leavesSolid(op) || ('roughing' in op && op.roughing === true)) continue
     const owner = ownerOf(op)
     const copyOf = owner !== undefined && CLONES_ID.test(owner) ? owner : undefined
     if (isBreak(op)) {
@@ -949,7 +950,47 @@ function operationGeometry(
         ...(op.fill && open ? { fillOpen: true as const } : {}),
       })
     }
+    case 'surfaceFinish': {
+      const drawn = op.shape
+      const placed: AppResult<ShapeGeometry | undefined> =
+        drawn === undefined
+          ? Ok(undefined)
+          : isGeneralShape(drawn)
+            ? needsPort().andThen((p) =>
+                placeShape(p, drawn, shapes).map(({ outline, centre }) =>
+                  outline.kind === 'region'
+                    ? { center: centre, contour: { kind: 'region', region: outline.region } }
+                    : { center: centre, contour: { kind: 'region', region: { pieces: [] } } },
+                ),
+              )
+            : Ok(analyticShape(drawn as Extract<Shape, { kind: 'rectangle' | 'circle' }>))
+      return placed.map((shape) => ({
+        kind: 'surfaceFinish',
+        id: op.id,
+        ...direction,
+        onZ: on.faceZ.toNumber(),
+        ...(shape === undefined ? {} : { shape }),
+        ...finishFloor(
+          on.owner < 0 ? undefined : ctx.built.find((g) => g.id === ops[on.owner]?.id),
+        ),
+        finish: op.finish,
+      }))
+    }
   }
+}
+
+/**
+ * The floor a surface finish stands on (docs/modes/surface-finish.md#plan): its outline, whose
+ * walls the tool keeps clear of, and its fillet. None on a stock face, a whole-face facing or a
+ * plane: no walls.
+ */
+function finishFloor(g: OperationGeometry | undefined): {
+  floor?: { shape: ShapeGeometry; radius: number }
+} {
+  if (g?.kind === 'pocket') return { floor: { shape: g.shape, radius: g.floorRadius } }
+  if (g?.kind === 'facing' && g.region !== undefined)
+    return { floor: { shape: g.region, radius: 0 } }
+  return {}
 }
 
 /** A single-line text's strokes on a Line (docs/modes/text.md#geometry), each an open path. */

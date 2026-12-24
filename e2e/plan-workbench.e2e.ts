@@ -19,7 +19,7 @@ const SHOTS6 = process.env['DFYOM_PW6_SHOTS']
 const SHOTS13 = process.env['DFYOM_PW13_SHOTS']
 /** PW14: the decorative finishes' captures (as PW6's). */
 const SHOTS14 = process.env['DFYOM_PW14_SHOTS']
-/** PW15: spiral, radial, perlée and fluting: a drawing and a simulation close-up of each. */
+/** PW15: spiral, radial and fluting (perlée: surface-finish.e2e.ts): a drawing and a simulation close-up of each. */
 const SHOTS15 = process.env['DFYOM_PW15_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -517,7 +517,7 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   await shootTo(SHOTS14, 'pw14', page, 'texture-3d')
 })
 
-test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn and simulated @plan', async ({
+test('PW15: spiral, radial and fluting on the pocket floor, each drawn and simulated @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(600_000)
@@ -525,7 +525,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   const planId = await workbenchPlan(page)
-  const ball = await bridgeCall<{ id: string }>(page, 'library.tool.add', {
+  await bridgeCall(page, 'library.tool.add', {
     values: {
       name: 'Ball 6',
       type: 'ballEndMill',
@@ -546,15 +546,16 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
 
-  // ── Add pass › each pattern: its own tool (perlée the flat end mill, the others the ball) ────
+  // ── Add pass › each pattern: its own tool (the ball) ────
   const patterns = [
     { name: 'Spiral', id: 'spiral', tool: 'Ball 6' },
     { name: 'Radial', id: 'radial', tool: 'Ball 6' },
-    { name: 'Perlée', id: 'perlee', tool: 'Flat 6' },
     { name: 'Fluting', id: 'flute', tool: 'Ball 6' },
   ] as const
   for (const p of patterns) {
     await dock.getByRole('button', { name: 'Add pass' }).click()
+    // DF1359: perlée is a surface finish, no pass to add
+    await expect(page.getByRole('menuitem', { name: 'Perlée', exact: true })).toHaveCount(0)
     await page.getByRole('menuitem', { name: p.name, exact: true }).click()
     // its row names its tool (shown when it is not the operation's)
     await expect(
@@ -569,10 +570,6 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
         { planId },
       )
     ).operations
-  // perlée's defaults follow its tool: 12 mm spots, 6 mm apart, 0.1 mm deep
-  await expect
-    .poll(async () => (await ops()).find((o) => o.id.endsWith('_perlee'))?.strategy)
-    .toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
   // the spiral's params: waves per turn and the centre, under its own group
   await passes.getByRole('button', { name: /^Spiral/ }).click()
   const spiral = dock.getByRole('region', { name: 'Spiral', exact: true })
@@ -638,55 +635,6 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
       await page.screenshot({ path: `${SHOTS15}/pw15-${p.id}-simulation-close-light.png` })
       await zoom(60)
     }
-  }
-
-  // ── PW15b: perlée with the ball: its own defaults (a dimple and a ring per spot) ─────────────
-  if (SHOTS15 !== undefined) {
-    const pocketId = (await ops()).find((o) => o.id.endsWith('_flute'))!.id.replace(/_flute$/, '')
-    const passId = (
-      await bridgeCall<{ plan: { setups: { passes: { id: string; type: string }[] }[] } }>(
-        page,
-        'plan.get',
-        { planId },
-      )
-    ).plan.setups[0]!.passes.find((x) => x.type === 'perlee')!.id
-    await bridgeCall(page, 'plan.operation.update', {
-      planId,
-      planOperationId: pocketId,
-      passes: [{ id: passId, tool: ball.id }],
-    })
-    await canvas.getByRole('radio', { name: 'Drawing' }).click()
-    for (const q of patterns) {
-      const on = passes.getByRole('checkbox', { name: `${q.name} on`, exact: true })
-      if ((await on.isChecked()) !== (q.id === 'perlee')) await on.click()
-    }
-    await passes.getByRole('button', { name: /^Perlée/ }).click()
-    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
-    const relief = sheet.getByTestId('drawing-relief')
-    await expect(relief).toHaveCount(1)
-    console.log(
-      `PW15b relief perlee-ball: ${await relief.getAttribute('data-relief-ms')} ms in the worker`,
-    )
-    await shootTo(SHOTS15, 'pw15', page, 'perlee-ball-drawing', async () => {
-      await passes.getByRole('button', { name: /^Perlée/ }).click()
-    })
-    await canvas.getByRole('radio', { name: 'Simulation' }).click()
-    await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
-    const time = bar.getByTestId('plan-sim-time')
-    const total = ((await time.textContent()) ?? '').split(' / ')[1]!
-    await bar.getByRole('slider', { name: 'Time' }).focus()
-    await page.keyboard.press('End')
-    await expect(time).toHaveText(`${total} / ${total}`)
-    await page.mouse.move(565, 330)
-    for (let k = 0; k < 2; k++) {
-      await page.mouse.wheel(0, -60)
-      await page.waitForTimeout(150)
-    }
-    await page.waitForTimeout(950)
-    await page.mouse.move(1, 1)
-    await page.waitForTimeout(300)
-    await page.screenshot({ path: `${SHOTS15}/pw15-perlee-ball-simulation-close-light.png` })
   }
 })
 

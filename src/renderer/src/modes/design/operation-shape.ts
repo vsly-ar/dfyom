@@ -21,11 +21,19 @@ import type { ShapePlacement } from '../../viewport/flat-view'
 import { roundLength } from './model'
 import { itemNumbers, itemSources } from './shape-model'
 
-/** An operation whose `shape` is a placed shape: a pocket, a profile or a laser mark (DF1362). */
+/**
+ * An operation whose `shape` is a placed shape: a pocket, a profile, a laser mark (DF1362) or a
+ * surface finish on a shape (DF1359).
+ */
 export const placesShape = <O extends { readonly kind: string }>(
   op: O | undefined,
-): op is Extract<O, { readonly kind: 'pocket' | 'profile' | 'mark' }> =>
-  op?.kind === 'pocket' || op?.kind === 'profile' || op?.kind === 'mark'
+): op is Extract<O, { readonly kind: 'pocket' | 'profile' | 'mark' | 'surfaceFinish' }> & {
+  readonly shape: object
+} =>
+  op?.kind === 'pocket' ||
+  op?.kind === 'profile' ||
+  op?.kind === 'mark' ||
+  (op?.kind === 'surfaceFinish' && 'shape' in op && op.shape !== undefined)
 
 /** The picker's value of an inline kind or a named shape. */
 /** The picker's value while a mark draws several shapes (DF1364); its list is MarkShapes.tsx. */

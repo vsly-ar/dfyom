@@ -41,6 +41,12 @@ const operationTips = {
     what: 'Draws one more of the part’s shapes, a new one or a drawing’s; what the mark draws already stays in place.',
     more: at('mark', 'several-shapes'),
   },
+  /** DF1359 (surface-finish.md § UI). */
+  finishArea: {
+    what: 'The whole face up to its edges, or a shape on it.',
+    why: 'The spots stay clear of walls and clamps; the tool, depth and pitch are set in Plan.',
+    more: at('surfaceFinish', 'area'),
+  },
   on: {
     what: 'The [[face-target|face]] the operation starts from; depths are measured down from it.',
     more: at('face', 'on'),
@@ -231,6 +237,7 @@ export const designMessages = {
     chamfer: 'Chamfer',
     line: 'Line',
     mark: 'Mark',
+    surfaceFinish: 'Surface finish',
   } satisfies Record<OperationKind, string>,
   add: (kind: OperationKind) =>
     ({
@@ -241,6 +248,7 @@ export const designMessages = {
       chamfer: 'Add chamfer',
       line: 'Add line',
       mark: 'Add mark',
+      surfaceFinish: 'Add surface finish',
     })[kind],
   /** The operation list's one Add menu (v0.4 task U1: was "Add operation"). */
   addMenu: 'Add',
@@ -254,6 +262,7 @@ export const designMessages = {
     fillet: 'Rounds over edges of one face with one radius: rims, outlines.',
     line: 'A groove or a slot along a line: engraved with a V-bit, or cut with a flat end mill.',
     mark: 'A shape the laser draws on a face, as an outline or filled: no depth, no tool.',
+    surfaceFinish: 'A look on a face that stays where it is: perlage, overlapping turned spots.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
@@ -2034,7 +2043,11 @@ export const designMessages = {
       region: 'Region',
       /** DF234 LZ7: a mark's On and Fill (design-mark.md § UI). */
       mark: 'Mark',
+      /** DF1359: a surface finish's On and Area (surface-finish.md § UI). */
+      finish: 'Finish',
     },
+    /** DF1359: what a surface finish covers (docs/modes/surface-finish.md#ui). */
+    area: 'Area',
     /** DF234 LZ7: a mark (docs/modes/design-mark.md#ui). */
     mark: {
       /** The chip of laser work: the Add item, the inspector's header. */
@@ -2450,6 +2463,7 @@ export const designMessages = {
         chamfer: 'Add chamfer here',
         line: 'Add line here',
         mark: 'Add mark here',
+        surfaceFinish: 'Add surface finish here',
       })[kind],
     addHole: 'Add bolt hole here',
     /** EB7: Add › Fillet on the selected face. */

@@ -6,6 +6,7 @@
  *
  * Works on records only (as `disabled.ts`), the same in core and renderer.
  */
+import { leavesSolid } from './operation'
 import { copySource } from './clones/copies'
 import type { FeatureDTO } from './feature.dto'
 import type { OperationDTO } from './part.dto'
@@ -31,12 +32,12 @@ export function edgeStepOperations(
   // the Clones whose copies of an edge break are among them: its other copies are cut
   let copies: string | undefined
   for (const o of [...ops].reverse()) {
-    if (o.kind === 'mark' || ('roughing' in o && o.roughing === true)) continue
+    if (leavesSolid(o) || ('roughing' in o && o.roughing === true)) continue
     const copyOf = copySource(o.id) === undefined ? undefined : o.featureId
     if (isBreak(o)) {
       uncut.add(o.id)
       copies = copyOf
     } else if (copyOf === undefined || copyOf !== copies) break
   }
-  return ops.filter((o) => !off.has(o.id) && o.kind !== 'mark' && !uncut.has(o.id)).map((o) => o.id)
+  return ops.filter((o) => !off.has(o.id) && !leavesSolid(o) && !uncut.has(o.id)).map((o) => o.id)
 }

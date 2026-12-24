@@ -438,7 +438,7 @@ export function shapeFacts(
     }
     // DF145: a facing's shape region too
     const shape =
-      op.kind === 'pocket' || op.kind === 'profile'
+      op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'surfaceFinish'
         ? op.shape
         : op.kind === 'facing' && op.region?.kind === 'shape'
           ? op.region.shape

@@ -8,6 +8,7 @@
  * them. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8,
  * docs/modes/roughing.md#model
  */
+import { FINISHES, finishOf } from './finish'
 import type { OperationDTO, PartDTO } from '../../design/part.dto'
 import type {
   LengthDTO,
@@ -38,6 +39,25 @@ export const roughedPlanOperation = (id: string): string | undefined =>
 
 /** PW14: the plan operation a decorative pass of `type` on `op` is machined as (`<op>_<type>`). */
 export const decorPlanOperationId = (op: string, type: DecorType): string => `${op}_${type}`
+
+/**
+ * The machining-view operation that makes stored plan operation `op`: a surface finish's one pass
+ * (`<op>_perlee`), whose tool and toolpath are the operation's; `op` itself for every other one,
+ * and for a finish whose pass has no tool or is off.
+ */
+export function machinedOperation(
+  setup: Pick<SetupDTO, 'passes'> | undefined,
+  op: PlanOperationDTO,
+): PlanOperationDTO {
+  if (op.tool !== undefined) return op
+  const id = op.tileOf ?? op.id
+  const own = setup?.passes.filter((p) => p.targets.some((t) => t.op === id)) ?? []
+  const [pass] = own
+  if (own.length !== 1 || pass?.type !== 'perlee') return op
+  return pass.tool === undefined || !pass.enabled
+    ? op
+    : { ...op, id: decorPlanOperationId(op.id, pass.type), tool: pass.tool }
+}
 
 /** PW14: the plan operation a machining-view decorative operation decorates; else undefined. */
 export function decoratedPlanOperation(id: string): string | undefined {
@@ -235,9 +255,18 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
   for (const setup of plan.setups) {
     const added: PlanOperationDTO[] = []
     const passes: PassDTO[] = []
+    const replaced = new Set<string>()
     for (const pass of setup.passes) {
       if (isDecorType(pass.type)) {
-        if (decor(pass)) added.push(...decorOperations(setup, pass, passes))
+        if (decor(pass)) {
+          added.push(...decorOperations(plan, setup, pass, passes))
+          // DF1359: a surface finish is that operation and nothing else
+          for (const t of pass.targets)
+            if (finishOf(plan, operationIn(setup, t.op)) !== undefined) replaced.add(t.op)
+        }
+        // without a tool the finish itself stays, to say so
+        else if (finishOf(plan, operationIn(setup, pass.targets[0]?.op)) !== undefined)
+          passes.push(pass)
         continue
       }
       if (floor(pass)) {
@@ -321,10 +350,17 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
         }
       }
     }
-    out.setups.push(added.length === 0 ? setup : withOperations(setup, added, passes))
+    const left =
+      replaced.size === 0
+        ? setup
+        : { ...setup, operations: setup.operations.filter((o) => !replaced.has(o.id)) }
+    out.setups.push(added.length === 0 ? setup : withOperations(left, added, passes))
   }
   return out
 }
+
+const operationIn = (setup: SetupDTO, id: string | undefined): PlanOperationDTO | undefined =>
+  setup.operations.find((o) => o.id === id)
 
 /**
  * PW14: a decorative pass's operations, one per target (`<op>_<type>`): the target's design
@@ -332,12 +368,18 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
  * target's overrides on top; the seed fixed from the stored pass's id unless set) and feeds.
  * Pushes their passes onto `passes`.
  */
-function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): PlanOperationDTO[] {
+function decorOperations(
+  plan: PlanDTO,
+  setup: SetupDTO,
+  pass: PassDTO,
+  passes: PassDTO[],
+): PlanOperationDTO[] {
   const type = pass.type as DecorType
   const out: PlanOperationDTO[] = []
   for (const t of pass.targets) {
     const target = setup.operations.find((o) => o.id === t.op)
     if (target === undefined || target.tileOf !== undefined || target.aid !== undefined) continue
+    const finish = finishOf(plan, target)
     const op: PlanOperationDTO = {
       id: decorPlanOperationId(target.id, type),
       designOperationIds: [...target.designOperationIds],
@@ -354,6 +396,8 @@ function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): Pla
       enabled: true,
       // PW15: only the types with randomness take a seed (perlée and fluting have none)
       params: {
+        // DF1359: a surface finish's own default depth (docs/modes/surface-finish.md#plan)
+        ...(finish === undefined ? {} : { depthMax: mmLength(FINISHES[finish.finish.kind].depth) }),
         ...pass.params,
         ...t.overrides,
         ...(typeKeys(type).includes('seed') ? { seed: pass.params.seed ?? seedOf(pass.id) } : {}),

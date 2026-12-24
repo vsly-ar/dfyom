@@ -207,6 +207,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   line: ['entry', 'rampAngle', 'breakthrough', ...LASER_KEYS, 'toolOut'],
   // DF234 LZ7: a mark has only its laser pass's keys (docs/modes/design-mark.md#plan)
   mark: [...LASER_FILL_KEYS, 'angle', 'bothWays'],
+  // DF1359: its pass's (docs/modes/surface-finish.md#plan)
+  surfaceFinish: ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset'],
 }
 
 const LENGTH_KEYS = [
@@ -501,6 +503,8 @@ type Direction = (typeof DIRECTIONS)[number]
 export type ResolvedStrategy =
   /** DF234 LZ7: a mark has no milling strategy (its laser pass resolves its own keys). */
   | { readonly kind: 'mark' }
+  /** DF1359: nor a surface finish (its decorative pass resolves its own). */
+  | { readonly kind: 'surfaceFinish' }
   | {
       readonly kind: 'line'
       /** Ramp-back entry (default) or a straight plunge (V-bits and tapered balls only). */
@@ -947,6 +951,7 @@ export function resolveStrategy(
       }
     }
     case 'mark':
+    case 'surfaceFinish':
       return { kind }
     case 'line': {
       // DF147 SL3: a through Line cuts the material below `on` + breakthrough

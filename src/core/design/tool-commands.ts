@@ -199,6 +199,22 @@ const toolSet = opCommand(
         issues: [{ path: ['tool'], rule: 'noTool', message: 'the laser draws a mark: no tool' }],
         where,
       })
+    // DF1359: a surface finish's tool is its pass's, in the plan
+    if (loaded.part.operations[i]!.kind === 'surfaceFinish')
+      return fail(
+        'input.malformed',
+        `${loaded.part.operations[i]!.id}: a surface finish has no tool in Design`,
+        {
+          issues: [
+            {
+              path: ['tool'],
+              rule: 'noTool',
+              message: "a surface finish takes its tool in the plan, on its 'perlee' pass",
+            },
+          ],
+          where,
+        },
+      )
     const tool = toolFromArg(args['tool'] as never, draft, loaded.units, ctx, where)
     if (tool.isErr()) return tool
     writeTool(draft, args.partId, i, tool.unwrap(), true)

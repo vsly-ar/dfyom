@@ -55,6 +55,11 @@ export interface DecorOperation {
   readonly surface: number
   /** The tool-centre region: the surface inset by the tool radius and the boundary offset. */
   readonly area: Region
+  /**
+   * DF1359: the setup has clamps or other workholding: a link that leaves the area crosses at the
+   * clearance height, which stands above them, not at the retract height. Absent: none.
+   */
+  readonly clamped?: true
   /** DF280: the slope finish's sloped floor (face frame); `surface` its shallowest z. */
   readonly slope?: SlopeFloor
   /**
@@ -349,7 +354,7 @@ function textureStrokes(
  * The decorative pass's toolpath: its strokes in order, each entered from `DECOR_LIFT` above the
  * surface (fed down at the plunge rate, a texture stroke starts at the surface) and left the same
  * way; between strokes a traverse at that height where the straight link stays inside the area,
- * else up to the retract height. One `finish` pass.
+ * else up to the retract height (over workholding to the clearance height). One `finish` pass.
  */
 export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppResult<Toolpath> {
   if (input.strategy.pattern === 'slope') return generateSlopeFinish(input, steps)
@@ -392,8 +397,10 @@ export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppRes
       b.rapid([last[0], last[1], lift], 'retract')
       b.rapid([xy[0], xy[1], lift], 'traverse')
     } else {
-      b.rapid([last[0], last[1], retractHeight], 'retract')
-      b.rapid([xy[0], xy[1], retractHeight], 'traverse')
+      const over = input.operation.clamped === true ? clearanceHeight : retractHeight
+      b.rapid([last[0], last[1], over], 'retract')
+      b.rapid([xy[0], xy[1], over], 'traverse')
+      if (over !== retractHeight) b.rapid([xy[0], xy[1], retractHeight], 'approach')
       b.line([xy[0], xy[1], lift], plungeRate, 'approach')
     }
     // down from the lift: through air to the surface, then into the floor

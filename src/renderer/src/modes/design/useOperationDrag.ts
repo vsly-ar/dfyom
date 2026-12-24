@@ -125,8 +125,9 @@ type Target = Omit<OperationDragView, 'grid' | 'onCommit'> & {
   readonly dto: OperationShapeDTO
 }
 
-/** The kinds with handles: pockets, and the laser's marks (DF1362). */
-const isDragKind = (kind: string) => kind === 'pocket' || kind === 'mark'
+/** The kinds with handles: pockets, the laser's marks (DF1362) and surface finishes (DF1359). */
+const isDragKind = (kind: string) =>
+  kind === 'pocket' || kind === 'mark' || kind === 'surfaceFinish'
 
 /** What Ctrl does on the selected item: its handles, the reason there are none, or nothing. */
 export function operationDragTarget(

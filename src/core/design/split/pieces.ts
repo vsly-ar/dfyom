@@ -7,7 +7,7 @@
  * docs/modes/split-parts.md#blanks-and-margins
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
-import { markBounds } from '../placed'
+import { markBounds, finishBounds } from '../placed'
 import type { Region2dPort } from '../../geometry/2d/port'
 import { regionContains } from '../../geometry/2d/measure'
 import {
@@ -30,6 +30,7 @@ import {
   roughingOwnerId,
   type Operation,
   placedShapeIds,
+  leavesSolid,
 } from '../operation'
 import type {
   LinePathItemDTO,
@@ -893,10 +894,9 @@ function mapOperation(
   const src = c.loaded.dto.operations[i]!
   const r = zRange(c, op, g)
   if (r === undefined) return Ok(undefined)
-  const z =
-    op.kind === 'mark'
-      ? markZPlan(r, cell.band.zb, cell.band.zt)
-      : zPlan(r, cell.band.zb, cell.band.zt)
+  const z = leavesSolid(op)
+    ? markZPlan(r, cell.band.zb, cell.band.zt)
+    : zPlan(r, cell.band.zb, cell.band.zt)
   if (z === undefined) return Ok(undefined)
   const dir = r.dir
   const delta: [number, number] =
@@ -994,6 +994,29 @@ function mapOperation(
         return Ok(undefined)
       }
       out = { ...base, on: on ?? base.on, shape: shiftedShape(base.shape, delta, c.units) }
+      break
+    }
+    case 'surfaceFinish': {
+      // DF1359: as a mark; a whole face too, when the piece holds all of it
+      const fb = partBounds(
+        dir,
+        c.W,
+        finishBounds(g as Extract<OperationGeometry, { kind: 'surfaceFinish' }>, {
+          length: c.loaded.stock.length.canonical,
+          width: c.W,
+          thickness: c.T,
+        }),
+      )
+      if (!overlaps(cell.rect, fb)) return Ok(undefined)
+      if (!inside(fb, cell.rect) || cell.cut !== undefined) {
+        c.finding(op, `finish:${op.id}`, `${op.name} lies across a split: add it to the pieces`)
+        return Ok(undefined)
+      }
+      out = {
+        ...base,
+        on: on ?? base.on,
+        ...(base.shape === undefined ? {} : { shape: shiftedShape(base.shape, delta, c.units) }),
+      }
       break
     }
     case 'facing':

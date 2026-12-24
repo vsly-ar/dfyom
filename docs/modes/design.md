@@ -186,6 +186,10 @@ The removal region is a slot of `slotWidth` beside the shape (outside it for `ou
 
 A shape the laser draws on a face: no depth, no tool, removes nothing. Its own page: [design-mark.md](design-mark.md).
 
+### Surface finish (DF1359)
+
+Perlage on a flat face, whole or in a shape: no depth, no tool in Design, the face stays where it is. Its own page: [surface-finish.md](surface-finish.md).
+
 ## Ordering and composition
 
 - Operations form an ordered list per part. Removal composes by union, so the geometry does not depend on the order: `part = stock − ∪ (removal(op) − retained(op))` ([geometry.md](../architecture/geometry.md#principle-geometry-comes-from-material-removal)).

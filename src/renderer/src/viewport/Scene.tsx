@@ -107,6 +107,8 @@ export interface SceneProps {
   findings?: readonly OutlineLoop[] | null
   /** DF234 LZ7: Design marks, `--laser` lines on their faces (never picked). */
   laserMarks?: readonly OutlineLoop[] | null
+  /** DF1359: the selected surface finish's area, in the selection's colour (it has no solid). */
+  finishOutline?: readonly OutlineLoop[] | null
   hovered?: string | null
   /** Construction surfaces' dashed outlines, pickable in pick mode (DF118 V3). */
   construction?: readonly ConstructionOverlay[] | null
@@ -411,6 +413,9 @@ export function Scene(props: SceneProps): React.JSX.Element {
         ) : null}
         {props.laserMarks && props.laserMarks.length > 0 ? (
           <FindingRings loops={props.laserMarks} colour={palette.laser} tag="laserMarks" />
+        ) : null}
+        {props.finishOutline && props.finishOutline.length > 0 ? (
+          <FindingRings loops={props.finishOutline} colour={palette.selected} tag="finishOutline" />
         ) : null}
         {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
         {frame ? <FrameAxes frame={frame} palette={palette} /> : null}

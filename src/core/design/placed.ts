@@ -103,6 +103,8 @@ export function outline(g: OperationGeometry, stock: StockGeometry): Bounds2 {
     case 'mark':
       // DF234 LZ7: what the laser draws
       return markBounds(g)
+    case 'surfaceFinish':
+      return finishBounds(g, stock)
   }
 }
 
@@ -150,6 +152,17 @@ export function markBounds(g: Extract<OperationGeometry, { kind: 'mark' }>): Bou
   }
 }
 
+/** DF1359: the bounds of what a surface finish covers, face frame: its shape, its floor, the face. */
+export function finishBounds(
+  g: Extract<OperationGeometry, { kind: 'surfaceFinish' }>,
+  stock: StockGeometry,
+): Bounds2 {
+  const drawn = g.shape ?? g.floor?.shape
+  if (drawn !== undefined) return shapeBounds(drawn)
+  const s = localStock(g.direction ?? '+z', stock)
+  return { min: [0, 0], max: [s.length, s.width] }
+}
+
 /** The face-frame depth range `[bottom, top]` (w, ≤ 0) the cut removes. */
 function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [number, number] {
   const through = -localStock(g.direction ?? '+z', stock).thickness
@@ -192,7 +205,8 @@ function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [numbe
     case 'line':
       return [g.onZ - lineMaxDepth(g), g.onZ]
     case 'mark':
-      // removes nothing: the surface it is drawn on
+    case 'surfaceFinish':
+      // removes nothing: the surface it is on
       return [g.onZ, g.onZ]
   }
 }

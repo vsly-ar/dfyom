@@ -569,6 +569,30 @@ export function useDesignScene(active: boolean): SceneProps {
     return loops.length === 0 ? null : loops
   }, [part, port, marksCut])
 
+  // DF1359: a surface finish has no solid to colour: the selected one's outline stays drawn, the
+  // others' shapes are dashed on their face (docs/modes/surface-finish.md#ui)
+  const finishes = useMemo(() => {
+    if (part?.loaded === undefined || part.table === undefined) return undefined
+    const off = disabledOf(part)
+    const { stock: s, part: loadedPart } = part.loaded
+    const table = part.table
+    const all = loadedPart.operations.filter(
+      (o) => o.kind === 'surfaceFinish' && !isDisabled(off, o.id),
+    )
+    if (all.length === 0) return undefined
+    const ctx = port === undefined ? undefined : { port, shapes: loadedPart.shapes }
+    const loops = (o: (typeof all)[number]) =>
+      operationOutline(o, s, table, ctx, loadedPart.operations)
+    const others = all.filter(
+      (o) => o.id !== selected && o.kind === 'surfaceFinish' && o.shape !== undefined,
+    )
+    return {
+      chosen: all.filter((o) => o.id === selected).flatMap(loops),
+      others: others.flatMap(loops),
+    }
+  }, [part, port, selected])
+  const chosenFinish = finishes?.chosen.length ? finishes.chosen : null
+
   // DF1200: the selected item's side lies up, as in Plan; it stays up while a face or nothing is
   // selected (the part row turns the top up again)
   const turns = useSettings((s) => s.settings.turnToSide)
@@ -619,9 +643,13 @@ export function useDesignScene(active: boolean): SceneProps {
     tabs,
     operationDrag,
     split: splitScene.split,
-    guide: overlays?.guide ?? clones.guide,
+    guide:
+      finishes === undefined || finishes.others.length === 0
+        ? (overlays?.guide ?? clones.guide)
+        : [...(overlays?.guide ?? clones.guide ?? []), ...finishes.others],
     findings,
     laserMarks,
+    finishOutline: chosenFinish,
     construction,
     planes,
     highlight,

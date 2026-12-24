@@ -25,6 +25,7 @@ import type {
   PartDTO,
   OperationShapeDTO,
   ProfileSide,
+  SurfaceFinishKind,
 } from './part.dto'
 import { shapeFromDTO as namedShapeFromDTO, type NamedShape } from './shape'
 import { designToolFromDTO, designToolToDTO, type DesignTool } from './tool'
@@ -574,7 +575,23 @@ export interface Mark extends Common {
   readonly fill: boolean
 }
 
-export type Operation = Facing | Pocket | Drilling | Profile | Chamfer | Line | Mark
+/**
+ * A surface finish (DF1359): a look given to a flat face, on all of it or on a shape. The face's Z
+ * stays; no tool (`tool` stays None): the plan's pass has its own.
+ * Doc: docs/modes/surface-finish.md#model
+ */
+export interface SurfaceFinish extends Common {
+  readonly kind: 'surfaceFinish'
+  /** Absent: the whole face. */
+  readonly shape?: Shape
+  readonly finish: SurfaceFinishKind
+}
+
+/** The kinds that remove nothing the solid shows: a mark, a surface finish. */
+export const leavesSolid = (op: { readonly kind: string }): boolean =>
+  op.kind === 'mark' || op.kind === 'surfaceFinish'
+
+export type Operation = Facing | Pocket | Drilling | Profile | Chamfer | Line | Mark | SurfaceFinish
 
 /**
  * The diameter of the circular edge a chamfer can bevel (design-v0.4.md rule `chamferEdge`): the
@@ -794,6 +811,7 @@ export const ID_PREFIX: Record<OperationKind, string> = {
   chamfer: 'chamfer',
   line: 'line',
   mark: 'mark',
+  surfaceFinish: 'finish',
 }
 
 /** Display name of an operation kind (default `name`, command titles). */
@@ -805,6 +823,7 @@ export const KIND_LABEL: Record<OperationKind, string> = {
   chamfer: 'Chamfer',
   line: 'Line',
   mark: 'Mark',
+  surfaceFinish: 'Surface finish',
 }
 
 // ── fields ────────────────────────────────────────────────────────────────────────────────
@@ -962,6 +981,9 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       break
     case 'mark':
       shape(op.shape)
+      break
+    case 'surfaceFinish':
+      if (op.shape !== undefined) shape(op.shape)
       break
   }
   return out
@@ -1473,6 +1495,17 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         shape,
         fill: dto.fill === true,
       }))
+    case 'surfaceFinish': {
+      const finish = {
+        ...base,
+        kind: 'surfaceFinish' as const,
+        on: dto.on,
+        finish: dto.finish,
+      }
+      return dto.shape === undefined
+        ? Ok(finish)
+        : shapeFromDTO(dto.shape).map((shape) => ({ ...finish, shape }))
+    }
   }
 }
 
@@ -1706,6 +1739,14 @@ export function operationToDTO(op: Operation): OperationDTO {
         shape: shapeToDTO(op.shape),
         ...(op.fill ? { fill: true } : {}),
       } as OperationDTO
+    case 'surfaceFinish':
+      return {
+        kind: 'surfaceFinish',
+        ...base,
+        on: op.on,
+        ...(op.shape === undefined ? {} : { shape: shapeToDTO(op.shape) }),
+        finish: op.finish,
+      } as OperationDTO
   }
 }
 
@@ -1904,7 +1945,10 @@ export function placedShapeIds(
       id,
       path: i === 0 ? ['shape', 'shapeId'] : ['shape', 'moreShapeIds', i - 1],
     }))
-  if ((op.kind === 'pocket' || op.kind === 'profile') && op.shape.kind === 'named')
+  if (
+    (op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'surfaceFinish') &&
+    op.shape?.kind === 'named'
+  )
     return [{ id: op.shape.shapeId, path: ['shape', 'shapeId'] }]
   // DF145: a facing's shape region
   const region = op.kind === 'facing' ? op.region : undefined
