@@ -621,12 +621,13 @@ function rechoices(doc: ProjectDoc, services: CommandContext['services']): reado
  * `design.toolRechoice` (X2 F6, docs/modes/design-v0.2.md#library-changes-and-opening-x2-f6): an
  * unlocked operation whose tool the auto choice would change is pending (key field `tool`), so a
  * library change (tool added, edited, removed) or opening a project re-chooses it on the next
- * Apply. Derived on every pending read; an operation Apply already targets through a design key
+ * Apply. An operation Apply already targets through a design key
  * (its own field, stock, shape, feature, or its leader's) gets none, nor one the choice keeps or
  * nothing fits.
  */
 export const toolRechoicePending: PendingSource = {
   name: 'design.toolRechoice',
+  reads: (_doc, { services }) => [services.library, services.library?.version, services.region2d],
   changes(doc, _baseline, design, ctx) {
     const changes = rechoices(doc, ctx.services)
     if (changes.length === 0) return []

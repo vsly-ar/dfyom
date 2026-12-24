@@ -44,6 +44,8 @@ export interface ToolpathCache {
   setView(key: string, inputHash: string): void
   /** Estimated size of the cached toolpaths (bytes). */
   readonly bytes: number
+  /** Rises whenever `has`, `last` or `generated` may answer differently than before (DF1259). */
+  readonly version: number
   clear(): void
 }
 
@@ -74,6 +76,7 @@ export function createToolpathCache(
   const plans = new Set<string>()
   const views = new Map<string, string>()
   let bytes = 0
+  let version = 0
   // SM-13: one toolpath may be cached under two keys (a trimmable operation's generation and its
   // served toolpath when the trim changed nothing): its size counts once
   const refs = new Map<Toolpath, number>()
@@ -124,6 +127,9 @@ export function createToolpathCache(
       get bytes() {
         return store.bytes
       },
+      get version() {
+        return store.version
+      },
       clear: () => store.clear(),
     }
   }
@@ -136,6 +142,7 @@ export function createToolpathCache(
       return e.toolpath
     },
     set(planId, planOperationId, inputHash, toolpath) {
+      version++
       const old = entries.get(inputHash)
       if (old !== undefined) {
         entries.delete(inputHash)
@@ -149,6 +156,7 @@ export function createToolpathCache(
       evict()
     },
     remember(planId, planOperationId, inputHash) {
+      version++
       lastHash.set(key(planId, planOperationId), inputHash)
       plans.add(planId)
     },
@@ -174,7 +182,11 @@ export function createToolpathCache(
     get bytes() {
       return bytes
     },
+    get version() {
+      return version
+    },
     clear() {
+      version++
       entries.clear()
       lastHash.clear()
       plans.clear()

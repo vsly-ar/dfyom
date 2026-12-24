@@ -128,6 +128,27 @@ describe('Library', () => {
     expect(rs.map((r) => r.isOk())).toEqual([true, false])
   })
 
+  it('DF1259: the version rises with every change, also one found by re-reading', async () => {
+    const { lib, storage } = await open([{ kind: 'stock', id: 'a', content: stored('a') }])
+    let last = lib.version
+    const rises = async (change: () => Promise<unknown>) => {
+      await change()
+      expect(lib.version).toBeGreaterThan(last)
+      last = lib.version
+    }
+    await rises(() => lib.add(values(stockValues()), { id: 'b', updatedAt: T0 }))
+    await rises(() => lib.update('b', 1, values(stockValues()), T1))
+    await rises(() => lib.remove('stock', 'b'))
+    // changed on disk by another app: no change is emitted
+    expectOk(await storage.remove('stock', 'a', 1))
+    await rises(() => lib.update('a', 1, values(stockValues()), T1))
+    expect(lib.lookup('stock', 'a').state).toBe('missing')
+    await rises(() => lib.reloadAll())
+    lib.list('stock')
+    lib.lookup('stock', 'a')
+    expect(lib.version).toBe(last)
+  })
+
   it('a throwing listener does not break the write', async () => {
     const { lib } = await open()
     lib.subscribe(() => {

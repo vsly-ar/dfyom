@@ -287,6 +287,14 @@ An edit makes a new plan record, so what is kept per record is computed again, a
 - **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
 - **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
 
+### The pending set
+
+`project.pending.get`, `plan.operation.list` and each `plan.toolpath.get` read the pending changes ([apply.md](apply.md#what-is-pending)). The dispatcher keeps the last set while nothing it was derived from has changed (hardening DF1259): the document, the baseline, the marks of the open scan, and what the sources read besides.
+
+- **A source states what it reads** (`PendingSource.reads`): the `version` of the toolpath cache and of the library, which rise with every change that may alter an answer; the evaluation of each plan's part itself; the trusted-setup setting; the planner's flags. While one source states nothing, the set is derived on every read.
+- A set derived during a trap of the 2D library is not kept.
+- **Tests:** `kept-answers.test.ts` changes each of these with the document as it is and compares every source with itself before; whoever makes a source read something more adds it to `reads` and there.
+
 ## Long-running commands (jobs)
 
 - `dispatch` of a `job` returns `{ jobId }` once started; the queue is released immediately.

@@ -2,6 +2,7 @@
 // list (resume-points.test.ts).
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
+import type { Services } from '../commands/context'
 import { createDispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
@@ -81,19 +82,20 @@ export async function planOf(
       return Promise.resolve(Ok({ filePath: target }))
     },
   }
+  const services: Services = {
+    workers,
+    region2d,
+    library: s.library,
+    toolpaths: createToolpathCache(),
+    exportFiles: files,
+    ...(evaluated ? { evaluations } : {}),
+  }
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),
     doc: s.d.doc,
     revision: s.d.revision,
     ids: fakeIds(),
-    services: {
-      workers,
-      region2d,
-      library: s.library,
-      toolpaths: createToolpathCache(),
-      exportFiles: files,
-      ...(evaluated ? { evaluations } : {}),
-    },
+    services,
   })
   evaluations.attach(d)
   const query = (name: string, args: object = {}) =>
@@ -102,6 +104,7 @@ export async function planOf(
     expectOk(await d.dispatch(name, { planId, ...args }, ui)).value
   return {
     d,
+    services,
     planId,
     partId: s.partId,
     evaluations,

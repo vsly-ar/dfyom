@@ -34,7 +34,7 @@ const hasChamfers = (plan: PlanDTO): boolean =>
   plan.design.part.operations.some((o) => o.kind === 'chamfer')
 
 /** The evaluation that says what became of the plan's chamfers; undefined while its part is not evaluated. */
-function evaluationOf(
+export function evaluationOf(
   doc: ProjectDoc,
   planId: string,
   { evaluations }: Evaluations,

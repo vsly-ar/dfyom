@@ -4,10 +4,10 @@
 // queries of an unfrozen copy of the document (nothing is kept by record), with nothing kept by
 // content. Heavy: each step computes every answer twice; about 22 s alone.
 // Spec: docs/architecture/commands.md#kept-by-content
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { pendingChanges, type PendingChange } from '../commands/apply'
-import type { QueryContext } from '../commands/context'
+import type { QueryContext, Services } from '../commands/context'
 import { createAppRegistry, PENDING_SOURCES } from '../commands/registry'
 import { line, type Loop, type Region } from '../geometry/2d/model'
 import type { Vec2 } from '../geometry/model'
@@ -15,6 +15,11 @@ import type { SetupWcs } from '../toolpath/wcs'
 import { keptAnswers, keptByContent } from './kept-by-content'
 import { clamps, machineInput, port, queryPlan, ui, type QueryPlan } from './plan-queries.fixture'
 import { moveChecks } from './workholding/kept-check'
+import { airTrimFlag } from './flags'
+import { planOf, rim } from './left-out.fixture'
+import { planInputPending } from './pending'
+import { chamfer, pocket as pocketOn, rect } from '../design/edge-break.fixture'
+import type { Dispatcher } from '../commands/dispatcher'
 import { spotSearches, surfaceSpot } from './z-reference'
 
 const registry = expectOk(createAppRegistry())
@@ -48,7 +53,11 @@ const answer = (p: QueryPlan, run: () => unknown) => {
 }
 
 /** The pending changes of `doc` since `base`, derived once more. */
-function freshPending(p: QueryPlan, doc: typeof p.d.doc, base: typeof p.d.doc): PendingChange[] {
+function freshPending(
+  p: { readonly services: Services },
+  doc: Dispatcher['doc'],
+  base: Dispatcher['doc'],
+): PendingChange[] {
   const design = pendingChanges(doc, base)
   const out = [
     ...design,
@@ -61,6 +70,10 @@ function freshPending(p: QueryPlan, doc: typeof p.d.doc, base: typeof p.d.doc): 
   })
 }
 
+/** The document of the last Apply (the dispatcher's own). */
+const baselineOf = (d: Dispatcher): Dispatcher['doc'] =>
+  (d as unknown as { baselineDoc(): Dispatcher['doc'] }).baselineDoc()
+
 function expectFresh(p: QueryPlan, step: string): void {
   const kept = [1, 2].map(() => ({
     pending: answer(p, () => withoutSource(p.d.applyState.pending())),
@@ -71,8 +84,7 @@ function expectFresh(p: QueryPlan, step: string): void {
       ]),
     ),
   }))
-  const { baselineDoc } = p.d as unknown as { baselineDoc(): typeof p.d.doc }
-  const { doc, base } = structuredClone({ doc: p.d.doc, base: baselineDoc.call(p.d) })
+  const { doc, base } = structuredClone({ doc: p.d.doc, base: baselineOf(p.d) })
   keptAnswers.on = false
   const pending = freshPending(p, doc, base)
   const ctx = {
@@ -319,6 +331,109 @@ describe('answers kept by content (DF1257)', () => {
     expect(await count(() => p.undo())).toBe(0)
     await p.feed(p.pocketOps()[0]!.id, 640)
     expect(await count(() => p.generate())).toBe(1)
+  })
+})
+
+describe('the pending set (DF1259)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('is derived once per edit, however many queries read it', async () => {
+    const p = await queryPlan(SMALL)
+    await p.generate()
+    const derived = vi.spyOn(planInputPending, 'changes')
+    const count = async (edit: () => unknown) => {
+      derived.mockClear()
+      await edit()
+      for (const o of p.ops()) p.query('plan.toolpath.get', { planOperationId: o.id })
+      p.query('plan.operation.list')
+      p.d.applyState.pending()
+      return derived.mock.calls.length
+    }
+    expect(await count(() => undefined)).toBeLessThanOrEqual(1)
+    expect(await count(() => undefined)).toBe(0)
+    expect(await count(() => p.feed(p.pocketOps()[0]!.id, 640))).toBe(1)
+    expect(await count(() => p.services.toolpaths!.clear())).toBe(1)
+  })
+
+  it('each source states what it reads: the same reads give the same changes', async () => {
+    const p = await queryPlan(SMALL)
+    // the last Apply after the plan was made
+    await EDITS['facingApplied']!(p, () => 0.5)
+    // a feed edit whose toolpath is there from before: nothing is pending while it is
+    const op = p.pocketOps()[0]!.id
+    for (const feed of [640, 700]) {
+      await p.feed(op, feed)
+      await p.generate()
+    }
+    await p.feed(op, 640)
+    expect(p.d.applyState.pending()).toEqual([])
+    const { doc } = p.d
+    const flip = (flag: { on: boolean }) => () => Promise.resolve((flag.on = !flag.on))
+    const steps: [name: string, step: () => Promise<unknown>, matters: string][] = [
+      ['trusted setups', () => EDITS['trust']!(p, () => 0), 'plan.inputs'],
+      ['and back', () => EDITS['trust']!(p, () => 0), 'plan.inputs'],
+      ['no air trim', flip(airTrimFlag), 'plan.inputs'],
+      ['and back', flip(airTrimFlag), 'plan.inputs'],
+      ['trusted again', () => EDITS['trust']!(p, () => 0), 'plan.inputs'],
+      ['none generated', () => EDITS['forgotten']!(p, () => 0), 'plan.inputs'],
+      [
+        'a tool changed in the library',
+        () =>
+          p.run('library.tool.update', {
+            id: p.tools.flat6,
+            revision: 1,
+            values: { ...FLAT6, name: 'Flat 6', fluteLength: '24' },
+          }),
+        'plan.libraryFollow',
+      ],
+      [
+        'a tool removed: another one is chosen',
+        () => p.run('library.tool.remove', { id: p.tools.flat6, revision: 2, confirm: true }),
+        'design.toolRechoice',
+      ],
+    ]
+    const look = () => {
+      const design = pendingChanges(doc, baselineOf(p.d))
+      return PENDING_SOURCES.map((x) => ({
+        name: x.name,
+        reads: x.reads!(doc, { services: p.services }),
+        changes: JSON.stringify(x.changes(doc, baselineOf(p.d), design, { services: p.services })),
+      }))
+    }
+    let last = look()
+    for (const [name, step, matters] of steps) {
+      await step()
+      const now = look()
+      now.forEach((x, i) => {
+        const before = last[i]!
+        if (x.reads.every((v, k) => Object.is(v, before.reads[k])))
+          expect(x.changes, `${name}: ${x.name}`).toBe(before.changes)
+        else if (x.name === matters) expect(x.changes, name).not.toBe(before.changes)
+      })
+      const kept = withoutSource(p.d.applyState.pending())
+      expect(kept, name).toEqual(withoutSource(freshPending(p, doc, baselineOf(p.d))))
+      last = now
+    }
+    expect(p.d.doc).toBe(doc)
+  })
+
+  it('follows the evaluation of the plan’s part: a chamfer whose edge is gone', async () => {
+    const p = await planOf([rim, pocketOn(5, rect(50, 30, 60, 40, 3)), chamfer('pocket1')])
+    const op = p.d.doc.plans[p.planId]!.setups[0]!.operations[0]!.id
+    await p.run('plan.operation.update', { planOperationId: op, stickout: '30' })
+    await p.generate()
+    const both = () => {
+      const kept = withoutSource(p.d.applyState.pending())
+      expect(kept).toEqual(withoutSource(freshPending(p, p.d.doc, baselineOf(p.d))))
+      return kept.length
+    }
+    // evaluated: all toolpaths are there; not evaluated: the chamfer's is missing
+    expect(both()).toBe(0)
+    const state = vi.spyOn(p.evaluations, 'planState')
+    state.mockReturnValue({ status: 'pending', inputHash: 'x' })
+    expect(both()).toBeGreaterThan(0)
+    state.mockRestore()
+    expect(both()).toBe(0)
   })
 })
 

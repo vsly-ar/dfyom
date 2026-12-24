@@ -64,4 +64,5 @@ it('answers the queries of an edit, and the warning list again, within the limit
   // the slices' limits are for the bundled code; vitest's runs about a third slower
   expect(of('warnings')).toBeLessThan(220) // KE1: 170, before it 287
   expect(again).toBeLessThan(140) // KE2: 100, before it 550
+  expect(of('toolpaths')).toBeLessThan(25) // KE3: 15, before it 66
 })

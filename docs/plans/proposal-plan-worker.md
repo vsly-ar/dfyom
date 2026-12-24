@@ -1,6 +1,6 @@
 # Proposal: a responsive Plan mode with many toolpaths
 
-Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1, KE2) · Tracked as hardening [DF1219](hardening.md#intake-user-feedback-goes-here), slices DF1257–DF1263 (done ones in the [log](hardening-log.md#intake-rows)) · Before it: DF1212 ([log](hardening-log.md#intake-rows), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1–KE3) · Tracked as hardening [DF1219](hardening.md#intake-user-feedback-goes-here), slices DF1257–DF1263 (done ones in the [log](hardening-log.md#intake-rows)) · Before it: DF1212 ([log](hardening-log.md#intake-rows), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
 
 DF1219: with many toolpaths an edit in Plan mode keeps the main process busy for about 0.8 s, in pieces of up to 0.25 s. The row suggests moving the plan queries to a worker.
 

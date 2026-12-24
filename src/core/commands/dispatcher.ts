@@ -73,7 +73,12 @@ import {
 import { inProcessWorkers, JobRun, type JobHandle, type JobState } from './jobs'
 import { defaultPermissionPolicy, type PermissionPolicy } from './permission'
 import type { Registry } from './registry'
-import { failIfTrapped, guardRegion2dTraps, isRegion2dTrap } from '../geometry/2d/traps'
+import {
+  failIfTrapped,
+  guardRegion2dTraps,
+  isRegion2dTrap,
+  keepUnlessTrapped,
+} from '../geometry/2d/traps'
 
 export interface DispatchOptions {
   /** If given, must equal the current revision (else `command.conflict`). */
@@ -227,6 +232,9 @@ class ProjectDispatcher implements Dispatcher {
   /** Last commit per touched record (`parts/<id>`, `snapshots/<id>`, …), for pending provenance. */
   private readonly touched = new Map<string, { source: Source; revision: number }>()
   private lastCommit: { source: Source; revision: number } | undefined
+  /** The last pending set and what it was derived from (`pendingNow`). */
+  private pendingKept:
+    { readonly reads: readonly unknown[]; readonly pending: readonly PendingChange[] } | undefined
   private pendingCache: { doc: ProjectDoc; base: ProjectDoc; changes: PendingChange[] } | undefined
   /**
    * Keys of the consistency scan on open (apply.md § Opening and recovery): pending until the
@@ -291,13 +299,37 @@ class ProjectDispatcher implements Dispatcher {
 
   /**
    * All pending keys: the design diff against the baseline (cached per document pair), the
-   * registry's pending sources (plan inputs, draft plans, library items: they also read the
-   * library and the toolpath cache, so they are derived on every read) and the open scan's
-   * marks; one per key.
+   * registry's pending sources (plan inputs, draft plans, library items) and the open scan's marks;
+   * one per key. Kept while the documents, the marks and all the sources read are the same (DF1259,
+   * docs/architecture/commands.md#the-pending-set).
    */
-  private pendingNow(): PendingChange[] {
+  private pendingNow(): readonly PendingChange[] {
+    const ctx = { services: this.services }
     const doc = this.current
     const base = this.baselineDoc()
+    const reads: unknown[] = [doc, base, this.openMarks]
+    let stated = true
+    for (const p of this.registry.pendingSources) {
+      if (p.reads === undefined) stated = false
+      else reads.push(...p.reads(doc, ctx))
+    }
+    const kept = this.pendingKept
+    if (
+      stated &&
+      kept?.reads.length === reads.length &&
+      kept.reads.every((x, i) => Object.is(x, reads[i]))
+    )
+      return kept.pending
+    return keepUnlessTrapped(
+      this.services.region2d,
+      () => this.derivePending(doc, base),
+      (pending) => {
+        this.pendingKept = stated ? { reads, pending } : undefined
+      },
+    )
+  }
+
+  private derivePending(doc: ProjectDoc, base: ProjectDoc): readonly PendingChange[] {
     const c = this.pendingCache
     let design: PendingChange[]
     if (c !== undefined && c.doc === doc && c.base === base) design = c.changes
