@@ -99,46 +99,45 @@ export function setupToolChanges<T extends WithTool>(
 
 /**
  * The time a tool run's links save (s): the lowered links into its operations after the first
- * (`indices`: the run's positions in the setup). A run's time is its toolpaths' estimates minus
+ * (`ids`: the run's operations in order). A run's time is its toolpaths' estimates minus
  * this, as the setup's is minus the summary's `savedSeconds` (one source: the links summary of
  * `plan.warning.list`, DF64 L3, docs/modes/safe-links.md#where-it-runs).
  */
 export function runLinkSavings(
-  lowered: readonly { readonly index: number; readonly savedSeconds: number }[],
-  indices: readonly number[],
+  lowered: readonly { readonly into: string; readonly savedSeconds: number }[],
+  ids: readonly string[],
 ): number {
-  const own = new Set(indices)
   // links into the run's operations after its first (a cut operation between them is no break, DF135)
-  const first = Math.min(...indices)
+  const own = new Set(ids.slice(1))
   let saved = 0
-  for (const l of lowered) if (own.has(l.index) && l.index !== first) saved += l.savedSeconds
+  for (const l of lowered) if (own.has(l.into)) saved += l.savedSeconds
   return saved
 }
 
 /**
  * The time a tool run's raised runs add (s, DF225 T2): the travel pass's raised runs inside its
- * operations (`indices`: the run's positions in the setup). Added to the run's time as its links'
+ * operations (`ids`). Added to the run's time as its links'
  * savings are subtracted; the setup's adds the summary's `raisedSeconds`.
  */
 export function runRaisedSeconds(
-  raised: readonly { readonly index: number; readonly seconds: number }[],
-  indices: readonly number[],
+  raised: readonly { readonly planOperationId: string; readonly seconds: number }[],
+  ids: readonly string[],
 ): number {
-  const own = new Set(indices)
+  const own = new Set(ids)
   let added = 0
-  for (const r of raised) if (own.has(r.index)) added += r.seconds
+  for (const r of raised) if (own.has(r.planOperationId)) added += r.seconds
   return added
 }
 
 /** The links summary's per-operation rows the class totals need (`plan.warning.list`). */
 export interface RunLinkRows {
   readonly lowered: readonly {
-    readonly index: number
+    readonly into: string
     readonly savedSeconds: number
     readonly savedLength: number
   }[]
   readonly raisedRuns: readonly {
-    readonly index: number
+    readonly planOperationId: string
     readonly seconds: number
     readonly length: number
   }[]
@@ -148,28 +147,28 @@ export interface RunLinkRows {
  * A tool run's time and length per role class (DF225 U2, docs/modes/plan-v0.1.md#time-and-length-by-class):
  * its toolpaths' `stats.byClass`, the non-cutting class less what its lowered links save and plus
  * what its raised runs add (the links and the raised runs are rapids: `approach`, `retract`,
- * `traverse`), as the run's time. `indices`: the run's positions in the setup; `links`: the setup's
+ * `traverse`), as the run's time. `ids`: the run's operations in order; `links`: the setup's
  * rows, absent while its links are unknown (the toolpaths as generated). A setup's totals are the
  * sum of its runs' (links never cross a tool change).
  */
 export function runClassStats(
   stats: readonly ClassStats[],
   links: RunLinkRows | undefined,
-  indices: readonly number[],
+  ids: readonly string[],
 ): ClassStats {
   const sum = stats.reduce(addClassStats, NO_CLASS_STATS)
-  if (links === undefined || indices.length === 0) return sum
-  const own = new Set(indices)
-  const first = Math.min(...indices)
+  if (links === undefined || ids.length === 0) return sum
+  const own = new Set(ids)
+  const first = ids[0]
   let seconds = sum.nonCutting.seconds
   let length = sum.nonCutting.length
   for (const l of links.lowered)
-    if (own.has(l.index) && l.index !== first) {
+    if (own.has(l.into) && l.into !== first) {
       seconds -= l.savedSeconds
       length -= l.savedLength
     }
   for (const r of links.raisedRuns)
-    if (own.has(r.index)) {
+    if (own.has(r.planOperationId)) {
       seconds += r.seconds
       length += r.length
     }

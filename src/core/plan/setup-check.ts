@@ -70,7 +70,9 @@ export const withToolpaths = (
   ...links,
   toolpaths: programToolpaths(
     generated,
-    links.links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
+    links.links.flatMap((l) =>
+      l.edit === undefined ? [] : [{ index: l.index, from: l.from, ...l.edit }],
+    ),
     links.raised,
   ),
 })

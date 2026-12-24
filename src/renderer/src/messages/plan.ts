@@ -3383,7 +3383,10 @@ export const FINDING_TITLES: Readonly<
     rules: { cutPassChanged: 'Mark as cut no longer fits' },
   },
   'plan.links.clampHeightUnknown': { default: 'Clamp height not set' },
-  'plan.links.collision': { default: 'Link hits material' },
+  'plan.links.collision': {
+    default: 'Link hits material',
+    rules: { slantedEntry: 'Slanted way down' },
+  },
   'plan.travel': {
     default: 'Travel through material',
     rules: {
