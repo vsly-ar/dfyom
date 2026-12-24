@@ -3204,6 +3204,7 @@ export const FINDING_TITLES: Readonly<
       more: 'Not cut in Plan',
       partly: 'Not cut in Plan',
       unmade: 'Edge partly sharp',
+      beside: 'Bevel ends at a wall',
       beforeWall: 'Edge not cut yet',
       cutBefore: 'Cut by an earlier version',
     },

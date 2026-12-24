@@ -28,7 +28,9 @@ import {
 import type { EdgeBreakResult, UncutReason } from './edge-break-bevels'
 import type { PlacedMesh } from './operations'
 import { loopChamferEdgeLoops, nearChosenLoop } from './outline'
+import { runKey, wallsBeside, type BesideWalls } from './edge-walls'
 import type { PartEdge } from './part-edges'
+import { bevelOf } from './run-bevels'
 import { stockEdgeLeft } from './stock-edge'
 import { dot, offShape, surfaceParts, surfaceShapes } from './surface-shape'
 import { keptWall } from './wall-chamfer'
@@ -319,13 +321,16 @@ export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
             : stockEdgeLeft(op).length > 0
         if (!named) continue
       }
-      if (result.none !== undefined) out.push(stale(op, result.none, edge))
       const named = chosenRuns(op, edge, runs, input)
+      if (result.none !== undefined) out.push(stale(op, result.none, edge))
       if (result.bevel === 'none' || named.why !== undefined) continue
       // without those whose bevel cannot be made
       const chosen = { runs: result.runs ?? named.runs }
       if (result.failed !== undefined)
         out.push(sharpStretch(op, result.failed, named.runs, chosen.runs))
+      const walls =
+        result.beside === undefined ? undefined : wallsBeside(chosen.runs, bevelOf(op).width)
+      if (walls !== undefined) out.push(besideWall(op, walls, chosen.runs))
       if (result.uncut !== undefined) out.push(notCut(op, result.uncut))
       else if (result.missed !== undefined) {
         const of = chosen.runs.reduce((n, r) => n + r.length, 0)
@@ -385,9 +390,9 @@ function sharpStretch(
   all: readonly PartEdge[],
   kept: readonly PartEdge[],
 ): DfmWarning {
-  const bevelled = new Set(kept)
+  const bevelled = new Set(kept.map(runKey))
   const longest = all
-    .filter((r) => !bevelled.has(r))
+    .filter((r) => !bevelled.has(runKey(r)))
     .reduce((a, b) => (b.length > a.length ? b : a))
   const [sharp, of] = [tenth(failed), tenth(all.reduce((n, r) => n + r.length, 0))]
   return {
@@ -397,6 +402,24 @@ function sharpStretch(
     operation: op.id,
     parameter: 'edgeOf',
     params: { edgeOf: op.edgeOf, sharp, of, at: middle(longest).map(tenth) },
+  }
+}
+
+/** DF1342: walls nearer to the edge than the bevel's width: it ends at them, as it is drawn. */
+function besideWall(op: ChamferGeometry, walls: BesideWalls, all: readonly PartEdge[]): DfmWarning {
+  const [length, of] = [tenth(walls.length), tenth(all.reduce((n, r) => n + r.length, 0))]
+  const { width } = walls
+  const at = walls.at.map(tenth)
+  return {
+    code: 'dfm.edgeBreakBeside',
+    severity: 'info',
+    message:
+      `${op.id}: along ${length} of ${of} mm of its edge, near (${at.join(', ')}), its bevel ends at ` +
+      `a wall nearer than it is wide${width === undefined ? '' : `; ${width} mm fits whole`}`,
+    operation: op.id,
+    parameter: 'edgeOf',
+    params: { edgeOf: op.edgeOf, length, of, at, ...(width === undefined ? {} : { width }) },
+    ...(width === undefined ? {} : { suggestion: { relation: 'atMost', value: width } }),
   }
 }
 

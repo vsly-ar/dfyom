@@ -27,6 +27,7 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
+import { PAST, wallCut, wallsBeside } from './edge-walls'
 import type { PartEdge } from './part-edges'
 import type { Triangulate } from './prism'
 import { dot, surfaceShapes, type SurfaceShape } from './surface-shape'
@@ -59,8 +60,6 @@ export function bevelOf(op: ChamferGeometry): {
   return { width: (op.diameter - op.edgeDiameter) / 2, cot }
 }
 
-/** How far a bevel goes on past the line where it meets the face (mm). */
-const PAST = 1e-3
 /** A curved bevel has this many flats from the edge to the face. */
 const ACROSS = 8
 /** Its sections round an arc are at most this far apart (radians). */
@@ -213,7 +212,8 @@ interface WallEnd {
  * DF1329: the end of a bevel along the walls whose foot starts at the end of its run (`foot`, the
  * mesh's points): a wall may turn within the bevel's width, and an arc's chords lie inside it.
  * `out`: the way along the run into the wall. Undefined where the foot does not reach the width
- * `limit` going into the material all the way: no section follows it.
+ * `limit` going into the material all the way: no section follows it. Where it turns along the run
+ * before that (DF1342) the section follows it so far: the wall there is cut out of the bevel.
  */
 export function endAtWalls(
   foot: readonly Vec2[],
@@ -222,6 +222,7 @@ export function endAtWalls(
   limit: number,
 ): WallEnd | undefined {
   const at: { d: number; a: number }[] = []
+  let turned = false
   for (const q of foot) {
     const f = add(q, s.p, -1)
     const [d, a] = [dot2(f, s.m), dot2(f, s.t) * out]
@@ -229,13 +230,15 @@ export function endAtWalls(
     if (last !== undefined && d < last.d - 1e-9) return undefined
     // a wall along the run ends no section but at its corner
     if (last !== undefined && d < last.d + BEND) {
-      if (Math.abs(a - last.a) > BEND) return undefined
-      continue
+      if (Math.abs(a - last.a) <= BEND) continue
+      turned = true
+      break
     }
     at.push({ d, a })
     if (d >= limit) break
   }
-  if (at.length < 2 || Math.abs(at[0]!.d) > SAME || at.at(-1)!.d < limit) return undefined
+  if (at.length < 2 || Math.abs(at[0]!.d) > SAME) return undefined
+  if (!turned && at.at(-1)!.d < limit) return undefined
   const slopes = at.slice(1).map((x, i) => (x.a - at[i]!.a) / (x.d - at[i]!.d))
   // the clearance is square to the wall
   const clear = (slope: number) => FLOOR_CLEARANCE * Math.hypot(1, slope)
@@ -244,7 +247,8 @@ export function endAtWalls(
     a: a - Math.max(...slopes.slice(Math.max(0, i - 1), i + 1).map(clear)),
   }))
   return {
-    shift: (d) => {
+    shift: (over) => {
+      const d = turned ? Math.min(over, places.at(-1)!.d) : over
       const i = Math.max(
         0,
         Math.min(
@@ -255,7 +259,7 @@ export function endAtWalls(
       const [x, y] = [places[i]!, places[i + 1]!]
       return out * (x.a + ((y.a - x.a) * (d - x.d)) / (y.d - x.d))
     },
-    bends: places.slice(1, -1).map((x) => x.d),
+    bends: places.slice(1, turned ? undefined : -1).map((x) => x.d),
   }
 }
 
@@ -523,9 +527,15 @@ export function runBevelSolids(
       where: 'runBevelSolids',
     })
   const local = (mesh: LabelledMesh): LocalMesh => ({ mesh, at: [0, 0, 0] })
+  // the walls beside the edge stand (DF1342)
+  const beside = wallsBeside(runs, width)
+  const cut =
+    beside === undefined
+      ? []
+      : wallCut(beside.feet, 2 * width + 1, besideHeights(runs, width * cot), label).map(local)
   // a bottom chamfer keeps off the tabs that hold the part (E4b)
   if (!isLoopChamfer(op) || op.edge.tabs === undefined)
-    return Ok(localSolids(op.id, table, { removal: meshes.map(local) }))
+    return Ok(localSolids(op.id, table, { removal: meshes.map(local), cut }))
   const [u, v] = op.edge.shape.center
   const deep = -input.stock.thickness - input.stock.length - input.stock.width
   const levels = [
@@ -535,9 +545,15 @@ export function runBevelSolids(
   return tabMasks(op, levels, label, triangulate).map((masks) =>
     localSolids(op.id, table, {
       removal: meshes.map(local),
-      cut: masks.map((mesh): LocalMesh => ({ mesh, at: [u, v, 0] })),
+      cut: [...cut, ...masks.map((mesh): LocalMesh => ({ mesh, at: [u, v, 0] }))],
     }),
   )
+}
+
+/** From below every bevel to above every solid that makes one. */
+const besideHeights = (runs: readonly PartEdge[], depth: number): readonly [number, number] => {
+  const heights = runs.flatMap((r) => r.points.map((p) => p[2]))
+  return [Math.min(...heights) - 3 * depth - 3, Math.max(OVERSHOOT, ...heights) + 1]
 }
 
 /** A section's bottom with more places on it. */

@@ -341,12 +341,13 @@ export function leftOutFindings(
       })
   }
   return breaks.flatMap((r) => {
+    const unmade = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakPartly')
+    const beside = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakBeside')
     const own = said.find(
       (w) =>
         w.operation === r.operation &&
         (w.code === 'dfm.edgeBreakStale' || w.code === 'dfm.edgeBreakNotCut'),
     )
-    const unmade = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakPartly')
     if (out.includes(r))
       return finding(
         r,
@@ -366,6 +367,25 @@ export function leftOutFindings(
             sharp: Number(unmade.params['sharp']),
             of: Number(unmade.params['of']),
           })),
+      // DF1342: the bevel ends at a wall, in the design too; a finding of a plan has no lists
+      ...(beside === undefined
+        ? []
+        : finding(r, 'beside', beside.message, besideParams(beside.params)).map((w) => ({
+            ...w,
+            severity: 'info' as const,
+          }))),
     ]
   })
+}
+
+function besideParams(p: Readonly<Record<string, unknown>>): Record<string, number> {
+  const [x, y] = p['at'] as readonly number[]
+  const { length, of, width } = p
+  return {
+    length: Number(length),
+    of: Number(of),
+    x: x!,
+    y: y!,
+    ...(width === undefined ? {} : { width: Number(width) }),
+  }
 }

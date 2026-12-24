@@ -506,6 +506,10 @@ const PartEdgeSchema = exactSchema<PartEdge>()(
       .tuple([z.array(Vec2Schema).readonly(), z.array(Vec2Schema).readonly()])
       .readonly()
       .exactOptional(),
+    beside: z
+      .array(z.tuple([Vec2Schema, Vec2Schema]).readonly())
+      .readonly()
+      .exactOptional(),
     points: z.array(Vec3Schema).readonly(),
     element: ElementSchema.nullable(),
     length: z.number(),
@@ -522,6 +526,7 @@ const EdgeBreakResultSchema = exactSchema<EdgeBreakResult>()(
     missed: z.number().exactOptional(),
     steep: z.number().exactOptional(),
     failed: z.number().exactOptional(),
+    beside: z.number().exactOptional(),
     runs: z.array(PartEdgeSchema).readonly().exactOptional(),
   }),
 )

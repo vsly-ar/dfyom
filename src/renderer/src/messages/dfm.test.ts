@@ -42,6 +42,21 @@ describe('dfm messages', () => {
     expect(dfmMessages.title(w({ code: 'dfm.newer' as DfmWarning['code'] }))).toBe('Check')
   })
 
+  // DF1342
+  it('a wall beside a bevelled edge: along which length, where, and the width that fits', () => {
+    const params = { edgeOf: 'pocket1', length: 30, of: 100, at: [50, 15] }
+    const text = (more: object) =>
+      dfmMessages.text(
+        w({ code: 'dfm.edgeBreakBeside', severity: 'info', params: { ...params, ...more } }),
+        'mm',
+        names,
+      )
+    expect(text({ width: 1.45 })).toBe(
+      'The bevel ends at a wall along 30 mm of 100 mm, near (50 mm, 15 mm). Up to 1.45 mm wide it fits beside it.',
+    )
+    expect(text({})).toBe('The bevel ends at a wall along 30 mm of 100 mm, near (50 mm, 15 mm).')
+  })
+
   it('renders every code in mm and inch, never the core fallback', () => {
     for (const code of DFM_WARNING_CODES) {
       const text = dfmMessages.text(w({ code }), 'inch', names)

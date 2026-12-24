@@ -77,20 +77,36 @@ const side = (edgeSide: string): [string, object] => [
   { width: '0.8', targets: [{ edgeOf: 'line1', edgeSide }] },
 ]
 
-describe('a groove whose edge a pocket lowers to a narrow strip (DF1336)', () => {
+// in the strip the part's bevel ends at the pocket's wall; the V-bit's cone does not fit before it
+describe('a groove whose edge a pocket lowers to a narrow strip (DF1336, DF1342)', () => {
   it.each([
     ['through', '7', 'left'],
     ['through', '7', 'right'],
     ['5', '7', 'left'],
     ['5', '7.4', 'right'],
-  ])('depth %s, pocket %s wide, %s side: sharp in the pocket only', async (depth, width, s) => {
+  ])('depth %s, pocket %s wide, %s side: bevelled up to its wall', async (depth, width, s) => {
     const r = await cut(CHAMFER, vbit('4'), build([line(depth), over(width), side(s)]))
-    const y = s === 'left' ? 33 : 27
-    const sharp = agreed(r, 0.8, 3, (_, v) => Math.abs(v - y) < 0.01)
-    expect(sharp).toHaveLength(1)
-    expect(sharp[0]!.face).toBe('pocket1.floor')
-    // the two stretches beside the pocket are cut, but for what its wall keeps the cone from
-    expect(r.sharp).toBeLessThan(2)
+    expect(r.errors).toEqual([])
+    const made = breakOf(r)
+    expect(made).toMatchObject({ bevel: 'runs' })
+    expect(made).not.toHaveProperty('failed')
+    // between the pocket's corners the strip is narrower than the bevel
+    const strip = made.runs!.filter((x) => x.face === 'pocket1.floor')
+    expect(strip).toHaveLength(1)
+    expect(made.beside).toBeGreaterThan(24)
+    expect(made.beside).toBeLessThan(lengthOf(strip) + 1e-6)
+    const { warnings } = r.setup!.query('plan.warning.list', { planId: r.planId! }) as {
+      warnings: PlanWarning[]
+    }
+    const room = Number(width) / 2 - 3
+    expect(warnings.find((w) => w.rule === 'beside')?.params).toMatchObject({
+      length: Math.round(made.beside! * 10) / 10,
+      width: Math.floor((room - 0.015) * 20) / 20,
+    })
+    // the V-bit leaves the strip, but for its ends, and says so; it cuts nothing of the part
+    expect(r.sharp).toBeGreaterThan(made.beside! - 1)
+    expect(r.sharp).toBeLessThan(lengthOf(strip) + 3)
+    expect(overPart(r, CHAMFER, 0.8).below).toBeLessThan(0.03)
   })
 
   it('the program: both ends bevelled, nothing in the pocket, no rapid in material', async () => {

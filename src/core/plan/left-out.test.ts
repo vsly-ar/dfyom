@@ -6,13 +6,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { chamfer, pocket, rect, region2d } from '../design/edge-break.fixture'
+import { chamfer, noBevelAt, pocket, rect, region2d } from '../design/edge-break.fixture'
 import type { EvaluationService } from '../design/evaluation'
 import type { EdgeBreakResult } from '../geometry/edge-break-bevels'
+import { loadManifold } from '../geometry/manifold'
+import type { Vec3 } from '../geometry/model'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
 import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
 import { CHAMFER, on, planOf, rim, step, ui, type Features } from './left-out.fixture'
+
+/** On the bevel of the rim's front side. */
+const RIM_FRONT: Vec3 = [50, 19.9, -0.1]
 
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
@@ -46,26 +51,6 @@ const CASES: [rule: string, title: string, features: Features][] = [
     ],
   ],
   [
-    'failed',
-    'its bevel cannot be made',
-    [
-      [
-        'line',
-        {
-          paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }],
-          depth: '5',
-          on: 'stock.top',
-        },
-      ],
-      pocket(1, rect(50, 30, 30, 6.8, 3)),
-      // one stretch only; of the whole edge just this one stays sharp (chamfer-unmade.test.ts)
-      chamfer('line1', {
-        edgeSide: 'left',
-        at: { face: 'pocket1.floor', ends: ['pocket1.corner[2]', 'pocket1.corner[3]'] },
-      }),
-    ],
-  ],
-  [
     'sides',
     'its picked sides are gone',
     [
@@ -78,8 +63,8 @@ const CASES: [rule: string, title: string, features: Features][] = [
 ]
 
 describe('a chamfer that is not cut (RE4)', () => {
-  const leftOut = async (rule: string, features: Features) => {
-    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))])
+  const leftOut = async (rule: string, features: Features, solids = loadManifold) => {
+    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))], { solids })
     const op = p.op()
     expect(op).toBeDefined()
     const operations = await p.generate()
@@ -108,6 +93,10 @@ describe('a chamfer that is not cut (RE4)', () => {
   it.each(CASES.filter(([rule]) => !slow(rule)))('%s: %s', (rule, _title, features) =>
     leftOut(rule, features),
   )
+  it('failed: its bevel cannot be made', () =>
+    leftOut('failed', [rim, chamfer('pocket1', { sides: [0] })], async () =>
+      (await loadManifold()).map((k) => noBevelAt(k, RIM_FRONT)),
+    ))
   // the slope's own passes, generated twice: 4 s alone
   it.each(CASES.filter(([rule]) => slow(rule)))(
     '%s: %s',
