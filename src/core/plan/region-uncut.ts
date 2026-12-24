@@ -172,16 +172,21 @@ function uncutRegions(
   const narrow: Vec2[] = []
   const noCut: Vec2[] = []
   const missed = new Set(o.room.missed)
+  const kept = keptOut(plan, c)
+  // the operation's own moves mostly answer
+  const first = [c, ...cutters.filter((x) => x !== c)]
   for (const piece of o.region.pieces) {
     const tooNarrow = missed.has(piece)
     // `cellsUncut` says what a pattern's drawing keeps
     if (tooNarrow && cells) continue
-    const points = samples(piece, o.sides).filter((p) => tooNarrow || !held(plan, c, p))
+    // most regions are settled by the operation's own moves, without all their points
+    if (!tooNarrow && sweeps(c, piece, o.sides, depth, kept)) continue
+    const points = samples(piece, o.sides).filter((p) => tooNarrow || !kept(p))
     if (points.length === 0) continue
     const need = Math.max(1, Math.ceil((tooNarrow ? TAKEN : NO_CUT) * points.length))
     let hit = 0
     const cut = points.some((p) => {
-      if (cutters.some((x) => goesOver(x, p, depth))) hit++
+      if (first.some((x) => goesOver(x, p, depth))) hit++
       return hit >= need
     })
     if (cut || cutters.some((x) => counted(port, x, c, g, piece, tooNarrow, geometry))) continue
@@ -269,18 +274,26 @@ function counted(
   })
 }
 
-/** Whether workholding keeps the tool of `c` away from `p` (face frame). */
-function held(plan: LoadedPlan, c: Cutter, p: Vec2): boolean {
+/** Whether workholding keeps the tool of `c` away from a point (face frame). */
+function keptOut(plan: LoadedPlan, c: Cutter): (p: Vec2) => boolean {
   const { prisms, margin } = setupWorkholding(c.setup, plan)
-  if (prisms.length === 0) return false
+  if (prisms.length === 0) return () => false
   const { wcs } = c
-  // footprints are in the setup frame: turned, not shifted by the work zero
-  const q = wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
-  return prisms.some((x) => pointDistance(x.footprint, q) < margin + 2 * c.radius)
+  return (p) => {
+    // footprints are in the setup frame: turned, not shifted by the work zero
+    const q = wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
+    return prisms.some((x) => pointDistance(x.footprint, q) < margin + 2 * c.radius)
+  }
 }
 
 /** Points spread over `piece` within `sides`. */
 function samples(piece: RegionPiece, sides: FaceRect): Vec2[] {
+  const one: Region = { pieces: [piece] }
+  return grid(piece, sides).filter((p) => regionContains(one, p))
+}
+
+/** The grid `samples` keeps the points inside `piece` of. */
+function grid(piece: RegionPiece, sides: FaceRect): Vec2[] {
   const one: Region = { pieces: [piece] }
   const { min, max } = chainBounds(piece.outer.elements)!
   const [x0, y0] = sides.at ?? [0, 0]
@@ -292,14 +305,37 @@ function samples(piece: RegionPiece, sides: FaceRect): Vec2[] {
   const [nx, ny] = [count(hi[0] - lo[0]), count(hi[1] - lo[1])]
   const out: Vec2[] = []
   for (let j = 0; j < ny; j++)
-    for (let i = 0; i < nx; i++) {
-      const p: Vec2 = [
+    for (let i = 0; i < nx; i++)
+      out.push([
         lo[0] + ((i + 0.5) / nx) * (hi[0] - lo[0]),
         lo[1] + ((j + 0.5) / ny) * (hi[1] - lo[1]),
-      ]
-      if (regionContains(one, p)) out.push(p)
-    }
+      ])
   return out
+}
+
+/**
+ * Whether the moves of `c` go over enough of `piece` whatever its points are: what `NO_CUT` asks of
+ * the whole grid, so never less than of the points inside. Most regions need no more than this.
+ */
+function sweeps(
+  c: Cutter,
+  piece: RegionPiece,
+  sides: FaceRect,
+  depth: number,
+  kept: (p: Vec2) => boolean,
+): boolean {
+  if (c.path === undefined) return false
+  const one: Region = { pieces: [piece] }
+  const all = grid(piece, sides)
+  const need = Math.max(1, Math.ceil(NO_CUT * all.length))
+  // from the middle row on: the first rows of a round region are mostly outside it
+  const mid = all.length >> 1
+  let hit = 0
+  for (let k = 0; k < all.length; k++) {
+    const p = all[(mid + k) % all.length]!
+    if (goesOver(c, p, depth) && regionContains(one, p) && !kept(p) && ++hit >= need) return true
+  }
+  return false
 }
 
 /** The place a finding names: the middle of `piece`, or the point nearest to it inside. */
