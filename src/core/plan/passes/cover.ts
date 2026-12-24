@@ -1,5 +1,6 @@
 /**
- * The covering finish of a facing (FP1, DF1356): a pattern its floor pass cuts over the whole face
+ * The covering finish of a facing (FP1, DF1356; rings FP2, DF1357; outline rings FP3,
+ * DF1358): a pattern its floor pass cuts over the whole face
  * down to its size, with the flat end of the tool. This file: which floor patterns cover, their
  * defaults and the checks of their values; what stands around the face is `plan/cover-findings.ts`,
  * the path `toolpath/cover.ts`.
@@ -10,7 +11,7 @@
 import type { ToolpathTool } from '../../toolpath/model'
 
 /** The floor patterns that cover the face. */
-export const COVER_PATTERNS = ['crosshatch'] as const
+export const COVER_PATTERNS = ['crosshatch', 'rings', 'outlineRings'] as const
 export type CoverPattern = (typeof COVER_PATTERNS)[number]
 
 export const isCoverPattern = (p: string | undefined): p is CoverPattern =>
@@ -27,6 +28,11 @@ export const COVER_STEPOVER_MAX = 0.9
 export const CROSS_ANGLE = 45
 /** The least angle between a crosshatch's two sets (degrees). */
 export const CROSS_ANGLE_MIN = 15
+/** The farthest the rings' centre may be moved along an axis (mm): the arcs' radii stay exact. */
+export const COVER_CENTRE_MAX = 1000
+/** Outline rings: how long they stay round, 2 by default (`t^morph` is the outline's part). */
+export const COVER_MORPH = 2
+export const COVER_MORPH_RANGE = [0.5, 4] as const
 /** How far past half a stepover the rows run, for the offsets' tolerance (mm). */
 const COVER_ROOM = 0.02
 
@@ -55,7 +61,7 @@ export function crossAngle(a: number, b: number): number {
 
 export interface CoverIssue {
   /** The floor pass's field. */
-  readonly field: 'stepover' | 'floorAllowance' | 'angle2' | 'floorPattern'
+  readonly field: 'stepover' | 'floorAllowance' | 'angle2' | 'floorPattern' | 'centreX' | 'centreY'
   readonly rule: string
   readonly message: string
   readonly params: Readonly<Record<string, string | number>>
@@ -65,7 +71,13 @@ const fmt = (n: number) => +n.toFixed(3)
 
 /** The checks of a covering pattern's own params on a facing `depth` deep (errors). */
 export function coverIssues(
-  r: { readonly leave: number; readonly angle?: number; readonly angle2?: number },
+  r: {
+    readonly leave: number
+    readonly angle?: number
+    readonly angle2?: number
+    readonly centreX?: number
+    readonly centreY?: number
+  },
   depth: number,
 ): CoverIssue[] {
   const out: CoverIssue[] = []
@@ -95,6 +107,14 @@ export function coverIssues(
         params: { between, min: CROSS_ANGLE_MIN },
       })
   }
+  for (const field of ['centreX', 'centreY'] as const)
+    if (Math.abs(r[field] ?? 0) > COVER_CENTRE_MAX + 1e-9)
+      out.push({
+        field,
+        rule: 'coverCentre',
+        message: `the centre can be moved ${COVER_CENTRE_MAX} mm at most`,
+        params: { max: COVER_CENTRE_MAX },
+      })
   return out
 }
 

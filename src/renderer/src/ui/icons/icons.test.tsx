@@ -61,6 +61,7 @@ describe('field illustrations', () => {
       'taperAngle',
       'spindle',
       'plunge',
+      'rowAngle',
       'stepover',
       'allowance',
       'floorAllowance',

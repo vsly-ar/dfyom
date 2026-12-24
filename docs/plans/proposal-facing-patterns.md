@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; FP1 is built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; FP1–FP3 are built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -50,13 +50,13 @@ A perfectly square spindle gives the faintest pattern. That can only be judged o
 
 ## The patterns
 
-Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 900 mm/min, from the app's motion-time model at 150 mm/s², pattern only. Paths of patterns not yet built were sketched for this estimate.
+Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 900 mm/min, from the app's motion-time model at 150 mm/s², pattern only. The first three rows are measured on the built patterns, the others sketched for this estimate.
 
 | Pattern                                     | Path            | 436 mm/min | 900 mm/min |
 | ------------------------------------------- | --------------- | ---------- | ---------- |
-| Crosshatch                                  | 5.1 m           | 12.5 min   | 6.6 min    |
-| Concentric rings                            | 2.6 m           | 6.7 min    | 3.8 min    |
-| Outline rings                               | 3.7 m           | 8.7 min    | 4.8 min    |
+| Crosshatch                                  | 5.7 m           | 13.1 min   | 6.6 min    |
+| Concentric rings                            | 3.0 m           | 7.9 min    | 4.3 min    |
+| Outline rings (morph 2)                     | 4.3 m           | 9.9 min    | 4.9 min    |
 | Perlage, swirl (today; spots 12, pitch 6)   | 3.2 m           | 9.2 min    | 5.8 min    |
 | Perlage, touch, pitch 3 / 4 mm, dwell 0.3 s | 704 / 408 spots | 13 / 8 min | the same   |
 | Brush, one way, rows 6 mm, 2000 mm/min      | 1.4 m           | 1.6 min    | –          |
@@ -69,6 +69,8 @@ Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 90
 
 ### Concentric rings
 
+Built; the rules are in [covering-finish.md](../modes/covering-finish.md#rings).
+
 - **Path:** closed circles about the area's centre (moved by **Centre X/Y**), one stepover apart, the first of radius ½ stepover. True arcs (`G2`/`G3`), clipped to the face, out to its farthest corner.
 - **Direction:** inside out, counter-clockwise: climb cutting with the spindle turning clockwise.
 - **Entry and links:** a ramp of at most 3° along the first ring; then a short tangential step at depth, which the next ring cuts over. Clipped arcs link above the face.
@@ -76,11 +78,13 @@ Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 90
 
 ### Outline rings
 
+Built; the rules are in [covering-finish.md](../modes/covering-finish.md#outline-rings). Two of them differ from the text below: the last ring runs on the outline itself (it covers every shape, for about 0.6 m more path), and rings stop at a hole instead of crossing it.
+
 Let c be the centre, ρ the distance from c to the nearest edge, and B(θ) the distance from c to the outline along the ray at angle θ. Ring t (0 < t ≤ 1) is
 
     r(θ, t) = t · [ (1 − w) · ρ + w · B(θ) ],   w = t^p
 
-- Near the centre w ≈ 0: circles of radius t·ρ. At t = 1: exactly the outline. **Morph** p (default 1, 0.5–4): higher keeps the circles round for longer.
+- Near the centre w ≈ 0: circles of radius t·ρ. At t = 1: exactly the outline. **Morph** p (default 2, 0.5–4): higher keeps the circles round for longer.
 - **Rings never cross:** B ≥ ρ, so ∂r/∂t = ρ + (B − ρ)(1 + p)·t^p ≥ ρ > 0.
 - **Spacing:** choose the levels from the outside in, so that the largest radial gap between two rings is exactly the stepover. The distance between rings is never more than the radial gap, so no ridge stays. Elsewhere rings are closer. On 100 × 60 at stepover 2.4: 24 rings, gaps from 0.8 mm (p = 1) or 0.5 mm (p = 3) to 2.4 mm.
 - **Outer ring:** the outline moved inward by i = R · min(⅔, 0.94 · sin(α/2)), α being the sharpest corner. The tool then covers every corner and overhangs the edge by R − i (1 mm for Ø 6).

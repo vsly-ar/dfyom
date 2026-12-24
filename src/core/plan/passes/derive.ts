@@ -96,7 +96,17 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       // DF1002: the floor pattern resolves only with the floor pass (its allowance)
       if (s.floorAllowance === undefined)
         return [{ ...common, id: 'clear', type: 'clear', params: s }]
-      const { floorAllowance, floorPattern, angle, angle2, bothWays, ...main } = s
+      const {
+        floorAllowance,
+        floorPattern,
+        angle,
+        angle2,
+        bothWays,
+        centreX,
+        centreY,
+        morph,
+        ...main
+      } = s
       return [
         { ...common, id: 'clear', type: 'clear', params: main },
         ...floorOf(floorAllowance, {
@@ -104,6 +114,9 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
           ...(angle === undefined ? {} : { angle }),
           ...(angle2 === undefined ? {} : { angle2 }),
           ...(bothWays === undefined ? {} : { bothWays }),
+          ...(centreX === undefined ? {} : { centreX }),
+          ...(centreY === undefined ? {} : { centreY }),
+          ...(morph === undefined ? {} : { morph }),
         }),
       ]
     }

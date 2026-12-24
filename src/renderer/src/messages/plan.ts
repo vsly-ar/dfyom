@@ -1687,6 +1687,7 @@ export const planMessages = {
         // PW15
         centreX: 'Centre X',
         centreY: 'Centre Y',
+        morph: 'Morph',
         waves: 'Waves per turn',
         hub: 'Hub radius',
         spot: 'Spot Ø',
@@ -2025,6 +2026,11 @@ export const planMessages = {
           typical: '0 mm (the middle)',
           more: PLAN_ARTICLES.decorCentre,
         },
+        morph: {
+          what: 'How long the rings stay round on the way out. Higher: circles for longer.',
+          unset: '2, round in the middle (0.5–4)',
+          more: { article: 'pass-strategy', anchor: 'finish-pattern' },
+        },
         waves: {
           what: 'Depth swells per turn of the spiral, between the min and max depth: a rosette.',
           unset: 'None: an even depth, or the seed’s jitter',
@@ -2279,7 +2285,12 @@ export const planMessages = {
     skinToolProfile: 'Profile’s tool',
     // FP1: a facing's floor finish (FloorPass.tsx)
     finishPattern: 'Finish pattern',
-    finishPatterns: { lines: 'Lines', crosshatch: 'Crosshatch' },
+    finishPatterns: {
+      lines: 'Lines',
+      crosshatch: 'Crosshatch',
+      rings: 'Rings',
+      outlineRings: 'Outline rings',
+    },
     floorTool: 'Floor tool',
     floorToolOperation: 'Operation’s tool',
     roughDefault: 'Default',
@@ -3162,6 +3173,8 @@ export const FINDING_TITLES: Readonly<
       coverLeave: 'Floor allowance out of range',
       coverStepover: 'Stepover too wide for the pattern',
       coverAngles: 'Angles too close',
+      coverCentre: 'Centre too far off',
+      coverHull: 'Rings follow the outer shape',
       floorTool: 'Floor pass can’t have its own tool',
       floorLeave: 'Floor allowance too deep',
       notForKind: 'Not for this operation',

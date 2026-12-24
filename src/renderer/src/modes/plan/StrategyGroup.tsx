@@ -111,8 +111,10 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   tipOffset: 'depth',
   strokeLength: 'length',
   boundaryOffset: 'allowance',
-  angle: 'chamfer',
-  angle2: 'chamfer',
+  angle: 'rowAngle',
+  angle2: 'rowAngle',
+  centreX: 'positionX',
+  centreY: 'positionY',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
@@ -139,7 +141,8 @@ type QuantityStrategyKey = Exclude<
 >
 
 /** PW14: a decorative pass's plain numbers (percent, the seed): a scalar field. */
-type DecorNumberKey = 'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed' | 'waves'
+type DecorNumberKey =
+  'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed' | 'waves' | 'morph'
 /** DF234 LZ4: and a laser mark's power (percent) and runs. */
 type NumberKey = DecorNumberKey | 'power' | 'passes'
 const NUMBER_STEP: Record<NumberKey, StepKind> = {
@@ -151,6 +154,7 @@ const NUMBER_STEP: Record<NumberKey, StepKind> = {
   variation: 'small',
   seed: 'small',
   waves: 'small',
+  morph: 'small',
 }
 const isNumberKey = (key: StrategyKey): key is NumberKey => key in NUMBER_STEP
 
@@ -616,7 +620,13 @@ export function StrategyNumber({
       stepKind={NUMBER_STEP[strategyKey]}
       stepKey={`plan.strategy.${strategyKey}`}
       {...(tag !== undefined ? { tag } : {})}
-      illustration={<FieldIcon name={strategyKey === 'seed' ? 'length' : 'allowance'} />}
+      illustration={
+        <FieldIcon
+          name={
+            strategyKey === 'seed' ? 'length' : strategyKey === 'morph' ? 'corner' : 'allowance'
+          }
+        />
+      }
       info={s.tips[strategyKey]}
       readOnly={readOnly}
       messages={messages}

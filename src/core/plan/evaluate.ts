@@ -43,7 +43,13 @@ import {
 } from './feeds'
 import { passShapes } from './passes/derive'
 import { coverFindings } from './cover-findings'
-import { coverReach, coverStepover, coverStepoverIssue, isCoverPattern } from './passes/cover'
+import {
+  coverReach,
+  coverStepover,
+  coverStepoverIssue,
+  isCoverPattern,
+  type CoverPattern,
+} from './passes/cover'
 import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
@@ -856,10 +862,12 @@ function evaluated(
           reach: coverReach(stepover ?? coverStepover(cutter), cutter.diameter),
           overshoot: strategy.overshoot,
           radius: cutter.diameter / 2,
+          pattern: strategy.floorPattern as CoverPattern,
+          stepover: stepover ?? coverStepover(cutter),
         },
         wallsPort,
       ))
-        push(f)
+        push(f, 'plan.check', f.severity)
   }
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
   if (slot !== undefined && slotLimit !== undefined && 'stepdown' in slotLimit) {

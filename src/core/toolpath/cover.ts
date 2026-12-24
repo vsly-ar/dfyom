@@ -1,7 +1,7 @@
 /**
  * The covering finish of a facing (FP1, DF1356): a pattern over the whole face at one Z, cut from
- * the leave down to the face. Crosshatch: two sets of parallel rows. A new pattern gives its
- * strokes to `coverMoves`, which enters, links and lifts for all of them.
+ * the leave down to the face. Crosshatch: two sets of parallel rows; rings: `rings.ts`, `outline-rings.ts`. A pattern
+ * gives its strokes to `coverMoves`, which enters, links and lifts for all of them.
  * Doc: docs/modes/covering-finish.md
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
@@ -10,23 +10,52 @@ import { noSteps, type Steps } from '../workers/steps'
 import { BESIDE_MARGIN } from './beside-stock'
 import { commonIssues, cutTop, passSteps, toolpath } from './common'
 import { clipLine, flattenRegion, rows, segmentInside } from './decor-geometry'
-import { enterRow } from './facing'
+import { enterRow, FACING_RAMP_ANGLE } from './facing'
 import { facingRegion } from './keep-out'
 import { TRAVEL_MARGIN } from './material-check'
 import type { FacingCover, FacingInput, Toolpath } from './model'
-import { MoveBuilder } from './path'
+import {
+  flat,
+  MoveBuilder,
+  segLength,
+  segPoint,
+  segReverse,
+  segSlice,
+  slope,
+  walkRing,
+  type Seg,
+} from './path'
+import { outlineRingSet } from './outline-rings'
+import { ringSet } from './rings'
 
-/** A cut at the pattern's Z: its points, entered at the first and left at the last. */
-export type CoverStroke = readonly Vec2[]
+/** A cut at the pattern's Z, entered at its start and left at its end. */
+export interface CoverStroke {
+  readonly segs: readonly Seg[]
+  /** A ring: it ends where it starts, and the ring after it is a step away at depth. */
+  readonly closed?: true
+}
 
 /** How far (mm) past the tool's clearance from the stock's side a stroke starts beside it. */
 const BESIDE_ROOM = 0.05
+/** An arc starts beside the stock when that is at most this many tool Ø away (else it ramps in). */
+const ARC_WAY = 2
+/** The ramp of a stroke's entry over the face. */
+const RAMP = Math.tan((FACING_RAMP_ANGLE * Math.PI) / 180)
+
+/** Where a stroke starts and ends. */
+export const strokeStart = (s: CoverStroke): Vec2 => segPoint(s.segs[0]!, 0)
+export const strokeEnd = (s: CoverStroke): Vec2 => segPoint(s.segs.at(-1)!, 1)
+
+const row = (from: Vec2, to: Vec2): CoverStroke => ({ segs: [{ kind: 'line', from, to }] })
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(b[0] - a[0], b[1] - a[1])
 
 /** The pattern's full sets, each covering the face alone, in cutting order. */
 export function coverSets(cover: FacingCover, stepover: number): CoverStroke[][] {
   const loops = flattenRegion(cover.area)
+  if (cover.pattern === 'rings') return [ringSet(loops, cover.centre, stepover, cover.cw === true)]
+  if (cover.pattern === 'outlineRings')
+    return [outlineRingSet(cover.face, loops, stepover, cover.morph, cover.cw === true)]
   return cover.angles.map((a) => rowSet(loops, a, stepover, cover.oneWay === true))
 }
 
@@ -41,19 +70,19 @@ export function rowSet(
   oneWay: boolean,
 ): CoverStroke[] {
   const left = rows(loops, angle, pitch).map((r) => [...r])
-  if (oneWay) return left.flat()
+  if (oneWay) return left.flat().map(([a, b]) => row(a, b))
   const out: CoverStroke[] = []
   for (;;) {
     let k = left.findIndex((r) => r.length > 0)
     if (k < 0) return out
-    let next: CoverStroke | undefined = left[k]!.shift()!
+    let next: readonly [Vec2, Vec2] | undefined = left[k]!.shift()!
     while (next !== undefined) {
-      out.push(next)
-      const at: Vec2 = next.at(-1)!
+      out.push(row(next[0], next[1]))
+      const at: Vec2 = next[1]
       k++
-      const row: [Vec2, Vec2][] = left[k] ?? []
-      let best: { i: number; stroke: CoverStroke; d: number } | undefined
-      row.forEach(([a, b], i) => {
+      const spans: [Vec2, Vec2][] = left[k] ?? []
+      let best: { i: number; stroke: readonly [Vec2, Vec2]; d: number } | undefined
+      spans.forEach(([a, b], i) => {
         for (const stroke of [
           [a, b],
           [b, a],
@@ -63,10 +92,48 @@ export function rowSet(
             best = { i, stroke, d }
         }
       })
-      if (best !== undefined) row.splice(best.i, 1)
+      if (best !== undefined) spans.splice(best.i, 1)
       next = best?.stroke
     }
   }
+}
+
+/** The direction a piece comes from at its start (unit). */
+function backOf(s: Seg): Vec2 {
+  if (s.kind === 'arc') {
+    const turn = Math.sign(s.sweep)
+    return [turn * Math.sin(s.start), -turn * Math.cos(s.start)]
+  }
+  const l = dist(s.from, s.to)
+  return [(s.from[0] - s.to[0]) / l, (s.from[1] - s.to[1]) / l]
+}
+
+/**
+ * Down from `top` to `z` on a 3° ramp along an arc or a ring, from its start: on round a ring, there
+ * and back along an arc. The pieces left to cut at `z` for the whole stroke.
+ */
+function rampAlong(
+  b: MoveBuilder,
+  stroke: CoverStroke,
+  top: number,
+  z: number,
+  feed: number,
+): readonly Seg[] {
+  const length = (top - z) / RAMP
+  const first = stroke.segs[0]!
+  let down: Seg[]
+  let rest: readonly Seg[] = stroke.segs
+  if (stroke.closed === true) {
+    const { walked, lap } = walkRing(stroke.segs, length)
+    ;[down, rest] = [walked, lap]
+  } else {
+    // there and back, as often as the first piece needs
+    const trips = Math.max(1, Math.ceil(length / (2 * segLength(first)) - 1e-9))
+    const out = segSlice(first, 0, Math.min(1, length / (2 * trips * segLength(first))))
+    down = Array.from({ length: trips }, () => [out, segReverse(out)]).flat()
+  }
+  for (const s of slope(down, top, z)) b.seg(s, feed, 'ramp')
+  return rest
 }
 
 /**
@@ -77,14 +144,17 @@ function wayIn(
   stroke: CoverStroke,
   free: readonly Vec2[][],
   stock: readonly Vec2[][],
+  /** The farthest from an arc's start (mm). */
+  most: number,
 ): Vec2 | undefined {
-  const [a, b] = [stroke[0]!, stroke[1]!]
-  const l = dist(a, b)
-  if (l < EPSILON) return undefined
-  const back: Vec2 = [(a[0] - b[0]) / l, (a[1] - b[1]) / l]
+  const s = stroke.segs[0]!
+  if (stroke.closed === true || segLength(s) < EPSILON) return undefined
+  const a = segPoint(s, 0)
+  const back = backOf(s)
   const over = clipLine(stock, a, back).find(([t0, t1]) => t0 <= 0 && t1 > 0)
   if (over === undefined) return undefined
   const t = over[1] + BESIDE_ROOM
+  if (s.kind === 'arc' && t > most) return undefined
   const at: Vec2 = [a[0] + back[0] * t, a[1] + back[1] * t]
   return segmentInside(free, at, a) ? at : undefined
 }
@@ -112,6 +182,8 @@ export function coverMoves(
   )
   // over the leave, or beside the stock
   const low = Math.min(heights.retractHeight, top + 2 * TRAVEL_MARGIN)
+  const most = ARC_WAY * tool.diameter
+  const rows = cover.pattern === 'crosshatch'
   const b = new MoveBuilder()
   const at = (p: Vec2, h: number): [number, number, number] => [p[0], p[1], h]
   const pass = passSteps(steps, sets.length)
@@ -120,32 +192,43 @@ export function coverMoves(
     if (step.isErr()) return Err(step.unwrapErr())
     b.pass('floor')
     strokes.forEach((stroke, i) => {
-      const start = stroke[0]!
+      const start = strokeStart(stroke)
+      let cut = stroke.segs
       const p = b.position
       const here: Vec2 | undefined = p === undefined ? undefined : [p[0], p[1]]
       if (
         i > 0 &&
         here !== undefined &&
-        cover.oneWay !== true &&
-        dist(here, start) <= link + EPSILON &&
+        (rows
+          ? cover.oneWay !== true && dist(here, start) <= link + EPSILON
+          : stroke.closed === true && strokes[i - 1]!.closed === true) &&
         segmentInside(area, here, start)
       )
         b.line(at(start, z), cutting.feedRate, 'link')
       else {
-        const beside = free === undefined ? undefined : wayIn(stroke, free, sides)
+        const beside = free === undefined ? undefined : wayIn(stroke, free, sides, most)
         const from = beside ?? start
         const over =
           here !== undefined && free !== undefined && segmentInside(free, here, from)
             ? low
             : heights.retractHeight
         if (here !== undefined) b.rapid(at(here, over), 'retract')
-        enterRow(b, from, stroke[1]!, z, top, beside !== undefined, cutting, {
-          ...heights,
-          retractHeight: over,
-        })
+        // an arc over the face goes down on it: `enterRow` brings the tool to the top of the cut
+        const ramps = beside === undefined && stroke.segs[0]!.kind === 'arc'
+        enterRow(
+          b,
+          from,
+          segPoint(stroke.segs[0]!, 1),
+          ramps ? top : z,
+          top,
+          beside !== undefined,
+          cutting,
+          { ...heights, retractHeight: over },
+        )
+        if (ramps && top - z > EPSILON) cut = rampAlong(b, stroke, top, z, cutting.feedRate)
         if (beside !== undefined) b.line(at(start, z), cutting.feedRate, 'cut')
       }
-      for (const q of stroke.slice(1)) b.line(at(q, z), cutting.feedRate, 'cut')
+      for (const s of flat(cut, z)) b.seg(s, cutting.feedRate, 'cut')
     })
   }
   const end = b.position
