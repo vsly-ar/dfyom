@@ -48,7 +48,13 @@ interface Plain {
   readonly plain: ResolvedFeeds
 }
 
-const compared = new WeakMap<Toolpath, Plain>()
+/** By toolpath, for the `inputHash` it was compared under: the plain passes read more than it. */
+const compared = new WeakMap<Toolpath, { readonly inputHash: string; readonly plain: Plain }>()
+
+const comparedOf = (tp: Toolpath, input: PlanOperationInput): Plain | undefined => {
+  const c = compared.get(tp)
+  return c?.inputHash === input.inputHash ? c.plain : undefined
+}
 
 const cached = (cache: ToolpathCache, i: PlanOperationInput): Toolpath | undefined =>
   cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined
@@ -144,7 +150,11 @@ export function plainTrials(
     const id = input.planOperationId
     if (input.cut === true || tiles.has(id)) return []
     const adaptive = cached(cache, input)
-    if (adaptive === undefined || adaptive.adaptiveUnused === true || compared.has(adaptive))
+    if (
+      adaptive === undefined ||
+      adaptive.adaptiveUnused === true ||
+      comparedOf(adaptive, input) !== undefined
+    )
       return []
     const owner = roughedPlanOperation(id)
     // a slope's finish takes what its clearing leaves: timed together
@@ -195,10 +205,8 @@ export function keepPlain(
   const own = inputs.find((i) => i.planOperationId === t.planOperationId)
   if (seconds === undefined || own === undefined) return
   compared.set(t.adaptive, {
-    seconds,
-    before: t.before,
-    now: t.input.feeds,
-    plain: own.feeds,
+    inputHash: t.input.inputHash,
+    plain: { seconds, before: t.before, now: t.input.feeds, plain: own.feeds },
   })
 }
 
@@ -212,7 +220,7 @@ export function slowAdaptiveFindings(
     const s = input.strategy
     if ((s.kind !== 'pocket' && s.kind !== 'profile') || s.clearing !== 'adaptive') return []
     const tp = current(input)
-    const c = tp === undefined ? undefined : compared.get(tp)
+    const c = tp === undefined ? undefined : comparedOf(tp, input)
     if (
       c === undefined ||
       c.before <= SLOW_ADAPTIVE_RATIO * c.seconds ||

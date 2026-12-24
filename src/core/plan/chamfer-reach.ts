@@ -50,7 +50,8 @@ function betterTool(
         b.tool.diameter.canonical - a.tool.diameter.canonical || a.item.id.localeCompare(b.item.id),
     )
     .slice(0, TRIED)
-  const key = others.map(({ item }) => `${item.id}:${item.revision}`).join()
+  // (the input too: DF1351 keeps a toolpath across edits its own tool does not read)
+  const key = [input.inputHash, ...others.map(({ item }) => `${item.id}:${item.revision}`)].join()
   const known = found.get(toolpath)
   if (known?.key === key) return known.name
   let least = sharpOf(toolpath).length - BETTER

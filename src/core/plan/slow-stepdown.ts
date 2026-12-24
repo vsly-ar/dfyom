@@ -9,6 +9,7 @@
  */
 import type { Machine } from '../library/machine'
 import type { Toolpath } from '../toolpath/model'
+import { machinePlanner } from '../toolpath/motion-time'
 import { moveEnd } from '../toolpath/stats'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
@@ -18,6 +19,7 @@ import { isFinishType } from './passes/fields'
 import type { PassType } from './passes/model'
 import { sectionToolpath } from './passes/sections'
 import type { LoadedPlan } from './plan'
+import { hashJson } from './snapshot'
 
 /** The automatic stepdown must be more than this many times as fast. */
 export const SLOW_STEPDOWN_RATIO = 2
@@ -32,12 +34,25 @@ interface PassTime {
   readonly span: number
 }
 
-const measured = new WeakMap<Toolpath, readonly PassTime[]>()
+const measured = new WeakMap<
+  Toolpath,
+  { readonly rates: string; readonly times: readonly PassTime[] }
+>()
 
-/** Measured once per toolpath: the cache keeps an unchanged one's object. */
+/** Measured once per toolpath and machine: the cache keeps an unchanged one's object. */
 function passTimes(tp: Toolpath, machine: Machine | undefined): readonly PassTime[] {
+  // what `sectionToolpath` times it with
+  const rates =
+    machine === undefined
+      ? ''
+      : hashJson({
+          x: machine.maxFeedRate.x.canonical,
+          y: machine.maxFeedRate.y.canonical,
+          z: machine.maxFeedRate.z.canonical,
+          planner: machinePlanner(machine),
+        })
   const found = measured.get(tp)
-  if (found !== undefined) return found
+  if (found?.rates === rates) return found.times
   const types = [...new Set(tp.passes.flatMap((p) => p.passId ?? []))] as PassType[]
   const out = types.flatMap((type): PassTime[] => {
     const own = sectionToolpath(
@@ -63,7 +78,7 @@ function passTimes(tp: Toolpath, machine: Machine | undefined): readonly PassTim
       ? []
       : [{ type, seconds, cutting: byClass.cutting.seconds, span: top - bottom }]
   })
-  measured.set(tp, out)
+  measured.set(tp, { rates, times: out })
   return out
 }
 
