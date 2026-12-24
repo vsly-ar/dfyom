@@ -1,0 +1,313 @@
+// Plan's findings on a raw uneven top (hardening DF1235, DF1236): said only where the stock says it
+// is uneven and the raw face is still there to cut.
+// Spec: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
+import { createInProcessWorkers } from '../commands/jobs'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import type { StockFlatness } from '../library/stock.dto'
+import { exportPlan } from '../post/plan-export'
+import { createToolpathCache } from '../toolpath/cache'
+import type { PlanWarning } from './checks'
+import { planSetup, type PlanSetup } from './plan.fixture'
+
+const region2d = nodeRegion2d()
+
+interface Shape {
+  readonly flatness?: StockFlatness
+  /** The facing's depth; null: no facing. */
+  readonly facing?: string | null
+  /** The facing's region (the whole face by default). */
+  readonly region?: object
+  /** What the pocket stands on: the facing's floor by default, the raw top without a facing. */
+  readonly on?: string
+  readonly units?: 'mm' | 'inch'
+}
+
+/** 100 × 60 × 20: a facing (Ø6) and a pocket (Ø4). */
+async function planned({ flatness, facing = '1', region, on, units }: Shape = {}) {
+  const s = await planSetup({
+    part: false,
+    services: { region2d },
+    ...(units === undefined ? {} : { units }),
+  })
+  const partId = s.partId
+  if (flatness !== undefined) await s.run('design.part.update', { partId, stock: { flatness } })
+  if (facing !== null)
+    await s.run('design.facing.add', {
+      partId,
+      depth: facing,
+      ...(region === undefined ? {} : { region }),
+    })
+  await s.run('design.pocket.add', {
+    partId,
+    on: on ?? (facing === null ? 'stock.top' : 'facing1.floor'),
+    shape: {
+      kind: 'rectangle',
+      center: ['30 mm', '30 mm'],
+      length: '20 mm',
+      width: '20 mm',
+      cornerRadius: '3 mm',
+    },
+    depth: '3 mm',
+    floorRadius: '0',
+  })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const op = (design: string) =>
+    s
+      .plan(planId)
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.designOperationIds[0] === design)!.id
+  for (const [design, tool] of [
+    ['facing1', s.tools.flat6],
+    ['pocket1', s.tools.flat4],
+  ] as const)
+    if (design !== 'facing1' || facing !== null)
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: op(design),
+        toolLibraryItemId: tool,
+      })
+  return { s, planId, op, setupId: s.plan(planId).setups[0]!.id }
+}
+
+const found = (s: PlanSetup, planId: string) =>
+  (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings.filter(
+    (w) => w.code === 'plan.rawTop',
+  )
+
+const of = (rule: string, s: PlanSetup, planId: string) =>
+  found(s, planId).filter((w) => w.rule === rule)
+
+describe('travel over a raw uneven top (DF1236)', () => {
+  const heights = async (shape: Shape, retractHeight: string, clearanceHeight = '10 mm') => {
+    const p = await planned(shape)
+    await p.s.run('plan.setup.update', {
+      planId: p.planId,
+      setupId: p.setupId,
+      retractHeight,
+      clearanceHeight,
+    })
+    return { ...p, low: () => of('heightLow', p.s, p.planId) }
+  }
+
+  it.each([undefined, '0.05', '0.1'] as const)('%s: a flat top gives none', async (flatness) => {
+    const { s, planId } = await heights(
+      flatness === undefined ? {} : { flatness },
+      '0.3 mm',
+      '0.5 mm',
+    )
+    expect(found(s, planId)).toEqual([])
+  })
+
+  it.each(['0.2', '0.5', 'uneven'] as const)('%s: the default heights are enough', async (f) => {
+    const { s, planId } = await planned({ flatness: f })
+    expect(of('heightLow', s, planId)).toEqual([])
+  })
+
+  it.each([
+    ['0.2', '1.1 mm', '1.2 mm', 1.2],
+    ['0.5', '1.4 mm', '1.5 mm', 1.5],
+    ['uneven', '1.4 mm', '1.5 mm', 1.5],
+  ] as const)('%s: warns below the flatness + 1 mm', async (flatness, low, enough, needed) => {
+    const p = await heights({ flatness }, low)
+    expect(p.low()).toMatchObject([
+      {
+        severity: 'warning',
+        field: 'setup.retractHeight',
+        params: {
+          setupId: p.setupId,
+          retractHeight: parseFloat(low),
+          clearanceHeight: 10,
+          flatness: flatness === 'uneven' ? 0.5 : Number(flatness),
+          ...(flatness === 'uneven' ? { over: 1 } : {}),
+        },
+      },
+    ])
+    expect(p.low()[0]!.params['needed']).toBeCloseTo(needed, 9)
+    expect(p.low()[0]!.message).not.toContain('clearance')
+    // nothing raised it by itself
+    expect(p.s.plan(p.planId).setups[0]!.retractHeight).toMatchObject({ source: low })
+    await p.s.run('plan.setup.update', {
+      planId: p.planId,
+      setupId: p.setupId,
+      retractHeight: enough,
+    })
+    expect(p.low()).toEqual([])
+  })
+
+  it('names a low clearance height too', async () => {
+    const { low } = await heights({ flatness: '0.5' }, '1 mm', '1.2 mm')
+    expect(low()[0]!.message).toContain('its clearance height (1.2 mm)')
+  })
+
+  it('none where only faced floors are cut: the facing was cut before', async () => {
+    const { s, planId, low } = await heights({ flatness: '0.5' }, '1 mm')
+    expect(low()).toHaveLength(1)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1'] })
+    await s.run('project.apply', {})
+    expect(found(s, planId)).toEqual([])
+  })
+
+  it('a pocket on the raw top beside a facing that is cut: still raw there', async () => {
+    const { s, low } = await heights(
+      { flatness: '0.5', region: { band: { edge: 'right', width: '40' } }, on: 'stock.top' },
+      '1 mm',
+    )
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1'] })
+    await s.run('project.apply', {})
+    expect(low()).toHaveLength(1)
+  })
+
+  it('a groove on the raw top counts, one on a faced floor does not', async () => {
+    for (const [on, n] of [
+      ['stock.top', 1],
+      ['facing1.floor', 0],
+    ] as const) {
+      const s = await planSetup({ part: false, services: { region2d } })
+      const partId = s.partId
+      await s.run('design.part.update', { partId, stock: { flatness: '0.5' } })
+      await s.run('design.facing.add', {
+        partId,
+        depth: '1',
+        region: { band: { edge: 'left', width: '60' } },
+      })
+      await s.run('design.line.add', {
+        partId,
+        on,
+        paths: [
+          {
+            segment:
+              on === 'stock.top'
+                ? { start: ['70', '30'], end: ['90', '30'] }
+                : { start: ['10', '30'], end: ['50', '30'] },
+          },
+        ],
+        depth: '1',
+      })
+      await s.run('design.part.update', { partId, alreadyCut: ['facing1'] })
+      await s.run('project.apply', {})
+      const planId = await s.create({ machineLibraryItemId: s.machineId })
+      await s.run('plan.setup.update', {
+        planId,
+        setupId: s.plan(planId).setups[0]!.id,
+        retractHeight: '1 mm',
+      })
+      expect(of('heightLow', s, planId), on).toHaveLength(n)
+    }
+  })
+})
+
+describe('a facing of a raw uneven top (DF1235)', () => {
+  it.each([undefined, '0.05', '0.1'] as const)('%s: a flat top gives none', async (flatness) => {
+    const { s, planId } = await planned({
+      facing: '0.1',
+      ...(flatness === undefined ? {} : { flatness }),
+    })
+    expect(found(s, planId)).toEqual([])
+  })
+
+  it.each([
+    ['0.2', '0.1', '0.2'],
+    ['0.5', '0.4', '0.5'],
+    // more than 0.5 mm: as much is not enough
+    ['uneven', '0.5', '0.6'],
+  ] as const)('%s: %s mm is too shallow, %s mm is not', async (flatness, low, enough) => {
+    const p = await planned({ flatness, facing: low })
+    expect(found(p.s, p.planId)).toMatchObject([
+      {
+        rule: 'facingShallow',
+        severity: 'warning',
+        planOperationId: p.op('facing1'),
+        params: {
+          operation: 'facing1',
+          depth: Number(low),
+          flatness: flatness === 'uneven' ? 0.5 : Number(flatness),
+        },
+      },
+    ])
+    const deeper = await planned({ flatness, facing: enough })
+    expect(found(deeper.s, deeper.planId)).toEqual([])
+  })
+
+  it('an inch project: the same limits', async () => {
+    const { s, planId } = await planned({ flatness: '0.5', facing: '0.01', units: 'inch' })
+    const [w] = found(s, planId)
+    expect(w).toMatchObject({ rule: 'facingShallow', params: { flatness: 0.5 } })
+    expect(w!.params['depth']).toBeCloseTo(0.254, 6)
+  })
+
+  it('one that is cut already gives none', async () => {
+    const { s, planId } = await planned({ flatness: '0.5', facing: '0.3' })
+    expect(found(s, planId)).toHaveLength(1)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1'] })
+    await s.run('project.apply', {})
+    expect(found(s, planId)).toEqual([])
+  })
+
+  it('a shallow facing under a deeper one gives none', async () => {
+    const { s, planId } = await planned({ flatness: '0.5', facing: '0.3', on: 'stock.top' })
+    expect(of('facingShallow', s, planId)).toHaveLength(1)
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.8' })
+    await s.run('project.apply', {})
+    await s.run('plan.rebuild', { planId })
+    const deep = s
+      .plan(planId)
+      .setups[0]!.operations.find((o) => o.designOperationIds[0] === 'facing2')!
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: deep.id,
+      toolLibraryItemId: s.tools.flat6,
+    })
+    expect(of('facingShallow', s, planId)).toEqual([])
+  })
+
+  // Flat 6's preset: stepdown 1 mm, so up to 1.3 mm passes
+  it('the first pass: its depth + the flatness against the stepdown', async () => {
+    const first = async (flatness: StockFlatness, facing: string) => {
+      const { s, planId } = await planned({ flatness, facing })
+      return of('firstPassDeep', s, planId)
+    }
+    // the floor pass takes the last 0.2 mm: 2.8 mm in three levels
+    const [w] = await first('0.5', '3')
+    expect(w).toMatchObject({ field: 'stepdown', params: { allowed: 1, flatness: 0.5 } })
+    expect(w!.params['first']).toBeCloseTo(2.8 / 3, 9)
+    expect(w!.params['reach']).toBeCloseTo(2.8 / 3 + 0.5, 9)
+    // one level of 0.9 mm: more than 1.4 mm
+    expect(await first('uneven', '1.1')).toMatchObject([{ params: { over: 1 } }])
+    // 1.6 mm in two levels of 0.7 mm: 1.2 mm
+    expect(await first('0.5', '1.6')).toEqual([])
+    expect(await first('0.2', '3')).toEqual([])
+    expect(await first('0.5', '0.6')).toEqual([])
+  })
+
+  it('names the depth the program cuts first', async () => {
+    const { s, planId } = await planned({ flatness: '0.5', facing: '3' })
+    const { text } = expectOk(
+      await exportPlan(s.d.doc, planId, {
+        workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+        toolpaths: createToolpathCache(),
+        region2d,
+      }),
+    )
+    const below = [...text.matchAll(/Z(-[\d.]+)/g)].map((m) => Number(m[1]))
+    expect(below[0]).toBeCloseTo(-Number(of('firstPassDeep', s, planId)[0]!.params['first']), 2)
+  })
+
+  it('a smaller stepdown ends the first pass finding, and the preset still rates it', async () => {
+    const { s, planId, op } = await planned({ flatness: '0.5', facing: '3' })
+    expect(of('firstPassDeep', s, planId)).toHaveLength(1)
+    const planOperationId = op('facing1')
+    const pass = s
+      .plan(planId)
+      .setups[0]!.passes.find((p) => p.type === 'clear' && p.targets[0]!.op === planOperationId)!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId,
+      passes: [{ id: pass.id, feeds: { overrides: { stepdown: '0.5 mm' } } }],
+    })
+    expect(of('firstPassDeep', s, planId)).toEqual([])
+  })
+})

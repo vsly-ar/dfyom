@@ -62,6 +62,9 @@ export const ENGAGEMENT_VOLUME = 0.5
 export const FOOTPRINT_INSET = 2 * STOCK_CELL
 /** DF691: how much deeper than planned a cut may read on the field (mm; its cells). */
 const DEPTH_SLACK = 0.2
+
+/** The deepest cut (mm) that still passes as one of `planned` depth: 10 % and `DEPTH_SLACK` more. */
+export const depthAllowed = (planned: number): number => planned * 1.1 + DEPTH_SLACK
 /** Float and field slack (mm). */
 const SLACK = 0.05
 /**
@@ -186,7 +189,7 @@ export function deeperThanPlanned(
   let worst: { depth: number; limit: number } | undefined
   for (const [key, depth] of now?.moves ?? []) {
     const limit = Math.max(stepdown, planned?.moves.get(key) ?? planned?.max ?? 0)
-    if (depth > limit * 1.1 + DEPTH_SLACK && (worst === undefined || depth > worst.depth))
+    if (depth > depthAllowed(limit) && (worst === undefined || depth > worst.depth))
       worst = { depth, limit }
   }
   return worst
@@ -696,7 +699,7 @@ function* edgeDepth(
   toolpath: Toolpath,
 ): Stepped<EdgeDepth | undefined> {
   const { surface } = toolProfile(tool)
-  const most = planned * 1.1 + DEPTH_SLACK
+  const most = depthAllowed(planned)
   let worst: EdgeDepth | undefined
   const standing = places.flatMap((p) => {
     const cell = f.cellAt(p.into[0], p.into[1])

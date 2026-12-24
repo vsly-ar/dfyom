@@ -18,7 +18,7 @@ The thickness is the facing amount and the depth of through cuts. Give it a tole
 
 How flat the raw top and bottom are, as you measure them: lay a straightedge on the piece and try feeler gauges under it, or touch off Z at several spots. **Not known** changes nothing. From **within 0.2 mm** on the stock counts as uneven: a tool that comes after a facing touches off Z on the faced floor instead of the raw top (its [[z-reference-surface]]), and Plan and Run say how far the raw top may be off where Z0 is set on it.
 
-The first tool of a setup has no cut surface yet, so its Z0 is the raw top at one spot. Pick a typical spot, not a high or low one, and face deeper than the unevenness.
+The first tool of a setup has no cut surface yet, so its Z0 is the raw top at one spot. Pick a typical spot, not a high or low one, and face deeper than the unevenness. Plan's checks say when a facing is too shallow for it, when its first pass may cut too deep where the top stands higher, and when the setup's travel is too low over it.
 
 ## Material
 

@@ -286,9 +286,41 @@ The user: "let's add a checkbox or dropdown to the stock to indicate that it's f
 
 **The checks follow the surface:** the reach of the touch-off spot, the pause's place and the Z shift read the run's reference, whichever rule found it. The faced floor is lower than the raw top, so a long tool needs no more room above it; the Z headroom estimate still counts from the stock top.
 
-**Not used for** (rows in [hardening.md](../plans/hardening.md)): a facing shallower than the unevenness and its first pass (DF1235), travel and retract heights over raw stock (DF1236), a drill's depth or a laser's focus on raw stock (DF1237). The exported pause text does not name the unevenness.
+**Not used for** (rows in [hardening.md](../plans/hardening.md)): a drill's depth or a laser's focus on raw stock (DF1237), a move the travel check keeps 1 mm above the flat top (DF1331), the first pass of other cuts on the raw top (DF1332). The exported pause text does not name the unevenness.
 
 Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` default in `src/core/plan/z-reference.ts`, `raw` in `src/core/plan/touch-off.ts`, `TouchOffFact.tsx`, `topPlaceText` in `messages/run.ts`. Tests: `z-reference-flatness.test.ts`, `ZRef.test.tsx`, `RunMode.run.test.tsx`, `StockMemory.test.tsx`.
+
+### Findings on a raw uneven top (DF1235, DF1236)
+
+Status: implemented (2026-12-23)
+
+Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lower, by at most the stock's flatness. Plan says where that matters, with the code `plan.rawTop`, a warning. It changes no height and no depth by itself.
+
+| Rule            | Where     | When                                                                          |
+| --------------- | --------- | ----------------------------------------------------------------------------- |
+| `heightLow`     | the setup | its retract height, or its clearance height, is less than the flatness + 1 mm |
+| `facingShallow` | a facing  | its depth is less than the flatness (`uneven`: 0.5 mm or less)                |
+| `firstPassDeep` | a facing  | its first pass + the flatness is more than the stepdown + 10 % + 0.2 mm       |
+
+**When there is a finding.** What the setup says is the truth, so all of these must hold:
+
+- the stock says it is [uneven](#an-uneven-stock-df1132) (`0.2`, `0.5` or `uneven`). Not known and flatter stocks give none;
+- the setup is on the stock's top or bottom face, not on a side and not tilted;
+- an operation of the setup's program cuts into the raw face itself (a Line that starts on it included). What an earlier setup, an earlier operation or a run already cut there is not raw. So a facing that is cut already ends the finding.
+
+`uneven` means more than 0.5 mm, how much is not known: it counts as 0.5 mm and the text says "more than".
+
+**Travel height (`heightLow`).** The 1 mm is the travel check's own margin (`TRAVEL_MARGIN`, [safe-links.md § Material check](safe-links.md#material-check-df224)): that check takes the top as flat. The default heights (10 mm and 2 mm) are enough for every flatness. The finding names the height, the flatness and the height needed. **Raise to 1.5 mm** sets the retract height, rounded up to 0.1 mm or 0.01 in, and the clearance height one step above it where it would not stay higher: one `plan.setup.update`, one undo step. A tile's copies have the first tile's heights, so only that one says it.
+
+**Raw spots (`facingShallow`).** The top may be lower than the touch-off spot by the flatness, and a facing less deep does not reach it there. It is said for a floor that is still there when the setup ends: a deeper facing over it takes the raw spots too. A sloped facing gives none: it may run out on purpose.
+
+**First pass (`firstPassDeep`) has its own words,** because it is another fault with another cure. Too shallow a facing leaves a bad face and needs more depth. Too deep a first pass overloads the tool and needs a smaller stepdown, also in a facing that is deep enough in all. The first pass counted is the program's (its levels, less the floor pass's allowance). The allowance of 10 % + 0.2 mm is the one the export's depth check uses ([run-operations.md](run-operations.md#starting-past-an-unfinished-operation-hardening-df691), `depthAllowed`), so a top within 0.2 mm never gives it. A stepdown entered below the automatic or the preset's one is compared with that one: it leaves room.
+
+Both name their numbers and have no fix: the depth belongs to the design, and how much smaller a stepdown should be is the user's choice.
+
+**With a surface map.** Whether a run follows [the map](run-surface.md#following-the-map) is chosen in **Start run?**, so Plan cannot know it and keeps its findings. Start run? leaves them out while **Follow the surface map** is ticked: every move below the clearance height then follows the measured top. A clearance height that is too low stays, because moves at it are not shifted.
+
+Code: `rawTopFindings` (`src/core/plan/raw-top.ts`), `heightsFix` in `finding-fixes.ts`, `surfaceMapCovers` in `PlanChecks.tsx`. Tests: `raw-top.test.ts`, `finding-causes.test.tsx`, `ToolChanges.test.tsx`, `SurfaceMapDialog.test.tsx`.
 
 ## Relations
 

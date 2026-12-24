@@ -85,6 +85,8 @@ import styles from './Plan.module.css'
 import { NameField } from '../design/NameField'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planWarningLabels, planWarningView } from './plan-warnings'
+import { findingFix } from './finding-fixes'
+import { useFindingFixes } from './useFindingFixes'
 import { usePlanDismissal } from './usePlanDismissal'
 import { Tiling } from './Tiling'
 import { ClassBreakdown } from './ClassBreakdown'
@@ -185,6 +187,7 @@ export function SetupInspector({
       ? ranRun.corner
       : undefined
   const tileCopy = (setup.tile?.index ?? 0) > 0
+  const applyFix = useFindingFixes(plan)
   // DF198 BH3: the bed hole pattern for the pick (the stock's holes: an earlier setup's)
   const bed = useMemo(
     () =>
@@ -649,6 +652,17 @@ export function SetupInspector({
                     fix: {
                       label: planMessages.warnings.fixes.order,
                       onApply: () => void update({ passOrder: 'byTool' }),
+                    },
+                  }
+                // DF1236: the heights an uneven raw top asks for
+                const raise = w.code === 'plan.rawTop' ? findingFix(w, undefined, units) : undefined
+                if (raise !== undefined && !readOnly)
+                  return {
+                    ...item,
+                    fix: {
+                      label: raise.label,
+                      ...(raise.tip === undefined ? {} : { tip: raise.tip }),
+                      onApply: () => applyFix?.(raise.edits),
                     },
                   }
                 // DF832: the operator states that the module is off while this setup is milled

@@ -10,13 +10,25 @@
 // Spec: docs/modes/run-surface.md
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+
+// jsdom's import.meta.url is no file URL: the module is read from the repo root
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: 'node:fs'): { readFileSync(path: string): Uint8Array } }
+  }
+).process.getBuiltinModule('node:fs')
+const nodeRegion2d = () =>
+  loadRegion2dSync(fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm')).expect(
+    'the vendored 2D module loads',
+  )
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = {
@@ -30,9 +42,15 @@ const G54: [number, number, number] = [-300, -200, -60]
 /** The stock top's machine Z at a machine X/Y: tilted 0.004 in X. */
 const top = (x: number) => -60 + 0.004 * (x - G54[0])
 
-async function renderRun() {
-  const s = await planSetup()
+async function renderRun(
+  opts: {
+    services?: Parameters<typeof planSetup>[0]
+    plan?: (s: PlanSetup, id: string) => Promise<void>
+  } = {},
+) {
+  const s = await planSetup(opts.services)
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  await opts.plan?.(s, planId)
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = closedStatus()
@@ -220,6 +238,37 @@ describe('Map stock surface (v0.5 RV10)', () => {
     await waitFor(() => expect(start).toBeEnabled())
     await t.user.click(start)
     expect(t.starts.at(-1)).toMatchObject({ surfaceMap: { cols: 5, rows: 4 } })
+  })
+
+  it('DF1236: a followed map makes up for heights too low over an uneven raw top', async () => {
+    const t = await renderRun({
+      services: { services: { region2d: nodeRegion2d() } },
+      plan: async (s, planId) => {
+        await s.run('design.part.update', { partId: s.partId, stock: { flatness: '0.5' } })
+        await s.run('project.apply', {})
+        for (const { id: setupId } of s.plan(planId).setups)
+          await s.run('plan.setup.update', { planId, setupId, retractHeight: '1 mm' })
+      },
+    })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Map stock surface…' }))
+    t.push({ pins: 'P' })
+    t.push({ pins: '' })
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Map surface' }))
+    await waitFor(() => expect(t.points).toHaveLength(20))
+    await within(dialog()).findByRole('button', { name: 'Clear map' })
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Close' }))
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await t.user.click(within(preflight).getByRole('radio', { name: 'Cut' }))
+    const low = 'Travel low over the raw top'
+    expect(await within(preflight).findByText(low)).toBeVisible()
+    const follow = within(preflight).getByRole('checkbox', { name: 'Follow the surface map' })
+    await t.user.click(follow)
+    await waitFor(() => expect(within(preflight).queryByText(low)).toBeNull())
+    await t.user.click(follow)
+    expect(await within(preflight).findByText(low)).toBeVisible()
   })
 })
 

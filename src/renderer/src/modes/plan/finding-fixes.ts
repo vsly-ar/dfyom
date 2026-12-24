@@ -16,6 +16,8 @@
 //   the same on `plan.adaptiveUnused` (DF1325);
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
+// - `plan.rawTop` `heightLow` (DF1236): the setup's retract height, and its clearance height where
+//   that must stay above it, raised over an uneven raw top;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
 //   **Add margin**, the slope pass's margin and sides;
 // - `plan.check` `cutIntoMaterial` of a chamfer with `stepsOf`, `stepsTool` (DF1169): a slope
@@ -49,6 +51,12 @@ export type FindingEdit =
   | { readonly planOperationId: string; readonly passes: readonly PassArg[] }
   // DF984: a setup's default pass order
   | { readonly setupId: string; readonly passOrder: 'byTool' }
+  // DF1236: a setup's safe heights
+  | {
+      readonly setupId: string
+      readonly retractHeight: string
+      readonly clearanceHeight?: string
+    }
 
 export interface FindingFix {
   readonly label: string
@@ -65,6 +73,7 @@ export interface FindingFix {
     | 'adaptive'
     | 'plain'
     | 'stepdown'
+    | 'heights'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -85,6 +94,7 @@ export function findingFix(
     if (typeof setupId !== 'string') return undefined
     return { label: f.order, kind: 'order', edits: [{ setupId, passOrder: 'byTool' }] }
   }
+  if (w.code === 'plan.rawTop' && w.rule === 'heightLow') return heightsFix(p, units)
   if (id === undefined) return undefined
   if (w.code === 'plan.machine' && w.rule === 'spindleRange') {
     const value = p['spindleSpeed']
@@ -313,6 +323,37 @@ export function findingFix(
       edits: [{ planOperationId: id, passes: [{ type: 'slope' }] }],
     }
   return undefined
+}
+
+/**
+ * DF1236: the least heights an uneven raw top asks for, rounded up to 0.1 mm or 0.01 in; the
+ * clearance height only where it would not stay above the retract height.
+ * Doc: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+ */
+function heightsFix(
+  p: Readonly<Record<string, unknown>>,
+  units: UnitSystem,
+): FindingFix | undefined {
+  const [setupId, needed, clearance] = [p['setupId'], p['needed'], p['clearanceHeight']]
+  if (typeof setupId !== 'string' || typeof needed !== 'number' || typeof clearance !== 'number')
+    return undefined
+  // whole steps: 15 tenths of a millimetre, 6 hundredths of an inch
+  const [per, size, unit] = units === 'inch' ? [100, 25.4, 'in'] : [10, 1, 'mm']
+  const steps = Math.ceil((needed / size) * per - 1e-6)
+  const text = (n: number) => `${n / per} ${unit}`
+  const above = (clearance / size) * per > steps + 1e-6 ? undefined : text(steps + 1)
+  return {
+    label: f.heights(text(steps)),
+    kind: 'heights',
+    tip: f.heightsTip(text(steps), above),
+    edits: [
+      {
+        setupId,
+        retractHeight: text(steps),
+        ...(above === undefined ? {} : { clearanceHeight: above }),
+      },
+    ],
+  }
 }
 
 /**

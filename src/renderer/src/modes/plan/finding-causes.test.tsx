@@ -390,6 +390,64 @@ describe('plan findings of one cause (DF300)', () => {
     expect(groupFix([a, undefined])).toBeUndefined()
   })
 
+  it('DF1236: travel low over an uneven raw top: both heights named, one press raises them', () => {
+    const w = (params: PlanWarning['params']): PlanWarning => ({
+      code: 'plan.rawTop',
+      severity: 'warning',
+      rule: 'heightLow',
+      field: 'setup.retractHeight',
+      message: '',
+      params: { setupId: 's1', margin: 1, ...params },
+    })
+    const one = w({ retractHeight: 1, clearanceHeight: 10, needed: 1.5, flatness: 0.5 })
+    expect(findingTitle(one)).toBe('Travel low over the raw top')
+    expect(findingText(one, 'mm')).toBe(
+      'Retract height 1.00 mm: the raw top may stand 0.50 mm higher than where Z0 is set. Use at least 1.50 mm to travel 1.00 mm above it.',
+    )
+    expect(findingFix(one, undefined, 'mm')).toEqual({
+      label: 'Raise to 1.5 mm',
+      kind: 'heights',
+      tip: 'Retract height 1.5 mm',
+      edits: [{ setupId: 's1', retractHeight: '1.5 mm' }],
+    })
+    // rounded up, and the clearance height kept above the retract height
+    const both = w({ retractHeight: 1, clearanceHeight: 1.2, needed: 1.5, flatness: 0.5, over: 1 })
+    expect(findingText(both, 'inch')).toBe(
+      'Retract height 0.039 in, clearance height 0.047 in: the raw top may stand more than 0.020 in higher than where Z0 is set. Use at least 0.059 in to travel 0.039 in above it.',
+    )
+    expect(findingFix(both, undefined, 'inch')).toEqual({
+      label: 'Raise to 0.06 in',
+      kind: 'heights',
+      tip: 'Retract height 0.06 in, clearance height 0.07 in',
+      edits: [{ setupId: 's1', retractHeight: '0.06 in', clearanceHeight: '0.07 in' }],
+    })
+  })
+
+  it('DF1235: a facing of an uneven raw top: both numbers, no fix (the depth is the design’s)', () => {
+    const w = (rule: string, params: PlanWarning['params']): PlanWarning => ({
+      code: 'plan.rawTop',
+      severity: 'warning',
+      rule,
+      planOperationId: 'op1',
+      message: '',
+      params: { setupId: 's1', operation: 'facing1', flatness: 0.5, ...params },
+    })
+    const shallow = w('facingShallow', { depth: 0.3 })
+    expect(findingTitle(shallow)).toBe('Facing may leave raw spots')
+    expect(findingText(shallow, 'mm')).toBe(
+      'Faces 0.30 mm deep, but the raw top may be 0.50 mm lower in places than where Z0 is set: raw spots may stay. Face at least 0.50 mm deep.',
+    )
+    expect(findingText(w('facingShallow', { depth: 0.3, over: 1 }), 'inch')).toBe(
+      'Faces 0.012 in deep, but the raw top may be more than 0.020 in lower in places than where Z0 is set: raw spots may stay. Face deeper than the top is uneven.',
+    )
+    const deep = w('firstPassDeep', { first: 1, reach: 1.5, allowed: 1 })
+    expect(findingTitle(deep)).toBe('First pass may cut too deep')
+    expect(findingText(deep, 'mm')).toBe(
+      'The first pass goes 1.00 mm deep, but the raw top may stand 0.50 mm higher in places than where Z0 is set: there it cuts 1.50 mm, and the feeds are for 1.00 mm. Use a smaller stepdown.',
+    )
+    for (const x of [shallow, deep]) expect(findingFix(x, [], 'mm')).toBeUndefined()
+  })
+
   it('DF1010: a rubbing finish in metal: the speed on the finishing pass only, or no fix', () => {
     const view = { id: 'op1', auto: 'on' } as unknown as PlanOperationView
     const w = rubs('op1', 'spindleSpeed', 0.005)

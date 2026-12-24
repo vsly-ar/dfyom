@@ -65,6 +65,8 @@ export const PLAN_WARNING_CODES = [
   'plan.facingClosed',
   // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
   'plan.facingFinish',
+  // DF1235, DF1236: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+  'plan.rawTop',
   'plan.cutoutBeforeSetup',
   'plan.machine',
   'plan.restMaterial',
