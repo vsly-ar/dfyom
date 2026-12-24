@@ -126,8 +126,19 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       // PW13: the walls pass's direction and leads
       const { finishDirection, lead, leadRadius, sizeAdjustment, ...rest } = rest0
       const { springPass, ...noSpring } = rest
-      const { floorAllowance, ...main } =
-        noSpring.kind === 'pocket' ? noSpring : { ...noSpring, floorAllowance: undefined }
+      const { floorAllowance, floorPattern, angle, angle2, centreX, centreY, morph, ...main } =
+        noSpring.kind === 'pocket'
+          ? noSpring
+          : {
+              ...noSpring,
+              floorAllowance: undefined,
+              floorPattern: undefined,
+              angle: undefined,
+              angle2: undefined,
+              centreX: undefined,
+              centreY: undefined,
+              morph: undefined,
+            }
       const walls: PassShape = {
         ...common,
         id: 'walls',
@@ -151,7 +162,14 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       return [
         { ...common, id: 'clear', type: 'clear', params: main },
         walls,
-        ...floorOf(floorAllowance),
+        ...floorOf(floorAllowance, {
+          ...(floorPattern === undefined ? {} : { floorPattern }),
+          ...(angle === undefined ? {} : { angle }),
+          ...(angle2 === undefined ? {} : { angle2 }),
+          ...(centreX === undefined ? {} : { centreX }),
+          ...(centreY === undefined ? {} : { centreY }),
+          ...(morph === undefined ? {} : { morph }),
+        }),
       ]
     }
     case 'drilling': {

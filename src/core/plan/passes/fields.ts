@@ -160,7 +160,8 @@ export const PASS_FIELDS: {
   // FP1: a covering pattern's row directions, and whether the rows run both ways; FP2: its centre;
   // FP3: how long its rings stay round
   floor: {
-    pocket: ['floorAllowance'],
+    // FP6: a pocket's own `bothWays` is its adaptive clearing's
+    pocket: ['floorPattern', 'floorAllowance', 'angle', 'angle2', 'centreX', 'centreY', 'morph'],
     facing: [
       'floorPattern',
       'floorAllowance',

@@ -55,6 +55,7 @@ import {
   walkRing,
   type Seg,
 } from './path'
+import { clipLine, flattenRegion } from './decor-geometry'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { blendLink, LEAD_FRACTIONS, leadOptions, tangentAt, tangentEnd, type Pose } from './leads'
 import { LINK_RADIAL_MARGIN } from './links'
@@ -165,6 +166,12 @@ export interface RegionPocketOperation {
    * Doc: docs/plans/proposal-adaptive-clearing.md#workholding-and-open-recuts-df933
    */
   readonly held?: Region | undefined
+  /**
+   * DF1370: where the tool on the retract plane is not clear of workholding (`overKeepOut`): a
+   * link across it goes at the clearance height. Absent: none reaches that plane.
+   * Doc: docs/modes/workholding.md#keep-out-in-toolpaths
+   */
+  readonly overHeld?: Region | undefined
   /**
    * DF280 slice 2: the truth before the operation holds no material in the region (every level
    * already cut by earlier operations): nothing is cut, the input yields no pass.
@@ -1066,6 +1073,15 @@ function cutRegionPocket(
    * Up to the retract plane (if below it) and over to `p` on it; with `low`, a link from below
    * `linkZ` whose corridor the levels above cleared crosses at `linkZ` instead.
    */
+  const overHeld = op.overHeld === undefined ? undefined : flattenRegion(op.overHeld)
+  /** DF1370: whether a rapid on the retract plane straight from `a` to `c` meets workholding. */
+  const meetsHeld = (a: Vec2, c: Vec2): boolean => {
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1])
+    if (overHeld === undefined || l < EPSILON) return false
+    return clipLine(overHeld, a, [(c[0] - a[0]) / l, (c[1] - a[1]) / l]).some(
+      ([t0, t1]) => t0 < l && t1 > 0,
+    )
+  }
   const goTo = (p: Vec2, low = false) => {
     const pos = b.position
     if (pos === undefined) {
@@ -1077,12 +1093,14 @@ function cutRegionPocket(
     const z =
       low && linkZ !== undefined && pos[2] <= linkZ + 1e-9 && lowLink(from, p)
         ? linkZ
-        : // DF224: a pocket on a floor (`on` below the stock top) crosses between its pieces
-          // over the stock top: the retract plane over its floor runs through the walls
-          // between them (the lace on a grid's floor rapided through the grid's wall at Z −1)
-          retract < heights.retractHeight - 1e-9 && !lowLink(from, p)
-          ? heights.retractHeight
-          : retract
+        : meetsHeld(from, p)
+          ? heights.clearanceHeight
+          : // DF224: a pocket on a floor (`on` below the stock top) crosses between its pieces
+            // over the stock top: the retract plane over its floor runs through the walls
+            // between them (the lace on a grid's floor rapided through the grid's wall at Z −1)
+            retract < heights.retractHeight - 1e-9 && !lowLink(from, p)
+            ? heights.retractHeight
+            : retract
     if (pos[2] < z) b.rapid([pos[0], pos[1], z], 'retract')
     b.rapid(at(p, z), pos[2] > z + 1e-9 ? 'approach' : 'traverse')
     // and down over its own piece to the retract plane, where the entries start

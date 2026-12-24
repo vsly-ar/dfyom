@@ -31,6 +31,7 @@ import type {
 } from '../model'
 import { faceAngleOf, faceVectorOf, type WcsRotation } from '../wcs'
 import type { RequestContext } from './context'
+import { openRegion, opensStock } from '../../geometry/open-sides'
 
 /** Room (mm) past the tool's radius to what the free way beside the stock keeps off. */
 const ROOM = 0.5
@@ -122,6 +123,76 @@ export function coverOf(
           ),
         ),
       )
+  })
+}
+
+/** How far beside a pocket's mouth its wall still counts as standing (mm). */
+const MOUTH = 1
+
+/**
+ * FP6: the pattern on a pocket's floor at `floorZ`: `cut` is the region its levels cleared (past an
+ * open side, round workholding), `own` its outline. The contour runs along every wall; an open side
+ * at the stock's edge is run past.
+ */
+export function pocketCoverOf(
+  ctx: RequestContext,
+  pattern: CoverPattern,
+  floor: PassOfType<'floor'>,
+  own: Region,
+  cut: Region,
+  floorZ: number,
+  stepover: number,
+  direction: CutDirection,
+): AppResult<FacingCover> {
+  const { region2d: port, tool, stock, input, wcs } = ctx
+  if (port === undefined)
+    return fail('plan.check', 'the pocket floor’s pattern needs the 2D geometry', {
+      where: 'pocketCoverOf',
+      data: { planOperationId: ctx.id },
+    })
+  const R = tool.diameter / 2
+  const w = wallAllowance(tool)
+  const face = { length: stock.length, width: stock.width }
+  const held =
+    input.keepOut === undefined
+      ? Ok<Region>({ pieces: [] })
+      : keepOutZones(port, input.keepOut.zones, input.keepOut.margin, floorZ, wcs)
+  return held.andThen((zones) => {
+    const less = (r: Region) => (zones.pieces.length === 0 ? Ok(r) : port.difference(r, zones))
+    const open = ctx.waste === undefined && opensStock(port, cut, face)
+    const stock2d = facingRegion(stock.length, stock.width, 0)
+    // past an open side as far as a facing's pattern goes past its edge
+    const room = open
+      ? openRegion(port, cut, face, coverReach(stepover, tool.diameter) + w)
+          .andThen(less)
+          .andThen((r) => port.union(cut, r))
+      : Ok(cut)
+    const stands: AppResult<Region | undefined> = open
+      ? port
+          .intersect(cut, stock2d)
+          .andThen((r) => port.offset(r, -MOUTH))
+          .andThen((r) => port.intersect(r, stock2d))
+          .andThen((r) => port.difference(r, cut))
+          .andThen((r) => (zones.pieces.length === 0 ? Ok(r) : port.union(r, zones)))
+      : Ok(undefined)
+    return room.andThen((r) =>
+      stands.andThen((s) =>
+        port.offset(r, R).andThen((centres) =>
+          port.offset(r, R + w).andThen((area) =>
+            port.intersect(own, area).map((rings): FacingCover => ({
+              area,
+              walls: {
+                centres,
+                ...(s === undefined ? {} : { stands: s }),
+                ...(zones.pieces.length === 0 ? {} : { held: true as const }),
+                cleared: true,
+              },
+              ...patternOf(pattern, floor.params, own, rings, wcs?.rotation ?? 0, direction),
+            })),
+          ),
+        ),
+      ),
+    )
   })
 }
 

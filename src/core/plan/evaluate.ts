@@ -42,7 +42,7 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { passShapes } from './passes/derive'
-import { clearingTool, coverFindings } from './cover-findings'
+import { clearingTool, coverFindings, pocketCoverFindings } from './cover-findings'
 import {
   coverStepover,
   coverStepoverIssue,
@@ -844,8 +844,10 @@ function evaluated(
       params: {},
     })
   // FP1: a covering floor pattern on the tool, and open all around the face
-  const covers = strategy.kind === 'facing' && isCoverPattern(strategy.floorPattern)
-  if (strategy.kind === 'facing' && (covers || (ownFloor && t.type === 'bullNoseEndMill'))) {
+  const floorPattern =
+    strategy.kind === 'facing' || strategy.kind === 'pocket' ? strategy.floorPattern : undefined
+  const covers = isCoverPattern(floorPattern)
+  if (covers || (ownFloor && t.type === 'bullNoseEndMill')) {
     const cutter = toolpathTool(t, op.tool ?? '')
     const stepover = passFeeds
       .find((p) => p.pass === 'floor')
@@ -854,20 +856,18 @@ function evaluated(
     const on = setupOf(plan, op.id)
     const wide = coverStepoverIssue(stepover ?? coverStepover(cutter), cutter)
     if (wide !== undefined) push({ ...wide, field: `passes.floor.${wide.field}` })
-    else if (covers && wallsPort !== undefined && on !== undefined && ops[0] !== undefined)
-      for (const f of coverFindings(
-        plan,
-        on,
-        ops[0].id,
-        {
-          tool: cutter,
-          clearing: ownFloor ? clearingTool(plan, op) : undefined,
-          pattern: strategy.floorPattern as CoverPattern,
-          stepover: stepover ?? coverStepover(cutter),
-        },
-        wallsPort,
-      ))
+    else if (covers && wallsPort !== undefined && on !== undefined && ops[0] !== undefined) {
+      const span = {
+        tool: cutter,
+        clearing: ownFloor ? clearingTool(plan, op) : undefined,
+        pattern: floorPattern as CoverPattern,
+        stepover: stepover ?? coverStepover(cutter),
+      }
+      for (const f of strategy.kind === 'pocket'
+        ? pocketCoverFindings(plan, on, ops[0].id, strategy, span, wallsPort)
+        : coverFindings(plan, on, ops[0].id, span, wallsPort))
         push(f, 'plan.check', f.severity)
+    }
   }
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
   if (slot !== undefined && slotLimit !== undefined && 'stepdown' in slotLimit) {

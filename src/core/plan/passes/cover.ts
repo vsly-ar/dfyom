@@ -69,7 +69,7 @@ export interface CoverIssue {
 
 const fmt = (n: number) => +n.toFixed(3)
 
-/** The checks of a covering pattern's own params on a facing `depth` deep (errors). */
+/** The checks of a covering pattern's own params on a facing or pocket `depth` deep (errors). */
 export function coverIssues(
   r: {
     readonly leave: number
@@ -94,7 +94,7 @@ export function coverIssues(
     out.push({
       field: 'floorAllowance',
       rule: 'coverLeave',
-      message: `the leave (${fmt(leave)} mm) must be less than the facing's depth (${fmt(depth)} mm)`,
+      message: `the leave (${fmt(leave)} mm) must be less than the depth of the cut (${fmt(depth)} mm)`,
       params: { leave, min: COVER_LEAVE_MIN, max: most },
     })
   if (r.angle !== undefined && r.angle2 !== undefined) {

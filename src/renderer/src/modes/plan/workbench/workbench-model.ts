@@ -211,17 +211,22 @@ export function roughPassArgs(
   return Object.keys(arg).length > 1 ? [arg as PassArg] : []
 }
 
+/** `lines`: a facing's rows, zigzag or one way; `offset`: a pocket's rings. */
+export type FinishChoice = 'lines' | 'offset' | CoverPattern
+
 /**
- * The `passes` edit that gives a facing the finish pattern `choice`: on its floor pass `pass`,
+ * The `passes` edit that gives a facing or pocket the finish pattern `choice`: on its floor pass `pass`,
  * else on one it adds, switched on. A leave the pattern does not take goes back to its default.
- * `lines`: rows again, one way in metal (as a new facing there is finished), else as the clearing.
+ * `lines`: rows again, one way in metal (as a new facing there is finished), else as the clearing;
+ * a pocket's (`offset`): its rings.
  */
 export function finishPatternArgs(
   plan: Pick<PlanDTO, 'snapshots' | 'design'>,
   pass: PassDTO | undefined,
-  choice: 'lines' | CoverPattern,
+  choice: FinishChoice,
 ): PassArg[] {
   const at = pass === undefined ? { type: 'floor' as const } : { id: pass.id }
+  if (choice === 'offset') return [{ ...at, params: { floorPattern: null } }]
   if (choice === 'lines') {
     const stock = plan.snapshots.find((s) => s.id === plan.design.part.stock)
     const metal = stock?.kind === 'stock' && METALS.has(stock.values.material.class)

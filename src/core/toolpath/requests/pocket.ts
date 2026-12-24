@@ -21,8 +21,10 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
-import { keepOutRegion, keepOutZones } from '../keep-out'
-import type { CuttingParams } from '../model'
+import { keepOutRegion, keepOutZones, overKeepOut } from '../keep-out'
+import type { CuttingParams, FacingCover } from '../model'
+import { isCoverPattern } from '../../plan/passes/cover'
+import { pocketCoverOf } from './cover'
 import { ADAPTIVE_NARROW } from '../region-adaptive'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import type { GeneratorRequest } from '../request'
@@ -106,7 +108,9 @@ export function pocketRequest(
     ctx.input.slopeTruth !== undefined &&
     ctx.targets.length === 1 &&
     op?.kind === 'pocket' &&
-    op.slope === undefined
+    op.slope === undefined &&
+    // FP6: a covering pattern needs its leave everywhere
+    !isCoverPattern(floorOf(passes)?.params.floorPattern)
   ) {
     const got = flatAgainstTruth(ctx, pass, passes, pocketRegion(op))
     if (got.isErr()) return Err(got.unwrapErr())
@@ -311,6 +315,10 @@ function pocketOf(
                           },
                         },
                 }
+          // DF1370: links across the workholding go over it
+          const over = overKeepOut(region2d, input.keepOut, base.heights.retractHeight, R, wcs)
+          if (over.isErr()) return Err(over.unwrapErr())
+          const overHeld = over.unwrap()
           if (around !== undefined)
             return Ok({
               kind: 'regionPocket',
@@ -321,7 +329,13 @@ function pocketOf(
                   ...base,
                   ...material,
                   cutting: c,
-                  operation: { ...lifted, region: around.region, ...rest, ...how.operation },
+                  operation: {
+                    ...lifted,
+                    region: around.region,
+                    ...rest,
+                    ...how.operation,
+                    ...(overHeld === undefined ? {} : { overHeld }),
+                  },
                   strategy: how.strategy,
                 },
               ],
@@ -607,37 +621,54 @@ function withFloor(
   ctx: RequestContext,
   request: GeneratorRequest,
   floor: PassOfType<'floor'>,
-  outline: { readonly onZ: number; readonly depth: number },
+  outline: { readonly region: Region; readonly onZ: number; readonly depth: number },
   lift: number,
 ): AppResult<GeneratorRequest> {
   if (request.kind !== 'regionPocket') return Ok(request)
   const last = request.inputs.at(-1)!
   const floorZ = outline.onZ - outline.depth
   const top = Math.min(ctx.band.top ?? Infinity, floorZ + lift)
-  return floorCutting(floor, ctx.id, ctx.tool).map((c) => ({
-    ...request,
-    inputs: [
-      ...request.inputs,
-      {
-        ...ctx.base,
-        material: { ...ctx.band, top },
-        cutting: c,
-        operation: { region: last.operation.region, onZ: outline.onZ, depth: outline.depth },
-        strategy: {
-          entry: last.strategy.entry,
-          helixDiameter: last.strategy.helixDiameter,
-          rampAngle: last.strategy.rampAngle,
-          finishAllowance: 0,
-          finishStepdown: outline.depth,
-          direction: last.strategy.direction,
-          ...(last.strategy.cornerRadius === undefined
-            ? {}
-            : { cornerRadius: last.strategy.cornerRadius }),
-          floorPass: true as const,
+  const pattern = floor.params.floorPattern
+  const covered = (stepover: number): AppResult<FacingCover | undefined> =>
+    isCoverPattern(pattern)
+      ? pocketCoverOf(
+          ctx,
+          pattern,
+          floor,
+          outline.region,
+          last.operation.region,
+          floorZ,
+          stepover,
+          last.strategy.direction,
+        )
+      : Ok(undefined)
+  return floorCutting(floor, ctx.id, ctx.tool).andThen((c) =>
+    covered(c.stepover).map((cover) => ({
+      ...request,
+      inputs: [
+        ...request.inputs,
+        {
+          ...ctx.base,
+          material: { ...ctx.band, top },
+          cutting: c,
+          operation: { region: last.operation.region, onZ: outline.onZ, depth: outline.depth },
+          strategy: {
+            entry: last.strategy.entry,
+            helixDiameter: last.strategy.helixDiameter,
+            rampAngle: last.strategy.rampAngle,
+            finishAllowance: 0,
+            finishStepdown: outline.depth,
+            direction: last.strategy.direction,
+            ...(last.strategy.cornerRadius === undefined
+              ? {}
+              : { cornerRadius: last.strategy.cornerRadius }),
+            floorPass: true as const,
+          },
+          ...(cover === undefined ? {} : { cover }),
         },
-      },
-    ],
-  }))
+      ],
+    })),
+  )
 }
 
 /**

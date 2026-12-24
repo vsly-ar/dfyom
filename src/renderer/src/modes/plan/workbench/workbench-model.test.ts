@@ -85,6 +85,12 @@ describe('FP1: the finish pattern of a facing', () => {
     ])
   })
 
+  it('Offset: a pocket’s own rings again', () => {
+    expect(finishPatternArgs(plan('aluminum'), floor(), 'offset')).toEqual([
+      { id: 'p1', params: { floorPattern: null } },
+    ])
+  })
+
   it('a finding of the floor pass is shown at its own slot', () => {
     const feeds = new Set(['stepover'])
     expect(dockSlotOfField('passes.floor.floorPattern', feeds)).toBe('passes.floor.pattern')

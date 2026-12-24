@@ -1,8 +1,7 @@
-// The finish pattern of a facing, as small pictures drawn by the pattern's own generator
+// The finish pattern of a facing or a pocket's floor, as small pictures drawn by the pattern's own generator
 // (`coverSets`), the name under each. Doc: docs/modes/covering-finish.md#in-plan
 import type { Seg } from '../../../../../core/toolpath/path'
 import { segPoint } from '../../../../../core/toolpath/path'
-import type { CoverPattern } from '../../../../../core/plan/passes/cover'
 import { COVER_MORPH, CROSS_ANGLE } from '../../../../../core/plan/passes/cover'
 import { coverSets, strokeStart } from '../../../../../core/toolpath/cover'
 import { facingRegion } from '../../../../../core/toolpath/keep-out'
@@ -10,23 +9,26 @@ import type { FacingCover } from '../../../../../core/toolpath/model'
 import { planMessages } from '../../../messages/plan'
 import { Field, LabelInfo, SegmentedControl, type FieldMessage } from '../../../ui'
 import styles from './Workbench.module.css'
+import type { FinishChoice } from './workbench-model'
 
 const w = planMessages.workbench
-
-/** `lines`: the facing's rows, zigzag or one way. */
-export type FinishChoice = 'lines' | CoverPattern
 
 /** The pictured face and the stepover on it (mm = px). */
 const FACE = { length: 44, width: 28, stepover: 4.5 } as const
 const area = facingRegion(FACE.length, FACE.width, 0)
 /** Each choice on it. */
-const COVERS: Readonly<Record<FinishChoice, FacingCover>> = {
+const COVERS: Readonly<Record<Exclude<FinishChoice, 'offset'>, FacingCover>> = {
   lines: { pattern: 'crosshatch', area, angles: [0] },
   crosshatch: { pattern: 'crosshatch', area, angles: [CROSS_ANGLE, CROSS_ANGLE + 90] },
   rings: { pattern: 'rings', area, centre: [FACE.length / 2, FACE.width / 2] },
   outlineRings: { pattern: 'outlineRings', area, face: area, morph: COVER_MORPH },
 }
-const CHOICES = Object.keys(COVERS) as FinishChoice[]
+const PATTERNS = ['crosshatch', 'rings', 'outlineRings'] as const
+/** What each kind may choose, its own floor first. */
+const CHOICES = {
+  facing: ['lines', ...PATTERNS],
+  pocket: ['offset', ...PATTERNS],
+} as const satisfies Record<string, readonly FinishChoice[]>
 
 const at = ([x, y]: readonly [number, number]) => `${+x.toFixed(2)} ${+(FACE.width - y).toFixed(2)}`
 
@@ -42,8 +44,19 @@ function drawn(s: Seg): string {
     .join('')
 }
 
+/** A pocket's floor without a pattern: rings a stepover apart, in from its wall. */
+function offsetPaths(): string[] {
+  const paths: string[] = []
+  for (let d = 0; 2 * d < FACE.width; d += FACE.stepover) {
+    const [x, y] = [FACE.length - d, FACE.width - d]
+    paths.push(`M${at([d, d])}L${at([x, d])}L${at([x, y])}L${at([d, y])}Z`)
+  }
+  return paths
+}
+
 /** The picture's paths: one per set, its rows joined as the tool links them, rings on their own. */
 export function patternPaths(choice: FinishChoice): string[] {
+  if (choice === 'offset') return offsetPaths()
   const cover = COVERS[choice]
   const linked = cover.pattern === 'crosshatch'
   return coverSets(cover, FACE.stepover).map((strokes) =>
@@ -56,17 +69,18 @@ export function patternPaths(choice: FinishChoice): string[] {
   )
 }
 
-const PICTURES = Object.fromEntries(CHOICES.map((c) => [c, patternPaths(c)])) as Record<
-  FinishChoice,
-  string[]
->
+const PICTURES = Object.fromEntries(
+  (['lines', 'offset', ...PATTERNS] as const).map((c) => [c, patternPaths(c)]),
+) as Record<FinishChoice, string[]>
 
 export function FinishPattern({
+  kind,
   value,
   readOnly,
   messages,
   onChoose,
 }: {
+  kind: 'facing' | 'pocket'
   value: FinishChoice
   readOnly: boolean
   messages: FieldMessage[]
@@ -90,7 +104,7 @@ export function FinishPattern({
           wrap
           label={w.finishPattern}
           className={styles['finishPatterns']}
-          options={CHOICES.map((c) => ({
+          options={CHOICES[kind].map((c) => ({
             value: c,
             label: w.finishPatterns[c],
             icon: (
