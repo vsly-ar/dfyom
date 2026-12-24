@@ -781,6 +781,22 @@ Reading: adaptive holds the slot at the optimal load (p99 36° against the offse
 
 - **Open questions:** ACQ2 (adaptive opt-in): a profile's clearing stays offset by default; ACQ10 (US 7,577,490, two-arc passes in a slot, active until 2026-12-17): a slot narrower than about 2 D keeps the offset passes (`narrow`), no trochoidal slotting; ACQ12 (both ways by default): offered on a profile as on a pocket, off; ACQ1 (50 % start in metals) and ACQ8 (no chip-clearing lifts) apply unchanged. New: **ACQ13** (widen a through roughing profile's slot for adaptive), answered and built in [AC7b](#ac7b-implementation-notes).
 
+#### Slots that fall back whole (DF1325)
+
+Measured 2026-12-23, not built. Six outlines (rectangle with r 4 and sharp corners, circle, L, a straight and a bent open line; outside, inside and on), slots of 1.3–3 D, Ø 6, 6 mm deep, aluminium and hardwood at 50 % and 100 %, 48 combinations a width:
+
+| Slot width | Adaptive | `narrow` | `boundary` |
+| ---------- | -------- | -------- | ---------- |
+| 1.3–1.7 D  | 0        | 144      | 0          |
+| 2 D        | 23       | 24       | 1          |
+| 2.1–3 D    | 191      | 0        | 1          |
+
+- **Nearly always the width.** Under about 2 D the tool cannot turn anywhere in the slot, so there is no piece to keep adaptive: the split that rescued reliefs ([DF1322](#reliefs-larger-than-the-tool-df1322)) has nothing to split. Twice, both an L in aluminium at 50 %, only a sharp corner failed and the rest was given up with it; kept, they would have taken 6205 s against 1863 s and 7696 s against 3039 s.
+- **Adaptive would not gain time.** Where it runs (2–3 D) it takes 1.4–3.4 × the offset passes' time in aluminium at 50 %, 0.6–1.3 × at 100 %, 1.2–7.9 × in hardwood. Narrower slots need circling passes, 5–22 × the fallback at the same limit ([DF1040](proposal-trochoidal-slots.md)), and that waits for you to confirm the status of US 7,577,490 with the USPTO (TQ1).
+- **The gap is that Plan does not say so.** A pocket cut by rings throughout has its note (`plan.adaptiveUnused`, [DF1161](#partly-cleared-pockets-df1161)); a profile set to Adaptive and cut by its offset passes has none.
+
+Recommended: leave the passes as they are and extend that note to profiles, with the reasons `narrow` and `boundary`.
+
 ### AC7b implementation notes
 
 Built 2026-12-08 for [ACQ13](#questions-for-the-user) (answered by the orchestrator's recommendation, D-acq13: build it, with a workholding check first). No schema version bump, no migration, no new key: a through `outside` roughing profile whose rough pass is set to adaptive widens its slot into the offcut; every other operation, input, hash and golden is byte for byte as before.
@@ -866,9 +882,9 @@ The last is slower, as the closed dogbone above: adaptive is chosen for its load
 
 **Widened profile slots (AC7b): measured, not built.** The band is one piece all round the part, so where a clamp narrows it the split keeps nothing adaptive: the 24 × 18 part with its front side blocked falls back with or without the split (104 s in 6061 at 50 %, 53 s at 100 %). Nor would it pay: the free band takes adaptive 838 s against 104 s by offset passes.
 
-#### A relief's narrow lobe (DF1278): measured, not built
+#### A relief's narrow lobe (DF1278)
 
-A plain pass still falls back whole when the opening leaves a relief's lobe that is itself too narrow for adaptive; seeded and open passes send that lobe to the offset run. The same rule was tried here on 2026-12-23. The lobe needs a relief wider than its neck, the neck some 1.1–1.25 D wide; dogbones of radius 1–1.7 R on a 40 × 30 pocket gave none.
+Not built when measured alone; built with [DF1322](#reliefs-larger-than-the-tool-df1322), whose split all passes share. Until then a plain pass fell back whole when the opening left a relief's lobe that is itself too narrow for adaptive; seeded and open passes send that lobe to the offset run. The same rule was tried here on 2026-12-23. The lobe needs a relief wider than its neck, the neck some 1.1–1.25 D wide; dogbones of radius 1–1.7 R on a 40 × 30 pocket gave none.
 
 Pocket 60 × 45 r4, 6 mm deep, Ø 6 with the planner's own ratings, one or two such reliefs (60 shapes per load), 0.2 mm allowance; the 100 × 70 rows have two reliefs:
 
@@ -881,7 +897,33 @@ Pocket 60 × 45 r4, 6 mm deep, Ø 6 with the planner's own ratings, one or two s
 | Aluminium 50 %, 100 × 70    | –             | 6956               | 10184     |
 | Aluminium 100 %, 100 × 70   | –             | 6960               | 4543      |
 
-Slower at the load adaptive starts with, quicker only at full load in metal, and rarely reached: not built. The other shapes fall back whole with the split too; in the one looked into, the main piece's own boundary loop failed after the opening. Dogbones of radius 1.1–1.3 R fall back whole as well, their cause not looked into (DF1322).
+Slower at the load adaptive starts with, quicker only at full load in metal, and rarely reached: the other shapes fell back whole with the split too, for DF1322's reasons.
+
+#### Reliefs larger than the tool (DF1322)
+
+Built 2026-12-23. Adaptive pockets with dogbones of 1.1–1.3 R mostly fell back whole, on the `boundary` check: the loop round the main piece ran too far into the reliefs. Three causes:
+
+- **Rounding.** The opening's tips are arcs of exactly ρ, and the early exit at sharp corners counts arcs tighter than ρ: a difference of 1e-16 mm made the same tip a corner of 47° or none. So a relief moved by 0.003 mm flipped the pocket, at every tool and load tried, from 1.003 R on. An opened piece now skips that shortcut; its loop's own reading decides.
+- **Too small an opening.** At ρ = 0.1 D the loop still read 95° (Ø 6 and Ø 6.22, 1.2 R, 0.2 mm allowance) to 118° (Ø 3.175, 1.3 R).
+- **Nothing cut off.** Without an allowance from 1.2 R, with 0.2 mm at 1.3 R (Ø 6), the relief's neck is wider than 2 ρ, while the loop into it read up to 136°. In hardwood at the planner's load most of these loops passed as they were; from 1.5 R on they do everywhere.
+
+Now ρ is tried in turn: 0.1 D, 0.15 D, 0.25 D (`ADAPTIVE_OPENINGS`, `splitPiece` in [region-pocket.ts](../../src/core/toolpath/region-pocket.ts)), in plain, seeded and open passes; the first whose main piece passes is cut, what it cuts off goes to the offset run at the slot values, as before. The middle step keeps the lobes small enough to skip a slow ramp at every level: 1011 → 694 s on a 25 × 20 pocket, 1.3 R.
+
+**Proofs** (Ø 6, 6 mm deep, planner ratings, aluminium and hardwood at 50 % and 100 %, reliefs of 1.003–1.3 R and necked ones, 25 × 20 to 100 × 70): the passes at most 3° over the limit, force at most 0.97 × the rating (DF1090's bound: 1.02), no rapid in material, nothing left, no gouge, in every case.
+
+Seconds, 0.2 mm allowance; before is the offset pocket in every row:
+
+| Pocket, reliefs | Aluminium 50 % | Aluminium 100 % | Hardwood 50 % | Hardwood 100 % |
+| --------------- | -------------- | --------------- | ------------- | -------------- |
+| 25 × 20, 1.1 R  | 474 → 967      | 475 → 482       | 26 → 68       | 26 → 47        |
+| 25 × 20, 1.2 R  | 502 → 1091     | 504 → 548       | 25 → 64       | 25 → 44        |
+| 40 × 30, 1.1 R  | 1133 → 1916    | 1135 → 875      | 38 → 87       | 38 → 57        |
+| 40 × 30, 1.2 R  | 1161 → 1983    | 1163 → 920      | 37 → 93       | 37 → 60        |
+| 100 × 70, 1.1 R | 6744 → 9542    | 6748 → 4011     | 131 → 242     | 131 → 138      |
+
+**Slower at 50 % and in wood, as adaptive is there without reliefs** (40 × 30: 1131 → 1798 s in aluminium at 50 %, 36 → 68 s in hardwood). The user chose adaptive for its load: 29° of the tool in aluminium at 50 % against a slot's 180°. The faster of the two is not chosen for them ([DF1070](#per-piece-fallback-df1070-df1071)); past twice the time Plan says so and offers the way back (DF1279). Tests: `region-adaptive-fallback.test.ts`, `region-adaptive-fallback-seeded.test.ts`.
+
+**T-bones too (DF1324).** The same split keeps T-bone pockets adaptive; none fell back whole. Same proofs (Ø 6, reliefs 0.05–0.9 mm over the tool, along either wall, with and without allowance, 25 × 20 to 100 × 70, both materials, 50 % and 100 %): at most 3° over the limit, force at most 0.97 ×, no rapid in material, nothing left, no gouge. They take longer than dogbones: 40 × 30 with 0.6 mm over: 1190 → 2239 s in aluminium at 50 %, 1192 → 1107 s at 100 %.
 
 ### Partly cleared pockets (DF1161)
 
@@ -932,14 +974,37 @@ Status: **built** (2026-12-23). An adaptive pass can take many times as long as 
 
 - **The note.** `plan.check` `adaptiveSlower` (info) on the pass: "Adaptive: 44 min 7 s, offset 7 min 4 s". It names both loads under its (i): the width and depth adaptive cuts at most and the slot the offset passes cut, each with its spindle load where the machine's power is known. It recommends nothing: adaptive is often chosen for its load.
 - **The fix**, **Use offset clearing**: the pass's clearing back to offset and its entered stepdown, stepover and feed rate reset, as one undo step. Those were entered for a bounded engagement; in a full-width slot they would overload the tool. An applied adaptive preset goes as with any change of the clearing ([AC6](#ac6-implementation-notes)). A shared pass changes for all its operations, as its clearing always does.
-- **When.** Adaptive takes over **2 ×** as long and at least **30 s** longer, the thresholds of [a slow stepdown](../modes/plan-v0.1.md#a-slow-stepdown-df1143). Two is the gap between the kinds measured: pockets take 0.3–1.25 × the offset time (below), widened profiles 4–9.5 ×.
-- **Pockets too**, by the same rule: at the rated values none reaches it, a small load entered by hand does. A sloped pocket is timed with its slope finish. A pass cut by rings throughout has its own note (`plan.adaptiveUnused`).
+- **When.** Adaptive takes over **2 ×** as long and at least **30 s** longer, the thresholds of [a slow stepdown](../modes/plan-v0.1.md#a-slow-stepdown-df1143). Two is the gap between the kinds first measured: pockets without reliefs take 0.3–1.25 × the offset time (below), widened profiles 4–9.5 ×. Relieved pockets lie on both sides of it since [DF1322](#reliefs-larger-than-the-tool-df1322) (0.7–3.2 × at the start load).
+- **Pockets too**, by the same rule: at the rated values small ones with corner reliefs reach it, others do at a small load entered by hand. A sloped pocket is timed with its slope finish. A pass cut by rings throughout has its own note (`plan.adaptiveUnused`).
 - **The times are generated**, not estimated: `plan.toolpath.generate` ends with a trial plan per adaptive operation of 30 s or more, cut as the fix would cut it (`core/plan/slow-adaptive.ts`, the pattern of [DF1159](proposal-optimal-paths.md#checked-by-generated-time-df1159)). The result is kept with the adaptive toolpath, so each is compared once.
 - **Cost.** An edit only looks the result up: 0.04 ms of a 110 ms `plan.warning.list` (nine adaptive operations in walnut, all generated). Their trials added 0.75 s to the 8.6 s the toolpaths took.
 
 Measured on six pockets, Ø 6, in aluminium and hardwood, at the default load (adaptive's 50 % start in metal against offset at the machine's level) and both at 50 and 100 %: adaptive took 0.29–1.24 × the offset time, the most on a pocket open at both ends in aluminium.
 
 Tests: `slow-adaptive.test.ts` (the times against what the fix gives), `finding-causes.test.tsx`, `e2e/slow-adaptive.e2e.ts`.
+
+#### A higher load instead (DF1323)
+
+Measured 2026-12-23, not built: the note does not say that a higher load would help, because where it shows, it hardly does. Plan times in aluminium, 6 mm deep, with the user's machine and 1/4" 1F (adaptive's own pair by time; offset at the machine's level):
+
+| Operation                             | Offset | 50 % (start) | 60 % | 80 % | 100 % | Noted at the start |
+| ------------------------------------- | ------ | ------------ | ---- | ---- | ----- | ------------------ |
+| Pocket 25 × 20, r4 corners            | 613    | 602          | 508  | 411  | 343   | no                 |
+| Pocket 40 × 30, r4 corners            | 1347   | 1307         | 1047 | 816  | 680   | no                 |
+| Pocket 100 × 70, r4 corners           | 7086   | 6702         | 5330 | 4028 | 3356  | no                 |
+| Pocket 40 × 30, dogbones 0.9 mm over  | 1203   | 1606         | 1271 | 984  | 820   | no                 |
+| Pocket 25 × 20, T-bones 0.9 mm over   | 571    | 1465         | 881  | 691  | 576   | yes                |
+| Slot 2.2 D inside a 40 × 30 rectangle | 981    | 2567         | 1728 | 1476 | 1013  | yes                |
+| Slot 2.2 D on it                      | 1696   | 4146         | 2749 | 2350 | 1636  | yes                |
+| Slot 2.2 D outside it                 | 1729   | 5760         | 3780 | 3201 | 2242  | yes                |
+| Slot 3 D outside it                   | 2801   | 7155         | 4792 | 4118 | 2816  | yes                |
+
+- **Noted ones only draw level** at 100 % (0.96–1.30 × the offset time; the same with a Ø 6 2F), and at 80 % all are slower. In hardwood adaptive starts at the machine's level already.
+- **A higher load pays in ordinary pockets**, which have no note: about half the time at 100 %, 0.57–0.67 × at 80 %.
+- **It would cost** another generation of the pass: 1–4 s each here, 19 s for the 100 × 70 pocket, 0.5–0.8 × the time of generating it at the start. The ratio of the removal rates is no substitute: it says 2.06 × quicker where the passes gave 1.6–2.6 ×.
+- **50 % stays** until the [test cut](../guides/ac3t-test-cut.md): the 3020 is a light machine, and the ratings do not know its frame. A note that calls for more load would point past it.
+
+Recommended: nothing in the note. After the test cut the highest clean load becomes the machine's start (ACQ2), which gives ordinary pockets the gain without a note.
 
 ### Time beside the other strategy (DF357)
 

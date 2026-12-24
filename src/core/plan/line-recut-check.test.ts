@@ -5,6 +5,7 @@
 // docs/modes/cut-state.md#which-tool-cut-a-line-df1315
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import type { PartDTO } from '../design/part.dto'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
@@ -13,6 +14,9 @@ import { exportPlan } from '../post/plan-export'
 import type { ProjectDoc } from '../project/document'
 import { ranMachine } from '../run/last-run.fixture'
 import { createToolpathCache } from '../toolpath/cache'
+import { planOperationInputs } from './inputs'
+import { currentSetupMaterial } from './material-check'
+import { loadPlan } from './plan'
 import { opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
@@ -126,7 +130,7 @@ async function planned(
     const zs = [...r.unwrap().text.matchAll(/^G1 .*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
     return zs
   }
-  return { s, planId, take, run, mark, edit, exported, levels }
+  return { s, services, planId, take, run, mark, edit, exported, levels }
 }
 
 /** `from` run and marked, edited by `change`; and a new plan of the edited design. */
@@ -209,6 +213,27 @@ describe('the material check of a Line cut again (DF1315)', () => {
   it('warns and goes on when the mark does not say which tool cut the groove', async () => {
     const { p } = await again({ tool: BALL, depth: '3' }, { depth: '3.6' })
     expect(await p.exported(withoutCutters(p.s.d.doc))).toEqual({ warned: ['recutUnsure'] })
+  }, 120_000)
+
+  it('Plan checks again when only the run mark changes', async () => {
+    const { p } = await again({ tool: BALL, depth: '3' }, { depth: '3.6' })
+    await p.exported()
+    const unsure = (doc: ProjectDoc) => {
+      const plan = expectOk(loadPlan(doc, p.planId, 'test'))
+      const inputs = expectOk(planOperationInputs(doc, p.planId, undefined, region2d))
+      const check = currentSetupMaterial(
+        plan,
+        inputs,
+        p.services.toolpaths,
+        plan.setups[0]!,
+        undefined,
+        region2d,
+      )
+      return expectOk(check!).hits.some((h) => h.unsure === true)
+    }
+    expect(unsure(p.s.d.doc)).toBe(false)
+    expect(unsure(withoutCutters(p.s.d.doc))).toBe(true)
+    expect(unsure(p.s.d.doc)).toBe(false)
   }, 120_000)
 
   it('a mark names no tool of a plan changed since its run, or that no run cut (DF1319)', async () => {
