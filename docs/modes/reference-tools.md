@@ -137,7 +137,7 @@ A fit held only at the vertices bent straight walls: two pieces of a wall after 
 - **`maxDeviation`** is this distance: the largest one along the whole outline, less the facets' own sagittas. A real polygon with many even sides and shallow corners cannot be told from a coarse circle and still becomes one.
 - **Vertices left out** as collinear are all within 1e-4 mm of the chord that replaces them, not only the last one (a densely sampled arc went vertex by vertex).
 - **Who uses it:** Find section, the section, void and outline shapes and recreated operations all read `fitSection`; DXF, SVG and splines use `fitChainPolylines`, whose merge of short arcs may only use what the fit left of the tolerance. The hole finder shares the circle test. Adaptive passes have their own rule (DF260).
-- **Not single-line letters** (`straightSides: false`): they are fitted anew at every evaluation and saved text must not change. Their stems bend by up to 0.03 × the height.
+- **Single-line letters too** (DF1395), with their own way to tell a facet: `drawn`, [text.md § Straight stems, round letters](text.md#straight-stems-round-letters-df1395).
 
 ### UI
 

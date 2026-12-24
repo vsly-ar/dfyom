@@ -3,12 +3,13 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { chainLength } from '../../geometry/2d/measure'
-import { regionArea } from '../../geometry/2d/model'
+import { arcSweep, regionArea, type Element } from '../../geometry/2d/model'
+import { CHORD_TOLERANCE, type Vec2 } from '../../geometry/model'
 import { fixtureFontBytes } from '../../text/font.fixture'
-import { builtinFont, type FontGlyphs } from '../../text/font'
+import { BUILTIN_FONTS, builtinFont, type FontGlyphs } from '../../text/font'
 import { fontFace, parseFont, textFontOf } from '../../text/outline-font'
 import type { TextRecord } from '../shape.dto'
-import { resolveText } from './resolve'
+import { glyphSegments, resolveText } from './resolve'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 
 const region2d = nodeRegion2d()
@@ -54,29 +55,29 @@ describe('golden shapes: the same record gives the same geometry', () => {
   it('single-line letters', () => {
     expect(summary(hershey('DFYOM 12'))).toMatchInlineSnapshot(`
       {
-        "arcs": 72,
+        "arcs": 64,
         "frame": [
           -35.219,
           0,
           35.219,
           10,
         ],
-        "length": 175.7458,
-        "lines": 13,
+        "length": 175.739,
+        "lines": 18,
         "paths": 14,
       }
     `)
     expect(summary(hershey('Signs\n& Labels', 'hershey-script'))).toMatchInlineSnapshot(`
       {
-        "arcs": 348,
+        "arcs": 307,
         "frame": [
           -27.1391,
           -16,
           27.1391,
           10,
         ],
-        "length": 321.3379,
-        "lines": 14,
+        "length": 321.1163,
+        "lines": 48,
         "paths": 19,
       }
     `)
@@ -113,6 +114,95 @@ describe('golden shapes: the same record gives the same geometry', () => {
         "pieces": 3,
       }
     `)
+  })
+})
+
+// The strokes the font draws against the lines and arcs made of them (DF1395).
+describe('single-line letters keep the font’s strokes', () => {
+  const PRINTABLE = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))
+  const sampled = (e: Element): Vec2[] => {
+    const at = (k: number): Vec2 => {
+      if (e.kind === 'line')
+        return [e.a[0] + ((e.b[0] - e.a[0]) * k) / 60, e.a[1] + ((e.b[1] - e.a[1]) * k) / 60]
+      const g = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]) + (arcSweep(e) * k) / 60
+      const r = Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1])
+      return [e.centre[0] + r * Math.cos(g), e.centre[1] + r * Math.sin(g)]
+    }
+    return Array.from({ length: 61 }, (_, k) => at(k))
+  }
+  const toLine = (p: Vec2, a: Vec2, b: Vec2) => {
+    const d: Vec2 = [b[0] - a[0], b[1] - a[1]]
+    const t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1)
+    const u = Math.max(0, Math.min(1, t))
+    return Math.hypot(p[0] - a[0] - d[0] * u, p[1] - a[1] - d[1] * u)
+  }
+  /** One character: the font's chords, and the distance from a point to what is drawn. */
+  const letter = (char: string, id: string) => {
+    const t = hershey(char, id)
+    const strokes = glyphSegments(t.font.glyphs[char]!.d, t.height / t.font.capHeight)
+    const chords = strokes.flat().flatMap((s): [Vec2, Vec2][] => {
+      if (s.kind !== 'line') throw new Error('Hershey strokes are lines')
+      return [
+        [
+          [s.a.x, s.a.y],
+          [s.b.x, s.b.y],
+        ],
+      ]
+    })
+    const r = expectOk(resolveText(region2d, t))
+    if (r.kind !== 'paths') throw new Error('paths expected')
+    // the layout moves the letter sideways only: back by the first stroke's start
+    const dx = r.paths[0]!.elements[0]!.a[0] - chords[0]![0][0]
+    const drawn = r.paths.map((p) => p.elements.flatMap(sampled))
+    const off = ([x, y]: Vec2) =>
+      Math.min(...drawn.flatMap((l) => l.slice(1).map((b, i) => toLine([x + dx, y], l[i]!, b))))
+    return { chords, off, elements: r.paths.flatMap((p) => p.elements) }
+  }
+  const worst = ([a, b]: [Vec2, Vec2], off: (p: Vec2) => number) =>
+    Math.max(
+      ...Array.from({ length: 11 }, (_, k) =>
+        off([a[0] + ((b[0] - a[0]) * k) / 10, a[1] + ((b[1] - a[1]) * k) / 10]),
+      ),
+    )
+  const length = ([a, b]: [Vec2, Vec2]) => Math.hypot(b[0] - a[0], b[1] - a[1])
+
+  it.each(BUILTIN_FONTS.map((f) => f.id))('%s: upright and level strokes are straight', (id) => {
+    const bent: string[] = []
+    let stems = 0
+    for (const char of PRINTABLE) {
+      const { chords, off } = letter(char, id)
+      for (const c of chords) {
+        const square = Math.min(Math.abs(c[0][0] - c[1][0]), Math.abs(c[0][1] - c[1][1])) < 1e-9
+        if (!square || length(c) < 4) continue
+        stems++
+        const d = worst(c, off)
+        if (d > CHORD_TOLERANCE + 1e-3) bent.push(`${char} ${d.toFixed(3)}`)
+      }
+    }
+    expect(stems).toBeGreaterThan(0)
+    expect(bent).toEqual([])
+  })
+
+  it('the arm and the stem of a "Y" and the slanted stem of a "t" stay straight', () => {
+    for (const id of ['hershey-sans-bold', 'hershey-serif']) {
+      const { chords, off } = letter('Y', id)
+      expect(Math.max(...chords.map((c) => worst(c, off)))).toBeLessThan(CHORD_TOLERANCE + 1e-3)
+    }
+    // the slanted stem of the script "t"
+    const { chords, off } = letter('t', 'hershey-script')
+    const stem = chords.reduce((m, c) => (length(c) > length(m) ? c : m))
+    expect(length(stem)).toBeGreaterThan(8)
+    expect(worst(stem, off)).toBeLessThan(CHORD_TOLERANCE + 1e-3)
+  })
+
+  it('round letters stay round', () => {
+    for (const { id } of BUILTIN_FONTS)
+      for (const char of 'OSC') {
+        const { elements } = letter(char, id)
+        const arcs = elements.filter((e) => e.kind === 'arc').length
+        expect(arcs, `${id} ${char}`).toBeGreaterThan(elements.length * 0.6)
+      }
+    expect(letter('O', 'hershey-sans').elements.every((e) => e.kind === 'arc')).toBe(true)
   })
 })
 

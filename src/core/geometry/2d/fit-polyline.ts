@@ -29,7 +29,7 @@
  *
  * The elements stay within the tolerance of the chords between the vertices too, but for the
  * sagitta of a chord that is a facet of an arc (DF1392, `facetSagittas`; reference-tools.md
- * § How far a fit may run); `straightSides: false` holds the vertices only.
+ * § How far a fit may run). A `drawn` polyline's facets are read by its turns (`drawnFacets`).
  *
  * A **path** (`PolylineFitOptions.path`, a toolpath's polyline: the chords are the path, not
  * samples of a curve) is held both ways (DF260): every element within the tolerance of the
@@ -52,10 +52,10 @@ export interface PolylineFitOptions {
    */
   readonly path?: { readonly flatSagitta: number }
   /**
-   * `false`: the elements are held at the vertices only, as before DF1381. For geometry fitted
-   * anew from a stored record (text), which must stay as it was.
+   * The polyline is a drawing whose curves are a few chords each (single-line letters, DF1395):
+   * its facets are the chords `drawnFacets` names, and straight strokes run into curves tangentially.
    */
-  readonly straightSides?: boolean
+  readonly drawn?: boolean
 }
 
 export interface PolylineFit {
@@ -65,7 +65,7 @@ export interface PolylineFit {
   readonly corners: readonly { readonly at: Vec2; readonly turn: number }[]
   /**
    * Largest distance between the elements and the polyline, along its whole length, past the
-   * sagittas of an arc's facets (mm). With `straightSides: false`: of the vertices.
+   * sagittas of an arc's facets (mm).
    */
   readonly maxDeviation: number
   /** Set when the whole loop is one circle (elements: two half arcs). */
@@ -561,13 +561,68 @@ function groupSagittas(q: readonly P[], closed: boolean, tol: number): number[] 
   return out
 }
 
+/** A drawn curve's chord is at most this many times longer than the longer one next to it. */
+const DRAWN_LONG = 2
+/** A drawn polyline turning less than this (radians, 0.5°) goes straight on. */
+const DRAWN_STRAIGHT = (0.5 * Math.PI) / 180
+
+/**
+ * Which chords of a drawn run are facets of a curve (DF1395): the run turns the same way at both
+ * ends of the chord, and it is not much longer than its neighbours. An open run's first and last
+ * chord go on the curve of a facet next to them by the same measure. The others are straight
+ * strokes: a stem, the arm and the stem of a "Y" (one turn), the middle of an "S".
+ */
+function drawnFacets(q: readonly P[], closed: boolean): boolean[] {
+  const m = q.length - 1
+  const chord = (i: number) => dist(q[i]!, q[i + 1]!)
+  const turn = (i: number) => turnAt(q[i === 0 ? m - 1 : i - 1]!, q[i]!, q[i === m ? 1 : i + 1]!)
+  const isEnd = (i: number) => !closed && (i === 0 || i === m - 1)
+  const facets = Array.from({ length: m }, (_, i) => {
+    if (isEnd(i)) return false
+    const [a, b] = [turn(i), turn(i + 1)]
+    if (a * b <= 0 || Math.min(Math.abs(a), Math.abs(b)) < DRAWN_STRAIGHT) return false
+    return chord(i) <= DRAWN_LONG * Math.max(chord((i + m - 1) % m), chord((i + 1) % m))
+  })
+  if (closed || m < 3) return facets
+  const goesOn = (end: number, next: number) =>
+    facets[next]! && chord(end) <= DRAWN_LONG * chord(next)
+  const [first, last] = [goesOn(0, 1), goesOn(m - 1, m - 2)]
+  facets[0] = first
+  facets[m - 1] = last
+  return facets
+}
+
+/** A drawn run's tangents: a straight stroke's own direction where it meets a curve. */
+function drawnTangents(q: readonly P[], closed: boolean, facets: readonly boolean[]): RunTangents {
+  const m = q.length - 1
+  const { primary } = runTangents(q, closed)
+  const along = (i: number) => unit(sub(q[i + 1]!, q[i]!))
+  primary.forEach((_, i) => {
+    const before = i > 0 ? i - 1 : closed ? m - 1 : undefined
+    const after = i < m ? i : closed ? 0 : undefined
+    const straight = [before, after].filter((c) => c !== undefined && !facets[c])
+    if (straight.length === 1) primary[i] = along(straight[0]!)
+  })
+  return { primary, alt: primary.map(() => undefined) }
+}
+
+/** What an arc between a drawn facet's tangents runs from it (mm); 0 for a straight stroke. */
+function drawnSagittas(q: readonly P[], facets: readonly boolean[], t: readonly P[]): number[] {
+  return facets.map((facet, i) => {
+    if (!facet) return 0
+    const c = sub(q[i + 1]!, q[i]!)
+    const lean = Math.max(Math.abs(angleBetween(t[i]!, c)), Math.abs(angleBetween(c, t[i + 1]!)))
+    return (len(c) / 2) * Math.tan(lean / 2)
+  })
+}
+
+/** `slack`: per chord, what the elements may run from it at no cost (undefined for a `path`). */
 function measurer(
   q: readonly P[],
-  closed: boolean,
   tol: number,
-  { path, straightSides: held = true }: Pick<PolylineFitOptions, 'path' | 'straightSides'>,
+  path: PolylineFitOptions['path'],
+  slack: readonly number[] | undefined,
 ): Measure {
-  const slack = path === undefined && held ? facetSagittas(q, closed, tol) : undefined
   const kept = (els: readonly Element[]) =>
     path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
   const measure = (els: readonly Element[], i: number, j: number) => {
@@ -689,11 +744,15 @@ function fitRun(
   tol: number,
   maxLeft: number,
   ends: RunEnds = {},
-  how: Pick<PolylineFitOptions, 'path' | 'straightSides'> = {},
+  { path, drawn = false }: Pick<PolylineFitOptions, 'path' | 'drawn'> = {},
 ): RunFit {
   const m = q.length - 1
-  const measure = measurer(q, closed, tol, how)
-  const tans = runTangents(q, closed)
+  const facets = drawn ? drawnFacets(q, closed) : undefined
+  const tans = facets ? drawnTangents(q, closed, facets) : runTangents(q, closed)
+  let slack: number[] | undefined
+  if (facets) slack = drawnSagittas(q, facets, tans.primary)
+  else if (path === undefined) slack = facetSagittas(q, closed, tol)
+  const measure = measurer(q, tol, path, slack)
   // given end tangents (an open run continuing a fixed element) come first, the circle's second
   if (!closed && ends.start !== undefined) {
     tans.alt[0] = tans.primary[0]
@@ -964,13 +1023,12 @@ function mergeSlivers(q: readonly P[], st: Stretch[], maxLeft: number, measure: 
 /**
  * The circle a cleaned closed polyline is (step 2 of the file comment): at least 8 vertices, every
  * one within `tolerance` of the least-squares circle, no chord spanning more than 46° of it and
- * (`flats`) no flat longer than its facets by more than the tolerance (DF1392);
+ * no flat longer than its facets by more than the tolerance (DF1392);
  * undefined otherwise. Shared with the hole finder (reference-tools.md § Features (holes)).
  */
 export function circleOf(
   pts: readonly P[],
   tolerance: number,
-  flats = true,
 ): { circle: { centre: P; radius: number }; deviation: number } | undefined {
   const n = pts.length
   if (n < 8 || ccwArea(pts) === 0) return undefined
@@ -986,7 +1044,6 @@ export function circleOf(
   const maxChord = 2 * c.radius * Math.sin(CIRCLE_MAX_CHORD / 2)
   const chords = pts.map((p, i) => dist(p, pts[(i + 1) % n]!)).sort((a, b) => a - b)
   if (chords[n - 1]! > maxChord) return undefined
-  if (!flats) return { circle: c, deviation: dev }
   let rest = chords.reduce((a, l) => a + l, 0) / 2
   const facet = chords.find((l) => (rest -= l) <= 0) ?? chords[n - 1]!
   const flat = sagitta(1 / c.radius, chords[n - 1]!) - sagitta(1 / c.radius, facet)
@@ -1002,7 +1059,7 @@ export function fitClosedPolyline(points: readonly P[], o: PolylineFitOptions): 
   if (n < 3) return { elements: [], corners: [], maxDeviation: 0 }
   const tol = o.tolerance
   // a circle?
-  const found = circleOf(pts, tol, o.straightSides !== false)
+  const found = circleOf(pts, tol)
   if (found !== undefined) {
     const { circle: c, deviation } = found
     const ccw = ccwArea(pts) > 0
