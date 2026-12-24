@@ -136,8 +136,7 @@ function strokeGlyph(d: string, scale: number): GlyphShape {
     if (pts.length < 2) continue
     const first = pts[0]!
     const last = pts[pts.length - 1]!
-    // fitted anew at every evaluation: saved letters keep their geometry (no DF1381)
-    const o = { tolerance: CHORD_TOLERANCE, cornerAngle: STROKE_CORNER, straightSides: false }
+    const o = { tolerance: CHORD_TOLERANCE, cornerAngle: STROKE_CORNER, drawn: true }
     // a closed letter ("O") stays one path that ends where it starts
     const closed = pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6
     paths.push({

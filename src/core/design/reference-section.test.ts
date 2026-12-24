@@ -101,13 +101,14 @@ describe('sectionChains + fitSection', () => {
 
     // S8's feature-rich heights (slots, ribs, the lid lip and the bottom chamfer), which missed
     // the targets in P1 (up to 510 elements, 92 under 0.05 mm) before the circle tangents, the
-    // long-chord alternative and the sliver merge (reference-tools.md § Fitting)
+    // long-chord alternative and the sliver merge (reference-tools.md § Fitting). z 59 takes 321
+    // since the fit is held along the chords (DF1392); with 273 it ran 0.03 mm from them
     it.each([2, 5, 40, 50, 55, 59])(
-      'feature-rich z %i: ≤ 300 elements per loop, none under 0.05 mm',
+      'feature-rich z %i: ≤ 330 elements per loop, none under 0.05 mm',
       (z) => {
         for (const l of section(z)) {
           expect(l.maxDeviation).toBeLessThanOrEqual(0.01)
-          expect(l.loop.elements.length).toBeLessThanOrEqual(300)
+          expect(l.loop.elements.length).toBeLessThanOrEqual(330)
           for (const e of l.loop.elements) {
             const length =
               e.kind === 'line'

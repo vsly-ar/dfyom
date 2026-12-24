@@ -53,6 +53,14 @@ The box that `anchor` and `center` refer to is the ink's width by the height fro
 - The owned shape is regenerated whenever a text field changes (`followFeature`, as patterns). It is read-only in the Shape Editor.
 - Determinism: the same font bytes and fields give the same shape (golden tests).
 
+### Straight stems, round letters (DF1395)
+
+The Hershey fonts draw a round letter with a few chords and a stem with one long chord. The fit was held at the ends of the chords only, so a stem beside a curve bent: up to 0.33 mm at 10 mm height in Hershey Serif ("Y"), 0.44 mm in Script ("t"). Now the [fit's promise](reference-tools.md#how-far-a-fit-may-run-df1392) holds for letters as well: within the tolerance all along, a facet's sagitta the only slack.
+
+- **What a facet is** (`drawn` in `fit-polyline.ts`): the rule for sections needs five vertices on one circle, which these curves do not have; with it "O" and "S" became polygons. In a letter a chord is a curve's facet when the stroke turns the same way at both its ends and it is at most twice as long as the longer chord next to it. A stroke's first or last chord goes on the curve of a facet beside it when it is at most twice as long.
+- **Everything else is straight:** stems, the arm and the stem of a "Y", the middle of an "S". A curve leaves a straight stroke in its direction.
+- **Saved texts** store the font's strokes, not the fitted lines and arcs, so they are drawn with the new rule when the project is opened. Where a bent stem was the edge of a line, the ink's width changes by up to 0.03 × the height, and the letters, placed by it, move by as much at most. Toolpaths are not saved, so none of an older version is left. A detached text keeps the shape it was given; the pieces of a split part keep it until the part's next edit.
+
 ### Split pieces
 
 A part split into pieces ([split-parts.md](split-parts.md)) gives each piece the letters, or parts of letters, on its side as a plain shape: a cut through a letter has no font any more.

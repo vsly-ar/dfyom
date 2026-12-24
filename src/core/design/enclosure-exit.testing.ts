@@ -180,12 +180,12 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
     loops: [
       {
         role: 'hole',
-        area: 32014.424,
+        area: 32014.247,
         bounds: [
-          [7.487, 18.713],
-          [242.513, 178.063],
+          [7.495, 18.704],
+          [242.5, 178.063],
         ],
-        minInsideRadius: 57.916,
+        minInsideRadius: 57.679,
         sharp: [
           [171.68, 178.063],
           [78.32, 178.063],
@@ -193,10 +193,10 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
       },
       {
         role: 'outer',
-        area: 37336.928,
+        area: 37336.905,
         bounds: [
-          [0.258, 11.467],
-          [249.742, 188.53],
+          [0.258, 11.474],
+          [249.745, 188.53],
         ],
         sharp: [],
       },
@@ -210,10 +210,10 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
       ...holeCircles(3.298, 8.541, 1.649),
       {
         role: 'outer',
-        area: 34021.53,
+        area: 34021.465,
         bounds: [
-          [5.083, 16.288],
-          [244.928, 183.704],
+          [5.083, 16.292],
+          [244.923, 183.704],
         ],
         sharp: [],
       },
@@ -227,10 +227,10 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
       ...holeCircles(2.447, 4.702, 1.223),
       {
         role: 'outer',
-        area: 36775.765,
+        area: 36775.127,
         bounds: [
-          [1.053, 12.271],
-          [248.951, 187.731],
+          [1.056, 12.271],
+          [248.951, 187.724],
         ],
         sharp: [],
       },
@@ -243,10 +243,10 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
     loops: [
       {
         role: 'outer',
-        area: 36775.179,
+        area: 36774.985,
         bounds: [
-          [1.056, 12.278],
-          [248.938, 187.733],
+          [1.056, 12.272],
+          [248.943, 187.73],
         ],
         sharp: [],
       },

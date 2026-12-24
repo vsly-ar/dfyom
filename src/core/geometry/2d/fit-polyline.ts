@@ -27,9 +27,9 @@
  *    or arc over its vertices (or with a neighbour's), within the tolerance, leaving at most a
  *    small tangent break (`mergeSlivers`).
  *
- * A **straight side** (a chord `LONG_CHORD` times longer than the chords round it) is held both
- * ways as well: the elements over it stay within the tolerance of the chord, not only its two
- * vertices (DF1381, `straightSides`).
+ * The elements stay within the tolerance of the chords between the vertices too, but for the
+ * sagitta of a chord that is a facet of an arc (DF1392, `facetSagittas`; reference-tools.md
+ * § How far a fit may run). A `drawn` polyline's facets are read by its turns (`drawnFacets`).
  *
  * A **path** (`PolylineFitOptions.path`, a toolpath's polyline: the chords are the path, not
  * samples of a curve) is held both ways (DF260): every element within the tolerance of the
@@ -42,7 +42,7 @@ import { arcSweep, type Element } from './model'
 import { minOf, pushAll } from '../../../shared/long-arrays'
 
 export interface PolylineFitOptions {
-  /** Max distance of a vertex from the fitted elements (mm). */
+  /** Max distance between the fitted elements and the polyline (mm; `facetSagittas` aside). */
   readonly tolerance: number
   /** A vertex turning more than this (radians) may be a corner. */
   readonly cornerAngle: number
@@ -52,10 +52,10 @@ export interface PolylineFitOptions {
    */
   readonly path?: { readonly flatSagitta: number }
   /**
-   * `false`: straight sides are held by their vertices only, as before DF1381. For geometry fitted
-   * anew from a stored record (text), which must stay as it was.
+   * The polyline is a drawing whose curves are a few chords each (single-line letters, DF1395):
+   * its facets are the chords `drawnFacets` names, and straight strokes run into curves tangentially.
    */
-  readonly straightSides?: boolean
+  readonly drawn?: boolean
 }
 
 export interface PolylineFit {
@@ -63,7 +63,10 @@ export interface PolylineFit {
   readonly elements: readonly Element[]
   /** Corners kept, in order, with their signed turn (radians, positive = left). */
   readonly corners: readonly { readonly at: Vec2; readonly turn: number }[]
-  /** Largest distance of a cleaned vertex from its fitted element (mm). */
+  /**
+   * Largest distance between the elements and the polyline, along its whole length, past the
+   * sagittas of an arc's facets (mm).
+   */
   readonly maxDeviation: number
   /** Set when the whole loop is one circle (elements: two half arcs). */
   readonly circle?: { readonly centre: Vec2; readonly radius: number }
@@ -77,6 +80,8 @@ const CIRCLE_MAX_CHORD = (46 * Math.PI) / 180
 const SAME_POINT = 1e-7
 /** A vertex this close to the chord of its neighbours is dropped (mm; float32 coordinates). */
 const COLLINEAR = 2e-5
+/** Vertices dropped along a chord are this close to it (mm). */
+const DROPPED = 1e-4
 /** Curvatures below this (1/mm) are lines. */
 const LINE_CURVATURE = 1e-7
 /** A biarc half sweeping at most this (radians, 1°) becomes a line if the points allow. */
@@ -107,25 +112,58 @@ function turnAt(a: P, b: P, c: P): number {
   return Math.atan2(cross(u, v), dot(u, v))
 }
 
+/** Distance of `b` from the line a–c, or undefined when it is not between them. */
+function offChord(a: P, b: P, c: P): number | undefined {
+  const ac = sub(c, a)
+  const l = len(ac)
+  const along = dot(sub(b, a), ac)
+  if (along < 0 || along > l * l) return undefined
+  return l === 0 ? dist(a, b) : Math.abs(cross(ac, sub(b, a))) / l
+}
+
+/**
+ * Whether a vertex may go: within `COLLINEAR` of the chord that replaces it, and every vertex
+ * dropped before on that chord within `DROPPED` of it, else a densely sampled curve goes vertex by
+ * vertex until a chord is left (DF1392).
+ */
+function dropper(): (a: P, b: P, c: P) => boolean {
+  /** The next chord of a kept vertex: its dropped vertices, and how far they are from it at most. */
+  const behind = new Map<P, { at: P[]; off: number }>()
+  return (a: P, b: P, c: P): boolean => {
+    const off = offChord(a, b, c)
+    if (off === undefined || off > COLLINEAR) return false
+    const one = behind.get(a)
+    const two = behind.get(b)
+    let bound = Math.max(one?.off ?? 0, two?.off ?? 0) + off
+    const at = one?.at ?? []
+    if (bound > DROPPED) {
+      bound = off
+      for (const list of [one?.at ?? [], two?.at ?? []])
+        for (const p of list) bound = Math.max(bound, segmentDistance(p, a, c))
+      if (bound > DROPPED) return false
+    }
+    at.push(b)
+    if (two !== undefined) pushAll(at, two.at)
+    behind.delete(b)
+    behind.set(a, { at, off: bound })
+    return true
+  }
+}
+
 /** Drops repeated and collinear vertices of a closed polyline (no closing repeat). */
 export function cleanPolyline(points: readonly P[]): P[] {
   const out: P[] = []
   for (const p of points)
     if (out.length === 0 || dist(out[out.length - 1]!, p) > SAME_POINT) out.push(p)
   while (out.length > 1 && dist(out[0]!, out[out.length - 1]!) <= SAME_POINT) out.pop()
+  const drops = dropper()
   // collinear vertices, until none is left (each pass may expose new ones at its seams)
   let changed = true
   while (changed && out.length > 3) {
     changed = false
     for (let i = 0; i < out.length && out.length > 3;) {
       const a = out[(i - 1 + out.length) % out.length]!
-      const b = out[i]!
-      const c = out[(i + 1) % out.length]!
-      const ac = sub(c, a)
-      const l = len(ac)
-      const off = l === 0 ? dist(a, b) : Math.abs(cross(ac, sub(b, a))) / l
-      const along = dot(sub(b, a), ac)
-      if (off <= COLLINEAR && along >= 0 && along <= l * l) {
+      if (drops(a, out[i]!, out[(i + 1) % out.length]!)) {
         out.splice(i, 1)
         changed = true
       } else i++
@@ -343,13 +381,13 @@ function footOn({ e, arc }: Read, p: P): number {
  * chord between them. Exact: on a piece of an element the distance to the chord's segment is
  * largest at the piece's ends or where the arc's radius runs along the chord's normal or
  * direction or through one of the chord's ends. Past `tol` the first distance found past it.
- * `only`: the chords (by their first vertex) the chain is measured from; the others are samples.
+ * `slack`: what the chain may run from a chord (by its first vertex) at no cost, a facet's sagitta.
  */
 function pathDeviation(
   els: readonly Read[],
   q: readonly P[],
   tol: number,
-  only?: (v: number) => boolean,
+  slack: (v: number) => number = () => 0,
 ): number {
   const n = els.length
   if (n === 0 || q.length < 2) return 0
@@ -373,7 +411,7 @@ function pathDeviation(
   }
   feet.push(n)
   for (let v = 0; v + 1 < q.length; v++) {
-    if (only?.(v) === false) continue
+    const free = slack(v)
     const a = q[v]!
     const b = q[v + 1]!
     const t0 = feet[v]!
@@ -395,7 +433,7 @@ function pathDeviation(
             if (f > f0 && f < f1) fs.push(f)
           }
         }
-      for (const f of fs) worst = Math.max(worst, segmentDistance(pointAt(own, f), a, b))
+      for (const f of fs) worst = Math.max(worst, segmentDistance(pointAt(own, f), a, b) - free)
       if (worst > tol) return worst
     }
   }
@@ -423,35 +461,168 @@ interface Measure {
   readonly kept: (els: readonly Element[]) => Element[]
 }
 
+/** The turn into a fillet is half the turn between its facets, give or take this share of that. */
+const HALF_TURN = 0.2
+/** A chord this many times shorter than both next to it is a facet's edge crossed at a slant. */
+const TINY_CHORD = 10
+
+/** How far an arc of curvature `k` runs from its chord of length `l` at most (mm). */
+function sagitta(k: number, l: number): number {
+  const r = 1 / k
+  const h = l / 2
+  return h >= r ? r : r - Math.sqrt(r * r - h * h)
+}
+
 /**
- * The chords of a run that are straight sides, by their first vertex (DF1381): `LONG_CHORD` times
- * longer than both chords next to them, and at each end those go on short (a fillet's fan) or the
- * run ends (a corner). A biarc from a fillet's last facet across a 150 mm side touched every
- * vertex and ran 1.5 mm off the wall between them, where no vertex could tell.
+ * How far the curve may run from each chord of a run besides the tolerance, by the chord's first
+ * vertex (DF1392): the sagitta of a chord that is a facet of an arc, 0 for any other (a straight
+ * side). The vertices around must say so: a group of four chords in a row whose five vertices lie
+ * on one circle, or of three that a fillet's tangents enclose (the turns into it half those
+ * inside it: any symmetric three have their four vertices on one circle, a side between two
+ * bevels too). One circle: the curvatures at the group's vertices differ by less than the
+ * tolerance over its chords, and what they differ by is taken off. No chord gets more than the longest other chord of its group would:
+ * a flat whose ends lie on the circle has no equal there.
  */
-function straightSides(q: readonly P[], closed: boolean): boolean[] {
+function facetSagittas(q: readonly P[], closed: boolean, tol: number): number[] {
+  const out = groupSagittas(q, closed, tol)
+  // a plane crosses a facet's diagonal close to its edge: that sliver of a chord parts the turn
+  // between two facets at random, so they are read again with every such chord as one vertex
   const m = q.length - 1
-  const chord = (k: number): number | undefined => {
-    if (!closed && (k < 0 || k >= m)) return undefined
-    const i = ((k % m) + m) % m
-    return dist(q[i]!, q[i + 1]!)
+  const chord = (k: number) => dist(q[k]!, q[k + 1]!)
+  const tiny = (k: number) =>
+    k > 0 && k + 1 < m && chord(k) * TINY_CHORD < Math.min(chord(k - 1), chord(k + 1))
+  const joined: P[] = []
+  const from: number[] = []
+  for (let k = 0; k <= m; k++) {
+    if (k > 0 && tiny(k - 1)) continue
+    joined.push(k < m && tiny(k) ? mul(add(q[k]!, q[k + 1]!), 0.5) : q[k]!)
+    from.push(k < m && tiny(k) ? k + 1 : k)
   }
-  return Array.from({ length: m }, (_, k) => {
-    const l = chord(k)!
-    const near = [chord(k - 1), chord(k - 2), chord(k + 1), chord(k + 2)]
-    return (
-      near.some((c) => c !== undefined) && near.every((c) => c === undefined || c * LONG_CHORD < l)
-    )
+  if (joined.length <= m)
+    groupSagittas(joined, closed, tol).forEach((s, g) => {
+      out[from[g]!] = Math.max(out[from[g]!]!, s)
+    })
+  return out
+}
+
+/** `facetSagittas` by the vertices as they are. */
+function groupSagittas(q: readonly P[], closed: boolean, tol: number): number[] {
+  const m = q.length - 1
+  const chords = Array.from({ length: m }, (_, k) => dist(q[k]!, q[k + 1]!))
+  /** Signed turn at vertex `i`, and curvature of the circle through it and its neighbours. */
+  const turns: number[] = []
+  const curvature: number[] = []
+  for (let i = 0; i < m; i++) {
+    const a = i === 0 ? (closed ? q[m - 1]! : undefined) : q[i - 1]!
+    const b = q[i]!
+    const c = q[i + 1]!
+    const l = a === undefined ? 0 : dist(a, b) * dist(b, c) * dist(a, c)
+    turns.push(a === undefined ? 0 : turnAt(a, b, c))
+    curvature.push(a === undefined || l === 0 ? 0 : (2 * cross(sub(b, a), sub(c, b))) / l)
+  }
+  const out = new Array<number>(m).fill(0)
+  for (const size of [3, 4]) {
+    if (m < size) break
+    for (let g = 0; g < (closed ? m : m - size + 1); g++) {
+      let least = Infinity
+      let most = 0
+      let sign = 0
+      for (let n = 1; n < size; n++) {
+        const k = curvature[(g + n) % m]!
+        sign += Math.sign(k)
+        least = Math.min(least, Math.abs(k))
+        most = Math.max(most, Math.abs(k))
+      }
+      if (Math.abs(sign) !== size - 1 || least < LINE_CURVATURE) continue
+      let first = 0
+      let second = 0
+      for (let n = 0; n < size; n++) {
+        const l = chords[(g + n) % m]!
+        if (l > first) {
+          second = first
+          first = l
+        } else second = Math.max(second, l)
+      }
+      if (size === 3) {
+        const inside = turns[(g + 1) % m]!
+        if (!closed && (g === 0 || g + size === m)) continue
+        const half = (t: number) => Math.abs(t / inside - 0.5) <= HALF_TURN / 2
+        if (!half(turns[g]!) || !half(turns[(g + size) % m]!)) continue
+      }
+      if (((most - least) * second * second) / 8 > tol) continue
+      for (let n = 0; n < size; n++) {
+        const k = (g + n) % m
+        const l = Math.min(chords[k]!, second)
+        const doubt = ((most - least) * l * l) / 8
+        out[k] = Math.max(out[k]!, sagitta(least, l) - doubt)
+      }
+    }
+  }
+  return out
+}
+
+/** A drawn curve's chord is at most this many times longer than the longer one next to it. */
+const DRAWN_LONG = 2
+/** A drawn polyline turning less than this (radians, 0.5°) goes straight on. */
+const DRAWN_STRAIGHT = (0.5 * Math.PI) / 180
+
+/**
+ * Which chords of a drawn run are facets of a curve (DF1395): the run turns the same way at both
+ * ends of the chord, and it is not much longer than its neighbours. An open run's first and last
+ * chord go on the curve of a facet next to them by the same measure. The others are straight
+ * strokes: a stem, the arm and the stem of a "Y" (one turn), the middle of an "S".
+ */
+function drawnFacets(q: readonly P[], closed: boolean): boolean[] {
+  const m = q.length - 1
+  const chord = (i: number) => dist(q[i]!, q[i + 1]!)
+  const turn = (i: number) => turnAt(q[i === 0 ? m - 1 : i - 1]!, q[i]!, q[i === m ? 1 : i + 1]!)
+  const isEnd = (i: number) => !closed && (i === 0 || i === m - 1)
+  const facets = Array.from({ length: m }, (_, i) => {
+    if (isEnd(i)) return false
+    const [a, b] = [turn(i), turn(i + 1)]
+    if (a * b <= 0 || Math.min(Math.abs(a), Math.abs(b)) < DRAWN_STRAIGHT) return false
+    return chord(i) <= DRAWN_LONG * Math.max(chord((i + m - 1) % m), chord((i + 1) % m))
+  })
+  if (closed || m < 3) return facets
+  const goesOn = (end: number, next: number) =>
+    facets[next]! && chord(end) <= DRAWN_LONG * chord(next)
+  const [first, last] = [goesOn(0, 1), goesOn(m - 1, m - 2)]
+  facets[0] = first
+  facets[m - 1] = last
+  return facets
+}
+
+/** A drawn run's tangents: a straight stroke's own direction where it meets a curve. */
+function drawnTangents(q: readonly P[], closed: boolean, facets: readonly boolean[]): RunTangents {
+  const m = q.length - 1
+  const { primary } = runTangents(q, closed)
+  const along = (i: number) => unit(sub(q[i + 1]!, q[i]!))
+  primary.forEach((_, i) => {
+    const before = i > 0 ? i - 1 : closed ? m - 1 : undefined
+    const after = i < m ? i : closed ? 0 : undefined
+    const straight = [before, after].filter((c) => c !== undefined && !facets[c])
+    if (straight.length === 1) primary[i] = along(straight[0]!)
+  })
+  return { primary, alt: primary.map(() => undefined) }
+}
+
+/** What an arc between a drawn facet's tangents runs from it (mm); 0 for a straight stroke. */
+function drawnSagittas(q: readonly P[], facets: readonly boolean[], t: readonly P[]): number[] {
+  return facets.map((facet, i) => {
+    if (!facet) return 0
+    const c = sub(q[i + 1]!, q[i]!)
+    const lean = Math.max(Math.abs(angleBetween(t[i]!, c)), Math.abs(angleBetween(c, t[i + 1]!)))
+    return (len(c) / 2) * Math.tan(lean / 2)
   })
 }
 
+/** `slack`: per chord, what the elements may run from it at no cost (undefined for a `path`). */
 function measurer(
   q: readonly P[],
-  closed: boolean,
   tol: number,
-  { path, straightSides: held = true }: Pick<PolylineFitOptions, 'path' | 'straightSides'>,
+  path: PolylineFitOptions['path'],
+  slack: readonly number[] | undefined,
 ): Measure {
-  const sides = path === undefined && held ? straightSides(q, closed) : []
   const kept = (els: readonly Element[]) =>
     path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
   const measure = (els: readonly Element[], i: number, j: number) => {
@@ -460,10 +631,11 @@ function measurer(
     let dev = deviationMany(reads, q.slice(i + 1, j), tol)
     if (path !== undefined && dev <= tol)
       dev = Math.max(dev, pathDeviation(reads, q.slice(i, j + 1), tol))
-    else if (dev <= tol && sides.slice(i, j).includes(true) && use.some((e) => e.kind === 'arc'))
+    // one line within the tolerance of the vertices is within it of the chords too
+    else if (slack !== undefined && dev <= tol && (use.length > 1 || use[0]?.kind === 'arc'))
       dev = Math.max(
         dev,
-        pathDeviation(reads, q.slice(i, j + 1), tol, (v) => sides[i + v] === true),
+        pathDeviation(reads, q.slice(i, j + 1), tol, (v) => slack[i + v]!),
       )
     return dev <= tol ? { els: use, dev } : undefined
   }
@@ -572,11 +744,15 @@ function fitRun(
   tol: number,
   maxLeft: number,
   ends: RunEnds = {},
-  how: Pick<PolylineFitOptions, 'path' | 'straightSides'> = {},
+  { path, drawn = false }: Pick<PolylineFitOptions, 'path' | 'drawn'> = {},
 ): RunFit {
   const m = q.length - 1
-  const measure = measurer(q, closed, tol, how)
-  const tans = runTangents(q, closed)
+  const facets = drawn ? drawnFacets(q, closed) : undefined
+  const tans = facets ? drawnTangents(q, closed, facets) : runTangents(q, closed)
+  let slack: number[] | undefined
+  if (facets) slack = drawnSagittas(q, facets, tans.primary)
+  else if (path === undefined) slack = facetSagittas(q, closed, tol)
+  const measure = measurer(q, tol, path, slack)
   // given end tangents (an open run continuing a fixed element) come first, the circle's second
   if (!closed && ends.start !== undefined) {
     tans.alt[0] = tans.primary[0]
@@ -846,7 +1022,8 @@ function mergeSlivers(q: readonly P[], st: Stretch[], maxLeft: number, measure: 
 
 /**
  * The circle a cleaned closed polyline is (step 2 of the file comment): at least 8 vertices, every
- * one within `tolerance` of the least-squares circle and no chord spanning more than 46° of it;
+ * one within `tolerance` of the least-squares circle, no chord spanning more than 46° of it and
+ * no flat longer than its facets by more than the tolerance (DF1392);
  * undefined otherwise. Shared with the hole finder (reference-tools.md § Features (holes)).
  */
 export function circleOf(
@@ -861,9 +1038,17 @@ export function circleOf(
   for (const p of pts) dev = Math.max(dev, Math.abs(dist(p, c.centre) - c.radius))
   if (dev > tolerance) return undefined
   // no chord spans more than a faceted circle's (8 chords at least): a straight side whose
-  // ends lie on the circle (a D-shaped hole's flat) has no vertex along it to tell
+  // ends lie on the circle (a D-shaped hole's flat) has no vertex along it to tell. A smaller flat
+  // is a chord longer than the facets that make up the most of the outline: it runs farther from
+  // the circle than they do, by more than the tolerance (DF1392)
   const maxChord = 2 * c.radius * Math.sin(CIRCLE_MAX_CHORD / 2)
-  if (!pts.every((p, i) => dist(p, pts[(i + 1) % n]!) <= maxChord)) return undefined
+  const chords = pts.map((p, i) => dist(p, pts[(i + 1) % n]!)).sort((a, b) => a - b)
+  if (chords[n - 1]! > maxChord) return undefined
+  let rest = chords.reduce((a, l) => a + l, 0) / 2
+  const facet = chords.find((l) => (rest -= l) <= 0) ?? chords[n - 1]!
+  const flat = sagitta(1 / c.radius, chords[n - 1]!) - sagitta(1 / c.radius, facet)
+  if (flat > tolerance) return undefined
+  dev = Math.max(dev, flat)
   return { circle: c, deviation: dev }
 }
 
@@ -959,17 +1144,10 @@ export function fitOpenPolyline(
   for (const p of points)
     if (pts.length === 0 || dist(pts[pts.length - 1]!, p) > SAME_POINT) pts.push(p)
   // interior collinear vertices (the ends stay)
-  for (let i = 1; i + 1 < pts.length;) {
-    const a = pts[i - 1]!
-    const b = pts[i]!
-    const c = pts[i + 1]!
-    const ac = sub(c, a)
-    const l = len(ac)
-    const off = l === 0 ? dist(a, b) : Math.abs(cross(ac, sub(b, a))) / l
-    const along = dot(sub(b, a), ac)
-    if (off <= COLLINEAR && along >= 0 && along <= l * l) pts.splice(i, 1)
+  const drops = dropper()
+  for (let i = 1; i + 1 < pts.length;)
+    if (drops(pts[i - 1]!, pts[i]!, pts[i + 1]!)) pts.splice(i, 1)
     else i++
-  }
   const n = pts.length
   if (n < 2) return { elements: [], corners: [], maxDeviation: 0 }
   const turns = pts.map((p, i) =>
