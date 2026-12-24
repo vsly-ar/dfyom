@@ -717,6 +717,7 @@ export async function exportPlan(
               at: c.to[2] <= c.from[2] ? c.to : c.from,
               material: c.travel.material,
               limit: Math.min(c.to[2], c.from[2]) - (c.needed - c.travel.material),
+              ...(c.travel.raw === undefined ? {} : { raw: c.travel.raw }),
             },
           ],
     )

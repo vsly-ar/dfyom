@@ -23,7 +23,7 @@ import {
   type Retraction,
   type SetupLinks,
 } from '../toolpath/links'
-import type { RapidMove, Toolpath, Vec3 } from '../toolpath/model'
+import type { LineMove, RapidMove, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
@@ -33,6 +33,7 @@ import type { SetupTravel } from './material-check'
 import type { SetupDTO } from './plan.dto'
 import { setupWorkholding, type WorkholdingPlan } from './workholding/setup'
 import { setupStockSize } from './setups'
+import { unevenFace } from './z-reference'
 import type { Stock } from '../library/stock'
 
 /** The setup's retraction policy (absent = `minimum`). */
@@ -65,6 +66,7 @@ export function linkSettings(
   const holding = setupWorkholding(setup, { stock, machine })
   const items = holding.prisms.length > 0
   const clampHeight = items ? undefined : setupClampHeight(setup)
+  const raw = unevenFace({ stock }, setup)
   return {
     retraction: setupRetraction(setup),
     clearance: holding.clearance,
@@ -76,6 +78,7 @@ export function linkSettings(
     ...(items ? { obstacles: holding.obstacles } : {}),
     ...(items ? linkHolder(machine, holding.obstacles.margin) : {}),
     stock: [size.x[1], size.y[1], size.z[1]],
+    ...(raw === undefined ? {} : { raw }),
     ...machine.mapOr<{ rates?: Vec3; planner?: PlannerSettings }>({}, (m) => {
       const planner = machinePlanner(m)
       return {
@@ -331,7 +334,7 @@ export interface RaisedRunDTO {
   index: number
   seconds: number
   length: number
-  edit: { start: number; count: number; moves: RapidMove[] }
+  edit: { start: number; count: number; moves: (RapidMove | LineMove)[] }
 }
 
 /** The summary as `plan.warning.list` returns it; times null without a machine. */
@@ -381,7 +384,7 @@ export function linksSummaryDTO(
       edit: {
         start: t.edit.start,
         count: t.edit.count,
-        moves: t.edit.moves.map((m) => ({ kind: 'rapid', to: p(m.to), role: m.role })),
+        moves: t.edit.moves.map((m) => ({ ...m, to: p(m.to) })),
       },
     })),
   }

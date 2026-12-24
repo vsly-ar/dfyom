@@ -62,16 +62,21 @@ export const RapidMoveSchema = z.object({
   role: RapidRoleSchema,
 })
 
+const LineMoveSchema = z.object({
+  kind: z.literal('line'),
+  to: Vec3Schema,
+  feed: z.number(),
+  role: FeedRoleSchema,
+  engagement: z.number().exactOptional(),
+})
+
+/** A move of a raised run (`TravelEdit`, DF1331). */
+export const TravelEditMoveSchema = z.discriminatedUnion('kind', [RapidMoveSchema, LineMoveSchema])
+
 const MoveSchema = exactSchema<Move>()(
   z.discriminatedUnion('kind', [
     RapidMoveSchema,
-    z.object({
-      kind: z.literal('line'),
-      to: Vec3Schema,
-      feed: z.number(),
-      role: FeedRoleSchema,
-      engagement: z.number().exactOptional(),
-    }),
+    LineMoveSchema,
     z.object({
       kind: z.literal('arc'),
       to: Vec3Schema,

@@ -5,6 +5,7 @@
  * the clamps, and checks every link it writes against the field (the export guard). Pure,
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
+import type { RawOff } from '../library/stock'
 import { HOLDER_STOCK_MARGIN } from '../stock/clearance'
 import { finish, type Stepped } from '../workers/steps'
 import { groundingField, groundTopOver, type TiltGround } from './tilt'
@@ -270,6 +271,11 @@ export interface LinkSettings {
    * by it, so the stock sits at `−zero` and the obstacles are read at `+zero`. Absent = [0, 0].
    */
   readonly zero?: readonly [number, number]
+  /**
+   * DF1331: how much higher than Z0 the raw face may stand on an uneven stock: links and the travel
+   * pass count it so where nothing cut it yet. Absent = flat, or not known to be uneven.
+   */
+  readonly raw?: RawOff
   /** The field's cell size (mm); default `STOCK_CELL` (tests: coarser never lowers a link). */
   readonly cell?: number
   /**
@@ -338,7 +344,13 @@ export interface LinkCollision {
   /** The lowest safe Z for that rapid. */
   readonly needed: number
   /** DF225 T2: a move of the operation's own, not a link: its role and the material under it. */
-  readonly travel?: { readonly role: MoveRole; readonly rapid: boolean; readonly material: number }
+  readonly travel?: {
+    readonly role: MoveRole
+    readonly rapid: boolean
+    readonly material: number
+    /** DF1331: only because the raw top may stand this much higher. */
+    readonly raw?: RawOff
+  }
 }
 
 export interface LinksSummary {
@@ -571,6 +583,7 @@ export function* planningLinks(
       s.cell ?? STOCK_CELL,
       [-(s.zero?.[0] ?? 0), -(s.zero?.[1] ?? 0)],
     )
+    field.raw = s.raw
     // SM-10h: a tilted setup's material starts at its stock box under the earlier setups' truth
     if (s.ground !== undefined) yield* groundingField(field, s.ground)
     for (const op of ops)
@@ -691,7 +704,12 @@ export function* planningLinks(
       from: b.from,
       to: b.to,
       needed: b.needed,
-      travel: { role: b.role, rapid: b.rapid, material: b.material },
+      travel: {
+        role: b.role,
+        rapid: b.rapid,
+        material: b.material,
+        ...(b.raw === undefined ? {} : { raw: b.raw }),
+      },
     })
   return {
     toolpaths: travel.toolpaths,
@@ -741,6 +759,7 @@ function* travelPass(
     radius,
     s.ground,
     below,
+    s.raw,
   )
   for (const x of seed) yield* field.cutting(x.tool, undefined, flat(x.toolpath), -Infinity)
   yield* claimingField(

@@ -235,6 +235,41 @@ describe('the findings after Generate, from the lane', () => {
 })
 
 describe('an answer of the lane that does not fit', () => {
+  it('another flatness of the stock while the lane checks, and its undo (DF1331)', async () => {
+    const p = await planOf(
+      [
+        pocket(3, rect(20, 30, 20, 20, 3), { on: 'stock.top' }),
+        pocket(3, rect(80, 30, 20, 20, 3), { on: 'stock.top' }),
+      ],
+      { mill: false, tools: [mill('4')] },
+    )
+    const flatness = async (f: string) => {
+      const stock = { flatness: f }
+      expectOk(await p.d.dispatch('design.part.update', { partId: p.partId, stock }, ui))
+      expectOk(await p.d.dispatch('project.apply', {}, ui))
+    }
+    const setupId = p.d.doc.plans[p.planId]!.setups[0]!.id
+    // 1.2 mm over the top: enough over a flat one, not over one 0.5 mm higher
+    const heights = { retractHeight: '1 mm', clearanceHeight: '1.2 mm', clampHeight: '0 mm' }
+    await p.run('plan.setup.update', { setupId, ...heights })
+    await flatness('0.5')
+    const ask = () => p.query('plan.warning.list')
+    const seen = onCheck(p.workers, async (real) => {
+      const r = await real()
+      await flatness('0.1')
+      return r
+    })
+    await p.generate()
+    expect(seen.count).toBe(1)
+    const flat = asked(ask)
+    expect(flat.ran).toBeGreaterThan(0)
+    expect(flat.rules).not.toContain('travelOverRawTop')
+    for (let k = 0; k < 2; k++) expectOk(await p.d.dispatch('history.undo', {}, ui))
+    const uneven = asked(ask)
+    expect(uneven.ran).toBe(0)
+    expect(uneven.rules).toContain('travelOverRawTop')
+  }, 120_000)
+
   const start = async () => {
     const p = await queryPlan(SMALL)
     return { p, ask: () => p.query('plan.warning.list') }

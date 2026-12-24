@@ -8,16 +8,19 @@
  */
 import { regionArea, type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
+import { flatDepth, lineDeepest, type Operation } from '../design/operation'
 import type { RawOff } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
-import { levels } from '../toolpath/common'
+import { holdLevels, levels } from '../toolpath/common'
+import { linePassCount } from '../toolpath/line'
 import { depthAllowed, TRAVEL_MARGIN } from '../toolpath/material-check'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
-import { evaluateOperation } from './evaluate'
+import { evaluateOperation, type OperationEvaluation } from './evaluate'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import type { ResolvedFeeds } from './feeds'
+import { materialBelow } from './strategy'
 import { setupWorkholding } from './workholding/setup'
 import { setupFaces, unevenFace, type SetupFaces } from './z-reference'
 
@@ -99,10 +102,8 @@ const stepdownOf = (f: ResolvedFeeds): number | undefined =>
   f.fields.stepdown.mapOr<number | undefined>(undefined, (v) => v.value)
 
 /**
- * DF1235, both warnings on a flat facing's operation:
- * - `facingShallow`: its floor is less deep than the flatness, so low spots of the raw face may stay;
- * - `firstPassDeep`: where the raw face stands higher its first level may cut deeper than the
- *   feeds are for (`depthAllowed` of the stepdown), however deep the facing goes in all.
+ * DF1235 `facingShallow` (warning): a flat facing's floor is less deep than the flatness, so low
+ * spots of the raw face may stay.
  */
 function facingFindings(
   plan: LoadedPlan,
@@ -127,57 +128,155 @@ function facingFindings(
       const d = plan.part.operations.find((o) => o.id === id)
       // a sloped facing is meant to run out (sloped-floor.md)
       if (d?.kind !== 'facing' || d.slope !== undefined) return []
-      const out: PlanWarning[] = []
-      const base = { code: 'plan.rawTop', severity: 'warning', planOperationId: op.id } as const
       // what is still its floor when the setup ends: a deeper cut over it takes the raw spots too
       const left = faces.surfaces.at(-1)?.find((s) => s.owner === id)
-      if (left !== undefined) {
-        const depth = -left.level
-        const shallow = raw.over === undefined ? depth < raw.off - EPS : depth <= raw.off + EPS
-        if (shallow && overlap(left.patch) > RAW_AREA)
-          out.push({
-            ...base,
-            message:
-              `${id} is ${num(depth)} mm deep, and the raw top may be ${offText(raw)} lower in ` +
-              `places than where Z0 is set: raw spots may stay`,
-            rule: 'facingShallow',
-            params: { setupId: setup.id, operation: id, depth, ...flatness(raw) },
-          })
-      }
-      if (!cutsRaw(plan, faces, op, k)) return out
-      const { strategy, feeds, resetFeeds } = evaluateOperation(
-        plan,
-        op,
-        undefined,
-        undefined,
-        undefined,
-        port,
-      )
-      const stepdown = feeds.mapOr(undefined, stepdownOf)
-      if (stepdown === undefined || strategy.kind !== 'facing') return out
-      // the clearing stops the floor pass's allowance short (`flatFacing`)
-      const total = d.depth.canonical
-      const cleared = total - (strategy.floorAllowance ?? 0)
-      const first = cleared > EPS ? -levels(0, -cleared, stepdown)[0]! : total
-      const reach = first + raw.off
-      // a stepdown entered below the automatic one leaves room (DF1143's feeds without the entry)
-      const rated = resetFeeds === undefined ? undefined : stepdownOf(resetFeeds.feeds)
-      const allowed = Math.max(stepdown, rated ?? 0)
-      if (reach > depthAllowed(allowed) + EPS)
-        out.push({
-          ...base,
+      if (left === undefined) return []
+      const depth = -left.level
+      const shallow = raw.over === undefined ? depth < raw.off - EPS : depth <= raw.off + EPS
+      if (!shallow || overlap(left.patch) <= RAW_AREA) return []
+      return [
+        {
+          code: 'plan.rawTop',
+          severity: 'warning',
+          planOperationId: op.id,
           message:
-            `the first pass of ${id} is ${num(first)} mm deep, and the raw top may stand ` +
-            `${offText(raw)} higher in places than where Z0 is set: it may cut ` +
-            `${raw.over === undefined ? '' : 'more than '}${num(reach)} mm there, and the feeds ` +
-            `are for ${num(allowed)} mm`,
-          field: 'stepdown',
-          rule: 'firstPassDeep',
-          params: { setupId: setup.id, operation: id, first, reach, allowed, ...flatness(raw) },
-        })
-      return out
+            `${id} is ${num(depth)} mm deep, and the raw top may be ${offText(raw)} lower in ` +
+            `places than where Z0 is set: raw spots may stay`,
+          rule: 'facingShallow',
+          params: { setupId: setup.id, operation: id, depth, ...flatness(raw) },
+        },
+      ]
     })
   })
+}
+
+/**
+ * How deep (mm below the raw top) the program's first level of `d` goes, as its generator splits
+ * the depth; undefined for a cut that is not judged: a chamfer (its load is the edge's), a hole
+ * (DF1237), a sloped floor, or one that starts on another surface.
+ */
+function firstLevel(
+  plan: LoadedPlan,
+  d: Operation,
+  { strategy, tool }: OperationEvaluation,
+  stepdown: number,
+): number | undefined {
+  const first = (total: number) => (total > EPS ? -levels(0, -total, stepdown)[0]! : undefined)
+  if (d.kind === 'facing') {
+    if (strategy.kind !== 'facing' || d.slope !== undefined) return undefined
+    // the clearing stops the floor pass's allowance short (`flatFacing`)
+    const total = d.depth.canonical
+    return first(total - (strategy.floorAllowance ?? 0)) ?? total
+  }
+  if ((d.kind !== 'pocket' && d.kind !== 'profile' && d.kind !== 'line') || !/^stock\./.test(d.on))
+    return undefined
+  const below = () => materialBelow(d.on, plan.part.operations, plan.stock, plan.part.planes)
+  if (d.kind === 'line') {
+    if (strategy.kind !== 'line') return undefined
+    const total = lineDeepest(d.depth, below() + (strategy.breakthrough ?? 0))
+    // equal passes (`cutLine`)
+    return total > EPS ? total / linePassCount(total, stepdown) : undefined
+  }
+  if (d.kind === 'pocket') {
+    if (strategy.kind !== 'pocket' || d.slope !== undefined) return undefined
+    const total = d.through === true ? below() + (strategy.breakthrough ?? 0) : flatDepth(d)
+    return first(total - (strategy.floorAllowance ?? 0)) ?? first(total)
+  }
+  if (strategy.kind !== 'profile') return undefined
+  return d.depth.mapOrElse(
+    () => {
+      const under = below()
+      const bottom = -under - strategy.breakthrough
+      // DF1213: the walls finished over a floor that holds the part (`holdLevels`)
+      const finishing =
+        d.side !== 'on' &&
+        strategy.finishAllowance > EPS &&
+        tool.mapOr(false, (t) => d.slotWidth.canonical > t.diameter.canonical + EPS)
+      const hold = finishing ? holdLevels(0, bottom, stepdown, -under, undefined) : undefined
+      return hold?.rough[0] === undefined ? first(-bottom) : -hold.rough[0]
+    },
+    (depth) => first(depth.canonical),
+  )
+}
+
+/**
+ * `firstPassDeep` (DF1235, DF1332; warning): where the raw face stands higher, the first level of
+ * a cut that starts on it may cut deeper than the feeds are for (`depthAllowed` of the stepdown),
+ * however deep it goes in all. One per setup, on the operation that is over by most; `more` counts
+ * the others.
+ */
+function firstPassFinding(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  raw: RawOff,
+  port: Region2dPort,
+): PlanWarning[] {
+  // a tile copy cuts as its first tile does
+  if ((setup.tile?.index ?? 0) > 0) return []
+  const faces = setupFaces(plan, setup.id, port)
+  if (faces === undefined) return []
+  const isCut = cutTest(plan.dto.design.part)
+  const deep = faces.operations.flatMap((op, k) => {
+    if (isCut(op) || faces.operations.indexOf(op) < k || !cutsRaw(plan, faces, op, k)) return []
+    const evaluation = evaluateOperation(plan, op, undefined, undefined, undefined, port)
+    const { feeds, resetFeeds } = evaluation
+    const stepdown = feeds.mapOr(undefined, stepdownOf)
+    if (stepdown === undefined) return []
+    // a stepdown entered below the automatic one leaves room (DF1143's feeds without the entry)
+    const rated = resetFeeds === undefined ? undefined : stepdownOf(resetFeeds.feeds)
+    const allowed = Math.max(stepdown, rated ?? 0)
+    const worst = op.designOperationIds
+      .flatMap((id) => {
+        const d = plan.part.operations.find((o) => o.id === id)
+        const first = d === undefined ? undefined : firstLevel(plan, d, evaluation, stepdown)
+        return first === undefined ? [] : [{ op, id, first, reach: first + raw.off, allowed }]
+      })
+      .reduce<Deep | undefined>(
+        (a, b) => (a !== undefined && a.reach >= b.reach ? a : b),
+        undefined,
+      )
+    return worst !== undefined && worst.reach > depthAllowed(allowed) + EPS ? [worst] : []
+  })
+  const over = (d: Deep) => d.reach - depthAllowed(d.allowed)
+  const worst = deep.reduce<Deep | undefined>(
+    (a, b) => (a !== undefined && over(a) >= over(b) - EPS ? a : b),
+    undefined,
+  )
+  if (worst === undefined) return []
+  const { op, id, first, reach, allowed } = worst
+  const more = deep.length - 1
+  return [
+    {
+      code: 'plan.rawTop',
+      severity: 'warning',
+      planOperationId: op.id,
+      message:
+        `the first pass of ${id} is ${num(first)} mm deep, and the raw top may stand ` +
+        `${offText(raw)} higher in places than where Z0 is set: it may cut ` +
+        `${raw.over === undefined ? '' : 'more than '}${num(reach)} mm there, and the feeds ` +
+        `are for ${num(allowed)} mm` +
+        (more === 0 ? '' : `; ${more} more operation${more === 1 ? '' : 's'} of the setup too`),
+      field: 'stepdown',
+      rule: 'firstPassDeep',
+      params: {
+        setupId: setup.id,
+        operation: id,
+        first,
+        reach,
+        allowed,
+        ...(more === 0 ? {} : { more }),
+        ...flatness(raw),
+      },
+    },
+  ]
+}
+
+interface Deep {
+  readonly op: PlanOperationDTO
+  readonly id: string
+  readonly first: number
+  readonly reach: number
+  readonly allowed: number
 }
 
 const num = (v: number) => String(Math.round(v * 1000) / 1000)
@@ -189,6 +288,10 @@ export function rawTopFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarni
     const raw = unevenFace(plan, setup)
     return raw === undefined
       ? []
-      : [...heightFindings(plan, setup, raw, port), ...facingFindings(plan, setup, raw, port)]
+      : [
+          ...heightFindings(plan, setup, raw, port),
+          ...facingFindings(plan, setup, raw, port),
+          ...firstPassFinding(plan, setup, raw, port),
+        ]
   })
 }

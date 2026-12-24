@@ -311,3 +311,111 @@ describe('a facing of a raw uneven top (DF1235)', () => {
     expect(of('firstPassDeep', s, planId)).toEqual([])
   })
 })
+
+describe('the first pass of any cut that starts on a raw uneven top (DF1332)', () => {
+  const RECT = { kind: 'rectangle', length: '30 mm', width: '20 mm', cornerRadius: '4 mm' }
+  const at = (x: string) => ({ ...RECT, center: [x, '30 mm'] })
+  /** 100 × 60 × 20, no facing: the operations of `add`, each with one end mill. */
+  async function cuts(
+    add: readonly (readonly [string, object])[],
+    flatness?: StockFlatness,
+    tool: 'flat4' | 'flat6' = 'flat4',
+  ) {
+    const services = {
+      region2d,
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+      toolpaths: createToolpathCache(),
+    }
+    const s = await planSetup({ part: false, services })
+    const { partId } = s
+    if (flatness !== undefined) await s.run('design.part.update', { partId, stock: { flatness } })
+    for (const [kind, args] of add) await s.run(`design.${kind}.add`, { partId, ...args })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const ops = () => s.plan(planId).setups.flatMap((x) => x.operations)
+    for (const o of ops())
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: o.id,
+        toolLibraryItemId: s.tools[tool],
+      })
+    const deep = () => of('firstPassDeep', s, planId)
+    const text = async () => expectOk(await exportPlan(s.d.doc, planId, services)).text
+    return { s, partId, planId, ops, deep, text }
+  }
+  const pocket = (depth: string, x = '30 mm', on = 'stock.top') =>
+    ['pocket', { on, shape: at(x), depth }] as const
+  const groove = [
+    'line',
+    {
+      on: 'stock.top',
+      paths: [{ segment: { start: ['10', '30'], end: ['90', '30'] } }],
+      depth: '2',
+    },
+  ] as const
+  const profile = (more: object = {}) =>
+    ['profile', { on: 'stock.top', shape: at('50 mm'), side: 'outside', ...more }] as const
+
+  it.each([
+    ['a pocket', pocket('3 mm')],
+    [
+      'a through pocket',
+      ['pocket', { on: 'stock.top', shape: at('50 mm'), depth: '20 mm', through: true }],
+    ],
+    ['a groove', groove],
+    ['a blind profile', profile({ depth: '3 mm' })],
+    ['a through profile', profile()],
+  ] as const)(
+    '%s: named, with the depth its program cuts first',
+    async (_, add) => {
+      const p = await cuts([add], '0.5')
+      expect(p.deep()).toMatchObject([
+        { severity: 'warning', field: 'stepdown', planOperationId: p.ops()[0]!.id },
+      ])
+      const { first, reach, more } = p.deep()[0]!.params
+      expect(reach).toBeCloseTo(Number(first) + 0.5, 9)
+      expect(more).toBeUndefined()
+      // the first level that is cut across: the X, Y moves at one Z below the top
+      let z = 0
+      const level = (await p.text()).split('\n').flatMap((l) => {
+        const down = /Z(-?[\d.]+)/.exec(l)
+        if (down !== null) z = Number(down[1])
+        return down === null && z < 0 && /[XY]/.test(l) ? [z] : []
+      })[0]
+      expect(level).toBeCloseTo(-Number(first), 2)
+      for (const flatness of [undefined, '0.1', '0.2'] as const)
+        expect((await cuts([add], flatness)).deep(), String(flatness)).toEqual([])
+    },
+    60_000,
+  )
+
+  it('one for the setup, on the one that is over by most; a smaller stepdown moves it on', async () => {
+    // Flat 6's stepdown is 1 mm: 0.9 mm and 1 mm deep at first
+    const p = await cuts([pocket('2.7 mm', '25 mm'), pocket('3 mm', '75 mm')], '0.5', 'flat6')
+    const id = (d: string) => p.ops().find((o) => o.designOperationIds[0] === d)!.id
+    expect(p.deep()).toMatchObject([
+      { planOperationId: id('pocket2'), params: { operation: 'pocket2', first: 1, more: 1 } },
+    ])
+    expect(p.deep()[0]!.message).toContain('1 more operation of the setup too')
+    const pass = p.s
+      .plan(p.planId)
+      .setups[0]!.passes.find((x) => x.type === 'clear' && x.targets[0]!.op === id('pocket2'))!
+    await p.s.run('plan.operation.update', {
+      planId: p.planId,
+      planOperationId: id('pocket2'),
+      passes: [{ id: pass.id, feeds: { overrides: { stepdown: '0.5 mm' } } }],
+    })
+    expect(p.deep()).toMatchObject([{ planOperationId: id('pocket1') }])
+    expect(p.deep()[0]!.params['more']).toBeUndefined()
+  })
+
+  it('none under a facing, nor once the cut is made', async () => {
+    const under = await planned({ flatness: '0.5', facing: '0.6' })
+    expect(of('firstPassDeep', under.s, under.planId)).toEqual([])
+    const p = await cuts([pocket('3 mm')], '0.5')
+    expect(p.deep()).toHaveLength(1)
+    await p.s.run('design.part.update', { partId: p.partId, alreadyCut: ['pocket1'] })
+    await p.s.run('project.apply', {})
+    expect(p.deep()).toEqual([])
+  })
+})

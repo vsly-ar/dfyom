@@ -20,6 +20,7 @@ import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepUnlessTrapped } from '../geometry/2d/traps'
 import { frameMap, REWORK_MARGIN } from '../geometry/through-depth'
+import type { RawOff } from '../library/stock'
 import type { ProjectDoc } from '../project/document'
 import { ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
@@ -65,8 +66,16 @@ import { grooveBefore, recutGroove } from './recut-groove'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 import { setupDirection } from './setups'
 import { setupFloors, standingFinding } from './standing-material'
+import { unevenFace } from './z-reference'
 
 type Frame = PlanOperationInput['setup']
+
+/** DF1331: how much higher the raw face of setup `id` may stand; undefined on a flat stock. */
+function rawOf(plan: LoadedPlan, id: string): RawOff | undefined {
+  const setup = plan.setups.find((s) => s.id === id)
+  return setup === undefined ? undefined : unevenFace(plan, setup)
+}
+
 /** A setup's face, and its tilt. */
 type Place = { readonly direction: Frame['direction']; readonly tilt?: Frame['tilt'] | undefined }
 
@@ -528,6 +537,7 @@ export function materialRequest(
   const face = tilt?.stock ?? localStock(first.setup.direction, stockSizeOf(plan))
   const zero = first.setup.zero ?? [0, 0]
   const below = travel === undefined ? belowOf(plan, first.setup, before) : travel.below
+  const raw = rawOf(plan, first.setup.id)
   return {
     stock: first.setup.rotation % 180 !== 0 ? [face.width, face.length] : [face.length, face.width],
     origin: [-zero[0], -zero[1]],
@@ -546,6 +556,7 @@ export function materialRequest(
           ),
         }),
     ...(below === undefined ? {} : { below }),
+    ...(raw === undefined ? {} : { raw }),
     earlier,
     // what the claims stand on: the setup's already-cut operations (and each other)
     ...(claims === undefined
@@ -778,6 +789,8 @@ export function currentSetup(
     own.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     before.map((b) => b.input.inputHash),
     claims === undefined ? null : claims.key,
+    // DF1331: the stock's flatness is in no input hash
+    unevenFace(plan, setup) ?? null,
     // what a chamfer or Line cut for the difference is judged by: its run mark (DF1314, DF1315)
     own.some((i) => i.material !== undefined || i.materials !== undefined)
       ? (plan.dto.design.part.alreadyCutMarks ?? null)
@@ -877,6 +890,12 @@ export function materialMessage(h: MaterialHit, steps = false): string {
   if (h.kind === 'cut')
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
+  if (h.raw !== undefined) {
+    const stands = `the raw top may stand ${h.raw.over === true ? 'more than ' : ''}${h.raw.off} mm higher than where Z0 is set`
+    return h.beside === true
+      ? `${move} goes down at ${where(h.at)} closer than ${TRAVEL_MARGIN} mm to the side of the stock, and ${stands}: raise the retract height`
+      : `${move} at ${where(h.at)} may come closer than ${TRAVEL_MARGIN} mm to the uneven raw top: ${stands}. Raise the retract and clearance heights, or face the top first`
+  }
   if (h.beside === true)
     return `${move} goes down at ${where(h.at)} closer than ${TRAVEL_MARGIN} mm to the side of the stock, which stands up to Z ${round(h.material)}: a stock a little oversize or askew is hit; regenerate`
   return `${move} at ${where(h.at)} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
@@ -915,6 +934,7 @@ export function engagementMessage(e: MaterialEngagement): string {
 
 /** The rule a hit breaks, the same in Plan's findings and the export's issues. */
 export function materialRule(h: MaterialHit): string {
+  if (h.raw !== undefined) return 'travelOverRawTop'
   if (h.beside === true) return 'travelBesideStock'
   if (h.deep !== undefined) return 'cutTooDeep'
   return h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial'
@@ -928,6 +948,9 @@ export function materialParams(h: MaterialHit): Record<string, number | string> 
     z: round(h.at[2]),
     material: round(h.material),
     role: h.role,
+    ...(h.raw === undefined
+      ? {}
+      : { flatness: h.raw.off, ...(h.raw.over === true ? { over: 1 } : {}) }),
     ...(h.later === undefined ? {} : { later: h.later }),
     ...(h.deep === undefined ? {} : { depth: mm(h.deep.depth), planned: mm(h.deep.planned) }),
   }

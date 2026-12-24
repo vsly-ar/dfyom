@@ -445,7 +445,32 @@ describe('plan findings of one cause (DF300)', () => {
     expect(findingText(deep, 'mm')).toBe(
       'The first pass goes 1.00 mm deep, but the raw top may stand 0.50 mm higher in places than where Z0 is set: there it cuts 1.50 mm, and the feeds are for 1.00 mm. Use a smaller stepdown.',
     )
+    // DF1332: one per setup, the others counted
+    const text = (more: number) => findingText({ ...deep, params: { ...deep.params, more } }, 'mm')
+    expect(text(1)).toMatch(
+      /smaller stepdown\. The same goes for 1 more operation of this setup\.$/,
+    )
+    expect(text(2)).toMatch(/The same goes for 2 more operations of this setup\.$/)
     for (const x of [shallow, deep]) expect(findingFix(x, [], 'mm')).toBeUndefined()
+  })
+
+  it('DF1331: travel too close to an uneven raw top names it, in both units', () => {
+    const w: PlanWarning = {
+      code: 'plan.travel',
+      severity: 'error',
+      rule: 'travelOverRawTop',
+      planOperationId: 'op1',
+      message: 'raw',
+      params: { setupId: 's1', x: 1, y: 2, z: 1.2, material: 0.5, flatness: 0.5 },
+    }
+    expect(findingTitle(w)).toBe('Travel low over the raw top')
+    expect(findingText(w, 'mm')).toBe(
+      'Travel at Z 1.20 mm comes too close to the raw top, which may stand 0.50 mm higher in places than where Z0 is set. Raise the retract and clearance heights, or face the top first.',
+    )
+    expect(findingText({ ...w, params: { ...w.params, over: 1 } }, 'inch')).toBe(
+      'Travel at Z 0.047 in comes too close to the raw top, which may stand more than 0.020 in higher in places than where Z0 is set. Raise the retract and clearance heights, or face the top first.',
+    )
+    expect(findingFix(w, [], 'mm')).toBeUndefined()
   })
 
   it('DF1010: a rubbing finish in metal: the speed on the finishing pass only, or no fix', () => {
