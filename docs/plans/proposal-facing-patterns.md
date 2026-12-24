@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: draft (2026-12-24; nothing built; [FPQ1–FPQ5](#questions-for-the-user) open) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; nothing built; [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -9,8 +9,8 @@ The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch,
 1. The clearing stays as it is. The pattern is a **decorative pass** after it, with its own tool and feeds. That kind of pass exists.
 2. New: with a flat end mill, crosshatch and rings become a **covering finish**. The clearing leaves 0.05 mm, the pattern removes it, and the part comes out on size.
 3. Outline rings blend circles into the outline along rays from the centre. The largest gap equals the stepover, so no ridge stays uncut.
-4. Perlage with a flat end mill can be tried today as swirled spots. New: touch spots, a plunge with a short dwell.
-5. The brush needs a new tool kind and a pass that runs with the spindle off. It is the largest slice.
+4. Perlage and brushing leave the surface where it is. They get an operation of their own, [**Surface finish**](#surface-finish-the-operation), which has a face and no depth. Perlage comes first: today's swirled spots, then touch spots.
+5. The brush is a new tool kind, dragged with the spindle off and pressed 1 mm or more into the face. It is the largest slice.
 6. The look of all five depends on the machine's tram, the tool's end grind or the brush. Each slice ends in a test cut.
 
 ## What works today
@@ -109,103 +109,175 @@ Let c be the centre, ρ the distance from c to the nearest edge, and B(θ) the d
 
 ### Perlage
 
-Two ways to make a spot, one grid: rows staggered by half a pitch, all cut in the same direction, so the spots overlap like scales.
+A [Surface finish](#surface-finish-the-operation) operation. Two ways to make a spot, one grid: rows staggered by half a pitch, all cut in the same direction, so the spots overlap like scales.
 
-|        | Swirl (today)                  | Touch (new)                                  |
-| ------ | ------------------------------ | -------------------------------------------- |
-| Motion | Down at the centre, one circle | Straight down, dwell, up                     |
-| Spot Ø | 2 × tool Ø                     | The tool Ø                                   |
-| Depth  | 0.1 mm                         | 0.02 mm below the finished face (0.005–0.05) |
-| Pitch  | ½ spot                         | ½ tool Ø (0.3–1 ×)                           |
-| Dwell  | –                              | 0.3 s (0–2)                                  |
+|            | Swirl (today's pass)           | Touch (new)              |
+| ---------- | ------------------------------ | ------------------------ |
+| Motion     | Down at the centre, one circle | Straight down, dwell, up |
+| Spot Ø     | 2 × tool Ø                     | The tool Ø               |
+| Spot depth | 0.05 mm (today's pass: 0.1)    | 0.02 mm (0.005–0.05)     |
+| Pitch      | ½ spot                         | ½ tool Ø (0.3–1 ×)       |
+| Dwell      | –                              | 0.3 s (0–2)              |
 
 **What a touch really leaves:** the end of a flat end mill is ground hollow, so a shallow plunge cuts a **ring**, not a disc. At 0.02 mm deep the ring is 1.1 mm wide with a 1° dish, 0.6 mm at 2° and 0.4 mm at 3°. The simulation shows a full disc; the help must say so.
 
-| Risk                                        | Rule                                                                                                                                |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Rubbing and work hardening during the dwell | Default 0.3 s, not the 1–3 s of abrasive recipes                                                                                    |
-| Chatter on the way down                     | Slow plunge; lower speed advised. Only a test cut tells                                                                             |
-| A tool that does not cut at its centre      | It is safe only while the hollow keeps the centre off the metal. Depth above R · tan(1°) (0.05 mm for Ø 6) warns                    |
-| Z error                                     | 0.02 mm is about the error of a touch-off: use the tool that cut the face, without a tool change, or touch off on the finished face |
+| Risk                                        | Rule                                                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rubbing and work hardening during the dwell | Default 0.3 s, not the 1–3 s of abrasive recipes                                                                                                              |
+| Chatter on the way down                     | Slow plunge; lower speed advised. Only a test cut tells                                                                                                       |
+| A tool that does not cut at its centre      | Taken as the normal case ([FPQ4](#answers)). It is safe only while the hollow keeps the centre off the metal. Depth above R · tan(1°) (0.05 mm for Ø 6) warns |
+| Z error                                     | 0.02 mm is about the error of a touch-off: use the tool that cut the face, without a tool change, or touch off on the finished face                           |
 
-Needs a **dwell move** in the toolpath, posted as `G4`, counted by the time estimate and played by the simulation.
+Touch needs a **dwell move** in the toolpath, posted as `G4`, counted by the time estimate and played by the simulation.
 
 ### Brushing
 
-- **Path:** straight parallel rows, **one way** by default, spacing ½ brush Ø, starting and ending off the part by the brush radius + 2 mm. Rows return lifted.
+A [Surface finish](#surface-finish-the-operation) operation. Two values that must not be mixed up:
+
+| Value     | Meaning                                                                                     | Set by                     |
+| --------- | ------------------------------------------------------------------------------------------- | -------------------------- |
+| Surface Z | Does not change: 0, not editable. Brushing removes almost nothing                           | The operation has no depth |
+| **Press** | How far the tips of the free bristles would reach below the face. The bristles bend instead | The user                   |
+
+**Press against the free bristle length L.** No source gives numbers for a dragged brush. These are estimates from bending one wire (sideways reach s ≈ √(5/3 · press · L)); the test strip decides.
+
+|                                 | Rule                                                               | L = 15 | L = 20 | L = 25  |
+| ------------------------------- | ------------------------------------------------------------------ | ------ | ------ | ------- |
+| Default                         | 10 % of L, at least 1 mm                                           | 1.5 mm | 2 mm   | 2.5 mm  |
+| Least                           | 0.5 mm; below 1 mm a hint: tilt and uneven bristles may leave gaps | 0.5    | 0.5    | 0.5     |
+| Most                            | 25 % of L; beyond it thick wire takes a permanent bend             | 3.7 mm | 5 mm   | 6.2 mm  |
+| Sideways reach s at the default | –                                                                  | 6.1 mm | 8.2 mm | 10.2 mm |
+
+- **Test strip:** four rows on scrap at 1 mm, the default, 1.5 × the default and the most allowed, then choose.
+- **Path:** straight parallel rows, **one way** by default, ½ brush Ø apart, first and last row on the edge of the face. The spindle is off; a turning brush makes swirls.
 - **One way or zigzag:** the grain follows the travel. One way lays all scratches alike and the face shines evenly. Zigzag alternates and shows stripes. Both are offered.
-- **Spindle off.** A turning brush makes swirls. To keep the grain within 10° of the travel at 2000 mm/min, a 12 mm brush may turn at about 9 rpm at most, which no router spindle does.
-- **Press** (not depth): how far the bristle tips go below the face. Default 0.1 mm, 0–0.5. The user's 0.001 mm is finer than the machine's steps, the tram and the bristles' evenness, so in practice it means "just touching": 0 is allowed.
-- **Test strip:** four rows at 0, 0.1, 0.2 and 0.3 mm on scrap, then choose.
+- **Entry:** down to press depth beside the part, R + 1 mm outside the edge, then sideways onto the face. The bristles load one after another. Never straight down onto the face.
+- **Exit:** on past the edge by R + s + 1 mm, so the trailing tips have left too, then up and back lifted. Bristles flick off the edge: the start dialog asks for eye protection.
+- **No room beside the part, or a region inside the face:** ramp down over the first 10 mm of the row and up over the last 10 mm, always while moving. The ends fade in and out.
 - **Feed:** 2000 mm/min (500 to the machine's limit). No chip load applies.
-- **Z:** by hand, paper under the bristles. Never on the tool setter or touch plate by itself: bristles give way and conduct unreliably.
-- **Order:** last on its face, after the chips are blown off, or they scratch.
+- **Z:** by hand, paper under the bristles. An error of 0.2 mm hardly matters at this press. Never on the tool setter or touch plate by itself: bristles give way and conduct unreliably.
 
-| Check                                                       | For a brush                                                                                                    |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Travel, soft limits, reach, holder                          | As for every tool                                                                                              |
-| Clamps, neighbours, walls                                   | Apply, with the brush radius + 2 mm for the bristles spreading                                                 |
-| Chip load, spindle speed, engagement, depth of cut          | Do not apply                                                                                                   |
-| Material removed                                            | None: the stock stays as it was; the simulation shows the brushed area and the grain's direction, not the look |
-| "Feed move with the spindle off", "Spindle off in material" | Exempt only for a brush pass, marked in the program. Every other tool keeps both                               |
+**Load.** Once bent, a wire pushes back about as hard at 1 mm as at 3 mm, so more press means a longer contact, not much more force. The sum matters: a full 12 mm brush with 20 mm bristles of 0.15 mm wire is estimated at 50–450 N, 0.1 mm wire at less than half of that. The upper end can bend a light machine, lose steps on Z, pull the shank in the collet or shift the part. Therefore:
 
-**Run:** `M5` before the tool change, and no `M3` until the next cutting tool. Resume, start from a line and the release of a feed hold must keep the spindle off too. With a hand-switched spindle, the tool change dialog asks for it to be off. The [air pass](../modes/run-air-pass.md) already runs without the spindle and is the model to follow.
+- the test strip starts at the least press, and the (i) says to stop if Z or the part gives way;
+- brushing runs before the profile that frees the part, never on a part held by tabs alone;
+- fine wire and long bristles are the advice for a light machine.
+
+**What the brush can hit.** It is checked as a cylinder of radius R + s, from 1 mm below the free tips up to the ferrule, along the whole path including the run-out:
+
+| Thing                                | Rule                                                                                                                    |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Clamps, walls, neighbouring parts    | Must stay outside the cylinder: about 14 mm from the row's centre for Ø 12 and L = 20. Lower than the tips: no conflict |
+| Spoilboard, table                    | Past the edge the free tips hang the press below the face. Stock thinner than press + 1 mm is a finding                 |
+| Holes, pockets and edges of the face | Allowed. Bristles dip in and scuff the rims; the help says so                                                           |
+| Ferrule, shank, holder               | Checked as for every tool, with the tip at −press: the ferrule rides only L − press above the face                      |
+
+| Check                                                       | For a brush                                                                      |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Travel, soft limits, reach, holder                          | As for every tool                                                                |
+| Chip load, spindle speed, engagement, depth of cut          | Do not apply                                                                     |
+| Tool below the face, "cuts into the part"                   | Exempt for the bristles only, not for ferrule and shank                          |
+| Material removed                                            | None: the stock stays as it was                                                  |
+| "Feed move with the spindle off", "Spindle off in material" | Exempt only for a brush pass, marked in the program. Every other tool keeps both |
+
+**The tool:** kind `brush`, an end brush. It uses the library's own fields: flute Ø = brush Ø (12 mm), flute length = free bristle length, shank Ø (6 mm), stickout. No flute count; wire (stainless, brass, carbon steel, nylon) and max rpm are optional. Carbon steel on aluminium or stainless warns: it leaves rust specks.
+
+**Run:** `M5` before the tool change, and no `M3` until the next cutting tool. The spindle is left free to turn, without a lock. Resume, start from a line and the release of a feed hold must keep the spindle off too. With a hand-switched spindle, the tool change dialog asks for it to be off. The [air pass](../modes/run-air-pass.md) already runs without the spindle and is the model to follow.
+
+## Surface finish: the operation
+
+Perlage and brushing are design intent ("this face is brushed") on a surface that stays where it is. Three homes were compared in the code on 2026-12-24:
+
+| Home                                                                   | For                                                                                                                                                                               | Against                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **An operation of its own, after the [mark](../modes/design-mark.md)** | A mark already is an operation on a face with a shape and no depth: skipped by the solid, no surface of its own, one pass that cannot be removed. Works on any face, faced or raw | A new operation kind: some 40 files in `src` handle `mark` and need the new kind beside it                                                                                                                                                                                        |
+| A facing with depth 0                                                  | No new kind                                                                                                                                                                       | [`validate.ts`](../../src/core/design/validate.ts) demands a depth above 0 on a stock face. A facing of 0 would still own a floor: new features would start on it, Z0 could be set on it, it counts as cutting the raw top. Each reader needs an exception. Not on a pocket floor |
+| A pass of a facing or pocket                                           | Exists for perlage                                                                                                                                                                | Needs an operation that cuts, so not on a raw top. Tool, press, "spindle off" and "removes nothing" become exceptions inside a cutting operation                                                                                                                                  |
+
+**Recommendation: an operation of its own**, `surfaceFinish`, shown as **Surface finish**. CAM has no common name for it; drawings call the direction of its marks the lay. It is not the finish pass, which cuts to size. The price is the new kind; the gain is that nothing that reads a surface's Z has to know about it. Crosshatch and rings stay with the facing: they cut it to size.
+
+| Part                | Rule                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Design holds        | `on` (any flat face), an optional `shape` (absent: the whole face), `finish`: brushed or perlage, and the grain's angle for brushed. No depth    |
+| Plan holds          | Tool, press or spot depth, spacing, one way or zigzag, swirl or touch, dwell, feeds. One pass, `brush` or `perlee`, as a mark has one laser pass |
+| Surface Z           | Unchanged for everything that reads it. The operation owns no floor, so nothing can start on it                                                  |
+| Order               | After every cut of its setup, so no chips or later passes scratch it, but before a profile that frees the part. Perlage before brushing          |
+| Cut away later      | A finding when a facing or pocket removes the finished surface, as `dfm.markCutAway` does for a mark                                             |
+| Simulation          | Perlage: the spots, as today. Brushed: the area is tinted and hatched along the grain; the stock is unchanged. The look itself is not simulated  |
+| Today's Perlée pass | Plans that have it keep it. Once FP4 is built, Add pass no longer offers it                                                                      |
+
+**Which surfaces**
+
+| Surface                           | Perlage                             | Brushed                                                                                                               |
+| --------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Raw or faced top, open all round  | Yes                                 | Yes                                                                                                                   |
+| A shape or region on a face       | Yes, sharp at the edge of the spots | Yes, with a soft border: bristles do not stop on a line. A crisp border needs masking tape                            |
+| Pocket floor, floor beside a wall | Yes, spots stay clear of the wall   | Yes, if the floor is wider than 2 · (R + s), about 28 mm. The rows stop short of the wall and the border stays uneven |
+| Sloped or through floor           | No                                  | No                                                                                                                    |
 
 ## Where patterns are allowed
 
-| Place                                       | Crosshatch, rings, outline rings                                                | Perlage                                | Brush                                                  |
-| ------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------ |
-| Open face                                   | In, FP1–FP3                                                                     | In                                     | In                                                     |
-| Face with a clamp in it                     | FP6; before that the pass is refused with a finding                             | In: spots stay clear, as today         | In: rows stop short of it                              |
-| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame | In: swirl as today, touch the same way | Out: bristles catch the wall and the turn leaves marks |
-| Sloped or through floor                     | Out, as today                                                                   | Out                                    | Out                                                    |
+For perlage and brushing see [Surface finish](#surface-finish-the-operation).
+
+| Place                                       | Crosshatch, rings, outline rings                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------------- |
+| Open face                                   | In, FP1–FP3                                                                     |
+| Face with a clamp in it                     | FP6; before that the pass is refused with a finding                             |
+| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame |
+| Sloped or through floor                     | Out, as today                                                                   |
 
 The setup is the truth: a path is trimmed for what the setup contains, and nothing is slowed or lifted for what it does not. The overhang at open edges is checked against neighbouring parts and clamps like every other pass.
 
 ## UI
 
-- **Plan › Passes › Add pass › Decorative:** the list becomes small pictures drawn from the real path generator: Crosshatch, Rings, Outline rings, Spiral, Perlage, Brush. The name under each, nothing else.
-- **Fields:** Rings has a two-way switch Circle / Outline; Perlage has Swirl / Touch. Then Stepover, Leave, Angle or Centre, Morph; tool and feeds as in every pass.
+- **Plan › Passes › Add pass › Decorative:** the list becomes small pictures drawn from the real path generator: Crosshatch, Rings, Outline rings, Spiral. The name under each, nothing else.
+- **Fields:** Rings has a two-way switch Circle / Outline; then Stepover, Leave, Angle or Centre, Morph; tool and feeds as in every pass.
 - **Drawing:** the existing relief preview shows direction and spacing.
 - **(i):** what the look depends on, the test cut, and what the simulation cannot show. No sentences on screen.
-- **Tool library:** Brush with Ø, shank Ø, free bristle length and max rpm; no flutes.
+- **Surface finish, Design:** Add › **Surface finish** on the selected face or picked shape. The inspector has On, Shape, a two-way switch Brushed / Perlage with small pictures, and Angle.
+- **Surface finish, Plan:** the operation's one pass: tool, then Press, Spacing and One way / Zigzag, or Swirl / Touch, Pitch and Dwell. The press field shows its limits for the chosen brush.
+- **Tool library:** Brush, with the fields of an end mill and no flute count.
 
 ## Agent API
 
 `tools/list` measured on this branch: **119,970 of 120,000** characters, so 30 are free. Pass parameters are described in the result of `plan.pass.types`, not in the list. Only new enum values cost: a pass type is listed twice, a tool type four times.
 
-| Addition                                                   | Characters | How                                                                                                        |
-| ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
-| Crosshatch with a flat end mill, Leave, touch spots, dwell | 0          | Parameters only                                                                                            |
-| Rings and outline rings                                    | 16         | **One** pass type `rings` with `shape: circle \| outline`                                                  |
-| Brush                                                      | about 48   | Pass type and tool type `brush`; FP5 first shortens the `type` text of `PassArgSchema` by at least as much |
+| Addition                                                   | Characters | How                                                                                                                                                                                                         |
+| ---------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crosshatch with a flat end mill, Leave, touch spots, dwell | 0          | Parameters only                                                                                                                                                                                             |
+| Rings and outline rings                                    | 16         | **One** pass type `rings` with `shape: circle \| outline`                                                                                                                                                   |
+| Surface finish operation                                   | 0          | `design.surfaceFinish.add` and `.update` stay callable but unlisted, as the plain chamfer tools; code mode finds them by search and the primer names them. Listed, a pair like the mark's costs about 1,000 |
+| Brush                                                      | about 48   | Pass type and tool type `brush`; FP5 first shortens the `type` text of `PassArgSchema` by at least 40                                                                                                       |
 
 ## Slices
 
 Each ends with a program the user can cut on scrap.
 
-| Slice                    | Id     | Content                                                                                                                                    | The user gets                                             | Size |
-| ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ---- |
-| **FP1** Crosshatch       | DF1356 | The covering finish (leave, coverage to the edge, floor pass replaced), crosshatch with flat and bull nose, findings, pictures in Add pass | A crosshatched face, on size, with the finishing end mill | M    |
-| **FP2** Rings            | DF1357 | Pass `rings`, shape circle; arcs, ramp, links                                                                                              | Concentric rings                                          | S    |
-| **FP3** Outline rings    | DF1358 | Shape outline: centre, blend, levels, concave rules; tests for the largest gap and for rings not crossing                                  | Rings that morph into the outline                         | M    |
-| **FP4** Touch spots      | DF1359 | Dwell move through post, time and simulation; Perlage touch; spot Ø = tool Ø cuts                                                          | Perlage by plunging                                       | M    |
-| **FP5** Brush            | DF1360 | Tool kind, pass, spindle off through post, checks, simulation, run and resume; test strip                                                  | A brushed face                                            | L    |
-| **FP6** Walls and clamps | DF1361 | Covering patterns beside walls, islands and clamps, and on pocket floors                                                                   | The same patterns inside pockets                          | M    |
+| Slice                           | Id     | Content                                                                                                                                                                                                   | The user gets                                                         | Size |
+| ------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---- |
+| **FP1** Crosshatch              | DF1356 | The covering finish (leave, coverage to the edge, floor pass replaced), crosshatch with flat and bull nose, findings, pictures in Add pass                                                                | A crosshatched face, on size, with the finishing end mill             | M    |
+| **FP2** Rings                   | DF1357 | Pass `rings`, shape circle; arcs, ramp, links                                                                                                                                                             | Concentric rings                                                      | S    |
+| **FP3** Outline rings           | DF1358 | Shape outline: centre, blend, levels, concave rules; tests for the largest gap and for rings not crossing                                                                                                 | Rings that morph into the outline                                     | M    |
+| **FP4** Surface finish: perlage | DF1359 | **a** the operation in Design and Plan, with today's swirled spots, on a whole face or a shape; **b** touch spots: the dwell move through post, time and simulation; spot Ø = tool Ø cuts                 | a: perlage on any flat face without a facing · b: perlage by plunging | L    |
+| **FP5** Surface finish: brushed | DF1360 | **a** the brush as a tool, press, the pass on an open face, spindle off through post, checks, simulation, run and resume, test strip; **b** shapes inside a face and pocket floors: ramps, wall clearance | a: a brushed top · b: brushed areas and pocket floors                 | L    |
+| **FP6** Walls and clamps        | DF1361 | Covering patterns beside walls, islands and clamps, and on pocket floors                                                                                                                                  | The same patterns inside pockets                                      | M    |
 
-**Until FP1:** perlage can be tried now: a decorative pass Perlée with the finishing end mill on a scrap face.
+**Until FP4:** perlage can be tried now: a decorative pass Perlée with the finishing end mill on a scrap face.
 
 ## Risks
 
 - FP1 changes what the clearing leaves. The check for standing material must know that the pattern takes it, and switching the pattern off must bring the clearing back to the face.
-- FP5 opens a gap in a safety rule. The exemption belongs to the pass kind, never to a setting, and gets its own tests: a cutting tool with the spindle off stays refused.
+- FP5 opens a gap in two safety rules: spindle off, and a tool below the face. The exemption belongs to the brush pass, never to a setting, and gets its own tests: a cutting tool stays refused in both cases.
+- The press limits and the load are calculated, not measured. The first test strip may change the defaults.
 
-## Questions for the user
+## Answers
 
-| Id   | Question                                       | Options                                                                                                   | Recommended                                           |
-| ---- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| FPQ1 | What shape is the brush?                       | 1 end brush, bristles pointing down · 2 wheel · 3 cup                                                     | 1 is assumed; a wheel needs a different path          |
-| FPQ2 | What wire is it?                               | 1 stainless · 2 brass · 3 carbon steel · 4 nylon or abrasive                                              | 1 or 2 for aluminium; carbon steel leaves rust specks |
-| FPQ3 | How is the spindle kept still while brushing?  | 1 leave it free to turn · 2 hold it by hand-fitted lock, removed before the next tool                     | 1 first; a forgotten lock is dangerous                |
-| FPQ4 | Does the finishing end mill cut at its centre? | 1 yes · 2 no · 3 not known                                                                                | 3 is fine: touch spots then stay within 0.05 mm       |
-| FPQ5 | Which comes first?                             | 1 as listed: crosshatch, rings, outline rings, touch spots, brush · 2 brush first · 3 outline rings first | 1: the first slice carries what the next two need     |
+The user, 2026-12-24 (TG #1256). No question is open; the free bristle length is entered with the tool.
+
+| Id   | Question                                       | Answer                                                               |
+| ---- | ---------------------------------------------- | -------------------------------------------------------------------- |
+| FPQ1 | What shape is the brush?                       | An end brush, bristles pointing down                                 |
+| FPQ2 | What wire is it?                               | As recommended: stainless or brass for aluminium; carbon steel warns |
+| FPQ3 | How is the spindle kept still while brushing?  | As recommended: left free to turn, no lock                           |
+| FPQ4 | Does the finishing end mill cut at its centre? | As recommended: taken as not known, touch spots stay within 0.05 mm  |
+| FPQ5 | Which comes first?                             | As recommended: crosshatch, rings, outline rings, perlage, brush     |
