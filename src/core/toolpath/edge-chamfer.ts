@@ -73,6 +73,7 @@ import type {
 } from './model'
 import {
   bevelLevels,
+  flankLayer,
   contourHit,
   flankPositions,
   levelDepths,
@@ -374,7 +375,7 @@ function flankPasses(
   const h = op.width / t
   const deepest = at.depths[0]!
   const offset = r0 + (deepest - h) * t
-  const layer = (h / bevelLevels(op, tool)) ** 2 * t
+  const layer = flankLayer(op, tool)
   const layersOf = (area: number) =>
     roughed === undefined ? Math.max(1, Math.ceil(area / layer - 1e-9)) : 1
   // down the ring in the air: the flank reaches h·√(i / n) below the face at the edge

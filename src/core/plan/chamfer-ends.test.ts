@@ -4,6 +4,7 @@
 // part, and the program is replayed on a stock and compared with it.
 // Spec: docs/architecture/geometry.md#bevels-on-the-real-edges
 import { describe, expect, it } from 'vitest'
+import { flankLayer } from '../geometry/chamfer-recess'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
 import { around, CELL, checked, cuts, partTops, SIZE, type Place } from './bevel-program.fixture'
@@ -106,6 +107,30 @@ function shankInStock(text: string): number {
       }
     }
   return deepest
+}
+
+/**
+ * The metal (mm²) each move of the V-bits takes at `x` between two places in Y, with its depth: the
+ * cross-section of a pass along a straight side.
+ */
+function sections(text: string, x: number, [from, to]: readonly [number, number]) {
+  const stock = sweptStock([], { size: SIZE, cell: CELL })
+  const [i, j0, j1] = [x, from, to].map((v) => Math.round(v / CELL)) as [number, number, number]
+  const column = () => {
+    let sum = 0
+    for (let j = j0; j < j1; j++) sum += stock.z[j * stock.nx + i]!
+    return sum * CELL
+  }
+  const out: { readonly z: number; readonly area: number }[] = []
+  for (const { tool, tp } of cuts(text))
+    for (const step of steps(tp)) {
+      if (step.move.kind === 'rapid') continue
+      const before = column()
+      for (const q of samples(step, CELL)) stock.stamp(tool, q)
+      const area = before - column()
+      if (tool.type === 'chamferMill' && area > 0.001) out.push({ z: step.move.to[2], area })
+    }
+  return out
 }
 
 describe('a pocket lowers the middle of a straight side (DF1330)', () => {
@@ -270,9 +295,9 @@ describe('an edge ends at a rounded corner beside a narrow strip (DF1329)', () =
 })
 
 /** A recess 3 mm deep, and a pocket 50 × 30 on its floor. */
-const recess = (length: string, x = 50): [string, object] => [
+const recess = (length: string, x = 50, width = '33'): [string, object] => [
   'pocket',
-  { depth: '3', shape: rect([x, 30], length, '33', { cornerRadius: '4.5' }), on: 'stock.top' },
+  { depth: '3', shape: rect([x, 30], length, width, { cornerRadius: '4.5' }), on: 'stock.top' },
 ]
 const inner: [string, object] = [
   'pocket',
@@ -387,6 +412,31 @@ describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)
       expect(said.of - said.sharp).toBeGreaterThan(gained)
       expect(r.sharp).toBeLessThan(said.sharp + 0.5)
       expect(r.sharp).toBeGreaterThan(said.sharp - 4 * 1.5)
+    },
+    60_000,
+  )
+
+  // the feeds of a bevel in levels are made for p²·t of metal a pass, p one level's depth (`flankLayer`)
+  it.each<[string, string, number, number, boolean]>([
+    ['just over the cone, the wall as far off as it reaches', '4', 2.05, 1.9, false],
+    ['the same with its roughing', '4', 2.05, 1.9, true],
+    ['4 mm wide', '4', 4, 1.9, true],
+    ['one level', '6', 2.4, 1.5, false],
+  ])(
+    '%s: no pass takes more than its feeds are made for',
+    async (_name, d, width, off, rough) => {
+      const p = await planOf(
+        [recess('70', 50, (30 + 2 * off).toFixed(1)), inner, chamfer('pocket2', String(width))],
+        { mill: false, tools: [mill(d)] },
+      )
+      if (!rough) await vbitOnly(p)
+      const { text } = await p.program()
+      const taken = sections(text, 50, [40, 45 + off + 0.05])
+      const most = flankLayer({ width, angle: 90 }, { diameter: Number(d) })
+      // the stretch at the wall is cut
+      expect(taken.at(-1)!.z).toBeLessThan(-3 - width - 0.05)
+      // (the sum of 0.1 mm columns)
+      expect(Math.max(...taken.map((x) => x.area))).toBeLessThan(most + 0.05)
     },
     60_000,
   )

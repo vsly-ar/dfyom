@@ -7,7 +7,7 @@
  *
  * Pure float64, headless: runs with the toolpath in the compute worker.
  */
-import { fluteAboveCone, type Cone } from '../geometry/chamfer-recess'
+import { flankLayer, fluteAboveCone, type Cone } from '../geometry/chamfer-recess'
 import { overlap, type Along } from '../geometry/cut-stretches'
 import type { FootSegment } from '../geometry/edge-walls'
 import type { Vec2 } from '../geometry/model'
@@ -73,6 +73,7 @@ export function bevelsAtWalls(
   const R = tool.diameter / 2
   const cone = (R - tip) / t
   const flutes = fluteAboveCone(tool, op.angle)
+  const layer = flankLayer(op, tool)
   if (beside === undefined) return []
   const shank =
     room.shank === undefined
@@ -119,8 +120,7 @@ export function bevelsAtWalls(
           )
         }
         const ok = (s: number): boolean => !left(at(s, 0)) && free(at(s, offset))
-        const n = Math.max(1, Math.ceil(over / (LAYER / t) - 1e-9))
-        const depths = Array.from({ length: n + 1 }, (_, j) => cone + (over * j) / n)
+        const depths = levelsAt(offset - tip, R - offset, over, t, layer)
         return clearSpans(ok, l).flatMap((span): WallStretch[] => {
           const full = overlap(overlap([span], spans), sharp).filter(
             ([x, y]) => y - x >= LEAST_STRETCH,
@@ -155,6 +155,23 @@ export function bevelsAtWalls(
       })
     })
   })
+}
+
+/**
+ * The tip depths from one place whose point stands `out` in the air off the edge and whose cone
+ * reaches `reach` into the material: first down to the cone's widest part at the face, which takes
+ * the triangle under its flank, then `over` deeper. No pass takes more than `layer` (mm² across the
+ * edge, what the feeds are made for), nor more than `LAYER` across the flank with the cone full.
+ */
+function levelsAt(out: number, reach: number, over: number, t: number, layer: number): number[] {
+  const passes = (area: number) => Math.max(1, Math.ceil(area / layer - 1e-9))
+  const [first, high] = [out / t, reach / t]
+  const down = passes((reach * high) / 2)
+  const deeper = Math.max(passes(reach * over), Math.ceil((over * t) / LAYER - 1e-9))
+  return [
+    ...Array.from({ length: down }, (_, i) => first + high * Math.sqrt((i + 1) / down)),
+    ...Array.from({ length: deeper }, (_, i) => first + high + (over * (i + 1)) / deeper),
+  ]
 }
 
 /** The length the stretches add to what is cut (mm). */

@@ -160,6 +160,18 @@ export function bevelLevels(
   return Math.ceil(op.width / tanHalf(op.angle) / levelStep(op, tool) - 1e-9)
 }
 
+/**
+ * The most metal (mm², across the edge) one pass of a bevel takes: p²·tan(α/2) with p = h / n, the
+ * depth of one usual level, which its feeds are made for.
+ */
+export function flankLayer(
+  op: { readonly width: number; readonly angle: number },
+  tool: Cone,
+): number {
+  const t = tanHalf(op.angle)
+  return (op.width / t / bevelLevels(op, tool)) ** 2 * t
+}
+
 // ── where a tool meets a wall ────────────────────────────────────────────────────────────────
 
 /** Where a tool stands at a chamfer: its axis' offset from the edge into the air, its tip depth. */
