@@ -1,0 +1,154 @@
+// @module-tag heavy
+// DF1343, DF1347: a wide bevel cut by the V-bit alone, in levels. Each level leaves room for the body
+// of the next: the program is exported, makes the bevel of the evaluated part, whole at its ends, and
+// no pass takes more than its feeds are made for.
+// Spec: docs/modes/edge-chamfers.md#implementation-e4a, docs/modes/edge-chamfers.md#stretches
+import { describe, expect, it } from 'vitest'
+import { flankLayer } from '../geometry/chamfer-recess'
+import { samples, steps } from '../toolpath/testing/oracles'
+import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
+import { CELL, cuts, partTops, SIZE } from './bevel-program.fixture'
+import { mill, vbitOnly } from './chamfer-recut.fixture'
+import { rect } from './chamfer-walls.fixture'
+import { planOf, type Features } from './left-out.fixture'
+
+type Feature = Features[number]
+const outline = (cornerRadius: string): Feature => [
+  'profile',
+  {
+    side: 'outside',
+    slotWidth: '6.3',
+    shape: rect([50, 30], '80', '40', { cornerRadius }),
+    on: 'stock.top',
+  },
+]
+const rim: Feature = [
+  'pocket',
+  { depth: '12', shape: rect([50, 30], '50', '30', { cornerRadius: '3' }), on: 'stock.top' },
+]
+/** A pocket on the floor of a recess whose long walls stand `off` mm from its edge. */
+const besideWalls = (off: number): Features => [
+  [
+    'pocket',
+    {
+      depth: '3',
+      shape: rect([50, 30], '70', String(30 + 2 * off), { cornerRadius: '4.5' }),
+      on: 'stock.top',
+    },
+  ],
+  [
+    'pocket',
+    {
+      depth: '9',
+      shape: rect([50, 30], '50', '30', { cornerRadius: '3' }),
+      on: 'pocket1.floor',
+    },
+  ],
+]
+const chamfer = (edgeOf: string, width: number, more: object = {}): Feature => [
+  'edgeBreak',
+  { width: String(width), targets: [{ edgeOf, ...more }] },
+]
+const ends = { sides: [0, 1] }
+
+/** The exported program of the V-bit alone, and the part it is to make. */
+async function made(features: Features, diameter: string) {
+  const p = await planOf(features, { mill: false, tools: [mill(diameter)] })
+  await vbitOnly(p)
+  const { text } = await p.program()
+  const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
+  const stock = sweptStock([], o)
+  const { rapidsInMaterial } = replay(stock, cuts(text), o)
+  const tops = partTops(p.evaluations.planState!(p.d.doc, p.planId).evaluation!)
+  let [deepest, left] = [0, 0]
+  for (let k = 0; k < tops.length; k++) {
+    const top = tops[k]!
+    const near = [k - 1, k + 1, k - stock.nx, k + stock.nx].map((n) => tops[n] ?? -Infinity)
+    if (near.some((z) => !(Math.abs(z - top) < 0.3))) continue
+    deepest = Math.max(deepest, top - stock.z[k]!)
+    // on the part, not in the offcut around the outline
+    const [x, y] = [((k % stock.nx) + 0.5) * CELL, (Math.floor(k / stock.nx) + 0.5) * CELL]
+    if (x > 10 && x < 90 && y > 10 && y < 50) left = Math.max(left, stock.z[k]! - top)
+  }
+  await p.generate()
+  const findings = p.findings()
+  const errors = findings.filter((w) => w.severity === 'error')
+  const partly = findings.some((w) => w.code === 'plan.chamferPartly')
+  return { text, rapidsInMaterial, deepest, left, errors, partly }
+}
+
+/** The most metal (mm², across the edge) a V-bit's move takes at `x` between two places in Y. */
+function mostTaken(text: string, x: number, [from, to]: readonly [number, number]): number {
+  const stock = sweptStock([], { size: SIZE, cell: CELL })
+  const [i, j0, j1] = [x, from, to].map((v) => Math.round(v / CELL)) as [number, number, number]
+  const column = () => {
+    let sum = 0
+    for (let j = j0; j < j1; j++) sum += stock.z[j * stock.nx + i]!
+    return sum * CELL
+  }
+  let most = 0
+  for (const { tool, tp } of cuts(text))
+    for (const step of steps(tp)) {
+      if (step.move.kind === 'rapid') continue
+      const before = column()
+      for (const q of samples(step, CELL)) stock.stamp(tool, q)
+      if (tool.type === 'chamferMill') most = Math.max(most, before - column())
+    }
+  return most
+}
+
+// Before, each of these was refused with `cutIntoMaterial`, but for those marked
+describe('a wide bevel by the V-bit alone (DF1343)', () => {
+  it.each<[string, Features, string, number, readonly [number, number]]>([
+    ['a rounded corner', [outline('8'), chamfer('profile1', 3.4, ends)], '4', 3.4, [10, 16]],
+    ['a rounded corner, wider', [outline('8'), chamfer('profile1', 5, ends)], '4', 5, [10, 16]],
+    // exported before, but the bevel was not finished at its ends
+    ['a sharp corner', [outline('0'), chamfer('profile1', 4, ends)], '4', 4, [10, 16]],
+    ['a sharp corner, wider', [outline('0'), chamfer('profile1', 5, ends)], '4', 5, [10, 16]],
+    [
+      'a sharp corner, a wider tool',
+      [outline('0'), chamfer('profile1', 5, ends)],
+      '6',
+      5,
+      [10, 16],
+    ],
+    ['a whole rim', [rim, chamfer('pocket1', 3)], '4', 3, [10, 15]],
+    ['a whole outline', [outline('8'), chamfer('profile1', 3)], '4', 3, [10, 15]],
+  ])(
+    '%s: exported, the bevel of the part, whole at its ends',
+    async (_name, features, diameter, width, across) => {
+      const r = await made(features, diameter)
+      expect(r.errors).toEqual([])
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      // beside an arc that stays sharp the bevel fades out, which a finding says
+      if (r.partly) expect(features[0]).toEqual(outline('8'))
+      else expect(r.left).toBeLessThan(0.05)
+      const layer = flankLayer({ width, angle: 90 }, { diameter: Number(diameter) })
+      // (the sum of 0.1 mm columns)
+      expect(mostTaken(r.text, 50, across)).toBeLessThan(layer + 0.05)
+    },
+    60_000,
+  )
+})
+
+describe('a bevel in levels beside a wall (DF1347)', () => {
+  it.each([
+    [3.5, 1.5, '4'],
+    [4, 1.5, '4'],
+    [3.8, 2.5, '4'],
+    // exported before: no deeper level may go on further than the one above it
+    [3.4, 2.5, '3'],
+  ])(
+    '%s mm wide, the wall %s mm off, a Ø%s: exported, and the walls stand',
+    async (width, off, diameter) => {
+      const r = await made([...besideWalls(off), chamfer('pocket2', width)], diameter)
+      expect(r.errors).toEqual([])
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      const layer = flankLayer({ width, angle: 90 }, { diameter: Number(diameter) })
+      expect(mostTaken(r.text, 50, [40, 45 + off + 0.05])).toBeLessThan(layer + 0.05)
+    },
+    60_000,
+  )
+})

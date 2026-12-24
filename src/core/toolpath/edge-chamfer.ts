@@ -74,9 +74,11 @@ import type {
 import {
   bevelLevels,
   flankLayer,
+  flankSteps,
   contourHit,
   flankPositions,
   levelDepths,
+  ringStep,
   recessDrop,
   recessShift,
   runOutOf,
@@ -326,11 +328,17 @@ export function edgeChamferPasses(
   if (flank !== undefined) return flank
   const levels: EdgeChamferRing[][] = []
   // refused by the checks before (rule `recess`) when no levels keep off the walls
-  for (const level of levelDepths(op, tool) ?? []) {
+  const depths = levelDepths(op, tool) ?? []
+  const apart = ringStep(
+    op,
+    tool,
+    maxOf(depths.map((l, i) => l.depth - (depths[i - 1]?.depth ?? 0))),
+  )
+  for (const level of depths) {
     const z = level.depth
     // the bevel ring's axis: width − z·t − dt/2 into the material
     const bevel = r0 - level.out
-    const m = Math.max(0, Math.ceil((r0 - bevel) / c - 1e-9))
+    const m = Math.max(0, Math.ceil((r0 - bevel) / apart - 1e-9))
     const rings: EdgeChamferRing[] = []
     for (let j = 0; j <= m; j++)
       rings.push({
@@ -376,20 +384,27 @@ function flankPasses(
   const deepest = at.depths[0]!
   const offset = r0 + (deepest - h) * t
   const layer = flankLayer(op, tool)
-  const layersOf = (area: number) =>
-    roughed === undefined ? Math.max(1, Math.ceil(area / layer - 1e-9)) : 1
+  const layersOf = (area: number, across: number) =>
+    roughed === undefined ? flankSteps(area, layer, across) : 1
   // down the ring in the air: the flank reaches h·√(i / n) below the face at the edge
-  const n = layersOf((h * h * t) / 2)
-  const out: EdgeChamferRing[][] = Array.from({ length: n }, (_, i) => [
-    i === n - 1
-      ? { offset, depth: deepest, bevel: true, drop: deepest - h }
-      : { offset, depth: deepest - h + h * Math.sqrt((i + 1) / n), bevel: false },
-  ])
+  const n = layersOf((h * h * t) / 2, 0)
+  const cone = (tool.diameter / 2 - r0) / t
+  const down = Array.from({ length: n }, (_, i) => deepest - h + h * Math.sqrt((i + 1) / n))
+  const out: EdgeChamferRing[][] = down.flatMap((depth, i) => {
+    const before = down[i - 1] ?? 0
+    // with the cone full a layer goes on across the flank only so far
+    const m = depth > cone && i > 0 ? layersOf(0, (depth - before) * t) : 1
+    return Array.from({ length: m }, (_, j) => [
+      i === n - 1 && j === m - 1
+        ? { offset, depth: deepest, bevel: true, drop: deepest - h }
+        : { offset, depth: before + ((depth - before) * (j + 1)) / m, bevel: false },
+    ])
+  })
   // up the bevel: what stands beside the body of the position before, from the face to the bevel
   for (let k = 1; k < at.depths.length; k++) {
     const depth = at.depths[k]!
     const across = (at.depths[k - 1]! - depth) * t
-    const m = layersOf((across * (at.tops[k - 1]! + at.tops[k]!)) / 2)
+    const m = layersOf((across * (at.tops[k - 1]! + at.tops[k]!)) / 2, across)
     const wall = r0 - (op.width - depth * t)
     out.push(
       Array.from({ length: m }, (_, j) => ({
@@ -1009,8 +1024,14 @@ export function generateEdgeChamfer(
       reach === undefined
         ? whole
         : whole
-            .map((r) => shortRunOuts(reach, r, ring.depth))
-            .flatMap((r) => reachedRuns(reach, r, ring, fades && (ring.bevel || inLevels), op.onZ))
+            .flatMap((r) => {
+              // a ring inside starts its run-out so far before the corner
+              const clear = tool.diameter / 2 + Math.max(0, tip / 2 - ring.offset)
+              const short = shortRunOuts(reach, r, ring.depth, clear)
+              const airEnds = [r.airIn === true, r.airOut === true] as const
+              const fade = fades && (ring.bevel || inLevels)
+              return reachedRuns(reach, short, ring, fade, op.onZ, airEnds)
+            })
             .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
     const cutNow: Seg[] = []
     const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
@@ -1636,9 +1657,10 @@ function deepestInWaste(tp: Toolpath, reach: EdgeReach): number {
 }
 
 /**
- * RE8: `run` with its run-outs past convex corners ended before the tool goes into an offcut: the bevel is whole at the corner itself.
+ * RE8: `run` with its run-outs past convex corners ended before the tool goes into an offcut: the
+ * bevel is whole at the corner itself. One still `clear` mm long ends in the air (DF1343).
  */
-function shortRunOuts(reach: EdgeReach, run: Run, depth: number): Run {
+function shortRunOuts(reach: EdgeReach, run: Run, depth: number, clear: number): Run {
   const segs = [...run.segs]
   let [airIn, airOut] = [run.airIn === true, run.airOut === true]
   const cut = (way: Seg): Seg | undefined => {
@@ -1650,7 +1672,7 @@ function shortRunOuts(reach: EdgeReach, run: Run, depth: number): Run {
     const way = segReverse(segs[0]!)
     const left = cut(way)
     if (left !== way) {
-      airIn = false
+      airIn = left !== undefined && segLength(left) >= clear
       segs.splice(0, 1, ...(left === undefined ? [] : [segReverse(left)]))
     }
   }
@@ -1658,11 +1680,10 @@ function shortRunOuts(reach: EdgeReach, run: Run, depth: number): Run {
     const way = segs.at(-1)!
     const left = cut(way)
     if (left !== way) {
-      airOut = false
+      airOut = left !== undefined && segLength(left) >= clear
       segs.splice(-1, 1, ...(left === undefined ? [] : [left]))
     }
   }
-  if (airIn === (run.airIn === true) && airOut === (run.airOut === true)) return run
   const { airIn: _in, airOut: _out, ...rest } = run
   return { ...rest, segs, ...(airIn ? { airIn } : {}), ...(airOut ? { airOut } : {}) }
 }
@@ -1677,9 +1698,10 @@ function reachedRuns(
   ring: EdgeChamferRing,
   fades: boolean,
   onZ: number,
+  airEnds: readonly [boolean, boolean],
 ): Run[] {
   return reach
-    .split(run.segs, run.closed, ring.depth, fades, onZ)
+    .split(run.segs, run.closed, ring.depth, fades, onZ, airEnds)
     .map(({ segs, closed, line, whole, pre, post }): Run => {
       const kept = (ramp: readonly Seg3[] | undefined) =>
         ramp !== undefined && reach.rampClear(ramp, onZ, line, ring.depth / (2 * RAMP_STEPS))

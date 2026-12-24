@@ -172,6 +172,37 @@ export function flankLayer(
   return (op.width / t / bevelLevels(op, tool)) ** 2 * t
 }
 
+/** DF1344, DF1343: with the cone full a pass goes at most this far across the flank (mm). */
+const ACROSS = 0.5
+
+/**
+ * The passes `area` (mm²) takes at `layer` each (`flankLayer`), going `across` mm over the flank with
+ * the cone full.
+ */
+export const flankSteps = (area: number, layer: number, across = 0): number =>
+  Math.max(1, Math.ceil(area / layer - 1e-9), Math.ceil(across / ACROSS - 1e-9))
+
+/**
+ * Where on a square corner's mitre the cusp between two rings stands, as a share of their distance:
+ * as far off the outer ring's sides as off the inner ring's corner, 2 − √2 (0.5 on a straight side).
+ */
+const MITRE_CUSP = 2 - Math.SQRT2
+/** DF1343: the cusps of a level keep this share of the cutting edge free below the next one's body. */
+const CUSP_ROOM = 0.15
+
+/**
+ * How far apart (mm) the rings of one level may lie, `p` mm (across: p·tan(α/2)) above the next: at
+ * most the cutting edge c; at most p·tan(α/2), so that no ring takes more than `flankLayer`; and so that their cusps stay `CUSP_ROOM` below the top of the next level's
+ * cone, on the mitre of a square corner too.
+ * Doc: docs/modes/edge-chamfers.md#implementation-e4a
+ */
+export function ringStep(op: { readonly angle: number }, tool: Cone, p: number): number {
+  const c = edgeSpan(tool)
+  const across = p * tanHalf(op.angle)
+  const room = c * (1 - CUSP_ROOM) - across
+  return Math.min(c, across, (room + (tool.tipDiameter ?? 0) / 2) / MITRE_CUSP)
+}
+
 // ── where a tool meets a wall ────────────────────────────────────────────────────────────────
 
 /** Where a tool stands at a chamfer: its axis' offset from the edge into the air, its tip depth. */
