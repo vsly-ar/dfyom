@@ -44,8 +44,14 @@ export const vbitOnly = async (p: Plan) => {
       passes: [{ type: 'rough', remove: true }],
     })
 }
-export const plan = async (features: Features, tool: string, rough = false, evaluated = true) => {
-  const p = await planOf(features, { mill: false, tools: [mill(tool)], evaluated })
+export const plan = async (
+  features: Features,
+  tool: string,
+  rough = false,
+  evaluated = true,
+  flutes?: string,
+) => {
+  const p = await planOf(features, { mill: false, tools: [mill(tool, flutes)], evaluated })
   if (!rough) await vbitOnly(p)
   return p
 }
@@ -86,9 +92,16 @@ export async function widened(
     known = true,
     rough = false,
     evaluated = true,
-  }: { next?: string; known?: boolean; rough?: boolean; evaluated?: boolean } = {},
+    flutes,
+  }: {
+    next?: string
+    known?: boolean
+    rough?: boolean
+    evaluated?: boolean
+    flutes?: string
+  } = {},
 ) {
-  const p = await plan([...base, chamfer(of, more, from)], tool, rough, evaluated)
+  const p = await plan([...base, chamfer(of, more, from)], tool, rough, evaluated, flutes)
   const before = known ? (await p.program(true)).text : ''
   await run(p, 'design.part.update', {
     partId: p.partId,
@@ -103,7 +116,7 @@ export async function widened(
   await run(p, 'project.apply', {})
   if (next !== tool) await change(p, next)
   if (!rough) await vbitOnly(p)
-  const full = await plan([...base, chamfer(of, more, to)], tool, rough, evaluated)
+  const full = await plan([...base, chamfer(of, more, to)], tool, rough, evaluated, flutes)
   if (next !== tool) await change(full, next)
   return { p, before, full }
 }

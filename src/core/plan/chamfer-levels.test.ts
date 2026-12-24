@@ -1,5 +1,5 @@
 // @module-tag heavy
-// DF1343, DF1347, DF1396: a wide bevel cut by the V-bit alone, in levels. Each level leaves room for the body
+// DF1343, DF1347, DF1396, DF1412: a wide bevel cut by the V-bit alone, in levels. Each level leaves room for the body
 // of the next: the program is exported, makes the bevel of the evaluated part, whole at its ends, and
 // no pass takes more than its feeds are made for.
 // Spec: docs/modes/edge-chamfers.md#implementation-e4a, docs/modes/edge-chamfers.md#stretches
@@ -16,7 +16,7 @@ import { chamferMill, endMill } from '../toolpath/testing/fixtures'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
 import { around, bodyIn, CELL, checked, cuts, partTops, SIZE } from './bevel-program.fixture'
-import { mill, vbitOnly } from './chamfer-recut.fixture'
+import { mill, vbitOnly, widened } from './chamfer-recut.fixture'
 import { rect } from './chamfer-walls.fixture'
 import { planOperationInputs } from './inputs'
 import { machinedDoc } from './left-out'
@@ -163,18 +163,19 @@ describe('a bevel in levels beside a wall (DF1347)', () => {
   )
 })
 
+/** A V-bit alone on a pocket's edge with a wall `off` mm beside it. */
+const planned = async (width: number, off: number, diameter: string, flutes?: string) => {
+  const features = [...besideWalls(off), chamfer('pocket2', width)]
+  const p = await planOf(features, { mill: false, tools: [mill(diameter, flutes)] })
+  await vbitOnly(p)
+  await p.generate()
+  return p
+}
+
 // Before, each was refused with `cutIntoMaterial`: at the round corner before the wall all levels
 // ended at one place, and the body of the deeper ones stood in what the ones above left there
 // (its rim, up to 0.8 mm, when only the rings after the first without room ended sooner)
 describe('a very wide bevel close beside a wall (DF1396)', () => {
-  const planned = async (width: number, off: number, diameter: string, flutes?: string) => {
-    const features = [...besideWalls(off), chamfer('pocket2', width)]
-    const p = await planOf(features, { mill: false, tools: [mill(diameter, flutes)] })
-    await vbitOnly(p)
-    await p.generate()
-    return p
-  }
-
   it.each([
     [4.8, 0.8, '4'],
     [5.6, 0.8, '4'],
@@ -275,5 +276,89 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
     expect(rings.body).toBeLessThan(0.05)
     expect(atWall.passes).toBeGreaterThan(0)
     expect(atWall.body).toBeLessThan(0.5)
+  })
+})
+
+// Before, these were exported while the body's rim stood in stock at the round corners before the
+// wall, 1 mm nearer the rim than the material check reads
+describe("an exported bevel whose body meets stock at the V-bit's rim (DF1412)", () => {
+  // the slant of the cone, to 0.005 mm: no flutes above it
+  const ends = { '3': '2.125', '4': '2.83', '6': '4.245' }
+  it.each([
+    [4.4, 0.5, '4', 0.85],
+    [4.4, 0.8, '4', 0.65],
+    [4.4, 2, '4', 0.44],
+    [5.2, 1.2, '4', 0.83],
+    [4.5, 0.8, '3', 0.71],
+    [4.8, 1.5, '6', 0.57],
+    [5.2, 2, '6', 0.45],
+  ] as const)(
+    '%s mm wide, the wall %s mm off, a Ø%s: clear without flutes there, as it was with them',
+    async (width, off, diameter, contact) => {
+      for (const flutes of [ends[diameter], '8']) {
+        const p = await planned(width, off, diameter, flutes)
+        const said = p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+          sharp: number
+        }
+        const r = await checked(p, around(50, 30, 3, 1), width)
+        expect(r.rapidsInMaterial).toBe(0)
+        expect(r.deepest).toBeLessThan(0.05)
+        expect(r.sharp).toBeLessThan(said.sharp + 0.1)
+        if (flutes === '8') {
+          expect(r.rings.body).toBeCloseTo(contact, 1)
+          expect(said.sharp).toBeLessThan(20)
+        } else {
+          expect(r.rings.body).toBeLessThan(0.05)
+          expect(r.atWall.passes).toBe(0)
+          expect(r.sharp).toBeGreaterThan(said.sharp - 8)
+        }
+      }
+    },
+    60_000,
+  )
+
+  it('after an end mill that does not reach the stretch: clear there too', async () => {
+    const features = [...besideWalls(0.8), chamfer('pocket2', 5.7)]
+    const p = await planOf(features, { mill: false, tools: [mill('6', ends['6'])] })
+    const r = await checked(p, around(50, 30, 3, 1), 5.7)
+    expect(r.rings.passes).toBeGreaterThan(0)
+    // 0.27 mm before
+    expect(r.rings.body).toBeLessThan(0.05)
+    expect(r.rapidsInMaterial).toBe(0)
+  }, 60_000)
+
+  it('cut again wider: clear beside the bevel a run cut before', async () => {
+    const { p, before } = await widened(besideWalls(0.8), ['pocket2', {}], ['2', '4.4'], '4', {
+      flutes: ends['4'],
+    })
+    const stock = sweptStock(cuts(before), { size: SIZE, cell: CELL })
+    const { text } = (await p.exported()).unwrap()
+    const bevel = cuts(text).find((s) => s.tool.type === 'chamferMill')!
+    const { rings } = bodyIn(stock, bevel, CELL, around(50, 30, 3, 1))
+    expect(rings.passes).toBeGreaterThan(0)
+    // 0.65 mm before
+    expect(rings.body).toBeLessThan(0.05)
+  }, 60_000)
+
+  it('sides alone: a ramp that only grazes metal at its rim changes nothing', async () => {
+    const outline: Feature = [
+      'profile',
+      {
+        side: 'outside',
+        slotWidth: '6.3',
+        shape: rect([50, 30], '80', '40', { cornerRadius: '8' }),
+        on: 'stock.top',
+      },
+    ]
+    const p = await planOf([outline, chamfer('profile1', 3.4, { sides: [0, 1] })], {
+      mill: false,
+      tools: [mill('4', ends['4'])],
+    })
+    await vbitOnly(p)
+    await p.generate()
+    const said = p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+      sharp: number
+    }
+    expect(said.sharp).toBeLessThan(8)
   })
 })

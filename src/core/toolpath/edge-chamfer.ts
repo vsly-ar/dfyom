@@ -115,6 +115,7 @@ import {
   type ReachTool,
   type TipStand,
 } from './edge-reach'
+import { cuttingHeight } from './material-check'
 import { LevelRoom } from './level-room'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { moveEnd } from './stats'
@@ -1029,26 +1030,38 @@ export function generateEdgeChamfer(
   // level below passes there
   const inLevels = levels.length > 1 && !bySide
   // DF1396: whether the levels above a ring make room for the V-bit's body. Asked where stretches
-  // end beside material and nothing but this V-bit took metal off the bevel; whole loops have no
+  // end beside material and this V-bit runs every ring its bevel needs; whole loops have no
   // such ends
-  const { material: cutAlready } = input
-  const asksRoom =
+  const asksBody =
     around !== undefined &&
     reach !== undefined &&
     reach.sharp > 0 &&
     fades &&
     inLevels &&
     groove === undefined &&
-    st.roughed === undefined &&
-    cutAlready === undefined
-  const roomFor = (clear: boolean) =>
+    // after an end mill: only where the V-bit still runs every ring, so no metal is taken for gone
+    (st.roughed === undefined || all.flat().length === levels.flat().length)
+  // the material check's own question; a recut's rings and roughed ones stay as they are for it
+  const asksRoom = asksBody && input.material === undefined && st.roughed === undefined
+  // DF1412: a recut's old bevel is gone but near the ends, where all its rings run again
+  const oldDepth = op.onZ - (input.material?.top ?? op.onZ)
+  const gone = (p: Vec2, d: number): number =>
+    oldDepth > 0 && partly?.near(p) !== true
+      ? Math.max(0, oldDepth - d / Math.tan((op.angle * Math.PI) / 360))
+      : 0
+  const newRoom = (clear: boolean) =>
     new LevelRoom(
       tool,
       around!,
       { width: op.width, depth: loopChamferDepth(op) },
       (p) => reach!.beside(p),
       clear,
+      gone,
     )
+  let fine: LevelRoom | undefined
+  /** The bevel's metal before its first ring; `clear`: read finely, made once. */
+  const roomFor = (clear: boolean): LevelRoom =>
+    clear ? (fine ??= newRoom(true)).copy() : newRoom(false)
   /** A ring's fed moves at the heights of its edge. */
   const movesOf = (ring: Group): Move[] => {
     const own = new MoveBuilder()
@@ -1063,9 +1076,9 @@ export function generateEdgeChamfer(
   }
   /**
    * The rings of every level; `clear`: each ends where the ones before it leave the V-bit's whole
-   * body room, undefined when one cannot (a slope).
+   * body room, undefined when one cannot (a slope); `drop`: that one is left out instead.
    */
-  const ringsMade = (clear: boolean): AppResult<RingsMade | undefined> => {
+  const ringsMade = (clear: boolean, drop = false): AppResult<RingsMade | undefined> => {
     // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
     const groups: Group[][] = []
     // RE7: what no way in from the air reaches (mm)
@@ -1077,7 +1090,7 @@ export function generateEdgeChamfer(
     const leftOut: Vec2[][] = []
     // DF1396: the places of rings that found no room
     const noRoom: Vec2[][] = []
-    const room = asksRoom ? roomFor(clear) : undefined
+    const room = (clear ? asksBody : asksRoom) ? roomFor(clear) : undefined
     let met = false
     for (const ring of levels.flat()) {
       const wallRun = grooveRunOf(input, ring)
@@ -1238,8 +1251,8 @@ export function generateEdgeChamfer(
                 tip,
                 spare,
               )
-              if (short === undefined) return Ok(undefined)
-              if (short.run === undefined) break
+              if (short === undefined && !drop) return Ok(undefined)
+              if (short?.run === undefined) break
               const next = groupOf(short.run)
               if (next.isErr()) return Err(next.unwrapErr())
               const now = next.unwrap()
@@ -1287,6 +1300,26 @@ export function generateEdgeChamfer(
   const asMade = ringsMade(false)
   if (asMade.isErr()) return Err(asMade.unwrapErr())
   let ringsNow = asMade.unwrap()!
+  // DF1412: above its cone the V-bit cuts with its listed flutes only. Where metal could stand higher
+  // beside a tip this deep, the rings are asked with the whole body
+  const flutes = fluteAboveCone(cone, op.angle)
+  const outreached = (depth: number) =>
+    asksBody && depth + spanZ(around!) - cuttingHeight(tool) > flutes + 1e-9
+  const look = (): { readonly room: LevelRoom; readonly rubs: boolean } => {
+    const room = roomFor(true)
+    const all = ringsNow.groups.flat()
+    return { room, rubs: !all.every((g) => room.cut(movesOf(g), flutes)) }
+  }
+  let left: LevelRoom | undefined
+  if (!ringsNow.met && outreached(maxOf(levels.flat().map((r) => r.depth)))) {
+    const { room, rubs } = look()
+    if (!rubs) left = room
+    else {
+      const again = ringsMade(true, true)
+      if (again.isErr()) return Err(again.unwrapErr())
+      ringsNow = again.unwrap()!
+    }
+  }
   if (ringsNow.met) {
     // DF1396: the material check would refuse these: all are made again with the body clear. Where
     // that cannot be they stay as they are, for the check to refuse
@@ -1294,7 +1327,8 @@ export function generateEdgeChamfer(
     if (again.isErr()) return Err(again.unwrapErr())
     ringsNow = again.unwrap() ?? ringsNow
   }
-  const { groups, did, unlifted, leftOut, lost, noRoom, room: left } = ringsNow
+  const { groups, did, unlifted, leftOut, lost, noRoom } = ringsNow
+  left ??= ringsNow.room
   if (noRoom.length > 0) reach!.leaveSharp(noRoom)
   // DF1344: straight stretches beside a wall nearer than the bevel is wide, from further in the hole
   const besideWalls =
@@ -1306,14 +1340,17 @@ export function generateEdgeChamfer(
     groove === undefined
       ? bevelsAtWalls(around, reach, op, cone, st.atWall, (p) => spots.left?.(p) === true)
       : []
-  // DF1396: beside rings made again, only where the listed flutes reach all that stands there
+  // DF1396, DF1412: only where the listed flutes reach all that stands there
+  if (left === undefined && outreached(maxOf([0, ...besideWalls.flatMap((w) => w.depths)])))
+    left = look().room
+  const roomThere = left
   const atWalls =
-    left === undefined
+    roomThere === undefined
       ? besideWalls
       : withRoom(besideWalls, (w) =>
-          left.cut(
+          roomThere.cut(
             w.depths.flatMap((d) => movesOf(wallGroup(w, op.onZ - d, st.direction))),
-            fluteAboveCone(cone, op.angle),
+            flutes,
           ),
         )
   for (let k = 0; k < maxOf([0, ...atWalls.map((w) => w.depths.length)]); k++)
@@ -1888,6 +1925,12 @@ function reachedRuns(
         ...(whole[1] && run.airOut === true ? { airOut: true } : {}),
       }
     })
+}
+
+/** How much higher one place of the edges is than another (mm). */
+const spanZ = ({ runs }: ChamferEdges): number => {
+  const zs = runs.flat().map((p) => p[2])
+  return maxOf(zs) - minOf(zs)
 }
 
 /** The stretches at walls whose way has room; those cut by one way share its start. */
