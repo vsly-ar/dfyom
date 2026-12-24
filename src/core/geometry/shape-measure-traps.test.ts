@@ -36,7 +36,9 @@ describe('DF631: shape measure memos and 2D-library traps', () => {
     t.trapIf(undefined)
     expect(t.port.traps()).toBeGreaterThan(0)
     expect(m.fits(20)).toBe(false)
-    expect(m.rest(4)).toEqual(want.rest(4))
+    // (`place` holds a function: another one per measure)
+    const said = (x: typeof m) => x.rest(4).map(({ area, at }) => ({ area, at }))
+    expect(said(m)).toEqual(said(want))
   })
 
   it('narrowest read through a trap is not kept', () => {

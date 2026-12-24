@@ -19,7 +19,7 @@ import {
 } from './model'
 import { elementPointAt, regionContains } from './measure'
 import type { Region2dPort } from './port'
-import type { RestPiece } from './rest-material'
+import { placeOf, type RestPiece } from './rest-material'
 
 export interface Uncut {
   /** mm² the tool cannot reach, and the region's own. */
@@ -131,7 +131,7 @@ export function uncutOf(
         )
       })
       if (enters) entered.push(p)
-      else missed.push({ area: regionArea(one), at: pointOf(p) })
+      else missed.push({ area: regionArea(one), at: pointOf(p), place: placeOf(p) })
     }
     const opened: AppResult<Region> =
       inner.pieces.length === 0 ? Ok({ pieces: [] }) : port.offset(inner, -R)
@@ -144,7 +144,11 @@ export function uncutOf(
       return rest.map((left): Uncut => {
         const parts = left.pieces
           .filter((p) => beyondCorner(p, R))
-          .map((p): RestPiece => ({ area: regionArea({ pieces: [p] }), at: pointOf(p) }))
+          .map((p): RestPiece => ({
+            area: regionArea({ pieces: [p] }),
+            at: pointOf(p),
+            place: placeOf(p),
+          }))
           .filter((p) => p.area > PLACE_MIN)
         return { area, total, places: [...missed, ...parts].sort((x, y) => y.area - x.area) }
       })

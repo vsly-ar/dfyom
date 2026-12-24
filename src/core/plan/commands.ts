@@ -200,6 +200,7 @@ import {
   planFollowsPart,
 } from './plan-parts'
 import { regionFindings } from './region-uncut'
+import type { PathOf } from './cleared-elsewhere'
 import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
 import { rawTopFindings } from './raw-top'
@@ -3683,12 +3684,25 @@ const warningList = defineQuery({
     const loaded = loadMachiningPlan(doc.plans[args.planId]!, stored.unitSystem, where)
     // DF198: the current toolpaths decide the placement findings of their setups
     const reach = loaded.isOk() ? planReach(doc, loaded.unwrap(), ctx.services) : undefined
+    // DF1399, DF1410: what stays uncut is read from the moves where they are current
+    const currentPaths = (): PathOf => {
+      const cache = ctx.services.toolpaths
+      if (cache === undefined) return () => undefined
+      const made = planOperationInputs(doc, args.planId, undefined, ctx.services.region2d).mapOr(
+        new Map<string, string>(),
+        (v) => new Map(v.map((i) => [i.planOperationId, i.inputHash])),
+      )
+      return (id) => {
+        const hash = made.get(id)
+        return hash === undefined ? undefined : cache.get(hash)
+      }
+    }
     const findings: PlanWarning[] = loaded.isOk()
       ? [
           ...planFindings(loaded.unwrap(), undefined, ctx.services.region2d, reach?.extents),
           ...(ctx.services.region2d === undefined
             ? []
-            : shapeFindings(loaded.unwrap(), ctx.services.region2d)),
+            : shapeFindings(loaded.unwrap(), ctx.services.region2d, currentPaths())),
           ...designToolFindings(loaded.unwrap(), libraryTools(ctx.services), ctx.services.region2d),
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
@@ -3782,16 +3796,8 @@ const warningList = defineQuery({
           : planOperationInputs(doc, args.planId, undefined, ctx.services.region2d).mapOr<
               PlanOperationInput[] | undefined
             >(undefined, (v) => v)
-      if (ctx.services.region2d !== undefined) {
-        const made = new Map(inputs?.map((i) => [i.planOperationId, i.inputHash]))
-        // DF1399: from the moves where they are current
-        findings.push(
-          ...regionFindings(plan, ctx.services.region2d, (id) => {
-            const hash = made.get(id)
-            return hash === undefined ? undefined : cache?.get(hash)
-          }),
-        )
-      }
+      if (ctx.services.region2d !== undefined)
+        findings.push(...regionFindings(plan, ctx.services.region2d, currentPaths()))
       const timed = plan.machine.isSome()
       for (const s of plan.setups) {
         findings.push(...clampFindings(s, plan))

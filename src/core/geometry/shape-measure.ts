@@ -21,7 +21,7 @@ import {
 import type { Region2dPort } from './2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from './2d/traps'
 import { translateRegion } from './2d/place'
-import { findRestMaterial, type RestPiece } from './2d/rest-material'
+import { findRestMaterial, movedPiece, type RestPiece } from './2d/rest-material'
 import { NOTHING_UNCUT, UNCUT_UNKNOWN, uncutOf, type Uncut } from './2d/uncut'
 import type { OperationGeometry, Vec2 } from './model'
 import { ON_EDGE, openReach, openRegion, opensStock, type FaceRect } from './open-sides'
@@ -287,7 +287,7 @@ function openMeasure(
             .unwrapOr([])
             .concat(left)
             .filter((p) => inFace(p.at))
-            .map((p): RestPiece => ({ area: p.area, at: [p.at[0] - cu, p.at[1] - cv] }))
+            .map((p) => movedPiece(p, [-cu, -cv]))
         },
         (pieces) => restMemo.set(r, pieces),
       )
@@ -428,14 +428,7 @@ function grouped(
         area: sum((u) => u.area),
         total: sum((u) => u.total),
         places: own
-          .flatMap(({ u, at }) =>
-            u.places.flatMap((p) =>
-              at.map((o): RestPiece => ({
-                area: p.area,
-                at: [p.at[0] + o[0], p.at[1] + o[1]],
-              })),
-            ),
-          )
+          .flatMap(({ u, at }) => u.places.flatMap((p) => at.map((o) => movedPiece(p, o))))
           .sort((x, y) => y.area - x.area),
       }
     },
@@ -458,14 +451,7 @@ function grouped(
         port,
         () =>
           measures
-            .flatMap(({ m, at }) =>
-              m.rest(r).flatMap((p) =>
-                at.map((o): RestPiece => ({
-                  area: p.area,
-                  at: [p.at[0] + o[0], p.at[1] + o[1]],
-                })),
-              ),
-            )
+            .flatMap(({ m, at }) => m.rest(r).flatMap((p) => at.map((o) => movedPiece(p, o))))
             .sort((x, y) => y.area - x.area),
         (pieces) => restMemo.set(r, pieces),
       )

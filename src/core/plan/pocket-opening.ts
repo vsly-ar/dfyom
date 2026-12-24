@@ -8,7 +8,7 @@
 import { partFace } from '../design/workpiece'
 import { chainBounds, regionArea, type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
-import type { RestPiece } from '../geometry/2d/rest-material'
+import { placeOf, type RestPiece } from '../geometry/2d/rest-material'
 import { localStock } from '../geometry/face'
 import {
   isAnalyticOperation,
@@ -267,7 +267,19 @@ export function closedFrameEnds(
       if (t <= ON_EDGE || t > R + ON_EDGE) return []
       const u = Math.min(t, R)
       const area = 2 * R * u - (u * Math.sqrt(R * R - u * u) + R * R * Math.asin(u / R))
-      return [{ area, at: [c[0] + d[0] * u, c[1] + d[1] * u] }]
+      // what the round tool leaves of the square end, ahead of its last centre
+      const holds = (p: Vec2): boolean => {
+        const [x, y] = [p[0] - c[0], p[1] - c[1]]
+        const ahead = x * d[0] + y * d[1]
+        return (
+          ahead >= 0 && ahead <= u && Math.abs(x * d[1] - y * d[0]) <= R && Math.hypot(x, y) >= R
+        )
+      }
+      const box = {
+        min: [c[0] - 2 * R, c[1] - 2 * R] as Vec2,
+        max: [c[0] + 2 * R, c[1] + 2 * R] as Vec2,
+      }
+      return [{ area, at: [c[0] + d[0] * u, c[1] + d[1] * u], place: { box, holds } }]
     })
 }
 
@@ -307,6 +319,7 @@ export function keptByOthers(
           return {
             area: regionArea({ pieces: [p] }),
             at: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2],
+            place: placeOf(p),
           }
         })
         .filter((p) => p.area > LEFT_SHARE * R * R)
