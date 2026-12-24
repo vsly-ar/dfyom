@@ -747,6 +747,10 @@ export async function rowsAtRest(list: Locator): Promise<void> {
   await list.evaluate(async (el) => {
     type Running = { finished: Promise<unknown> }
     const list = el as unknown as { getAnimations(o: { subtree: boolean }): Running[] }
+    // a glide starts a frame after the rows changed places, and frames are slow in CI
+    const frame = (globalThis as unknown as { requestAnimationFrame(f: () => void): void })
+      .requestAnimationFrame
+    for (let i = 0; i < 2; i++) await new Promise<void>((done) => frame(done))
     // transitions only: a busy row's spinner never ends
     const glides = list
       .getAnimations({ subtree: true })

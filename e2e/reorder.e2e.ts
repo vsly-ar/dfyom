@@ -93,36 +93,31 @@ test('reorder (D45): drag operation rows by their grip; a refused drop says why 
   // no move buttons any more
   await expect(ops.getByRole('button', { name: /^Move / })).toHaveCount(0)
 
-  /** Presses a row's grip and moves the pointer to `y` in steps; releases unless `hold`. */
-  const drag = async (row: Locator, y: number, hold = false) => {
+  /**
+   * Presses a row's grip and moves the pointer to just under the top of `over` in steps; releases
+   * unless `hold`. Both are measured once the rows stand still: a top read while they glide is
+   * over the row above.
+   */
+  const drag = async (row: Locator, over: Locator, hold = false) => {
     await row.hover()
     await rowsAtRest(row.locator('xpath=..'))
     const box = (await row.locator('[data-reorder-grip]').boundingBox())!
+    const y = (await over.boundingBox())!.y + 3
     const x = box.x + box.width / 2
     await page.mouse.move(x, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.move(x, y, { steps: 8 })
     if (!hold) await page.mouse.up()
   }
-  /** The row's top once it stopped moving (rows animate into place after a drop). */
-  const topOf = async (row: Locator) => {
-    let last = Number.NaN
-    for (;;) {
-      const y = (await row.boundingBox())!.y
-      if (y === last) return y
-      last = y
-      await page.waitForTimeout(50)
-    }
-  }
 
   // the profile to the top
-  await drag(rowOf(/^Profile 1/), (await topOf(rows.first())) + 3)
+  await drag(rowOf(/^Profile 1/), rows.first())
   await expect(rows.nth(0)).toContainText('Profile 1')
   await expect(rows.nth(1)).toContainText('Facing 1')
   await expect(rows.nth(2)).toContainText('Pocket 1')
 
   // the pocket over the gap above the facing: the indicator turns red and says why
-  await drag(rowOf(/^Pocket 1/), (await topOf(rowOf(/^Facing 1/))) + 3, true)
+  await drag(rowOf(/^Pocket 1/), rowOf(/^Facing 1/), true)
   const why = 'Not moved: Pocket 1 uses Facing 1 floor, which has to come before it.'
   await expect(navigator.locator('span', { hasText: why })).toBeVisible()
   await expect(rowOf(/^Facing 1/)).toHaveAttribute('data-drop-refused', '')
@@ -151,7 +146,7 @@ test('reorder (D45): drag operation rows by their grip; a refused drop says why 
   const bottom = side('Bottom').locator(':scope > li')
   await expect(side('Top').locator(':scope > li')).toHaveCount(3)
   await expect(bottom).toHaveCount(2)
-  await drag(bottom.nth(1), (await topOf(bottom.first())) + 3)
+  await drag(bottom.nth(1), bottom.first())
   await expect(bottom.nth(0)).toContainText('Pocket 3')
   await expect(bottom.nth(1)).toContainText('Pocket 2')
   await shot(page, 'sides')
