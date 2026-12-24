@@ -226,11 +226,7 @@ describe('programs of grooves along their edges (DF1299)', () => {
     'a through Line over a step, cut after its chamfer, %s side',
     async (s) => {
       const p = await planned([step('2'), through, bevel(s, '0.8')])
-      // the step first (a tool shared with the Line puts the chamfer before both)
-      await p.run('plan.operation.move', {
-        planOperationId: operationOf(p, 'facing1').id,
-        toIndex: 0,
-      })
+      // the step first, though it shares the Line's cutter: else the V-bit goes through its material
       expect(operations(p).map((o) => o.designOperationIds[0])).toEqual([
         'facing1',
         CHAMFER,
@@ -253,6 +249,43 @@ describe('programs of grooves along their edges (DF1299)', () => {
     },
     120_000,
   )
+
+  // the replay above has no part to compare with: here the moves are measured against it
+  it.each(SIDES)('a through Line over a step and a pocket, %s side: no gouge', async (s) => {
+    const r = await cut(
+      EDGE,
+      vbit('8'),
+      build([
+        step('2'),
+        through,
+        // a pocket 1 mm deep over the Line
+        ['pocket', { depth: '1', shape: rect([25, 30], '20', '20', { cornerRadius: '3' }) }],
+        bevel(s, '0.8'),
+      ]),
+    )
+    expect(r.errors).toEqual([])
+    expect(r.toolpath!.passes.length).toBeGreaterThan(0)
+    expect(overPart(r, EDGE, 0.8).below).toBeLessThan(0.03)
+  })
+
+  it('only the cuts that lower its edge come before the chamfer of a through Line', async () => {
+    const first = async (more: Features) => {
+      const p = await planned([...more, through, bevel('left', '0.8')])
+      return operations(p).map((o) => o.designOperationIds[0])
+    }
+    const band = (edge: string, width: string): [string, object] => [
+      'facing',
+      { depth: '1', region: { band: { edge, width } } },
+    ]
+    // beside the Line: the chamfer first still saves a tool change
+    expect((await first([band('front', '10')]))[0]).toBe(CHAMFER)
+    expect((await first([pocketFeature(3, box(50, 10, 20, 12, 4))]))[0]).toBe(CHAMFER)
+    // over it; the order does not know the face's size, so a band from the back counts as over it
+    expect((await first([band('back', '10')]))[0]).toBe('facing1')
+    expect((await first([band('front', '40')]))[0]).toBe('facing1')
+    expect((await first([band('left', '10')]))[0]).toBe('facing1')
+    expect((await first([pocketFeature(3, box(50, 24, 20, 20, 4))]))[0]).toBe('pocket1')
+  }, 120_000)
 
   it('widened after a run: only the difference on what the run cut', async () => {
     const base: Features = [step('2'), blind]
