@@ -170,6 +170,7 @@ export function DecorPass({
           ) : undefined
         }
         slope={type === 'slope'}
+        ownPass
         title={title}
         onUpdate={(args) => {
           const params = (args as { strategy?: Record<string, string | null> }).strategy ?? {}

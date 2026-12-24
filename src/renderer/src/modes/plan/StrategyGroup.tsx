@@ -35,6 +35,7 @@ import { Slot } from './field-slot'
 import {
   ANGLE_KEYS,
   CHOICE_KEYS,
+  ownPassKeys,
   shownStrategyKeys,
   strategyQuantity,
   toolDiameter,
@@ -237,6 +238,7 @@ export function StrategyGroup({
   passKeys,
   title = t.groups.strategy,
   slope = false,
+  ownPass = false,
   paramViews,
   passInfo,
   lead,
@@ -252,6 +254,8 @@ export function StrategyGroup({
   passKeys?: readonly StrategyKey[] | undefined
   /** DF280 slice 2: a slope finish: its `angle` is the pass direction, Across | Along. */
   slope?: boolean
+  /** A decorative pass or a slope finish: all of `passKeys` apply (`ownPassKeys`). */
+  ownPass?: boolean
   /** The group's title (PW5: the pass's name). */
   title?: string
   /** PW16: a field's (i) views (its sketch from real data), by key; none: a plain (i). */
@@ -278,9 +282,12 @@ export function StrategyGroup({
 }): React.JSX.Element {
   const set = (key: StrategyKey, value: string | null, gesture?: string) =>
     onUpdate({ strategy: { [key]: value } }, gesture)
-  const keys = shownStrategyKeys(view.kind, view.strategy, isThrough(plan, view)).filter(
-    (k) => passKeys === undefined || passKeys.includes(k),
-  )
+  const keys =
+    ownPass && passKeys !== undefined
+      ? ownPassKeys(view.kind, passKeys)
+      : shownStrategyKeys(view.kind, view.strategy, isThrough(plan, view)).filter(
+          (k) => passKeys === undefined || passKeys.includes(k),
+        )
   const toolType = toolValues(plan, op.tool)?.type
   const toolD = toolDiameter(plan, op.tool)
 

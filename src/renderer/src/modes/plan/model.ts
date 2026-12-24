@@ -1200,6 +1200,15 @@ export function shownStrategyKeys(
   return STRATEGY_KEYS[kind].filter((k) => !LASER_ONLY.has(k) && applies(k))
 }
 
+/**
+ * The params `own` of a decorative pass or a slope finish, in table order: all of them apply (its
+ * `angle` or centre is not a floor pattern's, `shownStrategyKeys`).
+ */
+export const ownPassKeys = (kind: OperationKind, own: readonly StrategyKey[]): StrategyKey[] => [
+  ...STRATEGY_KEYS[kind].filter((k) => own.includes(k)),
+  ...own.filter((k) => !STRATEGY_KEYS[kind].includes(k)),
+]
+
 /** DF1359: `machinedOperation` of an operation of `plan`: what its row, toolpath and tool are. */
 export const machinedIn = (plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): PlanOperationDTO =>
   machinedOperation(
