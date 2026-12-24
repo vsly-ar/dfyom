@@ -40,6 +40,7 @@ import {
 } from './model'
 import type { RawOff } from '../library/stock'
 import { finish, type Stepped } from '../workers/steps'
+import { rimContact, type RimContact, type StockHistory } from './rim-check'
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
 import {
@@ -153,6 +154,14 @@ export interface MaterialEngagement {
   readonly moves: number
 }
 
+/** DF1388: the deepest rapid of an operation into stock at the tool's edge. */
+export interface MaterialRim extends RimContact {
+  /** Index into the checked operations. */
+  readonly index: number
+  /** How many rapids of the operation do so. */
+  readonly moves: number
+}
+
 export interface MaterialCheck {
   /** TV-1 and cutting-height hits: one travel and one cutting hit per operation at most. */
   readonly hits: readonly MaterialHit[]
@@ -160,6 +169,12 @@ export interface MaterialCheck {
   readonly engagements: readonly MaterialEngagement[]
   /** DF1115: what operations with `floors` leave standing, one per floor at most. */
   readonly standing: readonly MaterialStanding[]
+  /**
+   * DF1388: rapids into stock at the tool's edge, one per operation at most and none for one with a
+   * travel hit; `unknown`: the operations with a rapid where the stock is not known from moves.
+   * Absent: not checked (`checkingMaterial` without the history).
+   */
+  readonly rims?: { readonly contacts: readonly MaterialRim[]; readonly unknown: readonly number[] }
   /**
    * DF691: per operation measured, the most material over the tip on its fed moves (mm), read
    * `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the field as it was a little
@@ -664,6 +679,8 @@ export interface MaterialOptions {
    * DF1389: how operations are entered. Absent: only where a first rapid ends is checked.
    */
   readonly entry?: EntryHeights
+  /** DF1388: the moves that made the field, to check the rapids at the tool's edge against. */
+  readonly history?: StockHistory
 }
 
 /** `materialCheck` in pieces (`Stepped`), for the toolpath lane. */
@@ -672,6 +689,9 @@ export function* checkingMaterial(
   ops: readonly MaterialOperation[],
   o: MaterialOptions = {},
 ): Stepped<AppResult<MaterialCheck>> {
+  const { history } = o
+  const contacts: MaterialRim[] = []
+  const unknown: number[] = []
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
   const standing: MaterialStanding[] = []
@@ -704,6 +724,7 @@ export function* checkingMaterial(
     if (op.skip === true) {
       yield* f.cutting(op.tool, undefined, moves, -Infinity)
       behind?.skip(op.tool, moves)
+      history?.cuts.add(op.tool, undefined, moves)
       let from: Vec3 | undefined
       for (const m of moves) {
         sides?.cut(op.tool, from, m)
@@ -727,6 +748,19 @@ export function* checkingMaterial(
     let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     const start = startOf(came, op.tool)
+    let rim: MaterialRim | undefined
+    let vague = false
+    const rimOf = (from: Vec3 | undefined, to: Vec3) => {
+      if (history === undefined) return
+      const c = rimContact(f, history, op.tool, from, to)
+      if (c === 'unknown') vague = true
+      else if (c !== undefined)
+        rim = {
+          index,
+          ...(rim === undefined || c.depth > rim.depth ? c : rim),
+          moves: (rim?.moves ?? 0) + 1,
+        }
+    }
     let at: Vec3 | undefined
     const deep =
       op.uncut === undefined ? undefined : yield* edgeDepth(f, op.tool, op.uncut, op.toolpath)
@@ -753,6 +787,19 @@ export function* checkingMaterial(
             : travelBreak(f, probe, at, m, op.touch)
         if (broken !== undefined && (travel === undefined || broken.raw === undefined))
           travel = { index, kind: 'travel', role, rapid, ...broken }
+      }
+      if (history !== undefined) {
+        const from = at ?? start
+        if (rapid) rimOf(from, m.to)
+        else if (m.kind === 'drill') {
+          let p: Vec3 = [m.at[0], m.at[1], m.retract]
+          rimOf(from, p)
+          for (const x of expandDrill(m)) {
+            if (x.kind === 'rapid') rimOf(p, x.to)
+            else history.cuts.add(op.tool, p, [x])
+            p = x.to
+          }
+        } else history.cuts.add(op.tool, at, [m])
       }
       if (rapid) {
         if (
@@ -836,13 +883,21 @@ export function* checkingMaterial(
     if (at !== undefined) came = { at, tool: op.tool.id }
     const moved = (travel?.raw === undefined ? travel : undefined) ?? beside ?? travel
     if (moved !== undefined) hits.push(moved)
+    else if (rim !== undefined) contacts.push(rim)
+    if (vague) unknown.push(index)
     const later = deep?.later ?? op.uncut?.places[0]?.later
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
     else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
     yield* stands(index, op)
   }
-  return Ok({ hits, engagements, standing, ...(deepest.size === 0 ? {} : { deepest }) })
+  return Ok({
+    hits,
+    engagements,
+    standing,
+    ...(history === undefined ? {} : { rims: { contacts, unknown } }),
+    ...(deepest.size === 0 ? {} : { deepest }),
+  })
 }
 
 type EdgeDepth = Pick<MaterialHit, 'role' | 'at' | 'material' | 'limit' | 'later' | 'deep'>

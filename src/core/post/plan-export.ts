@@ -118,6 +118,9 @@ import {
   materialMessage,
   materialRule,
   materialParams,
+  rimFinding,
+  rimGap,
+  type RimGap,
   setupMaterialCheck,
   unsureFinding,
 } from '../plan/material-check'
@@ -251,6 +254,8 @@ export interface PlanExport extends ProgramExport {
   readonly regenerated: readonly string[]
   /** Whether the soft-limit check ran (only with `workZero`). */
   readonly softLimitChecked: boolean
+  /** DF1388: why rapids at the tool's edge were not all checked; absent: all were. */
+  readonly rimGap?: RimGap
   /** Links lowered below the clearance height (DF64). */
   readonly lowLinks: number
   /** The first line (1-based) of each plan operation in the program, in machining order. */
@@ -768,7 +773,11 @@ export async function exportPlan(
   // DF1317: checked with the metal of an earlier cut that cannot be generated still there: a hit is
   // refused as ever, but what it leaves over a floor or beside a link says nothing
   const found =
-    read.missing.length === 0 ? checkedMoves : { ...checkedMoves, engagements: [], standing: [] }
+    read.missing.length === 0
+      ? checkedMoves
+      : { hits: checkedMoves.hits, engagements: [], standing: [] }
+  // DF1388: said in the result, not as a warning: nothing is wrong with the program
+  const unread = rimGap(plan, all, found, read.missing.length > 0)
   const hits = found.hits.map((h) => ({ ...h, index: there[h.index]! }))
   // DF1314: a chamfer or Line cut again, where the run's mark does not settle it: said, not refused
   const unsure = hits.filter((h) => h.unsure === true)
@@ -963,6 +972,9 @@ export async function exportPlan(
     )
   const engagements = material.engagements.map((g) =>
     engagementFinding(setup.id, all[g.index]!.planOperationId, g),
+  )
+  const rims = (found.rims?.contacts ?? []).map((r) =>
+    rimFinding(setup.id, all[there[r.index]!]!.planOperationId, r),
   )
   // DF1115: what does not block (`blocks`), after TV-2's
   const leftStanding = material.standing.flatMap((s) =>
@@ -1212,6 +1224,7 @@ export async function exportPlan(
           ...(read.missing.length === 0 ? [] : [earlierUnknownFinding(plan, setup, read.missing)]),
           ...e.warnings,
           ...engagements,
+          ...rims,
           ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
           // as Plan's own list says them: at the operation they belong to (PW8)
           ...ownerFindings(leftStanding),
@@ -1322,6 +1335,7 @@ export async function exportPlan(
       setupId: setup.id,
       regenerated,
       softLimitChecked: opts.workZero !== undefined,
+      ...(unread === undefined ? {} : { rimGap: unread }),
       lowLinks: links.summary.low,
       operationLines: operationLines(
         e.lineOps,
@@ -2001,6 +2015,18 @@ function roundFit(f: TravelFit): TravelFit {
 export const SOFT_LIMIT_NOTE =
   "Soft limits not checked: no homed connection to this plan's machine. Before running, set the work zero and check with run.job.check (or the Run pre-flight); run.job.start checks too."
 
+/** `plan.export`'s note where rapids at the tool's edge were not checked (DF1388), by reason. */
+export const EDGE_RAPIDS_NOTES: Readonly<Record<RimGap, string>> = {
+  tilted:
+    'Rapids into stock at the edge of the tool were not checked: the setup is tilted. Look at the rapids in Simulation before running.',
+  otherFace:
+    'Rapids into stock at the edge of the tool were not checked: an earlier setup cuts from another side. Look at the rapids in Simulation before running.',
+  earlierUnknown:
+    'Rapids into stock at the edge of the tool were not checked: an earlier operation cannot be generated, so the stock is not known.',
+  recut:
+    'Rapids into stock at the edge of the tool were not checked where an earlier run already cut: what it left is not known exactly.',
+}
+
 /**
  * `plan.export`'s note when links run below the clearance height (DF64, Q105): one air pass before
  * the first real cut. Doc: docs/modes/safe-links.md#verification-on-the-virtual-machine
@@ -2062,7 +2088,7 @@ export const planExport = defineCommand({
     warnings: z
       .array(PlanWarningSchema)
       .describe(
-        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown) findings; they never block the export',
+        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown, rapidIntoRim) findings; they never block the export',
       ),
     softLimitChecked: z
       .boolean()
@@ -2071,6 +2097,10 @@ export const planExport = defineCommand({
       .string()
       .optional()
       .describe('Without the check: how to check the soft limits before running'),
+    edgeRapidsNote: z
+      .string()
+      .optional()
+      .describe('Where the check for rapids into stock at the edge of the tool did not look'),
     travelFit: z
       .array(
         z.object({
@@ -2155,6 +2185,7 @@ export const planExport = defineCommand({
       ...(e.softLimitChecked
         ? {}
         : { softLimitNote: SOFT_LIMIT_NOTE, travelFit: e.travelFit.map(roundFit) }),
+      ...(e.rimGap === undefined ? {} : { edgeRapidsNote: EDGE_RAPIDS_NOTES[e.rimGap] }),
       regenerated: [...e.regenerated],
       ...(e.lowLinks > 0 ? { linksNote: LINKS_NOTE } : {}),
     })

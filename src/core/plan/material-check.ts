@@ -33,6 +33,7 @@ import {
   type MaterialCheck,
   type MaterialEngagement,
   type MaterialHit,
+  type MaterialRim,
 } from '../toolpath/material-check'
 import type { Move, Toolpath, Vec2 } from '../toolpath/model'
 import type { ToolpathCache } from '../toolpath/cache'
@@ -576,6 +577,15 @@ export function materialRequest(
         }),
     ops,
     olds,
+    // DF1388: a tilted stock's top, what other faces' setups took and a cut of an earlier run that
+    // is nowhere marked are not known from moves
+    ...(measure ||
+    tilt !== undefined ||
+    cutsUnread(plan, first.setup) ||
+    [...olds.values()].includes('unknown') ||
+    (recut.includes(true) && (claims === undefined || port === undefined))
+      ? {}
+      : { rims: true }),
   }
 }
 
@@ -931,6 +941,59 @@ export function unsureFinding(
   }
 }
 
+/**
+ * DF1388: a rapid whose edge goes into stock the field cannot show. A warning in Plan and in the
+ * export, which goes on. Doc: docs/modes/safe-links.md#rapids-at-the-tools-edge-df1388
+ */
+export function rimFinding(setupId: string, planOperationId: string, r: MaterialRim): PlanWarning {
+  const more = r.moves > 1 ? ` (and ${r.moves - 1} more rapid${r.moves === 2 ? '' : 's'})` : ''
+  return {
+    code: 'plan.check',
+    severity: 'warning',
+    message: `a rapid at ${where(r.at)} runs the edge of the tool ${round(r.depth)} mm deep into stock that is still there, at X ${round(r.place[0])} Y ${round(r.place[1])}${more}: look at this place in Simulation before you run the program`,
+    planOperationId,
+    rule: 'rapidIntoRim',
+    params: {
+      setupId,
+      x: round(r.at[0]),
+      y: round(r.at[1]),
+      z: round(r.at[2]),
+      material: round(r.material),
+      depth: round(r.depth),
+      moves: r.moves,
+    },
+  }
+}
+
+/** Why rapids at the tool's edge were not all checked (DF1388), for the export's result. */
+export type RimGap = 'tilted' | 'otherFace' | 'earlierUnknown' | 'recut'
+
+/** Whether an earlier setup cuts the stock from a face whose cuts the field does not hold. */
+function cutsUnread(plan: LoadedPlan, own: PlanOperationInput['setup']): boolean {
+  const index = plan.setups.findIndex((s) => s.id === own.id)
+  return plan.setups
+    .slice(0, Math.max(0, index))
+    .some(
+      (s) =>
+        s.operations.length > 0 &&
+        !readsEarlier(own, { direction: setupDirection(s), tilt: setupTilt(s, plan) }),
+    )
+}
+
+/** The gap of a setup's check; `missing`: an earlier operation cannot be generated. */
+export function rimGap(
+  plan: LoadedPlan,
+  own: readonly PlanOperationInput[],
+  check: MaterialCheck,
+  missing: boolean,
+): RimGap | undefined {
+  if (own[0] === undefined) return undefined
+  if (own[0].setup.tilt !== undefined) return 'tilted'
+  if (cutsUnread(plan, own[0].setup)) return 'otherFace'
+  if (missing) return 'earlierUnknown'
+  return check.rims === undefined || check.rims.unknown.length > 0 ? 'recut' : undefined
+}
+
 /** An engagement's message: "a fed link at X … Y … Z … cuts 3.2 mm³ outside the operation; …". */
 export function engagementMessage(e: MaterialEngagement): string {
   const more = e.moves > 1 ? ` (and ${e.moves - 1} more move${e.moves === 2 ? '' : 's'})` : ''
@@ -1042,6 +1105,7 @@ export function materialFindings(
     }),
     ...check.standing.map((s) => standingFinding(setupId, own[s.index]!, s, setupName)),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
+    ...(check.rims?.contacts ?? []).map((r) => rimFinding(setupId, id(r.index), r)),
   ]
 }
 

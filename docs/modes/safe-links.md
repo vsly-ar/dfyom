@@ -262,6 +262,22 @@ A tool coming down past the stock's edge passes the stock's whole side, and that
 - **Not covered:** a tilted setup (its stock has no upright sides in the WCS); rapids sideways below the stock's top beside it; stock more than 1 mm off.
 - **Tests:** `beside-stock.test.ts` (0.3 mm reported on each side, 1 mm not, a corner, a fed column, a side cut away, a V-bit; the generators' rule), the 40_clamp's slope levels (`slope-margin-fix.test.ts`) and DF931's pocket (`frame-adaptive.test.ts`) against an oracle of their own (`testing/beside-stock-oracle.ts`).
 
+### Rapids at the tool's edge (DF1388)
+
+The field has 0.5 mm cells and travel is read 1 mm inside the tool's radius (Footprint above), so a sliver at the rim is not seen there, however high it is: DF1346 found rapids up to 12.5 mm deep in such slivers. So every rapid is also asked at its edge, against the moves cut so far themselves. Code: `src/core/toolpath/rim-check.ts` (`rimContact`, `CutHistory`), called by `checkingMaterial`; `historyOf` (`src/core/plan/material-run.ts`) gives it the moves.
+
+- **What is asked:** every rapid down, across or sloping, of every operation in the program, tiled or not, links and the rapids of a drilling cycle included; the [way in](#the-way-into-an-operation-df1389) from the operation before when the tool is the same. Not one straight up (it leaves its own cut) nor one at or above the stock's top. Places every 0.1 mm, from 0.05 mm inside the radius to 2 mm inside it: the whole rings where the rapid ends and all along a slant (its front or back is the deepest), both sides of the tool on a level way.
+- **Against what:** first the field, an upper bound: where it lies under the tool the place is clear. Only else the fed moves that reach the place are looked up, and the lowest of them says how high the stock is, with the tool's own lower surface. A wall the tool finished lies at its radius and is no contact. So a sliver thinner than 0.05 mm is not seen.
+- **Finding:** stock more than 0.05 mm over the tool's edge is a warning `plan.check`, rule `rapidIntoRim`, in Plan and in the export's `warnings`; it never blocks. One per operation, the deepest, with where the tool is (`x`, `y`, `z`), the stock's top (`material`), `depth` and how many rapids do so (`moves`). An operation whose travel is refused already gets none.
+- **Where it is silent**, because the stock is not known from moves:
+  - a **tilted setup**, all of it;
+  - a setup **after one that cuts from another side** (a side face, a tilted plane): the field does not hold those cuts. The opposite face's are known;
+  - a setup whose **earlier operation cannot be generated** (`earlierUnknown`);
+  - after an **earlier run** of a unit that is cut again: at the places its as-cut claim or old bevel or groove covers and 1 mm around them; the whole setup when the mark does not say where the old cut is, or without the 2D port.
+- **Said in the export:** `plan.export` returns `edgeRapidsNote` with the reason when any of these held a rapid back (`rimGap` of `exportPlan`). No warning: nothing is wrong with the program.
+- **Not covered:** an uneven raw top (the stock counts from the nominal one); fed moves (TV-2); the way of the first rapid after a tool change (its start is unknown, only its end is read).
+- **Tests:** `rim-check.test.ts`; `plan/rim-check.test.ts` exports a tiled plan with a clip that does not see what stands beside a seam, as before DF1346, and finds each rapid a replay finds; it compares the rapids the check is asked about with those in the exported gCode.
+
 ### Standing material (DF1115)
 
 User, TG #1143: a clearing dropped every level of a 45° slope narrower than its tool, left the middle of the slope at full height and stopped at 1.7 of 6.7 mm; the slope finish then ran through metal that was never roughed. No finding said so. Why nothing caught it:
