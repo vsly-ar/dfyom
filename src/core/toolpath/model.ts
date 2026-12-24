@@ -297,6 +297,11 @@ export interface SharpEdge {
   readonly of: number
   /** RE8: how much of `length` climbs too steeply for the V-bit (mm). */
   readonly steep?: number
+  /**
+   * DF1407: where: the ends of each sharp stretch (x, y, x, y) or a corner (x, y), from the lowest
+   * X and Y of the edges, so that a moved shape keeps them.
+   */
+  readonly places: readonly (readonly number[])[]
 }
 
 /** SM-13: what a trim did to a toolpath. */

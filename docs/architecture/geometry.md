@@ -106,6 +106,7 @@ The part with only some of its operations cut, for the 3D views ([proposal](../p
 - Operation solids come from the same caches as the normal evaluation.
 - Layers hold up to `STEP_LAYER` = 100 operations instead of `UNION_CHUNK`: about 30 % faster on the stress part, for a longer longest step (as the clone layers).
 - **Budgets** (reference machine, from the request to the mesh): 100 ms at every step of the exit lid, 300 ms on the stress part, and never more than the whole evaluation. Measured 2026-12-22 on a Threadripper 1950X shared with other test runs (load 40 on 32 threads), where the whole stress evaluation takes 832 ms instead of 232 ms: the lid (29 operations) 69 ms median, 82 ms at the slowest step, 158 ms at most on a first visit; the stress part 42 ms (10 operations) to 587 ms (all 150), 0.7 of the whole evaluation there. So the 300 ms hold on the reference machine by that ratio only (about 165 ms), not measured on it.
+- **Limited cuts** (DF1401): `PartGeometryInput.limits` says how far a step cuts an operation: `within` intersects its solid with boxes of the part frame (tiles), `uncut` leaves pieces of a general region out before the prism is built (no boolean; the other walls keep their numbers). With limits a cut may end inside material, so triangles on `air` are the surface `<operation>.air` instead of a failure. A limited solid has a cache key of its own.
 - Scheduling, results and warm-up: [workers.md](workers.md#parts-at-a-step). Tests: `part-at-step.test.ts`, `workers.perf.ts`, `design-command.perf.ts`.
 
 ### Surface ids in meshes

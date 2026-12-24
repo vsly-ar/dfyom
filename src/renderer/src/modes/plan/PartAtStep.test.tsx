@@ -9,7 +9,8 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { len, libraryInput } from '../../../../core/library/library.fixture'
+import { flat4, planSetup } from '../../../../core/plan/plan.fixture'
 import type { EvaluationMesh, PartStepReply } from '../../../../shared/preload-api'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
@@ -132,6 +133,8 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     expect(scene().partStep?.operations).toBe(cut().length)
     expect(scene().surfaceState).toMatchObject({ selectedOperation: 'pocket1', rawStock: true })
     expect(t.bridge.stepRequests.at(-1)!.warmUp.length).toBeGreaterThan(0)
+    // main cuts it as far as its tiles and tools go (DF1401)
+    expect(t.bridge.stepRequests.at(-1)!.at).toBe(t.op('pocket1').id)
 
     // a group, all its copies
     const group = t.op('hole1_drill')
@@ -214,6 +217,44 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     await act(async () => {})
     expect(cut()).toEqual(t.upTo('pocket1'))
     expect(scene().surfaceState.outdated).toBe(true)
+  })
+
+  // no finding changes and the part is the same: only the plan's own data tells (DF1401)
+  it('asks again when another tool cuts the step', async () => {
+    const t = await renderPlan()
+    t.evaluated('done', 'h1')
+    t.select(t.op('pocket1').id)
+    await waitFor(() => expect(cut()).toEqual(t.upTo('pocket1')))
+    const asked = () => t.bridge.stepRequests.length
+    const again = async (what: string, edit: () => Promise<unknown>) => {
+      const before = asked()
+      const { mesh, partStep } = scene()
+      await act(async () => {
+        await edit()
+      })
+      await waitFor(() => expect(asked(), what).toBeGreaterThan(before))
+      await waitFor(() => expect(scene().mesh, what).not.toBe(mesh))
+      // an edit of the same step: no cross-fade
+      expect(scene().partStep?.key, what).toBe(partStep?.key)
+    }
+    await again('tool', () =>
+      t.s.run('plan.tool.assign', {
+        planId: t.plan().id,
+        planOperationId: t.op('pocket1').id,
+        toolLibraryItemId: t.s.tools.flat4,
+      }),
+    )
+    // the same copy with other values
+    await t.s.run('library.tool.update', {
+      id: t.s.tools.flat4,
+      revision: 1,
+      values: libraryInput({ ...flat4(), diameter: len('3') }),
+    })
+    const copy = t.op('pocket1').tool!
+    await again('its library values', () =>
+      t.s.run('plan.libraryItem.update', { planId: t.plan().id, snapshotId: copy }),
+    )
+    expect(t.op('pocket1').tool).toBe(copy)
   })
 
   it('a click on a surface selects the operation that cut it; the raw stock none', async () => {

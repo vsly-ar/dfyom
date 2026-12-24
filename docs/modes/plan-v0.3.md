@@ -210,6 +210,14 @@ The plan side of both generators ([`toolpath/inputs.ts`](../../src/core/toolpath
 - **Order checks** (`plan/order.ts`) use the placed region's bounding box where they used the shape's.
 - No change to setups, export per setup, Run.
 
+### A pass with nothing to cut (DF1402)
+
+A roughing pass, an earlier operation or a slope finish can leave a Clearing or Walls pass nothing: the toolpath is generated and has no cut of that pass. Its **Stats** then show **Nothing to cut**, closed and open, not the whole operation's time and not **Not generated**; its column has dashes beside the operation's numbers, and the reason is under the (i).
+
+- **Read from the toolpath's pass tags** (`Pass.passId`), as the program leaves such a pass out ([DF1160](sloped-floor.md#walls-only-at-walls-df1152)). A pass with a tool of its own has a toolpath of its own: it cuts nothing when that has no fed move. A toolpath without tags counts as the shown pass's.
+- It says what the toolpath holds, not why: a region the tool does not fit has [its own finding](safe-links.md#regions-without-a-cut-df1399).
+- Code: `numbersOf` ([`PassStats.tsx`](../../src/renderer/src/modes/plan/workbench/PassStats.tsx)). Tests: `PassStats.test.tsx`, `pass-stats.test.ts` (generated toolpaths), `e2e/in-process-cut.e2e.ts`.
+
 ## Tests
 
 Extend the v0.1 suite ([plan-v0.1.md § Toolpath generators](plan-v0.1.md#toolpath-generators-task-210)): the generic rules on every generator; golden files for a pocket with two islands, a neck that splits, S4's 30° triangle (acute corners), S4's 8 × 60 mm slot (the helix does not fit, ramp entry), an outside profile of the spike's bracket with free tabs, an inside profile, an `on` groove (open and closed); the **heightmap simulation** compared with the analytic removal, with S4's three-way cell classification: **reachable** (within R − tol of the tool-centre region: must be at the floor), **rest** (the rest of the region: must stay) and **outside** (any cut more than tol outside the region is a gouge); the assertion **uncut area = region − opening(R)** within 1 % (rest material only where `dfm.restMaterial` says); 30 seeded random regions from S4's corpus (with the triangle and the slot); every golden program streamed through the [virtual machine](../architecture/grbl.md#virtual-machine-task-38) without an error.

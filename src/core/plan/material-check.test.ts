@@ -5,7 +5,11 @@ import { fail, Ok } from '../../shared/result'
 import type { PlanOperationInput } from './inputs'
 import { materialFindings } from './material-check'
 
-const own = [{ planOperationId: 'a' }, { planOperationId: 'b' }] as PlanOperationInput[]
+const setup = { id: 's1', retractHeight: 2, clearanceHeight: 10 }
+const own = [
+  { planOperationId: 'a', setup },
+  { planOperationId: 'b', setup },
+] as PlanOperationInput[]
 
 describe('material findings (DF225 T1)', () => {
   it('travel is plan.travel, a cut under material plan.check, an unplanned cut a warning', () => {

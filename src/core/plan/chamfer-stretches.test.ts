@@ -7,6 +7,7 @@ import { expectOk } from '../../shared/testing/result'
 import { chamfer, pocket, rect } from '../design/edge-break.fixture'
 import type { Move, Toolpath } from '../toolpath/model'
 import { cut, vbit } from './chamfer-walls.fixture'
+import { findingKey, splitDismissed } from './finding-key'
 import { planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
 
 type Plan = Awaited<ReturnType<typeof planOf>>
@@ -51,6 +52,24 @@ describe('a chamfer on the real edges (RE7)', () => {
     expect(sharp).toBeGreaterThan(8)
     expect(sharp).toBeLessThan(14)
     expect(await p.export()).toHaveLength(1)
+  })
+
+  it('dismissed for one place, it comes back for another, not after a regeneration (DF1407)', async () => {
+    const stepped = (...more: Features) =>
+      generated([...step.slice(0, 2), ...more, step[2]!, chamfer('profile1')])
+    const p = await stepped()
+    const keys = reach(p).map(findingKey)
+    const active = (x: Plan) => splitDismissed(reach(x), keys).active
+    expect(active(p)).toEqual([])
+    const again = await stepped()
+    const named = (x: Plan) => reach(x).map((w) => w.params['scope'])
+    expect(named(again)).toEqual(named(p))
+    // a second step at the other end
+    const both = await stepped(pocket(6, rect(85, 30, 30, 80, 3), { on: 'facing1.floor' }))
+    expect(reach(both)).toHaveLength(1)
+    const places = String(named(both)[0]).split('.')
+    expect(places).toEqual(expect.arrayContaining(String(named(p)[0]).split('.')))
+    expect(places.length).toBeGreaterThan(String(named(p)[0]).split('.').length)
   })
 
   it('a side lowered by a cut from another face is cut at its height', async () => {

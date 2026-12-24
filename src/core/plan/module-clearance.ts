@@ -13,6 +13,7 @@ import type { Laser } from '../library/laser'
 import type { Toolpath, Vec3 } from '../toolpath/model'
 import { moveEnd } from '../toolpath/stats'
 import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
+import { findingScope, nameToken, placeToken } from './finding-key'
 import type { PlanOperationInput } from './inputs'
 import { millsNothing, planLaser } from './laser-marks'
 import {
@@ -195,7 +196,15 @@ export function moduleFindings(
         field: 'machine',
         rule: 'moduleUnchecked',
         message: `the distance from the nozzle of ${laser.name} to its focus is not entered: whether its module clears the stock and the workholding while ${setup.name} is milled is not known; enter it in the machine, or take the module off for the milling and say so in the setup`,
-        params: { ...base.params, missing: 'focusDistance' },
+        params: {
+          ...base.params,
+          missing: 'focusDistance',
+          // DF1407: the operations whose module comes near something, and the items
+          scope: findingScope([
+            ...stock.map((h) => nameToken(h.planOperationId)),
+            ...clamps.flatMap((h) => h.itemIds.map((i) => nameToken(h.planOperationId, i))),
+          ]),
+        },
       },
     ]
   }
@@ -233,6 +242,7 @@ export function moduleFindings(
           inside: h.inside ? 1 : 0,
           ...(h.box === true ? { tilted: 1 } : {}),
           ...(itemIds === undefined ? {} : { items: itemIds.map(name).join(', ') }),
+          scope: findingScope([nameToken(placeToken([h.at[0], h.at[1]]), ...(itemIds ?? []))]),
         },
       },
     ]

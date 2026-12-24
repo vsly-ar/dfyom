@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanWarning } from './checks'
 import { findingKey, findingScope, placeToken, restored, splitDismissed } from './finding-key'
+import { standingFinding } from './standing-material'
 
 const finding = (places: string[]): PlanWarning => ({
   code: 'plan.restMaterial',
@@ -27,6 +28,37 @@ describe('the places of a finding', () => {
   it('their order does not matter', () => {
     const p = places(5)
     expect(findingKey(finding(p))).toBe(findingKey(finding([...p].reverse())))
+  })
+
+  it('material left standing: a patch more brings it back, a higher one does not (DF1407)', () => {
+    type Box = [[number, number], [number, number]]
+    const [a, b]: Box[] = [
+      [
+        [40, 10.5],
+        [45, 29.5],
+      ],
+      [
+        [52, 10.5],
+        [55, 29.5],
+      ],
+    ]
+    const found = (patches: Box[], height = 1.5) =>
+      standingFinding('s1', { planOperationId: 'op1', operations: [] } as never, {
+        index: 0,
+        kind: 'floor',
+        blocks: false,
+        height,
+        at: [42.25, 20.25, height - 6],
+        excess: height,
+        area: 95,
+        box: patches[0]!,
+        patches,
+      })
+    const keys = [findingKey(found([a!]))]
+    expect(isActive(found([a!]), keys)).toBe(false)
+    expect(isActive(found([a!], 1.8), keys)).toBe(false)
+    expect(isActive(found([b!]), keys)).toBe(true)
+    expect(isActive(found([a!, b!]), keys)).toBe(true)
   })
 
   it('a finding without places keeps its key', () => {

@@ -204,6 +204,7 @@ export function OperationEditor({
         onUpdate={update}
         onCancelGesture={cancelGesture}
         toolpath={passEntry?.toolpath}
+        toolpathOwn={passEntry !== toolpathEntry}
         toolpathOutdated={passEntry?.stale === true || passEntry?.pendingApply === true}
       />
       {/* no tool (a laser mark, a drawn line or area): no feeds, no cutting presets */}

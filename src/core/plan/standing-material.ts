@@ -28,6 +28,7 @@ import type { MarginSide } from '../toolpath/slope-finish'
 import type { MaterialStanding } from '../toolpath/standing-material'
 import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
+import { findingScope, placeToken } from './finding-key'
 import type { FloorData } from './floor-target'
 import type { PlanOperationInput } from './inputs'
 import { maxOf, minOf } from '../../shared/long-arrays'
@@ -281,7 +282,11 @@ export function standingFinding(
     planOperationId: input.planOperationId,
     field: standingField(input),
     rule: standingRule(s),
-    params: { setupId, ...standingParams(s) },
+    params: {
+      setupId,
+      ...standingParams(s),
+      scope: findingScope(s.patches.map(([lo, hi]) => placeToken([...lo, ...hi]))),
+    },
   }
 }
 

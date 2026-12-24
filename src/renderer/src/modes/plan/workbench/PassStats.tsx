@@ -56,19 +56,38 @@ const rows = (units: UnitSystem): Row[] => [
   })),
 ]
 
+interface Numbers {
+  readonly whole: ToolpathInfo | undefined
+  readonly pass: ToolpathInfo | undefined
+  /** DF1402: the toolpath is there and the shown pass has no cut in it. */
+  readonly empty: boolean
+}
+
 /**
- * DF893 PR3: the closed Stats accordion's summary: the shown pass's time ("Not generated",
- * "Outdated" without a current toolpath).
+ * The numbers of the shown pass and of the whole toolpath. `passType` undefined: the toolpath is
+ * the pass's own. A toolpath that names no passes is the shown one's as a whole.
+ */
+function numbersOf(toolpath: Toolpath, passType: string | undefined): Numbers {
+  const whole = toolpathInfo(toolpath)
+  const named = toolpath.passes.some((p) => p.passId !== undefined)
+  const pass = passType === undefined || !named ? whole : toolpathInfo(toolpath, passType)
+  const empty = pass === undefined || (pass.cutLength < 1e-6 && pass.holes === 0)
+  return { whole, pass: empty ? undefined : pass, empty }
+}
+
+/**
+ * DF893 PR3: the closed Stats accordion's summary: the shown pass's time ("Not generated" without
+ * a toolpath, "Nothing to cut" where the pass has no cut in it, "Outdated" beside either).
  */
 export function passStatsSummary(
   toolpath: Toolpath | null | undefined,
-  passType: string,
+  passType: string | undefined,
   outdated: boolean,
 ): string {
-  const info =
-    toolpath == null ? undefined : (toolpathInfo(toolpath, passType) ?? toolpathInfo(toolpath))
-  if (info === undefined) return m.notGenerated
-  return outdated ? `${formatDuration(info.seconds)} · ${m.outdated}` : formatDuration(info.seconds)
+  if (toolpath == null) return m.notGenerated
+  const { pass } = numbersOf(toolpath, passType)
+  const text = pass === undefined ? m.empty : formatDuration(pass.seconds)
+  return outdated ? `${text} · ${m.outdated}` : text
 }
 
 export function PassStats({
@@ -79,37 +98,37 @@ export function PassStats({
 }: {
   /** The operation's toolpath; none: not generated yet. */
   toolpath: Toolpath | null | undefined
-  /** The shown pass's type (its passes of the toolpath). */
-  passType: string
+  /** The shown pass's type (its passes of the toolpath); undefined: the toolpath is its own. */
+  passType: string | undefined
   outdated: boolean
   units: UnitSystem
 }): React.JSX.Element {
+  const { whole, pass, empty } =
+    toolpath == null
+      ? { whole: undefined, pass: undefined, empty: false }
+      : numbersOf(toolpath, passType)
   const title = (
     <LabelInfo
       as="span"
       className={styles['statsTitle']}
       label={planMessages.about(m.about)}
-      info={planTip('passStats', m.hint)}
+      info={planTip('passStats', empty ? `${m.emptyHint} ${m.hint}` : m.hint)}
     >
       {m.title}
     </LabelInfo>
   )
-  const whole = toolpath == null ? undefined : toolpathInfo(toolpath)
-  const pass = toolpath == null ? undefined : toolpathInfo(toolpath, passType)
   // the operation's column only when the pass is not all of it
-  const both = whole !== undefined && pass !== undefined && pass.cutLength < whole.cutLength - 1e-6
-  const shown = pass ?? whole
+  const both = whole !== undefined && (pass?.cutLength ?? 0) < whole.cutLength - 1e-6
+  const shown = pass !== undefined || both
   return (
     <div className={styles['stats']} data-pass-stats="">
       <div className={styles['statsHead']}>
         {title}
-        {shown === undefined ? (
-          <StatusChip>{m.notGenerated}</StatusChip>
-        ) : outdated ? (
-          <StatusChip>{m.outdated}</StatusChip>
-        ) : null}
+        {toolpath == null ? <StatusChip>{m.notGenerated}</StatusChip> : null}
+        {empty ? <StatusChip>{m.empty}</StatusChip> : null}
+        {toolpath != null && outdated ? <StatusChip>{m.outdated}</StatusChip> : null}
       </div>
-      {shown === undefined ? null : (
+      {!shown ? null : (
         <table className={styles['statsTable']} aria-label={m.about}>
           {both ? (
             <thead>
@@ -122,7 +141,7 @@ export function PassStats({
           ) : null}
           <tbody>
             {rows(units).map((r) => {
-              const a = r.value(shown)
+              const a = pass === undefined ? undefined : r.value(pass)
               const b = both ? r.value(whole) : undefined
               if (a === undefined && b === undefined) return null
               return (

@@ -13,6 +13,7 @@ import { exportPlan, withoutAppVersion } from '../post/plan-export'
 import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import { namedProgram } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
+import { nameToken } from './finding-key'
 import { planOperationInputs } from './inputs'
 import { loadPlan } from './plan'
 import { currentSetupLinks, type LoweredLinkDTO } from './setup-links'
@@ -136,6 +137,12 @@ describe('plan.warning.list links', () => {
     expect(info).toHaveLength(1)
     expect(info[0]).toMatchObject({ severity: 'info', field: 'setup.clampHeight' })
     expect(info[0]!.params).toMatchObject({ setupId, links: 1 })
+    // DF1407: the pair of operations it links, the same when read again
+    expect(info[0]!.params!['scope']).toMatch(/^[0-9A-Z]+$/)
+    const pair = s.plan(planId).setups[0]!.operations.map((o) => o.id)
+    expect([nameToken(pair[0]!, pair[1]!), nameToken(pair[1]!, pair[2]!)]).toContain(
+      info[0]!.params!['scope'],
+    )
 
     await s.run('plan.setup.update', { planId, setupId, clampHeight: '0' })
     const known = list(s, planId)

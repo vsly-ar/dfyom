@@ -17,7 +17,8 @@
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.rawTop` `heightLow` (DF1236): the setup's retract height, and its clearance height where
-//   that must stay above it, raised over an uneven raw top;
+//   that must stay above it, raised over an uneven raw top; the same on `plan.travel` `retractLow`
+//   (DF1406), raised to the margin;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
 //   **Add margin**, the slope pass's margin and sides;
 // - `plan.check` `cutIntoMaterial` of a chamfer with `stepsOf`, `stepsTool` (DF1169): a slope
@@ -94,7 +95,8 @@ export function findingFix(
     if (typeof setupId !== 'string') return undefined
     return { label: f.order, kind: 'order', edits: [{ setupId, passOrder: 'byTool' }] }
   }
-  if (w.code === 'plan.rawTop' && w.rule === 'heightLow') return heightsFix(p, units)
+  if ((w.code === 'plan.rawTop' && w.rule === 'heightLow') || w.rule === 'retractLow')
+    return heightsFix(p, units)
   if (id === undefined) return undefined
   if (w.code === 'plan.machine' && w.rule === 'spindleRange') {
     const value = p['spindleSpeed']

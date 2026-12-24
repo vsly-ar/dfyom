@@ -24,6 +24,7 @@ import {
   removesMaterial,
 } from './model'
 import {
+  limitedTo,
   operationSolids,
   placedSolids,
   stockSolids,
@@ -411,6 +412,15 @@ function composeOnce(
     if (r.isOk()) keys.set(r.unwrap(), key)
     return r
   }
+  const limits = new Map((input.limits ?? []).map((l) => [l.operation, l]))
+  /** The solids of an operation as far as the step cuts it, under a key of their own (DF1401). */
+  const limited = (made: OperationSolids): OperationSolids => {
+    const limit = limits.get(made.id)
+    const out = limitedTo(made, limit)
+    const key = keys.get(made)
+    if (out !== made && key !== undefined) keys.set(out, `${key}\n${JSON.stringify(limit)}`)
+    return out
+  }
   const chamferOf = new Map(
     input.operations.flatMap((o) => (o.kind === 'chamfer' ? [[o.id, o] as const] : [])),
   )
@@ -429,7 +439,7 @@ function composeOnce(
     if (op.kind === 'chamfer' && known?.runs !== undefined) {
       const made = bevelFromRuns(op, known.runs)
       if (made.isErr()) return Err(made.unwrapErr())
-      ops.push(made.unwrap())
+      ops.push(limited(made.unwrap()))
       continue
     }
     // made from its runs once they are read
@@ -437,16 +447,21 @@ function composeOnce(
       ops.push(noSolids(op, input))
       continue
     }
-    const fresh = () => operationSolids(op, input.stock, context)
-    const key = cache === undefined ? undefined : operationKey(op, input.stock)
+    const uncut = limits.get(op.id)?.uncut
+    const fresh = () =>
+      operationSolids(op, input.stock, uncut === undefined ? context : { ...context, uncut })
+    const key =
+      cache === undefined
+        ? undefined
+        : operationKey(op, input.stock) + (uncut === undefined ? '' : `\nuncut ${uncut.join()}`)
     const before = trapCount(region2d)
     const r = key === undefined ? fresh() : cache!.solids(key, fresh, region2d)
     if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE, { operation: op.id }))
     // a chamfer whose sides or outline are gone cuts nothing (the design's `dfm.edgeBreakStale`)
     if (op.kind === 'chamfer' && r.unwrap().removal.length === 0) continue
-    ops.push(r.unwrap())
     // DF631: a build through a 2D-library trap keys no kept solid either
     if (key !== undefined && keepable(region2d, before)) keys.set(r.unwrap(), key)
+    ops.push(limited(r.unwrap()))
   }
 
   // manifold-3d evaluates booleans lazily: `status()` forces each stage, so the work lands
@@ -692,7 +707,9 @@ function composeOnce(
   return solids
     .toMesh(part)
     .andThen((mesh) => step('mesh').map(() => mesh))
-    .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables, blameAir))
+    .andThen((mesh) =>
+      labelMesh(mesh, [stockSolidsValue, ...ops], tables, blameAir, limits.size > 0),
+    )
     .andThen((labelled) =>
       solids.volume(part).map((volume) => ({
         shape: { ...labelled, volume },
@@ -750,7 +767,15 @@ function composeOperation(op: OperationSolids, id: number, solids: SolidPort): A
   return unionOf(op.removal).andThen((removal) =>
     removal === undefined
       ? fail('internal.unexpected', `operation ${op.id} has no removal`, { where: WHERE })
-      : minus(removal, op.cut).andThen((r) => minus(r, op.retained)),
+      : minus(removal, op.cut)
+          .andThen((r) => minus(r, op.retained))
+          .andThen((r) =>
+            op.within === undefined
+              ? Ok(r)
+              : unionOf(op.within).andThen((b) =>
+                  b === undefined ? Ok(r) : solids.intersect(r, b),
+                ),
+          ),
   )
 }
 
@@ -764,6 +789,8 @@ function labelMesh(
   tables: ReadonlyMap<number, OperationSolids>,
   /** Told of every triangle on the air of an operation, with its face id. */
   onAir?: (operation: string, face: number) => void,
+  /** A limited cut ends inside material, there and at what a later one expected cut: `<id>.air`. */
+  airShows = false,
 ): AppResult<Pick<PartEvaluation, 'positions' | 'indices' | 'triangleSurface' | 'surfaces'>> {
   const triangles = mesh.triangleFace.length
   const rank = new Map(order.map((op, i) => [op, i]))
@@ -774,7 +801,8 @@ function labelMesh(
   for (let t = 0; t < triangles; t++) {
     const op = tables.get(mesh.triangleOriginal[t]!)
     const face = mesh.triangleFace[t]!
-    if (op === undefined || (op.surfaces[face] ?? AIR_ROLE) === AIR_ROLE) {
+    const air = op === undefined || (op.surfaces[face] ?? AIR_ROLE) === AIR_ROLE
+    if (op === undefined || (air && !airShows)) {
       const k = op === undefined ? `original ${mesh.triangleOriginal[t]}` : `${op.id}.air`
       bad.set(k, (bad.get(k) ?? 0) + 1)
       if (op !== undefined) {
@@ -802,7 +830,7 @@ function labelMesh(
   const surfaceIndex = new Map<number, number>()
   for (const k of keys) {
     const op = order[Math.floor(k / 65536)]!
-    const id = `${op.id}.${op.surfaces[k % 65536]!}`
+    const id = `${op.id}.${op.surfaces[k % 65536] ?? AIR_ROLE}`
     let i = byId.get(id)
     if (i === undefined) {
       i = surfaces.length

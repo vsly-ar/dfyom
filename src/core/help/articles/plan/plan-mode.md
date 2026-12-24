@@ -50,7 +50,7 @@ The canvas control switches the main view:
 - **In process** follows the selection. An operation: the part once it is cut, with everything before it cut too, earlier setups included. A setup: the part once all its operations are cut. Faces still raw have the stock's colour. Operations marked cut are always cut. With nothing selected it is the finished part.
 - **Finished** always draws the finished part. A surface that a later operation cuts away is only there in process.
 
-Both draw the part as designed; what the toolpaths really leave is in the [[plan-simulation|simulation]]. Click a surface to select the operation that cuts it.
+In process leaves out what the operations so far do not cut: the other tiles of a tiled setup, and regions of a pocket or facing the tool does not fit into. Otherwise both draw the part as designed; what the toolpaths really leave, in corners for example, is in the [[plan-simulation|simulation]]. Click a surface to select the operation that cuts it.
 
 ## Toolpaths
 

@@ -10,13 +10,19 @@ import type { Logger } from '../../shared/logging'
 import { fail, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { WorkerPort } from '../commands/jobs'
 import type { PartAtStep, PartEvaluation } from '../geometry/evaluate'
-import type { PartGeometryInput } from '../geometry/model'
+import type { CutLimit, PartGeometryInput } from '../geometry/model'
 import { stepInput } from '../geometry/part-at-step'
 import { hashJson } from '../plan/snapshot'
 import { geometryPartAtStep } from '../workers/tasks'
 
 /** Steps kept over all subjects: a walk up and down a list; ≈ 2 MB each on the stress part. */
 export const STEP_LRU_SIZE = 16
+
+/** The operations cut at a step, and how far. */
+export interface StepCut {
+  readonly operationIds: readonly string[]
+  readonly limits?: readonly CutLimit[]
+}
 
 export interface StepOptions {
   /** Resolves `op.aborted` and drops the request. */
@@ -27,7 +33,9 @@ export interface StepOptions {
    */
   readonly viewer?: string
   /** Steps to make ready when idle, most likely first (the next and the previous one). */
-  readonly warmUp?: readonly (readonly string[])[]
+  readonly warmUp?: readonly StepCut[]
+  /** Operations that do not cut all of their shape at this step (DF1401). */
+  readonly limits?: readonly CutLimit[]
   /** Read the step's edges too, for the 3D view's picker (`PartAtStep.solidEdges`). */
   readonly edges?: boolean
 }
@@ -58,6 +66,7 @@ interface Ask {
   readonly slot: string
   readonly whole: WholePart
   readonly operationIds: readonly string[]
+  readonly limits?: readonly CutLimit[]
   readonly edges: boolean
 }
 
@@ -119,8 +128,9 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
       results.set(job.hash, r)
       return r
     }
-    // the whole part's evaluation has no edges of its end
+    // the whole part's evaluation has no edges of its end, and cuts everything whole
     return job.input.readEdges !== true &&
+      job.input.limits === undefined &&
       job.input.operations.length === job.whole.input.operations.length
       ? opts.evaluated(job.whole.hash)
       : undefined
@@ -132,8 +142,8 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     while (results.size > lruSize) results.delete(results.keys().next().value!)
   }
 
-  function jobOf({ subject, slot, whole, operationIds, edges }: Ask): Job {
-    const input = stepInput(whole.input, operationIds, [], edges)
+  function jobOf({ subject, slot, whole, operationIds, limits, edges }: Ask): Job {
+    const input = stepInput(whole.input, operationIds, [], edges, limits)
     const controller = new AbortController()
     // where a chamfer lies depends on the whole part, not only on the operations of the step
     const breaks = new Set(whole.input.edgeBreaks?.flat().map((e) => e.operation))
@@ -164,6 +174,7 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
       job.input.operations.map((o) => o.id),
       breaks,
       job.input.readEdges,
+      job.input.limits,
     )
     void opts.workers
       .run(geometryPartAtStep, input, { signal: job.controller.signal, progress: () => {} })
@@ -190,17 +201,20 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     if (running.controller.signal.aborted) return
     const { subject, slot, whole, input } = running
     const operationIds = input.operations.map((o) => o.id)
-    warmUps = [{ subject, slot, whole, operationIds, edges: input.readEdges === true }, ...warmUps]
+    const limits = input.limits === undefined ? {} : { limits: input.limits }
+    const again = { subject, slot, whole, operationIds, ...limits, edges: input.readEdges === true }
+    warmUps = [again, ...warmUps]
     abort(running, why)
   }
 
   return {
-    request(subject, whole, operationIds, { signal, viewer = '', warmUp = [], edges = false }) {
+    request(subject, whole, operationIds, asked) {
+      const { signal, viewer = '', warmUp = [], limits = [], edges = false } = asked
       if (signal?.aborted === true) return Promise.resolve(aborted('aborted'))
       const slot = `${subject}\u0000${viewer}`
-      let job = jobOf({ subject, slot, whole, operationIds, edges })
+      let job = jobOf({ subject, slot, whole, operationIds, limits, edges })
       warmUps = [
-        ...warmUp.map((ids) => ({ subject, slot, whole, operationIds: ids, edges: false })),
+        ...warmUp.map((cut) => ({ subject, slot, whole, ...cut, edges: false })),
         ...warmUps.filter((w) => w.slot !== slot),
       ]
       const older = wanted.get(slot)

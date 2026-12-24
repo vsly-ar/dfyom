@@ -114,7 +114,12 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
   it('without a holder: exported as today, with the info that the nut is not checked', async () => {
     const { s, planId, warnings } = await holderCase(undefined)
     expect(warnings().filter((w) => w.code === 'plan.holder.unknown')).toEqual([
-      expect.objectContaining({ severity: 'info', field: 'machine.holder' }),
+      expect.objectContaining({
+        severity: 'info',
+        field: 'machine.holder',
+        // DF1407: the item it is about: one more is another finding
+        params: expect.objectContaining({ scope: expect.stringMatching(/^[0-9A-Z]+$/) }),
+      }),
     ])
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     // the tool alone clears the clamp by more than the margin

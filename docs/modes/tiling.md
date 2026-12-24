@@ -234,10 +234,11 @@ Optional fields only (pre-alpha, no `schemaVersion` bump, no migration): `SetupD
 | T5    | Run push step, program header, Plan UI section, Run prompt                                                                                                                                                                                                                                                                                                  | Hidden e2e: 500 mm on 300 mm travel, tiled in the UI, both tiles exported and run on the virtual machine | done (branch): header, push step, Tiling section, `e2e/tiling.e2e.ts`                                                                                                                                                                                                                                                             |
 | X3    | Exit (DF184): on a copy of the developer's jewellery box project, plan "layer 1, turned 90°" (stock 288 × 400, 3020 travel 300 × 200): both setups tiled along Y in 2 tiles each, the "stock length exceeds the Y travel" warning gone, toolpaths split, overlap marks, every tile exported within the travel; then the developer's cut, seam within 0.3 mm | Headless on the copy; the developer's cut                                                                | headless done on a scratch copy (2 tiles per face, travel warnings gone, four programs with Y spans 155–173 mm) and, since 2026-12-01, on the repo fixture `tiling-box.testing.ts` (own geometry: 310 × 219 oval tray, 400 × 288 board, 300 × 200 travel, both setups turned 90°; `tiling-box.test.ts`); the developer's cut left |
 
+In process in the 3D view cuts each operation up to the boundaries of the tiles done so far ([DF1401](../plans/proposal-part-at-step.md#what-the-tools-do-not-cut-df1401)).
+
 ## What is left
 
 - The touch-off spot of a pass with a tool of its own cannot be chosen in a later tile (there is no place to store it); Z from follows tile 1.
-- In process in the 3D view cuts an operation over the whole part, not only in the tile shown (the area outside the tile is tinted).
 - X3: the developer's cut (the seam within 0.3 mm).
 
 ## Testing

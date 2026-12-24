@@ -407,6 +407,11 @@ export interface PartStepRequest {
   readonly operationIds: readonly string[]
   /** Steps to make ready when idle, most likely first. */
   readonly warmUp: readonly (readonly string[])[]
+  /**
+   * The operation or setup of the plan whose step it is: main then cuts only as far as the step's
+   * tiles and tools go (DF1401), and makes that row's neighbours ready.
+   */
+  readonly at?: string
   /** Its edges too, for picking them (docs/architecture/geometry.md#edges-of-a-step). */
   readonly edges?: boolean
   /** Who in the window asks, when not its 3D view: each has a request of its own. */

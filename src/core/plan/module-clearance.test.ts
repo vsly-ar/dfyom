@@ -492,7 +492,12 @@ describe('what is not measured', () => {
         rule: 'moduleUnchecked',
         severity: 'warning',
         field: 'machine',
-        params: { setupId: p.setups()[0]!.id, missing: 'focusDistance' },
+        params: {
+          setupId: p.setups()[0]!.id,
+          missing: 'focusDistance',
+          // DF1407: the operations that would hit
+          scope: expect.stringMatching(/^[0-9A-Z.]+$/),
+        },
       }),
     ])
     expectOk(await p.program())

@@ -2211,7 +2211,7 @@ export const planMessages = {
     /** DF1125: the (i) of the 3D view's part (`viewportMessages.partView`), beside the canvas control. */
     partHint: {
       what: 'In process draws the part as it is once the selected operation or setup is cut, everything before it included; Finished always the finished part.',
-      why: 'It is the part as designed; the Simulation shows what the toolpaths leave.',
+      why: 'It is the part as designed, without other tiles and regions the tool does not fit; the Simulation shows exactly what the toolpaths leave.',
       more: { article: 'plan-mode', anchor: 'the-part-in-the-3d-view' },
     } satisfies HelpTip,
     /** The Passes tab: the pass list and the shown pass's params. */
@@ -2391,6 +2391,10 @@ export const planMessages = {
       retracts: 'Retracts',
       holes: 'Holes',
       notGenerated: 'Not generated',
+      /** DF1402: a generated toolpath without a cut of the shown pass. */
+      empty: 'Nothing to cut',
+      emptyHint:
+        'The shown pass has no moves in this toolpath: the cuts before it left nothing for it, or its tool does not fit. What stays uncut is under Checks.',
       outdated: 'Outdated',
     },
     /** DF307: the tab's group holds the tool preset and the pass presets. */
@@ -2861,6 +2865,10 @@ export function findingText(
     // DF1331: docs/modes/safe-links.md#an-uneven-raw-top-df1331
     case 'plan.travel': {
       const [z, flatness] = [p['z'], p['flatness']]
+      // DF1406: docs/modes/safe-links.md#a-retract-height-under-the-margin-df1406
+      const [retract, needed] = [p['retractHeight'], p['needed']]
+      if (w.rule === 'retractLow' && typeof retract === 'number' && typeof needed === 'number')
+        return `The retract height is ${lengthText(retract, units)}, but travel stays at least ${lengthText(needed, units)} above the material. Set the retract height to ${lengthText(needed, units)} or more.`
       if (w.rule !== 'travelOverRawTop' || typeof z !== 'number' || typeof flatness !== 'number')
         return sentence(message)
       const off = `${p['over'] === 1 ? 'more than ' : ''}${lengthText(flatness, units)}`
@@ -3464,6 +3472,7 @@ export const FINDING_TITLES: Readonly<
     rules: {
       travelBesideStock: 'Rapid beside the stock',
       travelOverRawTop: 'Travel low over the raw top',
+      retractLow: 'Retract height too low',
     },
   },
   'plan.travel.engagement': { default: 'Unplanned cut' },

@@ -19,7 +19,7 @@ import { setupZero } from '../alignment'
 import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
-import { findingScope, placeToken } from '../finding-key'
+import { findingScope, nameToken, placeToken } from '../finding-key'
 import type { PlanOperationInput } from '../inputs'
 import { keptByContent } from '../kept-by-content'
 import { aidName, planOpLabel } from '../labels'
@@ -82,7 +82,11 @@ export function staticWorkholdingFindings(plan: LoadedPlan, setupId?: string): P
         message: `The machine has no collet nut size: ${setup.name}'s workholding is checked against the tool only. Enter the collet nut size (machine holder) to check it against the clamps`,
         field: 'machine.holder',
         rule: 'unknown',
-        params: { setupId: setup.id },
+        params: {
+          setupId: setup.id,
+          // DF1407: an item added later is checked against the tool only as well
+          scope: findingScope(h.prisms.map((p) => nameToken(p.itemId))),
+        },
       })
     const top = highestTop(h.prisms)
     if (top !== undefined && h.clearanceSet && h.clearance < top.zMax + h.margin - 1e-6)
@@ -629,6 +633,8 @@ export function edgeHeldFindings(
           setupId: input.setup.id,
           itemId: held.itemId,
           length: held.length,
+          // which item, and where along the edge: a clamp moved to another place is another finding
+          scope: findingScope(held.places.map((at) => nameToken(held.itemId, placeToken(at)))),
           ...(edge === undefined ? {} : { operationId: edge.id }),
         },
       })

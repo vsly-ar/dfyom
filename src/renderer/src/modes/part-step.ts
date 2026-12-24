@@ -32,6 +32,11 @@ export function usePartView(mode: 'design' | 'plan'): [PartView, (v: PartView) =
 export interface StepRequest {
   readonly operationIds: readonly string[]
   readonly warmUp: readonly (readonly string[])[]
+  /**
+   * The plan's row whose step it is, the operations it cuts in tiles (another tile is another
+   * step), and what else its cut depends on: it is asked for again when that changes (DF1401).
+   */
+  readonly at?: { readonly id: string; readonly tiles: string; readonly cut: string }
   /** Its edges too, for picking them (RE5). */
   readonly edges?: boolean
 }
@@ -78,7 +83,10 @@ export function useStepPicture(
     evaluation?.status === 'done' || (kind === 'part' && evaluation?.status === 'failed')
   const input = evaluation?.inputHash ?? ''
   const edges = step?.edges === true
-  const key = `${input}|${ids ?? ''}${edges ? '|edges' : ''}`
+  const at = step?.at?.id
+  const tiles = step?.at?.tiles ?? ''
+  const cut = step?.at?.cut ?? ''
+  const key = `${input}|${ids ?? ''}${edges ? '|edges' : ''}|${tiles}|${cut}`
   useEffect(() => {
     if (paused) return
     if (id === undefined || subject === undefined || ids === undefined) {
@@ -93,6 +101,7 @@ export function useStepPicture(
         subject: { kind, id },
         operationIds,
         warmUp: JSON.parse(warmUp) as string[][],
+        ...(at === undefined ? {} : { at }),
         ...(edges ? { edges } : {}),
         ...(asker === undefined ? {} : { asker }),
       })
@@ -104,7 +113,7 @@ export function useStepPicture(
           if (r.ok) {
             // the same picture again (only the warm-up is another): the mesh drawn stays
             if (last?.key === key && !last.failed) return all
-            const partStep = { key: ids, operations: operationIds.length }
+            const partStep = { key: `${ids}${tiles}`, operations: operationIds.length }
             return {
               subject,
               key,
@@ -127,7 +136,7 @@ export function useStepPicture(
     return () => {
       live = false
     }
-  }, [bridge, kind, id, subject, ids, warmUp, edges, settled, input, key, paused, asker])
+  }, [bridge, kind, id, subject, ids, warmUp, at, tiles, edges, settled, input, key, paused, asker])
   if (step === undefined || paused) return undefined
   const mine = answer?.subject === subject ? answer : undefined
   return {

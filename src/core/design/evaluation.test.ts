@@ -822,7 +822,7 @@ describe('parts at a step (partAtStep)', () => {
 
   it('one viewer’s warm-up gives way to another’s request', async () => {
     const s = await stepped()
-    const a = s.at(one!, { viewer: 'a', warmUp: [two!] })
+    const a = s.at(one!, { viewer: 'a', warmUp: [{ operationIds: two! }] })
     await finish(s.runs[1]!)
     expectOk(await a)
     expect(s.cut(2)).toEqual(two)
@@ -867,12 +867,12 @@ describe('parts at a step (partAtStep)', () => {
 
   it('warms up the neighbours when idle; one asked for meanwhile is joined', async () => {
     const s = await stepped()
-    const first = s.at(one!, { warmUp: [two!, []] })
+    const first = s.at(one!, { warmUp: [{ operationIds: two! }, { operationIds: [] }] })
     expect(s.runs).toHaveLength(2)
     await finish(s.runs[1]!)
     expectOk(await first)
     expect(s.cut(2)).toEqual(two)
-    const next = s.at(two!, { warmUp: [one!, []] })
+    const next = s.at(two!, { warmUp: [{ operationIds: one! }, { operationIds: [] }] })
     expect(s.runs[2]!.signal.aborted).toBe(false)
     await finish(s.runs[2]!)
     expectOk(await next)
@@ -888,7 +888,7 @@ describe('parts at a step (partAtStep)', () => {
     await s.run('plan.status.set', { planId, status: 'settledDesign' })
     s.timers.advance(200)
     await settle()
-    const first = s.at(one!, { warmUp: [two!] })
+    const first = s.at(one!, { warmUp: [{ operationIds: two! }] })
     await finish(s.runs[1]!)
     expectOk(await first)
     expect(s.cut(2)).toEqual(two)

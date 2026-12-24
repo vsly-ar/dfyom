@@ -99,16 +99,28 @@ function prism(
  * A pocket of a general region: the prism of the region (holes are islands at full height) from
  * `ov` above the stock face down to the floor; no floor fillet (`floorRadiusShape`, Q16).
  */
-export function shapePocket(op: Pocket, ctx: ShapeSolidsContext): AppResult<LocalSolids> {
+export function shapePocket(
+  op: Pocket,
+  ctx: ShapeSolidsContext,
+  /** Pieces of the region that are not cut (`CutLimit`); the others keep their surface numbers. */
+  uncut: readonly number[] = [],
+): AppResult<LocalSolids> {
   const table = new Table()
   // a through pocket (patterns P4) has no floor: down past the opposite face, like a profile
   const floor = op.through === true ? AIR : table.add('floor')
   const { region } = pocketRegion(op)
   if (region.pieces.length === 0) return emptyShape(op)
-  const roles = elementRoles(table, regionLoops(region))
+  const all = elementRoles(table, regionLoops(region))
+  const left = new Set(uncut)
+  const cut: Region = { pieces: region.pieces.filter((_, i) => !left.has(i)) }
+  if (cut.pieces.length === 0) return emptyShape(op)
+  const kept = region.pieces.flatMap((p, i) =>
+    regionLoops({ pieces: [p] }).flatMap((l) => l.elements.map(() => !left.has(i))),
+  )
+  const roles = all.filter((_, i) => kept[i])
   const zf = op.onZ - op.depth - (op.through === true ? OVERSHOOT : 0)
   return prism(
-    region,
+    cut,
     'shrink',
     OVERSHOOT,
     zf,

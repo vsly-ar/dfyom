@@ -49,7 +49,7 @@ A new plan orders its passes for the fewest [[tool-change|tool changes]]. A pass
 
 ## Toolpath numbers
 
-Under a pass's parameters, the numbers of its generated toolpath: time, the serial wait (shown only when the machine would wait a second or more for lines over a 115200-baud USB link, on top of the time; very short lines at a high feed cause it), cut length (fed moves), rapid length, levels (cutting depths), plunges and ramps (entries straight down, and fed down while moving), retracts and holes. X, Y and Z give the tool tip's lowest and highest position in work coordinates, so you can compare them with the machine's travel. When the operation has more passes, its totals show beside the pass's. **Outdated** means the plan changed since the toolpath was generated; **Not generated** means there is none yet.
+Under a pass's parameters, the numbers of its generated toolpath: time, the serial wait (shown only when the machine would wait a second or more for lines over a 115200-baud USB link, on top of the time; very short lines at a high feed cause it), cut length (fed moves), rapid length, levels (cutting depths), plunges and ramps (entries straight down, and fed down while moving), retracts and holes. X, Y and Z give the tool tip's lowest and highest position in work coordinates, so you can compare them with the machine's travel. When the operation has more passes, its totals show beside the pass's. **Outdated** means the plan changed since the toolpath was generated; **Not generated** means there is none yet. **Nothing to cut** means the toolpath is there but has no moves of this pass: the cuts before it left nothing for it, or its tool does not fit (the checks then name what stays uncut).
 
 ## Metrics
 

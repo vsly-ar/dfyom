@@ -191,7 +191,13 @@ const unmachined = z
   .readonly()
   .exactOptional()
 const held = z
-  .array(z.strictObject({ itemId: z.string(), length: z.number() }))
+  .array(
+    z.strictObject({
+      itemId: z.string(),
+      length: z.number(),
+      places: z.array(z.array(z.number()).readonly()).readonly(),
+    }),
+  )
   .readonly()
   .exactOptional()
 const widen = z

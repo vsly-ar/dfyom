@@ -3811,7 +3811,14 @@ const warningList = defineQuery({
                 currentSetupTravel(plan, inputs, cache, s, ctx.services.region2d),
               )
         if (own !== undefined && setupRetraction(s) === 'minimum')
-          findings.push(...linksFindings(s.id, own, timed))
+          findings.push(
+            ...linksFindings(
+              s.id,
+              own,
+              timed,
+              inputs!.filter((i) => i.setup.id === s.id).map((i) => i.planOperationId),
+            ),
+          )
         // DF225 T1: the export's material check, once the toolpaths it needs are current
         const material =
           inputs === undefined || cache === undefined
