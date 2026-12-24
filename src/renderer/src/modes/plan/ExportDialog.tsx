@@ -96,7 +96,13 @@ function ExportOutcome(): React.JSX.Element | null {
   }
   if (!exported.ok)
     return (
-      <Dialog open onOpenChange={onOpenChange} title={m.failedTitle} footer={close}>
+      <Dialog
+        open
+        initialFocus="dialog"
+        onOpenChange={onOpenChange}
+        title={m.failedTitle}
+        footer={close}
+      >
         {/* DF1374: a pass missing in a tile: which one, and what to do (the code's own sentence is
             about a refused tiling) */}
         <ErrorMessage
@@ -114,6 +120,7 @@ function ExportOutcome(): React.JSX.Element | null {
     return (
       <Dialog
         open
+        initialFocus="dialog"
         onOpenChange={onOpenChange}
         title={m.allDoneTitle}
         description={m.allDoneDescription(files.length)}
@@ -172,6 +179,7 @@ function ExportOutcome(): React.JSX.Element | null {
   return (
     <Dialog
       open
+      initialFocus="dialog"
       onOpenChange={onOpenChange}
       title={m.doneTitle}
       description={m.doneDescription(name)}

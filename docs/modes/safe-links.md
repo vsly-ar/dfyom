@@ -318,7 +318,7 @@ The standing-material check counts only what the tool can reach, so a whole regi
 - **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).
 - **Not seen:** a region that an operation from the opposite face cuts through is still reported.
 - **Where:** `plan.warning.list`, and first in the export ([grbl.md § What stays uncut](../architecture/grbl.md#what-stays-uncut-df1399)).
-- **Tests:** `plan/equal-regions.test.ts`.
+- **Tests:** `plan/equal-regions.test.ts`; the dialog: `e2e/export-uncut.e2e.ts`.
 
 ## Travel pass (DF225 T2)
 
