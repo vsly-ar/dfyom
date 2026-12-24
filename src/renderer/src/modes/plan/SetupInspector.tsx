@@ -141,7 +141,7 @@ export function SetupInspector({
   // DF893 PR2: this setup's dismissed findings, behind the disclosure "n dismissed"
   const dismissal = usePlanDismissal(plan, (w) => w.params['setupId'] === setup.id, units)
   const headroom = zHeadroomText(plan, mine, warnings)
-  const reach = reachText(setupOverreach(setup, toolpaths), units)
+  const reach = reachText(setupOverreach(plan, setup, toolpaths), units)
   const info = usePlanState((s) => s.data?.alignment.find((a) => a.setupId === setup.id))
   const sources = usePlanState(
     (s) => s.data?.alignmentSources.find((a) => a.setupId === setup.id)?.sources,

@@ -9,6 +9,7 @@
 // docs/plans/proposal-plan-workbench.md#implementation-pw15b
 import { useEffect, useMemo, useState } from 'react'
 import { isDecorType } from '../../../../core/plan/passes/model'
+import { passesHere } from '../../../../core/plan/passes/persisted'
 import { decorPlanOperationId } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -32,14 +33,14 @@ export function useDecorOverlays(
   const { bridge } = useShell()
   // the setup's decorative operations and their tools' plan copies
   const wanted = useMemo(() => {
-    if (setup === undefined) return []
-    return setup.passes.flatMap((p) => {
+    if (plan === undefined || setup === undefined) return []
+    return passesHere(plan, setup).flatMap((p) => {
       const { type, tool } = p
       return isDecorType(type) && p.enabled && tool !== undefined
         ? p.targets.map((t) => ({ id: decorPlanOperationId(t.op, type), tool }))
         : []
     })
-  }, [setup])
+  }, [plan, setup])
   const key = wanted.map((w) => `${w.id}:${w.tool}`).join('|')
   const [read, setRead] = useState<{ key: string; toolpaths: (Toolpath | undefined)[] }>({
     key: '',

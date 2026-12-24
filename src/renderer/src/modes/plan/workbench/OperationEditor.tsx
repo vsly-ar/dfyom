@@ -19,7 +19,7 @@ import { useCancelGesture } from '../../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
 import { hasOwnTool } from '../../../../../core/plan/passes/fields'
 import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
-import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
+import { passPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import { cutPassIds } from '../cut-pass-menu'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
@@ -112,10 +112,13 @@ export function OperationEditor({
   // a laser mark, or a line or area the laser draws instead of the cut, has no tool
   const drawn = laserDrawn(plan, op)
   const toolpath = toolpathEntry?.toolpath
-  // a skin pass's numbers are its own operation's (docs/modes/onion-skin.md#plan)
+  // the numbers of a pass with a tool of its own (or a skin pass) are its own operation's, a tile
+  // copy's its own tile's (DF1374)
+  const shownDto = operationPasses(plan, op).find((p) => p.id === shown?.id)
+  const ownId = shownDto === undefined ? undefined : passPlanOperationId(op.id, shownDto)
   const passEntry =
-    shown?.type === 'skin'
-      ? entries?.[skinPlanOperationId(op.tileOf ?? op.id)]
+    ownId !== undefined
+      ? entries?.[ownId]
       : // LZ6: a fill beside the cut is an operation of its own too
         shown?.type === 'laserFill' && !drawn
         ? entries?.[laserPlanOperationId(op.id, 'laserFill')]

@@ -5,7 +5,7 @@
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PassType } from '../../../../core/plan/passes/model'
 import { machiningDTO, passPlanOperationId } from '../../../../core/plan/passes/roughing'
-import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Slot } from './field-slot'
 import { toolFacts } from './ToolChanges'
@@ -13,7 +13,7 @@ import { ZRefFields } from './ZRefFields'
 
 export function PassZRef({
   plan,
-  target,
+  op: cut,
   type,
   tool,
   units,
@@ -22,7 +22,7 @@ export function PassZRef({
 }: {
   plan: PlanDTO
   /** The stored plan operation the pass cuts. */
-  target: string
+  op: Pick<PlanOperationDTO, 'id' | 'tileOf'>
   type: PassType
   /** The pass's own tool: a floor pass is a tool run only with one. */
   tool?: string | undefined
@@ -31,7 +31,7 @@ export function PassZRef({
   /** The operation's findings (`passes.<type>.zRef` ones are the run's). */
   findings: readonly PlanWarning[]
 }): React.JSX.Element | null {
-  const id = passPlanOperationId(target, { type, tool })
+  const id = passPlanOperationId(cut.id, { type, tool })
   const op = machiningDTO(plan)
     .setups.flatMap((s) => s.operations)
     .find((o) => o.id === id)
@@ -44,7 +44,8 @@ export function PassZRef({
         op={op}
         tool={toolFacts(plan, op.tool, units).name}
         units={units}
-        readOnly={readOnly}
+        // DF1374: a tile copy's spot is worked out in its own tile; only tile 1's can be chosen
+        readOnly={readOnly || cut.tileOf !== undefined}
         findings={findings.flatMap((f) => (f.field === field ? [{ ...f, field: 'zRef' }] : []))}
       />
     </Slot>

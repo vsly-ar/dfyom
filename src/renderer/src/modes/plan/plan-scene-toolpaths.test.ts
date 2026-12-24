@@ -60,8 +60,12 @@ describe('sceneToolpaths (PW1)', () => {
     expect(toolpathState(undefined, undefined)).toBe('none')
     const e = { ...entry(path(1)), overreach: { walls: 0, floor: 0 } } as unknown as ToolpathEntry
     const s = { ...setup, operations: setup.operations.slice(0, 2) }
-    expect(setupOverreach(s, { a: e, b: entry(null) })).toBeDefined()
-    expect(setupOverreach(s, { a: e, b: entry(null, true) })).toBeUndefined()
+    expect(
+      setupOverreach({ ...plan, setups: [s] } as PlanDTO, s, { a: e, b: entry(null) }),
+    ).toBeDefined()
+    expect(
+      setupOverreach({ ...plan, setups: [s] } as PlanDTO, s, { a: e, b: entry(null, true) }),
+    ).toBeUndefined()
   })
 
   it('flags every toolpath outdated while the plan waits for Apply', () => {
@@ -207,7 +211,12 @@ describe('decorated floors (PW15b)', () => {
         { kind: 'finish', moves: [] },
       ],
     } as unknown as Toolpath
-    const st = { toolpaths: [tp, tp], outdated: [false, false], ids: ['a', 'c'] }
+    const st = {
+      toolpaths: [tp, tp],
+      outdated: [false, false],
+      ids: ['a', 'c'],
+      owners: ['a', 'c'],
+    }
     const out = withoutFloorLines(
       st,
       decoratedFloors(sloped, null, {}, cut),
@@ -224,7 +233,12 @@ describe('decorated floors (PW15b)', () => {
         { kind: 'floor', moves: [] },
       ],
     } as unknown as Toolpath
-    const st = { toolpaths: [tp, tp], outdated: [false, false], ids: ['a', 'b'] }
+    const st = {
+      toolpaths: [tp, tp],
+      outdated: [false, false],
+      ids: ['a', 'b'],
+      owners: ['a', 'b'],
+    }
     const out = withoutFloorLines(st, new Set(['a']))
     expect(out.toolpaths[0]!.passes.map((p) => p.kind)).toEqual(['finish'])
     expect(out.toolpaths[1]).toBe(tp)

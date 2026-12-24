@@ -318,7 +318,10 @@ export function roughingBefore(
   const rough = order.findIndex((p) => p.id === roughPlanOperationId(op.id))
   const at = order.findIndex((p) => p.id === op.id)
   if (rough < 0 || rough >= at) return undefined
-  return { id: order[rough]!.id, name: planOperationName(view, order[rough]!) }
+  const name = planOperationName(view, order[rough]!)
+  // (a chamfer's is not named for its roughing in the machining view)
+  const own = name === planOperationName(plan, op) ? `${name} · roughing` : name
+  return { id: order[rough]!.id, name: own }
 }
 
 /**
@@ -331,6 +334,13 @@ export function laserWorkOf(plan: PlanDTO, op: PlanOperationDTO): LaserWork | un
     ? undefined
     : allPlanOperations(view).find((o) => o.laser?.of === (op.tileOf ?? op.id))?.laser
 }
+
+/**
+ * `setup`'s operations as they are machined: with the passes that cut with a tool of their own
+ * (`<op>_rough`, …), a later tile's copies' too, in the order the links join them (DF1375).
+ */
+export const machinedOperations = (plan: PlanDTO, setup: SetupDTO): readonly PlanOperationDTO[] =>
+  (machiningDTO(plan).setups.find((s) => s.id === setup.id) ?? setup).operations
 
 /** Whether the laser head makes `op` and no tool does: a laser mark, or a drawn line or area. */
 export const laserDrawn = (plan: PlanDTO, op: PlanOperationDTO): boolean =>
@@ -933,12 +943,14 @@ export function shownRest(
  * Doc: docs/modes/plan-v0.2.md#tool-reach-past-the-stock-and-clamps-hardening-df59-interim
  */
 export function setupOverreach(
+  plan: PlanDTO,
   setup: SetupDTO,
   toolpaths: Readonly<Record<string, ToolpathEntry>>,
 ): Overreach | undefined {
   const list: Overreach[] = []
-  for (const op of setup.operations) {
-    const e = toolpaths[machinedOperation(setup, op).id]
+  for (const op of machinedOperations(plan, setup)) {
+    if (op.laser !== undefined) continue
+    const e = toolpaths[op.id]
     if (notCut(e)) continue
     if (e === undefined || toolpathState(e, undefined) !== 'ready' || !e.overreach) return undefined
     list.push(e.overreach)

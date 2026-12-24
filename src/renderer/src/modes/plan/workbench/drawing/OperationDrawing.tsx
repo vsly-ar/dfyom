@@ -24,7 +24,7 @@ import {
 import { fieldContext } from '../../../../../../core/design/operation'
 import { hasOwnTool, isCutType } from '../../../../../../core/plan/passes/fields'
 import { isDecorType, isLaserType } from '../../../../../../core/plan/passes/model'
-import { operationPasses } from '../../../../../../core/plan/passes/persisted'
+import { operationPasses, passesHere } from '../../../../../../core/plan/passes/persisted'
 import type { PassArg } from '../../../../../../core/plan/passes/edit'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../../core/plan/plan.dto'
 import { loadMachiningPlan } from '../../../../../../core/plan/plan'
@@ -61,6 +61,7 @@ import {
   laserDrawn,
   loadedPlanOf,
   type PlanOperationView,
+  setupOf,
 } from '../../model'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from '../../../../viewport/canvas-zoom'
 import { viewportMessages } from '../../../../messages/viewport'
@@ -151,7 +152,10 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const blocking = blockingErrors(data?.warnings ?? [], plan, op.id)[0]
   const passes = operationPasses(plan, op)
   const dto = passes.find((p) => p.id === pass?.id)
-  const targets = dto?.targets.map((t) => t.op) ?? [op.id]
+  // the pass as this setup cuts it: in a later tile its targets are the copies (DF1374)
+  const setup = setupOf(plan, op.id)
+  const here = setup && passesHere(plan, setup).find((p) => p.id === pass?.id)
+  const targets = here?.targets.map((t) => t.op) ?? [op.id]
   const tps = useDrawingToolpaths(plan.id, data, op.id, dto ?? pass, targets)
   const loaded = loadedPlanOf(doc, plan)
   const toolD = (id: string | undefined) =>

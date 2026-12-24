@@ -74,13 +74,15 @@ describe('a pass missing in a later tile (DF1373)', () => {
 
   it('a roughing: refused by its name in each tile without it', async () => {
     const gap = (k: number) =>
-      `tileGap: Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile ${k}`
+      `tileGap: Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile ${k}: remove it, or remove the tiling`
     expect(await shallow(/_rough$/)).toEqual([undefined, gap(2), gap(3)])
   })
 
   it('the operation itself: refused too', async () => {
     const [first, second] = await shallow(/^[^_]*$/)
     expect(first).toBeUndefined()
-    expect(second).toBe('tileGap: Pocket 1 is cut in tile 1 but missing in Top, tile 2')
+    expect(second).toBe(
+      'tileGap: Pocket 1 is cut in tile 1 but missing in Top, tile 2: remove it, or remove the tiling',
+    )
   })
 })

@@ -320,13 +320,18 @@ function generateOn(
     })
     const entry = unraisedFeed(request)
     const surface = input === undefined ? undefined : reachSurface(toolProfile(input.tool))
+    const decorated =
+      first?.kind === 'decor' && !['slope', 'brush'].includes(first.inputs[0]!.strategy.pattern)
+        ? { decorated: first.inputs[0]!.operation.surface }
+        : {}
     // DF987: the clip's own re-entries may stand beside the stock too
-    return whole.map((t) =>
-      clearOfStock(
+    return whole.map((t) => ({
+      ...clearOfStock(
         request,
         clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry, surface),
       ),
-    )
+      ...decorated,
+    }))
   }
   if (request.kind === 'group') return generateGroup(request, steps, region2d, facts)
   const tp = generateLocal(request, steps, region2d, facts)

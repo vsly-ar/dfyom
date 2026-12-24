@@ -329,7 +329,7 @@ export async function exportPlan(
   const gaps = tileGaps(whole.dto, setup.id).map(({ planOperationId, label }) => ({
     path: [planOperationId],
     rule: 'tileGap',
-    message: `${label} is cut in tile 1 but missing in ${setup.name}`,
+    message: `${label} is cut in tile 1 but missing in ${setup.name}: remove it, or remove the tiling`,
     params: { setupId: setup.id, operation: label },
   }))
   if (gaps[0] !== undefined)

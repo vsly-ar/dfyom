@@ -60,23 +60,24 @@ export interface DecorRelief {
 
 /**
  * The relief of a decorative pass's toolpath cut by `tool`; undefined without a cut. The surface
- * is where its strokes are entered (the lowest end of an approach feed, `generateDecor`).
+ * is where its strokes are entered (the lowest end of an approach feed, `generateDecor`), or what
+ * a toolpath cut to a tile says it is (`decorated`, DF1374).
  */
 export function decorRelief(
-  tp: Pick<Toolpath, 'passes'>,
+  tp: Pick<Toolpath, 'passes' | 'decorated'>,
   tool: ToolpathTool,
   budget: number = RELIEF_BUDGET,
 ): DecorRelief | undefined {
   const moves = tp.passes.flatMap((p) => p.moves)
   if (tool.type === 'brush') return grain(moves, tool.diameter / 2, budget)
-  let surface = Infinity
+  let surface = tp.decorated ?? Infinity
   let x0 = Infinity
   let y0 = Infinity
   let x1 = -Infinity
   let y1 = -Infinity
   for (const m of moves) {
     if (m.kind !== 'line') continue
-    if (m.role === 'approach') surface = Math.min(surface, m.to[2])
+    if (m.role === 'approach' && tp.decorated === undefined) surface = Math.min(surface, m.to[2])
     if (m.role === 'cut' || m.role === 'plunge') {
       x0 = Math.min(x0, m.to[0])
       y0 = Math.min(y0, m.to[1])

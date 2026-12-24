@@ -80,7 +80,7 @@ export function createReliefClient(spawn: (() => ReliefWorkerLike) | undefined):
     const hit = keys.get(tp)
     if (hit?.tool === t) return hit
     const moves = packMoves(tp)
-    const k = { tool: t, key: `${t}|${moves.length}|${hashOf(moves)}`, moves }
+    const k = { tool: t, key: `${t}|${tp.decorated ?? ''}|${moves.length}|${hashOf(moves)}`, moves }
     keys.set(tp, k)
     return k
   }
@@ -98,7 +98,12 @@ export function createReliefClient(spawn: (() => ReliefWorkerLike) | undefined):
         return hit
       }
       const id = nextId++
-      const request: ReliefRequest = { id, moves: moves.slice(), tool }
+      const request: ReliefRequest = {
+        id,
+        moves: moves.slice(),
+        tool,
+        decorated: tp.decorated,
+      }
       const made: Promise<ReliefMade | undefined> =
         spawn === undefined
           ? Promise.resolve().then(() => {

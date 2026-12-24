@@ -14,6 +14,8 @@ export interface ReliefRequest {
   readonly id: number
   /** `packMoves`. */
   readonly moves: Float64Array
+  /** `Toolpath.decorated`, of one cut to a tile. */
+  readonly decorated?: number | undefined
   readonly tool: ToolpathTool
 }
 
@@ -76,7 +78,10 @@ export function handleRelief(
 ): ReliefReply & { readonly transfer: Transferable[] } {
   const t0 = performance.now()
   const r = decorRelief(
-    { passes: [{ kind: 'finish', moves: unpackMoves(request.moves) }] },
+    {
+      passes: [{ kind: 'finish', moves: unpackMoves(request.moves) }],
+      ...(request.decorated === undefined ? {} : { decorated: request.decorated }),
+    },
     request.tool,
   )
   if (r === undefined) return { id: request.id, transfer: [] }

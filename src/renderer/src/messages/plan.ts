@@ -256,6 +256,9 @@ export const planMessages = {
     /** RL10: a tile copy's label; `copyHint` is its (i). */
     copy: 'Follows tile 1',
     copyHint: 'Its operations follow tile 1; re-clamp after the push.',
+    /** DF1374: the same label on a copy's operation. */
+    operationHint:
+      'A change here is made in every tile. The order of the passes, marks as cut and the Z surface of a pass’s own tool are set in tile 1.',
     /** Hardening DF198 BH6: the push in bed hole pitches (labels; the sentence is the finding). */
     pitch: (holes: number, pitch: string) => `Push ${holes} holes × ${pitch}`,
     pitchOverlap: (overlap: string, asked: string) => `overlap ${overlap} (${asked} entered)`,

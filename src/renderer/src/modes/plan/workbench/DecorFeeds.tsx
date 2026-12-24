@@ -64,7 +64,8 @@ export function DecorFeeds({
   const data = usePlanData(plan.id)
   // its machining operation's row (absent while the pass is off or has no tool)
   const row = data?.operations?.find((o) => o.id === id)
-  const entry = data?.toolpaths[id]
+  // (a tile copy's time is its own tile's)
+  const entry = data?.toolpaths[passPlanOperationId(op.id, { type })!]
   const f = pass.feeds
   // the pass's feeds in the shape the Feeds group reads (an operation's)
   const decorOp: FlatOperation = {
