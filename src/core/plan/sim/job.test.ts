@@ -14,6 +14,7 @@ import { createToolpathCache } from '../../toolpath/cache'
 import { simulateHeightmap } from '../../toolpath/simulate'
 import type { AsCutStamp, CutToolpathEntry } from '../in-process-stock'
 import { loadMachiningPlan } from '../plan'
+import { markPlan } from '../laser-marks.fixture'
 import { planSetup } from '../plan.fixture'
 import { PlanSimulation, segmentAt, tipAt } from './engine'
 import {
@@ -183,6 +184,45 @@ describe('Plan simulation (PW10): the job', () => {
       kind: 'empty',
     })
   }, 120_000)
+})
+
+describe('Plan simulation (DF1366): a setup of laser marks only', () => {
+  it('plays with no tool in the spindle and cuts nothing, below the surface too', async () => {
+    const services = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const p = await markPlan({
+      services,
+      // the second pass focuses 0.5 mm below the surface
+      params: { laserPreset: 'Marks', passes: '2', zStepPerPass: '0.5' },
+    })
+    expectOk(await exportPlan(p.s.d.doc, p.planId, services as never))
+    const toolpathOf = (planOperationId: string) =>
+      p.s.query('plan.toolpath.get', { planId: p.planId, planOperationId }) as CutToolpathEntry
+    const input = (scope: PlanSimScope) =>
+      planSimInput(expectOk(loadMachiningPlan(p.plan(), 'mm', 'test')), p.plan(), scope, toolpathOf)
+    const whole = input({ kind: 'setup', setupId: p.topId })
+    if (whole.kind !== 'ready') throw new Error(JSON.stringify(whole))
+    const { job } = whole
+    expect(new Set(job.units.map((u) => u.planOperationId))).toEqual(
+      new Set([p.op['mark1'], p.op['mark2']]),
+    )
+    expect(new Set(job.units.map((u) => u.toolId))).toEqual(new Set(['']))
+    expect(simToolChanges(job.units)).toEqual([])
+    expect(job.duration).toBeGreaterThan(10)
+    const zs = job.segments.filter((_, i) => i % 6 === 5)
+    expect(Math.min(...zs)).toBeCloseTo(job.stock.thickness - 0.5, 6)
+    const sim = expectOk(PlanSimulation.create(job, 1))
+    const raw = expectOk(PlanSimulation.create(job, 1)).tiles(true)
+    sim.advance(job.duration)
+    expect(sim.tiles(true)).toEqual(raw)
+    // a mark after another one: nothing in the start stock either
+    const second = input({ kind: 'operation', planOperationId: p.op['mark2']! })
+    if (second.kind !== 'ready') throw new Error(JSON.stringify(second))
+    expect(second.job.start?.setups.flatMap((x) => x.toolpaths)).toEqual([])
+  })
 })
 
 describe('Plan simulation (SV2): the Setup scope and its tool changes', () => {

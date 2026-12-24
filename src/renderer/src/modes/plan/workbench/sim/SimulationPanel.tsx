@@ -33,7 +33,7 @@ import {
   useRememberedTab,
 } from '../../../../ui'
 import { useRegion2d } from '../../../../shell/ShellContext'
-import { unitTool } from '../../plan-scene-sim-tool'
+import { bareLaser, unitTool } from '../../plan-scene-sim-tool'
 import { planSimStore, usePlanSim } from './plan-sim-store'
 import { nextChange, nextPass, nowUnit, passOf, unitName } from './sim-panel-model'
 import { SIM_SHOW, useSimShow, type SimShow } from './sim-show'
@@ -123,6 +123,7 @@ export function SimulationPanel({
   const nextU = next === undefined ? undefined : units[next.from]
   const id = useId()
   const toolNow = unitTool(doc, plan, nowU, port)
+  const laserNow = bareLaser(doc, plan, nowU)
   const toolNext =
     change === undefined
       ? undefined
@@ -174,7 +175,14 @@ export function SimulationPanel({
         <InspectorGroup title={p.tool} info={p.tips.tool} infoId={`${id}-tool`}>
           <Row label={p.now} testId="plan-sim-tool-now">
             {toolNow === undefined ? (
-              <span className={styles['muted']}>{p.none}</span>
+              laserNow === undefined ? (
+                <span className={styles['muted']}>{p.none}</span>
+              ) : (
+                <span className={styles['name']}>
+                  <Icon name="pass-laserLine" />
+                  <span>{laserNow}</span>
+                </span>
+              )
             ) : (
               <div key={nowU?.toolId} className={styles['fade']}>
                 <span className={styles['name']}>

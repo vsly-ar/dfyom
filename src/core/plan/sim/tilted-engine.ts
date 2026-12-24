@@ -24,7 +24,7 @@ import type { Move, Vec3 } from '../../toolpath/model'
 import { CutGrid } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import { FINDING_DEPTH } from '../../run/sim/stock-simulation'
-import type { PlanSimJob } from './job'
+import { sweeps, type PlanSimJob } from './job'
 
 /** Keyframes over the scope (a back seek sweeps at most 1/KEYFRAMES of it again). */
 const KEYFRAMES = 8
@@ -51,7 +51,7 @@ export interface RapidMark {
 export class TiltedPlanSimulation {
   private readonly model: TriDexel
   private readonly frame: SetupFrame
-  private readonly profiles: ToolProfile[]
+  private readonly profiles: (ToolProfile | undefined)[]
   /** The material seen along the tool axis in the frame (the truth's `sample` field, cut on). */
   private readonly seen: CutGrid
   /** The rapid marks by segment, ascending. */
@@ -75,7 +75,7 @@ export class TiltedPlanSimulation {
   ) {
     this.model = model
     this.frame = frame
-    this.profiles = job.tools.map(toolProfile)
+    this.profiles = job.tools.map((t) => (sweeps(t) ? toolProfile(t) : undefined))
     this.every = Math.max(KEYFRAME_MIN, Math.ceil(job.ends.length / KEYFRAMES))
     // the material from the frame's +w side (as `PosedStockRun.seen`): a rapid's removal is read here
     const field = model.heightField(frame, { mode: 'sample' })!

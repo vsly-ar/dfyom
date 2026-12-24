@@ -48,6 +48,18 @@ export interface UnitTool {
   readonly holder: HolderSizes | undefined
 }
 
+/** DF1366: the laser's name when `unit` draws with no tool in the spindle (a laser-only setup). */
+export const bareLaser = (
+  doc: Pick<ProjectDoc, 'unitSystem'>,
+  plan: PlanDTO,
+  unit: SimToolUnit | undefined,
+): string | undefined =>
+  unit?.toolId !== ''
+    ? undefined
+    : loadedPlanOf(doc, plan)
+        ?.machine.andThen((m) => m.laser)
+        .mapOr<string | undefined>(undefined, (l) => l.name)
+
 /** The tool `unit` cuts with, its stickout and holder; undefined when none or it does not load. */
 export function unitTool(
   doc: Pick<ProjectDoc, 'unitSystem'>,

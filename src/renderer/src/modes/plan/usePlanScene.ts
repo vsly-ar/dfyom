@@ -148,6 +148,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   usePlanSim((s) => s.key)
   const simJob = simTool === null ? undefined : sim.job()
   const simUnit = simJob === undefined ? undefined : playheadUnit(simJob.units, simTime)
+  const simBare = simUnit?.toolId === ''
   // SV4: the Show switches (view state, remembered per window)
   const [show] = useSimShow()
   const simHolder = simView && show.has('holder')
@@ -294,7 +295,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     // setup's as elsewhere
     const scoped = simView && simScope !== null
     const others = toolpaths.filter((_, i) => !simScopeOps.has(ids[i]!))
-    const toolShown = !simView || show.has('tool')
+    // DF1366: a setup that only lasers has no tool in the spindle
+    const toolShown = (!simView || show.has('tool')) && !simBare
     const shownTool = toolShown ? simTool : null
     const simHolderGhost = shownTool === null ? undefined : unitHolderGhost(simUnitTool, shownTool)
     const stockShown = !simView || show.has('stock')
@@ -372,6 +374,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     simView,
     drawingCovers,
     simTool,
+    simBare,
     simToolShape,
     simUnitTool,
     simScope,
