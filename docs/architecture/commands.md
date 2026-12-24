@@ -274,6 +274,27 @@ One plan edit makes the Plan window ask for the operations, the findings, the pe
 - **Over IPC** ([toolpath-tags.ts](../../src/main/toolpath-tags.ts)): the reply of `plan.toolpath.get` to a window names its toolpath by a tag; a window that sends the tag it holds gets the answer without the moves. Agents and the CLI always get the whole answer.
 - **In the window**: the plan's data is loaded once the pending changes of the revision are known, and a load that a newer revision replaced asks for no toolpaths. Toolpaths that did not change stay the same objects, and their lines and GPU buffers are made again only when a drawn toolpath changed.
 
+### Kept by content
+
+An edit makes a new plan record, so what is kept per record is computed again, also where the edit changes nothing of it. The costly steps inside the queries are therefore kept by their **content** (hardening DF1257, [kept-by-content.ts](../../src/core/plan/kept-by-content.ts); measured in [proposal-plan-worker.md](../plans/proposal-plan-worker.md#measured)):
+
+| Kept              | Key                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Touch-off spot    | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`)                                   |
+| Workholding check | The whole `CheckInput` of a setup's program, each operation's moves by the identity of their list; also the clamp terms of the stickouts (`keptMoveCheck`) |
+
+- **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Toolpath moves are too long to write out: their list stands for them, as moves are never changed in place and a regenerated toolpath is a new one. Setup links, the material check and the holder check have such keys of their own.
+- **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
+- **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
+
+### The pending set
+
+`project.pending.get`, `plan.operation.list` and each `plan.toolpath.get` read the pending changes ([apply.md](apply.md#what-is-pending)). The dispatcher keeps the last set while nothing it was derived from has changed (hardening DF1259): the document, the baseline, the marks of the open scan, and what the sources read besides.
+
+- **A source states what it reads** (`PendingSource.reads`): the `version` of the toolpath cache and of the library, which rise with every change that may alter an answer; the evaluation of each plan's part itself; the trusted-setup setting; the planner's flags. While one source states nothing, the set is derived on every read.
+- A set derived during a trap of the 2D library is not kept.
+- **Tests:** `kept-answers.test.ts` changes each of these with the document as it is and compares every source with itself before; whoever makes a source read something more adds it to `reads` and there.
+
 ## Long-running commands (jobs)
 
 - `dispatch` of a `job` returns `{ jobId }` once started; the queue is released immediately.

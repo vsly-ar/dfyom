@@ -202,8 +202,8 @@ export const APPLY_JOBS: readonly ApplyJob[] = [toolpathApplyJob]
 
 /**
  * Pending keys beyond the design diff (docs/architecture/apply.md#what-is-pending): the tool
- * re-choice after a library change or on open (X2 F6), then the plan ones. They are derived on
- * every read, so opening needs no consistency scan of its own (the registry's `openScan` stays
+ * re-choice after a library change or on open (X2 F6), then the plan ones. They are derived from
+ * the document as it is, so opening needs no consistency scan of its own (the registry's `openScan` stays
  * for later checks).
  */
 export const PENDING_SOURCES: readonly PendingSource[] = [

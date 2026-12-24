@@ -214,8 +214,8 @@ export interface ApplyJob {
  * Pending keys beyond the design diff (docs/architecture/apply.md#what-is-pending): plan inputs
  * of kept-current plans, `draft` plans that do not follow their part yet, changed library items
  * that `draft` plans copy. Derived from the current document, the baseline and services (library,
- * toolpath cache) on every pending read; `design` are the design keys already found. Pure and
- * cheap: unchanged records are skipped by reference.
+ * toolpath cache); `design` are the design keys already found. Pure: unchanged records are skipped
+ * by reference.
  */
 export interface PendingSource {
   readonly name: string
@@ -225,6 +225,13 @@ export interface PendingSource {
     design: readonly PendingChange[],
     ctx: Pick<QueryContext, 'services'>,
   ): readonly PendingChange[]
+  /**
+   * Everything `changes` reads besides its first three arguments: the services' versions, a value
+   * read from them, a flag; compared one by one (`Object.is`). The pending set is kept while the
+   * documents and these are the same. Without it the set is derived on every read.
+   * Doc: docs/architecture/commands.md#the-pending-set
+   */
+  reads?(doc: ProjectDoc, ctx: Pick<QueryContext, 'services'>): readonly unknown[]
 }
 
 /**

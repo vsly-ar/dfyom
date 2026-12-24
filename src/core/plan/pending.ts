@@ -9,7 +9,8 @@ import type { Services } from '../commands/context'
 import type { PendingSource } from '../commands/define'
 import { withBuiltinWorkholding } from '../library/workholding-builtins'
 import type { ProjectDoc } from '../project/document'
-import { machinedDoc } from './left-out'
+import { airTrimFlag, engagementFeedFlag, regionStackFlag, truthSeedFlag } from './flags'
+import { evaluationOf, machinedDoc } from './left-out'
 import { planOperationInputs } from './inputs'
 import { planFollowsPart, plansPart } from './plan-parts'
 import { UNKNOWN_OPERATION } from './labels'
@@ -221,6 +222,19 @@ function uncoveredChanges(
  */
 export const planInputPending: PendingSource = {
   name: 'plan.inputs',
+  reads: (doc, { services }) => [
+    services.toolpaths,
+    services.toolpaths?.version,
+    services.toolpaths?.trustSetup,
+    services.region2d,
+    // what `machinedDoc` reads of the evaluations
+    ...Object.keys(doc.plans).map((id) => evaluationOf(doc, id, services)),
+    // the planner's flags: the inputs read some, all are here
+    regionStackFlag.bands,
+    truthSeedFlag.adaptive,
+    engagementFeedFlag.on,
+    airTrimFlag.on,
+  ],
   changes(doc, baseline, _design, ctx) {
     if (doc.plans === baseline.plans) return []
     const out: PendingChange[] = []
@@ -243,6 +257,7 @@ export const planInputPending: PendingSource = {
  */
 export const draftPlanPending: PendingSource = {
   name: 'plan.draftFollow',
+  reads: (_doc, { services }) => [services.region2d],
   changes(doc, _baseline, design, ctx) {
     const parts = new Set(design.flatMap((c) => (c.partId === undefined ? [] : [c.partId])))
     return Object.values(doc.plans)
@@ -270,6 +285,7 @@ export const draftPlanPending: PendingSource = {
  */
 export const libraryPending: PendingSource = {
   name: 'plan.libraryFollow',
+  reads: (_doc, { services }) => [services.library, services.library?.version, services.region2d],
   changes(doc, _baseline, _design, ctx) {
     const library = ctx.services.library?.lookup
     if (library === undefined) return []

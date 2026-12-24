@@ -49,6 +49,7 @@ export class Library {
   )
   private readonly listeners = new Set<(c: LibraryChange) => void>()
   private tail: Promise<unknown> = Promise.resolve()
+  private changes = 0
 
   private constructor(private readonly storage: LibraryStorage) {}
 
@@ -67,8 +68,17 @@ export class Library {
       const slots = new Map<string, Slot>()
       for (const e of entries.unwrap()) slots.set(e.id, toSlot(kind, e))
       this.slots.set(kind, slots)
+      this.changes++
     }
     return Ok(undefined)
+  }
+
+  /**
+   * Rises whenever `list` or `lookup` may answer differently than before, also after a re-read that
+   * emits no `LibraryChange` (DF1259).
+   */
+  get version(): number {
+    return this.changes
   }
 
   list(kind: LibraryItemKind): LibraryListing {
@@ -221,7 +231,7 @@ export class Library {
         await this.reload(kind, id)
         return r.mapErr((e) => e.withContext('Library.remove', { kind, id }))
       }
-      this.kindSlots(kind).delete(id)
+      this.put(kind, id, undefined)
       this.emit({ kind, id, change: 'removed' })
       return r
     })
@@ -259,7 +269,7 @@ export class Library {
       await this.reload(item.kind, item.id) // show the current state after a conflict
       return r.mapErr((e) => e.withContext('Library.write', { kind: item.kind, id: item.id }))
     }
-    this.kindSlots(item.kind).set(item.id, { ok: true, item })
+    this.put(item.kind, item.id, { ok: true, item })
     return Ok(item)
   }
 
@@ -286,15 +296,21 @@ export class Library {
   private async reload(kind: LibraryItemKind, id: string): AsyncAppResult<Slot | undefined> {
     const r = await this.storage.get(kind, id)
     if (r.isErr()) return r
-    const slots = this.kindSlots(kind)
     const entry = r.unwrap()
     if (entry.isNone()) {
-      slots.delete(id)
+      this.put(kind, id, undefined)
       return Ok(undefined)
     }
     const slot = toSlot(kind, entry.unwrap())
-    slots.set(id, slot)
+    this.put(kind, id, slot)
     return Ok(slot)
+  }
+
+  /** The one place an item's slot changes (`undefined`: no such item). */
+  private put(kind: LibraryItemKind, id: string, slot: Slot | undefined): void {
+    if (slot === undefined) this.kindSlots(kind).delete(id)
+    else this.kindSlots(kind).set(id, slot)
+    this.changes++
   }
 
   private kindSlots(kind: LibraryItemKind): Map<string, Slot> {

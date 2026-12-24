@@ -28,6 +28,27 @@ const tp = (id: string, moves: number): Toolpath => ({
 })
 
 describe('ToolpathCache', () => {
+  it('DF1259: the version rises with whatever changes an answer, also through a pinned view', () => {
+    const c = createToolpathCache(10 * MOVE_BYTES)
+    const seen = [c.version]
+    const rises = (change: () => void) => {
+      change()
+      expect(c.version).toBeGreaterThan(seen.at(-1)!)
+      seen.push(c.version)
+    }
+    rises(() => c.set('plan-1', 'op-1', 'h1', tp('op-1', 3)))
+    rises(() => c.pinned().set('plan-1', 'op-2', 'h2', tp('op-2', 9))) // evicts h1
+    expect(c.has('h1')).toBe(false)
+    rises(() => c.remember('plan-2', 'op-1', 'h2'))
+    rises(() => c.clear())
+    expect([c.get('h2'), c.has('h2'), c.last('plan-1', 'op-1')]).toEqual([
+      undefined,
+      false,
+      undefined,
+    ])
+    expect(c.version).toBe(seen.at(-1))
+  })
+
   it('keys toolpaths by input hash and remembers the last one per plan operation', () => {
     const c = createToolpathCache()
     expect(c.get('h1')).toBeUndefined()
