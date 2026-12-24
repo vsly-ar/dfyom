@@ -269,6 +269,8 @@ interface Job {
   done: number
   /** Waiting at a tool change (last phase). */
   atToolChange: boolean
+  /** The line after the last wait for a tool or head change: Idle there, all before it is done. */
+  idleAt?: number
   /** DF234 LZ3: the head the change waited at goes to. */
   headTo?: 'spindle' | 'laser' | undefined
   /** DF712: the program's tool changes with their tools' identities. */
@@ -408,25 +410,24 @@ export function stoppedOperation(
   about: JobAbout,
   done: number,
   atToolChange: boolean,
-  changes: readonly number[] = [],
+  idleAt = 1,
 ): string | undefined {
-  return stoppedSection(about, done, atToolChange, changes)?.planOperationId
+  return stoppedSection(about, done, atToolChange, idleAt)?.planOperationId
 }
 
 /**
  * Plan workbench PW7: the section (`JobAbout.operations` entry) a run that ended stopped in, as
- * `stoppedOperation` finds it: an operation cut in sections starts more than once. `changes`: the
- * marker lines of the tool changes the run waits at. It goes on from one only once the machine is
- * Idle with nothing in the planner, so all before a passed one is finished (DF1302).
+ * `stoppedOperation` finds it: an operation cut in sections starts more than once. `idleAt`: the
+ * line the run last waited at with nothing in the planner (`Job.idleAt`): all before it is
+ * finished, also while the lines after the wait are not acknowledged yet (DF1302).
  */
 export function stoppedSection(
   about: JobAbout,
   done: number,
   atToolChange: boolean,
-  changes: readonly number[] = [],
+  idleAt = 1,
 ): JobAbout['operations'][number] | undefined {
-  const passed = changes.filter((line) => line <= done)
-  const line = atToolChange ? done + 1 : Math.max(1, done - PLANNER_LINES, ...passed.slice(-1))
+  const line = atToolChange ? done + 1 : Math.max(idleAt, done - PLANNER_LINES)
   let at = about.operations[0]
   for (const o of about.operations) {
     if (o.fromLine > line) break
@@ -1110,8 +1111,7 @@ export class MachineClient implements MachineService {
     }
     // the record's acknowledged lines are newer than the throttled progress (a pulled cable)
     const done = Math.max(job.done, rec?.progress.acknowledged ?? 0)
-    const changes = job.tools.filter((c) => c.pauses).map((c) => c.line)
-    const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange, changes)
+    const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange, job.idleAt)
     const op = section?.planOperationId
     const outcome = r.isOk() ? 'done' : r.unwrapErr().code === 'op.aborted' ? 'stopped' : 'failed'
     // DF135 C2: what the run finished, with what the run it resumed had (cut-state.md#marking)
@@ -2541,6 +2541,9 @@ export class MachineClient implements MachineService {
       case 'phase':
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
+        // the wait's own progress came just before it (DF138 F10)
+        if (this.job?.jobId === m.jobId && (m.phase === 'toolChange' || m.phase === 'headChange'))
+          this.job.idleAt = this.job.done + 1
         if (this.job?.jobId === m.jobId) this.job.headTo = m.headChange?.to
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
         // DF234 LZ4: the pause that asks for the tool out before the laser: not known any more

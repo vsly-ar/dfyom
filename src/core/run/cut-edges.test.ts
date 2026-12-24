@@ -42,7 +42,7 @@ async function rimmed(virtualCutMarks: boolean) {
   const of = (id: string) => operations.find((o) => o.designOperationIds.includes(id))!.id
   const [edge, outline] = [of(CHAMFER), of('profile1')]
   expectOk(await t.open({ prepare: true, timeScale: 50 }))
-  /** Runs the plan, to its end or until `lines` lines after the first of `stop`. */
+  /** Runs the plan, to its end or until `lines` lines after the tool change of `stop`. */
   const run = async (args: object = {}, stop?: string, lines = 0) => {
     let first: number | undefined
     const job = await t.job('run.job.start', { planId: t.planId, ...args })
@@ -52,7 +52,10 @@ async function rimmed(virtualCutMarks: boolean) {
     const at = () => {
       const now = t.status().job
       if (stop === undefined || now?.planOperationId !== stop) return false
-      first ??= now.line
+      // its lines begin with the retract before its tool change: GRBL may still cut the operation
+      // before it there, so that one is not finished until the run waits
+      if (now.phase === 'toolChange') first ??= now.line
+      if (first === undefined) return false
       return now.line >= first + lines
     }
     while (!ended && !at()) {
@@ -101,6 +104,27 @@ describe('the edges a run cut (DF1167)', () => {
     expect((await mark()).cutEdges).toBeUndefined()
     await run({ from: edge, piece: 'same' })
     expect((await mark()).cutEdges![CHAMFER]!.whole).toBe(true)
+  }, 120_000)
+
+  it('stopped as the run goes on from the chamfer’s tool change: the pocket is finished (DF1302)', async () => {
+    const { t, edge } = await rimmed(true)
+    const job = await t.job('run.job.start', { planId: t.planId })
+    const waiting = () => ['toolChange', 'programPause'].includes(t.status().job?.phase ?? '')
+    for (;;) {
+      expect(await waitFor(waiting)).toBe(true)
+      const now = t.status().job
+      const there = now?.phase === 'toolChange' && now.planOperationId === edge
+      expectOk(await t.run('run.job.continue', {}))
+      // at once: the lines after the wait are not acknowledged yet
+      if (there) break
+      expect(await waitFor(() => !waiting())).toBe(true)
+    }
+    expectOk(await t.run('job.abort', { jobId: job.jobId }))
+    expectErrCode(await job.result, 'op.aborted')
+    const pocketId = t.s
+      .plan(t.planId)
+      .setups[0]!.operations.find((o) => o.designOperationIds.includes('pocket1'))!.id
+    expect(t.status().lastRun).toMatchObject({ planOperationId: edge, finished: [pocketId] })
   }, 120_000)
 
   it('stopped after the chamfer and resumed there: all, from the run before', async () => {

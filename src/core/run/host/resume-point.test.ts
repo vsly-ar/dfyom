@@ -34,13 +34,13 @@ describe('resume point', () => {
     expect(stoppedOperation(about, 3, false)).toBe('a')
   })
 
-  it('counts back no further than the last tool change passed: the planner was empty there (DF1302)', () => {
-    const changes = [12, 41, 101]
-    expect(stoppedOperation(about, 41, false, changes)).toBe('b')
-    expect(stoppedOperation(about, 40, false, changes)).toBe('a')
-    expect(stoppedOperation(about, 102, false, changes)).toBe('c')
-    // no change between them: the planner may hold the one before
-    expect(stoppedOperation(about, 102, false, [12, 41])).toBe('b')
+  it('counts back no further than the last wait: the planner was empty there (DF1302)', () => {
+    expect(stoppedOperation(about, 41, false, 41)).toBe('b')
+    // gone on, the change's own line not acknowledged yet
+    expect(stoppedOperation(about, 40, false, 41)).toBe('b')
+    expect(stoppedOperation(about, 102, false, 101)).toBe('c')
+    // no wait between them: the planner may hold the one before
+    expect(stoppedOperation(about, 102, false, 41)).toBe('b')
   })
 
   it('at a tool change: the operation of that tool change', () => {
