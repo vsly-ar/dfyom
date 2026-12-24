@@ -85,38 +85,38 @@ describe('time and length by class of a tool run (DF225 U2)', () => {
     nonCutting: { seconds: travel, length: travel * 10 },
   })
   const links = {
-    // into setup positions 1 and 3; position 3 starts the next run
+    // into b and d; d starts the next run
     lowered: [
-      { index: 1, savedSeconds: 2, savedLength: 15 },
-      { index: 3, savedSeconds: 1, savedLength: 5 },
+      { into: 'b', savedSeconds: 2, savedLength: 15 },
+      { into: 'd', savedSeconds: 1, savedLength: 5 },
     ],
     raisedRuns: [
-      { index: 0, seconds: 0.5, length: 2 },
-      { index: 3, seconds: 4, length: 8 },
+      { planOperationId: 'a', seconds: 0.5, length: 2 },
+      { planOperationId: 'd', seconds: 4, length: 8 },
     ],
   }
 
   it('adds its toolpaths per class; links and raised runs change the non-cutting class only', () => {
-    expect(runClassStats([stats(10, 2, 3), stats(5, 1, 4)], links, [0, 1, 2])).toEqual({
+    expect(runClassStats([stats(10, 2, 3), stats(5, 1, 4)], links, ['a', 'b', 'c'])).toEqual({
       cutting: { seconds: 15, length: 150 },
       entry: { seconds: 3, length: 30 },
       // 7 s − 2 saved + 0.5 raised; 70 mm − 15 + 2
       nonCutting: { seconds: 5.5, length: 57 },
     })
     // a link into the run's first operation is not the run's; its raised run is
-    expect(runClassStats([stats(1, 1, 1)], links, [3]).nonCutting).toEqual({
+    expect(runClassStats([stats(1, 1, 1)], links, ['d']).nonCutting).toEqual({
       seconds: 5,
       length: 18,
     })
-    expect(runRaisedSeconds(links.raisedRuns, [3])).toBe(4)
-    expect(runRaisedSeconds(links.raisedRuns, [1, 2])).toBe(0)
+    expect(runRaisedSeconds(links.raisedRuns, ['d'])).toBe(4)
+    expect(runRaisedSeconds(links.raisedRuns, ['b', 'c'])).toBe(0)
   })
 
   it('is the toolpaths as generated while the links are unknown, and never below zero', () => {
-    expect(runClassStats([stats(1, 1, 1)], undefined, [0, 1])).toEqual(stats(1, 1, 1))
+    expect(runClassStats([stats(1, 1, 1)], undefined, ['a', 'b'])).toEqual(stats(1, 1, 1))
     expect(runClassStats([], undefined, [])).toEqual(stats(0, 0, 0))
-    const big = { lowered: [{ index: 1, savedSeconds: 99, savedLength: 99 }], raisedRuns: [] }
-    expect(runClassStats([stats(1, 1, 1)], big, [0, 1]).nonCutting).toEqual({
+    const big = { lowered: [{ into: 'b', savedSeconds: 99, savedLength: 99 }], raisedRuns: [] }
+    expect(runClassStats([stats(1, 1, 1)], big, ['a', 'b']).nonCutting).toEqual({
       seconds: 0,
       length: 0,
     })

@@ -210,6 +210,7 @@ const Material = z.strictObject({
   stock: Vec2Schema,
   origin: Vec2Schema,
   radius: z.number(),
+  entry: z.strictObject({ clearance: z.number(), margin: z.number() }),
   ground: Ground.exactOptional(),
   below: Below.exactOptional(),
   raw: Raw.exactOptional(),
@@ -220,6 +221,7 @@ const Material = z.strictObject({
       tool: ToolpathToolSchema,
       toolpath: ToolpathRef,
       skip: z.boolean().exactOptional(),
+      runs: z.literal(true).exactOptional(),
       before: Heights.exactOptional(),
       touch: z.literal(true).exactOptional(),
       measure: z.boolean().exactOptional(),
@@ -326,6 +328,7 @@ const LinksResult = z.strictObject({
   links: z.array(
     z.strictObject({
       index: z.number(),
+      from: z.number(),
       exit: Vec3Schema,
       entry: Vec3Schema,
       level: Bound,

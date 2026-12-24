@@ -98,6 +98,8 @@ export interface MaterialOperation {
   readonly toolpath: Toolpath
   /** Already cut (DF135) or not in the program: it lowers the field, it is not checked. */
   readonly skip?: boolean
+  /** DF1389: a skipped one the program runs all the same: the next operation starts where it ends. */
+  readonly runs?: true
   /** DF1314: what of its own cut an earlier run took already, gone when it starts. */
   readonly before?: HeightClaim
   /** DF1314: travel may come as near the material as it likes, but not touch it. */
@@ -251,7 +253,8 @@ function extentOf(tps: readonly Toolpath[], grow: number, size: readonly [number
 /**
  * The highest material within `radius` of the XY segment a–b, less the tool's lower surface at
  * its distance (`under`: a V-bit's cone clears the material beside its tip); −∞ when none. `raw`:
- * as travel counts it, an uneven raw face at its highest (DF1331).
+ * as travel counts it, an uneven raw face at its highest (DF1331). `ends`: without the cells wholly
+ * within that radius of a or b, the tool's own column at either end (as `corridorFloor`, DF1389).
  */
 function highest(
   f: StockHeights,
@@ -260,6 +263,7 @@ function highest(
   radius: number,
   under: (rho: number) => number = () => 0,
   raw = false,
+  ends = 0,
 ): number {
   if (!(radius > 0)) return -Infinity
   const c = f.cell
@@ -271,6 +275,8 @@ function highest(
   const dy = b[1] - a[1]
   const l2 = dx * dx + dy * dy
   const r2 = radius * radius
+  const own = (px: number, py: number) =>
+    (Math.abs(px) + c / 2) ** 2 + (Math.abs(py) + c / 2) ** 2 <= ends * ends
   let top = -Infinity
   for (let j = j0; j <= j1; j++) {
     const py = (f.j0 + j + 0.5) * c - a[1]
@@ -279,6 +285,7 @@ function highest(
       const h = raw ? f.standing(k) : f.top[k]!
       if (h <= top) continue
       const px = (f.i0 + i + 0.5) * c - a[0]
+      if (ends > 0 && (own(px, py) || own(px - dx, py - dy))) continue
       let t = l2 > 0 ? (px * dx + py * dy) / l2 : 0
       t = t < 0 ? 0 : t > 1 ? 1 : t
       const ex = px - t * dx
@@ -470,7 +477,7 @@ export function travelProbe(tool: ToolpathTool): TravelProbe {
 
 /**
  * The highest material a horizontal move a→b of the probe passes over (−∞ none), an uneven raw face
- * at its highest unless `raw` is false (DF1331).
+ * at its highest unless `raw` is false (DF1331). `ends`: `highest`.
  */
 export function travelTop(
   f: StockHeights,
@@ -478,8 +485,9 @@ export function travelTop(
   a: Vec3,
   b: Vec3,
   raw = true,
+  ends = 0,
 ): number {
-  return highest(f, a, b, probe.radius, probe.under, raw)
+  return highest(f, a, b, probe.radius, probe.under, raw, ends)
 }
 
 /** Where travel comes too close to the material. */
@@ -500,12 +508,13 @@ function breakOver(
   [a, b]: readonly [Vec3, Vec3],
   low: Vec3,
   margin: number,
+  ends = 0,
 ): TravelBreak | undefined {
   const limit = low[2] - margin
-  const flat = travelTop(f, probe, a, b, false)
+  const flat = travelTop(f, probe, a, b, false, ends)
   if (flat > limit + SLACK) return { at: low, material: flat, limit }
   if (f.raw === undefined) return undefined
-  const top = travelTop(f, probe, a, b)
+  const top = travelTop(f, probe, a, b, true, ends)
   return top > limit + SLACK ? { at: low, material: top, limit, raw: f.raw } : undefined
 }
 
@@ -550,6 +559,70 @@ export function entryBreak(
   return breakOver(f, probe, [m.to, m.to], m.to, touch ? 0 : APPROACH_MARGIN)
 }
 
+/** Where the program's operation before ended, and the tool that is in the spindle then (DF1389). */
+export interface CameFrom {
+  readonly at: Vec3
+  readonly tool: string
+}
+
+/**
+ * Where an operation's first move starts (DF1389): where the program's operation before ended.
+ * Undefined at the program's start and after a tool change: the post then knows no X, Y, only that
+ * the tool is at the clearance height.
+ */
+export const startOf = (came: CameFrom | undefined, tool: ToolpathTool): Vec3 | undefined =>
+  came?.tool === tool.id ? came.at : undefined
+
+const CLEAR_EPS = 1e-6
+
+/** The heights an operation is entered by (WCS, mm; DF1389). */
+export interface EntryHeights {
+  /** The setup's clearance height: where the program starts and a new tool goes on from. */
+  readonly clearance: number
+  /** The links' vertical margin: the setup's retract height. */
+  readonly margin: number
+}
+
+/**
+ * The way an operation's first move takes to its end (DF1389; a rapid's end itself is
+ * `entryBreak`'s). From a known `start` a rapid keeps what the links promise (`corridorFloor`): over
+ * the material on its way the links' margin, at most `TRAVEL_MARGIN`; under the tool at either end,
+ * and all along at the clearance height, which is the user's, it only may not touch. From an
+ * unknown one, a move that ends below the clearance height may cross any of the stock on its slant:
+ * all of it has to be lower. A fed move from a known start is any fed move (`travelBreak`).
+ */
+export function wayBreak(
+  f: StockHeights,
+  probe: TravelProbe,
+  start: Vec3 | undefined,
+  m: Move,
+  o: EntryHeights,
+  touch = false,
+): TravelBreak | undefined {
+  if (m.kind === 'drill') return undefined
+  const low = m.to[2] < o.clearance - CLEAR_EPS
+  if (start === undefined) {
+    if (!low) return undefined
+    const limit = m.to[2]
+    let flat = -Infinity
+    let raw = -Infinity
+    for (let k = 0; k < f.top.length; k++) {
+      flat = Math.max(flat, f.top[k]!)
+      if (f.raw !== undefined) raw = Math.max(raw, f.standing(k))
+    }
+    if (flat > limit + SLACK) return { at: m.to, material: flat, limit }
+    if (f.raw === undefined || raw <= limit + SLACK) return undefined
+    return { at: m.to, material: raw, limit, raw: f.raw }
+  }
+  if (m.kind !== 'rapid') return undefined
+  if (Math.abs(m.to[0] - start[0]) < 1e-9 && Math.abs(m.to[1] - start[1]) < 1e-9) return undefined
+  const lowest: Vec3 = m.to[2] <= start[2] ? m.to : start
+  const hit = breakOver(f, probe, [start, m.to], lowest, 0)
+  if (hit !== undefined || touch || (!low && start[2] >= o.clearance - CLEAR_EPS)) return hit
+  const margin = Math.min(o.margin, TRAVEL_MARGIN)
+  return breakOver(f, probe, [start, m.to], lowest, margin, probe.radius + FOOTPRINT_INSET)
+}
+
 /**
  * DF1331: the way into an operation at the clearance height, from where the one before ended
  * (`came`), over an uneven raw top. Nothing can raise it: the height is the user's.
@@ -581,14 +654,23 @@ export function materialHits(
 export function materialCheck(
   f: StockHeights,
   ops: readonly MaterialOperation[],
+  o: MaterialOptions = {},
 ): AppResult<MaterialCheck> {
-  return finish(checkingMaterial(f, ops))
+  return finish(checkingMaterial(f, ops, o))
+}
+
+export interface MaterialOptions {
+  /**
+   * DF1389: how operations are entered. Absent: only where a first rapid ends is checked.
+   */
+  readonly entry?: EntryHeights
 }
 
 /** `materialCheck` in pieces (`Stepped`), for the toolpath lane. */
 export function* checkingMaterial(
   f: StockHeights,
   ops: readonly MaterialOperation[],
+  o: MaterialOptions = {},
 ): Stepped<AppResult<MaterialCheck>> {
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
@@ -612,7 +694,7 @@ export function* checkingMaterial(
     return k < 0 ? -Infinity : f.standing(k)
   }
   // where the program's operation before ended
-  let came: Vec3 | undefined
+  let came: CameFrom | undefined
   for (const [index, op] of ops.entries()) {
     const moves = flat(op.toolpath)
     if (op.before !== undefined) {
@@ -627,6 +709,7 @@ export function* checkingMaterial(
         sides?.cut(op.tool, from, m)
         from = moveEnd(m)
       }
+      if (op.runs === true && from !== undefined) came = { at: from, tool: op.tool.id }
       yield* stands(index, op)
       continue
     }
@@ -643,6 +726,7 @@ export function* checkingMaterial(
     let cutting: MaterialHit | undefined
     let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
+    const start = startOf(came, op.tool)
     let at: Vec3 | undefined
     const deep =
       op.uncut === undefined ? undefined : yield* edgeDepth(f, op.tool, op.uncut, op.toolpath)
@@ -657,11 +741,15 @@ export function* checkingMaterial(
       if (n % MOVES_PER_STEP === 0) yield
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
+      // DF1389: a first move that is fed cuts from where the tool is
+      if (n === 0 && !rapid) at = start
       // one that is only the uneven raw top's gives way to one over the nominal stock
       if (travel === undefined || travel.raw !== undefined) {
         const broken =
           at === undefined
-            ? (entryBreak(f, probe, m, op.touch) ?? rawCrossing(f, probe, came, m))
+            ? (entryBreak(f, probe, m, op.touch) ??
+              (o.entry && wayBreak(f, probe, start, m, o.entry, op.touch)) ??
+              rawCrossing(f, probe, came?.at, m))
             : travelBreak(f, probe, at, m, op.touch)
         if (broken !== undefined && (travel === undefined || broken.raw === undefined))
           travel = { index, kind: 'travel', role, rapid, ...broken }
@@ -745,7 +833,7 @@ export function* checkingMaterial(
       }
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
-    came = at ?? came
+    if (at !== undefined) came = { at, tool: op.tool.id }
     const moved = (travel?.raw === undefined ? travel : undefined) ?? beside ?? travel
     if (moved !== undefined) hits.push(moved)
     const later = deep?.later ?? op.uncut?.places[0]?.later

@@ -60,6 +60,23 @@ async function apart() {
 }
 
 describe('a section that cuts nothing (DF1160)', () => {
+  it('is not linked: the way past it is the one before it, across, then down (DF1397)', async () => {
+    const { x, run, setupId } = await apart()
+    await x.s.run('plan.setup.update', { planId: x.planId, setupId, clampHeight: '0 mm' })
+    const e = expectOk(await run())
+    // two pockets, one tool run each way: every way between two sections is a link
+    expect(e.lowLinks).toBeGreaterThan(0)
+    const at = { X: 0, Y: 0, Z: 50 }
+    for (const line of e.lines) {
+      if (/^[(%]/.test(line) || line.includes('G53')) continue
+      const to = { ...at }
+      for (const [, k, v] of line.matchAll(/([XYZ])(-?[\d.]+)/g)) to[k as 'X'] = Number(v)
+      if (to.Z < at.Z && at.Z > 0)
+        expect(Math.hypot(to.X - at.X, to.Y - at.Y), line).toBeLessThan(5)
+      Object.assign(at, to)
+    }
+  })
+
   it('has no header line, no operation and no pass row; the simulation counts the same', async () => {
     const { x, open, flat, run, comments, setupId } = await apart()
     const e = expectOk(await run())

@@ -524,7 +524,11 @@ export function materialRequest(
     return {
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       toolpath: path ?? generated[i]!,
-      ...(path === undefined || (recut[i] === true && old === undefined) ? { skip: true } : {}),
+      ...(path === undefined
+        ? { skip: true }
+        : recut[i] === true && old === undefined
+          ? { skip: true, runs: true as const }
+          : {}),
       ...(old === undefined || old === 'unknown' ? {} : { before: old.sure }),
       ...(measure ? { measure: true } : {}),
       ...(uncut?.has(i) === true ? { uncut: uncut.get(i) } : {}),
@@ -545,6 +549,7 @@ export function materialRequest(
       ...ops.map((o) => o.tool.diameter / 2),
       ...earlier.map((b) => b.tool.diameter / 2),
     ),
+    entry: { clearance: first.setup.clearanceHeight, margin: first.setup.retractHeight },
     ...(tilt === undefined
       ? {}
       : {

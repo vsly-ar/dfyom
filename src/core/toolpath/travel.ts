@@ -17,6 +17,10 @@ import {
   travelBreak,
   travelProbe,
   travelTop,
+  startOf,
+  wayBreak,
+  type CameFrom,
+  type EntryHeights,
   type TravelProbe,
 } from './material-check'
 import type { Stepped } from '../workers/steps'
@@ -42,6 +46,8 @@ export interface TravelOperation {
    * whose as-cut start the field does not hold).
    */
   readonly skip?: boolean
+  /** DF1389: a skipped one the program runs all the same: the next operation starts where it ends. */
+  readonly runs?: true
 }
 
 /**
@@ -87,8 +93,7 @@ export interface TravelBlocked {
   readonly raw?: RawOff
 }
 
-export interface TravelOptions {
-  readonly clearance: number
+export interface TravelOptions extends EntryHeights {
   /** Levels are rounded up to this (mm; the links' level step). */
   readonly step: number
   /** The machine's max rate per axis (mm/min), for the added time; absent = not timed. */
@@ -158,8 +163,8 @@ const sameXY = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1
 /**
  * The travel pass over `f` (the stock as the setup starts: earlier setups of its face cut, see
  * `materialField`/`cutField`), cutting it as the program goes: a skipped operation lowers it, the
- * others are walked move by move (each starts where it is entered from, unknown, as the check). In
- * pieces (`Stepped`), as `planningLinks` runs it.
+ * others are walked move by move, each from where the program's one before ended (`startOf`, as the
+ * check). In pieces (`Stepped`), as `planningLinks` runs it.
  */
 export function* raiseTravel(
   f: StockHeights,
@@ -168,15 +173,20 @@ export function* raiseTravel(
 ): Stepped<TravelPass> {
   const raised: RaisedTravel[] = []
   const blocked: TravelBlocked[] = []
-  for (const [index, op] of ops.entries())
-    if (op.skip === true)
-      yield* f.cutting(
-        op.tool,
-        undefined,
-        op.toolpath.passes.flatMap((p) => p.moves),
-        -Infinity,
-      )
-    else yield* raiseOperation(f, op, index, o, raised, blocked)
+  let came: CameFrom | undefined
+  for (const [index, op] of ops.entries()) {
+    const end =
+      op.skip === true
+        ? yield* f.cutting(
+            op.tool,
+            undefined,
+            op.toolpath.passes.flatMap((p) => p.moves),
+            -Infinity,
+          )
+        : yield* raiseOperation(f, op, index, o, startOf(came, op.tool), raised, blocked)
+    if (end !== undefined && (op.skip !== true || op.runs === true))
+      came = { at: end, tool: op.tool.id }
+  }
   return {
     toolpaths: raisedToolpaths(
       ops.map((op) => op.toolpath),
@@ -229,9 +239,11 @@ function* raiseOperation(
   op: TravelOperation,
   index: number,
   o: TravelOptions,
+  /** Where its first move starts; undefined: only that it is at the clearance height. */
+  came: Vec3 | undefined,
   raised: RaisedTravel[],
   blocked: TravelBlocked[],
-): Stepped<void> {
+): Stepped<Vec3 | undefined> {
   const probe = travelProbe(op.tool)
   const feed = f.raw === undefined ? undefined : lowestFeed(op.toolpath)
   let stopped = false
@@ -246,13 +258,18 @@ function* raiseOperation(
   const flush = () => {
     if (run.length === 0) return
     let k = 0
-    // where the operation is entered from is unknown: its first rapid stays as it is, but its end
-    // keeps the approach margin (DF252: a recut's rapid down into what its claim says is air)
+    // the operation's first rapid stays as it is, but its end keeps the approach margin (DF252: a
+    // recut's rapid down into what its claim says is air) and its way there TV-1 (DF1389): else it
+    // goes by the clearance height, the one that is over the clamps too
     if (at === undefined) {
       const entry = run[0]!.move
       const b = entryBreak(f, probe, entry)
       const land = feed === undefined ? undefined : rawLanding(f, probe, entry.to, o.step)
-      if (land !== undefined && feed !== undefined && land <= o.clearance + EPS) {
+      const lands = land !== undefined && feed !== undefined && land <= o.clearance + EPS
+      const way = b === undefined || lands ? wayBreak(f, probe, came, entry, o) : undefined
+      if (way !== undefined && Math.min(entry.to[2], came?.[2] ?? Infinity) < o.clearance - EPS)
+        raised.push(byClearance(index, run[0]!.at, came, entry, lands ? land : undefined, feed, o))
+      else if (lands) {
         const over: Vec3 = [entry.to[0], entry.to[1], land]
         raised.push({
           index,
@@ -343,16 +360,18 @@ function* raiseOperation(
         continue
       }
       flush()
+      // DF1389: a first move that is fed cuts from where the tool is
+      if (i === 0) at = came
       // a fed non-cutting move is not raised (it is fed for a reason): one that breaks TV-1
       // stops the export
-      if (at !== undefined && m.kind !== 'drill') {
-        const b = travelBreak(f, probe, at, m)
+      if (m.kind !== 'drill') {
+        const b = at === undefined ? wayBreak(f, probe, at, m, o) : travelBreak(f, probe, at, m)
         if (b !== undefined)
           block({
             index,
             role: m.role,
             rapid: false,
-            from: at,
+            from: at ?? m.to,
             to: m.to,
             material: b.material,
             needed: b.material + (b.at[2] - b.limit),
@@ -362,6 +381,53 @@ function* raiseOperation(
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
   flush()
+  return at
+}
+
+/**
+ * DF1389: an operation's first rapid `entry` by the clearance height instead of straight from
+ * `came`: up there, across, down to its end, or to `land` over an uneven raw top and fed from there.
+ */
+function byClearance(
+  index: number,
+  start: number,
+  came: Vec3 | undefined,
+  entry: RapidMove,
+  land: number | undefined,
+  feed: number | undefined,
+  o: TravelOptions,
+): RaisedTravel {
+  const { to } = entry
+  const over: Vec3 = [to[0], to[1], o.clearance]
+  const down: Vec3 = land === undefined ? to : [to[0], to[1], land]
+  const fed = land !== undefined && feed !== undefined
+  const moves: (RapidMove | LineMove)[] = [
+    ...(came !== undefined && came[2] < o.clearance - EPS
+      ? [{ kind: 'rapid', to: [came[0], came[1], o.clearance], role: 'retract' } as const]
+      : []),
+    { kind: 'rapid', to: over, role: 'traverse' },
+    ...(down[2] < o.clearance - EPS
+      ? [{ kind: 'rapid', to: down, role: 'approach' } as const]
+      : []),
+    ...(fed ? [{ kind: 'line', to, feed, role: 'approach' } as const] : []),
+  ]
+  const before = came === undefined ? [] : [came]
+  const path = [...before, ...moves.filter((m) => m.kind === 'rapid').map((m) => m.to)]
+  const old = came === undefined ? [over, to] : [came, to]
+  return {
+    index,
+    from: came ?? over,
+    to,
+    level: o.clearance,
+    seconds:
+      (fed ? ((land - to[2]) / feed) * 60 : 0) +
+      rapidSeconds(path, o.rates, o.planner) -
+      rapidSeconds(old, o.rates, o.planner),
+    length:
+      polylineLength(came === undefined ? [over, to] : [came, ...moves.map((m) => m.to)]) -
+      polylineLength(old),
+    edit: { start, count: 1, moves },
+  }
 }
 
 /**

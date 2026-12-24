@@ -501,6 +501,26 @@ describe('planLinks', () => {
     expect(planLinks(ops, settings({ clampHeight: 0 })).links[0]!.low).toBe(true)
   })
 
+  it('over an operation already cut, a link rewrites the one before it (DF1397)', () => {
+    const cut = { ...op(pocket('b', 50, 30), D6), cut: true }
+    const ops = [op(pocket('a', 20, 30), D6), cut, op(pocket('c', 80, 30), D6)]
+    const r = planLinks(ops, settings({ clampHeight: 0 }))
+    expect(r.links).toMatchObject([{ from: 0, index: 2, low: true }])
+    // the cut one is not in the program: its toolpath stays as it is
+    expect(r.toolpaths[1]).toBe(cut.toolpath)
+    const moves = [r.toolpaths[0]!, r.toolpaths[2]!].flatMap((t) =>
+      t.passes.flatMap((p) => p.moves),
+    )
+    // no move goes across and down at once from above the stock
+    let at: Vec3 | undefined
+    for (const m of moves) {
+      const to = moveEnd(m)
+      if (at !== undefined && at[2] > 0 && to[2] < at[2])
+        expect([to[0], to[1]]).toEqual([at[0], at[1]])
+      at = to
+    }
+  })
+
   it('is deterministic and never slower', () => {
     const ops = [op(facing(), D6), op(pocket('a', 25, 30), D6), op(pocket('b', 75, 40), D6)]
     const a = planLinks(ops, settings())

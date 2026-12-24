@@ -33,7 +33,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppMode } from '../../../../core/modes'
 import type { UnitSystem } from '../../../../core/project/document'
-import { programToolpaths } from '../../../../core/toolpath/links'
+import { namedProgram } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { usePlanEvaluation, useRegion2d, useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
@@ -223,7 +223,11 @@ export function useRunScene(mode: AppMode): RunScene | null {
     if (read === null) return null
     const linked =
       read.current && edits !== null
-        ? programToolpaths(read.toolpaths, edits.lowered ?? [], edits.raisedRuns ?? [])
+        ? namedProgram(
+            read.toolpaths.map((toolpath, i) => ({ id: read.ids[i]!, toolpath })),
+            edits.lowered ?? [],
+            edits.raisedRuns ?? [],
+          )
         : read.toolpaths
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)

@@ -351,9 +351,9 @@ export const ERROR_CODES = {
   // Safe links (hardening DF64): docs/modes/safe-links.md#verification-on-the-virtual-machine
   'plan.links.collision': {
     severity: 'error',
-    title: 'Link too close to material',
+    title: 'Unsafe move between operations',
     userMessage:
-      'A link between operations would pass too close to the material. This is a bug: export with full retraction and report it.',
+      'A move between operations is not safe. This is a bug: set Retraction to Full, export again and report it.',
     retryable: false,
   },
   // Material-aware travel (hardening DF225 T1): docs/modes/safe-links.md#material-check-df224

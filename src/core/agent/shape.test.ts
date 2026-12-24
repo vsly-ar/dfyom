@@ -869,10 +869,18 @@ describe('plan.get', () => {
       setups: [{ ...plan.setups[0]!, operations: [tool('op1', 'pocket1'), tool('op2', 'drill1')] }],
     }
     const lowered = [
-      { index: 1, trim: 2, tail: [[0, 0, 2]], head: [[5, 5, 0]], savedSeconds: 4, savedLength: 16 },
+      {
+        from: 'op1',
+        into: 'op2',
+        trim: 2,
+        tail: [[0, 0, 2]],
+        head: [[5, 5, 0]],
+        savedSeconds: 4,
+        savedLength: 16,
+      },
     ]
     // DF225 U2: a raised run in op1 adds 2 s and 6 mm of non-cutting travel
-    const raisedRuns = [{ index: 0, seconds: 2, length: 6 }]
+    const raisedRuns = [{ planOperationId: 'op1', seconds: 2, length: 6 }]
     const links = {
       count: 1,
       low: 1,

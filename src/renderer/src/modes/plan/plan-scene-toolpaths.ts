@@ -16,7 +16,7 @@ import {
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
 import { machiningDTO } from '../../../../core/plan/passes/roughing'
-import { programToolpaths } from '../../../../core/toolpath/links'
+import { namedProgram } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { simOwner } from '../../../../core/plan/sim/job'
 import { laserWorkOf, notCut } from './model'
@@ -31,12 +31,12 @@ export interface SceneToolpaths {
   readonly ids: string[]
 }
 
-type ProgramArgs = Parameters<typeof programToolpaths>
+type ProgramArgs = Parameters<typeof namedProgram>
 
 /** DF1212: the last linked toolpaths per setup, the same objects for the same links. */
 const programs = new Map<
   string,
-  { readonly of: readonly Toolpath[]; readonly edits: string; readonly made: Toolpath[] }
+  { readonly of: ProgramArgs[0]; readonly edits: string; readonly made: Toolpath[] }
 >()
 
 function keptProgram(setupId: string, ...[of, lowered, raised]: ProgramArgs): Toolpath[] {
@@ -46,10 +46,10 @@ function keptProgram(setupId: string, ...[of, lowered, raised]: ProgramArgs): To
     last !== undefined &&
     last.edits === edits &&
     last.of.length === of.length &&
-    last.of.every((t, i) => t === of[i])
+    last.of.every((o, i) => o.id === of[i]?.id && o.toolpath === of[i].toolpath)
   )
     return last.made
-  const made = programToolpaths(of, lowered, raised)
+  const made = namedProgram(of, lowered, raised)
   programs.delete(setupId)
   programs.set(setupId, { of, edits, made })
   // a few setups are enough: the window shows one
@@ -98,16 +98,21 @@ export function sceneToolpaths(
   const links = data.links.find((l) => l.setupId === setup.id)?.links
   const lowered = links?.lowered ?? []
   const raised = links?.raisedRuns ?? []
+  const drawnIds = operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const generated = drawn.map((e) => e.toolpath as Toolpath)
   const linked =
     lowered.length + raised.length > 0 &&
     drawn.length === operations.length &&
     !outdated.some(Boolean)
-      ? keptProgram(setup.id, generated, lowered, raised)
+      ? keptProgram(
+          setup.id,
+          generated.map((toolpath, i) => ({ id: drawnIds[i]!, toolpath })),
+          lowered,
+          raised,
+        )
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
   const cut = cutIds(machiningDTO(plan))
-  const drawnIds = operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
   return {
     toolpaths: linked.filter(shown),
