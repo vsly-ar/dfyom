@@ -4,11 +4,23 @@
 // part, and the program is replayed on a stock and compared with it.
 // Spec: docs/architecture/geometry.md#bevels-on-the-real-edges
 import { describe, expect, it } from 'vitest'
-import { chamferMill } from '../toolpath/testing/fixtures'
+import { flankLayer } from '../geometry/chamfer-recess'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
-import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
+import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
+import { around, CELL, checked, cuts, partTops, SIZE, type Place } from './bevel-program.fixture'
 import { mill, vbitOnly } from './chamfer-recut.fixture'
-import { ball, cut, overPart, rect, roundingMill, vbit, type Run } from './chamfer-walls.fixture'
+import {
+  ball,
+  cut,
+  intoWalls,
+  overPart,
+  rect,
+  roundingMill,
+  segment,
+  vbit,
+  wall,
+  type Run,
+} from './chamfer-walls.fixture'
 import { CHAMFER, planOf, type Features } from './left-out.fixture'
 
 const build =
@@ -42,67 +54,16 @@ const fillet = (edgeOf: string): [string, object] => [
   'edgeBreak',
   { form: 'fillet', radius: '1', targets: [{ edgeOf }] },
 ]
-const SIZE = { length: 100, width: 60 }
-const CELL = 0.1
-
-/** The top of the evaluated part at every cell of the replay's heightmap (−∞: nothing there). */
-function partTops({
-  positions,
-  indices,
-}: {
-  positions: Float32Array
-  indices: Uint32Array
-}): Float64Array {
-  const [nx, ny] = [Math.round(SIZE.length / CELL), Math.round(SIZE.width / CELL)]
-  const tops = new Float64Array(nx * ny).fill(-Infinity)
-  const cell = (v: number) => v / CELL - 0.5
-  for (let t = 0; t < indices.length; t += 3) {
-    const corner = (k: number) => {
-      const i = indices[t + k]! * 3
-      return [positions[i]!, positions[i + 1]!, positions[i + 2]!] as const
-    }
-    const [a, b, c] = [corner(0), corner(1), corner(2)]
-    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    if (Math.abs(area) < 1e-7) continue
-    const range = (k: 0 | 1, n: number) => {
-      const v = [a[k], b[k], c[k]]
-      return [
-        Math.max(0, Math.ceil(cell(Math.min(...v)))),
-        Math.min(n - 1, Math.floor(cell(Math.max(...v)))),
-      ] as const
-    }
-    const [[i0, i1], [j0, j1]] = [range(0, nx), range(1, ny)]
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const [x, y] = [(i + 0.5) * CELL - a[0], (j + 0.5) * CELL - a[1]]
-        const u = (x * (c[1] - a[1]) - y * (c[0] - a[0])) / area
-        const v = ((b[0] - a[0]) * y - (b[1] - a[1]) * x) / area
-        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue
-        const z = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])
-        if (z > tops[j * nx + i]!) tops[j * nx + i] = z
-      }
-  }
-  return tops
-}
-
-const cone = { 'V-bit 4': chamferMill(4, 90, 0), 'V-bit 6': chamferMill(6, 90, 0) }
-const cuts = (text: string): Sweep[] =>
-  programCuts(text, {
-    ...cone,
-    'V-bit 12': chamferMill(12, 90, 0),
-    'Chamfer 12': chamferMill(12, 90, 0),
-  })
-
 /**
  * The exported program of `features` run on a stock: its rapids in material, how deep it goes into
  * the evaluated part (mm, beside steep places the grid cannot tell), and the area (mm²) that `last`
  * makes lower than the program without it.
  */
-async function replayed(features: Features, last: [string, object], diameter: string) {
+async function replayed(features: Features, last: [string, object], diameter: string, own = false) {
   const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
-  const p = await planOf([...features, last], { tools: [mill(diameter)] })
+  const p = await planOf([...features, last], { tools: [mill(diameter)], mill: !own })
   const { text } = await p.program()
-  const bare = await planOf(features, { tools: [mill(diameter)] })
+  const bare = await planOf(features, { tools: [mill(diameter)], mill: !own })
   const reference = sweptStock(cuts((await bare.program()).text), o)
   const stock = sweptStock([], o)
   const { rapidsInMaterial } = replay(stock, cuts(text), o)
@@ -146,6 +107,30 @@ function shankInStock(text: string): number {
       }
     }
   return deepest
+}
+
+/**
+ * The metal (mm²) each move of the V-bits takes at `x` between two places in Y, with its depth: the
+ * cross-section of a pass along a straight side.
+ */
+function sections(text: string, x: number, [from, to]: readonly [number, number]) {
+  const stock = sweptStock([], { size: SIZE, cell: CELL })
+  const [i, j0, j1] = [x, from, to].map((v) => Math.round(v / CELL)) as [number, number, number]
+  const column = () => {
+    let sum = 0
+    for (let j = j0; j < j1; j++) sum += stock.z[j * stock.nx + i]!
+    return sum * CELL
+  }
+  const out: { readonly z: number; readonly area: number }[] = []
+  for (const { tool, tp } of cuts(text))
+    for (const step of steps(tp)) {
+      if (step.move.kind === 'rapid') continue
+      const before = column()
+      for (const q of samples(step, CELL)) stock.stamp(tool, q)
+      const area = before - column()
+      if (tool.type === 'chamferMill' && area > 0.001) out.push({ z: step.move.to[2], area })
+    }
+  return out
 }
 
 describe('a pocket lowers the middle of a straight side (DF1330)', () => {
@@ -310,9 +295,9 @@ describe('an edge ends at a rounded corner beside a narrow strip (DF1329)', () =
 })
 
 /** A recess 3 mm deep, and a pocket 50 × 30 on its floor. */
-const recess = (length: string, x = 50): [string, object] => [
+const recess = (length: string, x = 50, width = '33'): [string, object] => [
   'pocket',
-  { depth: '3', shape: rect([x, 30], length, '33', { cornerRadius: '4.5' }), on: 'stock.top' },
+  { depth: '3', shape: rect([x, 30], length, width, { cornerRadius: '4.5' }), on: 'stock.top' },
 ]
 const inner: [string, object] = [
   'pocket',
@@ -343,11 +328,10 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
     expect(warnings.filter((w) => w.code === 'plan.edgeBreak')).toMatchObject([
       { rule: 'beside', severity: 'info', params: { length: tenth(beside!), width: 1.45 } },
     ])
-    // the V-bit leaves what lies beside the wall, and a little before it (DF1344)
     const left = warnings.filter((w) => w.code === 'plan.chamferPartly')
     expect(left).toMatchObject([{ rule: 'wall', severity: 'warning' }])
-    expect(left[0]!.params['sharp']).toBeGreaterThan(beside! - 1)
-    expect(left[0]!.params['sharp']).toBeLessThan(beside! + 20)
+    // the V-bit cuts it up to the wall (DF1344), in levels too (DF1345)
+    expect(left[0]!.params['sharp']).toBeLessThan(25)
     expect(overPart(r, CHAMFER, width).below).toBeLessThan(0.03)
   })
 
@@ -361,4 +345,121 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
     },
     60_000,
   )
+})
+
+// Before, the V-bit left all that lies beside the wall sharp
+describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)', () => {
+  const W = 2.4
+  it.each<[string, Features, string, Place[], number]>([
+    ['two sides', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 135],
+    ['three sides', [recess('61.5', 54.25), inner], 'pocket2', around(50, 30, 3, 1), 135],
+    ['an outline', [ledge, outline('4')], 'profile1', around(80, 40, 4, -1), 200],
+  ])(
+    '%s: the program makes the bevel of the part, and what stays sharp is what is said',
+    async (_name, f, edgeOf, places, gained) => {
+      const r = await replayed(f, chamfer(edgeOf, String(W)), '6', true)
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      const findings = r.p.findings()
+      expect(findings.filter((w) => w.severity === 'error')).toEqual([])
+      await r.p.generate()
+      const said = r.p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+        sharp: number
+        of: number
+      }
+      const length = (await checked(r.p, places, W)).sharp
+      expect(said.of - said.sharp).toBeGreaterThan(gained)
+      expect(length).toBeLessThan(said.sharp + 0.5)
+      // at each of the four ends the V-bit's radius takes up to 1.5 mm of the corner, which is not counted
+      expect(length).toBeGreaterThan(said.sharp - 4 * 1.5)
+    },
+    60_000,
+  )
+
+  // DF1345: one place at the wall reaches down to the edge at any width, only in more levels
+  it.each<[string, Features, string, Place[], number, string, number, boolean]>([
+    ['two sides', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 135, '4', 3, true],
+    [
+      'three sides',
+      [recess('61.5', 54.25), inner],
+      'pocket2',
+      around(50, 30, 3, 1),
+      135,
+      '3',
+      2.4,
+      false,
+    ],
+    ['a wide bevel', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 130, '4', 4, false],
+    ['an outline', [ledge, outline('4')], 'profile1', around(80, 40, 4, -1), 200, '4', 2.4, false],
+  ])(
+    'in levels, %s: the same',
+    async (_name, f, edgeOf, places, gained, diameter, width, alone) => {
+      const p = await planOf([...f, chamfer(edgeOf, String(width))], {
+        mill: false,
+        tools: [mill(diameter)],
+      })
+      if (alone) await vbitOnly(p)
+      await p.generate()
+      const findings = p.findings()
+      expect(findings.filter((w) => w.severity === 'error')).toEqual([])
+      const said = findings.find((w) => w.code === 'plan.chamferPartly')!.params as {
+        sharp: number
+        of: number
+      }
+      const r = await checked(p, places, width)
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      expect(said.of - said.sharp).toBeGreaterThan(gained)
+      expect(r.sharp).toBeLessThan(said.sharp + 0.5)
+      expect(r.sharp).toBeGreaterThan(said.sharp - 4 * 1.5)
+    },
+    60_000,
+  )
+
+  // the feeds of a bevel in levels are made for p²·t of metal a pass, p one level's depth (`flankLayer`)
+  it.each<[string, string, number, number, boolean]>([
+    ['just over the cone, the wall as far off as it reaches', '4', 2.05, 1.9, false],
+    ['the same with its roughing', '4', 2.05, 1.9, true],
+    ['4 mm wide', '4', 4, 1.9, true],
+    ['one level', '6', 2.4, 1.5, false],
+  ])(
+    '%s: no pass takes more than its feeds are made for',
+    async (_name, d, width, off, rough) => {
+      const p = await planOf(
+        [recess('70', 50, (30 + 2 * off).toFixed(1)), inner, chamfer('pocket2', String(width))],
+        { mill: false, tools: [mill(d)] },
+      )
+      if (!rough) await vbitOnly(p)
+      const { text } = await p.program()
+      const taken = sections(text, 50, [40, 45 + off + 0.05])
+      const most = flankLayer({ width, angle: 90 }, { diameter: Number(d) })
+      // the stretch at the wall is cut
+      expect(taken.at(-1)!.z).toBeLessThan(-3 - width - 0.05)
+      // (the sum of 0.1 mm columns)
+      expect(Math.max(...taken.map((x) => x.area))).toBeLessThan(most + 0.05)
+    },
+    60_000,
+  )
+
+  it('keeps off the walls, the floor and the other side of the hole, shank and all', async () => {
+    const tool = vbit('6')
+    const r = await cut(CHAMFER, tool, build([recess('70'), inner, chamfer('pocket2', '2.4')]))
+    // deep and shifted: beside both long walls
+    const deep = r
+      .toolpath!.passes.flatMap((p) => p.moves)
+      .filter((m) => m.kind === 'line' && Math.abs(m.to[2] + 6.92) < 0.01)
+    expect(deep.length).toBeGreaterThan(4)
+    const walls = [
+      // the recess, 3 mm deep: above the bevel's end at its foot
+      ...wall(
+        [...segment([19.5, 13.5], [80.5, 13.5]), ...segment([19.5, 46.5], [80.5, 46.5])],
+        -3.85,
+        0,
+      ),
+      // the hole below its bevel, and its floor
+      ...wall([...segment([28, 15], [72, 15]), ...segment([28, 45], [72, 45])], -12, -5.41),
+      ...wall([...segment([25, 18], [25, 42]), ...segment([75, 18], [75, 42])], -12, -5.41),
+    ]
+    expect(intoWalls(r.toolpath!, r.mill, walls)).toBeLessThan(0.01)
+  })
 })

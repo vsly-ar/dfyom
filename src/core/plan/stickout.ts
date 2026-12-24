@@ -31,6 +31,7 @@ import {
 } from '../library/stickout'
 import type { Tool } from '../library/tool'
 import { Quantity } from '../quantity/quantity'
+import { HOLDER_STOCK_MARGIN } from '../stock/clearance'
 import { setupWcs, toWcs } from '../toolpath/wcs'
 import { WIDEN_SHARE } from '../toolpath/widen-slot'
 import { toolpathTool } from '../toolpath/inputs'
@@ -79,6 +80,8 @@ export interface StickoutCause {
 export interface OperationNeed {
   readonly needed: number
   readonly cause: StickoutCause
+  /** The deepest the tip goes below the highest stock around it (mm), in any of its setups. */
+  readonly cut?: number
 }
 
 /** A tool's stickout in the plan (mm). */
@@ -453,10 +456,11 @@ function needIn(
   const own: OperationNeed = {
     needed: depth + STICKOUT_CLEARANCE,
     cause: { kind: 'cut', planOperationId: op.id },
+    cut: depth,
   }
   const clamp =
     setup === undefined ? undefined : clampNeed(plan, op, setup, base, cut, tool, depth, port)
-  return clamp === undefined || clamp.needed <= own.needed + 1e-9 ? own : clamp
+  return clamp === undefined || clamp.needed <= own.needed + 1e-9 ? own : { ...clamp, cut: depth }
 }
 
 /** `needIn` over the operation's own setup and those of its tile copies. */
@@ -470,9 +474,11 @@ function needOf(
     s.operations.some((o) => o.id === op.id || o.tileOf === op.id),
   )
   if (setups.length === 0) return needIn(plan, op, undefined, tool, port)
-  return setups
-    .map((s) => needIn(plan, op, s, tool, port))
-    .reduce((a, b) => (b.needed > a.needed + 1e-9 ? b : a))
+  const needs = setups.map((s) => needIn(plan, op, s, tool, port))
+  return {
+    ...needs.reduce((a, b) => (b.needed > a.needed + 1e-9 ? b : a)),
+    cut: Math.max(...needs.map((n) => n.cut ?? 0)),
+  }
 }
 
 const machined = new WeakMap<LoadedPlan, LoadedPlan>()
@@ -576,6 +582,23 @@ export const operationNeeds = (
   plan: LoadedPlan,
   port: Region2dPort | undefined,
 ): ReadonlyMap<string, OperationNeed> => planNeeds(plan, port).byOperation
+
+/**
+ * DF1344: how much deeper than its deepest cut `op` may go with the stickout it runs with (mm, ≥ 0,
+ * rounded down): the nut stays `HOLDER_STOCK_MARGIN` over the stock. Workholding is not in it: the
+ * toolpath keeps the holder off it place by place (`KeepOut`).
+ */
+export function stickoutSpare(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+  port: Region2dPort | undefined,
+): number {
+  const cut = operationNeeds(plan, port).get(op.id)?.cut
+  if (op.tool === undefined || cut === undefined) return 0
+  return toolStickout(plan, op.tool, port).mapOr(0, (s) =>
+    Math.max(0, Math.floor((s.stickout - cut - HOLDER_STOCK_MARGIN) * 100) / 100),
+  )
+}
 
 /**
  * The stickout `op` runs with: its tool's in the plan. With a `candidate` tool (`plan.tool.suggest`)

@@ -108,6 +108,9 @@ export function chamferEdges(
     faces,
     part: Float32Array.from(kept),
     waste: Float32Array.from(cut),
+    ...(!fillet && runs.some((r) => r.beside !== undefined)
+      ? { beside: runs.map((r) => r.beside ?? []) }
+      : {}),
     ...(fillet ? { own: { of: Uint32Array.from(tags), runs: runs.map((r) => bit(r.face)) } } : {}),
   }
 }

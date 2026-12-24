@@ -45,7 +45,7 @@ import {
   type DecorSpec,
   type OperationEvaluation,
 } from './evaluate'
-import { toolStickout } from './stickout'
+import { stickoutSpare, toolStickout } from './stickout'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
@@ -76,11 +76,12 @@ import type { MaterialBand, MaterialCover, TabLift } from '../geometry/through-d
 import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
-import type { Vec2 } from '../geometry/model'
+import { isLoopChamfer, type Vec2 } from '../geometry/model'
 import { uncovered, type CutStretches } from '../geometry/cut-stretches'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
-import type { LabelledPart } from '../geometry/part-edges'
+import { wallsBeside } from '../geometry/edge-walls'
+import type { LabelledPart, PartEdge } from '../geometry/part-edges'
 import { cutAsCircle, edgesCutBefore } from './cut-edges'
 import { edgeRunsOf, loopBevelsOf, partMeshOf, runsKey, type EdgeRuns } from './edge-runs'
 import type { KeepOut } from '../toolpath/keep-out'
@@ -221,6 +222,13 @@ export interface PlanOperationInput {
    * hash cut the same bevel. Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
    */
   readonly older?: { readonly inputHash: string; readonly same: boolean }
+  /**
+   * DF1344: where a wall stands nearer to an edge than the bevel is wide: how much deeper than its
+   * usual ring the V-bit may go for its stickout (`drop`, mm), and the setup's workholding, which it
+   * keeps off there; absent = no such wall. With `edges` in the hash.
+   * Doc: docs/modes/edge-chamfers.md#up-to-the-wall
+   */
+  readonly atWall?: { readonly drop: number; readonly keepOut?: KeepOut }
   /** RE7: with `edges`: the finished part from the same evaluation (its design is in the hash). */
   readonly partMesh?: LabelledPart
   /**
@@ -499,6 +507,28 @@ export function planErrorSplit(
     else skipped.push({ planOperationId: id, error: findingsError(plan, own, where).unwrapErr() })
   }
   return Ok({ ready, skipped })
+}
+
+/** A setup's workholding as zones a toolpath keeps out of; undefined without items. */
+const zonesOf = (h: ReturnType<typeof setupWorkholding>): KeepOut | undefined =>
+  h.prisms.length === 0
+    ? undefined
+    : {
+        zones: h.prisms.map((p) => ({ itemId: p.itemId, footprint: p.footprint, zMax: p.zMax })),
+        margin: h.margin,
+      }
+
+/** DF1344: whether a wall stands beside `runs` nearer than bevel `id` is wide. */
+function wallNearer(
+  plan: LoadedPlan,
+  id: string,
+  runs: readonly PartEdge[],
+  port: Region2dPort | undefined,
+): boolean {
+  if (!runs.some((r) => r.beside !== undefined)) return false
+  const g = planGeometry(plan, port).get(id)
+  if (g?.kind !== 'chamfer' || !isLoopChamfer(g) || g.radius !== undefined) return false
+  return wallsBeside(runs, g.width) !== undefined
 }
 
 /**
@@ -786,6 +816,16 @@ function computeInputs(
       const known = edgesCutBefore(plan.dto.design.part, id)
       return known === undefined ? [] : [[id, known] as const]
     })
+    const drop =
+      own.plane === undefined && ownRuns.some(([id, runs]) => wallNearer(plan, id, runs, port))
+        ? stickoutSpare(plan, op, port)
+        : undefined
+    const atWallIn = (h: ReturnType<typeof setupInput>['holding']) => {
+      const keepOut = zonesOf(h)
+      return drop === undefined
+        ? {}
+        : { atWall: { drop, ...(keepOut === undefined ? {} : { keepOut }) } }
+    }
     // DF1318: the tool of a recut Line's groove (`asCutTops`), when the mark names another one than
     // the design's: no other part of the hash has the mark
     const grooves = e.ops.flatMap((o) => {
@@ -795,7 +835,7 @@ function computeInputs(
         ? []
         : [[o.id, by] as const]
     })
-    const served = (plain: string, clamped: boolean) => {
+    const served = (plain: string, clamped: boolean, atWall: ReturnType<typeof atWallIn>) => {
       const before = grooves.length === 0 ? plain : hashJson({ key: plain, grooves })
       const withAbsent = (key: string) =>
         absentKey === undefined ? key : hashJson({ key, absent: absentKey })
@@ -806,6 +846,7 @@ function computeInputs(
               key: before,
               edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]),
               ...(marks.length === 0 ? {} : { cutBefore: marks }),
+              ...atWall,
             })
       const generationHash = withAbsent(key)
       const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
@@ -813,7 +854,7 @@ function computeInputs(
       const mark = clamped ? CLAMPS_STATED : ''
       const older = {
         inputHash: withAbsent(before),
-        same: e.ops.every((o) => loopBevels?.has(o.id) === true),
+        same: drop === undefined && e.ops.every((o) => loopBevels?.has(o.id) === true),
       }
       return {
         generationHash: generationHash + mark,
@@ -871,20 +912,12 @@ function computeInputs(
     const stockEdge =
       e.kind === 'chamfer' && e.ops.some((o) => o.kind === 'chamfer' && isStockEdgeId(o.edgeOf))
     const keepOutOf = (h: typeof holding): KeepOut | undefined =>
-      (e.kind === 'facing' ||
-        e.kind === 'pocket' ||
-        e.kind === 'surfaceFinish' ||
-        widening ||
-        stockEdge) &&
-      h.prisms.length > 0
-        ? {
-            zones: h.prisms.map((p) => ({
-              itemId: p.itemId,
-              footprint: p.footprint,
-              zMax: p.zMax,
-            })),
-            margin: h.margin,
-          }
+      e.kind === 'facing' ||
+      e.kind === 'pocket' ||
+      e.kind === 'surfaceFinish' ||
+      widening ||
+      stockEdge
+        ? zonesOf(h)
         : undefined
     const keepOut = keepOutOf(holding)
     const widenAids = widening ? setupAidCapsules(plan, own) : undefined
@@ -988,6 +1021,7 @@ function computeInputs(
       ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
       ...(ownRuns.length === 0 ? {} : { edges: new Map(ownRuns) }),
       ...(ownRuns.length === 0 || partMesh === undefined ? {} : { partMesh }),
+      ...atWallIn(holding),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(cutBefore.size === 0 ? {} : { cutBefore }),
@@ -1022,6 +1056,7 @@ function computeInputs(
               ? chain
               : hashJson({ chain, keepOut }),
         clampsStated(own, holding),
+        atWallIn(holding),
       ),
     }
     if (asked(op.id)) out.push(input)
@@ -1044,12 +1079,14 @@ function computeInputs(
         setup: si.setup,
         ...(before === undefined ? {} : { previousPlanOperationId: before.id }),
         ...(k === undefined ? {} : { keepOut: k }),
+        ...atWallIn(si.holding),
         ...(c.setup.tile === undefined
           ? {}
           : { tileClip: tileClipOf(c.setup.tile, si.zero, tileDeferred(c.setup, c.op.id)) }),
         ...served(
           k === undefined ? hash : hashJson({ hash, keepOut: k }),
           clampsStated(c.setup, si.holding),
+          atWallIn(si.holding),
         ),
       })
     }

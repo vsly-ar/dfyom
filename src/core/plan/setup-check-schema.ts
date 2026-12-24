@@ -13,13 +13,18 @@ import type { TiltGeometry } from '../geometry/plane'
 import { RegionSchema, Vec2Schema, Vec3Schema } from '../geometry/schemas'
 import type { MaterialCheck } from '../toolpath/material-check'
 import type { Toolpath } from '../toolpath/model'
-import { TravelEditMoveSchema, ToolpathSpotSchema, ToolpathToolSchema } from '../toolpath/schemas'
+import {
+  FootprintSchema,
+  TravelEditMoveSchema,
+  ToolpathSpotSchema,
+  ToolpathToolSchema,
+} from '../toolpath/schemas'
 import { MARGIN_SIDES } from '../toolpath/slope-finish'
 import type { TiltGround, TiltTruth } from '../toolpath/tilt'
 import type { SetupWcs, WcsRotation, WorkZero } from '../toolpath/wcs'
 import type { AsCutStamp } from './in-process-stock'
 import type { SetupCheckRequest, SetupCheckResult } from './setup-check'
-import type { Footprint, Prism } from './workholding/obstacles'
+import type { Prism } from './workholding/obstacles'
 
 /** A number that may be infinite (`z.number()` refuses that): no floor, no limit. */
 const Bound = z.custom<number>((v) => typeof v === 'number' && !Number.isNaN(v), 'a number')
@@ -114,12 +119,6 @@ const Tilt = exactSchema<TiltGeometry>()(
   }),
 )
 
-const FootprintSchema = exactSchema<Footprint>()(
-  z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('polygon'), points: z.array(Vec2Schema) }),
-    z.strictObject({ kind: z.literal('circle'), center: Vec2Schema, radius: z.number() }),
-  ]),
-)
 const PrismSchema = exactSchema<Prism>()(
   z.strictObject({
     itemId: z.string(),

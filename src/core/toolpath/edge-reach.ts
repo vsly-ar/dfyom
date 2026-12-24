@@ -9,6 +9,7 @@ import { closestOnChains } from '../geometry/2d/measure'
 import type { Loop } from '../geometry/2d/model'
 import { overlap, type Along } from '../geometry/cut-stretches'
 import { EdgeTopIndex } from '../geometry/edge-top'
+import type { FootSegment } from '../geometry/edge-walls'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { FILLET_LIFT, filletToolParts, type FilletTool } from '../geometry/fillet-tool'
 import { TipFloor, type TipProfile, type Triangles } from '../geometry/tip-floor'
@@ -36,6 +37,8 @@ export interface ChamferEdges {
   readonly waste: Triangles
   /** DF1168, a fillet: what of `part` the tool is lifted off beside a slope; the rest is in its way. */
   readonly own?: OwnFaces
+  /** DF1344: per run the feet of the walls beside it (`PartEdge.beside`); absent: none. */
+  readonly beside?: readonly (readonly FootSegment[])[]
 }
 
 /** The surfaces beside a fillet's edges that belong to it: the faces it breaks and its round. */
@@ -232,6 +235,11 @@ export class EdgeReach {
   /** The height beside `p` a ring of a level bevel is moved to along the edges of line `line`. */
   heightAt(p: Vec2, line: number): number {
     return this.heights.get(line)?.at(p) ?? this.top
+  }
+
+  /** The connected edges run `i` is of. */
+  lineOf(i: number): number {
+    return this.lines[i]!
   }
 
   /** RE8: whether the face beside line `line` climbs. */

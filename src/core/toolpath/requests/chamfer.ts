@@ -24,7 +24,8 @@ import {
 import type { ChamferEdges } from '../edge-reach'
 import { grooveEdge } from '../groove-runs'
 import { chamferEdges } from './chamfer-edges'
-import { keepOutZones } from '../keep-out'
+import { envelopeOf } from '../holder-envelope'
+import { heldItems, keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
 import { chamferTipOffset, coneOf, takesBevelRough } from '../../plan/strategy'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
@@ -122,6 +123,36 @@ function tipOffsetFor(
     tool,
     wanted,
   ).offset
+}
+
+/**
+ * DF1344: what bounds the V-bit of `op` beside a wall nearer than the bevel is wide: the air the cuts
+ * before leave under the edge, and how far it is set out (`PlanOperationInput.atWall`), and the workholding it keeps off.
+ */
+function atWallOf(
+  { input, wcs }: RequestContext,
+  op: EdgeChamferOperation,
+): Pick<EdgeChamferStrategy, 'atWall'> {
+  const air = input.tipRooms?.get(op.id)?.air
+  if (input.atWall === undefined || air === undefined || input.tool.type !== 'chamferMill')
+    return {}
+  const usual = op.width / Math.tan((op.angle * Math.PI) / 360)
+  const depth = Math.min(air, op.tipLimit ?? Infinity, usual + input.atWall.drop)
+  const shank = input.tool.shankDiameter.mapOr(0, (q) => q.canonical) / 2
+  if (depth <= usual || input.bevelRough?.role === 'rough') return {}
+  const wide = shank > input.tool.diameter.canonical / 2 + 1e-6
+  const { keepOut } = input.atWall
+  const held =
+    keepOut === undefined
+      ? {}
+      : {
+          held: {
+            items: heldItems(keepOut, wcs),
+            margin: keepOut.margin,
+            parts: envelopeOf(input),
+          },
+        }
+  return { atWall: { depth, ...(wide ? { shank } : {}), ...held } }
 }
 
 /**
@@ -273,6 +304,7 @@ export function chamferRequest(
                     ...(tipOffset > 0 ? { tipOffset } : {}),
                     // DF1338: a groove that is still solid
                     ...(slot === undefined ? {} : { slot }),
+                    ...atWallOf(ctx, operation),
                   },
                 },
               ],
