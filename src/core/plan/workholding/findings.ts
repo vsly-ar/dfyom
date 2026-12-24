@@ -13,12 +13,14 @@ import { isStockEdgeId } from '../../design/operation'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
+import type { GeneratorRequest } from '../../toolpath/request'
 import { setupWcs, toWcs } from '../../toolpath/wcs'
 import { setupZero } from '../alignment'
 import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
 import type { PlanOperationInput } from '../inputs'
+import { keptByContent } from '../kept-by-content'
 import { aidName, planOpLabel } from '../labels'
 import { milledOperations } from '../aids'
 import type { LoadedPlan } from '../plan'
@@ -26,7 +28,7 @@ import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PlanStickout } from '../stickout'
 import { offBedSide } from './bed-bolts'
 import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
-import type { CheckOperation, Collision } from './check'
+import type { CheckInput, CheckOperation, Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
 import { adaptiveUnusedFindings } from '../adaptive-unused'
@@ -203,6 +205,24 @@ const KIND_WORD: Readonly<Record<Collision['kind'], string>> = {
 
 const PART_WORD = { nut: 'collet nut', body: 'spindle body' } as const
 
+/** What a setup's program is checked against; undefined: neither an item nor a fixture plate. */
+export function moveCheckInput(
+  h: SetupWorkholding,
+  operations: readonly CheckOperation[],
+): CheckInput | undefined {
+  const plate = h.items.find((i) => i.kind === 'base' && i.type === 'fixturePlate')
+  if (h.prisms.length === 0 && plate === undefined) return undefined
+  return {
+    operations,
+    prisms: h.prisms,
+    margin: h.margin,
+    clearanceZ: h.clearance,
+    ...(plate === undefined
+      ? {}
+      : { fixturePlate: { itemId: plate.id, stockBottom: -h.stock.thickness } }),
+  }
+}
+
 /**
  * The collision findings of one setup's program (`operations` in machining order, the final moves
  * of every operation of the setup, in the setup frame as `checkOperations` gives them). Their
@@ -219,16 +239,9 @@ export function moveFindings(
   const plate = h.items.find((i) => i.kind === 'base' && i.type === 'fixturePlate')
   // BH8: on a fixture plate the stock does not sit on the spoilboard (its breakthrough is an error)
   const inserts = plate === undefined ? bedInsertFindings(plan, setup, h, operations, zero) : []
-  if (h.prisms.length === 0 && plate === undefined) return inserts
-  const { check: result, terms } = keptMoveCheck({
-    operations,
-    prisms: h.prisms,
-    margin: h.margin,
-    clearanceZ: h.clearance,
-    ...(plate === undefined
-      ? {}
-      : { fixturePlate: { itemId: plate.id, stockBottom: -h.stock.thickness } }),
-  })
+  const input = moveCheckInput(h, operations)
+  if (input === undefined) return inserts
+  const { check: result, terms } = keptMoveCheck(input)
   const label = (id: string) => {
     const op = setup.operations.find((o) => o.id === id)
     return op === undefined ? 'An operation' : planOpLabel(plan.dto.design.part, op)
@@ -493,6 +506,9 @@ export function stickoutReason(
   }
 }
 
+type Uncut = GeneratorRequest['unmachined']
+const keptUnmachined = keptByContent<Uncut>({ entries: 1024, chars: 2 ** 20 })
+
 /**
  * `plan.workholding.unmachined`: per facing or pocket, one finding for the material the keep-out
  * leaves under every item it goes around (design review R13, D75: one per item read as if an
@@ -509,9 +525,12 @@ export function unmachinedFindings(
   const out: PlanWarning[] = []
   for (const input of inputs) {
     if (input.keepOut === undefined) continue
-    const request = toGeneratorInputs(input, port)
-    if (request.isErr()) continue
-    const list = request.unwrap().unmachined
+    // the key covers all that the request, and so a toolpath kept under it, is made of
+    const list = keptUnmachined(
+      input.inputHash,
+      () => toGeneratorInputs(input, port).mapOr<Uncut>(undefined, (r) => r.unmachined),
+      port,
+    )
     if (list === undefined || list.length === 0) continue
     const setup = plan.setups.find((s) => s.id === input.setup.id)
     if (setup === undefined) continue

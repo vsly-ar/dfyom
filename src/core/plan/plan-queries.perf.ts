@@ -1,6 +1,6 @@
 /**
  * What the Plan window asks after one edit, of a plan with 56 operations (hardening DF1219), and
- * the warning list with every toolpath current, against the limits of the slices KE1–KE3 in
+ * the warning list with every toolpath current, against the limits of the slices KE1–KE3 and KE5 in
  * docs/plans/proposal-plan-worker.md#slices (measured there at a load of 5 or less). Run:
  * `npm run perf`.
  */
@@ -36,15 +36,15 @@ function ask(p: QueryPlan): Record<string, number> {
 
 it('answers the queries of an edit, and the warning list again, within the limits', async () => {
   const p = await queryPlan(LARGE)
+  // the window has shown the findings before it generates
+  p.query('plan.warning.list')
   await p.generate()
   const op = p.pocketOps()[25]!.id
   const report = (name: string, ms: number) => console.log(`${name.padEnd(40)} ${ms.toFixed(1)} ms`)
   console.log(`${p.ops().length} operations`)
 
-  report(
-    'warnings, first after Generate',
-    timed(() => p.query('plan.warning.list')),
-  )
+  const first = timed(() => p.query('plan.warning.list'))
+  report('warnings, first after Generate', first)
   const again = median(Array.from({ length: 5 }, () => timed(() => p.query('plan.warning.list'))))
   report('warnings, asked again', again)
 
@@ -64,5 +64,6 @@ it('answers the queries of an edit, and the warning list again, within the limit
   // the slices' limits are for the bundled code; vitest's runs about a third slower
   expect(of('warnings')).toBeLessThan(220) // KE1: 170, before it 287
   expect(again).toBeLessThan(140) // KE2: 100, before it 550
+  expect(first).toBeLessThan(265) // KE5: 200, before it 3 600
   expect(of('toolpaths')).toBeLessThan(25) // KE3: 15, before it 66
 })

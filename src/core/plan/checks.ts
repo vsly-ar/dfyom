@@ -41,6 +41,7 @@ import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
 import { shapeCentre } from '../design/anchor'
+import { STICKOUT_CLEARANCE, type UsableStickout } from './workholding/envelope'
 
 export const PLAN_WARNING_CODES = [
   'plan.check',
@@ -578,20 +579,7 @@ export const drillPoint = (tool: Tool): number =>
       Math.tan((tool.pointAngle.mapOr(118, (q) => q.canonical) * Math.PI) / 360)
     : 0
 
-/**
- * Room above the stock top the stickout needs beyond the deepest cut (mm): the collet nut
- * (research 2026-11-24 § 3: 31 mm cut + ~5 mm). Doc:
- * docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
- */
-export const STICKOUT_CLEARANCE = 5
-
-/** How far out a tool may be set (mm, `usableStickout`). */
-export interface UsableStickout {
-  /** Clear of its flutes (DF707), at most `max`. */
-  readonly min: number
-  /** Its max stickout: the entered one, else with `MIN_GRIP_SHANKS` left in the collet. */
-  readonly max: number
-}
+export { STICKOUT_CLEARANCE, type UsableStickout }
 
 /** The stickouts a tool can be told to take in a remedy (mm); the collet depth is not read here. */
 export function usableStickout(tool: Parameters<typeof toolLengthsOf>[0]): UsableStickout {

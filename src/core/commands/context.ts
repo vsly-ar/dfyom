@@ -19,6 +19,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { MachineService } from '../run/service'
 import type { GcodeFiles } from '../run/gcode-file'
 import type { SourceFiles } from '../design/import-source'
+import type { Logger } from '../../shared/logging'
 import type { AsyncAppResult, Option } from '../../shared/result'
 
 /**
@@ -72,6 +73,8 @@ export interface Timers {
  */
 export interface Services {
   readonly workers: WorkerPort
+  /** For what a command works around and so cannot return (docs/conventions/logging.md); absent = not logged. */
+  readonly log?: Logger
   /**
    * Automatic part evaluation (docs/architecture/workers.md#automatic-evaluation-after-design-edits);
    * absent = no geometry warnings (`evaluation: 'pending'`) and `design.part.evaluate` fails.

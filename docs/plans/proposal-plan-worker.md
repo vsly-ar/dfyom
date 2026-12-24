@@ -1,6 +1,6 @@
 # Proposal: a responsive Plan mode with many toolpaths
 
-Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1–KE3) · Tracked as hardening [DF1219](hardening.md#intake-user-feedback-goes-here), slices DF1257–DF1263 (done ones in the [log](hardening-log.md#intake-rows)) · Before it: DF1212 ([log](hardening-log.md#intake-rows), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1–KE3, KE5) · Tracked as hardening [DF1219](hardening.md#intake-user-feedback-goes-here), slices DF1257–DF1263 (done ones in the [log](hardening-log.md#intake-rows)) · Before it: DF1212 ([log](hardening-log.md#intake-rows), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
 
 DF1219: with many toolpaths an edit in Plan mode keeps the main process busy for about 0.8 s, in pieces of up to 0.25 s. The row suggests moving the plan queries to a worker.
 
@@ -111,6 +111,18 @@ Joining the window's queries into one call gains little: they already share what
 - **An edit during the check** changes the key, so the result is simply not found. Aborting the job aborts the task.
 - **Steps:** both checks walk move by move and must yield at least every 50 ms ([workers.md](../architecture/workers.md)). Today they do not.
 - **The job ends later** by the time of the checks. The window freezes for that time today, so the findings appear no later.
+
+**Built 2026-12-23** (DF1261): [workers.md](../architecture/workers.md#the-checks-of-new-toolpaths-ke5). The answers go into the caches the queries already read, under a key made and with toolpaths held before the task is posted. Two answers that were still made anew by each reading are kept too: the material left under clamps, and the library tools a roughing pass may take. Measured with `plan-check.perf.ts` through a real worker (vitest's unbundled code, load 15–27, best of 5):
+
+| Operations                                                                        | 18       | 56       |
+| --------------------------------------------------------------------------------- | -------- | -------- |
+| First `plan.warning.list` after Generate, before (same computer, load ≈ 14, once) | 2 172 ms | 4 291 ms |
+| … now                                                                             | 9 ms     | 28 ms    |
+| Longest hold of the main thread by the checks (request, clone, answer)            | 10 ms    | 26 ms    |
+| Longest step of the task                                                          | 16 ms    | 15 ms    |
+| The task: Generate ends later by it                                               | 1.1 s    | 3.2 s    |
+
+The first reading of a plan whose findings were never asked for still searches its touch-off spots (DF1328), and the generation itself still holds the main thread for the air trim's early-out (DF1327).
 
 ### Consistency
 

@@ -13,12 +13,14 @@
 import type { Vec2 } from '../../geometry/model'
 import type { Move, Vec3 } from '../../toolpath/model'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../../toolpath/stats'
-import { STICKOUT_CLEARANCE, type UsableStickout } from '../checks'
-import { toolEnvelope, type HolderSizes } from './envelope'
+import { finish, type Stepped } from '../../workers/steps'
+import { STICKOUT_CLEARANCE, toolEnvelope, type HolderSizes, type UsableStickout } from './envelope'
 import { distanceBound, segmentDistance, type Prism } from './obstacles'
 
 /** Chord sagitta of arcs in the check (mm). */
 export const ARC_TOLERANCE = 0.001
+/** Moves the stepped checks take between two steps. */
+export const CHECKED_PER_STEP = 64
 /** A gap this much under the margin still counts as kept (offset precision of the 2D port). */
 export const GAP_TOLERANCE = 0.01
 
@@ -166,6 +168,11 @@ export function below(s: Segment, z: number): { a: Vec3; b: Vec3 } | undefined {
 
 /** Every move of the program against the prisms; never fails. */
 export function checkWorkholding(input: CheckInput): WorkholdingCheck {
+  return finish(checkingWorkholding(input))
+}
+
+/** `checkWorkholding` in pieces (`Stepped`), for the toolpath lane. */
+export function* checkingWorkholding(input: CheckInput): Stepped<WorkholdingCheck> {
   const { margin, clearanceZ } = input
   const prisms = input.prisms.map((p) => ({ ...p, bound: distanceBound(p.footprint) }))
   const collisions: Collision[] = []
@@ -183,7 +190,8 @@ export function checkWorkholding(input: CheckInput): WorkholdingCheck {
     const R = envelope[0]!.radius
     const holder = envelope.slice(1)
     const moves = checkMoves(op)
-    moves.forEach((m, index) => {
+    for (const [index, m] of moves.entries()) {
+      if (index % CHECKED_PER_STEP === 0) yield
       const from = pos
       pos = m.to
       // from an unknown position (program start, after a pause): the end point only
@@ -311,7 +319,7 @@ export function checkWorkholding(input: CheckInput): WorkholdingCheck {
           }
         }
       }
-    })
+    }
   }
   return { collisions, collisionCount: count, close, breakthrough, minGap }
 }

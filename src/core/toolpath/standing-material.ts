@@ -13,6 +13,7 @@
 import type { ToolpathTool, Vec2 } from './model'
 import type { StockHeights } from './stock-heights'
 import { toolProfile } from './tool-profile'
+import { finish, type Stepped } from '../workers/steps'
 
 /** Height slack (mm): the field's and a tool deflection's worth, below which nothing stands. */
 export const STANDING_SLACK = 0.2
@@ -111,6 +112,10 @@ function edgeDistance2(rings: FloorTarget['rings'], x: number, y: number): numbe
   return best
 }
 
+type Standing = Omit<MaterialStanding, 'index'>
+/** Cells looked at per piece. */
+const CELLS_PER_STEP = 256
+
 /**
  * What stands on `t`'s floor in the field as `tool`'s operation left it: the clearing's fault
  * first, else the finish's; `cuts`: whether the operation has any cutting move.
@@ -120,7 +125,17 @@ export function standingMaterial(
   tool: ToolpathTool,
   t: FloorTarget,
   cuts: boolean,
-): Omit<MaterialStanding, 'index'> | undefined {
+): Standing | undefined {
+  return finish(findingStanding(f, tool, t, cuts))
+}
+
+/** `standingMaterial` in pieces (`Stepped`), for the toolpath lane. */
+export function* findingStanding(
+  f: StockHeights,
+  tool: ToolpathTool,
+  t: FloorTarget,
+  cuts: boolean,
+): Stepped<Standing | undefined> {
   const c = f.cell
   const { nx, ny } = f
   const [z0, gx, gy] = t.plane
@@ -136,7 +151,8 @@ export function standingMaterial(
   const least = t.leave + slack + (cuts && !t.last ? t.step : t.scallop)
   const high: number[] = []
   const wall = t.wall + c * Math.SQRT1_2
-  for (let j = 0; j < ny; j++)
+  for (let j = 0; j < ny; j++) {
+    yield
     for (let i = 0; i < nx; i++) {
       const k = j * nx + i
       if (mask[k] === 0 || !(f.top[k]! > floor(i, j) + least)) continue
@@ -146,6 +162,7 @@ export function standingMaterial(
       if (edgeDistance2(t.rings, x, y) < wall * wall) continue
       high.push(k)
     }
+  }
   if (high.length === 0) return undefined
 
   // how low the tool can go over a cell: on the floor + leave inside the region, on what stands
@@ -191,9 +208,10 @@ export function standingMaterial(
   const reach = (i: number, j: number, z: number): boolean =>
     disc.some((d) => tipAt(i + d.di, j + d.dj) + d.s <= z)
 
-  const patch = (over: number): Omit<MaterialStanding, 'index' | 'kind' | 'blocks'> | undefined => {
+  const patch = function* (over: number): Stepped<Omit<Standing, 'kind' | 'blocks'> | undefined> {
     const left = new Set<number>()
-    for (const k of high) {
+    for (const [index, k] of high.entries()) {
+      if (index % CELLS_PER_STEP === 0) yield
       const i = k % nx
       const j = (k - i) / nx
       if (f.top[k]! > floor(i, j) + t.leave + over && reach(i, j, f.top[k]! - over)) left.add(k)
@@ -228,18 +246,18 @@ export function standingMaterial(
     return { height, at, excess, area: best.length * c * c, box: [lo, hi] }
   }
 
-  const step = t.step > 0 ? patch(t.step + slack) : undefined
+  const step = t.step > 0 ? yield* patch(t.step + slack) : undefined
   const blocks =
     step !== undefined && step.area >= (t.later ? STANDING_AREA_CUT : STANDING_AREA) - 1e-9
   if (!cuts) {
-    const all = step !== undefined && blocks ? step : patch(t.scallop + slack)
+    const all = step !== undefined && blocks ? step : yield* patch(t.scallop + slack)
     return all === undefined || all.area < STANDING_AREA_CUT
       ? undefined
       : { kind: 'noCut', blocks, ...all }
   }
   if (blocks) return { kind: 'clearing', blocks: true, ...step }
   if (!t.last) return undefined
-  const rest = patch(t.scallop + slack)
+  const rest = yield* patch(t.scallop + slack)
   return rest === undefined || rest.area < STANDING_AREA
     ? undefined
     : { kind: 'floor', blocks: false, ...rest }

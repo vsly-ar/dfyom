@@ -6,6 +6,7 @@
  * rises above its envelope). Pure, headless, float64.
  * Doc: docs/modes/safe-links.md#in-process-stock-height-field, #clamps
  */
+import { finish, type Stepped } from '../workers/steps'
 import type { StockRect } from './beside-stock'
 import type { Move, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcSweep, expandDrill } from './stats'
@@ -13,6 +14,9 @@ import { reachSurface, toolProfile } from './tool-profile'
 
 /** Cell size of the field (mm), anchored at the setup's WCS origin. */
 export const STOCK_CELL = 0.5
+
+/** Moves a stepped sweep takes between two steps: far under 50 ms, also of a facing's long rows. */
+export const MOVES_PER_STEP = 8
 
 /** Largest Z change of one stamped piece of a sloped move or helix (mm). */
 const Z_STEP = 0.1
@@ -253,13 +257,37 @@ export class StockHeights {
     moves: readonly Move[],
     through: number,
   ): Vec3 | undefined {
+    return this.lower(this.stamper(tool), from, moves, through)
+  }
+
+  /** `cut` in pieces of `MOVES_PER_STEP` moves (`Stepped`): the same field. */
+  *cutting(
+    tool: ToolpathTool,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+    through: number,
+  ): Stepped<Vec3 | undefined> {
+    const stamp = this.stamper(tool)
+    let at = from
+    for (let k = 0; k < moves.length; k += MOVES_PER_STEP) {
+      at = this.lower(stamp, at, moves.slice(k, k + MOVES_PER_STEP), through)
+      yield
+    }
+    return at
+  }
+
+  private lower(
+    stamp: Stamper,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+    through: number,
+  ): Vec3 | undefined {
     const pieces: Piece[] = []
     let at = from
     for (const m of moves) at = feedPieces(at, m, pieces)
-    const stamp = this.stamper(tool)
     for (const p of pieces) {
       this.stamp(stamp, p, 'top')
-      if (p.zMin <= through + 1e-6) this.pin(tool.diameter / 2, p)
+      if (p.zMin <= through + 1e-6) this.pin(stamp.R, p)
     }
     return at
   }
@@ -276,14 +304,28 @@ export class StockHeights {
     clearance: number,
     stickout?: number,
   ): Vec3 | undefined {
-    const pieces: Piece[] = []
-    let at = from
-    for (const m of moves) at = feedPieces(at, m, pieces)
+    return finish(this.clearing(tool, from, moves, clearance, stickout))
+  }
+
+  /** `clear` in pieces, as `cutting`. */
+  *clearing(
+    tool: ToolpathTool,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+    clearance: number,
+    stickout?: number,
+  ): Stepped<Vec3 | undefined> {
     const stamp = this.stamper(tool)
-    for (const p of pieces) {
-      if (p.z > AT_TOP) continue
-      if (stickout !== undefined && p.zMin + stickout < clearance) continue
-      this.stamp(stamp, p, 'floor')
+    let at = from
+    for (let k = 0; k < moves.length; k += MOVES_PER_STEP) {
+      const pieces: Piece[] = []
+      for (const m of moves.slice(k, k + MOVES_PER_STEP)) at = feedPieces(at, m, pieces)
+      for (const p of pieces) {
+        if (p.z > AT_TOP) continue
+        if (stickout !== undefined && p.zMin + stickout < clearance) continue
+        this.stamp(stamp, p, 'floor')
+      }
+      yield
     }
     return at
   }
@@ -294,11 +336,20 @@ export class StockHeights {
    * lowers the clamp floor (the part filled that column from there up).
    */
   clearPart(radius: number, zFrom: number, moves: readonly Move[]): void {
-    const pieces: Piece[] = []
-    let at: Vec3 | undefined
-    for (const m of moves) at = feedPieces(at, m, pieces)
+    finish(this.clearingPart(radius, zFrom, moves))
+  }
+
+  /** `clearPart` in pieces, as `cutting`. */
+  *clearingPart(radius: number, zFrom: number, moves: readonly Move[]): Stepped<void> {
     const stamp: Stamper = { R: radius, flat: true, surface: () => 0 }
-    for (const p of pieces) if (p.z <= AT_TOP) this.stamp(stamp, { ...p, z: p.z + zFrom }, 'floor')
+    let at: Vec3 | undefined
+    for (let k = 0; k < moves.length; k += MOVES_PER_STEP) {
+      const pieces: Piece[] = []
+      for (const m of moves.slice(k, k + MOVES_PER_STEP)) at = feedPieces(at, m, pieces)
+      for (const p of pieces)
+        if (p.z <= AT_TOP) this.stamp(stamp, { ...p, z: p.z + zFrom }, 'floor')
+      yield
+    }
   }
 
   /**

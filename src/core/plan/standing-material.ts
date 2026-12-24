@@ -21,15 +21,15 @@ import { flippedSide, SLOPE_BREAKOUT, slopeZ } from '../geometry/slope'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { REWORK_MARGIN } from '../geometry/through-depth'
 import { cutTargets, toolpathTool } from '../toolpath/inputs'
-import { cutsMaterial, type MaterialOperation } from '../toolpath/material-check'
+import { cutsMaterial } from '../toolpath/material-check'
 import { STOCK_CELL } from '../toolpath/stock-heights'
 import type { Toolpath } from '../toolpath/model'
 import type { MarginSide } from '../toolpath/slope-finish'
-import type { FloorTarget, MaterialStanding } from '../toolpath/standing-material'
+import type { MaterialStanding } from '../toolpath/standing-material'
 import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
+import type { FloorData } from './floor-target'
 import type { PlanOperationInput } from './inputs'
-import { pointDistance } from './workholding/obstacles'
 import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** Chord tolerance of the region's outline (mm): well within a field cell. */
@@ -54,6 +54,12 @@ export const stepdownOf = (input: PlanOperationInput): number =>
     ...[input.feeds, ...input.passFeeds].map((f) => f.fields.stepdown.mapOr(0, (v) => v.value)),
   )
 
+/** The floors an operation is read against, and whether it cuts at all. */
+export interface SetupFloors {
+  readonly floors: readonly FloorData[]
+  readonly cuts: boolean
+}
+
 /**
  * Per index of `all` (a setup's operations or sections in machining order): the floors to read the
  * stock against once it is cut. An operation cut in sections is read after its last one. One not in
@@ -67,8 +73,8 @@ export function setupFloors(
   wcs: SetupWcs,
   part: PartDTO,
   port: Region2dPort | undefined,
-): ReadonlyMap<number, Pick<MaterialOperation, 'floors' | 'cuts'>> {
-  const out = new Map<number, Pick<MaterialOperation, 'floors' | 'cuts'>>()
+): ReadonlyMap<number, SetupFloors> {
+  const out = new Map<number, SetupFloors>()
   if (port === undefined) return out
   const recut = recutUnits(part)
   const owners = all.map((x) => new Set(shapesFloor(x) ? x.operations.map(ownerOf) : []))
@@ -86,7 +92,7 @@ export function setupFloors(
     const geometry = cutTargets(input, port)
     if (geometry.isErr()) continue
     const { ops, lift } = geometry.unwrap()
-    const floors = read.flatMap((o): FloorTarget[] => {
+    const floors = read.flatMap((o): FloorData[] => {
       const g = ops.find((x) => x.id === o.id)
       if (g?.kind !== 'pocket' && g?.kind !== 'facing') return []
       const last = !all.some((_, j) => j > i && owners[j]!.has(ownerOf(o)))
@@ -131,7 +137,7 @@ function floorTarget(
     last,
     rework,
   }: { readonly later: boolean; readonly last: boolean; readonly rework: number },
-): FloorTarget | undefined {
+): FloorData | undefined {
   const s = input.strategy
   // a clipped facing leaves stock on purpose, and says so (`workAreaClip`)
   if (s.kind === 'facing' && s.workAreaClip !== undefined) return undefined
@@ -155,7 +161,6 @@ function floorTarget(
   )
   if (rings.length === 0) return undefined
   const keepOut = input.keepOut
-  const zero = wcs.zero ?? [0, 0]
   const clip = input.tileClip
   const margin = finish ? (input.decor?.params.margin ?? 0) : 0
   const sides = (margin > 0 ? (input.decor?.params.marginSides ?? []) : []).map((x) =>
@@ -170,26 +175,12 @@ function floorTarget(
   }
   // what the pass margin and the tool's own width leave at a side
   const reach = margin + tool.diameter
-  // no cell past the stock's edge: nothing stands there, and the floor's plane runs on
   const face: FaceRect = input.setup.tilt?.stock ?? localStock(input.setup.direction, sizeOf(input))
-  const [u0, v0] = face.at ?? [0, 0]
-  const half = STOCK_CELL / 2 - 1e-6
-  const within = (x: number, y: number): boolean => {
-    if (clip !== undefined) {
-      const along = clip.axis === 0 ? x : y
-      if (along < Math.max(clip.from ?? -Infinity, clip.reachFrom)) return false
-      if (along > Math.min(clip.to ?? Infinity, clip.reachTo)) return false
-    }
-    const [u, v] = fromWcs([x, y], wcs)
-    if (u < u0 + half || u > u0 + face.length - half) return false
-    if (v < v0 + half || v > v0 + face.width - half) return false
-    const short: Record<MarginSide, boolean> = {
-      uMin: u < box.uMin + reach,
-      uMax: u > box.uMax - reach,
-      vMin: v < box.vMin + reach,
-      vMax: v > box.vMax - reach,
-    }
-    return !sides.some((k) => short[k])
+  const short: Record<MarginSide, number> = {
+    uMin: box.uMin + reach,
+    uMax: box.uMax - reach,
+    vMin: box.vMin + reach,
+    vMax: box.vMax - reach,
   }
   return {
     rings,
@@ -208,16 +199,23 @@ function floorTarget(
     later,
     // a slope without a finish keeps the clearing's steps, and says so (`slopeSteps`)
     last: last && (finish || slope === undefined),
+    wcs,
+    face: { at: face.at ?? [0, 0], length: face.length, width: face.width },
+    ...(clip === undefined
+      ? {}
+      : {
+          range: {
+            axis: clip.axis,
+            from: Math.max(clip.from ?? -Infinity, clip.reachFrom),
+            to: Math.min(clip.to ?? Infinity, clip.reachTo),
+          },
+        }),
+    margins: sides.map((side) => ({ side, at: short[side] })),
     ...(keepOut === undefined || keepOut.zones.length === 0
       ? {}
       : {
-          // footprints are in the setup frame, the field in the WCS
-          blocked: (x: number, y: number, grow: number) =>
-            keepOut.zones.some(
-              (z) => pointDistance(z.footprint, [x + zero[0], y + zero[1]]) < keepOut.margin + grow,
-            ),
+          keepOut: { footprints: keepOut.zones.map((z) => z.footprint), margin: keepOut.margin },
         }),
-    within,
   }
 }
 

@@ -39,6 +39,13 @@ import { createStlParser, STL_LIMITS, StlPositions, type StlSummary } from '../d
 import { svgImportTask } from '../import/svg/task'
 import { dxfImportTask } from '../import/dxf/task'
 import { stepImportTask } from '../import/step/task'
+import {
+  checkingNewToolpaths,
+  type SetupCheckRequest,
+  type SetupCheckResult,
+} from '../plan/setup-check'
+import { SetupCheckRequestSchema, SetupCheckResultSchema } from '../plan/setup-check-schema'
+import { runSteps } from './steps'
 import { readFontTask } from '../text/font-task'
 import {
   evaluatePart,
@@ -989,6 +996,20 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
   },
 }
 
+/**
+ * The checks of one setup's new toolpaths (KE5, docs/architecture/workers.md#the-checks-of-new-toolpaths-ke5):
+ * what the first `plan.warning.list` after Generate would compute on the main process. The host
+ * keeps the answers by their content (lane-check.ts).
+ */
+export const planCheckTask: WorkerTask<SetupCheckRequest, SetupCheckResult> = {
+  name: 'plan.check',
+  lane: 'toolpath',
+  input: SetupCheckRequestSchema,
+  output: SetupCheckResultSchema,
+  timeoutMs: 120_000,
+  run: (input, ctl) => runSteps(checkingNewToolpaths(input), ctl.steps),
+}
+
 export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   geometryEvaluate,
   geometryPartAtStep,
@@ -1006,6 +1027,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   stockInProcessTask,
   stockStartTask,
   planMetricsTask,
+  planCheckTask,
   referenceHeightmapTask,
   svgImportTask,
   readFontTask,

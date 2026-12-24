@@ -22,6 +22,10 @@ export const keptAnswers = { on: true }
 export interface KeptByContent<V> {
   /** The answer kept for `key`, else `compute()`'s. `port`: the 2D port `compute` reads. */
   (key: string, compute: () => V, port?: Region2dPort): V
+  /** The answer kept for `key` (of a computation without a 2D port), if there is one. */
+  readonly get: (key: string) => V | undefined
+  /** Keeps an answer computed elsewhere (a worker) for `key`: exactly what `compute` would give. */
+  readonly set: (key: string, value: V) => void
   /** Answers computed so far (tests count them). */
   readonly computed: () => number
 }
@@ -45,6 +49,25 @@ export function keptByContent<V>(max: {
     if (kept === undefined) byPort.set(port, (kept = { answers: new Map(), chars: 0 }))
     return kept
   }
+  const take = (kept: Kept, key: string): V | undefined => {
+    const v = kept.answers.get(key)
+    if (v !== undefined) {
+      kept.answers.delete(key)
+      kept.answers.set(key, v)
+    }
+    return v
+  }
+  const put = (kept: Kept, key: string, v: V): void => {
+    const { answers } = kept
+    if (key.length > max.chars) return
+    if (!answers.has(key)) kept.chars += key.length
+    answers.set(key, v)
+    for (const oldest of answers.keys()) {
+      if (answers.size <= max.entries && kept.chars <= max.chars) break
+      answers.delete(oldest)
+      kept.chars -= oldest.length
+    }
+  }
   const of = (key: string, compute: () => V, port?: Region2dPort): V => {
     const counted = () => {
       computed++
@@ -52,23 +75,14 @@ export function keptByContent<V>(max: {
     }
     if (!keptAnswers.on) return counted()
     const kept = keptFor(port)
-    const { answers } = kept
-    if (answers.has(key)) {
-      const v = answers.get(key)!
-      answers.delete(key)
-      answers.set(key, v)
-      return v
-    }
-    return keepUnlessTrapped(port, counted, (v) => {
-      if (key.length > max.chars) return
-      answers.set(key, v)
-      kept.chars += key.length
-      for (const oldest of answers.keys()) {
-        if (answers.size <= max.entries && kept.chars <= max.chars) break
-        answers.delete(oldest)
-        kept.chars -= oldest.length
-      }
-    })
+    if (kept.answers.has(key)) return take(kept, key)!
+    return keepUnlessTrapped(port, counted, (v) => put(kept, key, v))
   }
-  return Object.assign(of, { computed: () => computed })
+  return Object.assign(of, {
+    computed: () => computed,
+    get: (key: string) => (keptAnswers.on ? take(none, key) : undefined),
+    set: (key: string, value: V) => {
+      if (keptAnswers.on) put(none, key, value)
+    },
+  })
 }

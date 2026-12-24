@@ -25,7 +25,7 @@
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
 import { StockSides } from './beside-stock'
-import { groundField, type TiltGround } from './tilt'
+import { groundingField, type TiltGround } from './tilt'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
   ROLE_CLASS,
@@ -36,10 +36,17 @@ import {
   type ToolpathTool,
   type Vec3,
 } from './model'
+import { finish, type Stepped } from '../workers/steps'
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
-import { feedPieces, STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
-import { standingMaterial, type FloorTarget, type MaterialStanding } from './standing-material'
+import {
+  feedPieces,
+  MOVES_PER_STEP,
+  STOCK_CELL,
+  StockHeights,
+  type FieldExtent,
+} from './stock-heights'
+import { findingStanding, type FloorTarget, type MaterialStanding } from './standing-material'
 import { reachSurface, toolProfile } from './tool-profile'
 
 /**
@@ -294,17 +301,29 @@ export function materialField(
   origin: readonly [number, number],
   tps: readonly Toolpath[],
   radius: number,
-  /** SM-10c: a tilted setup's stock box as the field's top (`groundField`). */
+  /** SM-10c: a tilted setup's stock box as the field's top (`groundingField`). */
   ground?: TiltGround,
   below?: FieldBelow,
 ): StockHeights {
+  return finish(materialFielding(size, origin, tps, radius, ground, below))
+}
+
+/** `materialField` in pieces (`Stepped`). */
+export function* materialFielding(
+  size: readonly [number, number],
+  origin: readonly [number, number],
+  tps: readonly Toolpath[],
+  radius: number,
+  ground?: TiltGround,
+  below?: FieldBelow,
+): Stepped<StockHeights> {
   const extent: FieldExtent = extentOf(tps, radius + 2 * STOCK_CELL, size)
   const f = new StockHeights([size[0], size[1]], extent, STOCK_CELL, [origin[0], origin[1]])
   if (ground !== undefined) {
-    groundField(f, ground)
+    yield* groundingField(f, ground)
     f.sides = undefined
   }
-  if (below !== undefined && below.cuts.length > 0) underField(f, below)
+  if (below !== undefined && below.cuts.length > 0) yield* underField(f, below)
   return f
 }
 
@@ -313,21 +332,15 @@ export function materialField(
  * field as they would from their face (conservatively, as any cut), and a column the copy holds
  * at depth d below that face is air up to −thickness + d here.
  */
-function underField(f: StockHeights, below: FieldBelow): void {
+function* underField(f: StockHeights, below: FieldBelow): Stepped<void> {
   const g = f.copy()
-  for (const c of below.cuts) cutField(g, c.tool, c.toolpath)
+  for (const c of below.cuts) yield* g.cutting(c.tool, undefined, flat(c.toolpath), -Infinity)
   const under = new Float64Array(g.top.length)
   for (let k = 0; k < under.length; k++) {
     const d = g.top[k]!
     under[k] = d === -Infinity ? -Infinity : -below.thickness - d
   }
   f.setUnder(under)
-}
-
-/** Lowers the field by a toolpath (an earlier setup's, or a skipped operation's). */
-export function cutField(f: StockHeights, tool: ToolpathTool, tp: Toolpath): void {
-  // no pinning: a freed piece is not material in the way of a later move
-  f.cut(tool, undefined, flat(tp), -Infinity)
 }
 
 /**
@@ -366,12 +379,22 @@ export function claimField(
   claims: readonly FieldClaim[],
   support: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[],
 ): void {
+  finish(claimingField(f, claims, support))
+}
+
+/** `claimField` in pieces (`Stepped`). */
+export function* claimingField(
+  f: StockHeights,
+  claims: readonly FieldClaim[],
+  support: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[],
+): Stepped<void> {
   if (claims.length === 0) return
   const s = f.copy()
-  for (const x of support) cutField(s, x.tool, x.toolpath)
+  for (const x of support) yield* s.cutting(x.tool, undefined, flat(x.toolpath), -Infinity)
   const done = claims.map((c) => new Uint8Array(c.cells.length / 2))
   // a claim may stand on another one (stacked pockets): until nothing more is supported
   for (let changed = true; changed;) {
+    yield
     changed = false
     claims.forEach((c, n) => {
       const seen = done[n]!
@@ -500,12 +523,20 @@ export function materialCheck(
   f: StockHeights,
   ops: readonly MaterialOperation[],
 ): AppResult<MaterialCheck> {
+  return finish(checkingMaterial(f, ops))
+}
+
+/** `materialCheck` in pieces (`Stepped`), for the toolpath lane. */
+export function* checkingMaterial(
+  f: StockHeights,
+  ops: readonly MaterialOperation[],
+): Stepped<AppResult<MaterialCheck>> {
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
   const standing: MaterialStanding[] = []
-  const stands = (index: number, op: MaterialOperation): void => {
+  const stands = function* (index: number, op: MaterialOperation): Stepped<void> {
     for (const floor of op.floors ?? []) {
-      const found = standingMaterial(f, op.tool, floor, op.cuts !== false)
+      const found = yield* findingStanding(f, op.tool, floor, op.cuts !== false)
       if (found !== undefined) standing.push({ index, ...found })
     }
   }
@@ -524,14 +555,14 @@ export function materialCheck(
       if (behind !== undefined) claimHeights(behind.field, op.before)
     }
     if (op.skip === true) {
-      f.cut(op.tool, undefined, moves, -Infinity)
+      yield* f.cutting(op.tool, undefined, moves, -Infinity)
       behind?.skip(op.tool, moves)
       let from: Vec3 | undefined
       for (const m of moves) {
         sides?.cut(op.tool, from, m)
         from = moveEnd(m)
       }
-      stands(index, op)
+      yield* stands(index, op)
       continue
     }
     const probe = travelProbe(op.tool)
@@ -539,7 +570,7 @@ export function materialCheck(
     const height = cuttingHeight(op.tool)
     let region: StockHeights | undefined
     if (moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))) {
-      const r = removalRegion(f, op.tool, moves, index)
+      const r = yield* removalRegion(f, op.tool, moves, index)
       if (r.isErr()) return Err(r.unwrapErr())
       region = r.unwrap()
     }
@@ -548,7 +579,8 @@ export function materialCheck(
     let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     let at: Vec3 | undefined
-    const deep = op.uncut === undefined ? undefined : edgeDepth(f, op.tool, op.uncut, op.toolpath)
+    const deep =
+      op.uncut === undefined ? undefined : yield* edgeDepth(f, op.tool, op.uncut, op.toolpath)
     const finishing = new Set(
       op.measure === true
         ? op.toolpath.passes
@@ -556,7 +588,8 @@ export function materialCheck(
             .flatMap((p) => p.moves)
         : [],
     )
-    for (const m of moves) {
+    for (const [n, m] of moves.entries()) {
+      if (n % MOVES_PER_STEP === 0) yield
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
       if (travel === undefined) {
@@ -644,26 +677,28 @@ export function materialCheck(
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
     else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
-    stands(index, op)
+    yield* stands(index, op)
   }
   return Ok({ hits, engagements, standing, ...(deepest.size === 0 ? {} : { deepest }) })
 }
+
+type EdgeDepth = Pick<MaterialHit, 'role' | 'at' | 'material' | 'limit' | 'later' | 'deep'>
 
 /**
  * DF1337: where a chamfer's `toolpath` goes deepest under metal that a later operation takes off
  * its edge, when that is more than it cuts by itself. The metal is read as each of its passes
  * finds it: an earlier level has taken its own.
  */
-function edgeDepth(
+function* edgeDepth(
   f: StockHeights,
   tool: ToolpathTool,
   { places, planned }: UncutEdges,
   toolpath: Toolpath,
-): Pick<MaterialHit, 'role' | 'at' | 'material' | 'limit' | 'later' | 'deep'> | undefined {
+): Stepped<EdgeDepth | undefined> {
   const { surface } = toolProfile(tool)
   const field = f.copy()
   const most = planned * 1.1 + DEPTH_SLACK
-  let worst: ReturnType<typeof edgeDepth>
+  let worst: EdgeDepth | undefined
   let from: Vec3 | undefined
   for (const pass of toolpath.passes) {
     const standing = places.flatMap((p) => {
@@ -672,7 +707,8 @@ function edgeDepth(
       return top > p.at[2] + DEPTH_SLACK ? [{ ...p, top }] : []
     })
     let at = from
-    for (const m of pass.moves) {
+    for (const [n, m] of pass.moves.entries()) {
+      if (n % MOVES_PER_STEP === 0) yield
       const pieces: Parameters<typeof feedPieces>[2] = []
       if (standing.length > 0) feedPieces(at, m, pieces)
       at = moveEnd(m)
@@ -697,7 +733,7 @@ function edgeDepth(
           }
         }
     }
-    from = field.cut(tool, from, pass.moves, -Infinity) ?? from
+    from = (yield* field.cutting(tool, from, pass.moves, -Infinity)) ?? from
   }
   return worst
 }
@@ -752,12 +788,12 @@ class LaggingField {
  * `plunge`, `ramp` and `drill` moves take the material, +∞ where they never reach. Err when it
  * would have more than `MAX_REGION_CELLS` cells.
  */
-function removalRegion(
+function* removalRegion(
   f: StockHeights,
   tool: ToolpathTool,
   moves: readonly Move[],
   index: number,
-): AppResult<StockHeights> {
+): Stepped<AppResult<StockHeights>> {
   const c = f.cell
   // liberal where the field is conservative: a cell the tool touches at all counts (the tool
   // grown by a cell's diagonal), so the cells a pass grazes at its radius (a facing row's end at
@@ -792,7 +828,8 @@ function removalRegion(
   const region = new StockHeights([0, 0], extent, c, [extent.minX, extent.minY])
   region.top.fill(Infinity)
   let at: Vec3 | undefined
-  for (const m of moves) {
+  for (const [n, m] of moves.entries()) {
+    if (n % MOVES_PER_STEP === 0) yield
     if (m.kind !== 'rapid' && PLANNED.has(roleOf(m))) region.cut(grown, at, [m], -Infinity)
     at = moveEnd(m)
   }

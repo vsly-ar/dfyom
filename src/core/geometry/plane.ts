@@ -299,6 +299,12 @@ export function stockWOver(
   lo: Vec2,
   hi: Vec2,
 ): { readonly top: number; readonly bottom: number } | undefined {
+  // plain copies: vectors that crossed the worker boundary make the loop below 4× slower
+  const [o, U, V, N] = [frame.origin, frame.u, frame.v, frame.n].map((a): Vec3 => [
+    a[0],
+    a[1],
+    a[2],
+  ]) as [Vec3, Vec3, Vec3, Vec3]
   // half-spaces a·x ≤ b in the part frame
   const rows: { a: Vec3; b: number }[] = []
   const neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]]
@@ -306,12 +312,11 @@ export function stockWOver(
   rows.push({ a: [1, 0, 0], b: stock.length }, { a: [-1, 0, 0], b: 0 })
   rows.push({ a: [0, 1, 0], b: stock.width }, { a: [0, -1, 0], b: 0 })
   rows.push({ a: [0, 0, 1], b: 0 }, { a: [0, 0, -1], b: stock.thickness })
-  const o = frame.origin
   // u(x) = (x − o)·U ≤ hi[0]  ⇔  U·x ≤ hi[0] + o·U
-  rows.push({ a: frame.u, b: hi[0] + dot(o, frame.u) })
-  rows.push({ a: neg(frame.u), b: -lo[0] - dot(o, frame.u) })
-  rows.push({ a: frame.v, b: hi[1] + dot(o, frame.v) })
-  rows.push({ a: neg(frame.v), b: -lo[1] - dot(o, frame.v) })
+  rows.push({ a: U, b: hi[0] + dot(o, U) })
+  rows.push({ a: neg(U), b: -lo[0] - dot(o, U) })
+  rows.push({ a: V, b: hi[1] + dot(o, V) })
+  rows.push({ a: neg(V), b: -lo[1] - dot(o, V) })
   const scale = Math.max(stock.length, stock.width, stock.thickness, 1)
   const tol = 1e-9 * scale
   let top = -Infinity
@@ -323,7 +328,7 @@ export function stockWOver(
         const x = solve3(rows[i]!, rows[j]!, rows[k]!)
         if (x === undefined) continue
         if (!rows.every((r) => dot(r.a, x) <= r.b + tol)) continue
-        const w = dot([x[0] - o[0], x[1] - o[1], x[2] - o[2]], frame.n)
+        const w = dot([x[0] - o[0], x[1] - o[1], x[2] - o[2]], N)
         if (w > top) top = w
         if (w < bottom) bottom = w
       }

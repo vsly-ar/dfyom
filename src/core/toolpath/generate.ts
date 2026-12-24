@@ -44,6 +44,7 @@ import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
 import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
+import { checkOnLane } from '../plan/lane-check'
 import { laserError, laserMarks } from '../plan/laser-marks'
 import { PlanWarningSchema } from '../plan/checks'
 import { awaitMachinedDoc, awaitPartFailed, isLeftOut, machinedDoc } from '../plan/left-out'
@@ -872,6 +873,11 @@ export const toolpathGenerateJob = defineCommand({
     // FR3, DF1159: the suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
     const suggested = await generateTrials(doc, args.planId, cache.unwrap(), ctx, total, all)
     if (suggested === 'aborted') return abortedJob()
+    // KE5: their checks too, or the first query of the findings would compute them (KEQ2)
+    const checked = await checkOnLane(doc, args.planId, cache.unwrap(), ctx, (label) =>
+      ctx.progress({ done: total, total, label }),
+    )
+    if (checked === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))

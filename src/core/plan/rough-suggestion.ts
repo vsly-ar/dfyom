@@ -7,9 +7,10 @@
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, trapCount } from '../geometry/2d/traps'
 import type { LibraryItem } from '../library/library-item'
 import { Tool } from '../library/tool'
-import type { ProjectDoc } from '../project/document'
+import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { ToolpathCache } from '../toolpath/cache'
 import { toolCopyOf } from './build'
 import type { PlanWarning } from './checks'
@@ -18,6 +19,8 @@ import { machiningDTO } from './passes/roughing'
 import { evaluateOperation } from './evaluate'
 import type { ResolvedFeeds } from './feeds'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
+import { keptAnswers } from './kept-by-content'
+import { isSettled } from './kept-plan'
 import { editPasses } from './passes/edit'
 import {
   operationKindOf,
@@ -216,6 +219,42 @@ export function roughTrials(doc: ProjectDoc, planId: string, c: SuggestContext):
   return out.sort((a, b) => b.seconds - a.seconds).slice(0, SUGGEST_MAX_OPERATIONS)
 }
 
+interface Allowed {
+  readonly units: UnitSystem
+  readonly port: Region2dPort | undefined
+  readonly tools: readonly LibraryItem[]
+  readonly items: readonly LibraryItem[]
+}
+const keptAllowed = new WeakMap<PlanDTO, Map<string, Allowed>>()
+
+/**
+ * `roughingTools` for operation `id`, kept by the plan's record for the same library tools:
+ * Generate asks for its trials, and every reading of the findings after it (KE5). Undefined: a trap.
+ */
+function allowedTools(
+  plan: PlanDTO,
+  id: string,
+  units: UnitSystem,
+  { tools, region2d: port }: SuggestContext,
+): readonly LibraryItem[] | undefined {
+  const own = keptAllowed.get(plan)
+  const k = own?.get(id)
+  if (
+    keptAnswers.on &&
+    k?.units === units &&
+    k.port === port &&
+    k.tools.length === tools.length &&
+    k.tools.every((t, i) => t === tools[i])
+  )
+    return k.items
+  const traps = trapCount(port)
+  const items = roughingTools(plan, [id], { tools, units, region2d: port })
+  if (items.isErr()) return undefined
+  if (keptAnswers.on && isSettled(plan) && keepable(port, traps))
+    keptAllowed.set(plan, (own ?? new Map()).set(id, { units, port, tools, items: items.unwrap() }))
+  return items.unwrap()
+}
+
 function bestTrial(
   doc: ProjectDoc,
   planId: string,
@@ -233,20 +272,11 @@ function bestTrial(
     ? undefined
     : removalRate(ownFeeds.unwrap(), own.diameter.canonical, maxFeed)
   if (ownRate === undefined) return undefined
-  const allowed = roughingTools(plan.dto, [op.id], {
-    tools: c.tools,
-    units: doc.unitSystem,
-    region2d: c.region2d,
-  })
-  if (allowed.isErr()) return undefined
-  const bigger = allowed
-    .unwrap()
-    .filter(
-      (i) =>
-        i.values instanceof Tool && i.values.diameter.canonical > own.diameter.canonical + 1e-9,
-    )
-  const first = bigger[0]
-  if (first === undefined) return undefined
+  const bigger = allowedTools(plan.dto, op.id, doc.unitSystem, c)?.filter(
+    (i) => i.values instanceof Tool && i.values.diameter.canonical > own.diameter.canonical + 1e-9,
+  )
+  const first = bigger?.[0]
+  if (bigger === undefined || first === undefined) return undefined
   // one trial plan reads every candidate's feeds (its pass's settings, the candidate's tool)
   const base = roughTrialDoc(doc, planId, op.id, first)
   if (base.isErr()) return undefined

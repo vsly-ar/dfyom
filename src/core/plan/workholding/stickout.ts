@@ -8,8 +8,9 @@
  * Pure and headless; mm in the setup frame (as `checkWorkholding`).
  */
 import type { Vec3 } from '../../toolpath/model'
-import { STICKOUT_CLEARANCE } from '../checks'
-import { checkMoves, moveSegments, type CheckOperation } from './check'
+import { finish, type Stepped } from '../../workers/steps'
+import { CHECKED_PER_STEP, checkMoves, moveSegments, type CheckOperation } from './check'
+import { STICKOUT_CLEARANCE } from './envelope'
 import { distanceBound, segmentDistance, type Prism } from './obstacles'
 
 export interface ClampTerm {
@@ -38,6 +39,15 @@ export function clampTerms(input: {
   readonly prisms: readonly Prism[]
   readonly margin: number
 }): Map<string, ClampTerm> {
+  return finish(findingClampTerms(input))
+}
+
+/** `clampTerms` in pieces (`Stepped`), for the toolpath lane. */
+export function* findingClampTerms(input: {
+  readonly operations: readonly CheckOperation[]
+  readonly prisms: readonly Prism[]
+  readonly margin: number
+}): Stepped<Map<string, ClampTerm>> {
   const { margin } = input
   const prisms = input.prisms.map((p) => ({ ...p, bound: distanceBound(p.footprint) }))
   const out = new Map<string, ClampTerm>()
@@ -56,7 +66,8 @@ export function clampTerms(input: {
       { part: 'body' as const, reach: holder.bodyDiameter / 2 + margin, above: holder.nutLength },
     ]
     let best: ClampTerm | undefined
-    moves.forEach((m, moveIndex) => {
+    for (const [moveIndex, m] of moves.entries()) {
+      if (moveIndex % CHECKED_PER_STEP === 0) yield
       const start: Vec3 = pos ?? m.to
       pos = m.to
       for (const s of moveSegments(start, m)) {
@@ -78,7 +89,7 @@ export function clampTerms(input: {
             }
           }
       }
-    })
+    }
     if (best !== undefined) out.set(op.planOperationId, best)
   }
   return out
