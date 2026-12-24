@@ -3,7 +3,8 @@
 // `data-camera-position` = `data-camera-position-end`, same target). The anchors follow the camera
 // each frame, so one read mid-turn (a view key, the accessible "View: Bottom." already shown)
 // puts the pointer where the loop no longer is once the turn ends (hardening DF926: on CI's
-// SwiftShader the turn's frames came slower and a hover missed).
+// SwiftShader the turn's frames came slower and a hover missed). The part turns on its own too, to
+// the selected side (DF1200), while the camera rests: `data-pose-turning` on the canvas (DF1340).
 // Doc: docs/conventions/testing.md#load-stable-tests
 import type { Locator } from '@playwright/test'
 import { expect } from './app.fixture'
@@ -16,7 +17,7 @@ export interface PickAnchor {
   readonly narrow?: boolean
 }
 
-/** The anchors, or null while the camera moves; anchors and camera come from one frame. */
+/** The anchors, or null while the camera or the part turns; anchors and camera come from one frame. */
 export async function restingAnchors(canvas: Locator): Promise<PickAnchor[] | null> {
   // runs in the renderer; this tsconfig has no DOM lib
   const read = await canvas.evaluate((el) => {
@@ -25,11 +26,12 @@ export async function restingAnchors(canvas: Locator): Promise<PickAnchor[] | nu
     const view = c.closest('[data-camera-position-end]')?.dataset
     return {
       anchors: c.dataset['pickAnchors'],
+      turning: c.dataset['poseTurning'] !== undefined,
       now: view === undefined ? undefined : `${view['cameraPosition']}|${view['cameraTarget']}`,
       end: view === undefined ? undefined : `${view['cameraPositionEnd']}|${view['cameraEnd']}`,
     }
   })
-  if (read.now === undefined || read.end === undefined) return null
+  if (read.turning || read.now === undefined || read.end === undefined) return null
   const nums = (s: string) => s.split(/[|,]/).map(Number)
   // `-end` carries the distance first: compare the end position and target with now's
   const [px, py, pz, tx, ty, tz] = nums(read.now)
