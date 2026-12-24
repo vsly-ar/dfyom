@@ -7,7 +7,7 @@ import { generateFacing } from '../../../../../core/toolpath/facing'
 import type { Toolpath } from '../../../../../core/toolpath/model'
 import { endMill, facingInput } from '../../../../../core/toolpath/testing/fixtures'
 import { expectNoAxeViolations, renderUi } from '../../../test/render'
-import { PassStats, statLength } from './PassStats'
+import { PassStats, passStatsSummary, statLength } from './PassStats'
 
 const tp = generateFacing(
   facingInput({ length: 30, width: 20, thickness: 10 }, endMill(10), {
@@ -69,6 +69,37 @@ describe('PassStats (DF257)', () => {
     renderUi(<PassStats toolpath={undefined} passType="clear" outdated={false} units="mm" />)
     expect(within(stats()).getByText('Not generated')).toBeVisible()
     expect(within(stats()).queryByRole('table')).toBeNull()
+  })
+
+  // DF1402: docs/modes/plan-v0.3.md#a-pass-with-nothing-to-cut-df1402
+  it('a pass the toolpath has no cut of: Nothing to cut, dashes beside the operation, why in the (i)', async () => {
+    const { user } = renderUi(
+      <PassStats toolpath={clear} passType="walls" outdated={false} units="mm" />,
+    )
+    expect(within(stats()).getByText('Nothing to cut')).toBeVisible()
+    expect(within(stats()).queryByText('Not generated')).toBeNull()
+    expect(row('Time')).toHaveTextContent(/^Time–\d/)
+    await user.hover(within(stats()).getByRole('button', { name: 'About toolpath numbers' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/left nothing for it/)
+    await expectNoAxeViolations()
+  })
+
+  it('a toolpath without a cut: Nothing to cut, no table; Outdated beside it', () => {
+    const none: Toolpath = { ...clear, passes: [] }
+    renderUi(<PassStats toolpath={none} passType={undefined} outdated units="mm" />)
+    expect(within(stats()).getByText('Nothing to cut')).toBeVisible()
+    expect(within(stats()).getByText('Outdated')).toBeVisible()
+    expect(within(stats()).queryByRole('table')).toBeNull()
+  })
+
+  it('the closed group says the same', () => {
+    expect(passStatsSummary(null, 'walls', false)).toBe('Not generated')
+    expect(passStatsSummary(clear, 'walls', false)).toBe('Nothing to cut')
+    expect(passStatsSummary(clear, 'walls', true)).toBe('Nothing to cut · Outdated')
+    // a pass with a tool of its own: its toolpath is all its own, whatever its passes are named
+    expect(passStatsSummary(clear, undefined, false)).toMatch(/^\d/)
+    // one that names no passes is the shown pass's
+    expect(passStatsSummary(tp, 'walls', false)).toBe(passStatsSummary(clear, 'clear', false))
   })
 
   it('statLength: 0.01 mm, 0.0001 in, a true minus', () => {

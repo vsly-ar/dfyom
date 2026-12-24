@@ -143,6 +143,7 @@ export function PassesTab({
   onCancelGesture,
   toolpath,
   toolpathOutdated = false,
+  toolpathOwn = false,
   stacked = false,
   severity,
 }: {
@@ -166,6 +167,8 @@ export function PassesTab({
   /** DF257: the operation's toolpath (its numbers under the shown pass), if generated. */
   toolpath?: Toolpath | null | undefined
   toolpathOutdated?: boolean
+  /** It is the shown pass's alone (a tool of its own, DF1374), not the whole operation's. */
+  toolpathOwn?: boolean
   /**
    * DF893 PR8: in the inspector's one column: the pass list is its own group ("Passes", Add pass
    * in its header) above the shown pass's params, instead of a list column beside them.
@@ -319,7 +322,7 @@ export function PassesTab({
         {shown.enabled ? (
           <PassStats
             toolpath={toolpath}
-            passType={shown.type}
+            passType={toolpathOwn ? undefined : shown.type}
             outdated={toolpathOutdated}
             units={units}
           />
@@ -536,7 +539,9 @@ export function PassesTab({
             collapsible
             rememberKey={STATS_KEY}
             summary={
-              shown.enabled ? passStatsSummary(toolpath, shown.type, toolpathOutdated) : undefined
+              shown.enabled
+                ? passStatsSummary(toolpath, toolpathOwn ? undefined : shown.type, toolpathOutdated)
+                : undefined
             }
           >
             {stats}

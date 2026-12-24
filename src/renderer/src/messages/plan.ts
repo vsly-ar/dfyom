@@ -2391,6 +2391,10 @@ export const planMessages = {
       retracts: 'Retracts',
       holes: 'Holes',
       notGenerated: 'Not generated',
+      /** DF1402: a generated toolpath without a cut of the shown pass. */
+      empty: 'Nothing to cut',
+      emptyHint:
+        'The shown pass has no moves in this toolpath: the cuts before it left nothing for it, or its tool does not fit. What stays uncut is under Checks.',
       outdated: 'Outdated',
     },
     /** DF307: the tab's group holds the tool preset and the pass presets. */
