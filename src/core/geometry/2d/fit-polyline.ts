@@ -181,13 +181,34 @@ function endTangent(e: Element): P {
   return unit(e.ccw ? left(r) : mul(left(r), -1))
 }
 
+/** What the measures ask of an arc at every vertex: read once per element, not per vertex. */
+interface ArcRead {
+  readonly sweep: number
+  readonly r: number
+  /** Angle of its start (radians). */
+  readonly a0: number
+}
+type Read = { readonly e: Element; readonly arc: ArcRead | undefined }
+
+const read = (e: Element): Read => ({
+  e,
+  arc:
+    e.kind === 'line'
+      ? undefined
+      : {
+          sweep: arcSweep(e),
+          r: dist(e.a, e.centre),
+          a0: Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]),
+        },
+})
+
 /**
  * Largest distance of `pts` from the element, or Infinity when a point lies outside its span
  * (behind its start or past its end by more than the tolerance) or the arc sweeps too far.
  */
-function deviation(e: Element, pts: readonly P[], tol: number): number {
+function deviation({ e, arc }: Read, pts: readonly P[], tol: number): number {
   let worst = 0
-  if (e.kind === 'line') {
+  if (e.kind === 'line' || arc === undefined) {
     const d = sub(e.b, e.a)
     const l = len(d)
     if (l === 0) return pts.length === 0 ? 0 : Infinity
@@ -199,10 +220,8 @@ function deviation(e: Element, pts: readonly P[], tol: number): number {
     }
     return worst
   }
-  const sweep = arcSweep(e)
+  const { sweep, r, a0 } = arc
   if (Math.abs(sweep) > MAX_SWEEP) return Infinity
-  const r = dist(e.a, e.centre)
-  const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
   const slack = tol / r
   for (const p of pts) {
     const ang = Math.atan2(p[1] - e.centre[1], p[0] - e.centre[0])
@@ -215,10 +234,14 @@ function deviation(e: Element, pts: readonly P[], tol: number): number {
   return worst
 }
 
-/** Largest distance of `pts` from the nearest of `els` (for a biarc). */
-function deviationMany(els: readonly Element[], pts: readonly P[], tol: number): number {
+/**
+ * Largest distance of `pts` from the nearest of `els` (for a biarc); past `tol` the first distance
+ * found past it.
+ */
+function deviationMany(els: readonly Read[], pts: readonly P[], tol: number): number {
   let worst = 0
   for (const p of pts) {
+    if (worst > tol) return worst
     let best = Infinity
     for (const e of els) best = Math.min(best, deviation(e, [p], tol))
     worst = Math.max(worst, best)
@@ -278,30 +301,28 @@ function segmentDistance(p: P, a: P, b: P): number {
 }
 
 /** The point at fraction `f` ∈ [0, 1] of an element. */
-function pointAt(e: Element, f: number): P {
-  if (e.kind === 'line') return add(e.a, mul(sub(e.b, e.a), f))
-  const r = dist(e.a, e.centre)
-  const ang = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]) + f * arcSweep(e)
+function pointAt({ e, arc }: Read, f: number): P {
+  if (e.kind === 'line' || arc === undefined) return add(e.a, mul(sub(e.b, e.a), f))
+  const { r } = arc
+  const ang = arc.a0 + f * arc.sweep
   return [e.centre[0] + r * Math.cos(ang), e.centre[1] + r * Math.sin(ang)]
 }
 
 /** The fraction of an arc at angle `ang` (radians), in [0, 2π / |sweep|). */
-function arcFraction(e: Element & { kind: 'arc' }, ang: number): number {
-  const sweep = arcSweep(e)
-  const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+function arcFraction({ sweep, a0 }: ArcRead, ang: number): number {
   const turn = 2 * Math.PI
   const rel = ((((ang - a0) * Math.sign(sweep)) % turn) + turn) % turn
   return rel / Math.abs(sweep)
 }
 
 /** The fraction of the element's point nearest `p`. */
-function footOn(e: Element, p: P): number {
-  if (e.kind === 'line') {
+function footOn({ e, arc }: Read, p: P): number {
+  if (e.kind === 'line' || arc === undefined) {
     const d = sub(e.b, e.a)
     const l2 = dot(d, d)
     return l2 === 0 ? 0 : Math.max(0, Math.min(1, dot(sub(p, e.a), d) / l2))
   }
-  const f = arcFraction(e, Math.atan2(p[1] - e.centre[1], p[0] - e.centre[0]))
+  const f = arcFraction(arc, Math.atan2(p[1] - e.centre[1], p[0] - e.centre[0]))
   if (f <= 1) return f
   return dist(p, e.a) <= dist(p, e.b) ? 0 : 1
 }
@@ -312,9 +333,9 @@ function footOn(e: Element, p: P): number {
  * and the chain between two vertices' nearest points (taken in order along the chain) from the
  * chord between them. Exact: on a piece of an element the distance to the chord's segment is
  * largest at the piece's ends or where the arc's radius runs along the chord's normal or
- * direction or through one of the chord's ends.
+ * direction or through one of the chord's ends. Past `tol` the first distance found past it.
  */
-function pathDeviation(els: readonly Element[], q: readonly P[]): number {
+function pathDeviation(els: readonly Read[], q: readonly P[], tol: number): number {
   const n = els.length
   if (n === 0 || q.length < 2) return 0
   let worst = 0
@@ -332,6 +353,7 @@ function pathDeviation(els: readonly Element[], q: readonly P[]): number {
       }
     }
     worst = Math.max(worst, best)
+    if (worst > tol) return worst
     feet.push(Math.max(at, feet[feet.length - 1]!))
   }
   feet.push(n)
@@ -342,21 +364,23 @@ function pathDeviation(els: readonly Element[], q: readonly P[]): number {
     const t1 = feet[v + 1]!
     const chord = sub(b, a)
     for (let k = Math.min(n - 1, Math.floor(t0)); k < n && k <= t1; k++) {
-      const e = els[k]!
+      const own = els[k]!
+      const { e, arc } = own
       const f0 = Math.max(0, t0 - k)
       const f1 = Math.min(1, t1 - k)
       if (f1 < f0) continue
       const fs = [f0, f1]
-      if (e.kind === 'arc')
+      if (e.kind === 'arc' && arc !== undefined)
         for (const w of [left(chord), chord, sub(a, e.centre), sub(b, e.centre)]) {
           if (w[0] === 0 && w[1] === 0) continue
           const base = Math.atan2(w[1], w[0])
           for (const ang of [base, base + Math.PI]) {
-            const f = arcFraction(e, ang)
+            const f = arcFraction(arc, ang)
             if (f > f0 && f < f1) fs.push(f)
           }
         }
-      for (const f of fs) worst = Math.max(worst, segmentDistance(pointAt(e, f), a, b))
+      for (const f of fs) worst = Math.max(worst, segmentDistance(pointAt(own, f), a, b))
+      if (worst > tol) return worst
     }
   }
   return worst
@@ -377,19 +401,24 @@ function flattened(e: Element, flat: number): Element {
  * `pathDeviation`) with the elements as they are kept (a path's flat arcs as lines), or
  * undefined past the tolerance.
  */
-type Measure = (
-  els: readonly Element[],
-  i: number,
-  j: number,
-) => { els: Element[]; dev: number } | undefined
+interface Measure {
+  (els: readonly Element[], i: number, j: number): { els: Element[]; dev: number } | undefined
+  /** The elements as they are kept. */
+  readonly kept: (els: readonly Element[]) => Element[]
+}
 
 function measurer(q: readonly P[], tol: number, path: PolylineFitOptions['path']): Measure {
-  return (els, i, j) => {
-    const use = path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
-    let dev = deviationMany(use, q.slice(i + 1, j), tol)
-    if (path !== undefined && dev <= tol) dev = Math.max(dev, pathDeviation(use, q.slice(i, j + 1)))
+  const kept = (els: readonly Element[]) =>
+    path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
+  const measure = (els: readonly Element[], i: number, j: number) => {
+    const use = kept(els)
+    const reads = use.map(read)
+    let dev = deviationMany(reads, q.slice(i + 1, j), tol)
+    if (path !== undefined && dev <= tol)
+      dev = Math.max(dev, pathDeviation(reads, q.slice(i, j + 1), tol))
     return dev <= tol ? { els: use, dev } : undefined
   }
+  return Object.assign(measure, { kept })
 }
 
 /** `a` turned by `angle` (radians, positive = left). */
@@ -627,17 +656,17 @@ function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number, measure:
         if (Math.abs(angleBetween(tIn, startTangent(e))) > LINE_TANGENT) continue
       } else e = arcThrough(q[a.i]!, tIn, q[t]!)
       if (e.kind === 'arc' && Math.abs(arcSweep(e)) > MAX_SWEEP) continue
-      const leadFit = measure([e], a.i, t)
-      if (leadFit === undefined) continue
       const bi = biarc(q[t]!, endTangent(e), q[b.j]!, tOut)
       if (bi === undefined || bi.some((x) => elementLength(x) < MIN_ELEMENT)) continue
+      // the radii first: measuring is the long part, and most candidates would not win
+      const r = radiusOf([...measure.kept([e]), ...measure.kept(bi)])
+      if (!(r > best.r * (1 + 1e-6))) continue
+      const leadFit = measure([e], a.i, t)
+      if (leadFit === undefined) continue
       const biFit = measure(bi, t, b.j)
       if (biFit === undefined) continue
-      const r = radiusOf([...leadFit.els, ...biFit.els])
-      if (r > best.r * (1 + 1e-6)) {
-        const [lead1] = leadFit.els
-        best = { t, lead: lead1!, els: biFit.els, dev: biFit.dev, leadDev: leadFit.dev, r }
-      }
+      const [lead1] = leadFit.els
+      best = { t, lead: lead1!, els: biFit.els, dev: biFit.dev, leadDev: leadFit.dev, r }
     }
     if (best.t < 0) continue
     st.splice(
