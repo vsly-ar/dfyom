@@ -19,7 +19,8 @@ import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
-import { loadPlan, type LoadedPlan } from '../plan/plan'
+import { loadMachiningPlan, loadPlan, type LoadedPlan } from '../plan/plan'
+import { setupUncutFindings, uncutSummary } from '../plan/uncut-findings'
 import {
   focusCountsFrom,
   laserMarks,
@@ -1170,6 +1171,24 @@ export async function exportPlan(
       : Ok(undefined)
   if (split.isErr()) return Err(split.unwrapErr().withContext(where, { planId }))
   const files = split.unwrap()
+  // DF1399: what the setup leaves uncut, from the toolpaths as they are cut here; an operation of
+  // another setup without one counts as cutting what its tool enters
+  const machining = loadMachiningPlan(doc.plans[planId]!, doc.unitSystem, where)
+  if (machining.isErr()) return Err(machining.unwrapErr().withContext(where, { planId }))
+  const paths = new Map<string, Toolpath>([
+    ...(before ?? []).map((b) => [b.input.planOperationId, b.toolpath] as const),
+    ...ops.map((o, i) => [o.planOperationId, generatedOps[i]!.toolpath] as const),
+  ])
+  const uncut =
+    services.region2d === undefined
+      ? []
+      : setupUncutFindings(
+          machining.unwrap(),
+          setup.id,
+          ops,
+          (id) => paths.get(id),
+          services.region2d,
+        )
   return exported
     .map((e) => ({
       ...e,
@@ -1180,6 +1199,7 @@ export async function exportPlan(
         [
           ...stockChangedFindings(plan.dto, doc, services.region2d),
           ...partFailed,
+          ...ownerFindings(uncut),
           ...(read.missing.length === 0 ? [] : [earlierUnknownFinding(plan, setup, read.missing)]),
           ...e.warnings,
           ...engagements,
@@ -2028,12 +2048,16 @@ export const planExport = defineCommand({
         'Laser work goes to its own file, run after filePath; a person sends the setting lines by hand',
       ),
     setupId: z.string(),
+    uncut: z
+      .object({ count: z.number().int(), first: z.array(z.string()) })
+      .optional()
+      .describe('Places the design removes that stay uncut: tell the user before cutting'),
     lines: z.number().int().describe('gCode lines (what a sender streams)'),
     stats: ProgramStatsSchema,
     warnings: z
       .array(PlanWarningSchema)
       .describe(
-        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown) findings; they never block the export',
+        'plan.stockChanged (the program is for another stock than the part now has), plan.restMaterial and plan.workholding.unmachined (what stays uncut), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown) findings; they never block the export',
       ),
     softLimitChecked: z
       .boolean()
@@ -2105,7 +2129,10 @@ export const planExport = defineCommand({
           ? written
           : await write(laserFilePath(target), laser.text)
     if (second?.isErr() === true) return Err(second.unwrapErr())
+    const plan = doc.plans[args.planId]
+    const uncut = plan === undefined ? undefined : uncutSummary(plan, e.warnings)
     return Ok({
+      ...(uncut === undefined ? {} : { uncut }),
       filePath: written.unwrap().filePath,
       ...(laser === undefined || second === undefined
         ? {}

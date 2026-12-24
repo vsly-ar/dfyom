@@ -57,6 +57,7 @@ import {
 } from './path'
 import { clipLine, flattenRegion } from './decor-geometry'
 import { TOOL_FIT_TOLERANCE } from './pocket'
+import { toolRoom } from '../geometry/2d/tool-room'
 import { blendLink, LEAD_FRACTIONS, leadOptions, tangentAt, tangentEnd, type Pose } from './leads'
 import { LINK_RADIAL_MARGIN } from './links'
 import {
@@ -488,15 +489,13 @@ function cutRegionPocket(
       cornerRadius: tool.cornerRadius,
     })
 
-  // the wall's tool-centre region; a tool up to TOOL_FIT_TOLERANCE too wide is accepted (v0.1)
+  // the wall's tool-centre region; a tool up to TOOL_FIT_TOLERANCE wider than a piece is accepted
+  // there (v0.1), piece by piece (DF1399)
   let wall: Region = { pieces: [] }
   if (issues.invariant.length === 0 && op.region.pieces.length > 0 && op.centres === undefined) {
-    for (const d of [R, R - TOOL_FIT_TOLERANCE]) {
-      const r = port.offset(op.region, d)
-      if (r.isErr()) return Err(r.unwrapErr())
-      wall = r.unwrap()
-      if (wall.pieces.length > 0) break
-    }
+    const room = toolRoom(port, op.region, R, TOOL_FIT_TOLERANCE)
+    if (room.isErr()) return Err(room.unwrapErr())
+    wall = room.unwrap().centres
     if (wall.pieces.length === 0)
       issues.rule('check', 'tool.diameter', 'toolTooLarge', 'the tool is wider than the pocket', {
         diameter: tool.diameter,
@@ -520,7 +519,10 @@ function cutRegionPocket(
   // DF1070: a fallback run's tool-centre region is given
   if (op.centres !== undefined) pushRoots(op.centres.pieces, false)
   // DF1110: the positions at the wall that stay in the level itself
-  const own = op.within === undefined ? undefined : port.offset(op.within, R)
+  const own =
+    op.within === undefined
+      ? undefined
+      : toolRoom(port, op.within, R, TOOL_FIT_TOLERANCE).map((r) => r.centres)
   if (own?.isErr()) return Err(own.unwrapErr())
   const atWall = (pieces: readonly RegionPiece[]): AppResult<readonly RegionPiece[]> =>
     own === undefined || pieces.length === 0

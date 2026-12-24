@@ -553,6 +553,20 @@
 }
 
 /* the exported file's folder on one line (DF48), the full path as its tooltip */
+/* DF1399: what stays uncut, before the file's own facts */
+.exportUncut {
+  margin: 0 0 var(--space-3);
+}
+
+.exportUncut > p {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0 0 var(--space-1);
+  color: var(--text);
+  font-weight: 500;
+}
+
 .exportFolder {
   overflow: hidden;
   margin: 0 0 var(--space-2);

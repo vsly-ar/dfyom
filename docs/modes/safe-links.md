@@ -275,6 +275,22 @@ User, TG #1143: a clearing dropped every level of a 45° slope narrower than its
 - **Cost:** measured over the test suite's plans, 1 ms per operation (median; the most, on a large facing, 84 ms under load); on the user's project 4 ms per operation beside a check of about 2 s per setup. Cached with the material check.
 - **Tests:** `toolpath/standing-material.test.ts` (fields cut by hand), `plan/standing-material.test.ts` (toolpaths with passes removed).
 
+### Regions without a cut (DF1399)
+
+The standing-material check counts only what the tool can reach, so a whole region of a pocket that is narrower than the tool is silent there. `regionFindings` (`src/core/plan/region-uncut.ts`) reads every region of a pocket or facing (text, engraved areas and pattern cells are pockets) against the fed moves of the plan's current toolpaths. It uses the design's regions and the moves, never what a generator says.
+
+| Rule (`plan.restMaterial`, warning) | When                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `regionUncut`                       | The tool does not enter the region, and no other operation of the plan cuts at least half of it  |
+| `regionNoCut`                       | The tool enters it, and no move goes over 2 % of it: a fault of the toolpath, whatever its cause |
+
+- **One finding per operation and rule**, with the number of regions (`count`) and the first three places (`places`, `u,v;u,v`, face frame).
+- **Another operation counts** (a second pocket with a smaller tool, a hole, a later setup of the same face): by its moves at half the region's depth or below; without a current toolpath, by its region, depth and tool. A roughing pass does not count.
+- **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).
+- **Not seen:** a region that an operation from the opposite face cuts through is still reported.
+- **Where:** `plan.warning.list`, and first in the export ([grbl.md § What stays uncut](../architecture/grbl.md#what-stays-uncut-df1399)).
+- **Tests:** `plan/equal-regions.test.ts`.
+
 ## Travel pass (DF225 T2)
 
 The links only plan the moves between operations; the generators' own rapids (retract-plane traverses, DF136 low entries, tile re-entries, a section resume's re-entry) were only checked. The **travel pass** enforces TV-1 ([proposal-toolpath-ir.md § Material-aware travel](../plans/proposal-toolpath-ir.md#material-aware-travel)) on every move of the program, so the material check becomes a guard that should never fire. Code: `raiseTravel` (`src/core/toolpath/travel.ts`), run by `planLinks` after the links, with `retraction: 'full'` too.

@@ -216,6 +216,17 @@ describe('plan finding texts', () => {
         rule: 'cellsUncut',
         params: { operation: 'pocket1', area: 2, share: 0.004, pieces: 0 },
       }),
+      // DF1399
+      finding({
+        code: 'plan.restMaterial',
+        rule: 'regionUncut',
+        params: { operation: 'pocket1', count: 5, diameter: 6, places: '10,5;20,5;30,5' },
+      }),
+      finding({
+        code: 'plan.restMaterial',
+        rule: 'regionNoCut',
+        params: { operation: 'pocket1', count: 1, diameter: 6, places: '10,5' },
+      }),
     ].map((w) => findingText(w, 'mm', names))
     expect(texts).toEqual([
       'This operation chamfers an edge of Hole 1, which comes later.',
@@ -226,6 +237,8 @@ describe('plan finding texts', () => {
       '12.3 mm² of Pocket 1 near (10.00 mm, 5.00 mm) stays uncut: a neck is narrower than the tool.',
       '12.3 mm² (3.1 %) of Pocket 1 stays uncut: parts of its cells are narrower than the tool.',
       '2 mm² (0.4 %) of Pocket 1 stays uncut: only corners, which keep the tool radius.',
+      '5 regions of Pocket 1 are not cut, near (10.00 mm, 5.00 mm), (20.00 mm, 5.00 mm), (30.00 mm, 5.00 mm) and 2 more: narrower than the 6.00 mm tool.',
+      'The region of Pocket 1 near (10.00 mm, 5.00 mm) is not cut: no toolpath goes there.',
     ])
     for (const t of texts) expect(t).not.toMatch(/pocket1|profile1|op-2/)
   })

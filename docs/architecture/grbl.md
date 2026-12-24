@@ -314,7 +314,7 @@ exportPlan(doc: ProjectDoc, planId: string, services: Pick<Services, 'workers' |
 PlanExport = ProgramExport & { setupId: string, regenerated: string[], softLimitChecked: boolean }
 
 plan.export { planId, setupId?, target /* file or folder */, confirm = false }   // effect command
-  → { filePath, setupId, laserFile? /* { filePath, lines, stats, sendBefore, sendAfter }: § Split files */, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.partFailed (DF1293), plan.machine, plan.travel.engagement */, softLimitChecked, softLimitNote?, travelFit?, regenerated, linksNote? }
+  → { uncut?, filePath, setupId, laserFile? /* { filePath, lines, stats, sendBefore, sendAfter }: § Split files */, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.partFailed (DF1293), plan.machine, plan.travel.engagement */, softLimitChecked, softLimitNote?, travelFit?, regenerated, linksNote? }
 ```
 
 1. **Checks before any generator runs:** the plan exists, its status allows export (every status but `archived`: `plan.status`), it has a machine copy (`post.noMachine`), the setup is known (**one program per setup**, v0.2 task E2: `setupId` names it and may be left out only when the plan has one setup, else `plan.setup` rule `setupRequired`; an unknown id `input.malformed` rule `unknownSetup`; [plan-v0.2.md](../modes/plan-v0.2.md#implementation-task-e2)), `planOperationInputs` has no error findings for the setup's operations (`plan.check`/`plan.order`), and the setup has at least one operation (`plan.check`, rule `empty`). Every error from `exportPlan` carries a `plan.export` context frame with `planId` (and `planOperationId` for a generator error).
@@ -339,6 +339,17 @@ The user's cut (TG #242) had files named `enclosure-hardwood-250x100x40_setup1-u
 - **At most 24 characters:** the slug is cut to leave room for the suffixes, at its last `-` when that keeps at least half the room, else hard; a trailing `-` goes.
 
 Examples: "enclosure-hardwood-250x100x40-two-setups" (one plan, two setups) → `enclosure-hardwood-s1`, `enclosure-hardwood-s2`; "Bracket" (one plan, one setup) → `bracket`. Unique per setup within a project; two projects with the same name prefix can share names (the folder tells them apart).
+
+### What stays uncut (DF1399)
+
+The warnings that material of the design stays were in `plan.warning.list` only, so an agent or a person who read just the export took the part for complete. The export now carries those of its setup: `plan.restMaterial` (whole regions, necks, at the part frame, a drawing's cells), `plan.workholding.unmachined` and what the [standing-material check](../modes/safe-links.md#standing-material-df1115) leaves as a warning. They never block, and dismissed ones stay out.
+
+- **In `warnings`**, before the machine checks; several necks of one operation are one finding with `more`.
+- **`uncut`** `{ count, first }` leads the result of `plan.export`: how many places, and the first three findings in words.
+- **The export dialog** says the count and the places first; its list of warnings has the rest.
+- **Run** gives them with the program's other warnings.
+
+Code: `setupUncutFindings`, `uncutSummary` (`src/core/plan/uncut-findings.ts`), `isUncut` (`src/core/plan/uncut-places.ts`).
 
 ### Resumed programs (hardening DF129)
 
