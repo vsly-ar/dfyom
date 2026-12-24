@@ -187,6 +187,9 @@ export const CLEARINGS = ['offset', 'adaptive'] as const
 export const BOTH_WAYS = ['off', 'on'] as const
 /** A pass option that is on or off. */
 export const OFF_ON = ['off', 'on'] as const
+/** DF1359: how a perlée spot is made; the longest dwell of a touch (s). */
+export const SPOT_MOTIONS = ['swirl', 'touch'] as const
+export const SPOT_DWELL_MOST = 2
 /** DF891: the sides a slope finish's pass margin applies to (toolpath/slope-finish.ts). */
 export { MARGIN_SIDES, type MarginSide }
 /**
@@ -275,6 +278,9 @@ export const StrategyDtoSchema = z
     waves: z.number().int().min(0).max(72).optional(),
     hub: length().optional(),
     spot: length().optional(),
+    // DF1359 (docs/modes/surface-finish.md#touch-spots)
+    spotMotion: z.enum(SPOT_MOTIONS).optional(),
+    dwell: z.number().min(0).max(SPOT_DWELL_MOST).optional(),
     // DF1360: a brush pass's (docs/modes/surface-finish.md#brushed)
     press: length().optional(),
     spacing: length().optional(),

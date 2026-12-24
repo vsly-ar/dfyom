@@ -150,8 +150,8 @@ export function passesMetrics(passes: readonly Pass[]): PathMetrics {
         at = m.to
         continue
       }
-      const length = feedLength(at, m)
-      if (length < TINY) {
+      const length = m.kind === 'dwell' ? 0 : feedLength(at, m)
+      if (m.kind === 'dwell' || length < TINY) {
         at = m.to
         continue
       }

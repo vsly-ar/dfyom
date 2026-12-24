@@ -133,6 +133,11 @@ export type Block = (
       readonly op: number
     }
   | DrillBlock
+  /**
+   * DF1359: the tool waits where the feed before it ended (a touch spot at its depth); `G4`.
+   * Doc: docs/modes/surface-finish.md#the-dwell-move
+   */
+  | { readonly kind: 'dwell'; readonly seconds: number; readonly op: number }
   | { readonly kind: 'comment'; readonly text: string; readonly op?: number }
   /**
    * A stop the plan asks for before its operation (the skin pass, docs/modes/onion-skin.md#plan):

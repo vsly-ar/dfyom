@@ -1081,6 +1081,8 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'floorPattern',
   // DF1360
   'testStrip',
+  // DF1359
+  'spotMotion',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */

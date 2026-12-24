@@ -8,7 +8,7 @@ A surface finish gives a flat face a look and leaves the face where it is. Its l
 
 ## Finish
 
-- **Perlage**: overlapping turned spots, cut 0.05 mm deep with an end mill, as on a watch movement.
+- **Perlage**: overlapping round spots, cut 0.02 to 0.05 mm deep with an end mill, as on a watch movement.
 - **Brushed**: a straight grain, from a wire brush dragged over the face with the spindle off. **Angle** is the direction of the grain, from the face's X axis.
 
 ## In DFYOM
@@ -21,7 +21,7 @@ A surface finish gives a flat face a look and leaves the face where it is. Its l
 
 ## In Plan
 
-The finish has one pass. Perlage's is [[decorative-finishes#perlee|Perlée]], with a flat end mill the plan already uses. It comes after the setup's other cuts, so no chip scratches it, and before the cut that frees the part. **Max depth**, **Spot Ø**, **Pitch** and **Angle** are set there.
+The finish has one pass. Perlage's is [[decorative-finishes#perlee|Perlée]], with a flat end mill the plan already uses. It comes after the setup's other cuts, so no chip scratches it, and before the cut that frees the part. **Spot** swirls each spot or [[decorative-finishes#touch-spots|touches]] it down, waits and lifts. **Max depth**, **Spot Ø**, **Pitch** and **Angle** are set there too.
 
 ## Brushing
 
@@ -49,7 +49,7 @@ The spindle stays off for the brush: the program stops it before the brush moves
 
 ## What the spots look like
 
-The simulation shows full discs. The end of a flat end mill is ground hollow, so on the machine each spot is a set of rings and arcs. How they look depends on the tool's end, how square the spindle stands to the table and the metal: cut one in scrap first, with the face [[facing|faced]] by the same setup.
+The simulation shows full discs. The end of a flat end mill is ground hollow, so on the machine a swirled spot is a set of rings and arcs and a touched one a single ring. How they look depends on the tool's end, how square the spindle stands to the table and the metal: cut one in scrap first, with the face [[facing|faced]] by the same setup.
 
 ## Checks
 

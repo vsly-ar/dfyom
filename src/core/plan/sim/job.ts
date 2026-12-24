@@ -495,7 +495,8 @@ export function planSimInput(
   for (let k = 0; k < n; k++) {
     const mv = segMove[k]!
     const len = moveLen[mv]!
-    t += len > 0 ? (seconds[mv]! * segLen[k]!) / len : 0
+    // (a move without length is one chord: a dwell's time)
+    t += len > 0 ? (seconds[mv]! * segLen[k]!) / len : seconds[mv]!
     ends[k] = t
   }
   // SV2: the tools' numbers in the home setup's program (the export's: first use)
@@ -621,7 +622,8 @@ function moveTimes(moves: readonly TimedMove[], machine: Machine | undefined): F
     const { from, m, on } = mv
     if (!on) return
     if (previous !== undefined && (!previous.on || previous.tool !== mv.tool)) timer.stop()
-    if (m.kind === 'arc') timer.arc(from, m.to, m.center, m.cw, m.feed, k)
+    if (m.kind === 'dwell') timer.wait(m.seconds, k)
+    else if (m.kind === 'arc') timer.arc(from, m.to, m.center, m.cw, m.feed, k)
     else timer.line(from, m.to, m.kind === 'rapid' ? undefined : m.feed, k)
     previous = mv
   })
@@ -632,6 +634,7 @@ function moveTimes(moves: readonly TimedMove[], machine: Machine | undefined): F
 
 /** A move's time without acceleration: at its feed, a rapid at the slowest axis's rate. */
 function plainSeconds(from: Vec3, m: TimedMove['m'], rates: Vec3): number {
+  if (m.kind === 'dwell') return m.seconds
   if (m.kind !== 'rapid') return (feedLength(from, m) / m.feed) * 60
   return Math.max(...[0, 1, 2].map((i) => Math.abs(m.to[i]! - from[i]!) / rates[i]!)) * 60
 }

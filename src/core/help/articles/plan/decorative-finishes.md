@@ -66,6 +66,18 @@ Perlée (perlage, engine turning) is the watchmaker's finish of overlapping roun
 
 The simulation shows full discs. The end of a flat end mill is ground hollow, so a real spot is a ring with arcs in it.
 
+### Touch spots
+
+**Spot** chooses how a spot is made. **Swirl** circles out as above. **Touch** goes straight down, waits for the **Dwell** and lifts: one print per spot, as wide as the tool, so there is no Spot Ø to set. It takes a flat end mill or a bull nose. Changing Spot sets depth and pitch back to what fits the other kind.
+
+- **A ring, not a disc.** Only the outer part of a flat end mill touches. At 0.02 mm deep the ring is about 1.1 mm wide with a tool ground 1° hollow, 0.4 mm with 3°.
+- **Depth** 0.02 mm, from 0.005 to 0.05. That is about the error of a touch-off, so do it with the tool that cut the face, without a tool change, or touch off again on the finished face.
+- **Pitch** half the tool's Ø, from 0.3 to 1 ×. **Dwell** 0.3 s, up to 2: longer rubs and hardens the metal.
+- **Tools that do not cut at their centre** are fine while the hollow keeps the centre off the metal. Deeper than that, DFYOM warns.
+- **Chatter** on the way down shows in the rings: lower the plunge rate and the speed, and try a few spots on scrap first.
+
+Each spot takes about a second. A 100 × 60 mm face is about 570 spots and 10 to 14 minutes with a 6 mm tool, 2,450 spots and 47 minutes with a 3 mm one. At an edge up to one pitch stays plain, as only whole spots are made.
+
 ## Fluting
 
 Fluting is parallel grooves the **Pitch** apart at the **Angle**, each at the max depth and tapering in and out over the **Ramp length** at its ends, like the flutes of a column. Left empty, the pitch is 1.5 × the flute's width (a land of half a flute between them) and the ramp 3 × the width.

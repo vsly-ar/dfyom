@@ -223,7 +223,7 @@ describe('roughing suggestion (FR3)', () => {
     const rough = Object.values(capped.times())[0]!
     expect(rough.tool).toBe('Flat 1/4 XL')
     const feeds = rough.toolpath!.passes.flatMap((x) =>
-      x.moves.flatMap((mv) => (mv.kind === 'rapid' || mv.kind === 'drill' ? [] : [mv.feed])),
+      x.moves.flatMap((mv) => ('feed' in mv && mv.kind !== 'drill' ? [mv.feed] : [])),
     )
     // DF860: the tool's max feed holds where feed by engagement (DF165) would raise light
     // stretches up to × 1.5 (before DF860 they ran at 750 mm/min); the trial time is at it too

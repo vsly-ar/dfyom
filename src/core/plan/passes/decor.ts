@@ -73,6 +73,20 @@ export const PERLEE_SPOT = 2
  */
 export const PERLEE_SPOT_ROUND = 4
 
+/**
+ * DF1359: touch spots: depth (mm), pitch (× the spot) and dwell (s), with their limits.
+ * Doc: docs/modes/surface-finish.md#touch-spots
+ */
+export const TOUCH_DEPTH = 0.02
+const TOUCH_DEPTHS = [0.005, 0.05] as const
+const TOUCH_PITCH = 0.5
+const TOUCH_PITCH_LEAST = 0.3
+export const TOUCH_DWELL = 0.3
+/** The tools whose end is flat, so that a touch leaves a mark as wide as it. */
+const TOUCH_TOOLS: readonly ToolpathToolType[] = ['flatEndMill', 'bullNoseEndMill']
+/** The least dish of an end mill's end (°): deeper than it, the uncut centre meets the metal. */
+const DISH_LEAST = 1
+
 /** PW15b: perlée's default spot Ø (mm) for `tool` at `depthMax`. */
 export function perleeSpot(tool: ToolpathTool, depthMax: number): number {
   return tool.type === 'flatEndMill'
@@ -124,7 +138,8 @@ export function resolveDecor(
       seed: 0,
       boundaryOffset: 0,
     }
-  const depthMax = mm(s.depthMax) ?? decorDepthDefault(type)
+  const touch = type === 'perlee' && s.spotMotion === 'touch'
+  const depthMax = mm(s.depthMax) ?? (touch ? TOUCH_DEPTH : decorDepthDefault(type))
   const waves = type === 'spiral' ? (s.waves ?? 0) : undefined
   // PW15: a spiral with waves swings between half and the whole max depth unless set
   const depthMin =
@@ -134,7 +149,11 @@ export function resolveDecor(
   const scallop =
     mm(s.scallop) ?? depthMax * (type === 'crosshatch' || type === 'radial' ? 0.8 : 0.5)
   const rho = contactRadius(tool, depthMax)
-  const spot = type === 'perlee' ? (mm(s.spot) ?? perleeSpot(tool, depthMax)) : undefined
+  const spot = touch
+    ? 2 * rho
+    : type === 'perlee'
+      ? (mm(s.spot) ?? perleeSpot(tool, depthMax))
+      : undefined
   const pitch =
     mm(s.pitch) ??
     Math.max(
@@ -142,7 +161,7 @@ export function resolveDecor(
       type === 'texture'
         ? TEXTURE_PITCH * rho
         : type === 'perlee'
-          ? spot! / 2
+          ? spot! * (touch ? TOUCH_PITCH : 0.5)
           : type === 'flute'
             ? FLUTE_PITCH * 2 * rho
             : 2 * contactRadius(tool, Math.min(scallop, depthMax)),
@@ -170,6 +189,7 @@ export function resolveDecor(
     ...(waves === undefined ? {} : { waves }),
     ...(type === 'radial' ? { hub: mm(s.hub) ?? 0 } : {}),
     ...(spot === undefined ? {} : { spot }),
+    ...(touch ? { spotMotion: 'touch' as const, dwell: s.dwell ?? TOUCH_DWELL } : {}),
     ...(type === 'flute' ? { ramp: mm(s.ramp) ?? FLUTE_RAMP * 2 * rho } : {}),
     seed: s.seed ?? seedOf(passId),
     boundaryOffset: mm(s.boundaryOffset) ?? 0,
@@ -193,7 +213,8 @@ const fmt = (n: number) => +n.toFixed(3)
  * tool's flute length (error) or, for a ball, its radius (warning: the cut gets vertical sides);
  * a max depth reaching through the material under the surface (error: never below the part, a
  * 0.5 mm skin kept); a pitch under 2 % of the tool Ø (error: an endless toolpath) or rows that
- * don't meet at the min depth (warning: flat bands between them).
+ * don't meet at the min depth (warning: flat bands between them). DF1359: touch spots besides:
+ * `touchIssues`.
  */
 export function decorIssues(
   type: DecorType,
@@ -205,7 +226,8 @@ export function decorIssues(
 ): DecorIssue[] {
   if (type === 'slope') return slopeIssues(r, tool, slopeAngle)
   const out: DecorIssue[] = []
-  const allowed = DECOR_TOOLS[type]
+  const touch = r.spotMotion === 'touch'
+  const allowed = touch ? TOUCH_TOOLS : DECOR_TOOLS[type]
   if (!allowed.includes(tool.type))
     out.push({
       field: 'tool',
@@ -243,6 +265,7 @@ export function decorIssues(
       message: `max depth ${fmt(r.depthMax)} mm leaves less than ${DECOR_SKIN} mm of the ${fmt(below)} mm under the surface`,
       params: { depthMax: r.depthMax, below, skin: DECOR_SKIN },
     })
+  if (touch) return [...out, ...touchIssues(r)]
   const least = 0.02 * tool.diameter
   if (r.pitch < least - 1e-9)
     out.push({
@@ -275,6 +298,59 @@ export function decorIssues(
         params: { pitch: r.pitch, width },
       })
   }
+  return out
+}
+
+/**
+ * DF1359: the checks of touch spots (rules `touchDepth`, `touchCentre`, `touchZ`, `decorPitch`,
+ * `decorGap`; docs/modes/surface-finish.md#touch-spots).
+ */
+function touchIssues(r: DecorStrategy): DecorIssue[] {
+  const out: DecorIssue[] = []
+  const spot = r.spot ?? 0
+  const [min, max] = TOUCH_DEPTHS
+  const centre = (spot / 2) * Math.tan((DISH_LEAST * Math.PI) / 180)
+  if (r.depthMax < min - 1e-9 || r.depthMax > max + 1e-9)
+    out.push({
+      field: 'depthMax',
+      rule: 'touchDepth',
+      severity: 'error',
+      message: `a touch spot is ${min} to ${max} mm deep, not ${fmt(r.depthMax)} mm`,
+      params: { depthMax: r.depthMax, min, max },
+    })
+  else if (r.depthMax > centre + 1e-9)
+    out.push({
+      field: 'depthMax',
+      rule: 'touchCentre',
+      severity: 'warning',
+      message: `max depth ${fmt(r.depthMax)} mm is over the hollow of the tool's end (${fmt(centre)} mm at ${DISH_LEAST}°): an end mill that does not cut at its centre rubs`,
+      params: { depthMax: r.depthMax, max: centre },
+    })
+  else
+    out.push({
+      field: 'depthMax',
+      rule: 'touchZ',
+      severity: 'info',
+      message: `${fmt(r.depthMax)} mm is about the error of a touch-off: keep the tool that cut the face, or touch off on the finished face`,
+      params: { depthMax: r.depthMax },
+    })
+  const least = TOUCH_PITCH_LEAST * spot
+  if (r.pitch < least - 1e-9)
+    out.push({
+      field: 'pitch',
+      rule: 'decorPitch',
+      severity: 'error',
+      message: `pitch ${fmt(r.pitch)} mm is under ${TOUCH_PITCH_LEAST} × the spot (${fmt(least)} mm)`,
+      params: { pitch: r.pitch, min: least },
+    })
+  else if (r.pitch > spot + 1e-9)
+    out.push({
+      field: 'pitch',
+      rule: 'decorGap',
+      severity: 'warning',
+      message: `pitch ${fmt(r.pitch)} mm is wider than the spot (${fmt(spot)} mm): flat floor stays between the spots`,
+      params: { pitch: r.pitch, width: spot },
+    })
   return out
 }
 

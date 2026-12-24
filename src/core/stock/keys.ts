@@ -59,6 +59,7 @@ export function toolpathContent(h: ContentHash, tool: ToolpathTool, toolpath: To
       switch (m.kind) {
         case 'rapid':
         case 'line':
+        case 'dwell':
           h.number(m.to[0]).number(m.to[1]).number(m.to[2])
           break
         case 'arc':

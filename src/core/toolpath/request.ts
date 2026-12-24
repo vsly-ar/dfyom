@@ -307,7 +307,9 @@ function generateOn(
     // tiling: generated whole, then clipped to the tile (the parts of a group are not clipped)
     const { tile: _tile, ...whole0 } = request
     const first = request.kind === 'group' ? request.parts[0] : request
-    const mode = clipModeOf(first?.kind ?? 'profile')
+    // DF1359: touch spots go whole to one tile
+    const touch = first?.kind === 'decor' && first.inputs[0]?.strategy.spotMotion === 'touch'
+    const mode = touch ? 'spots' : clipModeOf(first?.kind ?? 'profile')
     const input = first?.inputs[0]
     const radius = (input?.tool.diameter ?? 0) / 2
     const [lo, hi] = clipRange(tile, mode, radius)

@@ -690,7 +690,7 @@ export function mayHoldAir(
         for (const m of p.moves) {
           if (m.kind === 'drill') {
             mark(point([m.at[0], m.at[1], m.bottom]), point([m.at[0], m.at[1], m.top]))
-          } else if (pos !== undefined && m.kind !== 'rapid') {
+          } else if (pos !== undefined && m.kind !== 'rapid' && m.kind !== 'dwell') {
             // an arc in steps of at most 0.2 rad and 4 mm: its sagitta (≤ 0.005 r and ≤ 2 / r mm)
             // stays within the slack
             const turn = m.kind === 'arc' ? Math.abs(arcSweep(pos, m)) / 0.2 : 1
@@ -736,7 +736,7 @@ export function mayHoldAir(
       pos = moveEnd(m)
       if (!trimmablePass(p)) continue
       const len =
-        from === undefined || m.kind === 'drill' || m.kind === 'rapid' ? 0 : feedLength(from, m)
+        from === undefined || (m.kind !== 'line' && m.kind !== 'arc') ? 0 : feedLength(from, m)
       if (
         from === undefined ||
         (m.kind !== 'line' && m.kind !== 'arc') ||

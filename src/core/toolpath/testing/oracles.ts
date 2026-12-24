@@ -227,6 +227,7 @@ export function render(tp: Toolpath): string {
     for (const m of p.moves) {
       if (m.kind === 'rapid') lines.push(`  rapid ${v(m.to)}`)
       else if (m.kind === 'line') lines.push(`  line ${v(m.to)} F${f(m.feed)}`)
+      else if (m.kind === 'dwell') lines.push(`  dwell ${v(m.to)} P${f(m.seconds)}`)
       else if (m.kind === 'arc')
         lines.push(`  arc ${v(m.to)} c ${v(m.center)} ${m.cw ? 'cw' : 'ccw'} F${f(m.feed)}`)
       else

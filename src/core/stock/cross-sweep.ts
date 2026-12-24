@@ -109,7 +109,7 @@ export function feedPieces(
     for (const f of expandDrill(m)) at = feedPieces(p, at, f, out) ?? at
     return [m.at[0], m.at[1], m.retract]
   }
-  if (m.kind === 'rapid' || from === undefined) return m.to
+  if (m.kind === 'rapid' || m.kind === 'dwell' || from === undefined) return m.to
   if (m.kind === 'line') {
     linePieces(p, from, m.to, 0, out)
     return m.to

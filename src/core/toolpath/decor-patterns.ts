@@ -216,7 +216,7 @@ function perleeStrokes(
   const spot = s.spot ?? 2 * tool.diameter
   const rho = contactRadius(tool, s.depthMax)
   // the tool's centre orbits so its edge (where it cuts at the spot's depth) draws the spot's rim
-  const orbit = Math.max(0, spot / 2 - rho)
+  const orbit = s.spotMotion === 'touch' ? 0 : Math.max(0, spot / 2 - rho)
   // the swirl clears the spot inside the last circle: a flat end at half its Ø a turn (the circle
   // alone clears an orbit within its radius); PW15b: another tool at its contact radius a turn, a
   // light swirl (a scallop of about a quarter of the depth, not a tenth's close grooves), and an

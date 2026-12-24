@@ -28,7 +28,7 @@ const tp = (ms: readonly Move[]): Toolpath => {
   }
 }
 const feeds = (t: Toolpath) =>
-  t.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'rapid' ? null : m.feed)))
+  t.passes.flatMap((p) => p.moves.map((m) => ('feed' in m ? m.feed : null)))
 
 describe('capToolFeeds (DF860)', () => {
   it('holds every fed move at the feed cap, plunges and drill cycles at the plunge cap', () => {

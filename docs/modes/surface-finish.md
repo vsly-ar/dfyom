@@ -1,8 +1,8 @@
 # Design: the surface finish operation
 
-Status: implemented (hardening DF1359 slice a and DF1360, FP4a and FP5 of [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md#surface-finish-the-operation), accepted 2026-12-24; touch spots are DF1359 slice b) · Pattern: [decorative finishes](../plans/proposal-plan-workbench.md#implementation-pw15) (Perlée) · Built after the [mark](design-mark.md) · Terms: [glossary.md](../glossary.md) (Surface finish, Perlage)
+Status: implemented (hardening DF1359 and DF1360, FP4 and FP5 of [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md#surface-finish-the-operation), accepted 2026-12-24) · Pattern: [decorative finishes](../plans/proposal-plan-workbench.md#implementation-pw15) (Perlée) · Built after the [mark](design-mark.md) · Terms: [glossary.md](../glossary.md) (Surface finish, Perlage)
 
-A **surface finish** gives a flat face a look and leaves it where it is. It has a face, an optional shape and a kind of finish, and no depth. Two kinds: **perlage**, overlapping swirled spots cut 0.05 mm deep with an end mill, and **[brushed](#brushed)**, a straight grain from a wire brush. A pattern that cuts a face to size (crosshatch, rings) is the [facing's own](covering-finish.md).
+A **surface finish** gives a flat face a look and leaves it where it is. It has a face, an optional shape and a kind of finish, and no depth. Two kinds: **perlage**, overlapping round spots cut 0.02 to 0.05 mm deep with an end mill ([swirled or touched](#touch-spots)), and **[brushed](#brushed)**, a straight grain from a wire brush. A pattern that cuts a face to size (crosshatch, rings) is the [facing's own](covering-finish.md).
 
 ## Model
 
@@ -30,7 +30,39 @@ A **surface finish** gives a flat face a look and leaves it where it is. It has 
 - **Feeds:** the pass's own, from the tool's preset or by the calculator at a full slot of the tool. A spot 0.05 mm deep loads the tool far less; the chip load is what matters there.
 - **Order** ([`finishDependencies`](../../src/core/plan/order.ts)): after every cut of its setup, so no later chip scratches it, and before a cut that frees the part. A chamfer that has to follow that cut follows the finish too. An order the user sets is kept.
 - **Where the spots go:** the face, or the shape on it, up to its edge. On a floor with walls the tool stays clear of them by its radius and the floor's fillet; out of the [clamps](workholding.md) by its whole width and their margin, crossing them at the clearance height, and Checks name the area left bare. A spot that crosses the edge is cut up to it.
-- **Spot Ø = tool Ø** (or less): the tool goes straight down and up, one print per spot. Perlée had no cutting move there before.
+- **Spot Ø = tool Ø** (or less) with a swirl: the tool goes straight down and up, one print per spot, without a dwell.
+
+### Touch spots
+
+**Spot** (`spotMotion`): `swirl`, the default, or `touch`: straight down, a dwell, up. Values and reasons: [proposal § Perlage](../plans/proposal-facing-patterns.md#perlage).
+
+|           | Swirl               | Touch                                                        |
+| --------- | ------------------- | ------------------------------------------------------------ |
+| Spot Ø    | 2 × tool Ø          | the tool's Ø (a bull nose: the flat and what the depth adds) |
+| Max depth | 0.05 mm             | 0.02 mm (0.005–0.05)                                         |
+| Pitch     | ½ × spot Ø          | ½ × spot Ø (0.3–1 ×)                                         |
+| Dwell     | –                   | 0.3 s (0–2)                                                  |
+| Tools     | as Perlée           | flat end mill or bull nose; others leave a dot               |
+| Leaves    | a disc of fine arcs | a ring: the end of the tool is ground hollow                 |
+
+- **Swirl is the default:** plans that exist do not change, it forgives a Z that is 0.02 mm off, and it takes any tool.
+- **A change of Spot** drops the entered Max depth, Spot Ø and Pitch: they fit the other kind only. Values given in the same edit stay.
+- **Path of a spot:** a rapid to 0.5 mm over the face, down at the pass's **Plunge rate**, the dwell, a rapid straight up. Between spots the tool crosses 1 mm over the face, over a clamp at the clearance height. No rapid enters the material.
+- **Rows** run one way, every other one shifted by half a pitch, so the rings overlap alike everywhere.
+- **Only whole spots:** at an edge up to one pitch may stay plain.
+- **In [tiles](tiling.md#ownership-and-clipping)** each spot is made once, by one tile.
+
+### The dwell move
+
+`DwellMove` in [`toolpath/model.ts`](../../src/core/toolpath/model.ts): `{ kind: 'dwell', to, seconds, role: 'plunge' }`. `to` is where the tool stands already, so whatever follows positions needs no special case. Under 1 ms no move is written.
+
+| Place             | What it does there                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Air trim, travel  | Kept in its place; no run is joined over it                                                                           |
+| Export            | [`G4 P<seconds>`](../architecture/grbl.md#output-dialect)                                                             |
+| Time              | Its seconds, as entry; the machine stops before and after it                                                          |
+| Simulation, stock | The tool stands; nothing more is cut                                                                                  |
+| Resume            | Never a start by itself: a start there goes back to the plunge ([recovery](run-recovery.md#choosing-where-to-resume)) |
 
 ### Perlée on a facing or pocket
 
@@ -100,18 +132,28 @@ Of a brush pass, by [`passes/brush.ts`](../../src/core/plan/passes/brush.ts): `b
 
 The first two of the table by [`finish-checks.ts`](../../src/core/geometry/finish-checks.ts). In Plan, those of a decorative pass (`decorTool`, `decorDepth`, `decorThrough`, `decorPitch`, `decorGap`), and `noTool` (error) while the pass has no tool.
 
+Of touch spots, by `touchIssues` in [`passes/decor.ts`](../../src/core/plan/passes/decor.ts), one on the depth at a time:
+
+| Rule          | Severity | When                                                                                                                 |
+| ------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `touchDepth`  | error    | Deeper than 0.05 mm or less than 0.005 mm                                                                            |
+| `touchCentre` | warning  | Deeper than R · tan 1°, the hollow of a flat end: a tool that does not cut at its centre rubs there                  |
+| `touchZ`      | info     | Otherwise: the depth is about the error of a touch-off, so keep the tool that cut the face or touch off on that face |
+| `decorPitch`  | error    | Pitch under 0.3 × the spot Ø                                                                                         |
+| `decorGap`    | warning  | Pitch over the spot Ø: the spots do not meet                                                                         |
+
 ## What the simulation shows
 
 **Brushed:** the stock does not change. Drawing, simulation and 3D view lay a grain of fine scratches over the brushed area, a picture and not the real depth or shine.
 
-**Perlage:** Full discs. The end of a flat end mill is ground hollow, so a real spot is a **ring** near the tool's edge with an untouched middle, and the swirl leaves arcs. The look depends on the tool's grind and the machine's tram; only a test cut tells. The (i) of the pass says so.
+**Perlage:** full discs, of a touch spot too. The end of a flat end mill is ground hollow, so a real touch spot is a **ring** near the tool's edge with an untouched middle (at 0.02 mm deep 1.1 mm wide with a 1° dish, 0.4 mm with 3°), and a swirl leaves arcs. The look depends on the tool's grind and the machine's tram; only a test cut tells. The (i) of the pass says so.
 
 ## UI
 
 - **Add › Surface finish** (operations group): the selected face, or the top, whole. Also on the face's buttons.
 - **Inspector:** **On**, **Area** (Whole face | Shape); with Shape the [shape picker](../conventions/ui.md#shape-in-the-operation-inspector) of a pocket: a shape of the part, New shape…, Import drawing…. No Tool group. **Finish** (Brushed | Perlage, each with a small picture) and, brushed, **Angle**.
 - **3D view:** the selected one's outline on the face in the colour of the selection, the shapes of the others dashed; the shape has a pocket's handles. No cut.
-- **Plan:** the operation's one pass, **Perlée**, with Tool, Max depth, Spot Ø, Pitch, Angle, Edge margin, and its feeds; or **Brushing**, with Tool, Press, Spacing, Pattern, Test strip, the estimated Force (read-only) and Feed, Plunge rate and Spindle (Off | On, then its speed). The grain's angle is Design's. No Tool group of the operation: the pass's is the one.
+- **Plan:** the operation's one pass, **Perlée**, with Tool, Spot (Swirl | Touch), Max depth, Spot Ø (swirl) or Dwell (touch), Pitch, Angle, Edge margin, and its feeds; or **Brushing**, with Tool, Press, Spacing, Pattern, Test strip, the estimated Force (read-only) and Feed, Plunge rate and Spindle (Off | On, then its speed). The grain's angle is Design's. No Tool group of the operation: the pass's is the one.
 
 ## Agent API
 
@@ -130,12 +172,24 @@ The first two of the table by [`finish-checks.ts`](../../src/core/geometry/finis
 | 800 mm/min: a tool preset                                   | 5.8 min  |
 | 900 mm/min                                                  | 5.4 min  |
 
-The calculator's feed is that of a full-depth slot; a spot this shallow takes more, so the time is the user's to choose under Feeds. The swirl is most of it: touch spots (slice b) would leave it out.
+The calculator's feed is that of a full-depth slot; a spot this shallow takes more, so the time is the user's to choose under Feeds. The swirl is most of it.
+
+**Touch spots** of the same face at the defaults, and the program (a run takes up to 2 000 000 lines, `lines` in [`protocol.ts`](../../src/core/run/host/protocol.ts)):
+
+| Tool | Pitch  | Spots | Lines  | Size   | Time    |
+| ---- | ------ | ----- | ------ | ------ | ------- |
+| Ø 6  | 3 mm   | 567   | 2 860  | 20 kB  | 10 min  |
+| Ø 3  | 1.5 mm | 2 451 | 12 280 | 86 kB  | 47 min  |
+| Ø 3  | 0.9 mm | 6 773 | 33 890 | 240 kB | 122 min |
+
+About 1.1 s and 5 lines a spot, 0.3 s of it the dwell. The Ø 6 plunges at a preset's 200 mm/min; at the calculator's slower rate it takes 14 min. With a small tool a wider pitch or a smaller shape saves the most.
 
 ## Testing
 
 - [`surface-finish.test.ts`](../../src/core/design/surface-finish.test.ts) (design): the commands, `shape: null`, the refusals, a floor's fillet, the solid unchanged, the two checks.
 - [`surface-finish.test.ts`](../../src/core/plan/surface-finish.test.ts) (plan), read off the exported program: the default tool and values, the spots' depth and cover, the order with a freeing profile and with a cut added later, walls with a fillet, a round shape's edge, a clamp, spot Ø = tool Ø, the one pass kept, Perlée refused on a facing.
+- [`touch-spots.test.ts`](../../src/core/plan/touch-spots.test.ts), read off the exported program: down, `G4`, up; the program swept through the stock, no rapid cutting; rows and pitch; dwell in the time; the values after a change of Spot; the limits; each spot once in tiles; resume. The dwell alone: `stats`, `tile-clip`, `air-trim`, `height-map` and `post` tests.
+- [`tiling-decor.test.ts`](../../src/core/plan/tiling-decor.test.ts): finishes and textures in every tile.
 - [`brushed-finish.test.ts`](../../src/core/plan/brushed-finish.test.ts), read off the exported program: rows, press, down and up beside the part, spindle never started, order, clamp, pocket floor, test strip, limits, speed, the pass replaced with the finish's kind. [`brush.test.ts`](../../src/core/toolpath/brush.test.ts): press, reach, force and the drawn grain; [`post/brush.test.ts`](../../src/core/post/brush.test.ts): the spindle through post and resume.
 - [`decor.test.ts`](../../src/core/plan/passes/decor.test.ts): an older plan's perlée pass is kept, edited and rebuilt.
 - [`FinishOutline.test.tsx`](../../src/renderer/src/viewport/FinishOutline.test.tsx): the selected finish is outlined in Design.
@@ -144,6 +198,7 @@ The calculator's feed is that of a full-depth slot; a spot this shallow takes mo
 ## Limits
 
 - **Nothing of a brushed finish is tried on a machine**: the force, the reach and the look are worked out, not measured.
+- **Touch spots are not tried on a machine.** The ring and its depth hang on the tool's grind and a Z true to about 0.02 mm; a tool that does not cut at its centre rubs there. A slower plunge and a lower speed help against chatter on the way down.
 - A run started from a line in the middle of a brushed row goes straight down onto the face at full press. Start at the pass instead.
 - The run-out past the edge may leave the machine's travel; the usual travel check says so.
 - Only an end brush: a tapered or a cup brush and wire wheels are not modelled ([DF1368](../plans/hardening.md#intake-user-feedback-goes-here)).

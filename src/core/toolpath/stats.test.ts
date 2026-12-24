@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DrillMove, Pass } from './model'
+import type { DrillMove, Move, Pass } from './model'
 import { expandDrill, toolpathStats } from './stats'
 
 const drill = (over: Partial<DrillMove>): DrillMove => ({
@@ -75,6 +75,18 @@ describe('toolpathStats', () => {
     expect(sum('seconds')).toBeCloseTo(s.estimatedSeconds, 9)
     // without rates the rapids are untimed, in their class too
     expect(toolpathStats(passes).byClass.nonCutting.seconds).toBe(0)
+  })
+
+  it('a dwell adds its seconds as an entry, no length (DF1359)', () => {
+    const moves = (seconds: number): Move[] => [
+      { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+      { kind: 'line', to: [0, 0, -1], feed: 60, role: 'plunge' },
+      ...(seconds > 0 ? [{ kind: 'dwell', to: [0, 0, -1], seconds, role: 'plunge' } as const] : []),
+      { kind: 'line', to: [10, 0, -1], feed: 600, role: 'cut' },
+    ]
+    const [a, b] = [0, 2.5].map((s) => toolpathStats([{ kind: 'rough', moves: moves(s) }]))
+    expect(b!.estimatedSeconds - a!.estimatedSeconds).toBeCloseTo(2.5, 3)
+    expect(b!.cutLength).toBe(a!.cutLength)
   })
 
   it('counts a helix by its 3D length and a drill cycle as expanded', () => {

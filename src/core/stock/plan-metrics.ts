@@ -241,7 +241,10 @@ export function metricsToolpathKey(tool: ToolpathTool, tp: Toolpath): string {
   if (k === undefined) {
     const h = new ContentHash()
     toolpathContent(h, tool, tp)
-    for (const p of tp.passes) for (const m of p.moves) if (m.kind !== 'rapid') h.number(m.feed)
+    for (const p of tp.passes)
+      for (const m of p.moves)
+        if (m.kind === 'dwell') h.number(m.seconds)
+        else if (m.kind !== 'rapid') h.number(m.feed)
     k = h.digest()
     keyMemo.set(tp, k)
   }

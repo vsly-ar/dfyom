@@ -62,6 +62,8 @@ import {
   FLOOR_PATTERNS,
   ENTRIES,
   OFF_ON,
+  SPOT_DWELL_MOST,
+  SPOT_MOTIONS,
   SPRING_PASS,
   CLEARINGS,
   BOTH_WAYS,
@@ -114,6 +116,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'waves',
     'hub',
     'spot',
+    'spotMotion',
+    'dwell',
     'ramp',
     // DF891: a slope finish's margin (passes/decor.ts)
     'margin',
@@ -169,6 +173,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'waves',
     'hub',
     'spot',
+    'spotMotion',
+    'dwell',
     'ramp',
     // DF891: a slope finish's margin (passes/decor.ts)
     'margin',
@@ -211,7 +217,7 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     ...LASER_KEYS,
     'toolOut',
   ],
-  // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
+  // plan-v0.4.md § Chamfer toolpath; a chamfer's dwell is later; DF601: a bevel
   // roughing's stock to leave, normal to the bevel (its `rough` pass's)
   // EB7: a fillet's ball end mill rings' scallop (resolved only then)
   // DF886: a V-bit's tip offset below the bevel
@@ -224,6 +230,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   surfaceFinish: [
     'depthMax',
     'spot',
+    'spotMotion',
+    'dwell',
     'pitch',
     'angle',
     'boundaryOffset',
@@ -286,6 +294,8 @@ const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number
   variation: [0, 100],
   seed: [0, 999_999, true],
   waves: [0, 72, true],
+  // DF1359: seconds
+  dwell: [0, SPOT_DWELL_MOST],
   morph: COVER_MORPH_RANGE,
   // a laser mark's: % of full power, how often it runs over the mark
   power: [0, 100],
@@ -407,6 +417,11 @@ export const StrategyArgSchema = z
     waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
     hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
     spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
+    // DF1359: described in plan.pass.types only
+    spotMotion: clear(z.enum(SPOT_MOTIONS)).describe(
+      'Perlée: swirl (default) or touch: straight down, dwell, up; a spot is the tool Ø wide, depthMax 0.005–0.05 mm (default 0.02), pitch 0.3–1 × the spot (default ½). A change clears depthMax, spot and pitch unless given',
+    ),
+    dwell: clear(Src).describe('Perlée, touch: seconds at depth, 0–2; default 0.3'),
     // DF1360: described in plan.pass.types only
     press: clear(Src).describe(
       'Brush: how far the bristles are pressed onto the face, 0.5 mm to 25 % of their length; default 10 %, at least 1 mm',

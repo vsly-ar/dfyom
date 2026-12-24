@@ -87,6 +87,12 @@ const MoveSchema = exactSchema<Move>()(
       engagement: z.number().exactOptional(),
     }),
     z.object({
+      kind: z.literal('dwell'),
+      to: Vec3Schema,
+      seconds: z.number(),
+      role: z.literal('plunge'),
+    }),
+    z.object({
       kind: z.literal('drill'),
       at: Vec2Schema,
       top: z.number(),
@@ -790,6 +796,8 @@ export const DecorInputSchema = exactSchema<DecorInput>()(
       marginSides: z.array(z.enum(MARGIN_SIDES)).exactOptional(),
       bothWays: z.literal(true).exactOptional(),
       strip: z.array(z.number()).readonly().exactOptional(),
+      spotMotion: z.literal('touch').exactOptional(),
+      dwell: z.number().exactOptional(),
     }),
   }),
 )

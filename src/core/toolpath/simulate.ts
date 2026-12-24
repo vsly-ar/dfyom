@@ -226,7 +226,7 @@ export class CutGrid {
       for (const f of expandDrill(m)) at = this.move(p, at, f) ?? at
       return [m.at[0], m.at[1], m.retract]
     }
-    if (m.kind === 'rapid' || from === undefined) return m.to
+    if (m.kind === 'rapid' || m.kind === 'dwell' || from === undefined) return m.to
     if (m.kind === 'line') {
       this.segment(p, from, m.to)
       return m.to
@@ -454,6 +454,7 @@ export function toFace(moves: readonly Move[], back: (q: Vec2) => Vec2): Move[] 
     switch (m.kind) {
       case 'rapid':
       case 'line':
+      case 'dwell':
         return { ...m, to: xyz(m.to) }
       case 'arc':
         return { ...m, to: xyz(m.to), center: back(m.center) }

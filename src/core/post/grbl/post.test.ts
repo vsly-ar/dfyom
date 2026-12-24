@@ -1391,6 +1391,37 @@ describe('postGrbl', () => {
     expect(bad([tool()], {}, { ...OPTS, spinUpSeconds: -1 })).toEqual(['range'])
   })
 
+  it('a dwell is G4 with P in seconds, and moves nothing (DF1359)', () => {
+    const blocks = (seconds: number): Block[] => [
+      tool(),
+      spin(),
+      rapid(1, 2, 0.5),
+      { kind: 'feed', to: [1, 2, -0.02], feed: 100, role: 'plunge', op: 0 },
+      { kind: 'dwell', seconds, op: 0 },
+      rapid(1, 2, 0.5),
+    ]
+    const lines = expectOk(postGrblLines(program(blocks(0.3)), OPTS))
+    const k = lines.indexOf('G4 P0.3')
+    expect(lines.slice(k - 1, k + 2)).toEqual(['G1 Z-0.02 F100', 'G4 P0.3', 'G0 Z0.5'])
+    const seconds = lines.reduce(
+      (r, text) => {
+        const b = parseBlock(text.replace(/;.*|\(.*?\)|\s/g, ''), r.state, {
+          arcTolerance: 0.002,
+        }).unwrap()
+        const wait = b.actions.find((a) => a.kind === 'dwell')
+        return { state: b.state, sum: r.sum + (wait?.kind === 'dwell' ? wait.seconds : 0) }
+      },
+      { state: initialParserState([0, 0, 0], [0, 0, 0]), sum: 0 },
+    ).sum
+    expect(seconds).toBeCloseTo(3 + 0.3, 6)
+    for (const s of [0, -1, Number.NaN, 3601])
+      expect(
+        expectErrCode(postGrblLines(program(blocks(s)), OPTS), 'model.invariant').issues.map(
+          (i) => i.rule,
+        ),
+      ).toEqual(['dwell'])
+  })
+
   it('is deterministic and ends with one newline', () => {
     const a = expectOk(postGrbl(exportOf(multiToolOps()).program, OPTS))
     const b = expectOk(postGrbl(exportOf(multiToolOps()).program, OPTS))

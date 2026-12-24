@@ -108,7 +108,15 @@ const RADIAL: readonly StrategyKey[] = [
   'boundaryOffset',
   'seed',
 ]
-const PERLEE: readonly StrategyKey[] = ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset']
+const PERLEE: readonly StrategyKey[] = [
+  'spotMotion',
+  'depthMax',
+  'spot',
+  'pitch',
+  'dwell',
+  'angle',
+  'boundaryOffset',
+]
 const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'boundaryOffset']
 /** DF1360: a brush pass's keys (docs/modes/surface-finish.md#brushed); its angle is the design's. */
 const BRUSH: readonly StrategyKey[] = ['press', 'spacing', 'pattern', 'testStrip']

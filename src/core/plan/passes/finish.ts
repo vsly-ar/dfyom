@@ -39,9 +39,19 @@ export const FINISHES: Readonly<
 /** Perlage's max depth (mm) as a surface finish. */
 const PERLAGE_DEPTH = 0.05
 
-/** The params a finish gives its pass: perlage its default depth, a brushed one its grain's angle. */
-export const finishParams = ({ finish }: FinishDTO): Pick<StrategyDTO, 'depthMax' | 'angle'> =>
-  finish.kind === 'brushed' ? { angle: finish.angle } : { depthMax: mmLength(PERLAGE_DEPTH) }
+/**
+ * The params a finish gives its pass: perlage its default depth (a touch spot has its own,
+ * `resolveDecor`), a brushed one its grain's angle.
+ */
+export const finishParams = (
+  { finish }: FinishDTO,
+  { spotMotion }: Pick<StrategyDTO, 'spotMotion'>,
+): Pick<StrategyDTO, 'depthMax' | 'angle'> =>
+  finish.kind === 'brushed'
+    ? { angle: finish.angle }
+    : spotMotion === 'touch'
+      ? {}
+      : { depthMax: mmLength(PERLAGE_DEPTH) }
 
 /** The surface finish a plan operation cuts; undefined for any other operation. */
 export function finishOf(

@@ -162,7 +162,7 @@ const unit2 = (x: number, y: number): [number, number] => {
 /** XY tangent (unit) of a flat fed move at its start (`end` false) or end; none for others. */
 function tangent(o: Op, end: boolean): [number, number] | undefined {
   const { m, from } = o
-  if (m.kind === 'rapid' || m.kind === 'drill') return undefined
+  if (m.kind === 'rapid' || m.kind === 'drill' || m.kind === 'dwell') return undefined
   if (Math.abs(m.to[2] - from[2]) > 1e-6) return undefined
   if (m.kind === 'line') {
     const d = sub(m.to, from)

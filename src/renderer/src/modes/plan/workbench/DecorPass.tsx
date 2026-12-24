@@ -11,6 +11,7 @@ import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { DecorType } from '../../../../../core/plan/passes/model'
 import { targetOf, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { decorPlanOperationId } from '../../../../../core/plan/passes/roughing'
+import type { StrategyKey } from '../../../../../core/plan/strategy'
 import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/plan.dto'
 import { Quantity } from '../../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../../core/quantity/quantity.dto'
@@ -82,6 +83,9 @@ export function DecorPass({
   }
   // DF1360: a test strip has presses of its own and no spacing: only they are shown
   const strip = decorView.strategy['testStrip'] === 'on'
+  // DF1359: a touch spot is as wide as the tool, a swirl does not wait
+  const touch = decorView.strategy['spotMotion'] === 'touch'
+  const hidden: StrategyKey = touch ? 'spot' : 'dwell'
   const presses = String(decorView.strategy['presses'] ?? '')
     .split(',')
     .map(Number)
@@ -152,7 +156,9 @@ export function DecorPass({
         units={units}
         readOnly={readOnly}
         findings={own}
-        passKeys={passKeys(type, view.kind).filter((k) => !strip || k === 'testStrip')}
+        passKeys={passKeys(type, view.kind).filter(
+          (k) => k !== hidden && (!strip || k === 'testStrip'),
+        )}
         tail={
           type === 'brush' ? (
             <>
