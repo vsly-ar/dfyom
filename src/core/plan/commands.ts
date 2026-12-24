@@ -118,6 +118,7 @@ import { sameCutOf, separatePasses, sharedApart, shareWhereSafe } from './passes
 import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
 import { FEEDS_LEVELS } from '../library/machine.dto'
 import { planRecesses, planRework, planThroughDepth } from './through'
+import { vBitAngleFindings } from './vbit-angle'
 import {
   knownSurfaceId,
   planZReferences,
@@ -3702,6 +3703,7 @@ const warningList = defineQuery({
           ...rawTopFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings
           ...planFitFindings(loaded.unwrap()),
+          ...vBitAngleFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
           ...(reach?.findings ?? []),
         ]

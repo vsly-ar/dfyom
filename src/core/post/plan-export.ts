@@ -21,6 +21,7 @@ import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dt
 import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
 import { loadMachiningPlan, loadPlan, type LoadedPlan } from '../plan/plan'
 import { tileGaps } from '../plan/tile-gaps'
+import { vBitAngleFindings } from '../plan/vbit-angle'
 import { setupUncutFindings, uncutSummary } from '../plan/uncut-findings'
 import {
   focusCountsFrom,
@@ -1250,6 +1251,9 @@ export async function exportPlan(
           // as Plan's own list says them: at the operation they belong to (PW8)
           ...ownerFindings(leftStanding),
           ...unfinishedWarnings,
+          ...vBitAngleFindings(machining.unwrap(), services.region2d).filter((w) =>
+            ops.some((o) => o.planOperationId === w.planOperationId),
+          ),
         ],
         plan.dto.dismissed,
       ).active.concat(
