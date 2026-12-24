@@ -45,7 +45,7 @@ import {
   type SetupCheckResult,
 } from '../plan/setup-check'
 import { SetupCheckRequestSchema, SetupCheckResultSchema } from '../plan/setup-check-schema'
-import { runSteps } from './steps'
+import { runSteps, type Steps } from './steps'
 import { readFontTask } from '../text/font-task'
 import {
   evaluatePart,
@@ -70,7 +70,9 @@ import {
   SIMULATE_CELL_MIN,
   type CutMap,
   type SimulateInput,
+  type SimulateSetup,
 } from '../toolpath/simulate'
+import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { inProcessStock, type InProcessStockMesh } from '../stock/mesh'
 import { stockMetrics, type StockMetrics, type StockMetricsInput } from '../stock/plan-metrics'
 import type { ZStamp } from '../stock/z-dexel'
@@ -79,7 +81,17 @@ import type { SimStart } from '../run/sim/column-map'
 import { simulateStock, SnapshotCache } from '../stock/simulate-stock'
 import { seedRequest } from '../stock/adaptive-seed'
 import type { SetupFrame, StockQuery } from '../stock/query'
-import { trimAir, undersideFrame, type AirTrimOptions } from '../stock/air-trim'
+import {
+  AIR_MARGIN,
+  AIR_MARGIN_OTHER,
+  mayHoldAir,
+  trimAir,
+  trimReach,
+  trimRegion,
+  undersideFrame,
+  type AirMargin,
+  type AirTrimOptions,
+} from '../stock/air-trim'
 import { RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
@@ -876,8 +888,8 @@ export interface ToolpathTrimTaskInput {
   readonly toolpath: Toolpath
   /** The plan's earlier operations (already cut ones too), swept as the truth before it. */
   readonly simulate: SimulateInput
-  /** DF1179: those of this setup alone (`simulate` then starts with them), when `simulate` or `stamps` hold others. */
-  readonly own?: SimulateInput
+  /** DF1179: per setup of `simulate`, whether it is this operation's own. */
+  readonly own: readonly boolean[]
   readonly stamps: readonly ZStamp[]
   /** The toolpath's frame (its setup's WCS) in the stock frame. */
   readonly frame: SetupFrame
@@ -891,19 +903,25 @@ export interface ToolpathTrimTaskInput {
   readonly options: Omit<AirTrimOptions, 'field' | 'stock' | 'ownField' | 'underside'>
 }
 
+/** The trimmed toolpath; absent: nothing to trim, the toolpath stays as it is. */
+export interface ToolpathTrimTaskResult {
+  readonly trimmed?: Toolpath
+}
+
 /**
  * Air-cut trimming (stock model SM-13, docs/architecture/stock-model.md#air-cut-trimming-sm-13):
- * the truth before a plan operation swept from the earlier operations' toolpaths (resuming from
- * this worker's snapshots, as `toolpath.seed`), read as the `upper` field in the operation's WCS,
- * and its toolpath's air re-linked (`trimAir`). No field in that frame: the toolpath as it is.
+ * first whether the earlier cuts can hold air at all (`mayHoldAir`, on this lane since DF1327);
+ * then the truth before a plan operation swept from the earlier operations' toolpaths (resuming
+ * from this worker's snapshots, as `toolpath.seed`), read as the `upper` field in the operation's
+ * WCS, and its toolpath's air re-linked (`trimAir`). No field in that frame: nothing to trim.
  */
-export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
+export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, ToolpathTrimTaskResult> = {
   name: 'toolpath.trim',
   lane: 'toolpath',
   input: z.object({
     toolpath: ToolpathSchema,
     simulate: SimulateInputSchema,
-    own: SimulateInputSchema.exactOptional(),
+    own: z.array(z.boolean()),
     stamps: z.array(ZStampSchema),
     frame: z.object({ origin: V3, u: V3, v: V3, n: V3 }),
     pinned: z.boolean(),
@@ -957,9 +975,11 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
         .exactOptional(),
     }),
   }),
-  output: ToolpathSchema,
+  output: z.object({ trimmed: ToolpathSchema.exactOptional() }),
   timeoutMs: 120_000,
   run(input, ctl) {
+    const swept = sweptForTrim(input, ctl.steps)
+    if (swept === undefined) return Ok({})
     // a side or tilted operation reads the truth through every family (a Z-only model has no
     // side family to read a side face through)
     const axisZ = Math.abs(Math.abs(input.frame.n[2]) - 1) < 1e-9
@@ -977,23 +997,68 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
           : undefined,
       }))
     // first: `simulate` starts with the same cuts and resumes from their snapshot
-    const own = input.own === undefined ? undefined : read(input.own, [])
+    const own = swept.own === undefined ? undefined : read(swept.own, [])
     if (own?.isErr() === true) return Err(own.unwrapErr())
-    const all = read(input.simulate, input.stamps)
+    const all = read(swept.all, input.stamps)
     if (all.isErr()) return Err(all.unwrapErr())
     const { stock, field, under } = all.unwrap()
-    if (field === undefined || (input.loose && under === undefined)) return Ok(input.toolpath)
+    if (field === undefined || (input.loose && under === undefined)) return Ok({})
     const ownField = own?.unwrap().field
-    return Ok(
-      trimAir(input.toolpath, {
-        ...input.options,
-        field,
-        stock,
-        ...(ownField === undefined ? {} : { ownField }),
-        ...(under === undefined ? {} : { underside: under }),
-      }),
-    )
+    const trimmed = trimAir(input.toolpath, {
+      ...input.options,
+      field,
+      stock,
+      ...(ownField === undefined ? {} : { ownField }),
+      ...(under === undefined ? {} : { underside: under }),
+    })
+    return Ok(trimmed === input.toolpath ? {} : { trimmed })
   },
+}
+
+/**
+ * What the trim sweeps: all the earlier cuts, and (DF1179) this setup's own apart where they can
+ * prove anything by themselves; `all` then starts with them (what is left does not depend on the
+ * order), so they are swept once. Undefined: the cuts can hold no air (the second early-out,
+ * docs/architecture/stock-model.md#air-cut-trimming-sm-13). A stamp is not read here: it may.
+ */
+function sweptForTrim(
+  { toolpath, simulate, own, stamps, frame, options }: ToolpathTrimTaskInput,
+  steps: Steps,
+): { readonly all: SimulateInput; readonly own?: SimulateInput } | undefined {
+  const { stock, setups } = simulate
+  const radius = options.tool.diameter / 2
+  const region = trimRegion(toolpath, trimReach(radius))
+  if (region === undefined) return undefined
+  const here = setups.filter((_, k) => own[k] === true)
+  const others = setups.filter((_, k) => own[k] !== true)
+  const reading = (of: readonly SimulateSetup[], margin: AirMargin) => ({
+    cuts: of.flatMap((s) => {
+      const { wcs } = resolveSetupFrame(s, stock)
+      return s.toolpaths.map((t) => ({
+        toolpath: t.toolpath,
+        radius: t.tool.diameter / 2,
+        frame: wcs,
+      }))
+    }),
+    margin,
+  })
+  const near = reading(here, AIR_MARGIN)
+  const may = (readings: readonly (typeof near)[], point = false) =>
+    mayHoldAir(toolpath, radius, readings, frame, stock, region, {
+      keepDescents: options.keepDescents === true,
+      point,
+      // aborted: the sweep below ends at its first step
+      stop: () => steps.step().isErr(),
+    })
+  const alone = others.length === 0 && stamps.length === 0
+  if (stamps.length === 0 && !may(alone ? [near] : [near, reading(setups, AIR_MARGIN_OTHER)]))
+    return undefined
+  if (alone || here.length === 0 || (stamps.length === 0 && !may([near], true)))
+    return { all: simulate }
+  return {
+    all: { ...simulate, setups: [...here, ...others] },
+    own: { ...simulate, setups: here },
+  }
 }
 
 /**

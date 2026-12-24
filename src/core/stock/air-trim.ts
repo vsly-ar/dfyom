@@ -509,6 +509,9 @@ export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox 
   return { lo: [lo[0], lo[1], lo[2] - AIR_MARGIN_OTHER.z - 1], hi: [hi[0], hi[1], Infinity] }
 }
 
+/** `trimRegion`'s growth beside the path (mm) for a tool: its radius, the largest margin, a cell. */
+export const trimReach = (toolRadius: number): number => toolRadius + AIR_MARGIN_OTHER.xy + 1
+
 /** One reading of `trimAir` for `mayHoldAir`: the earlier cuts it knows and its margin. */
 export interface EarlierReading {
   readonly cuts: readonly EarlierCut[]
@@ -550,6 +553,8 @@ export function mayHoldAir(
     readonly keepDescents: boolean
     /** Any single point of the path, not a span: whether the readings can prove a chord either. */
     readonly point?: boolean
+    /** Asked per earlier toolpath: whether to give up (an aborted task); the answer is then `true`. */
+    readonly stop?: () => boolean
   },
 ): boolean {
   const size = [stock.length, stock.width, stock.thickness]
@@ -606,6 +611,7 @@ export function mayHoldAir(
           ) - REACH_SLACK_Z
       }
   }
+  let stopped = false
   const airs = readings.map(({ cuts, margin }) => {
     // per cell: how far down cuts from above reach, how far up those from below, and the others' hull
     const down = own.slice()
@@ -614,6 +620,8 @@ export function mayHoldAir(
     const high = new Float64Array(nu * nv).fill(Number.NEGATIVE_INFINITY)
     const L = Math.hypot(stock.length, stock.width, stock.thickness)
     for (const { toolpath, radius, frame: f } of cuts) {
+      stopped ||= opts.stop?.() === true
+      if (stopped) break
       const point = (p: Vec3): number[] => {
         const d = [0, 1, 2].map(
           (a) => f.origin[a]! + p[0] * f.u[a]! + p[1] * f.v[a]! + p[2] * f.n[a]! - to.origin[a]!,
@@ -685,6 +693,7 @@ export function mayHoldAir(
     return ([x, y, z]: Vec3): boolean =>
       open(x, y, z, true) && round.every(([dx, dy]) => open(x + dx!, y + dy!, z, false))
   })
+  if (stopped) return true
   const air = (p: Vec3): boolean => airs.some((a) => a(p))
   const least = Math.max(TRIM_MIN, toolRadius) - 1e-6
   let pos: Vec3 | undefined

@@ -25,6 +25,8 @@ import type { PlanWarning } from './checks'
 import { airTrimFlag } from './flags'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { WorkerPort } from '../commands/jobs'
+import { aborted } from '../workers/steps'
+import { toolpathTrimTask, type ToolpathTrimTaskInput } from '../workers/tasks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { loadPlan } from './plan'
 import { flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
@@ -49,6 +51,8 @@ interface Built {
   readonly s?: PlanSetup
   /** The worker tasks run, by name, in order. */
   readonly tasks: string[]
+  /** The inputs of the trims run. */
+  readonly trims: ToolpathTrimTaskInput[]
 }
 
 /** A plan from `planSetup` (its own services). */
@@ -59,9 +63,11 @@ async function fromSetup(
 ): Promise<Built> {
   const inner = createInProcessWorkers({ region2d: () => Ok(region2d) })
   const tasks: string[] = []
+  const trims: ToolpathTrimTaskInput[] = []
   const workers: WorkerPort = {
     run(task, input, ctl) {
       tasks.push(task.name)
+      if (task.name === 'toolpath.trim') trims.push(input as unknown as ToolpathTrimTaskInput)
       return inner.run(task, input, ctl)
     },
   }
@@ -84,6 +90,7 @@ async function fromSetup(
     services: services as never,
     s,
     tasks,
+    trims,
   }
 }
 
@@ -433,6 +440,7 @@ describe('air-cut trimming (SM-13)', () => {
           expectOk(await t.d.job(jobId).unwrap().result)
         },
         tasks: [],
+        trims: [],
         services: {
           region2d,
           toolpaths: t.toolpaths,
@@ -537,6 +545,34 @@ describe('air-cut trimming (SM-13)', () => {
     expect(links).toBeGreaterThan(0)
     expect(r.saved.size).toBe(1)
   }, 180_000)
+
+  it('DF1327: whether earlier cuts can hold air is read in the task, never before it', async () => {
+    // the first pocket 4 deep, the second in its floor: the cuts reach it, and leave no air there
+    const b = await fromSetup(BLOCK, async (run, partId) => {
+      for (const [side, depth] of [
+        ['40', '4'],
+        ['24', '8'],
+      ] as const)
+        await run('design.pocket.add', {
+          partId,
+          shape: rectangle('50', '30', side, side === '40' ? '30' : '20'),
+          depth,
+        })
+    })
+    b.tasks.length = 0
+    await b.generate()
+    const inner = expectOk(planOperationInputs(b.doc(), b.planId))[1]!
+    expect(b.tasks.filter((t) => t === 'toolpath.trim')).toHaveLength(1)
+    // nothing to trim: nothing comes back, the toolpath stays the generator's own object
+    const served = b.toolpaths.get(inner.inputHash)!
+    expect(served.trimmed).toBeUndefined()
+    expect(served).toBe(b.toolpaths.get(inner.generationHash))
+    // an abort while it reads the earlier cuts ends the task as aborted
+    const got = await toolpathTrimTask.run(b.trims.at(-1)!, {
+      steps: { step: () => aborted() },
+    } as never)
+    expect(got.isErr() && got.unwrapErr().code).toBe('op.aborted')
+  }, 120_000)
 
   it('a locked feed rate keeps the operation untrimmed (the user way out, as DF165)', async () => {
     const b = await twoPockets()

@@ -38,7 +38,12 @@ function heldRecorder() {
   }
   turn()
   return {
-    thisTurn: () => (longest = 0),
+    /** From here on; returns the longest before it. */
+    thisTurn: () => {
+      const before = longest
+      longest = 0
+      return before
+    },
     stop: () => {
       on = false
       return Math.max(longest, performance.now() - last)
@@ -54,6 +59,9 @@ it.each([
     console.log(`${`${name}: ${what}`.padEnd(60)} ${ms.toFixed(1)} ms`)
   const held: number[] = []
   const first: number[] = []
+  // DF1327: by the generation before the checks (the air trim of a late operation), per round
+  const generating: number[] = []
+  const whole: number[] = []
   let request: SetupCheckRequest | undefined
   let recorder: ReturnType<typeof heldRecorder> | undefined
   let task = 0
@@ -61,7 +69,7 @@ it.each([
     run: async (t, input, ctl) => {
       const t0 = performance.now()
       // the turn that made the request counts, the generation's before it do not
-      if (t.name === 'plan.check') recorder?.thisTurn()
+      if (t.name === 'plan.check' && recorder !== undefined) generating.push(recorder.thisTurn())
       const r = await pool.run(t, input, ctl)
       if (t.name === 'plan.check') {
         request = input as unknown as SetupCheckRequest
@@ -77,7 +85,9 @@ it.each([
     for (const o of p.pocketOps()) await p.feed(o.id, 700 + i)
     p.query('plan.warning.list')
     recorder = heldRecorder()
+    const t0 = performance.now()
     const { operations } = await p.generate()
+    whole.push(performance.now() - t0)
     expect(operations.filter((o) => o.status === 'failed')).toEqual([])
     held.push(recorder.stop())
     first.push(timed(() => p.query('plan.warning.list')))
@@ -85,6 +95,8 @@ it.each([
   report('the task, posted to answered', task)
   report('output check on the main thread', pool.lastStats('toolpath')!.outputCheckMs)
   report('longest hold of the main thread by them, best', Math.min(...held))
+  report('Generate, with its checks, best', Math.min(...whole))
+  report('longest hold of the main thread while generating, best', Math.min(...generating))
   report('first warning list after Generate, best', Math.min(...first))
   report(
     'asked again',

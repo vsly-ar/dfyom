@@ -36,7 +36,13 @@ export interface UpstreamEntry {
 }
 
 /** The setups of `entries`, one per run of consecutive operations of one setup. */
-export function setupsOf(entries: readonly UpstreamEntry[]): SimulateSetup[] {
+export const setupsOf = (entries: readonly UpstreamEntry[]): SimulateSetup[] =>
+  setupGroups(entries).map((x) => x.setup)
+
+/** `setupsOf` with the id of each one's plan setup. */
+export function setupGroups(
+  entries: readonly UpstreamEntry[],
+): { readonly id: string; readonly setup: SimulateSetup }[] {
   const out: {
     id: string
     setup: SimulateSetup & { toolpaths: SimulateSetup['toolpaths'][number][] }
@@ -58,7 +64,7 @@ export function setupsOf(entries: readonly UpstreamEntry[]): SimulateSetup[] {
         },
       })
   }
-  return out.map((x) => x.setup)
+  return out
 }
 
 /**

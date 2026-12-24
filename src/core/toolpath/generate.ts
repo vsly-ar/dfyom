@@ -28,18 +28,15 @@ import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
 import type { StockSize } from '../geometry/face'
 import {
-  AIR_MARGIN,
   AIR_MARGIN_OTHER,
-  mayHoldAir,
   removalTouches,
   trimmablePass,
+  trimReach,
   trimRegion,
-  type AirMargin,
-  type EarlierReading,
   type TrimBox,
 } from '../stock/air-trim'
 import { engagementFeedTool } from './engagement-feed'
-import { seedCell, setupsOf } from '../plan/truth-before'
+import { seedCell, setupGroups } from '../plan/truth-before'
 import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
 import { toolpathTool } from './inputs'
@@ -391,7 +388,7 @@ async function airTrimmed(
     thickness: input.stock.thickness.canonical,
   }
   const frame = wcsOf(input, stock)
-  const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_OTHER.xy + 1)
+  const region = trimRegion(toolpath, trimReach(tool.diameter / 2))
   if (region === undefined) return Ok(toolpath)
   const reaches = reachTest(input, region)
   // the early-out (before any truth is built): only the earlier operations whose cuts reach the
@@ -410,43 +407,16 @@ async function airTrimmed(
   const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
   const envelope = operationEnvelope(input)
   // DF1179: another setup's cuts, or an earlier run's, are air only at a larger margin
-  const here = earlier.filter((e) => e.input.setup.id === input.setup.id)
-  const others = stamps.length > 0 || here.length < earlier.length
-  // the second early-out: the sweep below is the cost, and most operations cross no earlier cut
-  const reading = (entries: readonly UpstreamEntry[], margin: AirMargin) => ({
-    cuts: entries.map((e) => ({
-      toolpath: e.toolpath,
-      radius: toolpathTool(e.input.tool, e.input.toolSnapshotId).diameter / 2,
-      frame: wcsOf(e.input, stock),
-    })),
-    margin,
-  })
-  const may = (readings: readonly EarlierReading[], point = false) =>
-    mayHoldAir(toolpath, tool.diameter / 2, readings, frame, stock, region, {
-      keepDescents: input.kind === 'profile',
-      point,
-    })
-  const near = reading(here, AIR_MARGIN)
-  if (stamps.length === 0 && !may(others ? [near, reading(earlier, AIR_MARGIN_OTHER)] : [near]))
-    return Ok(toolpath)
+  const swept = setupGroups(earlier)
+  const others = stamps.length > 0 || swept.some((g) => g.id !== input.setup.id)
   // DF1179: a through profile's part may be loose once it is cut through
   const loose = input.kind === 'profile' && input.operations.some(freesPieces)
-  // this setup's cuts are swept apart only where they can prove anything; the whole then goes on
-  // from them (what is left does not depend on the order), so they are swept once
-  const apart =
-    others && here.length > 0 && (stamps.length > 0 || may([near], true))
-      ? setupsOf(here)
-      : undefined
-  const swept =
-    apart === undefined
-      ? setupsOf(earlier)
-      : [...apart, ...setupsOf(earlier.filter((e) => !here.includes(e)))]
   const got = await workers.run(
     toolpathTrimTask,
     {
       toolpath,
-      simulate: { stock, cell: seedCell(stock), setups: swept },
-      ...(apart === undefined ? {} : { own: { stock, cell: seedCell(stock), setups: apart } }),
+      simulate: { stock, cell: seedCell(stock), setups: swept.map((g) => g.setup) },
+      own: swept.map((g) => g.id === input.setup.id),
       stamps,
       frame,
       loose,
@@ -486,7 +456,7 @@ async function airTrimmed(
     quiet,
   )
   if (got.isErr()) return got.unwrapErr().code === 'op.aborted' ? got : Ok(toolpath)
-  return Ok(got.unwrap())
+  return Ok(got.unwrap().trimmed ?? toolpath)
 }
 
 /**
@@ -1022,8 +992,7 @@ export async function readsBefore(
   const request = toGeneratorInputs(input, region2d)
   if (request.isErr()) return request
   const fromTruth = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
-  const reach =
-    toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_OTHER.xy + 1
+  const reach = trimReach(toolpathTool(input.tool, input.toolSnapshotId).diameter / 2)
   const region = trimRegion(toolpath, reach, true)
   // nothing cut: the earlier operations may have left it nothing (a tile's: it has no part there)
   if (region === undefined)

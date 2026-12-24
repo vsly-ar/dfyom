@@ -123,7 +123,7 @@ Joining the window's queries into one call gains little: they already share what
 | Longest step of the task                                               | 16 ms          | 15 ms          |
 | The task: Generate ends later by it                                    | 1.1 s          | 3.2 s          |
 
-**The 200 ms are missed in one case:** the first reading ever of the larger plan, such as an agent's that generates before it asks. It still searches the touch-off spots on the main thread (DF1328). The window asks before it generates. And the generation itself still holds the main thread for the air trim's early-out (DF1327).
+**The 200 ms are missed in one case:** the first reading ever of the larger plan, such as an agent's that generates before it asks. It still searches the touch-off spots on the main thread (DF1328). The window asks before it generates. The generation itself held the main thread for the air trim's early-out until [DF1327](hardening-log.md) moved it into the task.
 
 ### Consistency
 
