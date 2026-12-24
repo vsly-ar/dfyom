@@ -236,6 +236,32 @@ export function fitOf(tool: DfmTool, input: ChoiceInput): ToolUnfit | undefined 
   return undefined
 }
 
+/**
+ * `fitOf` is undefined; a tool wider than a general pocket answers at once, without the pocket's
+ * narrowest width its message measures (seconds in a busy drawing, DF1365).
+ */
+function fitsTool(tool: DfmTool, input: ChoiceInput): boolean {
+  const g = input.geometry
+  if (g.kind === 'pocket' && measureOf(input)?.fits(tool.diameter / 2 - FIT_SLACK) === false)
+    return false
+  return fitOf(tool, input) === undefined
+}
+
+/**
+ * DF1365: of tools that all leave parts of a pattern's shape cells uncut, those within this share
+ * of the area of the one that leaves least count as equal (the widest is taken).
+ */
+const UNCUT_EQUAL = 0.01
+
+/** The share of a pattern's shape cells a tool leaves uncut; 0 for any other operation. */
+function uncutShare(tool: DfmTool, input: ChoiceInput): number {
+  const g = input.geometry
+  if (g.kind !== 'pocket' || g.cells !== true || !isEndMillType(tool.type)) return 0
+  const u = measureOf(input)?.uncut(tool.diameter / 2 - FIT_SLACK)
+  if (u?.unknown === true) return 1
+  return u === undefined || u.total <= 0 ? 0 : u.area / u.total
+}
+
 /** Whether a fitting tool leaves rest material in the operation's general shape. */
 export function leavesRest(tool: DfmTool, input: ChoiceInput): boolean {
   const m = measureOf(input)
@@ -245,8 +271,12 @@ export function leavesRest(tool: DfmTool, input: ChoiceInput): boolean {
   if (m === undefined || !isEndMillType(tool.type) || !('shape' in g)) return false
   const r = tool.diameter / 2 - FIT_SLACK
   const [cu, cv] = g.shape.center
+  // DF1365: parts of a pattern's shape cells it cannot enter count however small
+  const own = g.kind === 'pocket' && g.cells === true ? m.uncut(r) : undefined
+  if (own?.unknown === true) return true
+  const pieces = own?.places ?? m.rest(r)
   // pieces within the tool radius of waste only do not count (D4, as `dfm.restMaterial`)
-  return m.rest(r).some((p) => !(input.waste?.covers([p.at[0] + cu, p.at[1] + cv], r) ?? false))
+  return pieces.some((p) => !(input.waste?.covers([p.at[0] + cu, p.at[1] + cv], r) ?? false))
 }
 
 /**
@@ -307,7 +337,7 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
     const tool = item.values
     if (!(tool instanceof Tool)) continue
     const t = dfmTool(tool)
-    if (fitOf(t, input) !== undefined) continue
+    if (!fitsTool(t, input)) continue
     const hasPreset = tool.presets.some((p) =>
       p.materialClass.mapOr(false, (c) => c === input.materialClass),
     )
@@ -363,6 +393,13 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       : g.kind === 'chamfer' && g.stepdown === undefined && !chamferInOnePass(dfmTool(c.tool), g)
         ? 1
         : 0
+  // DF1365: where every tool leaves parts of a shape cell, the one that leaves least
+  const shares = new Map(
+    out.map((c) => [c, c.leavesRest ? uncutShare(dfmTool(c.tool), input) : 0] as const),
+  )
+  const least = Math.min(...[...shares].flatMap(([c, s]) => (c.leavesRest ? [s] : [])))
+  const uncut = (c: LibraryCandidate) =>
+    c.leavesRest ? Math.floor((shares.get(c)! - least) / UNCUT_EQUAL) : 0
   // RE7: a V-bit that cuts the whole edge before one that leaves it sharp beside a wall
   const walls = (c: LibraryCandidate) => (clearsWalls(dfmTool(c.tool), g) ? 0 : 1)
   return out.sort(
@@ -374,6 +411,7 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       walls(a) - walls(b) ||
       levels(a) - levels(b) ||
       Number(a.leavesRest) - Number(b.leavesRest) ||
+      uncut(a) - uncut(b) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||
       cls(a) - cls(b) ||
       toolReach(a.tool) - toolReach(b.tool) ||
@@ -542,8 +580,10 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
 export function generalizedChoice(input: ChoiceInput): Option<GeneralizedTool> {
   let fallback: Option<GeneralizedTool> = None
   if (leavesSolid(input.op)) return fallback
+  // DF1365: a pattern's shape cells: with every size leaving parts, the least uncut
+  const left: { t: GeneralizedTool; share: number }[] = []
   for (const t of generalizedCandidates(input)) {
-    if (fitOf(generalizedDfmTool(t), input) !== undefined) continue
+    if (!fitsTool(generalizedDfmTool(t), input)) continue
     // a chamfer mill, a drill and (EB6) a fillet's ball end mill: the first that fits
     if (
       t.type === 'chamferMill' ||
@@ -553,8 +593,11 @@ export function generalizedChoice(input: ChoiceInput): Option<GeneralizedTool> {
       return Some(t)
     if (!leavesRest(generalizedDfmTool(t), input)) return Some(t)
     if (fallback.isNone()) fallback = Some(t)
+    left.push({ t, share: uncutShare(generalizedDfmTool(t), input) })
   }
-  return fallback
+  const least = Math.min(...left.map((x) => x.share))
+  const best = left.find((x) => x.share < least + UNCUT_EQUAL)
+  return best === undefined ? fallback : Some(best.t)
 }
 
 /** Why no tool at all fits an operation (DF52): the blocking rule and the tool it was found with. */
@@ -572,7 +615,7 @@ export interface NoFit {
  * the smallest flat end mill (its floor-radius rule).
  */
 export function noFittingTool(input: ChoiceInput, tools: readonly DfmTool[]): NoFit | undefined {
-  if (tools.some((t) => fitOf(t, input) === undefined)) return undefined
+  if (tools.some((t) => fitsTool(t, input))) return undefined
   if (generalizedChoice(input).isSome()) return undefined
   const tried = generalizedCandidates(input)
   const smallest: GeneralizedTool =

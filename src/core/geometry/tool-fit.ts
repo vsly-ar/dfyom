@@ -319,9 +319,11 @@ export function toolFit(
         unfit =
           measure !== undefined
             ? measure.fits(dc / 2 - FIT_SLACK)
-              ? op.letters === true && c.kind === 'region'
-                ? letters(c.region, measure)
-                : shapeCorner(measure)
+              ? op.cells === true
+                ? undefined
+                : op.letters === true && c.kind === 'region'
+                  ? letters(c.region, measure)
+                  : shapeCorner(measure)
               : wider(
                   Math.min(measure.narrowest(), dc - 2 * TOL),
                   'pocket at its narrowest',

@@ -424,20 +424,47 @@ export function isSliver(
  * element runs backwards, and the crate keeps it because it lies at the offset distance within
  * its epsilons. Offsets of a spiky loop compound into open loops and holes outside their outer
  * loop. Doc: docs/architecture/shapes.md#implementation-k1
+ *
+ * Running sums of area and length first rule out the stretches that clearly enclose something, so
+ * a loop of thousands of elements passing many vertices again (a busy drawing's offset, DF1365)
+ * is not summed again at each; only a near sliver is measured exactly.
  */
 export function dropSpikes(l: Loop): Loop {
   let els = l.elements
+  const terms = new Map<Loop['elements'][number], readonly [number, number]>()
+  const termOf = (e: Loop['elements'][number]): readonly [number, number] => {
+    let t = terms.get(e)
+    if (t === undefined) terms.set(e, (t = [signedArea({ elements: [e] }), elementLength(e)]))
+    return t
+  }
   for (;;) {
     let cut: Loop['elements'] | undefined
     const seen = new TouchIndex()
+    let area: number[] | undefined
+    const length = [0]
+    /** Whether the stretch from `j` to `i` (`outer`: the rest of the loop) may be a sliver. */
+    const near = (j: number, i: number, outer: boolean): boolean => {
+      if (area === undefined) {
+        area = [0]
+        for (const e of els) {
+          const [a, s] = termOf(e)
+          area.push(area.at(-1)! + a)
+          length.push(length.at(-1)! + s)
+        }
+      }
+      const a = area[i]! - area[j]!
+      const s = length[i]! - length[j]!
+      const [w, p] = outer ? [area.at(-1)! - a, length.at(-1)! - s] : [a, s]
+      return 2 * Math.abs(w) < 2 * OFFSET_EPSILON * p + 1e-6
+    }
     for (let i = 0; i < els.length && cut === undefined; i++) {
       const k = els[i]!.a
       const j = seen.get(k)
       if (j !== undefined) {
-        const inner = els.slice(j, i)
-        const rest = [...els.slice(0, j), ...els.slice(i)]
-        if (isSliver(inner)) cut = rest
-        else if (isSliver(rest)) cut = inner
+        const inner = () => els.slice(j, i)
+        const rest = () => [...els.slice(0, j), ...els.slice(i)]
+        if (near(j, i, false) && isSliver(inner())) cut = rest()
+        else if (near(j, i, true) && isSliver(rest())) cut = inner()
       }
       seen.set(k, i)
     }

@@ -47,6 +47,7 @@ import { type Anchor, type Operation, type Point, type Shape } from '../operatio
 import {
   POLYGON_ACROSS,
   PATTERN_LATTICES,
+  type EngravingRecord,
   type PatternLattice,
   type PatternRecord,
   type PolygonAcross,
@@ -57,13 +58,25 @@ import { cutsIntoWarnings } from '../cuts-into'
 import { SurfaceTable } from '../surfaces'
 import { shapeDefinition } from '../placement'
 import { resolveShape, shapeFromDTO, type NamedShape } from '../shape'
+import {
+  ENGRAVING_HEAVY_ELEMENTS,
+  ENGRAVING_HEAVY_LENGTH,
+  resolveOwnedLines,
+} from '../engraving/resolve'
 import { PATTERN_HEAVY_CHORDS, type PatternFacts } from './layout'
 import { foldPlanes, foldRole, foldRolePlane, foldWords, homeFold, planeFold } from '../fold'
 import { PLANE_ID_PATTERN } from '../../geometry/plane'
 import { PATTERN_WEB_LIMIT, patternWeb, type PatternWeb, type WebInput } from './web'
 
 /** The cell: a primitive centred on its node, or a named closed shape of the part (its box centre). */
-export type PatternCell = { readonly rotation: Quantity } & (
+export type PatternCell = {
+  readonly rotation: Quantity
+  /**
+   * DF1365: the cell's outline is the toolpath (an owned Cut Line `<id>_line` in place of the
+   * pocket); absent = Fit to tool. Doc: docs/modes/patterns.md#custom-shapes-df1365
+   */
+  readonly outline?: true
+} & (
   | { readonly kind: 'circle'; readonly diameter: Quantity }
   | {
       readonly kind: 'rectangle'
@@ -167,6 +180,10 @@ export interface Pattern extends FeatureBase {
 
 export const ownedShapeId = (featureId: string): string => `${featureId}_cells`
 
+/** DF1365: the owned shape of an Outline, its cells' lines, and of a fold plane's portion. */
+const outlineShapeId = (featureId: string, planeId?: string): string =>
+  planeId === undefined ? `${featureId}_lines` : `${featureId}_${planeId}Lines`
+
 /** DF274: the owned shape of a fold plane's portion, `<id>_<plane>Cells`. */
 export const foldShapeId = (featureId: string, planeId: string): string =>
   `${featureId}_${planeId}Cells`
@@ -176,8 +193,14 @@ export const foldShapeId = (featureId: string, planeId: string): string =>
 const length = () => quantityDto('length')
 const angle = () => quantityDto('angle')
 
+const outline = z.literal(true).optional()
 const CellDtoSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('circle'), diameter: length(), rotation: angle().optional() }),
+  z.object({
+    kind: z.literal('circle'),
+    diameter: length(),
+    rotation: angle().optional(),
+    outline,
+  }),
   z.object({
     kind: z.literal('rectangle'),
     length: length(),
@@ -185,12 +208,14 @@ const CellDtoSchema = z.discriminatedUnion('kind', [
     cornerRadius: length(),
     round: z.literal(true).optional(),
     rotation: angle().optional(),
+    outline,
   }),
   z.object({
     kind: z.literal('obround'),
     length: length(),
     width: length(),
     rotation: angle().optional(),
+    outline,
   }),
   z.object({
     kind: z.literal('polygon'),
@@ -199,8 +224,14 @@ const CellDtoSchema = z.discriminatedUnion('kind', [
     across: z.enum(POLYGON_ACROSS),
     cornerRadius: length(),
     rotation: angle().optional(),
+    outline,
   }),
-  z.object({ kind: z.literal('shape'), shapeId: z.string(), rotation: angle().optional() }),
+  z.object({
+    kind: z.literal('shape'),
+    shapeId: z.string(),
+    rotation: angle().optional(),
+    outline,
+  }),
 ])
 
 /** The stored pattern (`part.features[]`). */
@@ -305,7 +336,7 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
       const [ang, depth] = rest3
       const margin: PatternMargin = mq.length === 2 ? [mq[0]!, mq[1]!] : mq[0]!
       const [rot, a, b, r] = cq
-      const cell: PatternCell =
+      const shape: PatternCell =
         c.kind === 'circle'
           ? { kind: 'circle', rotation: rot!, diameter: a! }
           : c.kind === 'rectangle'
@@ -329,6 +360,7 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
                     cornerRadius: r!,
                   }
                 : { kind: 'shape', rotation: rot!, shapeId: c.shapeId }
+      const cell: PatternCell = c.outline === true ? { ...shape, outline: true } : shape
       return {
         kind: 'pattern' as const,
         id: d.id,
@@ -365,7 +397,10 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
 }
 
 function cellToDTO(c: PatternCell): z.input<typeof CellDtoSchema> {
-  const rotation = c.rotation.canonical === 0 ? {} : { rotation: c.rotation.toDTO() }
+  const rotation = {
+    ...(c.rotation.canonical === 0 ? {} : { rotation: c.rotation.toDTO() }),
+    ...(c.outline === true ? { outline: true } : {}),
+  }
   switch (c.kind) {
     case 'circle':
       return { kind: 'circle', diameter: c.diameter.toDTO(), ...rotation } as never
@@ -533,7 +568,22 @@ function patternInvariants(p: Pattern): Issue[] {
       'a radial lattice turns every cell to face out: flip has nothing to nest',
     )
   }
-  if (p.spacing.kind === 'gap') positive(p.spacing.gap, 'spacing', 'gap')
+  // DF1365: no pocket, so nothing to invert, bevel or relieve; outlines may touch (gap 0)
+  if (p.cell.outline === true) {
+    const message = 'an Outline has no pocket: turn it off or use Fit to tool'
+    check(!p.invert, ['invert'], 'patternOutline', message)
+    check(p.chamfer.isNone(), ['chamfer'], 'patternOutline', message)
+    check(p.reliefs === undefined, ['reliefs'], 'patternOutline', message)
+  }
+  if (p.spacing.kind === 'gap')
+    if (p.cell.outline === true)
+      check(
+        p.spacing.gap.exact.compare(ZERO) >= 0,
+        ['spacing', 'gap'],
+        'nonNegative',
+        'must be 0 or more',
+      )
+    else positive(p.spacing.gap, 'spacing', 'gap')
   else {
     positive(p.spacing.pitch[0], 'spacing', 'pitch', 0)
     positive(p.spacing.pitch[1], 'spacing', 'pitch', 1)
@@ -586,6 +636,7 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
   const depth = p.through ? derivedLength(materialBelow(p.on, ctx), ctx.units) : Ok(p.depth)
   if (depth.isErr()) return depth
   return derivedLength(ZERO, ctx.units).map((zero): ExpandedOperation[] => {
+    if (p.cell.outline === true) return outlineOperations(p, zero, ctx)
     const pocket = (on: string, shapeId: string): ExpandedOperation['operation'] => ({
       kind: 'pocket' as const,
       on,
@@ -614,6 +665,48 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
       ...chamfers(p, ctx),
     ]
   })
+}
+
+/** DF1365: a Cut Line along the cells' outlines, on the face and on each fold plane. */
+function outlineOperations(p: Pattern, zero: Quantity, ctx: ExpansionContext): ExpandedOperation[] {
+  const line = (on: string, planeId?: string): ExpandedOperation['operation'] => ({
+    kind: 'line' as const,
+    on,
+    paths: [
+      {
+        kind: 'named' as const,
+        center: [zero, zero] as const,
+        anchor: MIN_ANCHOR,
+        shapeId: outlineShapeId(p.id, planeId),
+        rotation: None,
+        mirror: false,
+      },
+    ],
+    depth: p.through ? { kind: 'through' as const } : { kind: 'constant' as const, depth: p.depth },
+    cut: true as const,
+    blend: None,
+    within: None,
+  })
+  return [
+    { role: 'line', operation: line(p.on) },
+    ...p.fold.map((planeId): ExpandedOperation => ({
+      role: foldRole(planeId, 'Line'),
+      operation: line(planeId, planeId),
+      ...foldWords(planeId, 'line', ctx),
+    })),
+  ]
+}
+
+/** DF1365: a pattern's record as its Outline's owned shape: `cells`, with what others read of it. */
+function outlineRecord(r: PatternRecord): EngravingRecord {
+  return {
+    motif: 'shapeId' in r.cell ? { shapeIds: [r.cell.shapeId] } : { item: r.cell.item },
+    boundary: r.boundary,
+    ...(r.area === undefined ? {} : { area: r.area }),
+    margin: typeof r.margin === 'number' ? r.margin : Math.min(...r.margin),
+    rotation: r.cellRotation,
+    cells: r,
+  }
 }
 
 /**
@@ -803,6 +896,25 @@ function patternShapes(p: Pattern, ctx: ExpansionContext): AppResult<readonly Sh
   if (folds.isErr()) return folds
   const record = patternRecord(p, ctx.before, ctx.stock)
   const f = folds.unwrap()
+  if (p.cell.outline === true) {
+    const lines = outlineRecord(record)
+    return Ok([
+      {
+        id: outlineShapeId(p.id),
+        name: `${p.name} · lines`,
+        items: [],
+        owner: p.id,
+        engraving: f.length === 0 ? lines : { ...lines, fold: homeFold(f[0]!.development) },
+      },
+      ...f.map(({ planeId, development: d }): ShapeDTO => ({
+        id: outlineShapeId(p.id, planeId),
+        name: `${p.name} · lines on ${planeId}`,
+        items: [],
+        owner: p.id,
+        engraving: { ...lines, boundary: d.planeRect, fold: planeFold(d) },
+      })),
+    ])
+  }
   return Ok([
     {
       id: ownedShapeId(p.id),
@@ -831,7 +943,12 @@ function patternFieldOf(role: string, path: IssuePath): IssuePath | undefined {
     if (head === 'width' || head === 'angle') return ['chamfer', head]
     return head === 'edgeOf' || head === 'depth' ? ['chamfer', 'width'] : undefined
   }
-  if (role !== 'pocket' && role !== 'roughing' && foldRolePlane(role) === undefined)
+  if (
+    role !== 'pocket' &&
+    role !== 'line' &&
+    role !== 'roughing' &&
+    foldRolePlane(role) === undefined
+  )
     return undefined
   const head = String(path[0])
   // DF274: a fold pocket's surface is the fold's plane
@@ -839,7 +956,7 @@ function patternFieldOf(role: string, path: IssuePath): IssuePath | undefined {
   if (head === 'depth' || head === 'on' || head === 'reliefs') return [head, ...path.slice(1)]
   // the owned shape's resolution (layout.ts) names the pattern's own fields
   if (head === 'shapes') return path.slice(2)
-  if (head === 'shape') return ['cell']
+  if (head === 'shape' || head === 'paths') return ['cell']
   return undefined
 }
 /**
@@ -857,6 +974,7 @@ function patternWarnings(
   shapes: readonly ShapeDTO[],
   geometry: SpanGeometry,
 ): DfmWarning[] {
+  if (p.cell.outline === true) return outlineWarnings(p, _ops, shapes, geometry)
   const g = geometry.operations.find((o) => o.id === `${p.id}_pocket`)
   if (g === undefined || g.kind !== 'pocket' || g.shape === undefined) return []
   const contour = g.shape.contour
@@ -864,17 +982,7 @@ function patternWarnings(
   const facts =
     geometry.region2d === undefined ? undefined : patternFacts(p.id, shapes, geometry.region2d)
   const pieces = contour.region.pieces.length
-  if (pieces === 0 || facts?.cells === 0)
-    return [
-      {
-        code: 'dfm.patternEmpty',
-        severity: 'warning',
-        message: `${p.name}: no cell fits the boundary less the margin; make the cell or the margin smaller`,
-        operation: p.id,
-        parameter: 'margin',
-        params: { feature: p.id },
-      },
-    ]
+  if (pieces === 0 || facts?.cells === 0) return [emptyWarning(p)]
   const out: DfmWarning[] = []
   const web = facts?.web
   if (web !== undefined) {
@@ -924,6 +1032,41 @@ function patternWarnings(
     params: { feature: p.id, chords, ...(cells === undefined ? {} : { cells }) },
   })
   return out
+}
+
+const emptyWarning = (p: Pattern): DfmWarning => ({
+  code: 'dfm.patternEmpty',
+  severity: 'warning',
+  message: `${p.name}: no cell fits the boundary less the margin; make the cell or the margin smaller`,
+  operation: p.id,
+  parameter: 'margin',
+  params: { feature: p.id },
+})
+
+/** DF1365 Outline: empty, heavy, cutting into others; the Line has its own (`dfm.lineMerge`, …). */
+function outlineWarnings(
+  p: Pattern,
+  ops: readonly Operation[],
+  shapes: readonly ShapeDTO[],
+  geometry: SpanGeometry,
+): DfmWarning[] {
+  const r = resolveOwnedLines(outlineShapeId(p.id), shapes, geometry.region2d)
+  if (r === undefined) return []
+  if (r.facts.tiles === 0) return [emptyWarning(p)]
+  const { elements, length } = r.facts
+  const out = cutsIntoWarnings(p, 'grooves', ops, geometry)
+  if (elements <= ENGRAVING_HEAVY_ELEMENTS && length <= ENGRAVING_HEAVY_LENGTH) return out
+  return [
+    ...out,
+    {
+      code: 'dfm.engravingHeavy',
+      severity: 'info',
+      message: `${p.name}: ${elements} lines and arcs (${Math.round(length)} mm): the part updates more slowly`,
+      operation: p.id,
+      parameter: 'cell',
+      params: { feature: p.id, elements, length: Math.round(length) },
+    },
+  ]
 }
 
 /** `patternWeb` at a limit, cached per resolved layout (its facts are cached with it). */
@@ -1061,6 +1204,15 @@ function atOn(p: Pattern, role: string, at: Vec2, stock: Stock): Vec2 {
   ]
 }
 
+/** DF1365: the resolved outlines of a pattern cut as Outline (its lines and their length). */
+export function patternOutline(
+  featureId: string,
+  shapes: readonly ShapeDTO[],
+  port: Region2dPort,
+): { readonly lines: number; readonly length: number } | undefined {
+  return resolveOwnedLines(outlineShapeId(featureId), shapes, port)?.facts
+}
+
 /**
  * What a pattern's owned shape lays out (the resolution is cached): cells, dropped slivers, the
  * area and the thin web, from the part's shape records; undefined when it does not resolve. The
@@ -1073,6 +1225,8 @@ export function patternFacts(
   /** DF274: a fold plane's portion instead of the `on` face's. */
   planeId?: string,
 ): PatternFacts | undefined {
+  const outlines = resolveOwnedLines(outlineShapeId(featureId, planeId), shapes, port)
+  if (outlines !== undefined) return outlines.facts.pattern
   const id = planeId === undefined ? ownedShapeId(featureId) : foldShapeId(featureId, planeId)
   const own = shapes.find((s) => s.id === id)
   if (own?.pattern === undefined) return undefined
@@ -1126,8 +1280,13 @@ function patternResult(
     (n, planeId) => n + (patternFacts(p.id, shapes, port!, planeId)?.portion ?? 0),
     0,
   )
+  const lines = resolveOwnedLines(outlineShapeId(p.id), shapes, port)?.facts
   return {
     cells: f.cells,
+    // DF1365 Outline
+    ...(lines === undefined
+      ? {}
+      : { lines: lines.lines, length: Math.round(lines.length * 10) / 10 }),
     ...(f.dropped > 0 ? { dropped: f.dropped } : {}),
     ...(f.web === undefined ? {} : { narrowestWeb: f.web.width }),
     ...(p.fold.length > 0 ? { foldCells: folded } : {}),

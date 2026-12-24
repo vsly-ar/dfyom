@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/jobs'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -39,11 +40,16 @@ const fs = (
 const port = loadRegion2dSync(
   fs.getBuiltinModule('node:fs').readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
 ).expect('the vendored 2D module loads')
+/** The drawings a test imports. */
+const onDisk = new Map<string, Uint8Array>()
 const insp = () => screen.getByRole('complementary', { name: 'Inspector' })
 
 async function renderPattern() {
   const bridge = createFakeBridge()
-  const d = await designDispatcher('Panel', 'mm', { region2d: port })
+  const d = await designDispatcher('Panel', 'mm', {
+    region2d: port,
+    workers: createInProcessWorkers({ region2d: () => Ok(port), files: memoryFiles(onDisk) }),
+  })
   const stock = await d.dispatch(
     'library.stock.add',
     {
@@ -219,4 +225,100 @@ describe('pattern inspector layout (DF110 S4)', () => {
     await user.click(within(tip).getByRole('button', { name: /More/ }))
     expect(bridge.helpOpens.at(-1)).toBe('pattern#lattice')
   })
+})
+
+describe('pattern custom shapes (DF1365)', () => {
+  type User = Awaited<ReturnType<typeof renderPattern>>['user']
+  const choose = async (user: User, name: string, option: string | RegExp) => {
+    await user.click(await within(insp()).findByRole('combobox', { name }))
+    await user.click(await screen.findByRole('option', { name: option }))
+  }
+  const stroke = '<path id="stroke" d="M 1 1 L 1 9 L 6 9"/>'
+  const rect = '<rect id="plate" x="8" y="2" width="8" height="6"/>'
+  const importDrawing = async (
+    user: User,
+    bridge: Awaited<ReturnType<typeof renderPattern>>['bridge'],
+    body: string,
+  ) => {
+    const path = `/drawings/${body.length}.svg`
+    onDisk.set(
+      path,
+      new TextEncoder().encode(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">${body}</svg>`,
+      ),
+    )
+    bridge.setFileChoice({ svg: path })
+    return async () => {
+      const options = await screen.findByRole('dialog', { name: 'Import SVG' })
+      await user.click(within(options).getByRole('button', { name: 'Import' }))
+      return screen.findByRole('dialog', { name: /^Imported/ })
+    }
+  }
+
+  it('New shape… at the cell opens the Shape Editor; Cut turns Outline on and off', async () => {
+    const { user, d, pattern, bridge } = await renderPattern()
+    const before = d.history.undoable.length
+    // the part has no shape: Shape leads to the two ways to get one, nothing sent yet
+    await choose(user, 'Cell', 'Shape')
+    expect(d.history.undoable).toHaveLength(before)
+    await expectNoAxeViolations()
+    await user.click(within(insp()).getByRole('button', { name: 'New shape…' }))
+    await waitFor(() => expect(pattern()['cell']).toEqual({ kind: 'shape', shapeId: 'shape1' }))
+    expect(d.history.undoable).toHaveLength(before + 1)
+    expect(bridge.shapeEditorOpens.at(-1)).toMatchObject({ shapeId: 'shape1' })
+
+    // what only a pocket has goes with the choice of Outline, in one undo step
+    await d.dispatch(
+      'design.pattern.update',
+      { partId: partId(d), featureId: 'pattern1', invert: true, chamfer: {} },
+      ui,
+    )
+    const inverted = d.history.undoable.length
+    await user.click(within(insp()).getByRole('radio', { name: 'Outline' }))
+    await waitFor(() => expect(pattern()['cell']).toMatchObject({ outline: true }))
+    expect(pattern()['invert']).not.toBe(true)
+    expect(pattern()['chamfer']).toBeUndefined()
+    expect(d.history.undoable).toHaveLength(inverted + 1)
+    expect(within(insp()).queryByRole('button', { name: /^Chamfer/ })).toBeNull()
+    expect(within(insp()).queryByRole('switch', { name: 'Invert (cells as islands)' })).toBeNull()
+    expect(insp().querySelector('[data-pattern-readout]')).toHaveTextContent(/of outline/)
+    const r = untippedFeature(insp())
+    expect(r.missing).toEqual([])
+    // the sizes of another cell kind keep the way it is cut
+    await choose(user, 'Cell', 'Circle')
+    await waitFor(() => expect(pattern()['cell']).toMatchObject({ kind: 'circle', outline: true }))
+    await user.click(within(insp()).getByRole('radio', { name: 'Fit to tool' }))
+    await waitFor(() => expect(pattern()['cell']).not.toHaveProperty('outline'))
+  })
+
+  it('Import drawing…: the first closed shape; open strokes only are cut as Outline', async () => {
+    const { user, d, pattern, bridge } = await renderPattern()
+    await d.dispatch(
+      'design.shape.add',
+      { partId: partId(d), items: [{ kind: 'circle', center: ['0', '0'], diameter: '6' }] },
+      ui,
+    )
+    await choose(user, 'Cell', 'Shape')
+    await waitFor(() => expect(pattern()['cell']).toMatchObject({ shapeId: 'shape1' }))
+    const before = d.history.undoable.length
+    let go = await importDrawing(user, bridge, stroke + rect)
+    await choose(user, 'Shape', 'Import drawing…')
+    let report = await go()
+    expect(within(report).getByText(/^Pattern 1 now repeats plate;/)).toBeVisible()
+    await user.click(within(report).getByRole('button', { name: 'Close' }))
+    expect(pattern()['cell']).toEqual({ kind: 'shape', shapeId: 'shape3' })
+    expect(d.history.undoable).toHaveLength(before + 1)
+
+    go = await importDrawing(user, bridge, stroke)
+    await choose(user, 'Shape', 'Import drawing…')
+    report = await go()
+    await user.click(within(report).getByRole('button', { name: 'Close' }))
+    expect(pattern()['cell']).toMatchObject({ kind: 'shape', outline: true })
+
+    go = await importDrawing(user, bridge, rect + stroke)
+    await choose(user, 'Boundary', 'Import drawing…')
+    report = await go()
+    expect(within(report).getByText(/^Pattern 1 now fills plate/)).toBeVisible()
+    expect(pattern()['boundary']).toBeDefined()
+  }, 30_000)
 })

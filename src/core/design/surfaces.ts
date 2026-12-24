@@ -143,6 +143,12 @@ export function isOpenShape(s: Shape, shapes: Part['shapes']): boolean {
   return items?.length === 1 && items[0]!.kind === 'path' && !items[0]!.closed
 }
 
+/** DF1365: whether a pocket's shape is a pattern's cells of a named shape (cut as far as it goes). */
+export function ofShapeCells(s: Shape, shapes: Part['shapes']): boolean {
+  const cell = s.kind === 'named' ? shapes?.get(s.shapeId)?.pattern?.cell : undefined
+  return cell !== undefined && 'shapeId' in cell
+}
+
 /**
  * Whether every path of a Line is closed: placed shapes of closed loops only (no Straight or Arc,
  * no open path, single-line text or engraving). Read from the definitions, without the 2D port.

@@ -19,8 +19,11 @@
 // heatsink step applies the fields and the slot tool as one gesture. H2: pin fins read out as pins
 // ("49 pins 3 mm · 8 mm high (1:2.7) · base 6 mm"); the dialog's current heatsink card starts its
 // step from the pattern's sizes. H3: the Radial lattice (Count and Radius in place of the spacing);
+// DF1365: a cell and the boundary can be a new shape or an imported drawing, picked in place, and
+// Cut chooses between clearing the cells (Fit to tool) and cutting along their outlines (Outline).
+// Doc: docs/modes/patterns.md#ui-df1365
 // radial fins read out as "21 slots 2 mm · fins 1.59 mm at the hub · 8 mm high (1:5) · base 4 mm".
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import {
   pinsReadout,
@@ -32,7 +35,8 @@ import {
   type RadialReadout,
 } from '../../../../core/design/pattern/heatsink'
 import type { PatternFacts } from '../../../../core/design/pattern/layout'
-import { patternFacts } from '../../../../core/design/pattern/pattern'
+import { patternFacts, patternOutline } from '../../../../core/design/pattern/pattern'
+import { SHAPE_ID_PATTERN, type ShapeDTO } from '../../../../core/design/shape.dto'
 import { foldablePlanes } from '../../../../core/design/fold'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
@@ -43,12 +47,14 @@ import { cornerReliefMessages } from '../../messages/corner-reliefs'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
+import { engravingMessages } from '../../messages/engraving'
 import { useCancelGesture } from '../../shell/hooks'
 import { useRegion2d, useShell } from '../../shell/ShellContext'
 import {
   Button,
   ErrorMessage,
   Field,
+  Icon,
   InspectorGroup,
   newGestureId,
   PanelHeader,
@@ -66,9 +72,13 @@ import styles from './Design.module.css'
 import { ReliefKindField, ReliefWallField } from './CornerReliefFields'
 import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
+import { EDIT_SHAPE, IMPORT_SVG, NEW_SHAPE } from './operation-shape'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
-import { MiniOutline } from './ShapePicker'
-import { ShapePreview } from './ShapePreview'
+import { newItemArgs } from './shape-model'
+import { useSvgImport } from './ShapeList'
+import { MiniOutline, namedShapeOptions, shapeActionOptions } from './ShapePicker'
+import { LoopsPreview } from './ShapePreview'
+import { useOpenShape } from './useOpenShape'
 import {
   PatternPresetsDialog,
   PIN_CARD,
@@ -88,6 +98,7 @@ const m = designMessages
 const t = m.inspector
 const cr = cornerReliefMessages
 const p = m.features.pattern
+const e = engravingMessages
 
 type CellKind = 'circle' | 'rectangle' | 'obround' | 'polygon' | 'shape'
 type Lattice = 'square' | 'staggered' | 'hex' | 'polar' | 'radial'
@@ -114,7 +125,17 @@ const CELL_START: Record<Exclude<CellKind, 'shape'>, Record<string, string>> = {
   polygon: { sides: '6', diameter: '8 mm', across: 'flats', cornerRadius: '0.5 mm' },
 }
 
-type CellRecord = { kind: CellKind; shapeId?: string; across?: string } & Record<string, unknown>
+type CellRecord = {
+  kind: CellKind
+  shapeId?: string
+  across?: string
+  outline?: boolean
+} & Record<string, unknown>
+
+/** DF1365: where a chosen, new or imported shape goes. */
+type ShapeSlot = 'cell' | 'boundary'
+
+const isClosed = (s: ShapeDTO) => !s.items.some((i) => i.kind === 'path' && i.closed === false)
 
 const sourceOf = (q: unknown): string | undefined =>
   (q as QuantityDTO | undefined)?.source ?? undefined
@@ -280,8 +301,9 @@ function roundPart(
 }
 
 /** The cell as `design.pattern.update` takes it: its sources, `changes` applied. */
-function cellArgs(cell: CellRecord, changes: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = { kind: cell.kind }
+function cellArgs(cell: CellRecord, changes: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { kind: cell.kind }
+  if (cell.outline === true) out['outline'] = true
   if (cell.kind === 'shape' && cell.shapeId !== undefined) out['shapeId'] = cell.shapeId
   if (cell.kind === 'polygon' && cell.across !== undefined) out['across'] = cell.across
   for (const k of [...CELL_FIELDS[cell.kind], 'rotation']) {
@@ -304,7 +326,10 @@ export function PatternInspector({
   const port = useRegion2d()
   const [, select] = useDesignSelection()
   const cancelGesture = useCancelGesture()
-  const { ui } = useShell()
+  const { ui, bridge } = useShell()
+  const openShape = useOpenShape()
+  // "Shape" chosen while the part has none: nothing is sent until there is one
+  const [choosing, setChoosing] = useState(false)
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [perSideOn, setPerSide] = useState(false)
@@ -317,16 +342,21 @@ export function PatternInspector({
   const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const table = part.table
   const ons = table ? onChoices(part.dto, table, index, 'pocket') : []
-  const closedShapes = (part.dto.shapes ?? []).filter(
-    (s) => s.owner === undefined && !s.items.some((i) => i.kind === 'path' && i.closed === false),
-  )
+  const named = (part.dto.shapes ?? []).filter((s) => SHAPE_ID_PATTERN.test(s.id))
+  const closedShapes = named.filter(isClosed)
+  const outline = cell.outline === true
   const facts =
     port === undefined ? undefined : patternFacts(feature.id, part.dto.shapes ?? [], port)
-  const shapeOptions = closedShapes.map((s) => ({
-    value: s.id,
-    label: s.name,
-    icon: <ShapePreview shapeId={s.id} shapes={part.dto.shapes ?? []} />,
-  }))
+  const outlined =
+    port === undefined ? undefined : patternOutline(feature.id, part.dto.shapes ?? [], port)
+  /** A slot's shapes with its actions; one the part no longer has keeps its place. */
+  const shapeOptions = (shapes: readonly ShapeDTO[], current?: string) => {
+    const options = namedShapeOptions(part.dto, shapes)
+    const known = current !== undefined && options.some((o) => o.value === current)
+    if (current !== undefined && !known)
+      options.push({ value: current, label: p.shapeMissing, icon: <LoopsPreview loops={[]} /> })
+    return [...options, ...shapeActionOptions(known)]
+  }
   const boundary = feature['boundary'] as
     { shapeId: string; center: [QuantityDTO, QuantityDTO]; rotation: QuantityDTO } | undefined
   const origin = feature['origin'] as [QuantityDTO, QuantityDTO] | undefined
@@ -374,7 +404,16 @@ export function PatternInspector({
     return f === undefined || !shown.has(f.split('.')[0]!)
   })
 
-  const update = async (args: Record<string, unknown>, path: string, gesture?: string) => {
+  const refused = (error: AppErrorData, path: string) => {
+    const placed = placeErrors(error, path)
+    setErrors(placed.errors)
+    setSummary(placed.summary)
+  }
+  const update = async (
+    args: Record<string, unknown>,
+    path: string,
+    gesture?: string,
+  ): Promise<boolean> => {
     const r = await call(
       'design.pattern.update',
       { partId: part.dto.id, featureId: feature.id, ...args },
@@ -386,11 +425,10 @@ export function PatternInspector({
       // DF120: a radius too large for the cell applied as Round; say so, with Undo
       const note = adjustedNote(r)
       if (note !== undefined) ui.getState().setRemovedToast(note, { edit: true })
-      return
+      return true
     }
-    const placed = placeErrors(r.error, path)
-    setErrors(placed.errors)
-    setSummary(placed.summary)
+    refused(r.error, path)
+    return false
   }
 
   /** Messages of a field and the fields under it (`cell` takes `cell.diameter`'s). */
@@ -486,13 +524,108 @@ export function PatternInspector({
     }
   }
   const chooseCell = (kind: CellKind) => {
+    if (kind === (choosing ? 'shape' : cell.kind)) return
+    setChoosing(false)
     if (kind === cell.kind) return
     if (kind === 'shape') {
-      const first = closedShapes[0]
-      if (first !== undefined) void update({ cell: { kind, shapeId: first.id } }, 'cell')
+      const first = closedShapes[0] ?? named[0]
+      if (first === undefined) setChoosing(true)
+      else void placeShape('cell', first)
       return
     }
-    void update({ cell: { kind, ...CELL_START[kind] } }, 'cell')
+    void update(
+      { cell: { kind, ...CELL_START[kind], ...(outline ? { outline: true } : {}) } },
+      'cell',
+    )
+  }
+  /** What only a pocket has, turned off with the choice of Outline (one undo step). */
+  const pocketOnlyOff = () => ({
+    ...(feature['invert'] === true ? { invert: false } : {}),
+    ...(feature['chamfer'] === undefined ? {} : { chamfer: null }),
+    ...(feature['reliefs'] === undefined ? {} : { reliefs: null }),
+  })
+  /** Puts a shape at its slot, one command. An open one can only be cut along (Outline). */
+  const placeShape = (slot: ShapeSlot, shape: ShapeDTO, gesture?: string): Promise<boolean> => {
+    if (slot === 'boundary') {
+      // a new boundary starts centred on the area (a changed one keeps its place)
+      const c = areaCentre()
+      const center =
+        boundary === undefined
+          ? [lengthSource(c[0], units), lengthSource(c[1], units)]
+          : boundaryCenter()
+      return update({ boundary: { shapeId: shape.id, center } }, 'boundary', gesture)
+    }
+    setChoosing(false)
+    const along = outline || !isClosed(shape)
+    const rotation = cell.kind === 'shape' ? sourceOf(cell['rotation']) : undefined
+    return update(
+      {
+        cell: {
+          kind: 'shape',
+          shapeId: shape.id,
+          ...(rotation === undefined ? {} : { rotation }),
+          ...(along ? { outline: true } : {}),
+        },
+        ...(along ? pocketOnlyOff() : {}),
+      },
+      'cell',
+      gesture,
+    )
+  }
+  /** A shape as the project holds it now (just added: not in this render's part). */
+  const shapeNow = async (shapeId: string): Promise<ShapeDTO | undefined> => {
+    const got = await bridge.call('design.shape.get', { partId: part.dto.id, shapeId })
+    return got.ok ? (got.value as { shape: ShapeDTO }).shape : undefined
+  }
+  const newShape = async (slot: ShapeSlot) => {
+    // the shape, then its use here: one compound gesture, one undo step
+    const gesture = newGestureId()
+    const added = await call(
+      'design.shape.add',
+      { partId: part.dto.id, items: [newItemArgs('rectangle', units)] },
+      { gesture },
+    )
+    if (!added.ok) return refused(added.error, slot)
+    const { shapeId } = added.value as { shapeId: string }
+    const shape = await shapeNow(shapeId)
+    if (shape !== undefined) await placeShape(slot, shape, gesture)
+    openShape(part.dto.id, shapeId)
+  }
+  const importSlot = useRef<ShapeSlot>('cell')
+  // "Import drawing…" (DF49): its shape is used here in the import's gesture, one undo step
+  const svg = useSvgImport(part, {
+    onImported: async (ids, gesture) => {
+      const slot = importSlot.current
+      if (ids.length === 0) return undefined
+      let use: ShapeDTO | undefined
+      for (const id of ids) {
+        const shape = await shapeNow(id)
+        if (shape === undefined) continue
+        if (isClosed(shape) || (slot === 'cell' && outline)) {
+          use = shape
+          break
+        }
+        // a drawing of open strokes only: the first is cut along
+        if (slot === 'cell') use ??= shape
+      }
+      if (use === undefined) return e.importNoClosed
+      if (!(await placeShape(slot, use, gesture))) return e.importNotUsed(feature.name)
+      return slot === 'cell'
+        ? p.importCell(feature.name, use.name, ids.length)
+        : e.importBoundary(feature.name, use.name)
+    },
+  })
+  /** A choice of a shape Select: one of its actions, else the shape. */
+  const chooseShape = (slot: ShapeSlot, value: string, current?: string) => {
+    if (value === NEW_SHAPE) return void newShape(slot)
+    if (value === IMPORT_SVG) {
+      importSlot.current = slot
+      return svg.start()
+    }
+    if (value === EDIT_SHAPE)
+      return current === undefined ? undefined : openShape(part.dto.id, current)
+    const shape = named.find((s) => s.id === value)
+    if (shape !== undefined && value !== current) void placeShape(slot, shape)
   }
   const cellLabel = (k: string) =>
     k === 'sides' ? p.sides : k === 'cornerRadius' ? p.cornerRadius : (p[k as 'length'] ?? k)
@@ -509,7 +642,8 @@ export function PatternInspector({
   })()
   const chamfer = feature['chamfer'] as
     { width: QuantityDTO; angle: QuantityDTO; side?: 'bottom' | 'both' } | undefined
-  const pocketOp = owned.find((o) => o.id === `${feature.id}_pocket`)
+  // DF1365: an Outline's owned Line takes the pocket's place
+  const pocketOp = owned.find((o) => o.id === `${feature.id}_${outline ? 'line' : 'pocket'}`)
   const chamferOp = owned.find((o) => o.id === `${feature.id}_chamfer`)
   // P5: the through cells' bottom edges, from a flipped setup
   const bottomChamferOp = owned.find((o) => o.id === `${feature.id}_bottomChamfer`)
@@ -630,12 +764,19 @@ export function PatternInspector({
             <p className={styles['muted']} data-pattern-readout>
               {facts === undefined
                 ? ''
-                : p.readoutFull(
-                    facts.cells,
-                    facts.web === undefined ? undefined : lengthSource(facts.web.width, units),
-                    facts.dropped,
-                    foldFacts,
-                  )}
+                : outlined !== undefined
+                  ? p.readoutOutline(
+                      facts.cells,
+                      lengthSource(Math.round(outlined.length), units),
+                      facts.dropped,
+                      foldFacts,
+                    )
+                  : p.readoutFull(
+                      facts.cells,
+                      facts.web === undefined ? undefined : lengthSource(facts.web.width, units),
+                      facts.dropped,
+                      foldFacts,
+                    )}
             </p>
           )}
           <PatternPresetsDialog
@@ -672,30 +813,39 @@ export function PatternInspector({
           <div data-feature-field="cell">
             <Field label={p.cell} messages={messagesAt('cell')} info={p.tips.cell}>
               <Select
-                options={CELL_KINDS.filter((k) => k !== 'shape' || closedShapes.length > 0).map(
-                  (k) => ({
-                    value: k,
-                    label: p.cells[k] ?? k,
-                    ...(k === 'shape' ? {} : { icon: <MiniOutline loops={CELL_LOOPS[k]} /> }),
-                  }),
-                )}
-                value={cell.kind}
+                options={CELL_KINDS.map((k) => ({
+                  value: k,
+                  label: p.cells[k] ?? k,
+                  ...(k === 'shape' ? {} : { icon: <MiniOutline loops={CELL_LOOPS[k]} /> }),
+                }))}
+                value={choosing ? 'shape' : cell.kind}
                 onValueChange={(k) => chooseCell(k as CellKind)}
               />
             </Field>
           </div>
-          {cell.kind === 'shape' ? (
+          {choosing ? (
+            <div className={styles['pickerActions']}>
+              <Button size="sm" icon={<Icon name="add" />} onClick={() => void newShape('cell')}>
+                {t.picker.newShape}
+              </Button>
+              <Button
+                size="sm"
+                icon={<Icon name="shape-import" />}
+                onClick={() => chooseShape('cell', IMPORT_SVG)}
+              >
+                {t.picker.importSvg}
+              </Button>
+            </div>
+          ) : cell.kind === 'shape' ? (
             <Field label={p.shape} info={p.tips.shape}>
               <Select
-                options={shapeOptions}
+                options={shapeOptions(named, cell.shapeId)}
                 value={cell.shapeId ?? ''}
-                onValueChange={(shapeId) =>
-                  void update({ cell: cellArgs(cell, { shapeId }) }, 'cell')
-                }
+                onValueChange={(v) => chooseShape('cell', v, cell.shapeId)}
               />
             </Field>
           ) : null}
-          {CELL_FIELDS[cell.kind].map((k) =>
+          {(choosing ? [] : CELL_FIELDS[cell.kind]).map((k) =>
             quantityField(
               `cell.${k}`,
               cellLabel(k),
@@ -731,6 +881,21 @@ export function PatternInspector({
               />
             </Field>
           ) : null}
+          <div data-feature-field="cell.outline">
+            <Field label={p.cutWay} kind="toggle" info={p.tips.cutWay}>
+              <SegmentedControl<string>
+                label={p.cutWay}
+                options={['fit', 'outline'].map((v) => ({ value: v, label: p.cutWays[v] ?? v }))}
+                value={outline ? 'outline' : 'fit'}
+                onValueChange={(v) => {
+                  if ((v === 'outline') === outline) return
+                  const { outline: _, ...own } = cellArgs(cell, {})
+                  if (v === 'fit') return void update({ cell: own }, 'cell')
+                  void update({ cell: { ...own, outline: true }, ...pocketOnlyOff() }, 'cell')
+                }}
+              />
+            </Field>
+          </div>
           {more(
             'cell',
             [p.rotation],
@@ -894,19 +1059,13 @@ export function PatternInspector({
                     value: FACE,
                     label: stackedOn === undefined ? p.boundaryFace : p.boundaryFloor(stackedOn),
                   },
-                  ...shapeOptions,
+                  ...shapeOptions(closedShapes, boundary?.shapeId),
                 ]}
                 value={boundary?.shapeId ?? FACE}
                 onValueChange={(shapeId) => {
                   if (shapeId === (boundary?.shapeId ?? FACE)) return
                   if (shapeId === FACE) return void update({ boundary: null }, 'boundary')
-                  // a new boundary starts centred on the area (a changed one keeps its place)
-                  const c = areaCentre()
-                  const center =
-                    boundary === undefined
-                      ? [lengthSource(c[0], units), lengthSource(c[1], units)]
-                      : boundaryCenter()
-                  void update({ boundary: { shapeId, center } }, 'boundary')
+                  chooseShape('boundary', shapeId, boundary?.shapeId)
                 }}
               />
             </Field>
@@ -997,7 +1156,7 @@ export function PatternInspector({
           </div>
           {more(
             'area',
-            [p.fit, p.invertShort],
+            outline ? [p.fit] : [p.fit, p.invertShort],
             ['fit', 'invert'],
             clip || inverted,
             <>
@@ -1011,21 +1170,23 @@ export function PatternInspector({
                   />
                 </Field>
               </div>
-              <div data-feature-field="invert">
-                <Field
-                  label={p.invert}
-                  kind="toggle"
-                  messages={messagesAt('invert')}
-                  info={p.tips.invert}
-                >
-                  <Switch
+              {outline ? null : (
+                <div data-feature-field="invert">
+                  <Field
                     label={p.invert}
-                    hideLabel
-                    checked={inverted}
-                    onCheckedChange={(invert) => void update({ invert }, 'invert')}
-                  />
-                </Field>
-              </div>
+                    kind="toggle"
+                    messages={messagesAt('invert')}
+                    info={p.tips.invert}
+                  >
+                    <Switch
+                      label={p.invert}
+                      hideLabel
+                      checked={inverted}
+                      onCheckedChange={(invert) => void update({ invert }, 'invert')}
+                    />
+                  </Field>
+                </div>
+              )}
             </>,
           )}
         </InspectorGroup>
@@ -1061,140 +1222,156 @@ export function PatternInspector({
           )}
         </InspectorGroup>
 
-        {/* corner reliefs of every cell (docs/modes/corner-reliefs.md#patterns); corners are not picked */}
-        <InspectorGroup
-          title={t.groups.corners}
-          collapsible
-          rememberKey={reliefs === undefined ? 'pattern.corners.off' : 'pattern.corners.on'}
-          defaultOpen={reliefs !== undefined}
-          summary={reliefs === undefined ? cr.kinds.none : cr.summary(reliefs.kind, undefined)}
-          severity={reliefProblem}
-          forceOpen={reliefProblem !== undefined}
-        >
-          <div data-feature-field="reliefs">
-            <ReliefKindField
-              value={reliefs?.kind ?? 'none'}
-              tip="pattern"
-              messages={messagesAt('reliefs')}
-              readOnly={false}
-              onChange={(kind) =>
-                void update({ reliefs: kind === 'none' ? null : { kind } }, 'reliefs')
-              }
-            />
-          </div>
-          {reliefs?.kind === 'tbone' ? (
-            <ReliefWallField
-              value={reliefs.tboneWall ?? 'longer'}
-              readOnly={false}
-              onChange={(tboneWall) => void update({ reliefs: { tboneWall } }, 'reliefs')}
-            />
-          ) : null}
-          {reliefs === undefined ? null : (
-            <div data-feature-field="reliefs.clearance">
-              <QuantityInput
-                label={cr.clearance}
-                kind="length"
-                defaultUnit={defaultUnit('length', units)}
-                value={quantityOf(reliefs.clearance)}
-                stepKind="small"
-                stepKey="pattern.reliefs.clearance"
-                onCommit={(q, gesture) =>
-                  void update({ reliefs: { clearance: q.source } }, 'reliefs.clearance', gesture)
-                }
-                onCancelGesture={cancelGesture}
-                info={cr.tips.clearance}
-                messages={messagesAt('reliefs.clearance')}
-              />
-            </div>
-          )}
-        </InspectorGroup>
-
-        {/* closed unless on: its open state is remembered apart for on and off (DF110) */}
-        <InspectorGroup
-          title={p.groups.chamfer}
-          collapsible
-          rememberKey={chamfer === undefined ? 'pattern.chamfer.off' : 'pattern.chamfer.on'}
-          defaultOpen={chamfer !== undefined}
-          summary={
-            chamfer === undefined
-              ? p.chamferOff
-              : p.chamferSummary(
-                  sourceOf(chamfer.width),
-                  sourceOf(chamfer.angle),
-                  through ? (p.chamferSides[chamfer.side ?? 'top'] ?? chamfer.side) : undefined,
-                )
-          }
-          severity={chamferProblem}
-          forceOpen={chamferProblem !== undefined}
-        >
-          <div data-feature-field="chamfer">
-            <Field
-              label={p.chamfer}
-              kind="toggle"
-              messages={messagesAt('chamfer')}
-              info={p.tips.chamfer}
+        {/* corner reliefs of every cell (docs/modes/corner-reliefs.md#patterns); corners are not
+            picked. Only a pocket has them and a chamfer (DF1365) */}
+        {outline ? null : (
+          <>
+            <InspectorGroup
+              title={t.groups.corners}
+              collapsible
+              rememberKey={reliefs === undefined ? 'pattern.corners.off' : 'pattern.corners.on'}
+              defaultOpen={reliefs !== undefined}
+              summary={reliefs === undefined ? cr.kinds.none : cr.summary(reliefs.kind, undefined)}
+              severity={reliefProblem}
+              forceOpen={reliefProblem !== undefined}
             >
-              <Switch
-                label={p.chamfer}
-                hideLabel
-                checked={chamfer !== undefined}
-                onCheckedChange={(on) => void update({ chamfer: on ? {} : null }, 'chamfer')}
-              />
-            </Field>
-          </div>
-          {chamfer === undefined
-            ? null
-            : [
-                quantityField('chamfer.width', p.chamferWidth, 'length', chamfer.width, (w) => ({
-                  chamfer: { width: w },
-                })),
-                quantityField('chamfer.angle', p.chamferAngle, 'angle', chamfer.angle, (a) => ({
-                  chamfer: { angle: a },
-                })),
-                // P5: through cells have bottom edges too
-                through ? (
-                  <div key="chamfer.side" data-feature-field="chamfer.side">
-                    <Field
-                      label={p.chamferSide}
-                      kind="toggle"
-                      messages={messagesAt('chamfer.side')}
-                      info={p.tips.chamferSide}
-                    >
-                      <SegmentedControl<string>
-                        label={p.chamferSide}
-                        options={['top', 'bottom', 'both'].map((v) => ({
-                          value: v,
-                          label: p.chamferSides[v] ?? v,
-                        }))}
-                        value={chamfer.side ?? 'top'}
-                        onValueChange={(side) => void update({ chamfer: { side } }, 'chamfer.side')}
-                      />
-                    </Field>
-                  </div>
-                ) : null,
-              ]}
-          {chamferOp === undefined ? null : (
-            <div data-feature-field="chamfer.tool">
-              <ToolField
-                part={part}
-                op={chamferOp}
-                warnings={warnings.warnings.filter((w) => w.operation === chamferOp.id)}
-                label={p.chamferTool}
-              />
-            </div>
-          )}
-          {bottomChamferOp === undefined ? null : (
-            <div data-feature-field="chamfer.bottomTool">
-              <ToolField
-                part={part}
-                op={bottomChamferOp}
-                warnings={warnings.warnings.filter((w) => w.operation === bottomChamferOp.id)}
-                label={p.chamferBottomTool}
-              />
-            </div>
-          )}
-        </InspectorGroup>
+              <div data-feature-field="reliefs">
+                <ReliefKindField
+                  value={reliefs?.kind ?? 'none'}
+                  tip="pattern"
+                  messages={messagesAt('reliefs')}
+                  readOnly={false}
+                  onChange={(kind) =>
+                    void update({ reliefs: kind === 'none' ? null : { kind } }, 'reliefs')
+                  }
+                />
+              </div>
+              {reliefs?.kind === 'tbone' ? (
+                <ReliefWallField
+                  value={reliefs.tboneWall ?? 'longer'}
+                  readOnly={false}
+                  onChange={(tboneWall) => void update({ reliefs: { tboneWall } }, 'reliefs')}
+                />
+              ) : null}
+              {reliefs === undefined ? null : (
+                <div data-feature-field="reliefs.clearance">
+                  <QuantityInput
+                    label={cr.clearance}
+                    kind="length"
+                    defaultUnit={defaultUnit('length', units)}
+                    value={quantityOf(reliefs.clearance)}
+                    stepKind="small"
+                    stepKey="pattern.reliefs.clearance"
+                    onCommit={(q, gesture) =>
+                      void update(
+                        { reliefs: { clearance: q.source } },
+                        'reliefs.clearance',
+                        gesture,
+                      )
+                    }
+                    onCancelGesture={cancelGesture}
+                    info={cr.tips.clearance}
+                    messages={messagesAt('reliefs.clearance')}
+                  />
+                </div>
+              )}
+            </InspectorGroup>
 
+            {/* closed unless on: its open state is remembered apart for on and off (DF110) */}
+            <InspectorGroup
+              title={p.groups.chamfer}
+              collapsible
+              rememberKey={chamfer === undefined ? 'pattern.chamfer.off' : 'pattern.chamfer.on'}
+              defaultOpen={chamfer !== undefined}
+              summary={
+                chamfer === undefined
+                  ? p.chamferOff
+                  : p.chamferSummary(
+                      sourceOf(chamfer.width),
+                      sourceOf(chamfer.angle),
+                      through ? (p.chamferSides[chamfer.side ?? 'top'] ?? chamfer.side) : undefined,
+                    )
+              }
+              severity={chamferProblem}
+              forceOpen={chamferProblem !== undefined}
+            >
+              <div data-feature-field="chamfer">
+                <Field
+                  label={p.chamfer}
+                  kind="toggle"
+                  messages={messagesAt('chamfer')}
+                  info={p.tips.chamfer}
+                >
+                  <Switch
+                    label={p.chamfer}
+                    hideLabel
+                    checked={chamfer !== undefined}
+                    onCheckedChange={(on) => void update({ chamfer: on ? {} : null }, 'chamfer')}
+                  />
+                </Field>
+              </div>
+              {chamfer === undefined
+                ? null
+                : [
+                    quantityField(
+                      'chamfer.width',
+                      p.chamferWidth,
+                      'length',
+                      chamfer.width,
+                      (w) => ({
+                        chamfer: { width: w },
+                      }),
+                    ),
+                    quantityField('chamfer.angle', p.chamferAngle, 'angle', chamfer.angle, (a) => ({
+                      chamfer: { angle: a },
+                    })),
+                    // P5: through cells have bottom edges too
+                    through ? (
+                      <div key="chamfer.side" data-feature-field="chamfer.side">
+                        <Field
+                          label={p.chamferSide}
+                          kind="toggle"
+                          messages={messagesAt('chamfer.side')}
+                          info={p.tips.chamferSide}
+                        >
+                          <SegmentedControl<string>
+                            label={p.chamferSide}
+                            options={['top', 'bottom', 'both'].map((v) => ({
+                              value: v,
+                              label: p.chamferSides[v] ?? v,
+                            }))}
+                            value={chamfer.side ?? 'top'}
+                            onValueChange={(side) =>
+                              void update({ chamfer: { side } }, 'chamfer.side')
+                            }
+                          />
+                        </Field>
+                      </div>
+                    ) : null,
+                  ]}
+              {chamferOp === undefined ? null : (
+                <div data-feature-field="chamfer.tool">
+                  <ToolField
+                    part={part}
+                    op={chamferOp}
+                    warnings={warnings.warnings.filter((w) => w.operation === chamferOp.id)}
+                    label={p.chamferTool}
+                  />
+                </div>
+              )}
+              {bottomChamferOp === undefined ? null : (
+                <div data-feature-field="chamfer.bottomTool">
+                  <ToolField
+                    part={part}
+                    op={bottomChamferOp}
+                    warnings={warnings.warnings.filter((w) => w.operation === bottomChamferOp.id)}
+                    label={p.chamferBottomTool}
+                  />
+                </div>
+              )}
+            </InspectorGroup>
+          </>
+        )}
         {unplaced.length > 0 ? (
           <InspectorGroup title={m.features.findings}>
             <WarningList
@@ -1204,6 +1381,7 @@ export function PatternInspector({
           </InspectorGroup>
         ) : null}
       </div>
+      {svg.dialog}
     </div>
   )
 }

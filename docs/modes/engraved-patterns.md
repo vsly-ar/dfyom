@@ -473,7 +473,7 @@ Neither converts into the other on its own. A Line's Plan offers no width; a Pro
 | LC3 | **Open ends at the stock's edge are entered from the side** for blind cuts too, with the through Line's lead (`openLead`). An end inside the stock ramps in along the line                                                                                                               |
 | LC4 | **Tabs on closed through paths,** the profile's record and rules ([design-v0.3.md § Cut side](design-v0.3.md#cut-side-and-open-shapes)). The toolpath is the profile's: a closed through Cut is handed to `region-profile.ts` as `side: 'on'` with the tool's diameter as the slot width |
 | LC5 | **Pass name Slot** for a Cut, Engrave otherwise; the pass type stays `engrave` in the record, so presets, passes and the calculator need no second type                                                                                                                                  |
-| LC6 | **Lines owned by a feature** (engraved patterns, single-line text) stay Engrave                                                                                                                                                                                                          |
+| LC6 | **Lines owned by a feature** (engraved patterns, single-line text) stay Engrave; a pattern's [Outline](patterns.md#custom-shapes-df1365) owns a Cut                                                                                                                                      |
 
 Alternatives, not chosen:
 

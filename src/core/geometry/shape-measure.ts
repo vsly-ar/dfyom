@@ -22,6 +22,7 @@ import type { Region2dPort } from './2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from './2d/traps'
 import { translateRegion } from './2d/place'
 import { findRestMaterial, type RestPiece } from './2d/rest-material'
+import { NOTHING_UNCUT, UNCUT_UNKNOWN, uncutOf, type Uncut } from './2d/uncut'
 import type { OperationGeometry, Vec2 } from './model'
 import { ON_EDGE, openReach, openRegion, opensStock, type FaceRect } from './open-sides'
 import { pocketRegion, profileChain, shapeOutline } from './outline'
@@ -134,6 +135,11 @@ export interface ShapeMeasure {
   narrowest(): number
   /** Rest material a tool of radius `r` leaves away from corners (pieces in the shape's frame). */
   rest(r: number): readonly RestPiece[]
+  /**
+   * DF1365: everything a tool of radius `r` cannot reach, corners included (a pocket's; the
+   * others: nothing). An open side counts as a wall here, the safe side.
+   */
+  uncut(r: number): Uncut
 }
 
 /** Width and rest-material checks run this much below the tool radius (`TOOL_MATCH_TOLERANCE` / 2). */
@@ -173,7 +179,11 @@ export function shapeMeasure(
     if (known !== undefined) return known
     const before = trapCount(port)
     const bare = shapeMeasure(port, withoutReliefs(op), face, stock)
-    const m = bare && withoutCorners(bare, reliefTakes(op))
+    const m = bare && {
+      ...withoutCorners(bare, reliefTakes(op)),
+      // the reliefs take what the bare corners would leave (DF1365)
+      uncut: (r: number) => (measureOf(port, op) ?? bare).uncut(r),
+    }
     if (m === undefined || !keepable(port, before)) return m
     if (!relievedMeasures.has(op)) relievedMeasures.set(op, new Map())
     relievedMeasures.get(op)!.set(faceKey(face), m)
@@ -410,6 +420,25 @@ function grouped(
   const restMemo = new Map<number, readonly RestPiece[]>()
   let narrow: number | undefined
   return {
+    uncut(r) {
+      const own = measures.map(({ m, at }) => ({ u: m.uncut(r), at }))
+      const sum = (f: (u: Uncut) => number) => own.reduce((n, x) => n + f(x.u) * x.at.length, 0)
+      return {
+        ...(own.some(({ u }) => u.unknown === true) ? { unknown: true as const } : {}),
+        area: sum((u) => u.area),
+        total: sum((u) => u.total),
+        places: own
+          .flatMap(({ u, at }) =>
+            u.places.flatMap((p) =>
+              at.map((o): RestPiece => ({
+                area: p.area,
+                at: [p.at[0] + o[0], p.at[1] + o[1]],
+              })),
+            ),
+          )
+          .sort((x, y) => y.area - x.area),
+      }
+    },
     side,
     corners,
     smallestCornerRadius: corners.reduce((m, c) => Math.min(m, c.radius), Infinity),
@@ -456,6 +485,7 @@ function build(port: Region2dPort, side: CutSide, region: Region): ShapeMeasure 
   const smallestCornerRadius = corners.reduce((m, c) => Math.min(m, c.radius), Infinity)
   const insets = new Map<number, AppResult<Region>>()
   const restMemo = new Map<number, readonly RestPiece[]>()
+  const uncutMemo = new Map<number, Uncut>()
   let narrow: number | undefined
   /** The region offset inward by r (the tool-centre region), shared by `fits` and `rest`. */
   const inset = (r: number): AppResult<Region> => {
@@ -492,6 +522,16 @@ function build(port: Region2dPort, side: CutSide, region: Region): ShapeMeasure 
     smallestCornerRadius,
     bounds,
     fits,
+    uncut(r) {
+      if (side !== 'pocket') return NOTHING_UNCUT
+      const known = uncutMemo.get(r)
+      if (known !== undefined) return known
+      return keepUnlessTrapped(
+        port,
+        () => uncutOf(port, region, r, inset(r)).unwrapOr(UNCUT_UNKNOWN),
+        (u) => uncutMemo.set(r, u),
+      )
+    },
     narrowest() {
       if (narrow !== undefined) return narrow
       if (side === 'outside') return (narrow = Infinity)

@@ -17,6 +17,7 @@ import { pocketRegion } from '../geometry/outline'
 import { localStock } from '../geometry/face'
 import { openReach, openRegion, opensStock, type FaceRect } from '../geometry/open-sides'
 import type { Region } from '../geometry/2d/model'
+import { FIT_SLACK, shapeMeasure } from '../geometry/shape-measure'
 import { Ok, type AppResult } from '../../shared/result'
 import { toolpathTool } from '../toolpath/inputs'
 import { keptFromOthers } from '../toolpath/requests/waste'
@@ -112,11 +113,16 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
       const inFace = (p: readonly number[]) =>
         p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
       const open = opensStock(port, own, sides)
-      const region: AppResult<Region> = open
-        ? openRegion(port, own, sides, openReach(R, 0)).andThen((r) =>
-            keptFromOthers(port, r, framed?.waste),
-          )
-        : Ok(own)
+      // DF1365: a pattern's drawing is cut as far as the tool goes: one finding for all of it
+      if (g.cells === true) out.push(...cellsUncut(port, g, R, face, planOperationId))
+      const region: AppResult<Region> =
+        g.cells === true
+          ? Ok({ pieces: [] })
+          : open
+            ? openRegion(port, own, sides, openReach(R, 0)).andThen((r) =>
+                keptFromOthers(port, r, framed?.waste),
+              )
+            : Ok(own)
       const rest = region
         .andThen((region) => findRestMaterial(port, region, R))
         .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
@@ -149,6 +155,46 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
     }
   }
   return out
+}
+
+/**
+ * DF1365: what the plan's tool leaves of a pattern's cells of a named shape, as one finding (the
+ * design's `dfm.restMaterial`, with the tool the plan cuts with).
+ */
+function cellsUncut(
+  port: Region2dPort,
+  g: Extract<OperationGeometry, { kind: 'pocket' }>,
+  R: number,
+  face: FaceRect,
+  planOperationId: string,
+): PlanWarning[] {
+  const u = shapeMeasure(port, g, face)?.uncut(R - FIT_SLACK)
+  if (u?.unknown === true)
+    return [
+      {
+        code: 'plan.restMaterial',
+        severity: 'warning',
+        planOperationId,
+        field: 'tool',
+        rule: 'cellsUncut',
+        message: `what stays uncut of ${g.id} could not be measured: its cells are too detailed`,
+        params: { operation: g.id, unknown: 1 },
+      },
+    ]
+  if (u === undefined || u.area <= 0) return []
+  const share = u.area / u.total
+  const only = u.places.length === 0
+  return [
+    {
+      code: 'plan.restMaterial',
+      severity: only ? 'info' : 'warning',
+      planOperationId,
+      field: 'tool',
+      rule: 'cellsUncut',
+      message: `${mm(u.area)} mm² (${mm(share * 100)} %) of ${g.id} stays uncut: ${only ? 'corners keep the tool radius' : 'parts of the cells are narrower than the tool'}`,
+      params: { operation: g.id, area: u.area, share, pieces: u.places.length },
+    },
+  ]
 }
 
 /**

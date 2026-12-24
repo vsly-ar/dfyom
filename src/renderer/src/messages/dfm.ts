@@ -29,6 +29,18 @@ export function lengthSource(
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number.NaN)
 
+/** An area (mm²) in the project's units: "12.3 mm²", "0.0191 in²". */
+export const areaText = (mm2: number, units: UnitSystem): string =>
+  units === 'mm'
+    ? `${Math.round(mm2 * 10) / 10} mm²`
+    : `${Math.round((mm2 / 645.16) * 10000) / 10000} in²`
+
+/** DF1365: a share read out: "12 %", "0.4 %", "< 0.1 %". */
+export const shareText = (v: unknown): string => {
+  const pct = num(v) * 100
+  return pct < 0.1 ? '< 0.1 %' : `${Number(pct.toFixed(pct < 10 ? 1 : 0))} %`
+}
+
 /** "front", "right", … for stock face surface ids. */
 const SIDE: Readonly<Record<string, string>> = {
   'stock.top': 'top',
@@ -132,7 +144,12 @@ export const edgeBreakUncut = (
           EDGE_STALE[reason] ??
           'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
 
-type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
+type Render = (
+  p: DfmWarning['params'],
+  L: (mm: unknown) => string,
+  name: DfmNames,
+  units: UnitSystem,
+) => string
 
 const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.loosePiece': (p, _L, name) =>
@@ -293,10 +310,15 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.stockLimit': (p) =>
     `The stock changed: ${typeof p['detail'] === 'string' ? p['detail'] : 'a value no longer fits it'}. Change this value or the stock.`,
   // v0.3 shapes (design-v0.3.md § DFM checks for shapes)
-  'dfm.restMaterial': (p) =>
-    num(p['pieces']) > 1
-      ? `The ${String(p['tool'])} leaves material uncut in ${num(p['pieces'])} places narrower than the tool.`
-      : `The ${String(p['tool'])} leaves material uncut in a neck narrower than the tool.`,
+  'dfm.restMaterial': (p, _L, _name, units) =>
+    // DF1365: a pattern's drawing, cut as far as the tool goes
+    p['unknown'] === true
+      ? `What the ${String(p['tool'])} leaves uncut could not be measured: the drawing is too detailed. Check it in Plan's Simulation.`
+      : typeof p['share'] === 'number'
+        ? `The ${String(p['tool'])} leaves ${areaText(num(p['area']), units)} (${shareText(p['share'])}) of the cells uncut${num(p['pieces']) === 0 ? ': only their corners.' : `, ${num(p['pieces']) === 1 ? 'at a part' : `at ${num(p['pieces'])} parts`} narrower than the tool. A smaller tool reaches more.`}`
+        : num(p['pieces']) > 1
+          ? `The ${String(p['tool'])} leaves material uncut in ${num(p['pieces'])} places narrower than the tool.`
+          : `The ${String(p['tool'])} leaves material uncut in a neck narrower than the tool.`,
   'dfm.shapeOutsideFace': (p, L) =>
     // DF1359: a surface finish's (only one wholly beyond the face)
     p['finish'] === true
@@ -471,7 +493,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `The groove is ${L(p['width'])} wide but strokes are only ${L(p['gap'])} apart (${String(p['characters'])}): letters fill in. Make the text larger, the depth smaller or use a sharper V-bit.`,
   // DF350: the other features by name (design order)
   'dfm.engravingCutsInto': (p, _L, name) =>
-    `Grooves cut into ${intoNames(p['into'], name)}: widen the margin or move the motif.`,
+    `Grooves cut into ${intoNames(p['into'], name)}: widen the margin or move the pattern.`,
   'dfm.chamferTabs': (p, L, name) =>
     `The bottom bevel stops ${L(p['gap'])} short across each of the ${String(p['count'])} tabs of ${name.item(String(p['edgeOf']))}, so they keep holding the part. Finish those stretches by hand when you remove the tabs.`,
 }
@@ -847,7 +869,7 @@ export const dfmMessages = {
       const n = num(mm)
       return Number.isFinite(n) ? lengthSource(n, units) : '?'
     }
-    return render === undefined ? w.message : render(w.params, L, name)
+    return render === undefined ? w.message : render(w.params, L, name, units)
   },
   /**
    * The warning's short title, at its field and on its card (DF228 RL10; `design.split` by its

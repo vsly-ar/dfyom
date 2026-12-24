@@ -375,6 +375,15 @@ export const designMessages = {
         shape: 'Shape',
       } as Record<string, string>,
       shape: 'Shape',
+      /** DF1365: a shape the part no longer has (its name, never its id). */
+      shapeMissing: 'Missing shape',
+      /** DF1365: clear the cells, or cut along their outlines. */
+      cutWay: 'Cut',
+      cutWays: { fit: 'Fit to tool', outline: 'Outline' } as Record<string, string>,
+      importCell: (feature: string, shape: string, all: number) =>
+        all === 1
+          ? `${feature} now repeats ${shape}.`
+          : `${feature} now repeats ${shape}; the drawing’s other shapes are in the part’s shapes.`,
       diameter: 'Diameter',
       length: 'Length',
       width: 'Width',
@@ -512,12 +521,16 @@ export const designMessages = {
       /** DF229 HL6: the inspector fields' help tips, by field (cell sizes by their key). */
       tips: {
         cell: {
-          what: 'The outline every cell cuts: a circle, rectangle, obround, polygon or one of your closed [[shapes]].',
+          what: 'The outline every cell cuts: a circle, rectangle, obround, polygon, or a shape or drawing of your own.',
           more: { article: 'pattern', anchor: 'cell' },
         },
         shape: {
-          what: 'The closed shape cut as the cell, centred on each lattice point.',
+          what: 'The [[shapes|shape]] repeated as the cell, centred on each lattice point. An open one can only be cut as Outline.',
           more: { article: 'pattern', anchor: 'cell' },
+        },
+        cutWay: {
+          what: 'Fit to tool clears each cell as far as the tool reaches. Outline runs the tool’s centre along the outline: a groove as wide as the tool.',
+          more: { article: 'pattern', anchor: 'fit-to-tool-or-outline' },
         },
         diameter: {
           what: 'Size across a round cell, or across a polygon’s corners or flats.',
@@ -674,6 +687,21 @@ export const designMessages = {
           cells === 1 ? '1 cell' : `${cells} cells`,
           ...(folded === undefined ? [] : [`${folded.cells} on ${folded.plane}`]),
           ...(web === undefined ? [] : [`web ${web}`]),
+          ...(dropped === 0
+            ? []
+            : [dropped === 1 ? '1 sliver dropped' : `${dropped} slivers dropped`]),
+        ].join(' · '),
+      /** DF1365: "84 cells · 2310 mm of outline" (Cut: Outline). */
+      readoutOutline: (
+        cells: number,
+        length: string,
+        dropped: number,
+        folded?: { readonly cells: number; readonly plane: string },
+      ) =>
+        [
+          cells === 1 ? '1 cell' : `${cells} cells`,
+          ...(folded === undefined ? [] : [`${folded.cells} on ${folded.plane}`]),
+          `${length} of outline`,
           ...(dropped === 0
             ? []
             : [dropped === 1 ? '1 sliver dropped' : `${dropped} slivers dropped`]),

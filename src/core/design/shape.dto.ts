@@ -485,7 +485,7 @@ export const MOTIF_SHAPES_MAX = 50
  * tiles only).
  */
 export interface EngravingRecord {
-  motif: { preset: string } | { shapeIds: string[] }
+  motif: { preset: string } | { shapeIds: string[] } | { item: ShapeItem<number> }
   boundary: { min: [number, number]; max: [number, number] }
   area?: { shapeId: string; center: [number, number]; rotation: number } | undefined
   margin: number
@@ -501,6 +501,12 @@ export interface EngravingRecord {
   connect?: number | undefined
   /** DF274 Fold: placed in developed coordinates, this record keeping one portion. */
   fold?: FoldRecord | undefined
+  /**
+   * DF1365: the outlines of a pattern's cells (`cell.outline`), laid out by this record in place of
+   * the fields above, which repeat its shapes, face and margin; `motif.item` is a primitive cell.
+   * Doc: docs/modes/patterns.md#custom-shapes-df1365
+   */
+  cells?: PatternRecord | undefined
 }
 
 /** An engraved pattern's lattice (E4): Pattern's fields; a gap may be 0 (tiles touch). */
@@ -518,6 +524,7 @@ export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
   motif: z.union([
     z.object({ preset: z.string().min(1).max(64) }),
     z.object({ shapeIds: z.array(ShapeIdSchema).min(1).max(MOTIF_SHAPES_MAX) }),
+    z.object({ item: ShapeItemNumberSchema }),
   ]),
   boundary: z.object({ min: pair, max: pair }),
   area: z.object({ shapeId: ShapeIdSchema, center: pair, rotation: num }).optional(),
@@ -538,6 +545,7 @@ export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
   radial: z.literal(true).optional(),
   connect: num.optional(),
   fold: FoldRecordSchema.optional(),
+  cells: PatternRecordSchema.optional(),
 }) as unknown as z.ZodType<EngravingRecord>
 
 // ── text (owned shape of a text feature, docs/modes/text.md) ────────────────────────────────

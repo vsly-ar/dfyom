@@ -40,6 +40,8 @@ import { pushAll } from '../../../shared/long-arrays'
 
 /** Most cells of one pattern (`patternTooMany`; S8: 2 000 with the P1 changes). */
 export const PATTERN_CELLS_MAX = 2000
+/** Most lines and arcs of a pattern's cells over all of them (`patternTooMany`, DF1365). */
+export const PATTERN_ELEMENTS_MAX = 50_000
 /**
  * Region chords from which a pattern is heavy (`dfm.patternHeavy`; S8: ≈ 150 cells of a
  * rounded hexagon, ≈ 5 000 chords at the evaluation's chord tolerance).
@@ -112,9 +114,10 @@ export interface PatternCells extends PatternFacts {
   readonly pitch: Vec2
 }
 
-type CellResult = AppResult<{ kind: 'region'; region: Region } | { kind: 'path' | 'paths' }>
+export type CellResult = AppResult<{ kind: 'region'; region: Region } | { kind: 'path' | 'paths' }>
+export type CellDefinition = Def
 
-const issue = (path: (string | number)[], rule: string, message: string, params?: object) =>
+export const issue = (path: (string | number)[], rule: string, message: string, params?: object) =>
   ({
     path,
     rule,
@@ -122,7 +125,7 @@ const issue = (path: (string | number)[], rule: string, message: string, params?
     ...(params === undefined ? {} : { params: params as Record<string, unknown> }),
   }) satisfies Issue
 
-function invalid(issues: Issue[]): AppResult<never> {
+export function invalid(issues: Issue[]): AppResult<never> {
   return fail('model.invariant', issues.map((i) => i.message).join('; '), {
     issues,
     where: 'resolvePattern',
@@ -217,34 +220,14 @@ export function resolvePattern(
   // polar: cells keep their orientation, so any two closer than the circumscribed diameter may
   // touch (P2)
   const diameter = 2 * circumRadius(centred)
-  // pitch along the rows (a) and between rows (b); hex rows 60° apart
-  let a: number
-  let b: number
-  if ('gap' in p.spacing) {
-    const g = p.spacing.gap
-    if (!(g > 0))
-      return invalid([
-        issue(['spacing', 'gap'], 'positive', 'must be greater than 0', { actual: g }),
-      ])
-    if (polar) a = b = diameter + g
-    else if (flip && !radial) {
-      // P5: flipped neighbours nest (triangles), so both pitches are bisected to a web of g
-      const nested = flipPitches(port, centred, flippedCentred, ex, ey, g, p.lattice !== 'square')
-      if (nested.isErr()) return nested
-      ;[a, b] = nested.unwrap()
-    } else {
-      a = ex + g
-      b = p.lattice === 'hex' ? (a * Math.sqrt(3)) / 2 : ey + g
-    }
-  } else {
-    ;[a, b] = p.spacing.pitch
-    if (!(a > 0 && b > 0))
-      return invalid([
-        issue(['spacing', 'pitch'], 'positive', 'both pitches must be greater than 0', {
-          actual: [a, b],
-        }),
-      ])
-  }
+  const pitch = latticePitch(
+    port,
+    p,
+    { ex, ey, diameter },
+    flip ? [centred, flippedCentred] : undefined,
+  )
+  if (pitch.isErr()) return pitch
+  let [a, b] = pitch.unwrap()
   const count = p.count ?? 0
   const radius = p.radius ?? 0
   if (radial) {
@@ -325,6 +308,16 @@ export function resolvePattern(
         { max: PATTERN_CELLS_MAX },
       ),
     ])
+  const tooFine = () =>
+    invalid([
+      issue(
+        ['spacing'],
+        'patternTooMany',
+        `more than ${PATTERN_ELEMENTS_MAX} lines and arcs: widen the spacing or use a simpler cell`,
+        { max: PATTERN_ELEMENTS_MAX, lines: true },
+      ),
+    ])
+  const cellElements = regionElements(cell).length
   const clip = p.fit === 'clip'
   const index = rect ? undefined : new EdgeIndex(regionElements(areaRegion))
   const whole: Vec2[] = []
@@ -402,11 +395,7 @@ export function resolvePattern(
   }
 
   // nodes covering the area
-  const nodes = radial
-    ? radialNodes(origin, count, radius, p.angle)
-    : polar
-      ? polarNodes(origin, lo, hi, a, b, p.angle, flip)
-      : rowNodes(origin, lo, hi, a, b, p, flip)
+  const nodes = latticeNodes(p, origin, lo, hi, a, b)
   // H3: which node of the circle each whole cell is (the web is measured between neighbours)
   const wholeIndex: number[] = []
   for (const [k, { at: n, flip: f }] of nodes.entries()) {
@@ -420,6 +409,7 @@ export function resolvePattern(
     if (done.isErr()) return done
     if (whole.length > before) wholeIndex.push(k)
     if (whole.length + crossing > PATTERN_CELLS_MAX) return tooMany()
+    if ((whole.length + crossing) * cellElements > PATTERN_ELEMENTS_MAX) return tooFine()
   }
 
   let pieces: RegionPiece[] = []
@@ -471,8 +461,60 @@ export function resolvePattern(
 
 const round = (x: number) => Math.round(x * 1000) / 1000
 
+/**
+ * The pitch along the rows and between rows (mm; hex rows 60° apart; polar: along a ring and
+ * between rings) of a cell whose box is `ex` × `ey`: the given one, or the gap's. `nest` (P5,
+ * flip): the cell and its flipped copy, whose pitches are bisected to the gap. `meet` (DF1365
+ * Outline): a gap of 0 is allowed, the cells touch.
+ */
+export function latticePitch(
+  port: Region2dPort,
+  p: Pick<PatternDefinition, 'lattice' | 'spacing'>,
+  cell: { readonly ex: number; readonly ey: number; readonly diameter: number },
+  nest?: readonly [Region, Region],
+  meet = false,
+): AppResult<Vec2> {
+  const { ex, ey, diameter } = cell
+  if (!('gap' in p.spacing)) {
+    const [a, b] = p.spacing.pitch
+    if (!(a > 0 && b > 0))
+      return invalid([
+        issue(['spacing', 'pitch'], 'positive', 'both pitches must be greater than 0', {
+          actual: [a, b],
+        }),
+      ])
+    return Ok([a, b])
+  }
+  const g = p.spacing.gap
+  if (!(g > 0 || (meet && g === 0)))
+    return invalid([issue(['spacing', 'gap'], 'positive', 'must be greater than 0', { actual: g })])
+  if (p.lattice === 'polar') return Ok([diameter + g, diameter + g])
+  // P5: flipped neighbours nest (triangles), so both pitches are bisected to a web of g
+  if (nest !== undefined && p.lattice !== 'radial')
+    return flipPitches(port, nest[0], nest[1], ex, ey, g, p.lattice !== 'square')
+  const a = ex + g
+  return Ok([a, p.lattice === 'hex' ? (a * Math.sqrt(3)) / 2 : ey + g])
+}
+
+/** The nodes of the pattern's lattice covering the area's box `lo`–`hi`. */
+export function latticeNodes(
+  p: PatternDefinition,
+  origin: Vec2,
+  lo: Vec2,
+  hi: Vec2,
+  a: number,
+  b: number,
+): LatticeNode[] {
+  const flip = p.alternate === 'flip'
+  return p.lattice === 'radial'
+    ? radialNodes(origin, p.count ?? 0, p.radius ?? 0, p.angle)
+    : p.lattice === 'polar'
+      ? polarNodes(origin, lo, hi, a, b, p.angle, flip)
+      : rowNodes(origin, lo, hi, a, b, p, flip)
+}
+
 /** A region (or none) moved by a fold's rigid map (developed → the plane frame). */
-function mapBack(r: Region, back: NonNullable<FoldRecord['back']>): Region {
+export function mapBack(r: Region, back: NonNullable<FoldRecord['back']>): Region {
   return translateRegion(orientRegion(r, { rotation: back.rotation, mirror: false }), back.offset)
 }
 
@@ -561,7 +603,7 @@ function opening(port: Region2dPort, r: Region): AppResult<Region> {
  * The area (the boundary less the margin) in the face frame: the face rectangle shrunk by the
  * margin (`rect`: P1's box tests apply), or the named boundary placed and offset by the margin.
  */
-function areaOf(
+export function areaOf(
   port: Region2dPort,
   p: PatternDefinition,
   resolveCell: (def: Def) => CellResult,
@@ -984,7 +1026,8 @@ function closePair(
   for (const d of pairs) {
     let g = grown[d.from]
     if (g === undefined) {
-      const r = port.offset(cells[d.from], -web)
+      // a web of 0 (DF1365: cells may touch): the cell itself
+      const r = web > 0 ? port.offset(cells[d.from], -web) : Ok(cells[d.from])
       if (r.isErr()) return Err(r.unwrapErr())
       g = grown[d.from] = r.unwrap()
     }

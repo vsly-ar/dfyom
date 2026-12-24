@@ -47,7 +47,6 @@ import {
   type PatternBoundary,
   type PatternSpacing,
 } from '../pattern/pattern'
-import { shapeFromDTO, type NamedShape } from '../shape'
 import {
   ENGRAVING_LATTICES,
   type EngravingRecord,
@@ -57,10 +56,10 @@ import {
 } from '../shape.dto'
 import { ENGRAVING_PRESET_IDS, engravingPreset } from './presets'
 import {
+  resolveOwnedLines,
   ENGRAVING_HEAVY_ELEMENTS,
   ENGRAVING_HEAVY_LENGTH,
   engravingCrossings,
-  resolveEngraving,
   type ResolvedEngraving,
 } from './resolve'
 
@@ -624,22 +623,7 @@ export function engravingResolved(
   planeId?: string,
 ): ResolvedEngraving | undefined {
   const id = planeId === undefined ? ownedLinesId(featureId) : foldLinesId(featureId, planeId)
-  const own = shapes.find((s) => s.id === id)
-  const rec = own?.engraving
-  if (rec === undefined) return undefined
-  const ids = new Set([
-    ...('shapeIds' in rec.motif ? rec.motif.shapeIds : []),
-    ...(rec.area === undefined ? [] : [rec.area.shapeId]),
-  ])
-  const loaded = new Map<string, NamedShape>()
-  for (const s of shapes)
-    if (ids.has(s.id)) {
-      const n = shapeFromDTO(s)
-      if (n.isErr()) return undefined
-      loaded.set(s.id, n.unwrap())
-    }
-  const r = resolveEngraving(rec, loaded, port)
-  return r.isOk() ? r.unwrap() : undefined
+  return resolveOwnedLines(id, shapes, port)
 }
 
 /**

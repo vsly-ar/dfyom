@@ -27,6 +27,18 @@ const names = {
 }
 
 describe('dfm messages', () => {
+  it('a pattern cut as far as the tool goes: area, share, and what a smaller tool gains (DF1365)', () => {
+    const text = (params: DfmWarning['params'], units: 'mm' | 'inch' = 'mm') =>
+      dfmMessages.text(w({ code: 'dfm.restMaterial', params }), units, names)
+    const p = { tool: '3 mm flat end mill', area: 12.34, share: 0.121, pieces: 2 }
+    expect(text(p)).toBe(
+      'The 3 mm flat end mill leaves 12.3 mm² (12 %) of the cells uncut, at 2 parts narrower than the tool. A smaller tool reaches more.',
+    )
+    expect(text({ ...p, pieces: 0 }, 'inch')).toContain('0.0191 in² (12 %)')
+    expect(text({ ...p, pieces: 0 })).toMatch(/: only their corners\.$/)
+    expect(text({ tool: p.tool, unknown: true })).toMatch(/could not be measured/)
+  })
+
   // DF228 RL10 (DFM cards): `design.split` is titled by its rule; other codes by `DFM_TITLES`
   it('titles a split finding by its rule, other codes by code', () => {
     const split = (params: DfmWarning['params']) =>

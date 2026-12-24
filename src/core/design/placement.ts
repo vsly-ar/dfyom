@@ -34,8 +34,7 @@ import {
   type Part,
   type Shape,
 } from './operation'
-import type { PatternDefinition } from './pattern/layout'
-import type { ShapeDefinition } from './shape'
+import { patternDefinition } from './pattern/definition'
 import {
   definitionOf,
   resolveDefinition,
@@ -78,49 +77,7 @@ export function shapeDefinition(
       const p = named.pattern
       // offset items carry their sources (design-llm-first.md § Offset item)
       if (p === undefined) return Ok(definitionOf(named.items, shapes, s.shapeId))
-      let cell: ShapeDefinition
-      if ('item' in p.cell) cell = [p.cell.item]
-      else {
-        const c = shapes?.get(p.cell.shapeId)
-        if (c === undefined) return missing(p.cell.shapeId)
-        cell = definitionOf(c.items, shapes, p.cell.shapeId)
-      }
-      // a boundary shape (patterns P2) is carried by its items too, so its edits restale
-      let area: { items: ShapeDefinition; center: [number, number]; rotation: number } | undefined
-      if (p.area !== undefined) {
-        const a = shapes?.get(p.area.shapeId)
-        if (a === undefined) return missing(p.area.shapeId)
-        area = {
-          items: definitionOf(a.items, shapes, p.area.shapeId),
-          center: p.area.center,
-          rotation: p.area.rotation,
-        }
-      }
-      // a stacked pattern (patterns P4) nests the definition of the one below it
-      let floor: readonly [PatternDefinition] | undefined
-      if (p.floor !== undefined) {
-        if (seen.has(s.shapeId) || seen.has(p.floor)) return missing(p.floor)
-        const below = shapeDefinition(
-          { ...s, shapeId: p.floor },
-          shapes,
-          new Set([...seen, s.shapeId]),
-        )
-        if (below.isErr()) return below
-        const d = below.unwrap()
-        if (d.length !== 1 || d[0]!.kind !== 'pattern') return missing(p.floor)
-        floor = d as readonly [PatternDefinition]
-      }
-      const { cell: _, area: _a, floor: _f, ...rest } = p
-      return Ok([
-        {
-          kind: 'pattern',
-          op: 'add',
-          ...rest,
-          cell,
-          ...(area === undefined ? {} : { area }),
-          ...(floor === undefined ? {} : { floor }),
-        },
-      ])
+      return patternDefinition(p, shapes, new Set([...seen, s.shapeId])).map((d) => [d] as const)
     }
     case 'rectangle':
       return Ok([
