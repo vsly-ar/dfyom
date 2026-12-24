@@ -223,8 +223,12 @@ export const importMessages = {
       overcut: 'Cuts into the part',
     } as Record<string, string>,
     /** DF591: a label, its meaning under (i). */
-    coverage: (recognised: number, removed: number) =>
-      removed <= 0 ? 'Nothing to remove' : `Covers ${Math.round((100 * recognised) / removed)} %`,
+    coverage: (recognised: number, removed: number) => {
+      if (removed <= 0) return 'Nothing to remove'
+      // rounded, but 100 only when next to nothing is left (DF1385)
+      const share = (100 * recognised) / removed
+      return `Covers ${share < 99.95 ? Math.min(99, Math.round(share)) : 100} %`
+    },
     coverageLabel: 'Coverage',
     coverageHint:
       'The share of the material the model removes that the suggestions cut, all rows counted.',

@@ -797,6 +797,8 @@ describe('reference model UI', () => {
       },
       regions,
       below: { count: 2, volume: 0.1 },
+      offcuts: { count: 2, volume: 420.4 },
+      otherParts: { count: 1, volume: 90 },
       evaluation,
     })
     const runs: unknown[] = []
@@ -832,6 +834,10 @@ describe('reference model UI', () => {
         within(compare).getByText('1 region over 0.1 mm · worst 0.42 mm missing'),
       ).toBeVisible(),
     )
+    // DF1384: what was left out is said beside the result
+    expect(
+      within(compare).getByText('Not compared: 2 offcuts, 420 mm³ · 1 other part, 90 mm³'),
+    ).toBeVisible()
     expect(runs).toEqual([
       {
         partId,
