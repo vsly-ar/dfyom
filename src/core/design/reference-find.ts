@@ -17,6 +17,7 @@ import { quantityFromSource } from '../expression/quantity'
 import {
   DIRECTIONS,
   localStock,
+  faceFrame,
   STOCK_FACE,
   type Direction,
   type StockSize,
@@ -35,6 +36,7 @@ import {
   referenceHeightmapTask,
   referenceHoles,
   referenceLevels,
+  referenceSlabs,
   referenceSection,
   type CompareInput,
   type ReferenceHeightmapInput,
@@ -43,8 +45,10 @@ import type { CompareRaw, ReferenceMap } from './reference-compare'
 import type { LoadedPart } from './load'
 import type { HoleOptions, MeshHoles } from './mesh-holes'
 import type { LevelOptions, MeshLevels } from './mesh-levels'
+import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { fieldContext } from './operation'
-import { ghostMatrix, sectionMatrix, type Placement } from './reference'
+import type { MeshSlab } from './mesh-slabs'
+import { ghostMatrix, placedBox, sectionMatrix, type Placement } from './reference'
 import type { ReferenceDTO } from './reference.dto'
 import {
   SECTION_CORNER_DEG,
@@ -52,6 +56,8 @@ import {
   type FittedLoop,
   type SectionFitOptions,
 } from './reference-section'
+import { breakpoints, readBands, referenceShapes, Regions } from './reference-voids'
+import { requirePort } from './shape'
 import { SurfaceTable } from './surfaces'
 import { partFaceFrame } from './workpiece'
 
@@ -272,6 +278,85 @@ export async function referenceLevelsOf(
   return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id })) : r
 }
 
+/** The body's volume above each depth below the face, and its section area there (DF1377). */
+export async function referenceSlabsOf(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  depths: readonly number[],
+  where: string,
+): AsyncAppResult<readonly MeshSlab[]> {
+  const path = assetPath(ctx, view.ref, where)
+  if (path.isErr()) return path
+  const r = await ctx.services.workers.run(
+    referenceSlabs,
+    { path: path.unwrap(), triangles: view.ref.asset.triangles, matrix: view.matrix, depths },
+    { signal: new AbortController().signal, progress: NO_PROGRESS },
+  )
+  return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id })) : r
+}
+
+/** The body's depth range below a view's face (mm), within the stock: its placed box. */
+export function bodyDepths(
+  view: ReferenceView,
+  placement: Placement,
+  stock: StockSize,
+): { readonly top: number; readonly bottom: number } {
+  const frame = faceFrame(view.direction, stock)
+  const box = placedBox(view.ref.asset.bounds, placement)
+  let top = Infinity
+  let bottom = -Infinity
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        const d =
+          (frame.origin[0] - x) * frame.n[0] +
+          (frame.origin[1] - y) * frame.n[1] +
+          (frame.origin[2] - z) * frame.n[2]
+        top = Math.min(top, d)
+        bottom = Math.max(bottom, d)
+      }
+  return { top: Math.max(0, top), bottom: Math.min(view.extent, bottom) }
+}
+
+/** Levels recognition reads a body's bands from (largest areas win). */
+export const BAND_LEVELS = { limit: 64, sides: 'both' } as const
+/** Voids smaller than this are no pocket of their own (mm²). */
+export const VOID_MIN_AREA = 1
+
+/**
+ * The shapes `from.loops: 'void' | 'outline'` names at `depth` below the view's face
+ * (`referenceShapes`, docs/modes/import.md#voids-and-steps-open-at-the-outline).
+ */
+export async function referenceShapesOf(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  placement: Placement,
+  stock: StockSize,
+  which: 'void' | 'outline',
+  depth: number,
+  fit: SectionFitOptions,
+  where: string,
+): AsyncAppResult<ReturnType<typeof referenceShapes>> {
+  const port = requirePort(ctx.services.region2d, where)
+  if (port.isErr()) return port
+  const levels = await referenceLevelsOf(
+    ctx,
+    view,
+    { minArea: VOID_MIN_AREA, ...BAND_LEVELS },
+    where,
+  )
+  if (levels.isErr()) return levels
+  const rg = new Regions(port.unwrap(), fit.tolerance)
+  const bands = await readBands(
+    breakpoints(bodyDepths(view, placement, stock), levels.unwrap().levels),
+    rg,
+    (d) => fittedSection(ctx, view, d, fit, where),
+    where,
+  )
+  if (bands.isErr()) return Err(bands.unwrapErr())
+  return rg.done(referenceShapes(rg, bands.unwrap(), which, depth, VOID_MIN_AREA), where)
+}
+
 /** The holes seen from the face (DF60 P3), largest diameters first. */
 export async function referenceHolesOf(
   ctx: Pick<QueryContext, 'services'>,
@@ -326,6 +411,44 @@ export async function referenceHeightmapsOf(
     control,
   )
   return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: ref.id })) : r
+}
+
+/** The largest flat end mill of the starter tools (mm): what an empty library is read as. */
+const STARTER_FLAT_MM = 6
+
+/** What the library can bore: its drills' diameters and its largest flat end mill (mm). */
+export interface HoleMakers {
+  readonly drills: readonly number[]
+  readonly largestFlat: number
+}
+
+/** The library's drills and largest flat end mill; without a flat one, the starter tools'. */
+export function holeMakers(ctx: Pick<QueryContext, 'services'>): HoleMakers {
+  const drills: number[] = []
+  let largestFlat = 0
+  for (const item of ctx.services.library?.list('tool').items ?? []) {
+    const t = item.values
+    if (!(t instanceof Tool)) continue
+    if (t.type === 'drill') drills.push(t.diameter.canonical)
+    if (t.type === 'flatEndMill') largestFlat = Math.max(largestFlat, t.diameter.canonical)
+  }
+  return { drills, largestFlat: largestFlat > 0 ? largestFlat : STARTER_FLAT_MM }
+}
+
+/**
+ * Whether a hole is too wide to bore (DF1379): no drill of its size (a flat floor takes none) and
+ * twice the largest flat end mill or more, which leaves a core a helix cannot reach
+ * (`toolFit`, drilling). It is cut as a pocket or an opening then.
+ */
+export function tooWideToBore(
+  size: { readonly diameter: number; readonly bottom: 'through' | 'flat' | 'cone' },
+  m: HoleMakers,
+): boolean {
+  if (size.diameter < 2 * m.largestFlat) return false
+  return (
+    size.bottom === 'flat' ||
+    !m.drills.some((d) => Math.abs(d - size.diameter) <= TOOL_MATCH_TOLERANCE)
+  )
 }
 
 /**

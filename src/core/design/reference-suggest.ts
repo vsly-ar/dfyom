@@ -26,10 +26,14 @@ const opPlaceholder = (v: unknown): { row: number; surface: string } | undefined
   return m === null ? undefined : { row: Number(m[1]), surface: m[2] ?? '' }
 }
 
-/** `value` with every placeholder replaced (one without a value stays as written). */
+/**
+ * `value` with every placeholder replaced (one without a value stays as written). The centre is
+ * written in mm: a bare number would be inches in an inch project (DF1382).
+ */
 export function fillSuggestion(value: unknown, fill: SuggestionFill): unknown {
   if (value === '$from') return fill.shapeId ?? value
-  if (value === '$placeAt') return fill.center === undefined ? value : fill.center.map(String)
+  if (value === '$placeAt')
+    return fill.center === undefined ? value : fill.center.map((c) => `${c} mm`)
   const op = opPlaceholder(value)
   if (op !== undefined) {
     const id = fill.opIds[op.row]

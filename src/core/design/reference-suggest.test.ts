@@ -22,7 +22,7 @@ describe('recognised operations sent', () => {
     )
     expect(filled).toEqual({
       shape: { kind: 'named', shapeId: 's1' },
-      center: ['10', '20.5'],
+      center: ['10 mm', '20.5 mm'],
       of: ['o1', 'x'],
     })
     expect(fillSuggestion('$op:4', { opIds: [] })).toBe('$op:4')
@@ -58,7 +58,7 @@ describe('recognised operations sent', () => {
     expect(expectOk(await recreateOperations(rows, new Set([0, 2]), 'p', send))).toBe(2)
     expect(sent).toEqual([
       ['design.shape.import', { partId: 'p', from: { face: 'stock.top' } }],
-      ['design.pocket.add', { partId: 'p', shape: 'sh', center: ['1', '2'] }],
+      ['design.pocket.add', { partId: 'p', shape: 'sh', center: ['1 mm', '2 mm'] }],
       ['design.chamfer.add', { partId: 'p', edgeOf: 'op0' }],
       ['design.clones.add', { partId: 'p', source: { operationIds: ['op1'] }, rows: [] }],
     ])

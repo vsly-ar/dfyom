@@ -220,6 +220,7 @@ export const importMessages = {
       roundOver: 'Round-over',
       notch: 'Notch',
       unrecognised: 'Not recognised',
+      overcut: 'Cuts into the part',
     } as Record<string, string>,
     /** DF591: a label, its meaning under (i). */
     coverage: (recognised: number, removed: number) =>

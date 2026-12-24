@@ -84,11 +84,13 @@ import {
   resolveFace,
   storedPlacement,
   targetReference,
+  referenceShapesOf,
 } from './reference-find'
+import { regionAsLoops } from './reference-voids'
 import type { FittedLoop } from './reference-section'
 import { sectionShapes } from './section-shapes'
 import { partFaceShift } from './workpiece'
-import { chainBounds, type ArcElement } from '../geometry/2d/model'
+import { chainBounds, type ArcElement, type Bounds2 } from '../geometry/2d/model'
 import { SvgImportReportSchema } from '../import/svg/task'
 import { DxfImportReportSchema } from '../import/dxf/task'
 import { DxfLayerRowSchema } from './dxf-layers'
@@ -904,7 +906,10 @@ const FromArg = z
     face: FaceArg.optional(),
     depth: ShapeSrcSchema.describe('Below face (length)'),
     tolerance: z.number().min(0.001).max(1).optional().describe('mm, default 0.01'),
-    loops: z.enum(['all', 'outer', 'holes']).optional().describe('holes: a shape per cavity'),
+    loops: z
+      .enum(['all', 'outer', 'holes', 'void', 'outline'])
+      .optional()
+      .describe('holes: a shape per cavity'),
     roundInside: ShapeSrcSchema.optional().describe('Round sharp inside corners (radius)'),
     match: z
       .tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])
@@ -1072,30 +1077,43 @@ const shapeImport = defineCommand({
         partFaceShift(l, direction),
       )
       const fit = fitOptions({ tolerance: from.tolerance })
+      const m = from.match
+      const tol = Math.max(MATCH_TOLERANCE, 5 * fit.tolerance)
+      const named = (b: Bounds2) =>
+        m === undefined ||
+        (Math.abs(b.min[0] - m[0][0]) <= tol &&
+          Math.abs(b.min[1] - m[0][1]) <= tol &&
+          Math.abs(b.max[0] - m[1][0]) <= tol &&
+          Math.abs(b.max[1] - m[1][1]) <= tol)
+      const section = (loops: readonly FittedLoop[]) =>
+        Ok({
+          kind: 'section' as const,
+          referenceId: view.ref.id,
+          face: view.face,
+          depth: depth.unwrap(),
+          tolerance: fit.tolerance,
+          loops,
+        })
+      // DF1377: what the body lacks inside its silhouette, or the silhouette
+      if (from.loops === 'void' || from.loops === 'outline') {
+        const shapes = await referenceShapesOf(
+          ctx,
+          view,
+          p.unwrap(),
+          stock,
+          from.loops,
+          depth.unwrap(),
+          fit,
+          where,
+        )
+        if (shapes.isErr()) return shapes
+        const kept = shapes.unwrap().filter((x) => named(x.bounds))
+        return section(regionAsLoops({ pieces: kept.flatMap((x) => x.region.pieces) }))
+      }
       const found = await fittedSection(ctx, view, depth.unwrap(), fit, where)
       if (found.isErr()) return found
       // v0.6 IM8: one loop picked by its bounds (a recognised operation's `from`)
-      const m = from.match
-      const tol = Math.max(MATCH_TOLERANCE, 5 * fit.tolerance)
-      const loops = found.map((all) =>
-        m === undefined
-          ? all
-          : all.filter(
-              (x) =>
-                Math.abs(x.bounds.min[0] - m[0][0]) <= tol &&
-                Math.abs(x.bounds.min[1] - m[0][1]) <= tol &&
-                Math.abs(x.bounds.max[0] - m[1][0]) <= tol &&
-                Math.abs(x.bounds.max[1] - m[1][1]) <= tol,
-            ),
-      )
-      return Ok({
-        kind: 'section' as const,
-        referenceId: view.ref.id,
-        face: view.face,
-        depth: depth.unwrap(),
-        tolerance: fit.tolerance,
-        loops: loops.unwrap(),
-      })
+      return section(found.unwrap().filter((x) => named(x.bounds)))
     }
     return prepareFile(args, ctx, where)
   },
@@ -1129,7 +1147,8 @@ const shapeImport = defineCommand({
       port,
       prepared.loops,
       {
-        loops: from.loops ?? 'all',
+        // voids and outlines come as whole regions
+        loops: from.loops === 'outer' || from.loops === 'holes' ? from.loops : 'all',
         split,
         roundInside,
         bounds: (l) => {
@@ -1157,7 +1176,12 @@ const shapeImport = defineCommand({
       })
     // X2-4: the loop kind in the default name, and a number when the part already has the
     // name, so two sections at one depth (outline and cavity, top and bottom) read apart
-    const kind = from.loops === 'outer' ? ' outline' : from.loops === 'holes' ? ' cavity' : ''
+    const kind =
+      from.loops === 'outer' || from.loops === 'outline'
+        ? ' outline'
+        : from.loops === 'holes' || from.loops === 'void'
+          ? ' cavity'
+          : ''
     const base = args.name ?? `${sectionName(prepared.depth, loaded.units)}${kind}`
     const taken = new Set(shapes.map((x) => x.name))
     let serial = 1

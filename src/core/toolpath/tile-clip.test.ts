@@ -26,6 +26,9 @@ function positions(t: Toolpath): { at: Vec3; cut: boolean }[] {
   )
 }
 
+const endY = (m: Move) => (m.kind === 'drill' ? m.at[1] : m.to[1])
+const endZ = (m: Move) => (m.kind === 'drill' ? m.retract : m.to[2])
+
 const clip = (from: number | undefined, to: number | undefined, over = {}): TileClip => ({
   axis: 0,
   ...(from === undefined ? {} : { from }),
@@ -97,6 +100,33 @@ describe('tile clip', () => {
       }
       if (m.kind !== 'drill') prev = m.to
     }
+  })
+
+  it('a re-entry stays above what the levels before left past the seam (DF1380)', () => {
+    // level 1 crosses the seam at y 0, level 2 at y 5 (beside level 1's slot): the fringe past the
+    // seam stands at Z 0 there, and level 3 starts where level 2 stopped short of it
+    const row = (y: number, z: number): Move[] => [
+      { kind: 'rapid', to: [100, y, 10], role: 'traverse' },
+      { kind: 'rapid', to: [100, y, z + 2], role: 'approach' },
+      { kind: 'line', to: [100, y, z], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [0, y, z], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [0, y, 10], role: 'retract' },
+    ]
+    const whole = tp([...row(0, -1), ...row(5, -2), ...row(0, -2), ...row(5, -3)])
+    const heights = (radius: number) =>
+      clipToolpath(whole, clip(undefined, 50), 'clear', undefined, radius)
+        .passes.flatMap((p) => p.moves)
+        .filter((m) => m.kind === 'rapid' && m.role === 'approach')
+        .map((m) => [endY(m), endZ(m)])
+    // the second row's re-entry at −2 + 1 + 0.5 was 0.5 mm into the fringe at Z 0
+    expect(heights(3)).toEqual([
+      [0, 0.5],
+      [5, 0.5],
+      [0, -0.5],
+      [5, -1.5],
+    ])
+    // without the tool's size: by the level step alone
+    expect(heights(0)[1]).toEqual([5, -0.5])
   })
 
   it('re-enters no faster than the unraised feed (DF692)', () => {
