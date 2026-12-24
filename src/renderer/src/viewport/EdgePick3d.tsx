@@ -19,6 +19,8 @@ import {
   SRGBColorSpace,
   Vector2,
   Vector3,
+  type BufferGeometry,
+  type Camera,
   type Group,
   type Intersection,
   type Object3D,
@@ -83,6 +85,29 @@ export interface LoopPickView {
 const CLICK_PX = 4
 
 const noRaycast = (): void => {}
+
+/** The part's surface as drawn: it hides the loops behind it (the measure tool's rule). */
+function partMeshes(scene: Object3D): Mesh[] {
+  const found: Mesh[] = []
+  scene.traverse((o) => {
+    if (o instanceof Mesh && o.userData['measure'] === 'part' && o.visible) found.push(o)
+  })
+  return found
+}
+
+/** What a hover is read from besides the loops and the pointer: the camera, the surface, the pose. */
+function sightKey(camera: Camera, scene: Object3D, space: Object3D | null): string {
+  const seen = [camera, ...(space === null ? [] : [space]), ...partMeshes(scene)]
+  return seen
+    .map((o) => {
+      o.updateWorldMatrix(true, false)
+      const shape = o instanceof Mesh ? (o.geometry as BufferGeometry).uuid : ''
+      return `${shape}${o.matrixWorld.elements.join()}`
+    })
+    .concat(camera.projectionMatrix.elements.join())
+    .join('|')
+}
+
 const colour = (c: Rgb): Color => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
 const p3 = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]]
 
@@ -124,12 +149,8 @@ export function EdgePick3d({
         new Vector2((px[0] / size.width) * 2 - 1, -(px[1] / size.height) * 2 + 1),
         camera,
       )
-      // the part's surface under the pointer hides the loops behind it (the measure tool's rule)
       const hits: Intersection[] = []
-      scene.traverse((o: Object3D) => {
-        if (o instanceof Mesh && o.userData['measure'] === 'part' && o.visible)
-          Mesh.prototype.raycast.call(o, raycaster, hits)
-      })
+      for (const m of partMeshes(scene)) Mesh.prototype.raycast.call(m, raycaster, hits)
       const hit = hits.reduce<Intersection | undefined>(
         (a, h) => (a === undefined || h.distance < a.distance ? h : a),
         undefined,
@@ -233,6 +254,14 @@ export function EdgePick3d({
     again.current?.()
     invalidate()
   }, [view, invalidate])
+  // the part may turn (DF1200), change or be zoomed under a resting pointer: read the hover again
+  const sight = useRef('')
+  useFrame(({ camera, scene }) => {
+    const key = sightKey(camera, scene, space.current)
+    if (key === sight.current) return
+    sight.current = key
+    again.current?.()
+  })
   // each loop's anchor but a taken one's on screen (its segment midpoint nearest the camera, canvas px) on
   // the canvas as `data-pick-anchors`, for the e2e tests' pointer; rewritten as the camera moves
   const anchorsKey = useRef('')

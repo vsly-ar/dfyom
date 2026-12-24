@@ -170,7 +170,8 @@ const IDENTITY: readonly number[] = new Matrix4().toArray()
 /**
  * DF306: the part-frame layers drawn in `pose`'s frame (none: as they are). DF560: a new pose is
  * turned into over `POSE_TURN_MS`, eased, about `pivot` (from what is drawn, so a turn cut short
- * goes on from where it is); at once with reduced motion.
+ * goes on from where it is); at once with reduced motion. The canvas has `data-pose-turning` until
+ * a frame is drawn at rest: the camera rests meanwhile, so an e2e pointer waits for both.
  */
 function PoseGroup({
   pose,
@@ -188,6 +189,7 @@ function PoseGroup({
   const target = useMemo(() => (pose ? poseMatrix(pose) : IDENTITY), [pose])
   const group = useRef<Group>(null)
   const invalidate = useThree((s) => s.invalidate)
+  const getState = useThree((s) => s.get)
   const shown = useRef<readonly number[]>(target)
   const turn = useRef<{ from: readonly number[]; start: number } | null>(null)
   const pivotRef = useRef(pivot)
@@ -215,12 +217,18 @@ function PoseGroup({
     if (reducedMotion) {
       turn.current = null
       apply(target)
-    } else turn.current = { from: shown.current, start: performance.now() }
+    } else {
+      turn.current = { from: shown.current, start: performance.now() }
+      getState().gl.domElement.dataset['poseTurning'] = ''
+    }
     invalidate()
-  }, [target, reducedMotion, apply, invalidate])
-  useFrame(() => {
+  }, [target, reducedMotion, apply, invalidate, getState])
+  useFrame(({ gl }) => {
     const t = turn.current
-    if (t === null) return
+    if (t === null) {
+      delete gl.domElement.dataset['poseTurning']
+      return
+    }
     const k = Math.min(1, (performance.now() - t.start) / POSE_TURN_MS)
     apply(poseStep(t.from, target, pivotRef.current ?? [0, 0, 0], easeInOut(k)))
     if (k >= 1) turn.current = null
