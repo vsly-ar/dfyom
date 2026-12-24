@@ -772,10 +772,11 @@ function* travelPass(
     ops.map((o, i) => ({
       tool: o.tool,
       toolpath: linked[i]!,
-      ...(o.cut === true || o.unchecked === true ? { skip: true } : {}),
+      ...(o.cut === true ? { skip: true } : o.unchecked === true ? { skip: true, runs: true } : {}),
     })),
     {
       clearance: s.clearance,
+      margin: s.margin,
       step: LINK_LEVEL_STEP,
       ...(s.rates === undefined ? {} : { rates: s.rates }),
       ...(s.planner === undefined ? {} : { planner: s.planner }),
