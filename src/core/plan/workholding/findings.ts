@@ -19,6 +19,7 @@ import { setupZero } from '../alignment'
 import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
+import { findingScope, placeToken } from '../finding-key'
 import type { PlanOperationInput } from '../inputs'
 import { keptByContent } from '../kept-by-content'
 import { aidName, planOpLabel } from '../labels'
@@ -581,6 +582,7 @@ export function unmachinedFindings(
         setupId: input.setup.id,
         ...(one === undefined ? {} : { itemId: one.itemId }),
         itemIds: parts.map((p) => p.itemId).join(','),
+        scope: findingScope(parts.map((p) => placeToken([p.xMin, p.yMin, p.xMax, p.yMax]))),
         area,
         xMin: Math.min(...parts.map((p) => p.xMin)),
         xMax: Math.max(...parts.map((p) => p.xMax)),

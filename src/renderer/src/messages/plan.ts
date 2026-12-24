@@ -2751,6 +2751,26 @@ export function findingText(
       return `The design’s tool, the ${tool}, ${check}: ${String(p['tool'])} is used instead.`
     case 'plan.designToolFailed':
       return `The design’s locked tool, the ${tool}, ${check}. ${fitting(p['alternatives'])} ${FIXES}`
+    case 'plan.vBitAngle': {
+      // DF1404: both bits, and what follows for the groove
+      const op = str('operation')
+      const [angle, designed, width, was] = [
+        p['angle'],
+        p['designAngle'],
+        p['width'],
+        p['designWidth'],
+      ]
+      if (
+        op === undefined ||
+        typeof angle !== 'number' ||
+        typeof designed !== 'number' ||
+        typeof width !== 'number' ||
+        typeof was !== 'number'
+      )
+        return sentence(message)
+      const deg = (v: number) => `${Math.round(v * 100) / 100}°`
+      return `${capital(names.design(op))} is cut with ${String(p['tool'])} (${deg(angle)}), but designed with ${String(p['designTool'])} (${deg(designed)}): the cut comes out ${w.rule}, ${lengthText(width, units)} instead of ${lengthText(was, units)}. Assign a ${deg(designed)} V-bit, or choose this one in Design.`
+    }
     case 'plan.toolUnresolved':
       if (w.rule === 'noFittingTool') {
         // DF541: a depth no tool reaches names the closest tool and the lengths
@@ -3402,6 +3422,7 @@ export const FINDING_TITLES: Readonly<
   'plan.stepoverClamped': { default: 'Stepover clamped' },
   'plan.designToolReplaced': { default: 'Design tool replaced' },
   'plan.designToolFailed': { default: 'Design tool fails the checks' },
+  'plan.vBitAngle': { default: 'V-bit angle differs from the design' },
   'plan.toolUnresolved': {
     default: 'No matching library tool',
     rules: { noFittingTool: 'No library tool fits' },

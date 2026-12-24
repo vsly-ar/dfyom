@@ -158,6 +158,16 @@ The design's [tool field](design-v0.2.md#operation-tool) is an input to Plan's [
 - **Draft plans** follow the design tool field through the rebuild like any design change, on Apply ([below](#draft-plans-follow-on-apply)); a locked specific tool that fails reports `plan.designToolFailed`, never a blocked rebuild.
 - `plan.tool.suggest` gains a reason per candidate for the design tool (`matchesDesign`, `designTool`), so the UI and agents see why a tool ranks first.
 
+### A V-bit of another angle (DF1404)
+
+A Line (a line along an edge, a text's or an engraved pattern's lines) is cut at the design's depth whatever V-bit the plan has, so a V-bit of another angle makes the groove, or the chamfer it leaves on an edge, wider or narrower than the model. `plan.vBitAngle` (warning, rules `wider` and `narrower`, on the operation's tool) names both bits with their angles and both widths at the deepest point. The user assigns a V-bit of the design's angle, or chooses this one in Design.
+
+- **None** when the angles are within 0.5° (the [chamfer rule](design-v0.4.md#chamfer-operation-v04-circular-edges)'s tolerance), when the widths differ by 0.05 mm or less (a hairline), when the design has no tool, or when the operation is already cut.
+- **Not needed** for chamfers and a layer joint's grooves: a V-bit of another angle is refused there (`plan.check`, rule `angle`).
+- **Not compared:** another kind of tool (a ball for a V-bit) and another tip diameter.
+- **Compare** does not name it: it holds the design against the reference model and knows no plan.
+- **Where:** `plan.warning.list` and the export's warnings. Code: `src/core/plan/vbit-angle.ts`; tests: `plan/vbit-angle.test.ts`.
+
 ### Implementation (task E4)
 
 Core only: [`design-tool.ts`](../../src/core/plan/design-tool.ts) (the field as the plan sees it, matching), [`tool-resolution.ts`](../../src/core/plan/tool-resolution.ts) (the table, the findings), [`suggest.ts`](../../src/core/plan/suggest.ts), `build.ts`, `snapshot.ts`, `commands.ts`; the tool field in the inspector is F5 (which also added the renderer texts of the findings below and shows `toolSource` and `designToolChanged` in the plan inspector, [design-v0.2.md § Implementation (task F5)](design-v0.2.md#implementation-task-f5)). Choices made with the implementation:

@@ -323,6 +323,29 @@ describe('plan finding texts', () => {
     ).toBe('The design’s tool, the Flat 6, is too wide for the opening: Flat 3 is used instead.')
   })
 
+  it('names both V-bits, their angles and what follows for the cut (DF1404)', () => {
+    const w = finding({
+      code: 'plan.vBitAngle',
+      severity: 'warning',
+      rule: 'wider',
+      params: {
+        operation: 'line1',
+        tool: 'V 90',
+        angle: 90,
+        designTool: 'V 60',
+        designAngle: 60,
+        depth: 0.7,
+        width: 1.4,
+        designWidth: 0.808,
+      },
+    })
+    const names = { design: () => 'Line 1', planOperation: () => '', setup: () => '' }
+    expect(findingText(w, 'mm', names)).toBe(
+      'Line 1 is cut with V 90 (90°), but designed with V 60 (60°): the cut comes out wider, 1.40 mm instead of 0.81 mm. Assign a 60° V-bit, or choose this one in Design.',
+    )
+    expect(findingTitle(w)).toBe('V-bit angle differs from the design')
+  })
+
   it('words the design tool findings from their params', () => {
     expect(
       findingText(

@@ -97,6 +97,8 @@ export const PLAN_WARNING_CODES = [
   'plan.fit.boreAllowance',
   'plan.designToolReplaced',
   'plan.designToolFailed',
+  // DF1404: docs/modes/plan-v0.2.md#a-v-bit-of-another-angle-df1404
+  'plan.vBitAngle',
   'plan.toolUnresolved',
   'plan.libraryBlocked',
   'plan.rebuildBlocked',

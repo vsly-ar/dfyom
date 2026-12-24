@@ -168,6 +168,7 @@ Parameter checks stay synchronous in the commands ([geometry.md § Parameter and
 | `dfm.slotLeavesStock`, `dfm.slotOpensStock` | Stock margin measured from the loop's offset by `slotWidth`, not its bounding box.                                                                                                                                                                                                                                         | as v0.2        |
 | `dfm.shapeHeavy` (new)                      | The shape operation's flattened chords exceed the evaluation budget (≈ 3 000 chords, [shapes.md § Performance](../architecture/shapes.md#performance)): the part updates more slowly. `params.chords`. Decided with D29 ([shapes.md § Decisions](../architecture/shapes.md#decisions-d29)).                                | info           |
 
+- `dfm.shapeItemGone` is about the shape, not the cut: [An item that is gone](#an-item-that-is-gone-df1405).
 - Corner checks are the familiar "minimum inside radius vs tool" rule. The fix offers "Round corners to ≥ r" (adds or raises `fillets` / `cornerRadius`), as the v0.1 suggestion does; a corner that cannot take r gets the largest radius it takes instead (core `maxCornerRadius`), and the fix says the warning stays ([ui.md § Implementation (U2)](../conventions/ui.md#shape-in-the-operation-inspector)). The warnings name `parameter: 'shape'` with `suggestion: atLeast(r)`; the 11th and later corners share one warning with `params.more` (their count) and `params.points` (their markers as flat `u, v` pairs), so the viewport can still mark each.
 - Width rules read the region eroded by the tool radius (less 0.005 mm, so a slot as wide as the tool fits); `params.narrowest` is twice the largest inscribed radius (to 0.001 mm).
 - `dfm.restMaterial` is one warning per operation at the tool field (`parameter: 'tool'`): `params.area` (total, mm²), `params.at` (the largest piece), `params.pieces`, `params.points`. It needs a tool of the right type that enters the region: after a failed type or width rule it is not reported (corner, floor and reach failures still show it). Pockets and `inside` profiles check their region, `outside` profiles the band round the loop (narrow notches); `on` grooves none.
@@ -177,6 +178,18 @@ Parameter checks stay synchronous in the commands ([geometry.md § Parameter and
 - Slot margins: the offset of a loop by `slotWidth` reaches exactly `slotWidth` beyond the loop's exact bounding box on each side (arc extremes included), so the margin per stock side is measured from those bounds, not from the shape's anchor box. Tab rules apply to through cuts of closed loops (`outside`, `inside`, closed `on`); `tabs.positions` count as tabs.
 - The [auto tool choice](design-v0.2.md#auto-choice) ranks fitting tools that leave no rest material first, then by v0.2's order (preset for the material class → largest diameter → id); the candidates list says "leaves rest material". The generalized fallback is the largest standard size that fits and leaves no rest material, else the largest that fits. A current tool that fits is still kept (rest material is a warning, not a fit rule). Shapes use the [fit table](design-v0.2.md#fit-when-a-tool-can-make-the-operation) with the region's width and smallest inside corner of the cut (pockets; profiles `inside` and `outside`).
 - Implementation: [shapes.md § Implementation (K4)](../architecture/shapes.md#implementation-k4).
+
+### An item that is gone (DF1405)
+
+Items combine in order, so a later `subtract` or `intersect` item can take an earlier `add` item away whole: a slot drawn before the hole around it is not in the design, and nothing showed it. `dfm.shapeItemGone` (warning) says so and names both items as the Shapes window numbers them ("Rectangle 2", "Circle 3").
+
+- **Gone** means that nothing of the item is in the shape, with all copies of its `repeat`. A part that stays, an item inside another one that stays, and an item that a later one puts back are no findings.
+- **Which item took it:** the one that takes it all by itself, else all that took a part.
+- **Where:** one per named shape, on the first operation using it, or on the shape itself while none does (`operation` is the shape's id then). The results of `design.shape.add`, `.update` and `.item.update` have it with the part's other warnings, and `design.warning.list`. The finding's button is **Edit shape**.
+- **Params:** `shapeId`, `shape` (its name), `index`, `kind`, `byIndexes`, `byKinds` (0-based, as the commands count items), `more` (other items of the shape that are gone too).
+- **Cost:** the items' regions are those the shape was resolved from, and most items are told by one point inside them; only an item not seen that way costs a boolean. Kept per resolved shape.
+- **Not seen:** patterns, engravings and texts (their own findings), open paths (always alone), and an item that is gone inside the source of an offset item is told at that source.
+- Code: `src/core/design/shape-erased.ts`; tests: `design/shape-erased.test.ts`.
 
 ## SVG import
 

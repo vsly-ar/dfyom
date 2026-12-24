@@ -439,6 +439,8 @@ export function itemName(part: PartDTO, id: string): string {
     part.operations.find((o) => o.id === id)?.name ??
     part.features?.find((f) => f.id === id)?.name ??
     part.planes?.find((p) => p.id === id)?.name ??
+    // DF1405: a finding on a shape that no operation uses
+    part.shapes?.find((s) => s.id === id)?.name ??
     m.unknownOperation
   )
 }

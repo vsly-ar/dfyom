@@ -487,6 +487,7 @@ export function resolveDefinition(
   const first = chains[live[0]![0]]
   if (first !== undefined && !first.closed) return Ok({ kind: 'path', path: first.loop })
   let acc: Region | undefined
+  const steps: FoldStep[] = []
   for (const [n, item] of live) {
     const own =
       item.kind === 'offset'
@@ -502,6 +503,7 @@ export function resolveDefinition(
             e.prefixIssues('items', n, 'repeat').withContext(WHERE),
           )
     if (region.isErr()) return region
+    steps.push({ item: n, op: item.op, region: region.unwrap() })
     if (acc === undefined) {
       acc = region.unwrap()
       continue
@@ -527,8 +529,23 @@ export function resolveDefinition(
     return invalid([
       { path: ['items'], rule: 'shapeEmpty', message: 'the shape has no area', params: { area } },
     ])
-  return Ok({ kind: 'region', region })
+  const out: ResolvedShape = { kind: 'region', region }
+  if (steps.some((s) => s.op !== 'add')) folds.set(out, steps)
+  return Ok(out)
 }
+
+/** One item of a fold: its own region, its copies joined. */
+export interface FoldStep {
+  /** Its index in the shape's items. */
+  readonly item: number
+  readonly op: ShapeItem<number>['op']
+  readonly region: Region
+}
+
+const folds = new WeakMap<ResolvedShape, readonly FoldStep[]>()
+
+/** The items `resolveDefinition` folded into `r`; undefined where every item adds (DF1405). */
+export const foldOf = (r: ResolvedShape): readonly FoldStep[] | undefined => folds.get(r)
 
 type OffsetItem = Extract<ShapeItem<number>, { kind: 'offset' }>
 

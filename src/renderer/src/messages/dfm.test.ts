@@ -442,4 +442,25 @@ describe('dfm messages', () => {
       text({ rule: 'thinJoint', axis: 'x', at: 125, width: 8, limit: 18, what: 'fingerWidth' }),
     ).toMatch(/^The fingers on the line at X 125 mm are 8 mm wide, less than 18 mm/)
   })
+
+  it('names both items of a shape when one takes the other away (DF1405)', () => {
+    const { suggestion: _, parameter: __, ...rest } = w({ code: 'dfm.shapeItemGone' })
+    const params = {
+      shapeId: 'shape-3',
+      shape: 'Plate',
+      index: 1,
+      kind: 'rectangle',
+      byIndexes: [2],
+      byKinds: ['circle'],
+      more: 0,
+    }
+    const text = (over: object) =>
+      dfmMessages.text({ ...rest, params: { ...params, ...over } }, 'mm', names)
+    expect(text({})).toBe(
+      'Nothing is left of Rectangle 2 in Plate: Circle 3 takes it away. Move Rectangle 2 below it in the list, or remove it.',
+    )
+    expect(text({ byIndexes: [2, 4], byKinds: ['circle', 'path'], more: 2 })).toBe(
+      'Nothing is left of Rectangle 2 in Plate: Circle 3 and Path 5 take it away. Move Rectangle 2 below them in the list, or remove it. 2 more items are gone too.',
+    )
+  })
 })

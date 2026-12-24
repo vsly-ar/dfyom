@@ -164,7 +164,8 @@ export function warningView(
           ...(onSelect ? { onSelect: () => onSelect(clone.featureId) } : {}),
         }
   return {
-    id: `${w.code}:${w.operation}:${w.parameter ?? ''}`,
+    // DF1405: one operation may place several shapes
+    id: `${w.code}:${w.operation}:${w.parameter ?? String(w.params['shapeId'] ?? '')}`,
     tier: pendingApply(w) ? 'soft' : dfmMessages.tier(w),
     ...(pendingApply(w) ? { pendingApply: applyMessages.warningPending } : {}),
     // DF228 RL10: the title on the card, the sentence behind its (i)
@@ -172,7 +173,8 @@ export function warningView(
     text: dfmMessages.text(w, part.units, names),
     // a split finding names the split, not an operation (design review U9: was "Unknown operation")
     subject: split ? designMessages.split.title : names.item(w.operation),
-    ...(onSelect && w.operation !== 'stock' && !split
+    // a shape that no operation uses is not in the operation list (DF1405)
+    ...(onSelect && w.operation !== 'stock' && w.operation !== w.params['shapeId'] && !split
       ? { onSelect: () => onSelect(w.operation) }
       : {}),
     ...(apply && source !== undefined && w.suggestion

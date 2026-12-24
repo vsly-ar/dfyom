@@ -118,6 +118,7 @@ import { sameCutOf, separatePasses, sharedApart, shareWhereSafe } from './passes
 import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
 import { FEEDS_LEVELS } from '../library/machine.dto'
 import { planRecesses, planRework, planThroughDepth } from './through'
+import { vBitAngleFindings } from './vbit-angle'
 import {
   knownSurfaceId,
   planZReferences,
@@ -567,7 +568,7 @@ const planUpdate = defineCommand({
     dismissed: z
       .array(z.string().min(1))
       .optional()
-      .describe('Dismissed finding keys: code|rule|planOperationId|field|setupId'),
+      .describe('Dismissed: code|rule|planOperationId|field|setupId[|scope]'),
   }),
   result: Empty,
   run(draft, args, ctx) {
@@ -604,7 +605,7 @@ const planUpdate = defineCommand({
     }
     if (args.dismissed !== undefined) {
       // DF893 PR2 (docs/plans/proposal-plan-ui-revamp.md): the plan's dismissed findings, by
-      // `findingKey` (code|rule|planOperationId|field|setupId); the list replaces the old one
+      // `findingKey` (code|rule|planOperationId|field|setupId, scope); the list replaces the old one
       const list = [...new Set(args.dismissed)]
       const plan = draft.plans[args.planId]!
       if (!sameValue(plan.dismissed ?? [], list)) {
@@ -3702,6 +3703,7 @@ const warningList = defineQuery({
           ...rawTopFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings
           ...planFitFindings(loaded.unwrap()),
+          ...vBitAngleFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
           ...(reach?.findings ?? []),
         ]

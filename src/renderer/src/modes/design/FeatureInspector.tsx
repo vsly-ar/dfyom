@@ -48,6 +48,7 @@ import type { DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 import { CutField } from './CutField'
 import { borderProfileArgs } from './useAddOperation'
+import { useOpenShape } from './useOpenShape'
 
 const m = designMessages
 const f = m.features
@@ -70,13 +71,21 @@ function useOpenFeature(): (featureId: string, field: string | undefined) => voi
  * operations and clone instances); undefined for plain operations and findings without one.
  * PFQ5 (stock and part PF5): `notCutFree`'s fix **Add outline** adds the outside profile on the
  * part's border (tabs by default) and selects it. DF1198: a loose piece inside a closed through
- * Line gets **Add tabs**.
+ * Line gets **Add tabs**. DF1405: an item of a shape that is gone gets **Edit shape**.
  */
 export function useFixIn(part: DesignPart | undefined): FixIn {
   const open = useOpenFeature()
   const call = useCommand()
+  const openShape = useOpenShape()
   const [, select] = useDesignSelection()
   return (w) => {
+    // DF1405: the order of a shape's items is changed in the Shape Editor
+    const shapeId = w.params['shapeId']
+    if (part !== undefined && w.code === 'dfm.shapeItemGone' && typeof shapeId === 'string')
+      return {
+        label: m.inspector.picker.editShape,
+        onApply: () => openShape(part.dto.id, shapeId),
+      }
     if (part !== undefined && w.code === 'dfm.notCutFree') {
       const border = borderProfileArgs(part)
       if (border === undefined) return undefined
