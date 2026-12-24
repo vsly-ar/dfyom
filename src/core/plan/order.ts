@@ -36,6 +36,8 @@ const RANK: Record<OperationKind, number> = {
   profile: 4,
   // DF234 LZ7: a mark is drawn by the laser after the setup's cuts (laser-passes.md § Order)
   mark: 5,
+  // DF1359: after the setup's cuts, before one that frees the part (surface-finish.md § Plan)
+  surfaceFinish: 3.5,
 }
 
 /** The operation id owning a surface id (`facing1.floor` → `facing1`); stock surfaces: none. */
@@ -127,7 +129,13 @@ export function operationApproaches(
 
 /** Design operations whose surface an operation starts from (`on`); a chamfer's is its edge's. */
 export function onDependencies(op: Operation): string[] {
-  if (op.kind !== 'pocket' && op.kind !== 'drilling' && op.kind !== 'chamfer') return []
+  if (
+    op.kind !== 'pocket' &&
+    op.kind !== 'drilling' &&
+    op.kind !== 'chamfer' &&
+    op.kind !== 'surfaceFinish'
+  )
+    return []
   const owner = ownerOf(op.on)
   return owner === undefined ? [] : [owner]
 }
@@ -364,6 +372,7 @@ export function orderRules(
 ): Map<string, OrderRule> {
   const all = infos(planOps, part)
   const freeing = freeingDependencies(planOps, part, port)
+  const finishes = finishDependencies(planOps, part, port, freeing)
   const openings = openingDependencies(planOps, part)
   const lowering = loweringDependencies(planOps, part, port)
   const key = runSortKey(new Map(all.map((x) => [x.op.id, x])))
@@ -374,6 +383,7 @@ export function orderRules(
         deps: new Set([
           ...x.deps,
           ...(freeing.get(x.op.id) ?? []),
+          ...(finishes.get(x.op.id) ?? []),
           // never one that itself waits for what it frees
           ...[...(openings.get(x.op.id) ?? []), ...(lowering.get(x.op.id) ?? [])].filter(
             (q) => !freeing.has(q),
@@ -383,6 +393,56 @@ export function orderRules(
       },
     ]),
   )
+}
+
+/**
+ * DF1359: a surface finish comes after every cut of its approach, so no later chip scratches it,
+ * but the ones that wait for it: a cut that frees it and whatever follows such a cut. Laser marks
+ * and the other finishes do not count.
+ * Doc: docs/modes/surface-finish.md#plan
+ */
+export function finishDependencies(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+  port?: Region2dPort,
+  freeing: ReadonlyMap<string, ReadonlySet<string>> = freeingDependencies(planOps, part, port),
+): Map<string, Set<string>> {
+  const kind = new Map(part.operations.map((o) => [o.id, o.kind]))
+  const is = (p: PlanOperationDTO, k: OperationKind) => kind.get(p.designOperationIds[0]!) === k
+  const finishes = planOps.filter((p) => is(p, 'surfaceFinish'))
+  const out = new Map<string, Set<string>>()
+  if (finishes.length === 0) return out
+  const approach = operationApproaches(planOps, part)
+  const before = new Map(
+    infos(planOps, part).map((x) => [x.op.id, [...x.deps, ...(freeing.get(x.op.id) ?? [])]]),
+  )
+  for (const f of finishes) {
+    // what comes after the finish anyway, directly or not
+    const after = new Set([f.id])
+    for (let grew = true; grew;) {
+      grew = false
+      for (const [id, deps] of before)
+        if (!after.has(id) && deps.some((d) => after.has(d))) {
+          after.add(id)
+          grew = true
+        }
+    }
+    out.set(
+      f.id,
+      new Set(
+        planOps
+          .filter(
+            (p) =>
+              !after.has(p.id) &&
+              approach.get(p.id) === approach.get(f.id) &&
+              !is(p, 'surfaceFinish') &&
+              !is(p, 'mark'),
+          )
+          .map((p) => p.id),
+      ),
+    )
+  }
+  return out
 }
 
 /**
@@ -578,6 +638,8 @@ export function placeByTool(
 ): PlanOperationDTO[] {
   const list = infos(planOps, part)
   const freeing = freeingDependencies(planOps, part, port)
+  // DF1359: a surface finish keeps its place behind the cuts the same way
+  for (const [id, cuts] of finishDependencies(planOps, part, port, freeing)) freeing.set(id, cuts)
   const out = [...planOps]
   const pending = new Set(planOps.filter((p) => ids.has(p.id)).map((p) => p.id))
   for (const x of list) {
@@ -678,7 +740,9 @@ function inside(shape: Shape, part: Part, port: Region2dPort | undefined, p: Vec
 /** Where an operation lies: a hole's centre, a shape's bounding-box centre (a chamfer: `frees`). */
 function centerOf(op: Operation, part: Part, port: Region2dPort | undefined): Vec2 | undefined {
   if (op.kind === 'drilling') return [op.center[0].canonical, op.center[1].canonical]
-  if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
+  if (op.kind !== 'pocket' && op.kind !== 'profile' && op.kind !== 'surfaceFinish') return undefined
+  // a whole face has no middle of its own: only the cut that releases the part frees it
+  if (op.shape === undefined) return undefined
   const b = shapeBox(op.shape, part, port)
   return b === undefined ? undefined : [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
 }

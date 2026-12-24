@@ -741,6 +741,7 @@ export const DecorInputSchema = exactSchema<DecorInput>()(
         .exactOptional(),
       bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
       rows: z.array(SlopeRowSchema).readonly().exactOptional(),
+      clamped: z.literal(true).exactOptional(),
       layers: z
         .array(z.strictObject({ lift: z.number(), rows: z.array(SlopeRowSchema).readonly() }))
         .readonly()

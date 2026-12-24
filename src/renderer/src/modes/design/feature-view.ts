@@ -505,6 +505,8 @@ export function firstGeometricPath(op: OperationDTO): string {
       return 'paths.0.center.0'
     case 'mark':
       return 'shape.center.0'
+    case 'surfaceFinish':
+      return op.shape === undefined ? 'on' : 'shape.center.0'
   }
 }
 
@@ -625,6 +627,7 @@ function widthOf(op: OperationDTO, ops: readonly OperationDTO[]): number | undef
     return edgeD === undefined || w === undefined ? undefined : edgeD + 2 * w
   }
   const shape = op.shape
+  if (shape === undefined) return undefined
   const size =
     shape.kind === 'circle'
       ? mmOf(shape.diameter)
@@ -653,7 +656,7 @@ function centreSpread(ops: readonly OperationDTO[]): number {
                 : 'arc' in o.paths[0]
                   ? o.paths[0].arc.start
                   : o.paths[0].center
-            : o.shape.center
+            : o.shape?.center
     const u = c === undefined ? undefined : mmOf(c[0])
     return u === undefined ? [] : [u]
   })

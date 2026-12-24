@@ -22,6 +22,7 @@ import {
   machiningDTO,
   passPlanOperationId,
   ownerPlanOperation,
+  machinedOperation,
 } from '../../../../core/plan/passes/roughing'
 import { isLaserMark } from '../../../../core/plan/aids'
 import { cutPasses } from '../../../../core/plan/passes/cut-pass'
@@ -217,9 +218,9 @@ export function setupChangeTools(
       ? undefined
       : (left ??
         tool(
-          before?.operations.findLast(
-            (o) => o.tool !== undefined && !drawn.has(o.id) && !marked.has(o.id),
-          )?.tool,
+          before?.operations
+            .map((o) => machinedOperation(before, o))
+            .findLast((o) => o.tool !== undefined && !drawn.has(o.id) && !marked.has(o.id))?.tool,
         ))
   const inSpindle = holds(last) ? last : undefined
   const same =
@@ -645,8 +646,9 @@ export function setupLargestToolDiameter(
   if (loaded.isErr()) return undefined
   const isCut = cutTest(plan.design.part)
   let largest: number | undefined
-  for (const op of setup.operations) {
-    if (op.tool === undefined || isCut(op) || laserDrawn(plan, op)) continue
+  for (const stored of setup.operations) {
+    const op = machinedOperation(setup, stored)
+    if (op.tool === undefined || isCut(op) || laserDrawn(plan, stored)) continue
     const d = loaded.unwrap().tools.get(op.tool)?.diameter.canonical
     if (d !== undefined) largest = Math.max(largest ?? 0, d)
   }

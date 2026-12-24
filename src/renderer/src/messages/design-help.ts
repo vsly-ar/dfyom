@@ -21,6 +21,7 @@ const OPERATIONS = {
   chamfer: { article: 'chamfer' },
   line: { article: 'line-operation' },
   mark: { article: 'mark' },
+  surfaceFinish: { article: 'surface-finish' },
   tool: { article: 'tool-choice' },
   face: { article: 'face-target' },
   tabs: { article: 'tabs' },

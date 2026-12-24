@@ -454,6 +454,28 @@ export const MarkDtoSchema = z.object({
   fill: z.literal(true).optional(),
 })
 
+/**
+ * How a surface finish looks. Each kind brings its own fields, so `brushed` (FP5) joins as one more
+ * member. Doc: docs/modes/surface-finish.md#model
+ */
+export const SurfaceFinishKindSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('perlage') }),
+])
+export type SurfaceFinishKind = z.output<typeof SurfaceFinishKindSchema>
+
+/**
+ * A surface finish (DF1359): a look given to a flat face, which stays where it is. No depth and no
+ * tool: the plan's own-tool pass sets how it is cut. Absent `shape` = the whole face.
+ * Doc: docs/modes/surface-finish.md#model
+ */
+export const SurfaceFinishDtoSchema = z.object({
+  kind: z.literal('surfaceFinish'),
+  ...common,
+  on: SurfaceIdSchema,
+  shape: OperationShapeDtoSchema.optional(),
+  finish: SurfaceFinishKindSchema,
+})
+
 export const OperationDtoSchema = z.discriminatedUnion('kind', [
   FacingDtoSchema,
   PocketDtoSchema,
@@ -462,6 +484,7 @@ export const OperationDtoSchema = z.discriminatedUnion('kind', [
   ChamferDtoSchema,
   LineDtoSchema,
   MarkDtoSchema,
+  SurfaceFinishDtoSchema,
 ])
 export type OperationDTO = z.output<typeof OperationDtoSchema>
 export type OperationKind = OperationDTO['kind']

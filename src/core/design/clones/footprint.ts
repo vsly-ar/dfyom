@@ -138,6 +138,8 @@ export function sourceFootprint(
       case 'mark':
         // DF234 LZ7: what the laser draws (no width)
         return op.shapes.flatMap((p) => shapePart(p, 0, port))
+      case 'surfaceFinish':
+        return op.shape === undefined ? [] : shapePart(op.shape, 0, port)
     }
   })
 }

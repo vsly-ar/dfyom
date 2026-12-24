@@ -19,6 +19,7 @@ import {
   EPSILON,
   type OperationGeometry,
   type StockGeometry,
+  removesMaterial,
 } from './model'
 import { regionArea, type Region } from './2d/model'
 import { inradius } from './operations'
@@ -143,7 +144,7 @@ export const DEFAULT_BREAKTHROUGH = { metric: 0.5, inch: 0.508 } as const
 
 const mm = (v: number): string => `${Number(v.toFixed(3))} mm`
 
-type Cutting = Exclude<OperationGeometry, { kind: 'facing' | 'mark' }>
+type Cutting = Exclude<OperationGeometry, { kind: 'facing' | 'mark' | 'surfaceFinish' }>
 
 /**
  * Depth from the stock's outer face of the operation's direction to its deepest point, and the
@@ -222,8 +223,8 @@ export function toolFit(
   waste?: FaceWaste,
   sides?: FaceRect,
 ): ToolUnfit | undefined {
-  // DF234 LZ7: a mark has no tool (the laser draws it): every tool is beside the point
-  if (op.kind === 'mark') return undefined
+  // DF234 LZ7, DF1359: a mark and a surface finish have no tool in Design
+  if (!removesMaterial(op)) return undefined
   const dc = tool.diameter
   const onPart = (p: readonly [number, number]): boolean => !(waste?.covers(p, dc / 2) ?? false)
   // DF911: a pocket's corners open on the part frame's sides (the waste past them)

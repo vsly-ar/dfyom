@@ -213,6 +213,7 @@ function operationShapes(op: OperationGeometry, stock: StockGeometry): Map<strin
     }
     case 'chamfer':
     case 'mark':
+    case 'surfaceFinish':
       break
   }
   return out

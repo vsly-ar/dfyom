@@ -92,6 +92,7 @@ import {
 import { LINE_MERGE_WALL, lineMerges } from './line-merge'
 import { chamferFit, FLUTE_MARGIN, flutesFit, reachDepth, toolFit, wallDepth } from './tool-fit'
 import { holeRegion } from './through-depth'
+import { finishChecks } from './finish-checks'
 import { markChecks } from './mark-checks'
 import { faceWaste, type FaceWaste } from './waste'
 
@@ -368,6 +369,9 @@ export function parameterChecks(
       case 'mark':
         // DF234 LZ7: no tool; where it lies (docs/modes/design-mark.md#checks-dfm)
         return markChecks(op, input.operations, input.stock, options.region2d)
+      case 'surfaceFinish':
+        // DF1359: no tool in Design; where it lies (docs/modes/surface-finish.md#checks)
+        return finishChecks(op, input.operations, input.stock, options.region2d)
       case 'profile':
         return [
           // FR6: an outline of several (`perOutline`) is no operation of the input

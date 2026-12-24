@@ -31,6 +31,7 @@ import {
   loadedPlanOf,
   planOperationName,
   type PlanOperationView,
+  machinedIn,
 } from '../model'
 import canvasControl from '../../CanvasControl.module.css'
 import { PartViewSwitch } from '../../PartViewSwitch'
@@ -86,7 +87,8 @@ export function PlanWorkbench({
         <PartViewSwitch mode="plan" hint={w.partHint} />
       </div>
     )
-  const view = data?.operations?.find((o) => o.id === op.id)
+  const machined = machinedIn(plan, op).id
+  const view = data?.operations?.find((o) => o.id === machined)
   return (
     <StepScaleProvider scale={planStepScale(doc, plan)}>
       <Workbench doc={doc} plan={plan} op={op} view={view} insetRight={insetRight} />

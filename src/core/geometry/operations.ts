@@ -362,6 +362,7 @@ function build(
     case 'line':
       return lineSolids(op)
     case 'mark':
+    case 'surfaceFinish':
       // DF234 LZ7: removes nothing (evaluatePart leaves it out)
       return Ok(result(op.id, new Table(), { removal: [] }))
   }

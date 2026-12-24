@@ -94,7 +94,7 @@ describe('placedAddArgs (DF1191)', () => {
     await run('design.pocket.add', { partId, ...crowded })
     expect(part().operations).toHaveLength(2)
     const op = part().operations.at(-1)!
-    expect('shape' in op && op.shape.kind === 'rectangle' && op.shape.round).toBeUndefined()
+    expect('shape' in op && op.shape?.kind === 'rectangle' && op.shape.round).toBeUndefined()
   })
 
   it('on a pocket’s floor the place is inside that pocket', async () => {

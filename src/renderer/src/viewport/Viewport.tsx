@@ -219,6 +219,8 @@ export interface ViewportProps {
   findings?: readonly OutlineLoop[] | null
   /** DF234 LZ7: Design marks (part frame), in `--laser` on their faces; never picked. */
   laserMarks?: readonly OutlineLoop[] | null
+  /** DF1359: the selected surface finish's area, in the selection's colour (it has no solid). */
+  finishOutline?: readonly OutlineLoop[] | null
   /**
    * Reference model ghosts (task R3): translucent, never pickable; `box` (the placed bounding box,
    * part frame) widens the framing bounds.
@@ -423,6 +425,7 @@ export function Viewport({
   guide = null,
   findings = null,
   laserMarks = null,
+  finishOutline = null,
   construction = null,
   planes = null,
   highlight = null,
@@ -1417,6 +1420,7 @@ export function Viewport({
           guide={guide}
           findings={pick ? null : findings}
           laserMarks={laserMarks}
+          finishOutline={pick ? null : finishOutline}
           ghosts={ghosts}
           referenceOverlay={pick ? null : referenceOverlay}
           deviation={deviation}

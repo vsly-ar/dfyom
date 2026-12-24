@@ -546,7 +546,7 @@ export function referencePoint(src: readonly Operation[]): UV {
             : op.paths[0].center
         : op.kind === 'facing' || op.kind === 'chamfer'
           ? undefined
-          : op.shape.center
+          : op.shape?.center
   return c === undefined ? { u: 0, v: 0 } : { u: c[0].canonical, v: c[1].canonical }
 }
 

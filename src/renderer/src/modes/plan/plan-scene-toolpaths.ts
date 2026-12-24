@@ -8,7 +8,11 @@
 // (`decoratedFloors`, `withoutFloorLines`); DF280 slice 3: a finished sloped floor's too, its
 // walls' level rings (they cross the slope at each step) and its roughing operation's with them.
 import { isDecorType, type PassType } from '../../../../core/plan/passes/model'
-import { decorPlanOperationId, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
+import {
+  decorPlanOperationId,
+  machinedOperation,
+  roughPlanOperationId,
+} from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
 import { machiningDTO } from '../../../../core/plan/passes/roughing'
@@ -77,9 +81,11 @@ export function sceneToolpaths(
   // per-setup preview (task F6): only the window's setup, placed on the part by its WCS
   // LZ6: what the laser draws instead of a cut is shown by its lines on the stock (laser-scene.ts):
   // the spindle axis runs beside them
-  const operations = setup.operations.filter(
-    (o) => laserWorkOf(plan, o)?.instead !== true && !notCut(data.toolpaths[o.id]),
-  )
+  // DF1359: a surface finish is shown by its pass's toolpath
+  const operations = setup.operations
+    .filter((o) => laserWorkOf(plan, o)?.instead !== true)
+    .map((o) => machinedOperation(setup, o))
+    .filter((o) => !notCut(data.toolpaths[o.id]))
   const drawn = operations.flatMap((o) => {
     const entry = data.toolpaths[o.id]
     return entry?.toolpath ? [entry] : []

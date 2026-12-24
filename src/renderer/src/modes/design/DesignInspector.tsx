@@ -870,7 +870,7 @@ function OperationInspector({
         <ChamferedByLine part={part} op={op} />
         <OperationFields
           ctx={ctx}
-          {...(op.kind === 'mark'
+          {...(op.kind === 'mark' || op.kind === 'surfaceFinish'
             ? {}
             : { tool: <ToolField part={part} op={op} warnings={opWarnings} /> })}
         />

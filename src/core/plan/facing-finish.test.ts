@@ -231,7 +231,7 @@ describe('a plan made before DF988', () => {
   it('a decorative pass finishes the face itself', async () => {
     const s = await faced()
     await asBefore(s)
-    await edit(s, [{ type: 'perlee' }])
+    await edit(s, [{ type: 'raster' }])
     expect(finding(s)).toEqual([])
   })
 })

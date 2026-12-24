@@ -44,7 +44,7 @@ import {
 import { planTip } from '../../../messages/plan-help'
 import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
 import { passVariant, planOpLabel, type PassVariant } from '../../../../../core/plan/labels'
-import { lengthText, type PlanOperationView } from '../model'
+import { lengthText, machinedIn, type PlanOperationView } from '../model'
 import { cutPassIds, cutPassItems } from '../cut-pass-menu'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
@@ -321,7 +321,7 @@ export function PassesTab({
             units={units}
           />
         ) : null}
-        <OperationMetrics plan={plan} planOperationId={op.id} units={units} />
+        <OperationMetrics plan={plan} planOperationId={machinedIn(plan, op).id} units={units} />
       </>
     )
   // FP1: a facing's finish pattern, with its floor pass and under its own params

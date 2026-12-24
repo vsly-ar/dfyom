@@ -114,7 +114,8 @@ export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): P
     targets: p.targets.length,
     targetIds: p.targets.map((t) => t.op),
     overridden: Object.keys(targetOf(p, id)?.overrides ?? {}),
-    toggles: !isCutType(p.type) || (p.enabled ? cuts > 1 : true),
+    // DF1359: a surface finish's one pass stays on too
+    toggles: isCutType(p.type) ? !p.enabled || cuts > 1 : p.type !== 'perlee' || passes.length > 1,
   }))
 }
 
@@ -158,7 +159,10 @@ export function addablePassTypes(
   laser = false,
 ): PassType[] {
   const have = new Set(operationPasses(plan, op).map((p) => p.type))
-  return passTypesOf(plan, op).filter((t) => !have.has(t) && (laser || !isLaserType(t)))
+  // DF1359: perlage is a surface finish of its own (Design's Add), no pass to add any more
+  return passTypesOf(plan, op).filter(
+    (t) => !have.has(t) && t !== 'perlee' && (laser || !isLaserType(t)),
+  )
 }
 
 /** The strategy keys a pass shows in an operation of `kind` (`fieldsOf`, PW2). */

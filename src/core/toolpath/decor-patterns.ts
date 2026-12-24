@@ -14,6 +14,7 @@ import {
   dir,
   EPS,
   fadeEnds,
+  insideLoops,
   loopsBounds,
   noise,
   rows,
@@ -256,6 +257,11 @@ function perleeStrokes(
     for (let j = j0; j <= j1; j++) {
       const along = uMid + shift + j * pitch
       const c: Vec2 = [u[0] * along + n[0] * off, u[1] * along + n[1] * off]
+      // DF1359: a spot no wider than the tool's cut is one plunge: a print, no swirl to clip
+      if (orbit < EPS) {
+        if (insideLoops(loops, c)) out.push([[c[0], c[1], surface - s.depthMax]])
+        continue
+      }
       out.push(
         ...clipPolyline(loops, swirlSpot(c, orbit, swirl, cut, s.depthMax, surface), MIN_PIECE),
       )

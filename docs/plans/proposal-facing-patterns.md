@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; FP1–FP3 are built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), and FP4 a, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -183,6 +183,8 @@ A [Surface finish](#surface-finish-the-operation) operation. Two values that mus
 **Run:** `M5` before the tool change, and no `M3` until the next cutting tool. The spindle is left free to turn, without a lock. Resume, start from a line and the release of a feed hold must keep the spindle off too. With a hand-switched spindle, the tool change dialog asks for it to be off. The [air pass](../modes/run-air-pass.md) already runs without the spindle and is the model to follow.
 
 ## Surface finish: the operation
+
+Built for perlage: [surface-finish.md](../modes/surface-finish.md) is the spec.
 
 Perlage and brushing are design intent ("this face is brushed") on a surface that stays where it is. Three homes were compared in the code on 2026-12-24:
 

@@ -3,6 +3,8 @@
  * reuse, duplicate. Pure functions over plain DTOs; the commands write the result.
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots, docs/modes/plan-v0.1.md#plan-record
  */
+import { isDecorType } from './passes/model'
+import { finishOf, finishToolCopy } from './passes/finish'
 import { bevelDepth, roughingTool } from './passes/rough-tool'
 import { syncTiles } from './tiling'
 import { issueSummary } from '../../shared/errors/app-error'
@@ -498,6 +500,8 @@ export function createPlan(
   const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
   addFacingFinishes(plan, new Set(operations.map((o) => o.id)), c.units)
+  const finishes = chooseFinishTools(plan, c)
+  if (finishes.isErr()) return Err(finishes.unwrapErr().withContext(where))
   // DF984: with every pass known, the ones with their own tool count in the order
   orderPassesByTool(plan, part.unwrap(), c.region2d)
   return Ok(plan)
@@ -689,6 +693,30 @@ export function addFacingFinishes(
   }
 }
 
+/**
+ * DF1359: a tool for each surface finish whose pass has none, last, when the plan's other tools are
+ * known: one of them, else the library's (`finishTool`). None: `noTool`. Mutates `plan`.
+ * Doc: docs/modes/surface-finish.md#plan
+ */
+export function chooseFinishTools(
+  plan: PlanDTO,
+  c: Pick<BuildContext, 'ids' | 'now' | 'tools'>,
+): AppResult<void> {
+  for (const s of plan.setups)
+    for (const p of s.passes) {
+      if (p.tool !== undefined || !isDecorType(p.type)) continue
+      const finish = finishOf(
+        plan,
+        s.operations.find((o) => o.id === p.targets[0]?.op),
+      )
+      if (finish === undefined) continue
+      const id = finishToolCopy(plan, finish, c, (item) => toolCopyOf(plan, item, c))
+      if (id.isErr()) return Err(id.unwrapErr())
+      if (id.unwrap() !== undefined) changeTool(plan, p, id.unwrap())
+    }
+  return Ok(undefined)
+}
+
 /** The default clearance height (plan.setup.update's `auto` restores it, WH-C). */
 export const defaultClearance = (units: UnitSystem): LengthDTO =>
   defaultLength(SAFE_HEIGHTS.clearanceHeight[units], units)
@@ -709,6 +737,8 @@ const RANK: Record<Operation['kind'], number> = {
   profile: 4,
   // DF234 LZ7: drawn by the laser after the setup's cuts
   mark: 5,
+  // DF1359: after the setup's cuts, before one that frees the part (surface-finish.md § Plan)
+  surfaceFinish: 3.5,
 }
 
 /**
@@ -1021,6 +1051,8 @@ export function rebuildPlan(
   const slope = addSlopeFinishes(synced, part.unwrap(), slopeIds, c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
   addFacingFinishes(synced, new Set(freshIds), c.units)
+  const finishes = chooseFinishTools(synced, c)
+  if (finishes.isErr()) return Err(finishes.unwrapErr().withContext(where))
   // DF984: a new pass with its own tool joins that tool's run where the order allows
   const keptPasses = new Set(current.setups.flatMap((s) => s.passes.map((p) => p.id)))
   for (const p of current.parked ?? []) for (const q of p.passes ?? []) keptPasses.add(q.id)

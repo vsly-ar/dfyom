@@ -247,6 +247,7 @@ export function warningPath(w: DfmWarning, op: OperationDTO): string | undefined
       ? 'tabs.positions'
       : 'tabs.count'
   if (p === 'shape' && 'shape' in op) {
+    if (op.shape === undefined) return 'on'
     if (op.shape.kind === 'named' || isRotated(op.shape) || w.params['at'] !== undefined)
       return 'shape'
     return op.shape.kind === 'circle' ? 'shape.diameter' : 'shape.length'
@@ -589,6 +590,8 @@ export function OperationFields({
         </>
       )
     }
+    case 'surfaceFinish':
+      return <SurfaceFinishFields ctx={ctx} level={level} />
     default:
       return null
   }
@@ -602,7 +605,7 @@ function ShapeGroup({
   level: 3 | 4
 }): React.JSX.Element | null {
   const op = ctx.op
-  if (!('shape' in op)) return null
+  if (!('shape' in op) || op.shape === undefined) return null
   const shape = op.shape
   const names = axes(ctx)
   const rotates = shape.kind !== 'circle'
@@ -747,20 +750,7 @@ function FacingRegionGroup({
         { region: { band: { edge: 'front', width: len(Math.round(size[1] / 4)) } } },
         'region',
       )
-    ctx.send(
-      {
-        region: {
-          shape: {
-            kind: 'rectangle',
-            center: [len(size[0] / 2), len(size[1] / 2)],
-            length: len(Math.round(size[0] / 2)),
-            width: len(Math.round(size[1] / 2)),
-            cornerRadius: '0',
-          },
-        },
-      },
-      'region',
-    )
+    ctx.send({ region: { shape: middleShape(ctx) } }, 'region')
   }
   const shapeCtx = regionShapeContext(ctx, op)
   const regionErrors = ctx.errors
@@ -821,6 +811,61 @@ function FacingRegionGroup({
   )
 }
 
+/** The rectangle a choice of Shape starts from: half the face's size, at its middle (DF145). */
+function middleShape(ctx: OperationFieldsContext): Record<string, unknown> {
+  const size = faceSize(ctx)
+  const len = (mm: number) => lengthSource(Math.max(1, mm), ctx.units, 'down')
+  return {
+    kind: 'rectangle',
+    center: [len(size[0] / 2), len(size[1] / 2)],
+    length: len(Math.round(size[0] / 2)),
+    width: len(Math.round(size[1] / 2)),
+    cornerRadius: '0',
+  }
+}
+
+/**
+ * DF1359 (docs/modes/surface-finish.md#ui): a surface finish's face and area, the whole face or a
+ * shape on it (the pocket's Shape group). Its tool, depth and pitch are Plan's.
+ */
+function SurfaceFinishFields({
+  ctx,
+  level,
+}: {
+  ctx: OperationFieldsContext
+  level: 3 | 4
+}): React.JSX.Element | null {
+  const op = ctx.op
+  if (op.kind !== 'surfaceFinish') return null
+  const area = op.shape === undefined ? 'whole' : 'shape'
+  return (
+    <>
+      <InspectorGroup title={t.groups.finish} level={level}>
+        <OnField ctx={ctx} />
+        <Field
+          label={t.area}
+          kind="toggle"
+          info={tips.finishArea}
+          readOnly={ctx.readOnly}
+          {...(op.shape === undefined ? { messages: messagesAt(ctx, 'shape') } : {})}
+        >
+          <SegmentedControl<'whole' | 'shape'>
+            label={t.area}
+            options={(['whole', 'shape'] as const).map((k) => ({ value: k, label: t.regions[k] }))}
+            value={area}
+            disabled={ctx.readOnly}
+            onValueChange={(next) => {
+              if (next !== area)
+                ctx.send({ shape: next === 'whole' ? null : middleShape(ctx) }, 'shape')
+            }}
+          />
+        </Field>
+      </InspectorGroup>
+      {op.shape === undefined ? null : <ShapeGroup ctx={ctx} level={level} />}
+    </>
+  )
+}
+
 /** The `on` face's size in its frame (`[u, v]`, mm); 100 × 100 while the part does not load. */
 function faceSize(ctx: OperationFieldsContext): readonly [number, number] {
   const { loaded, table } = ctx.part
@@ -836,7 +881,7 @@ function faceSize(ctx: OperationFieldsContext): readonly [number, number] {
  */
 function CornerRadiusFields({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
   const op = ctx.op
-  if (!('shape' in op) || op.shape.kind !== 'rectangle') return null
+  if (!('shape' in op) || op.shape?.kind !== 'rectangle') return null
   const shape = op.shape
   const round = shape.round === true
   return (
@@ -1268,7 +1313,7 @@ const axes = (ctx: OperationFieldsContext) => axisNames(directionOf(ctx))
  */
 function AnchorField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
   const { op } = ctx
-  if (!('shape' in op)) return null
+  if (!('shape' in op) || op.shape === undefined) return null
   const shape = op.shape
   const direction = directionOf(ctx)
   const value = shape.anchor ?? { u: 'centre' as const, v: 'centre' as const }

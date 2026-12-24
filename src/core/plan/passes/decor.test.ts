@@ -2,13 +2,17 @@
 // machining view's own operation with the pass's tool (auto: a ball), refusal of a flat end mill,
 // a reproducible toolpath from the seed, depth within the floor and its min/max checked on the
 // simulated heightmap, and the findings (depth over the material below).
-// PW15: spiral, radial, perlée (a flat end mill) and fluting with its built-in presets.
+// PW15: spiral, radial, perlée (kept from an older plan, DF1359) and fluting with its built-in presets.
 // Spec: docs/plans/proposal-plan-workbench.md#implementation-pw14, #implementation-pw15
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
-import { uiSource } from '../../commands/testing'
+import { inProcessWorkers } from '../../commands/jobs'
+import { createAppRegistry } from '../../commands/registry'
+import { createDispatcher } from '../../commands/dispatcher'
+import { fakeClock, fakeIds, uiSource } from '../../commands/testing'
+import type { ProjectDoc } from '../../project/document'
 import { len, libraryInput } from '../../library/library.fixture'
 import { toGeneratorInputs } from '../../toolpath/inputs'
 import type { Toolpath } from '../../toolpath/model'
@@ -174,20 +178,50 @@ describe('decorative passes 2 (PW15)', () => {
     expect((copy.values as { name: string }).name).toBe('Ball 6')
   })
 
-  it('perlée takes the flat end mill: 12 mm spots 6 mm apart at 0.1 mm by default', async () => {
-    const { s, planId, pocket, update, feeds, toolpath } = await lid()
-    await update({ passes: [{ type: 'perlee', feeds }] })
-    const plan = s.plan(planId)
-    const pass = plan.setups[0]!.passes.find((p) => p.type === 'perlee')!
-    const copy = plan.snapshots.find((x) => x.id === pass.tool)!
-    expect((copy.values as { name: string }).name).toBe('Flat 6')
-    const row = (
-      s.query('plan.operation.list', { planId }) as {
-        operations: { id: string; strategy: Record<string, unknown> }[]
-      }
-    ).operations.find((o) => o.id === decorPlanOperationId(pocket.id, 'perlee'))!
-    expect(row.strategy).toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
-    for (const z of cutZ(toolpath(row.id))) expect(z).toBeCloseTo(-8.1, 9)
+  it('DF1359: a plan that has a perlée pass keeps it: 12 mm spots 6 mm apart at 0.1 mm', async () => {
+    const { s, planId, pocket, update, feeds } = await lid()
+    await update({ passes: [{ type: 'radial', feeds }] })
+    // the file of a plan from before: the pass a perlée one with the pocket's flat end mill
+    const doc = JSON.parse(JSON.stringify(s.d.doc)) as ProjectDoc
+    const old = doc.plans[planId]!.setups[0]!.passes.find((p) => p.type === 'radial')!
+    Object.assign(old, { type: 'perlee', id: `${pocket.id}.perlee`, params: {}, tool: pocket.tool })
+    const services = { workers: inProcessWorkers, library: s.library, region2d: port }
+    const d = createDispatcher({
+      registry: expectOk(createAppRegistry()),
+      doc,
+      ids: fakeIds(),
+      clock: fakeClock(0),
+      services,
+    })
+    const run = async (name: string, args: object) =>
+      expectOk(await d.dispatch(name, args, uiSource()))
+    const id = decorPlanOperationId(pocket.id, 'perlee')
+    const strategy = () =>
+      (
+        expectOk(d.query('plan.operation.list', { planId }, uiSource())).value as {
+          operations: { id: string; strategy: Record<string, unknown> }[]
+        }
+      ).operations.find((o) => o.id === id)?.strategy
+    expect(strategy()).toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
+    const input = expectOk(planOperationInputs(d.doc, planId, undefined, port)).find(
+      (i) => i.planOperationId === id,
+    )!
+    const request = expectOk(toGeneratorInputs(input, port)) as SingleRequest
+    const tp = expectOk(generateRequest(request, undefined, () => Ok(port)))
+    for (const z of cutZ(tp)) expect(z).toBeCloseTo(-8.1, 9)
+    // its values can still be edited, and a change of the design leaves it there
+    const at = { planId, planOperationId: pocket.id }
+    await run('plan.operation.update', {
+      ...at,
+      passes: [{ type: 'perlee', params: { spot: '10' } }],
+    })
+    await run('design.pocket.update', {
+      partId: s.partId,
+      operationId: pocket.designOperationIds[0],
+      depth: '7',
+    })
+    await run('project.apply', {})
+    expect(strategy()).toMatchObject({ spot: 10, pitch: 5 })
   })
 
   it('PW15b: default feeds stay within the machine; the expected rpm clamp is no finding', async () => {

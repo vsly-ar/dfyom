@@ -174,7 +174,7 @@ export function updateArgs(
   source: string,
 ): Record<string, unknown> {
   const [head = '', ...rest] = path.split('.')
-  if (head === 'shape' && 'shape' in op) {
+  if (head === 'shape' && 'shape' in op && op.shape !== undefined) {
     const shape = shapeArgs(op.shape)
     if (rest[0] === 'center') {
       const center = [...(shape['center'] as string[])]
@@ -396,6 +396,9 @@ export function addArgs(
         shape: anchoredRectangle([cu, cv], [20, 10], anchor, units),
         anchor,
       }
+    case 'surfaceFinish':
+      // DF1359: the whole face
+      return {}
   }
 }
 

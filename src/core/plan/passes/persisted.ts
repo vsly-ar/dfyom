@@ -7,6 +7,7 @@
  * gets its defaults, a parked one keeps them for its return).
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
+import { FINISHES } from './finish'
 import type { OperationDTO, OperationKind } from '../../design/part.dto'
 import type { FeedsLevel } from '../../library/machine.dto'
 import type {
@@ -185,6 +186,8 @@ export function defaultPassTypes(
     case 'mark':
       // DF234 LZ7: the laser draws it, a line or a fill as its `fill` asks
       return [laserTypeOf(d)!]
+    case 'surfaceFinish':
+      return [FINISHES[d.finish.kind].pass]
   }
 }
 
@@ -202,6 +205,8 @@ export function optionalPassTypes(
   if (d?.kind === 'drilling') return boredByEndMill(plan, op) ? ['walls'] : []
   // DF234 LZ7: a mark has its one laser pass and nothing beside it
   if (d?.kind === 'mark') return []
+  // DF1359: a surface finish its one pass
+  if (d?.kind === 'surfaceFinish') return []
   // DF601: a chamfer may be roughed (BR-A); EB2: a plan operation of
   // several chamfers (an edge break's, a clone group) when one of them is
   if (d?.kind === 'chamfer') return bevelRoughables(plan, op).length > 0 ? ['rough'] : []

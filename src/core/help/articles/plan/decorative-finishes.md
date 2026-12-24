@@ -6,7 +6,7 @@ aliases: texture, decorative raster, crosshatch, scallop, seed, tooled finish, s
 
 A decorative finish cuts a pattern into a pocket's floor or a faced surface: a hand-tooled texture, even rows (a raster), two crossing sets of rows (a crosshatch), a spiral, rays from a centre (a radial), overlapping turned spots (perlée) or parallel flutes. It is a [[plan-passes|pass]] of its own with its own tool, cut after the operation.
 
-Add one with **Add pass** on a pocket that does not go through, or on a facing.
+Add one with **Add pass** on a pocket that does not go through, or on a facing. Perlée is an operation of its own: a [[surface-finish|surface finish]], added in Design. A plan that already has a perlée pass keeps it.
 
 ## Tools
 
@@ -26,7 +26,7 @@ Elsewhere a flat end mill is refused: it leaves square steps. **Auto** picks the
 
 The pattern never cuts closer than 0.5 mm to the part's bottom: a deeper max depth is an error. Deeper than a ball's radius is a warning, as the cut then gets vertical sides.
 
-Typical: texture 0.5 mm, min 60 %; crosshatch and radial 0.4 mm, raster and spiral 0.3 mm, min 100 %; perlée 0.1 mm; fluting 1 mm.
+Typical: texture 0.5 mm, min 60 %; crosshatch and radial 0.4 mm, raster and spiral 0.3 mm, min 100 %; perlée 0.1 mm (0.05 mm for a surface finish); fluting 1 mm.
 
 ## Pitch and scallop
 
@@ -62,7 +62,9 @@ A spiral's and a radial's centre is the middle of the area (the middle of its bo
 
 Perlée (perlage, engine turning) is the watchmaker's finish of overlapping round spots. Each spot is one swirl at the max depth: down at its centre, out in a spiral where the spot is wider than the tool can clear in one turn, then a full circle round its rim, so its last marks run round its centre. The spots sit **Pitch** apart in rows at the **Angle**, the rows as far apart and every other one shifted half a pitch; they are cut row after row, each row the same way, so every spot's marks lie over the one before alike and the light makes the fish-scale pattern. The depth is the same everywhere: the pattern is in the tool marks.
 
-**Spot Ø** is each spot's diameter; the pitch is half of it. Left empty, a flat end mill's spots are 2 × its Ø. Another tool's spots are 4 × the half width of its cut at the max depth (at least half its Ø): the tool goes down at the centre and rounds the rim once, so each spot is one clean dimple with its ring of marks (a 6 mm ball at 0.1 mm: 3.1 mm spots). A larger spot swirls out first, a turn every half width. A pitch wider than the spot leaves the floor between spots, and the plan warns. Keep perlée shallow: 0.05 to 0.1 mm is enough for the marks.
+**Spot Ø** is each spot's diameter; the pitch is half of it. Left empty, a flat end mill's spots are 2 × its Ø. Another tool's spots are 4 × the half width of its cut at the max depth (at least half its Ø): the tool goes down at the centre and rounds the rim once, so each spot is one clean dimple with its ring of marks (a 6 mm ball at 0.1 mm: 3.1 mm spots). A larger spot swirls out first, a turn every half width. A pitch wider than the spot leaves the floor between spots, and the plan warns. Keep perlée shallow: 0.05 to 0.1 mm is enough for the marks. With the spots no wider than a flat end mill, each is one print: the tool goes down and up.
+
+The simulation shows full discs. The end of a flat end mill is ground hollow, so a real spot is a ring with arcs in it.
 
 ## Fluting
 

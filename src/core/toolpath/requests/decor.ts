@@ -9,12 +9,49 @@
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { pocketRegion } from '../../geometry/outline'
 import type { Region } from '../../geometry/2d/model'
+import type { Region2dPort } from '../../geometry/2d/port'
+import type { SurfaceFinishGeometry } from '../../geometry/model'
 import type { DerivedPass, DecorType, PassOfType } from '../../plan/passes/model'
 import { contactRadius } from '../decorative'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { faceAngleOf, faceVectorOf } from '../wcs'
 import { cutting, WHERE, type RequestContext } from './context'
+
+/**
+ * DF1359: `area` (tool centres) without the places where the tool would touch a wall of the floor
+ * the finish stands on (its radius and the floor's fillet; a side open at the stock's edge has
+ * none) or the workholding.
+ * Doc: docs/modes/surface-finish.md#plan
+ */
+function clearOf(
+  ctx: RequestContext,
+  port: Region2dPort,
+  op: SurfaceFinishGeometry,
+  finished: Region,
+  deepest: number,
+  area: Region,
+): AppResult<Region> {
+  const { input, stock, wcs, tool } = ctx
+  const radius = tool.diameter / 2
+  let out: AppResult<Region> = Ok(area)
+  if (op.floor !== undefined) {
+    const wall = radius + op.floor.radius
+    const free = regionFacingArea(port, op.floor.shape, stock, wall + 1).andThen((r) =>
+      port.offset(r, wall),
+    )
+    out = free.andThen((r) => port.intersect(area, r))
+  }
+  if (input.keepOut === undefined) return out
+  // the places the tool covers there, less the clamps, inset again: where its centre may go
+  const kept = port
+    .offset(finished, -radius)
+    .andThen((r) => keepOutRegion(port, r, input.keepOut!, deepest, wcs))
+  if (kept.isErr()) return Err(kept.unwrapErr())
+  const left = kept.unwrap()
+  if (left === undefined) return out
+  return out.andThen((r) => port.offset(left.region, radius).andThen((k) => port.intersect(r, k)))
+}
 
 export function decorRequest(
   ctx: RequestContext,
@@ -51,19 +88,34 @@ export function decorRequest(
         ? Ok(facingRegion(stock.length, stock.width, 0))
         : regionFacingArea(port, op.region, stock, 0)
     inset = contactRadius(tool, s.depthMax) + offset
+  } else if (op.kind === 'surfaceFinish') {
+    surface = op.onZ
+    const drawn = op.shape ?? op.floor?.shape
+    material =
+      drawn === undefined
+        ? Ok(facingRegion(stock.length, stock.width, 0))
+        : regionFacingArea(port, drawn, stock, 0)
+    inset = contactRadius(tool, s.depthMax) + offset
   } else
     return fail('internal.unexpected', `a decorative pass on a ${op.kind}`, {
       where: WHERE,
       data: { planOperationId: ctx.id },
     })
   if (material.isErr()) return Err(material.unwrapErr())
-  // WH-D: around workholding, the area keeps out of the clamps as a facing's does
+  // WH-D: around workholding, the area keeps out of the clamps as a facing's does; DF1359: a
+  // surface finish's by the tool's whole width (`clearOf`), and names what stays bare
   const kept =
     input.keepOut === undefined
       ? Ok(undefined)
       : keepOutRegion(port, material.unwrap(), input.keepOut, surface - s.depthMax, wcs)
   if (kept.isErr()) return Err(kept.unwrapErr())
-  const area = port.offset(kept.unwrap()?.region ?? material.unwrap(), inset)
+  const finish = op.kind === 'surfaceFinish'
+  const around = kept.unwrap()
+  const inside = port.offset(finish || !around ? material.unwrap() : around.region, inset)
+  const area =
+    op.kind === 'surfaceFinish'
+      ? inside.andThen((r) => clearOf(ctx, port, op, material.unwrap(), surface - s.depthMax, r))
+      : inside
   if (area.isErr()) return Err(area.unwrapErr())
   // DF671: angles from X and the centre's X/Y offset are the machine's; the generator works in
   // the face frame, which the setup's turn takes onto the machine
@@ -76,11 +128,17 @@ export function decorRequest(
     (c): GeneratorRequest => ({
       kind: 'decor',
       ...turned,
+      ...(finish && around ? { unmachined: around.unmachined } : {}),
       inputs: [
         {
           ...base,
           cutting: { spindleSpeed: c.spindleSpeed, feedRate: c.feedRate, plungeRate: c.plungeRate },
-          operation: { id: op.id, surface, area: area.unwrap() },
+          operation: {
+            id: op.id,
+            surface,
+            area: area.unwrap(),
+            ...(input.keepOut === undefined ? {} : { clamped: true as const }),
+          },
           strategy: {
             pattern: s.pattern,
             depthMax: s.depthMax,

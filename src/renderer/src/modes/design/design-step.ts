@@ -4,6 +4,7 @@
 // Doc: docs/plans/proposal-part-at-step.md#design
 import { operationOfSurface } from '../../../../core/design/disabled'
 import { edgeStepOperations } from '../../../../core/design/edge-step'
+import { leavesSolid } from '../../../../core/design/operation'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { PickRequestState } from '../../state/ui-store'
 import { instanceOfOperation, parseInstanceId } from './clones-view'
@@ -70,7 +71,7 @@ export function designStep(
   if (last === undefined) return undefined
   const off = disabledOf(part).operations
   const cut = (ops: readonly OperationDTO[]) =>
-    ops.filter((o) => !off.has(o.id) && o.kind !== 'mark').map((o) => o.id)
+    ops.filter((o) => !off.has(o.id) && !leavesSolid(o)).map((o) => o.id)
   const upTo = (end: number) => part.dto.operations.slice(0, end)
   const after = upTo(last.end)
   const start = before(part, last)

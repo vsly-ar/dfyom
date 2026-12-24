@@ -50,6 +50,7 @@ const SAMPLES: Readonly<Record<OperationKind, ResolvedStrategy>> = {
   chamfer: { kind: 'chamfer', entry: 'plunge', rampAngle: 3, cutDepth: 1, passDepth: 1 },
   line: { kind: 'line', entry: 'ramp', rampAngle: 10, cutDepth: 1.5, breakthrough: 0.5 },
   mark: { kind: 'mark' },
+  surfaceFinish: { kind: 'surfaceFinish' },
 }
 
 /** Feeds with only a spindle speed (tagPasses reads a finishing pass's). */
@@ -76,7 +77,8 @@ describe('pass registry', () => {
     expect(KINDS.sort()).toEqual(Object.keys(SAMPLES).sort())
     for (const kind of KINDS) {
       // DF234 LZ7: a mark is drawn by its stored laser pass alone (none derived, no generator)
-      if (kind === 'mark') {
+      // DF1359: a surface finish by its decorative pass, which carries its own params
+      if (kind === 'mark' || kind === 'surfaceFinish') {
         expect(derived(kind)).toEqual([])
         continue
       }

@@ -98,8 +98,9 @@ export function PlanCopyGroup({
           warnings: [],
           construction: partConstruction(view, construction),
           errors,
-          // `plan.design.operation.update` takes no mark: it is changed in Design
-          readOnly: !canEdit || o.kind === 'mark',
+          // `plan.design.operation.update` takes no mark and no surface finish: they
+          // are changed in Design
+          readOnly: !canEdit || o.kind === 'mark' || o.kind === 'surfaceFinish',
           // the plan scene has no pick mode: references come from the field's list
           pickable: false,
           send: (args, path, gesture) =>

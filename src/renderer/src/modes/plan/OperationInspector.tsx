@@ -8,6 +8,7 @@
 // each.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/plans/proposal-plan-workbench.md#inspector-versus-dock
+import { finishOf } from '../../../../core/plan/passes/finish'
 import { useEffect, useRef } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
@@ -223,6 +224,8 @@ export function OperationInspector({
 
   // what the laser makes has no tool (DF234 LZ4, LZ6)
   const laser = laserDrawn(plan, op)
+  // DF1359: a surface finish's tool is its pass's, chosen there
+  const ownTool = finishOf(plan, op) !== undefined
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0
 
   return (
@@ -277,7 +280,7 @@ export function OperationInspector({
           />
         )}
 
-        {laser ? null : (
+        {laser || ownTool ? null : (
           <ToolGroup
             plan={plan}
             op={flat}
@@ -314,7 +317,7 @@ export function OperationInspector({
           }
         />
 
-        {current !== null ? (
+        {current !== null && !ownTool ? (
           <ToolSetupGroup
             plan={plan}
             op={flat}

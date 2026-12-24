@@ -183,5 +183,8 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
     case 'mark':
       // DF234 LZ7: no cutting pass (its laser pass is stored, docs/modes/design-mark.md#plan)
       return []
+    case 'surfaceFinish':
+      // DF1359: cut by its decorative pass (`decor` above)
+      return []
   }
 }

@@ -164,6 +164,7 @@ export function operationFootprint(
         ? Ok(undefined)
         : port.normalise([disc(o.center, Math.max(o.diameter, o.edgeDiameter) / 2)])
     case 'mark':
+    case 'surfaceFinish':
       // DF234 LZ7: a mark removes nothing and keeps nothing of its own
       return Ok(undefined)
   }

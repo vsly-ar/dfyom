@@ -72,7 +72,7 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
   perlee: {
     type: 'perlee',
     fields: PASS_FIELDS.perlee,
-    generate: { pocket: decorRequest, facing: decorRequest },
+    generate: { pocket: decorRequest, facing: decorRequest, surfaceFinish: decorRequest },
   },
   flute: {
     type: 'flute',

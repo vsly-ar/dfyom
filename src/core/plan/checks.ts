@@ -209,6 +209,8 @@ export const TOOL_TYPES_FOR: Readonly<Record<Operation['kind'], readonly ToolTyp
   line: ['chamferMill', 'taperedBallEndMill', 'ballEndMill', 'flatEndMill'],
   // DF234 LZ7: no tool, the laser draws it (docs/modes/design-mark.md#plan)
   mark: [],
+  // DF1359: its pass has its own (docs/modes/surface-finish.md#plan)
+  surfaceFinish: [],
 }
 
 /** EB6: the tools of a fillet (proposal-edge-finishes.md § Toolpaths and tools). */
@@ -707,6 +709,9 @@ function reachDepth(
     case 'mark':
       // DF234 LZ7: no tool reaches anywhere for it
       return 0
+    case 'surfaceFinish':
+      // the spots' own depth is far under the reach's rounding
+      return belowTop(table, op.on)
   }
 }
 

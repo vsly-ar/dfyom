@@ -198,7 +198,7 @@ export const PASS_FIELDS: {
   // PW15: decorative finishes 2
   spiral: { pocket: SPIRAL, facing: SPIRAL },
   radial: { pocket: RADIAL, facing: RADIAL },
-  perlee: { pocket: PERLEE, facing: PERLEE },
+  perlee: { pocket: PERLEE, facing: PERLEE, surfaceFinish: PERLEE },
   flute: { pocket: FLUTE, facing: FLUTE },
   slope: { pocket: SLOPE, facing: SLOPE },
   // absent values are the profile pass's (passes/skin.ts)

@@ -790,6 +790,23 @@ export function operationOutline(
     case 'mark':
       // DF234 LZ7: what the laser draws, on its face (no depth)
       return place(face, shapeLoops(op.shape, face.w, ctx))
+    case 'surfaceFinish': {
+      // DF1359: its shape, or the whole face or floor it lies on (no depth)
+      if (op.shape !== undefined) return place(face, shapeLoops(op.shape, face.w, ctx))
+      const owner = ops.find((o) => op.on === `${o.id}.floor`)
+      if (owner?.kind === 'pocket') return place(face, shapeLoops(owner.shape, face.w, ctx))
+      if (owner?.kind === 'facing' && owner.region !== undefined)
+        return place(face, facingRegionSides(owner, face, face.w, ctx).inner)
+      return place(face, [
+        rectangleLoop(
+          face.stockAt[0],
+          face.stockAt[1],
+          face.stockAt[0] + face.local.length,
+          face.stockAt[1] + face.local.width,
+          face.w,
+        ),
+      ])
+    }
     case 'line':
       // a Line (engraved-patterns.md E1): its paths at the face (the groove is the solid)
       return place(
@@ -849,6 +866,10 @@ export function markerPoint(
     case 'profile':
     case 'mark':
       return at(...shapeCentre(op.shape))
+    case 'surfaceFinish':
+      return op.shape === undefined
+        ? at(face.stockAt[0] + face.local.length / 2, face.stockAt[1] + face.local.width / 2)
+        : at(...shapeCentre(op.shape))
     case 'line':
       return op.paths[0] === undefined
         ? at(0, 0)
@@ -907,6 +928,8 @@ export function anchorPoint(
 ): { at: Vec3; u: Vec3; v: Vec3 } | null {
   // a chamfer sits on its edge's axis: no anchor of its own
   if (op.kind === 'facing' || op.kind === 'chamfer') return null
+  // DF1359: a finish of the whole face has no position
+  if (op.kind === 'surfaceFinish' && op.shape === undefined) return null
   const face = operationFace(op, stock, table)
   const first = op.kind === 'line' ? op.paths[0] : undefined
   if (op.kind === 'line' && first === undefined) return null
@@ -917,7 +940,7 @@ export function anchorPoint(
         ? isInlinePath(first!)
           ? first.start
           : first!.center
-        : op.shape.center
+        : op.shape!.center
   return {
     at: toPartFrame(face.frame, [c[0].canonical, c[1].canonical, face.w]),
     u: face.frame.u,

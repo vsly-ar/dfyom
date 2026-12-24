@@ -424,8 +424,10 @@ export function lockableFields(kind: OperationKind): readonly FeedField[] {
     case 'profile':
     case 'line':
       return ['spindleSpeed', 'feedRate', 'stepdown']
+    // DF1359: a surface finish's spots have no steps
     case 'drilling':
     case 'chamfer':
+    case 'surfaceFinish':
       return ['spindleSpeed', 'feedRate']
     case 'mark':
       // DF234 LZ7: no spindle (the laser's power and speed are its pass's)
@@ -676,6 +678,9 @@ function engagementOf(
         : i.tool.type === 'taperedBallEndMill'
           ? { kind: 'taper', depth: i.chamferDepth ?? 0 }
           : { kind: 'slot' }
+    case 'surfaceFinish':
+      // DF1359: a spot goes straight down and swirls out in its own track
+      return conePass(i) ? coneEngagement(i) : { kind: 'slot' }
     case 'mark':
       // DF234 LZ7: never asked (a mark has no tool); a slot keeps the type total
       return { kind: 'slot' }
@@ -695,7 +700,10 @@ function terraceDepth(
 
 /** DF880: a pocket's or facing's operation cut by a cone: a decorative or slope pass's. */
 const conePass = (i: Pick<FeedsInput, 'kind' | 'tool'>): boolean =>
-  (i.kind === 'pocket' || i.kind === 'profile' || i.kind === 'facing') &&
+  (i.kind === 'pocket' ||
+    i.kind === 'profile' ||
+    i.kind === 'facing' ||
+    i.kind === 'surfaceFinish') &&
   (i.tool.type === 'chamferMill' || i.tool.type === 'taperedBallEndMill')
 
 /**
@@ -962,7 +970,7 @@ function resolveAtLevel(
       ? MILLING
       : i.slotStepdown !== undefined
         ? LINE
-        : i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
+        : i.kind === 'drilling' || i.kind === 'chamfer' || i.kind === 'surfaceFinish' || conePass(i)
           ? DRILLING
           : i.kind === 'line'
             ? LINE

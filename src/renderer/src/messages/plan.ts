@@ -2042,7 +2042,7 @@ export const planMessages = {
           more: PLAN_ARTICLES.decorRadial,
         },
         spot: {
-          what: 'Diameter of each perlée spot.',
+          what: 'Diameter of each perlée spot. A flat end mill leaves rings; the simulation shows discs.',
           unset: 'A flat end mill 2 × its Ø; another tool 4 × its cut’s half width',
           more: PLAN_ARTICLES.decorPerlee,
         },
@@ -2539,6 +2539,7 @@ export const planMessages = {
     chamfer: 'Chamfer',
     line: 'Line',
     mark: 'Mark',
+    surfaceFinish: 'Surface finish',
   } satisfies Record<OperationKind, string>,
 }
 
