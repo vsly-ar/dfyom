@@ -107,6 +107,14 @@ interface Handle extends Solid {
 class Arena {
   open = true
   readonly owned: Manifold[] = []
+
+  /** `parent`: the arena this one lies within (`SolidPort.scope`). */
+  constructor(private readonly parent?: Arena) {}
+
+  /** Whether a solid of `other` can be used here: made here or in an arena round this one. */
+  uses(other: Arena): boolean {
+    return this === other || (this.parent?.uses(other) ?? false)
+  }
 }
 
 /**
@@ -174,7 +182,15 @@ class ManifoldKernel implements SolidKernel {
   }
 
   withSolids<T>(fn: (solids: SolidPort) => AppResult<T>): AppResult<T> {
-    const arena = new Arena()
+    try {
+      return this.within(new Arena(), fn)
+    } finally {
+      this.evict()
+    }
+  }
+
+  /** Runs `fn` with a port on `arena`, then frees what it made. */
+  private within<T>(arena: Arena, fn: (solids: SolidPort) => AppResult<T>): AppResult<T> {
     try {
       return fn(this.port(arena))
     } finally {
@@ -182,7 +198,6 @@ class ManifoldKernel implements SolidKernel {
       for (const m of arena.owned) m.delete()
       this.live -= arena.owned.length
       arena.owned.length = 0
-      this.evict()
     }
   }
 
@@ -210,7 +225,7 @@ class ManifoldKernel implements SolidKernel {
     }
     const get = (s: Solid): AppResult<Manifold> => {
       const h = s as Handle
-      if (h.arena !== arena || !arena.open)
+      if (!arena.uses(h.arena) || !h.arena.open || !arena.open)
         return fail('internal.unexpected', 'solid used outside the arena that made it', {
           where: WHERE,
         })
@@ -285,6 +300,10 @@ class ManifoldKernel implements SolidKernel {
           keep(key, made.unwrap())
         return made
       },
+      scope: (fn) =>
+        arena.open
+          ? this.within(new Arena(arena), fn)
+          : fail('internal.unexpected', 'scope opened outside its arena', { where: WHERE }),
       triangulate: (rings) =>
         call('triangulate', () => {
           // epsilon −1: Manifold derives it from the input's bounds

@@ -410,6 +410,7 @@ function deviatingSamples(
     Math.hypot(p[a]! - p[c]!, p[a + 1]! - p[c + 1]!, p[a + 2]! - p[c + 2]!),
   )
   const n = Math.min(most, Math.max(1, Math.ceil(edge / h)))
+  if (n > 1 && besideOne(p, a, b, c, other, corners, stop, hints)) return
   /** The distance of a point, 0 within `stop`. */
   const far = (x: number, y: number, z: number): number => {
     const faces = local()
@@ -451,6 +452,33 @@ function deviatingSamples(
       out.grid.push(n)
       out.step.push(edge / n)
     }
+}
+
+/**
+ * Whether one triangle of `other` is within `stop` of all three corners of a triangle. Then it is of
+ * all between them (the distance to a convex set is convex), and no sample there deviates: most of
+ * the skins and slivers of a boolean lie so (DF1409).
+ */
+function besideOne(
+  p: Float32Array,
+  a: number,
+  b: number,
+  c: number,
+  other: MeshBvh,
+  corners: Float64Array,
+  stop: number,
+  hints: { other: number },
+): boolean {
+  if (corners[a / 3]! > 0 || corners[b / 3]! > 0 || corners[c / 3]! > 0) return false
+  // a hair less: at the threshold itself the queries decide
+  const by = stop * (1 - 1e-6)
+  for (const q of [a, b, c]) {
+    const near = other.within(p[q]!, p[q + 1]!, p[q + 2]!, by, hints.other)
+    if (near < 0) return false
+    hints.other = near
+    if ([a, b, c].every((o) => other.isWithin(near, p[o]!, p[o + 1]!, p[o + 2]!, by))) return true
+  }
+  return false
 }
 
 /** Whether the edge between the coordinates at `a` and `b` is surely within `stop` of a point. */
@@ -524,6 +552,8 @@ interface Sides {
   readonly at: (own: boolean) => Deviation
   /** Whether a point deviates, for who needs no distance. */
   readonly over: (own: boolean, x: number, y: number, z: number) => boolean
+  /** Whether everything between two points surely deviates (`MeshBvh.clear`). */
+  readonly clear: (own: boolean, a: Vec3, b: Vec3) => boolean
 }
 
 /**
@@ -548,6 +578,20 @@ function deviatesBetween(
     deviatesBetween(m, dm, b, db, at, threshold)
   )
 }
+
+/**
+ * `deviatesBetween` for two points of one side. Near the threshold it takes tens of queries for a
+ * few mm, so what one look at the whole way can tell is not asked point by point (DF1409).
+ */
+const joined = (
+  sides: Sides,
+  own: boolean,
+  a: Vec3,
+  da: number,
+  b: Vec3,
+  db: number,
+  threshold: number,
+): boolean => sides.clear(own, a, b) || deviatesBetween(a, da, b, db, sides.at(own), threshold)
 
 const sampleAt = (s: Samples, k: number): Vec3 => [
   s.xyz[3 * k]!,
@@ -686,9 +730,8 @@ function sampleClusters(
       const way = 2 * (i * count + j) + own[a]!
       if (seen.has(way)) continue
       seen.add(way)
-      const from = sides.at(own[a] === 1)
-      if (deviatesBetween(sampleAt(s, a), s.dev[a]!, sampleAt(s, b), s.dev[b]!, from, threshold))
-        uf.join(a, b)
+      const [x, y] = [sampleAt(s, a), sampleAt(s, b)]
+      if (joined(sides, own[a] === 1, x, s.dev[a]!, y, s.dev[b]!, threshold)) uf.join(a, b)
     }
     pairs = []
   }
@@ -728,7 +771,12 @@ function sampleClusters(
   // of a large piece is by now, and is passed over as a whole
   const M = 0x1ffff
   const key = (a: number, b: number, c: number) => (a & M) * 2 ** 34 + (b & M) * 2 ** 17 + (c & M)
-  const hash = new Map<number, Map<number, number[]>>()
+  /** Per cell its places by what is joined so far, and the cells round it, itself included. */
+  interface HashCell {
+    readonly groups: Map<number, number[]>
+    readonly round: HashCell[]
+  }
+  const hash = new Map<number, HashCell>()
   const link2 = link * link
   for (let q = 0; q < at.length; q++) {
     const k = at[q]![0]!
@@ -739,34 +787,43 @@ function sampleClusters(
     const gx = Math.floor(x / link),
       gy = Math.floor(y / link),
       gz = Math.floor(z / link)
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++)
-          for (const list of hash.get(key(gx + dx, gy + dy, gz + dz))?.values() ?? []) {
-            const other = at[list[0]!]![0]!
-            if (uf.find(k) === uf.find(other)) continue
-            for (const r of list) {
-              const o = at[r]![0]!
-              const ex = x - xyz[3 * o]!,
-                ey = y - xyz[3 * o + 1]!,
-                ez = z - xyz[3 * o + 2]!
-              const d2 = ex * ex + ey * ey + ez * ez
-              if (d2 > link2) continue
-              const balls = mine + dev[r]!
-              if (d2 < balls * balls) {
-                uf.join(k, o)
-                break
-              }
-              if (d2 <= (step[q]! + step[r]!) ** 2 && uf.find(k) !== uf.find(o))
-                neighbours(q, r, Math.sqrt(d2))
-            }
+    const name = key(gx, gy, gz)
+    let cell = hash.get(name)
+    if (cell === undefined) {
+      cell = { groups: new Map(), round: [] }
+      hash.set(name, cell)
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dz = -1; dz <= 1; dz++) {
+            const next = hash.get(key(gx + dx, gy + dy, gz + dz))
+            if (next === undefined) continue
+            cell.round.push(next)
+            if (next !== cell) next.round.push(cell)
           }
-    const cell = key(gx, gy, gz)
-    let groups = hash.get(cell)
-    if (groups === undefined) hash.set(cell, (groups = new Map()))
+    }
+    for (const { groups } of cell.round)
+      for (const list of groups.values()) {
+        const other = at[list[0]!]![0]!
+        if (uf.find(k) === uf.find(other)) continue
+        for (const r of list) {
+          const o = at[r]![0]!
+          const ex = x - xyz[3 * o]!,
+            ey = y - xyz[3 * o + 1]!,
+            ez = z - xyz[3 * o + 2]!
+          const d2 = ex * ex + ey * ey + ez * ez
+          if (d2 > link2) continue
+          const balls = mine + dev[r]!
+          if (d2 < balls * balls) {
+            uf.join(k, o)
+            break
+          }
+          if (d2 <= (step[q]! + step[r]!) ** 2 && uf.find(k) !== uf.find(o))
+            neighbours(q, r, Math.sqrt(d2))
+        }
+      }
     const root = uf.find(k)
-    const list = groups.get(root)
-    if (list === undefined) groups.set(root, [q])
+    const list = cell.groups.get(root)
+    if (list === undefined) cell.groups.set(root, [q])
     else list.push(q)
   }
   look()
@@ -801,23 +858,22 @@ interface CoverBox {
   dev: number
 }
 
-/** From a sample towards a grid neighbour: as far as it surely deviates, and as far as it may. */
-interface Arm {
-  readonly sure: Vec3
-  readonly end: Vec3
-  /** The neighbour, when it is in the cluster and the way there deviates. */
-  readonly to: number | undefined
-}
-
 /** Boxes per cell of a cover, at most. */
 const COVER_MAX = 6
 
-/** Adds what holds `points` to the boxes of a cell: to one that hardly grows by it, else its own. */
-function addCover(cell: CoverBox[], points: readonly Vec3[], dev: number, threshold: number): void {
-  for (const c of cell)
-    if (c.dev >= dev && points.every((q) => inside(c.box, q[0], q[1], q[2], 0))) return
-  const one = emptyBox()
-  for (const q of points) include(one, q)
+/** Adds `one` to the boxes of a cell: to one that hardly grows by it, else as its own. */
+function addCover(cell: CoverBox[], one: Box, dev: number, threshold: number): void {
+  for (const { box: c, dev: d } of cell)
+    if (
+      d >= dev &&
+      one[0][0] >= c[0][0] &&
+      one[0][1] >= c[0][1] &&
+      one[0][2] >= c[0][2] &&
+      one[1][0] <= c[1][0] &&
+      one[1][1] <= c[1][1] &&
+      one[1][2] <= c[1][2]
+    )
+      return
   /** The size of `one` and `c` together, grown. */
   const joined = (c: CoverBox): number => {
     const by = 2 * (Math.max(c.dev, dev) + threshold)
@@ -832,15 +888,19 @@ function addCover(cell: CoverBox[], points: readonly Vec3[], dev: number, thresh
   let more = Infinity
   for (const c of cell) {
     const x = joined(c) - size(c.box, 2 * (c.dev + threshold))
-    if (x < more) [best, more] = [c, x]
+    if (x < more) {
+      best = c
+      more = x
+    }
   }
   if (
     best !== undefined &&
     (more <= size(one, 2 * (dev + threshold)) || cell.length >= COVER_MAX)
   ) {
-    one.forEach((x) => include(best!.box, x))
+    include(best.box, one[0])
+    include(best.box, one[1])
     best.dev = Math.max(best.dev, dev)
-  } else cell.push({ box: one, dev })
+  } else cell.push({ box: [[...one[0]], [...one[1]]], dev })
 }
 
 /** Boxes of a cover, at most: a union of a thousand takes seconds. */
@@ -889,80 +949,131 @@ function clusterOf(
   // What the middle of a grid edge or triangle said, by the sample that names it (0: not asked):
   // each is met from every corner. Three edges and two triangles per sample
   const asked = new Uint8Array(5 * s.dev.length)
+  // From a sample towards each grid neighbour, in the order of `GRID_STEPS`: as far as it surely
+  // deviates and as far as it may (three coordinates each), and the neighbour when it is in the
+  // cluster and the way there deviates (else NONE; OFF: no such neighbour on the triangle)
+  const [NONE, OFF] = [-1, -2]
+  const sureAt = new Float64Array(18)
+  const endAt = new Float64Array(18)
+  const to = new Int32Array(6)
+  const xyz = s.xyz
+  const one = emptyBox()
   for (const k of members) {
-    const [t, i, j, n] = [s.cell[3 * k]!, s.cell[3 * k + 1]!, s.cell[3 * k + 2]!, s.grid[k]!]
+    const t = s.cell[3 * k]!,
+      i = s.cell[3 * k + 1]!,
+      j = s.cell[3 * k + 2]!,
+      n = s.grid[k]!
     const own = sides.own(t)
     const box = boxes[own ? 0 : 1]
-    const here = sampleAt(s, k)
+    const hx = xyz[3 * k]!,
+      hy = xyz[3 * k + 1]!,
+      hz = xyz[3 * k + 2]!
     const sure = s.dev[k]! - threshold
     /** Whether a point deviates; for sure within a sample's own deviation. */
     const over = (x: number, y: number, z: number, within: number): boolean =>
-      Math.hypot(x - here[0], y - here[1], z - here[2]) < within || sides.over(own, x, y, z)
-    const once = (slot: number, ask: () => boolean): boolean => {
-      if (asked[slot] === 0) asked[slot] = ask() ? 1 : 2
-      return asked[slot] === 1
-    }
-    const name = cellOf(here, size)
+      Math.hypot(x - hx, y - hy, z - hz) < within || sides.over(own, x, y, z)
+    const name = cellOf([hx, hy, hz], size)
     const side = cells[own ? 0 : 1]
     let cell = side.get(name)
     if (cell === undefined) side.set(name, (cell = []))
     const dev = own ? s.dev[k]! : 0
-    include(box, here)
-    const arms = GRID_STEPS.map(([di, dj], e): Arm | undefined => {
-      const [u, v] = [(i + di) / n, (j + dj) / n]
-      if (u < 0 || v < 0 || u + v > 1 + 1e-9) return undefined
-      const there: [number, number, number] = [0, 0, 0]
-      for (let c = 0; c < 3; c++)
-        there[c] =
-          (1 - u - v) * p[3 * ix[3 * t]! + c]! +
-          u * p[3 * ix[3 * t + 1]! + c]! +
-          v * p[3 * ix[3 * t + 2]! + c]!
+    includeAt(box, hx, hy, hz)
+    for (let e = 0; e < 6; e++) {
+      const [di, dj] = GRID_STEPS[e]!
+      if (i + di < 0 || j + dj < 0 || i + di + j + dj > n) {
+        to[e] = OFF
+        continue
+      }
       const o = find(t, i + di, j + dj)
-      const to = o !== undefined && mine[o] === 1 ? o : undefined
-      if (
-        to !== undefined &&
-        once(e < 3 ? 5 * k + e : 5 * to + e - 3, () =>
-          over(
-            (here[0] + there[0]) / 2,
-            (here[1] + there[1]) / 2,
-            (here[2] + there[2]) / 2,
-            Math.max(sure, s.dev[to]! - threshold),
-          ),
+      let fx: number, fy: number, fz: number
+      if (o !== undefined) {
+        fx = xyz[3 * o]!
+        fy = xyz[3 * o + 1]!
+        fz = xyz[3 * o + 2]!
+      } else {
+        const u = (i + di) / n,
+          v = (j + dj) / n,
+          w = 1 - u - v
+        const [a, b, c] = [3 * ix[3 * t]!, 3 * ix[3 * t + 1]!, 3 * ix[3 * t + 2]!]
+        fx = w * p[a]! + u * p[b]! + v * p[c]!
+        fy = w * p[a + 1]! + u * p[b + 1]! + v * p[c + 1]!
+        fz = w * p[a + 2]! + u * p[b + 2]! + v * p[c + 2]!
+      }
+      to[e] = NONE
+      if (o !== undefined && mine[o] === 1) {
+        const slot = e < 3 ? 5 * k + e : 5 * o + e - 3
+        if (asked[slot] === 0) {
+          const within = Math.max(sure, s.dev[o]! - threshold)
+          asked[slot] = over((hx + fx) / 2, (hy + fy) / 2, (hz + fz) / 2, within) ? 1 : 2
+        }
+        if (asked[slot] === 1) to[e] = o
+      }
+      let nx = fx,
+        ny = fy,
+        nz = fz
+      if (to[e] === NONE) {
+        nx = hx
+        ny = hy
+        nz = hz
+        const close = own ? Math.max(threshold, s.dev[k]!) : threshold
+        while (Math.hypot(nx - fx, ny - fy, nz - fz) > close) {
+          const mx = (nx + fx) / 2,
+            my = (ny + fy) / 2,
+            mz = (nz + fz) / 2
+          if (over(mx, my, mz, sure)) {
+            nx = mx
+            ny = my
+            nz = mz
+          } else {
+            fx = mx
+            fy = my
+            fz = mz
+          }
+        }
+      }
+      sureAt[3 * e] = nx
+      sureAt[3 * e + 1] = ny
+      sureAt[3 * e + 2] = nz
+      endAt[3 * e] = fx
+      endAt[3 * e + 1] = fy
+      endAt[3 * e + 2] = fz
+    }
+    /** Whether what lies between the arms `e` and `f` deviates. */
+    const face = (e: number, f: number): boolean => {
+      const x = (hx + endAt[3 * e]! + endAt[3 * f]!) / 3
+      const y = (hy + endAt[3 * e + 1]! + endAt[3 * f + 1]!) / 3
+      const z = (hz + endAt[3 * e + 2]! + endAt[3 * f + 2]!) / 3
+      for (const a of [e, f])
+        if (
+          to[a]! >= 0 &&
+          Math.hypot(x - endAt[3 * a]!, y - endAt[3 * a + 1]!, z - endAt[3 * a + 2]!) <
+            s.dev[to[a]!]! - threshold
         )
-      )
-        return { sure: there, end: there, to }
-      let [near, far]: [Vec3, Vec3] = [here, there]
-      const close = own ? Math.max(threshold, s.dev[k]!) : threshold
-      while (Math.hypot(near[0] - far[0], near[1] - far[1], near[2] - far[2]) > close) {
-        const m: Vec3 = [(near[0] + far[0]) / 2, (near[1] + far[1]) / 2, (near[2] + far[2]) / 2]
-        if (over(m[0], m[1], m[2], sure)) near = m
-        else far = m
-      }
-      return { sure: near, end: far, to: undefined }
-    })
-    arms.forEach((a, e) => {
-      if (a === undefined) return
-      include(box, a.sure)
-      const b = arms[(e + 1) % arms.length]
-      const face = (): boolean => {
-        const x = (here[0] + a.end[0] + b!.end[0]) / 3
-        const y = (here[1] + a.end[1] + b!.end[1]) / 3
-        const z = (here[2] + a.end[2] + b!.end[2]) / 3
-        const within = (o: Arm): boolean =>
-          o.to !== undefined &&
-          Math.hypot(x - o.end[0], y - o.end[1], z - o.end[2]) < s.dev[o.to]! - threshold
-        return within(a) || within(b!) || over(x, y, z, sure)
-      }
+          return true
+      return over(x, y, z, sure)
+    }
+    for (let e = 0; e < 6; e++) {
+      if (to[e] === OFF) continue
+      includeAt(box, sureAt[3 * e]!, sureAt[3 * e + 1]!, sureAt[3 * e + 2]!)
+      const f = (e + 1) % 6
       // a triangle of the grid within the cluster is named by one of its corners, on its side
-      const whole = a.to !== undefined && b?.to !== undefined
-      const corner = [k, a.to, b?.to][[0, 1, 2, 0, 1, 2][e]!]
+      const whole = to[e]! >= 0 && to[f]! >= 0
+      let deviates: boolean
+      if (whole) {
+        const slot = 5 * (e % 3 === 0 ? k : e % 3 === 1 ? to[e]! : to[f]!) + 3 + (e % 2)
+        if (asked[slot] === 0) asked[slot] = face(e, f) ? 1 : 2
+        deviates = asked[slot] === 1
+        // once, not from each corner
+        if (deviates && (k > to[e]! || k > to[f]!)) continue
+      } else deviates = to[f] !== OFF && face(e, f)
+      one[0][0] = one[1][0] = hx
+      one[0][1] = one[1][1] = hy
+      one[0][2] = one[1][2] = hz
+      includeAt(one, endAt[3 * e]!, endAt[3 * e + 1]!, endAt[3 * e + 2]!)
       // two arms along the edges of a face say nothing of the face between them
-      if (b === undefined || !(whole ? once(5 * corner! + 3 + (e % 2), face) : face()))
-        addCover(cell, [here, a.end], dev, threshold)
-      // a triangle of the grid within the cluster once, not from each corner
-      else if (!whole || (k < a.to! && k < b.to!))
-        addCover(cell, [here, a.end, b.end], dev, threshold)
-    })
+      if (deviates) includeAt(one, endAt[3 * f]!, endAt[3 * f + 1]!, endAt[3 * f + 2]!)
+      addCover(cell, one, dev, threshold)
+    }
   }
   const bounds = grownBox(boxes[1], threshold)
   if (Number.isFinite(boxes[0][0][0]))
@@ -977,6 +1088,57 @@ function clusterOf(
       threshold,
     ).map(({ box: b, dev }) => grownBox(b, dev + threshold)),
   }
+}
+
+/** Corners times samples that `coversWhole` looks at, at most: more costs what it saves. */
+const COVER_LOOKS = 5e6
+
+/**
+ * Whether `clusterOf` would surely cover the whole piece, from the samples alone: its box lies in
+ * their bounds, and each corner in the material round one of them. Most plugs are so, and their
+ * cover took longer than all else about them (DF1409).
+ */
+function coversWhole(
+  s: Samples,
+  { members, worst }: { readonly members: readonly number[]; readonly worst: Farthest },
+  sides: Sides,
+  p: Float32Array,
+  ix: Uint32Array,
+  tris: readonly number[],
+  whole: Box,
+  threshold: number,
+): boolean {
+  const boxes = [emptyBox(), emptyBox()] as const
+  /** How far round each the cover reaches: a box may have the deviation of a grid neighbour. */
+  const reach = new Float64Array(s.dev.length)
+  for (const k of members) {
+    const own = sides.own(s.cell[3 * k]!)
+    include(boxes[own ? 0 : 1], sampleAt(s, k))
+    reach[k] = threshold + (own ? Math.max(0, s.dev[k]! - s.step[k]!) : 0)
+  }
+  const bounds = grownBox(boxes[1], threshold)
+  grownBox(boxes[0], worst.dev + threshold).forEach((x) => include(bounds, x))
+  if (!whole.every((x) => inside(bounds, ...x, 0))) return false
+  const order = [...members].sort((a, b) => reach[b]! - reach[a]!)
+  let looks = COVER_LOOKS
+  let last = order[0]!
+  const holds = (k: number, q: number): boolean =>
+    Math.abs(p[q]! - s.xyz[3 * k]!) <= reach[k]! &&
+    Math.abs(p[q + 1]! - s.xyz[3 * k + 1]!) <= reach[k]! &&
+    Math.abs(p[q + 2]! - s.xyz[3 * k + 2]!) <= reach[k]!
+  const seen = new Set<number>()
+  for (const t of tris)
+    for (let c = 0; c < 3; c++) {
+      const q = 3 * ix[3 * t + c]!
+      if (seen.has(q)) continue
+      seen.add(q)
+      if (holds(last, q)) continue
+      const i = order.findIndex((k) => holds(k, q))
+      looks -= i < 0 ? order.length : i
+      if (i < 0 || looks < 0) return false
+      last = order[i]!
+    }
+  return true
 }
 
 /**
@@ -1014,7 +1176,7 @@ function withFarthest(
       const [x, d] = [sampleAt(s, k), s.dev[k]!]
       return (
         gap(x) < Math.max(dev, d) ||
-        (gap(x) <= s.step[k]! && deviatesBetween(at, dev, x, d, sides.at(true), threshold))
+        (gap(x) <= s.step[k]! && joined(sides, true, at, dev, x, d, threshold))
       )
     }
     const to = out.find(
@@ -1125,6 +1287,15 @@ const include = (b: Box, q: Vec3): void => {
   }
 }
 
+function includeAt(b: Box, x: number, y: number, z: number): void {
+  if (x < b[0][0]) b[0][0] = x
+  if (y < b[0][1]) b[0][1] = y
+  if (z < b[0][2]) b[0][2] = z
+  if (x > b[1][0]) b[1][0] = x
+  if (y > b[1][1]) b[1][1] = y
+  if (z > b[1][2]) b[1][2] = z
+}
+
 const grownBox = (b: Box, by: number): Box => [
   [b[0][0] - by, b[0][1] - by, b[0][2] - by],
   [b[1][0] + by, b[1][1] + by, b[1][2] + by],
@@ -1194,19 +1365,25 @@ function pieceSolidOf(
   isOwnOriginal: (original: number) => boolean,
 ): AppResult<PieceSolid> {
   const { positions: p, indices: ix } = m
-  const id = s.reserveOriginalId()
-  if (id.isErr()) return Err(id.unwrapErr())
-  const own = id.unwrap()
-  const made = s.fromMesh(
-    submesh(p, ix, tris, (t) => (isOwnTriangle(t) ? 1 : 0)),
-    own,
-  )
-  const volume = made.andThen((x) => s.volume(x))
-  const built = made.map((x) => ({
-    solid: x,
-    isOwn: (original: number, face: number) => original === own && face === 1,
-  }))
-  if (volume.isOk() && Math.abs(volume.unwrap() - v) <= SAME_VOLUME * v) return built
+  const build = (): AppResult<PieceSolid> =>
+    s.reserveOriginalId().andThen((own) =>
+      s
+        .fromMesh(
+          submesh(p, ix, tris, (t) => (isOwnTriangle(t) ? 1 : 0)),
+          own,
+        )
+        .map((x) => ({
+          solid: x,
+          isOwn: (original: number, face: number) => original === own && face === 1,
+        })),
+    )
+  // most of the result is as soon cut out of it as built, and that never changes it
+  const most = 2 * tris.length > ix.length / 3
+  if (!most) {
+    const built = build()
+    const volume = built.andThen((x) => s.volume(x.solid))
+    if (volume.isOk() && Math.abs(volume.unwrap() - v) <= SAME_VOLUME * v) return built
+  }
   const parts = s
     .reserveOriginalId()
     .andThen((x) => s.fromMesh(boxMesh(grownBox(whole, 1)), x))
@@ -1221,7 +1398,7 @@ function pieceSolidOf(
     for (const i of indices) grow(b, positions, i)
     if (b.join() === whole.join()) return Ok({ solid: part, isOwn: isOwnOriginal })
   }
-  return built
+  return build()
 }
 
 /** A region of a piece: its farthest point, the box of its material and the volume of it. */
@@ -1279,7 +1456,7 @@ function pieceRegions(
     .sort((a, b) => diagonal(clusters[a]!.bounds) - diagonal(clusters[b]!.bounds))
   for (const i of order) {
     const boxes: Solid[] = []
-    for (const b of clusters[i]!.cover) {
+    for (const b of outermost(clusters[i]!.cover)) {
       const one = s.reserveOriginalId().andThen((x) => s.fromMesh(boxMesh(b), x))
       if (one.isErr()) return Err(one.unwrapErr())
       boxes.push(one.unwrap())
@@ -1355,6 +1532,18 @@ function pieceRegions(
   const core = cores.reduce((x, c) => x + c.volume, 0)
   return Ok({ regions: [...regions.values()], film: Math.max(0, before - core) })
 }
+
+/** The boxes that no other holds. */
+const outermost = (boxes: readonly Box[]): Box[] =>
+  boxes.filter(
+    (b, i) =>
+      !boxes.some(
+        (o, j) =>
+          i !== j &&
+          b.every((x) => inside(o, ...x, 0)) &&
+          (j < i || !o.every((x) => inside(b, ...x, 0))),
+      ),
+  )
 
 /** How far a corner of a cut may lie from the box that cut it (mm; meshes are single precision). */
 const CUT_TOLERANCE = 1e-3
@@ -1575,6 +1764,7 @@ function regionsOf(
         if (near >= 0) nearest[by] = near
         return near < 0
       },
+      clear: (o, a, b) => (o ? other : mine).clear(a, b, threshold),
     }
     const groupsOf = (find: FindSample) => sampleClusters(samples, find, ix, h, sides, threshold)
     let clusters: Cluster[] = []
@@ -1602,10 +1792,15 @@ function regionsOf(
           SAMPLES_WALL,
         )
       const find = sampleIndex(samples)
-      clusters = withFarthest(samples, groupsOf(find), sides, ownLocal, threshold).map(
-        ({ members, worst }) =>
-          clusterOf(samples, find, members, worst, p, ix, sides, threshold, h),
-      )
+      const found = withFarthest(samples, groupsOf(find), sides, ownLocal, threshold)
+      const [only] = found
+      clusters =
+        found.length === 1 &&
+        coversWhole(samples, only!, sides, p, ix, pieceTris[k]!, box[k]!, threshold)
+          ? [{ worst: only!.worst, bounds: box[k]!, cover: [box[k]!] }]
+          : found.map(({ members, worst }) =>
+              clusterOf(samples, find, members, worst, p, ix, sides, threshold, h),
+            )
     }
     if (clusters.length === 0) {
       out.below.count++
@@ -1615,7 +1810,7 @@ function regionsOf(
     // the stats count what is over the threshold; `below` the rest (DF90: a missing volume
     // of 17.5 mm³ beside a maxMissing of 0)
     out.shown.push(k)
-    const pieceSolid = () =>
+    const pieceSolid = (s: SolidPort) => () =>
       pieceSolidOf(
         s,
         m,
@@ -1626,7 +1821,9 @@ function regionsOf(
         (t) => side[t] === 1,
         (original) => original === own || clipIds?.has(original) === true,
       )
-    const found = pieceRegions(s, m, pieceTris[k]!, pieceSolid, v, box[k]!, clusters, threshold)
+    const found = s.scope((x) =>
+      pieceRegions(x, m, pieceTris[k]!, pieceSolid(x), v, box[k]!, clusters, threshold),
+    )
     if (found.isErr()) return Err(found.unwrapErr())
     const { regions, film } = found.unwrap()
     for (const r of regions) out.volume += r.volume
@@ -1877,6 +2074,162 @@ interface Sheet {
   readonly ids: ReadonlySet<number>
 }
 
+/** Cells along each side of the grid of `staysOff`. */
+const OFF_CELLS = 256
+
+/**
+ * Whether the reference surely has nothing beyond the slots (`Sheet.beyond`): no triangle's box,
+ * seen from above, meets a cell of a grid over both that the far side of a slot crosses or that
+ * lies beyond it. False only says that it may.
+ */
+function staysOff(loops: WasteLoops['loops'], part: IndexedMesh, reference: IndexedMesh): boolean {
+  const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const { positions: p } of [part, reference])
+    for (let v = 0; v < p.length; v += 3) {
+      b[0] = Math.min(b[0], p[v]!)
+      b[1] = Math.min(b[1], p[v + 1]!)
+      b[2] = Math.max(b[2], p[v]!)
+      b[3] = Math.max(b[3], p[v + 1]!)
+    }
+  const N = OFF_CELLS
+  const [w, h] = [(b[2] - b[0]) / N || 1, (b[3] - b[1]) / N || 1]
+  const cell = (x: number, low: number, size: number): number =>
+    Math.min(N - 1, Math.max(0, Math.floor((x - low) / size)))
+  // 1: beyond. From the largest loop to the smallest, as `sheetOf` reads them
+  const beyond = new Uint8Array(N * N).fill(loops.some((l) => l.outside) ? 1 : 0)
+  const crossed = new Uint8Array(N * N)
+  for (const l of [...loops].sort((p, q) => ringArea(q.wall) - ringArea(p.wall))) {
+    for (let j = 0; j < N; j++) {
+      const y = b[1] + (j + 0.5) * h
+      const cuts: number[] = []
+      for (const r of l.far)
+        for (let k = 0; k < r.length; k++) {
+          const [ax, ay] = r[k]!
+          const [bx, by] = r[(k + 1) % r.length]!
+          if (ay > y !== by > y) cuts.push(ax + ((y - ay) / (by - ay)) * (bx - ax))
+        }
+      cuts.sort((p, q) => p - q)
+      for (let i = 0, c = 0; i < N; i++) {
+        while (c < cuts.length && cuts[c]! < b[0] + (i + 0.5) * w) c++
+        if (c % 2 === 1) beyond[j * N + i] = l.outside ? 0 : 1
+      }
+    }
+    for (const r of l.far)
+      for (let k = 0; k < r.length; k++) {
+        const [ax, ay] = r[k]!
+        const [bx, by] = r[(k + 1) % r.length]!
+        // in steps of at most a cell, each with the box of its ends
+        const n = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax) / w, Math.abs(by - ay) / h)))
+        for (let q = 0; q < n; q++) {
+          const [x0, x1] = [ax + ((bx - ax) * q) / n, ax + ((bx - ax) * (q + 1)) / n]
+          const [y0, y1] = [ay + ((by - ay) * q) / n, ay + ((by - ay) * (q + 1)) / n]
+          for (let j = cell(Math.min(y0, y1), b[1], h); j <= cell(Math.max(y0, y1), b[1], h); j++)
+            for (let i = cell(Math.min(x0, x1), b[0], w); i <= cell(Math.max(x0, x1), b[0], w); i++)
+              crossed[j * N + i] = 1
+        }
+      }
+  }
+  /** Such cells left of and below each cell corner. */
+  const sum = new Int32Array((N + 1) * (N + 1))
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++)
+      sum[(j + 1) * (N + 1) + i + 1] =
+        (beyond[j * N + i]! | crossed[j * N + i]!) +
+        sum[j * (N + 1) + i + 1]! +
+        sum[(j + 1) * (N + 1) + i]! -
+        sum[j * (N + 1) + i]!
+  const { positions: p, triangles: ix } = reference
+  for (let t = 0; t < ix.length; t += 3) {
+    const [q, r, s] = [3 * ix[t]!, 3 * ix[t + 1]!, 3 * ix[t + 2]!]
+    const i0 = cell(Math.min(p[q]!, p[r]!, p[s]!), b[0], w)
+    const i1 = cell(Math.max(p[q]!, p[r]!, p[s]!), b[0], w) + 1
+    const j0 = cell(Math.min(p[q + 1]!, p[r + 1]!, p[s + 1]!), b[1], h)
+    const j1 = cell(Math.max(p[q + 1]!, p[r + 1]!, p[s + 1]!), b[1], h) + 1
+    if (
+      sum[j1 * (N + 1) + i1]! -
+        sum[j0 * (N + 1) + i1]! -
+        sum[j1 * (N + 1) + i0]! +
+        sum[j0 * (N + 1) + i0]! >
+      0
+    )
+      return false
+  }
+  return true
+}
+
+/** A part of the sheet: what lies within `wall`, but not within the rings of `less`. */
+interface SheetPart {
+  readonly solid: Solid
+  readonly wall: Rings
+  readonly less: readonly Rings[]
+}
+
+/** The ball round a probe has more than `EPSILON_VOLUME` (4.2e-3 mm³). */
+const PROBE_RADIUS = 0.1
+/** Faces of the reference that `probesOf` looks under, and how deep (mm). */
+const PROBE_FACES = 8
+const PROBE_DEPTHS = [0.2, 1, 3]
+
+/** Points in the reference with a ball of `PROBE_RADIUS` round them in it, under its largest faces. */
+function probesOf({ mesh, bvh }: PreparedReference): Vec3[] {
+  const { positions: p, triangles: ix } = mesh
+  /** Twice the area vector of triangle `t`, and its centre. */
+  const face = (t: number): [Vec3, Vec3] => {
+    const [a, b, c] = [3 * ix[3 * t]!, 3 * ix[3 * t + 1]!, 3 * ix[3 * t + 2]!]
+    const [ux, uy, uz] = [p[b]! - p[a]!, p[b + 1]! - p[a + 1]!, p[b + 2]! - p[a + 2]!]
+    const [vx, vy, vz] = [p[c]! - p[a]!, p[c + 1]! - p[a + 1]!, p[c + 2]! - p[a + 2]!]
+    return [
+      [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx],
+      [
+        (p[a]! + p[b]! + p[c]!) / 3,
+        (p[a + 1]! + p[b + 1]! + p[c + 1]!) / 3,
+        (p[a + 2]! + p[b + 2]! + p[c + 2]!) / 3,
+      ],
+    ]
+  }
+  const largest: { n: Vec3; at: Vec3; size: number }[] = []
+  for (let t = 0; t < ix.length / 3; t++) {
+    const [n, at] = face(t)
+    const size = Math.hypot(...n)
+    if (largest.length === PROBE_FACES && size <= largest[PROBE_FACES - 1]!.size) continue
+    largest.push({ n, at, size })
+    largest.sort((x, y) => y.size - x.size)
+    largest.length = Math.min(largest.length, PROBE_FACES)
+  }
+  return largest.flatMap(({ n, at, size }) =>
+    PROBE_DEPTHS.map((d): Vec3 => {
+      const by = d / size
+      return [at[0] - n[0] * by, at[1] - n[1] * by, at[2] - n[2] * by]
+    }).filter((x) => bvh.signedDistance(...x) < -PROBE_RADIUS),
+  )
+}
+
+/** Whether the ball round `probe` lies in the part, which reaches from `z0` to `z1`. */
+function holdsProbe({ wall, less }: SheetPart, [x, y, z]: Vec3, z0: number, z1: number): boolean {
+  /** The distance to the rings, negative within them (even-odd). */
+  const distance = (rings: Rings): number => {
+    let within = false
+    let best = Infinity
+    for (const r of rings)
+      for (let k = 0; k < r.length; k++) {
+        const [ax, ay] = r[k]!
+        const [bx, by] = r[(k + 1) % r.length]!
+        if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) within = !within
+        const [ux, uy] = [bx - ax, by - ay]
+        const l2 = ux * ux + uy * uy
+        const f = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ux + (y - ay) * uy) / l2)) : 0
+        best = Math.min(best, Math.hypot(x - ax - f * ux, y - ay - f * uy))
+      }
+    return within ? -best : best
+  }
+  return (
+    z - PROBE_RADIUS > z0 &&
+    z + PROBE_RADIUS < z1 &&
+    distance(wall) < -PROBE_RADIUS &&
+    less.every((r) => distance(r) > PROBE_RADIUS)
+  )
+}
+
 const ringArea = (rings: Rings): number => {
   let a = 0
   for (const r of rings)
@@ -1900,6 +2253,7 @@ function sheetOf(
   loops: WasteLoops['loops'],
   b: Box,
   ref: Solid,
+  reference: PreparedReference,
 ): AppResult<Sheet | undefined> {
   if (loops.length === 0) return Ok(undefined)
   const ids = new Set<number>()
@@ -1931,18 +2285,21 @@ function sheetOf(
   /** Over and under the slots, where their profiles cut nothing. */
   let uncut: Solid | undefined
   /** The parts so far, each without what the smaller loops take from it. */
-  let parts: Solid[] = []
+  let parts: SheetPart[] = []
   for (const l of nested) {
     const wall = prism(l.wall, z0, z1)
     const far = prism(l.far, z0, z1)
     if (wall.isErr()) return Err(wall.unwrapErr())
     if (far.isErr()) return Err(far.unwrapErr())
     const [outer, inner] = l.outside ? [far.unwrap(), wall.unwrap()] : [wall.unwrap(), far.unwrap()]
+    const [round, hole] = l.outside ? [l.far, l.wall] : [l.wall, l.far]
     // the slot over its own heights (`b` is 1 mm larger than the part)
     const low = l.slot[0] <= z0 + 1 + 1e-6 ? z0 : l.slot[0]
     const high = l.slot[1] >= z1 - 1 - 1e-6 ? z1 : l.slot[1]
+    // a slot's width apart, the two sides make one prism with a hole: to cut the one out of the
+    // other took the library up to 0.5 s, as their caps lie in one plane (DF1409)
     const ring = (from: number, to: number) =>
-      prism(l.outside ? l.far : l.wall, from, to).andThen((o) => minus(o, inner))
+      prism(round.length === 0 ? [] : [...round, ...hole.map((x) => [...x].reverse())], from, to)
     const band = ring(low, high).andThen((o) =>
       minus(slots, outer).andThen((rest) => plus(rest, o)),
     )
@@ -1962,22 +2319,28 @@ function sheetOf(
     const rest = minus(beyond, outer).andThen((r) => (l.outside ? Ok(r) : plus(r, inner)))
     if (rest.isErr()) return Err(rest.unwrapErr())
     beyond = rest.unwrap()
-    const left: Solid[] = []
+    const left: SheetPart[] = []
     for (const p of parts) {
-      const cut = minus(p, outer)
+      const cut = minus(p.solid, outer)
       if (cut.isErr()) return Err(cut.unwrapErr())
-      left.push(cut.unwrap()!)
+      left.push({ ...p, solid: cut.unwrap()!, less: [...p.less, round] })
     }
-    if (l.outside && inner !== undefined) left.push(inner)
+    if (l.outside && inner !== undefined) left.push({ solid: inner, wall: l.wall, less: [] })
     parts = left
   }
   const others: Solid[] = []
   let mine = plus(ground, uncut)
+  const probes = parts.length === 0 ? [] : probesOf(reference)
   for (const p of parts) {
-    const shared = s.intersect(p, ref).andThen((x) => s.volume(x))
-    if (shared.isErr()) return Err(shared.unwrapErr())
-    if (shared.unwrap() <= EPSILON_VOLUME) others.push(p)
-    else mine = mine.andThen((m) => plus(m, p))
+    if (!probes.some((x) => holdsProbe(p, x, z0, z1))) {
+      const shared = s.scope((k) => k.intersect(p.solid, ref).andThen((x) => k.volume(x)))
+      if (shared.isErr()) return Err(shared.unwrapErr())
+      if (shared.unwrap() <= EPSILON_VOLUME) {
+        others.push(p.solid)
+        continue
+      }
+    }
+    mine = mine.andThen((m) => plus(m, p.solid))
   }
   return mine.map((m) => ({ mine: m, beyond, slots, others, ids }))
 }
@@ -2029,11 +2392,12 @@ export function compareBoolean(
         b[0][c] = b[0][c]! - 1
         b[1][c] = b[1][c]! + 1
       }
-      const w = sheetOf(s, options.waste.loops, b, ref)
+      const w = sheetOf(s, options.waste.loops, b, ref, reference)
       if (w.isErr()) return Err(w.unwrapErr())
       sheet = w.unwrap()
     }
-    const regions = (kind: 'missing' | 'extra', solid: Solid, beyond = false) =>
+    // each stage in its own scope: the next one starts with its memory free (DF1409)
+    const regions = (s: SolidPort, kind: 'missing' | 'extra', solid: Solid, beyond = false) =>
       s
         .toMesh(solid)
         .andThen((mesh) =>
@@ -2052,7 +2416,9 @@ export function compareBoolean(
             beyond,
           ).map((r) => ({ mesh, r })),
         )
-    const gone = s.subtract(ref, whole.unwrap()).andThen((x) => regions('missing', x))
+    const gone = s.scope((k) =>
+      k.subtract(ref, whole.unwrap()).andThen((x) => regions(k, 'missing', x)),
+    )
     if (gone.isErr()) return Err(gone.unwrapErr())
     const mm = gone.unwrap().r
     options.onMissing?.(pieceSoup(gone.unwrap().mesh, mm.shown))
@@ -2067,19 +2433,36 @@ export function compareBoolean(
     if (sheet !== undefined) {
       const { mine, beyond, slots, others } = sheet
       for (const p of others) {
-        const v = s.intersect(all, p).andThen((x) => s.volume(x))
+        const v = s.scope((k) => k.intersect(all, p).andThen((x) => k.volume(x)))
         if (v.isErr()) return Err(v.unwrapErr())
         if (v.unwrap() <= EPSILON_VOLUME) continue
         otherParts.count++
         otherParts.volume += v.unwrap()
       }
       if (slots !== undefined) {
-        const v = s.intersect(all, slots).andThen((x) => s.volume(x))
+        // the sheet first: with the reference cut out of it, it has ten times the triangles
+        const v = s.scope((k) =>
+          k
+            .intersect(whole.unwrap(), slots)
+            .andThen((held) =>
+              k
+                .volume(held)
+                .andThen((all) =>
+                  all <= EPSILON_VOLUME ? Ok(0) : k.subtract(held, ref).andThen((x) => k.volume(x)),
+                ),
+            ),
+        )
         if (v.isErr()) return Err(v.unwrapErr())
         tabs = v.unwrap()
       }
       if (beyond !== undefined) {
-        const r = s.intersect(all, beyond).andThen((x) => regions('extra', x, true))
+        // where the reference surely does not reach, all of the sheet is extra as it is
+        const off = staysOff(options.waste?.loops ?? [], welded, reference.mesh)
+        const r = s.scope((k) =>
+          k
+            .intersect(off ? whole.unwrap() : all, beyond)
+            .andThen((x) => regions(k, 'extra', x, true)),
+        )
         if (r.isErr()) return Err(r.unwrapErr())
         extra.push(r.unwrap().r)
       }
@@ -2089,7 +2472,7 @@ export function compareBoolean(
       own = rest.unwrap()
     }
     if (own !== undefined) {
-      const inPart = regions('extra', own)
+      const inPart = regions(s, 'extra', own)
       if (inPart.isErr()) return Err(inPart.unwrapErr())
       extra.push(inPart.unwrap().r)
     }

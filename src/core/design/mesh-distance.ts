@@ -25,6 +25,11 @@ export class MeshBvh {
   private readonly order: Int32Array
   /** Corner coordinates per triangle (9 float64 each), in triangle order. */
   private readonly corners: Float64Array
+  /**
+   * Per triangle its plane: unit normal and offset, or zeros when it is too thin for a normal to
+   * trust. No point of the triangle is nearer than its plane, which rules most out (DF1409).
+   */
+  private readonly planes: Float64Array
   /** Nodes in use; a child's index is always above its parent's. */
   private readonly nodes: number
   readonly triangles: number
@@ -41,6 +46,7 @@ export class MeshBvh {
         corners[9 * t + 3 * k + 2] = positions[3 * v + 2]!
       }
     this.corners = corners
+    this.planes = planesOf(corners, n)
     const centre = new Float64Array(n * 3)
     for (let t = 0; t < n; t++)
       for (let a = 0; a < 3; a++)
@@ -155,18 +161,22 @@ export class MeshBvh {
       bestT = hint
       if (best <= stop2) return { distance: Math.sqrt(best), triangle: bestT }
     }
+    const { boxes, planes, corners, order, count, first: firsts } = this
+    // how far a triangle's plane may be for the triangle to count
+    let reach = Math.sqrt(best) + PLANE_SLACK
     let top = 0
-    far[top] = boxDistance2(this.boxes, 0, px, py, pz)
+    far[top] = boxDistance2(boxes, 0, px, py, pz)
     stack[top++] = 0
     while (top > 0) {
       const node = stack[--top]!
       if (far[top]! >= best) continue
-      const c = this.count[node]!
+      const c = count[node]!
       if (c > 0) {
-        const s = this.first[node]!
+        const s = firsts[node]!
         for (let i = s; i < s + c; i++) {
-          const t = this.order[i]!
-          closestOnTriangle(this.corners, t, px, py, pz, q)
+          const t = order[i]!
+          if (planeDistance(planes, t, px, py, pz) > reach) continue
+          closestOnTriangle(corners, t, px, py, pz, q)
           const dx = q[0]! - px,
             dy = q[1]! - py,
             dz = q[2]! - pz
@@ -175,23 +185,25 @@ export class MeshBvh {
             best = d2
             bestT = t
             if (d2 <= stop2) return { distance: Math.sqrt(best), triangle: bestT }
+            reach = Math.sqrt(best) + PLANE_SLACK
           }
         }
         continue
       }
-      const a = this.first[node]!
-      const da = boxDistance2(this.boxes, a, px, py, pz)
-      const db = boxDistance2(this.boxes, a + 1, px, py, pz)
+      const a = firsts[node]!
+      const da = boxDistance2(boxes, a, px, py, pz)
+      const db = boxDistance2(boxes, a + 1, px, py, pz)
       // nearer child last, so it is popped first
-      const first = da < db ? 0 : 1
-      const [dn, df] = first === 0 ? [da, db] : [db, da]
+      const near = da < db ? a : a + 1
+      const dn = da < db ? da : db
+      const df = da < db ? db : da
       if (df < best) {
         far[top] = df
-        stack[top++] = a + 1 - first
+        stack[top++] = 2 * a + 1 - near
       }
       if (dn < best) {
         far[top] = dn
-        stack[top++] = a + first
+        stack[top++] = near
       }
     }
     return { distance: Math.sqrt(best), triangle: bestT }
@@ -203,34 +215,93 @@ export class MeshBvh {
    */
   within(px: number, py: number, pz: number, r: number, hint = -1): number {
     if (this.triangles === 0) return -1
-    const r2 = r * r
-    const stack = this.stack
-    const q = this.q
-    const near = (t: number): boolean => {
-      closestOnTriangle(this.corners, t, px, py, pz, q)
-      const dx = q[0]! - px,
-        dy = q[1]! - py,
-        dz = q[2]! - pz
-      // as `closest` has it, to the last bit: the two decide alike at `r` itself
-      return Math.sqrt(dx * dx + dy * dy + dz * dz) <= r
-    }
-    if (hint >= 0 && hint < this.triangles && near(hint)) return hint
+    if (hint >= 0 && hint < this.triangles && this.isWithin(hint, px, py, pz, r)) return hint
+    const { stack, boxes, count, first: firsts, order } = this
     // a hair more: at `r` itself the triangles decide
-    const most = r2 * (1 + 1e-9)
+    const most = r * r * (1 + 1e-9)
     let top = 0
-    if (boxDistance2(this.boxes, 0, px, py, pz) <= most) stack[top++] = 0
+    if (boxDistance2(boxes, 0, px, py, pz) <= most) stack[top++] = 0
     while (top > 0) {
       const node = stack[--top]!
-      const c = this.count[node]!
-      const first = this.first[node]!
+      const c = count[node]!
+      const first = firsts[node]!
       if (c === 0) {
-        if (boxDistance2(this.boxes, first + 1, px, py, pz) <= most) stack[top++] = first + 1
-        if (boxDistance2(this.boxes, first, px, py, pz) <= most) stack[top++] = first
+        if (boxDistance2(boxes, first + 1, px, py, pz) <= most) stack[top++] = first + 1
+        if (boxDistance2(boxes, first, px, py, pz) <= most) stack[top++] = first
         continue
       }
-      for (let i = first; i < first + c; i++) if (near(this.order[i]!)) return this.order[i]!
+      for (let i = first; i < first + c; i++)
+        if (this.isWithin(order[i]!, px, py, pz, r)) return order[i]!
     }
     return -1
+  }
+
+  /** Whether triangle `t` is within `r` of `p`. */
+  isWithin(t: number, px: number, py: number, pz: number, r: number): boolean {
+    if (planeDistance(this.planes, t, px, py, pz) > r + PLANE_SLACK) return false
+    const q = this.q
+    closestOnTriangle(this.corners, t, px, py, pz, q)
+    const dx = q[0]! - px,
+      dy = q[1]! - py,
+      dz = q[2]! - pz
+    // as `closest` has it, to the last bit: the two decide alike at `r` itself
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) <= r
+  }
+
+  /**
+   * Whether the segment from `a` to `b` surely stays farther than `r` from the mesh: no triangle's
+   * box comes within `r` of the segment's, or its plane keeps both ends further off on one side.
+   * False only says that it may not.
+   */
+  clear(a: Point, b: Point, r: number): boolean {
+    if (this.triangles === 0) return true
+    const { stack, boxes, count, first: firsts, order, planes, corners } = this
+    const by = r + PLANE_SLACK
+    const x0 = Math.min(a[0], b[0]) - by,
+      y0 = Math.min(a[1], b[1]) - by,
+      z0 = Math.min(a[2], b[2]) - by
+    const x1 = Math.max(a[0], b[0]) + by,
+      y1 = Math.max(a[1], b[1]) + by,
+      z1 = Math.max(a[2], b[2]) + by
+    let top = 0
+    stack[top++] = 0
+    while (top > 0) {
+      const node = stack[--top]!
+      const o = 6 * node
+      if (
+        boxes[o]! > x1 ||
+        boxes[o + 1]! > y1 ||
+        boxes[o + 2]! > z1 ||
+        boxes[o + 3]! < x0 ||
+        boxes[o + 4]! < y0 ||
+        boxes[o + 5]! < z0
+      )
+        continue
+      const c = count[node]!
+      const first = firsts[node]!
+      if (c === 0) {
+        stack[top++] = first
+        stack[top++] = first + 1
+        continue
+      }
+      for (let i = first; i < first + c; i++) {
+        const t = order[i]!
+        const k = 9 * t
+        if (
+          Math.min(corners[k]!, corners[k + 3]!, corners[k + 6]!) > x1 ||
+          Math.min(corners[k + 1]!, corners[k + 4]!, corners[k + 7]!) > y1 ||
+          Math.min(corners[k + 2]!, corners[k + 5]!, corners[k + 8]!) > z1 ||
+          Math.max(corners[k]!, corners[k + 3]!, corners[k + 6]!) < x0 ||
+          Math.max(corners[k + 1]!, corners[k + 4]!, corners[k + 7]!) < y0 ||
+          Math.max(corners[k + 2]!, corners[k + 5]!, corners[k + 8]!) < z0
+        )
+          continue
+        const da = signedPlaneDistance(planes, t, a[0], a[1], a[2])
+        const db = signedPlaneDistance(planes, t, b[0], b[1], b[2])
+        if (!((da > by && db > by) || (da < -by && db < -by))) return false
+      }
+    }
+    return true
   }
 
   /**
@@ -618,6 +689,49 @@ function solidAngle(c: Float64Array, t: number, px: number, py: number, pz: numb
     (bx * cx + by * cy + bz * cz) * la
   return 2 * Math.atan2(det, den)
 }
+
+type Point = readonly [number, number, number]
+
+/** What rounding may take from a distance to a plane (mm; far more than it does). */
+const PLANE_SLACK = 1e-6
+/** Below this part of its longest edge squared, twice a triangle's area says nothing of its normal. */
+const THIN = 1e-6
+
+/** Unit normal and offset of each triangle (`MeshBvh.planes`). */
+function planesOf(c: Float64Array, n: number): Float64Array {
+  const out = new Float64Array(4 * n)
+  for (let t = 0; t < n; t++) {
+    const o = 9 * t
+    const ux = c[o + 3]! - c[o]!,
+      uy = c[o + 4]! - c[o + 1]!,
+      uz = c[o + 5]! - c[o + 2]!
+    const vx = c[o + 6]! - c[o]!,
+      vy = c[o + 7]! - c[o + 1]!,
+      vz = c[o + 8]! - c[o + 2]!
+    const x = uy * vz - uz * vy,
+      y = uz * vx - ux * vz,
+      z = ux * vy - uy * vx
+    const l = Math.sqrt(x * x + y * y + z * z)
+    // the third edge is no longer than the other two together
+    if (!(l > THIN * 4 * Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz)))
+      continue
+    out[4 * t] = x / l
+    out[4 * t + 1] = y / l
+    out[4 * t + 2] = z / l
+    out[4 * t + 3] = (x * c[o]! + y * c[o + 1]! + z * c[o + 2]!) / l
+  }
+  return out
+}
+
+/** The distance of p to the plane of triangle `t`, positive in front (0: no plane to trust). */
+function signedPlaneDistance(p: Float64Array, t: number, x: number, y: number, z: number): number {
+  const o = 4 * t
+  return p[o]! * x + p[o + 1]! * y + p[o + 2]! * z - p[o + 3]!
+}
+
+/** No point of triangle `t` is nearer to p than this, but for `PLANE_SLACK`. */
+const planeDistance = (p: Float64Array, t: number, x: number, y: number, z: number): number =>
+  Math.abs(signedPlaneDistance(p, t, x, y, z))
 
 function boxDistance2(b: Float64Array, node: number, x: number, y: number, z: number): number {
   const o = node * 6

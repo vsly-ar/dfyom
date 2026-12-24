@@ -65,6 +65,70 @@ describe('MeshBvh.within', () => {
   })
 })
 
+describe('MeshBvh skips triangles by their planes and boxes, never a wrong one (DF1409)', () => {
+  let seed = 3
+  const next = (by: number): number =>
+    ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * by
+  const point = (by: number): [number, number, number] => [next(by), next(by), next(by)]
+  /** Triangles of every kind: large ones, needles, some without area. */
+  const soup: number[] = []
+  for (let t = 0; t < 120; t++) {
+    const [a, b, c] = [point(20), point(20), point(20)]
+    const on = 0.5 + next(0.4)
+    const thin = [1, 1, 1e-3, 1e-7, 0][t % 5]!
+    // the third corner as good as on the edge of the other two
+    soup.push(...a, ...b, ...c.map((x, k) => a[k]! + (b[k]! - a[k]!) * on * (1 - thin) + x * thin))
+  }
+  const mesh = new MeshBvh(soup)
+  /** The distance to triangle `t`, near enough, from points all over it. */
+  const sampled = (t: number, p: readonly number[]): number => {
+    const n = 60
+    let best = Infinity
+    for (let i = 0; i <= n; i++)
+      for (let j = 0; i + j <= n; j++) {
+        const at = [0, 1, 2].map(
+          (k) =>
+            soup[9 * t + k]! +
+            ((soup[9 * t + 3 + k]! - soup[9 * t + k]!) * i) / n +
+            ((soup[9 * t + 6 + k]! - soup[9 * t + k]!) * j) / n,
+        )
+        best = Math.min(best, Math.hypot(at[0]! - p[0]!, at[1]! - p[1]!, at[2]! - p[2]!))
+      }
+    return best
+  }
+
+  it('closest is no farther than any point of any triangle, and within agrees', () => {
+    for (let i = 0; i < 40; i++) {
+      const p = point(25)
+      const { distance, triangle } = mesh.closest(...p)
+      let least = Infinity
+      for (let t = 0; t < mesh.triangles; t++) least = Math.min(least, sampled(t, p))
+      expect(distance).toBeLessThanOrEqual(least + 1e-9)
+      // the points lie at most an edge / 60 apart
+      expect(distance).toBeGreaterThan(least - 1.2)
+      expect(mesh.isWithin(triangle, ...p, distance)).toBe(true)
+      expect(mesh.within(...p, distance)).toBeGreaterThanOrEqual(0)
+      expect(mesh.within(...p, distance * (1 - 1e-9))).toBe(-1)
+    }
+  })
+
+  it('a clear segment has no point within the distance', () => {
+    let clear = 0
+    for (let i = 0; i < 3000; i++) {
+      const a = point(25)
+      const d = point(2)
+      const b = [a[0] + d[0], a[1] + d[1], a[2] + d[2]] as const
+      const r = 0.05 + Math.abs(next(1))
+      if (!mesh.clear(a, b, r)) continue
+      clear++
+      for (let f = 0; f <= 1; f += 0.05)
+        expect(mesh.within(a[0] + f * d[0], a[1] + f * d[1], a[2] + f * d[2], r)).toBe(-1)
+    }
+    expect(clear).toBeGreaterThan(300)
+    expect(new MeshBvh([]).clear([0, 0, 0], [1, 0, 0], 1)).toBe(true)
+  })
+})
+
 describe('MeshBvh.signedDistance', () => {
   const box = new MeshBvh(boxSoup(20, 10, 5))
 

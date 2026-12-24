@@ -190,6 +190,40 @@ describe('withSolids', () => {
     },
   )
 
+  it('a scope frees its own when it ends, and uses what lies round it', () => {
+    kernel
+      .withSolids((s) => {
+        const make = (p: typeof s) =>
+          expectOk(p.fromMesh(box(2, 2, 2), expectOk(p.reserveOriginalId())))
+        const outer = make(s)
+        const before = kernel.liveObjects()
+        let inner: typeof outer | undefined
+        const left = s.scope((k) => {
+          inner = make(k)
+          return k.scope((q) => q.subtract(outer, inner!).andThen((x) => q.volume(x)))
+        })
+        expect(expectOk(left)).toBeCloseTo(0, 9)
+        expect(kernel.liveObjects()).toBe(before)
+        expectErrCode(s.volume(inner!), 'internal.unexpected')
+        expect(expectOk(s.volume(outer))).toBeCloseTo(8, 9)
+        // the arena outside does not take what is made in an open scope
+        s.scope((k) => {
+          expectErrCode(s.volume(make(k)), 'internal.unexpected')
+          return Ok(undefined)
+        }).unwrap()
+        expect(() =>
+          s.scope((k) => {
+            make(k)
+            throw new Error('bug')
+          }),
+        ).toThrow('bug')
+        expect(kernel.liveObjects()).toBe(before)
+        return Ok(undefined)
+      })
+      .unwrap()
+    expect(kernel.liveObjects()).toBe(0)
+  })
+
   it('rejects a solid used outside its arena', () => {
     const leaked = expectOk(
       kernel.withSolids((s) => s.fromMesh(box(1, 1, 1), expectOk(s.reserveOriginalId()))),

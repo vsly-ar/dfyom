@@ -221,7 +221,14 @@ One boolean piece can hold several deviations that hang together by a film under
 - A thin but real deviation (a floor 0.15 mm too high, with or without its hole) deviates everywhere, so it stays one region of its whole size.
 - **Limits.** The film within reach of a deviation (its size + the threshold) is counted with it. A piece whose surface that does not deviate could hide at most 5 % of its volume as film is taken whole. Two deviations that really meet are one region.
 - **How the volume is cut.** Only a piece that may hold a film is cut by boxes round what deviates. It is built from its own triangles when that keeps its volume within 1e-5 of it; the kernel's clean-up of thin places can change it more, and then it is cut out of the boolean result by its box and taken from the connected solids there. Taking the whole result apart costs its number of solids times its size.
-- **Cost:** what this adds to a compare, and what is left to save, is DF1409 in [hardening.md](../plans/hardening.md).
+- **What keeps it cheap (DF1409).** Every shortcut is exact: it answers only what it can prove, and else the full way decides. Three quarters of the time is the kernel's booleans, so they come last and small:
+  - A triangle of the result that lies within the threshold of one triangle of the other surface has no samples; triangles of a mesh are skipped by their planes before a distance is taken.
+  - Two samples are joined without steps between them when no triangle of the other surface comes near the way.
+  - A deviation whose samples alone cover the whole piece is not cut, and a piece with most of the result's triangles is cut out of it at once, not built first.
+  - On a sheet, a slot is one prism with a hole; the tabs are cut from the part, not from the extra material; a point of the reference well inside a part of the sheet says that it is the reference's; and the reference is not subtracted beyond the slots when, seen from above, it surely does not reach there.
+  - The order of the booleans for the part's own extra material stays `(design − reference) ∩ own`: another order triangulates the result differently, which moves samples and with them the regions.
+  - Each stage frees its solids when it ends (`SolidPort.scope`, [geometry.md](../architecture/geometry.md#wasm-lifetime-and-ownership)).
+- **Cost** and what is left to save: DF1409 in [hardening.md](../plans/hardening.md).
 
 ### Overlay (UI)
 

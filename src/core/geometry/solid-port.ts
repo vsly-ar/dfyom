@@ -62,6 +62,12 @@ export interface SolidPort {
    * solid and its original id completely (docs/architecture/geometry.md#wasm-lifetime-and-ownership).
    */
   kept(key: string, make: () => AppResult<KeptSolid>): AppResult<KeptSolid>
+  /**
+   * An arena within this one: what `fn` makes through its port is freed when it returns, not only
+   * at the end of the evaluation, which keeps the memory peak of many steps down. The solids of
+   * this arena can be used in it; its own not after it.
+   */
+  scope<T>(fn: (solids: SolidPort) => AppResult<T>): AppResult<T>
 }
 
 /** A solid with the original id its triangles carry. */

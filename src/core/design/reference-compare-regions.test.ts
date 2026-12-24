@@ -113,6 +113,22 @@ describe('regions have the size of what deviates (DF1398)', () => {
     expect(shut.below.volume).toBeLessThan(0.01)
   })
 
+  it('a floor just over the threshold too deep, with ribs across it, is one region', async () => {
+    const [deep, block] = [0.11, box(0, 0, 100, 60, -T, 0)]
+    const pocket = (floor: number) =>
+      box(10, 10, 90, 50, floor, 1).subtract(box(10, 29, 85, 31, -T, 1))
+    const c = await compare(block.subtract(pocket(-5 - deep)), block.subtract(pocket(-5)))
+    expect(c.pieces).toHaveLength(1)
+    complete(c)
+    const [g] = c.pieces
+    expect(g!.kind).toBe('missing')
+    near(g!.maxDev, deep, 0.01)
+    near(g!.volume, (80 * 40 - 75 * 2) * deep, 0.01)
+    expect(size(g!)[0]).toBeCloseTo(80, 3)
+    expect(size(g!)[2]).toBeCloseTo(deep, 3)
+    expect(c.below.volume).toBeLessThan(0.01)
+  })
+
   it('chamfers cut too small and a hole left out near them: a region each', async () => {
     const film = 0.05
     const [L, W] = [100, 60]
