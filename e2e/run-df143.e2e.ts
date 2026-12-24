@@ -164,9 +164,10 @@ test('Probe Z without the probe check (DF244), then a limit hit while jogging: U
       { timeout: 10_000, intervals: [500] },
     )
     .toBe(true)
-  // 3 mm X+ from where it stopped: at most 3 mm past that last report
+  // X+ from where it stopped: the little way until the switch let go (which raises ALARM:1 again),
+  // then the 3 mm; at most twice the distance (docs/modes/run-machine.md#unlock-and-back-off-df143)
   expect(backedOff).toBeGreaterThan(x - 10)
-  expect(backedOff).toBeLessThanOrEqual(x + 3 + 0.001)
+  expect(backedOff).toBeLessThanOrEqual(x + 2 * 3 + 0.001)
   await expect.poll(machineX).toBeCloseTo(backedOff - 1, 2)
   await expect(machine.getByText('Idle')).toBeVisible()
 
