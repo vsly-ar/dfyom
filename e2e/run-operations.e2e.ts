@@ -367,16 +367,19 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   // its spin-up and lead-in outlasted the Done check)
   await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
 
+  const continueSlowed = async (): Promise<void> => {
+    if (!(await waits().isVisible())) return
+    await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
+    await bridgeCall(page, 'run.override.set', { feed: 10 })
+    await continueWait()
+  }
+
   // in the second operation (after its tool change) the first one is done
   await expect
     .poll(
       async () => {
         // one look: the wait can open between two, and continued unslowed (CI run 48561922098)
-        if (await waits().isVisible()) {
-          await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
-          await bridgeCall(page, 'run.override.set', { feed: 10 })
-          await continueWait()
-        }
+        await continueSlowed()
         const text = await card.textContent().catch(() => '')
         // DF667: the card reads Pass 2 from the tool change's line, before its wait opens; the
         // wait's modal then hid the list from the a11y tree (CI run 48969551505)
@@ -385,12 +388,16 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
       { timeout: 180_000 },
     )
     .toContain('Pass 2 of 2')
-  await expect(list.getByRole('button', { name: / Done(,|$)/, includeHidden: true })).toHaveCount(
-    1,
-    {
-      timeout: 60_000,
-    },
-  )
+  // the card can read Pass 2 just before the wait opens: its modal then empties the rows' names
+  await expect
+    .poll(
+      async () => {
+        await continueSlowed()
+        return list.getByRole('button', { name: / Done(,|$)/, includeHidden: true }).count()
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(1)
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
   await bridgeCall(page, 'run.override.set', { feed: 100 })
