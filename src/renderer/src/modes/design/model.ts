@@ -146,6 +146,7 @@ export function shapeArgs(shape: OperationShapeDTO): Record<string, unknown> {
     return {
       kind: 'named',
       shapeId: shape.shapeId,
+      ...(shape.moreShapeIds === undefined ? {} : { moreShapeIds: shape.moreShapeIds }),
       center,
       ...rotation,
       ...(shape.mirror === true ? { mirror: true } : {}),

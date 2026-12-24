@@ -23,9 +23,23 @@ const at = (topic: keyof typeof DESIGN_ARTICLES, anchor: string) => ({
 const operationTips = {
   /** DF234 LZ7 (design-mark.md § UI). */
   markFill: {
-    what: 'Outline traces the shape’s edges or paths; Fill covers its area with laser lines.',
-    why: 'Power, speed, passes and the line interval are the laser pass’s, set in Plan.',
+    what: 'Outline traces edges and paths; Fill covers the areas with laser lines and traces the open paths.',
+    why: 'Power, speed and line interval are set in Plan.',
     more: at('mark', 'fill'),
+  },
+  /** DF1364 (design-mark.md § Several shapes). */
+  markOpenPaths: {
+    what: 'Lines with no area: Fill has nothing to cover there, so the laser traces them after the areas.',
+    more: at('mark', 'fill'),
+  },
+  markShapes: {
+    what: 'Drawn as one, each at its place; position, scale and rotation are of all together.',
+    why: 'Enter edits the chosen one, Delete takes it out of the mark.',
+    more: at('mark', 'several-shapes'),
+  },
+  markAddShape: {
+    what: 'Draws one more of the part’s shapes, a new one or a drawing’s; what the mark draws already stays in place.',
+    more: at('mark', 'several-shapes'),
   },
   on: {
     what: 'The [[face-target|face]] the operation starts from; depths are measured down from it.',
@@ -2029,6 +2043,14 @@ export const designMessages = {
       fills: { outline: 'Outline', fill: 'Fill' },
       /** Fill on open paths (`dfm.markFillOpen`): disabled with this reason. */
       fillOpen: 'open paths have no area to fill',
+      /** DF1364: a fill beside open paths, and the list of a mark's shapes. */
+      openPaths: 'Open paths',
+      traced: (n: number) => `${n} · traced`,
+      shapes: 'Drawn shapes',
+      removeShape: 'Remove from mark',
+      addShape: 'Add shape',
+      addShapePlaceholder: 'Choose…',
+      addShapeFull: (max: number) => `Up to ${max} shapes`,
     },
     /** DF145: a facing's region (design.md § Facing region). */
     region: 'Region',
@@ -2135,11 +2157,15 @@ export const designMessages = {
       /** DF49: imports a drawing and uses its first shape here (ui.md § Import SVG where it is looked for). */
       importSvg: 'Import drawing…',
       importUsed: (op: string, shape: string) => `${op} now cuts ${shape}.`,
-      /** DF1362: a laser mark draws; `left`: the drawing's other shapes. */
-      importDrawn: (op: string, shape: string, left: number) =>
-        left === 0
-          ? `${op} now draws ${shape}.`
-          : `${op} now draws ${shape}. A mark draws one shape: ${left} more ${left === 1 ? 'is' : 'are'} in the part’s shapes.`,
+      /** A laser mark draws them all (DF1364); `left`: those over the limit. */
+      importDrawn: (op: string, shape: string, drawn: number, left: number) =>
+        left > 0
+          ? `${op} now draws ${drawn} shapes, the most a mark takes: ${left} more ${left === 1 ? 'is' : 'are'} in the part’s shapes.`
+          : drawn === 1
+            ? `${op} now draws ${shape}.`
+            : `${op} now draws ${drawn} shapes as one.`,
+      /** DF1364: a mark that draws several. */
+      several: (n: number) => `${n} shapes`,
       importNotUsed: (op: string, shape: string) =>
         `${op} could not use ${shape}; the reason shows at its Shape field.`,
       usedBy: (n: number) => (n === 0 ? 'Not used' : `Used by ${n}`),

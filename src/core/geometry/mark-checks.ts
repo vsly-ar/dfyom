@@ -5,6 +5,7 @@
  * (`dfm.markFillOpen`). Pure, headless.
  * Doc: docs/modes/design-mark.md#checks-dfm
  */
+import { Ok } from '../../shared/result'
 import type { Region2dPort } from './2d/port'
 import { chainBounds, type Bounds2, type Region } from './2d/model'
 import { adjacentStockFaces, localStock } from './face'
@@ -54,20 +55,24 @@ function bounds(op: MarkOp): Bounds2 | undefined {
   return b
 }
 
-/** What the mark draws as a region: its area, or its paths as thin lines. */
-function drawn(op: MarkOp, port: Region2dPort): Region | undefined {
-  let out: Region = { pieces: [] }
-  for (const s of op.shapes) {
-    const o = shapeOutline(s)
-    const r = o.kind === 'path' ? port.offsetPath(o.path, PATH_WIDTH / 2) : undefined
-    const u =
-      r === undefined
-        ? port.union(out, (o as { region: Region }).region)
-        : r.andThen((x) => port.union(out, x))
-    if (u.isErr()) return undefined
-    out = u.unwrap()
-  }
-  return out
+const apart = (a: Bounds2 | undefined, b: Bounds2 | undefined): boolean =>
+  a !== undefined &&
+  b !== undefined &&
+  (a.max[0] < b.min[0] - PATH_WIDTH ||
+    b.max[0] < a.min[0] - PATH_WIDTH ||
+    a.max[1] < b.min[1] - PATH_WIDTH ||
+    b.max[1] < a.min[1] - PATH_WIDTH)
+
+/** Whether a shape of the mark lies over `region`: its area, or its path as a thin line. */
+function over(s: MarkOp['shapes'][number], region: Region, port: Region2dPort): boolean {
+  const o = shapeOutline(s)
+  const elements =
+    o.kind === 'path' ? o.path.elements : o.region.pieces.flatMap((p) => p.outer.elements)
+  // DF1364: a logo has hundreds of strokes; most are nowhere near
+  if (apart(chainBounds(elements), chainBounds(region.pieces.flatMap((p) => p.outer.elements))))
+    return false
+  const drawn = o.kind === 'path' ? port.offsetPath(o.path, PATH_WIDTH / 2) : Ok(o.region)
+  return drawn.andThen((r) => port.intersect(r, region)).mapOr(false, (x) => x.pieces.length > 0)
 }
 
 /**
@@ -139,18 +144,14 @@ export function markChecks(
       ),
     )
   if (port !== undefined && op.plane === undefined) {
-    const mine = drawn(op, port)
     const dir = op.direction ?? '+z'
     for (const o of all) {
       if (o.id === op.id || o.plane !== undefined || (o.direction ?? '+z') !== dir) continue
       const r = removal(o, stock)
       // the cut must start at or above the mark's surface and go below it
       if (r === undefined || r.top < op.onZ - EPS || r.floor > op.onZ - EPS) continue
-      const hit =
-        r.region === 'face'
-          ? mine === undefined || mine.pieces.length > 0
-          : mine !== undefined &&
-            port.intersect(mine, r.region).mapOr(false, (x) => x.pieces.length > 0)
+      const cut = r.region
+      const hit = cut === 'face' ? op.shapes.length > 0 : op.shapes.some((s) => over(s, cut, port))
       if (!hit) continue
       out.push(
         warn(

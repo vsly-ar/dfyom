@@ -45,18 +45,61 @@ export function operationsUsingShape(
     for (const area of [sh.pattern?.area, sh.engraving?.area])
       if ((area as { shapeId?: unknown } | undefined)?.shapeId === shapeId) ids.add(sh.id)
   }
-  const named = (s: unknown) => {
-    const n = s as { kind?: unknown; shapeId?: unknown } | undefined
-    return n?.kind === 'named' && ids.has(n.shapeId as string)
+  return part.operations.filter((op) => placedIn(op).some((id) => ids.has(id))).map((op) => op.id)
+}
+
+/** What an operation places: the ids of its named shapes, a Line's paths and a region's too. */
+function placedIn(op: PartLike['operations'][number]): string[] {
+  const of = (s: unknown): string[] => {
+    const n = s as { kind?: unknown; shapeId?: string; moreShapeIds?: string[] } | undefined
+    return n?.kind === 'named' && n.shapeId !== undefined
+      ? [n.shapeId, ...(n.moreShapeIds ?? [])]
+      : []
   }
-  return part.operations
-    .filter(
-      (op) =>
-        named(op.shape) ||
-        named((op.region as { shape?: unknown } | undefined)?.shape) ||
-        (op.paths ?? []).some((p) => ids.has((p as { shapeId?: string }).shapeId ?? '')),
-    )
-    .map((op) => op.id)
+  return [
+    ...of(op.shape),
+    ...of((op.region as { shape?: unknown } | undefined)?.shape),
+    ...(op.paths ?? []).flatMap((p) => (p as { shapeId?: string }).shapeId ?? []),
+  ]
+}
+
+const counts = new WeakMap<object, ReadonlyMap<string, number>>()
+
+/**
+ * How many operations use each shape (`operationsUsingShape(part, id).length` for all at once, in
+ * one walk): a picker lists the hundreds of shapes a line-art drawing brings (DF1364). Kept per
+ * part record; a shape nothing uses is absent.
+ */
+export function shapeUseCounts(part: PartLike): ReadonlyMap<string, number> {
+  const known = counts.get(part)
+  if (known !== undefined) return known
+  const byId = new Map((part.shapes ?? []).map((s) => [s.id, s]))
+  const out = new Map<string, number>()
+  for (const op of part.operations) {
+    const used = new Set<string>()
+    for (const id of placedIn(op)) {
+      // the shape and what it offsets, by any chain
+      const queue = [id]
+      for (let x = queue.pop(); x !== undefined; x = queue.pop()) {
+        if (used.has(x)) continue
+        used.add(x)
+        for (const i of byId.get(x)?.items ?? [])
+          if (i.kind === 'offset' && typeof i.shapeId === 'string') queue.push(i.shapeId)
+      }
+      // an owned pattern's cell, an engraving's motif, the boundary of either
+      const { pattern, engraving } = byId.get(id) ?? {}
+      const cell = (pattern?.cell as { shapeId?: unknown } | undefined)?.shapeId
+      const motif = (engraving?.motif as { shapeIds?: unknown } | undefined)?.shapeIds
+      const areas = [pattern?.area, engraving?.area].map(
+        (a) => (a as { shapeId?: unknown } | undefined)?.shapeId,
+      )
+      for (const x of [cell, ...(Array.isArray(motif) ? motif : []), ...areas])
+        if (typeof x === 'string') used.add(x)
+    }
+    for (const id of used) out.set(id, (out.get(id) ?? 0) + 1)
+  }
+  counts.set(part, out)
+  return out
 }
 
 /**

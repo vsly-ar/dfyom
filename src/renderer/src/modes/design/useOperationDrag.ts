@@ -166,9 +166,10 @@ export function operationDragTarget(
   const held = heldValues(dto.shape)
   const loops =
     shape.kind === 'named' && port !== undefined
-      ? shapeLoops(op.shape, face.w, { port, shapes: loaded.part.shapes }).map((l) =>
-          l.map((p) => [p[0], p[1]] as const),
-        )
+      ? shapeLoops(op.shape, face.w, { port, shapes: loaded.part.shapes }).map((l) => {
+          const flat = l.map((p) => [p[0], p[1]] as const)
+          return l.open ? Object.assign(flat, { open: true as const }) : flat
+        })
       : undefined
   // named as the position fields are: X and Y on the top, else u and v
   const axes = axisNames(face.direction)

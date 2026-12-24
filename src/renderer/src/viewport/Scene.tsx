@@ -32,6 +32,7 @@ import { isOutlined, vertexColours, type Palette, type Rgb, type SurfaceState } 
 import {
   CREASE_ANGLE_DEG,
   expandMesh,
+  loopSegments,
   surfaceAtFace,
   triangleCount,
   type Box,
@@ -785,21 +786,20 @@ function FindingRings({
   const invalidate = useThree((s) => s.invalidate)
   useEffect(() => invalidate(), [loops, invalidate])
   const warning = useMemo(() => colour(c), [c])
+  const points = useMemo(() => loopSegments(loops), [loops])
   return (
     <group userData={{ [tag]: true }}>
-      {loops
-        .filter((l) => l.length >= 2)
-        .map((l, i) => (
-          <Line
-            key={i}
-            points={[...l, l[0]!].map((p) => [p[0], p[1], p[2]] as [number, number, number])}
-            color={warning}
-            lineWidth={2}
-            depthTest={false}
-            renderOrder={5}
-            raycast={noRaycast}
-          />
-        ))}
+      {points.length === 0 ? null : (
+        <Line
+          points={points as unknown as [number, number, number][]}
+          segments
+          color={warning}
+          lineWidth={2}
+          depthTest={false}
+          renderOrder={5}
+          raycast={noRaycast}
+        />
+      )}
     </group>
   )
 }
@@ -815,14 +815,7 @@ function LiveOutline({
   useEffect(() => invalidate(), [loops, invalidate])
   // one line object for every loop: a long text has hundreds, and one each costs a draw call and a
   // material rebuilt per keystroke (docs/modes/text.md#limits)
-  const points = useMemo(
-    () =>
-      loops.flatMap((l) => {
-        const n = l.length < 2 ? 0 : l.open ? l.length - 1 : l.length
-        return Array.from({ length: n }, (_, i) => [l[i]!, l[(i + 1) % l.length]!]).flat()
-      }),
-    [loops],
-  )
+  const points = useMemo(() => loopSegments(loops), [loops])
   const shade = useMemo(() => colour(c), [c])
   if (points.length === 0) return null
   return (

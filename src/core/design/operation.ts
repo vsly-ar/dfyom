@@ -77,6 +77,11 @@ export type Shape =
       readonly anchor: Anchor
       /** A shape of the part (`Part.shapes`); a dangling id is `input.malformed` on load. */
       readonly shapeId: string
+      /**
+       * DF1364, a mark only: shapes drawn with `shapeId` as one, placed by their common box
+       * (docs/modes/design-mark.md#several-shapes-df1364).
+       */
+      readonly moreShapeIds?: readonly string[]
       readonly rotation: Option<Quantity>
       /** Flips the shape frame's x before rotating. */
       readonly mirror: boolean
@@ -86,6 +91,13 @@ export type Shape =
        */
       readonly scale?: number
     }
+
+/** The named shapes a placement draws, the first one first (a mark may have several, DF1364). */
+export const namedIds = (s: {
+  readonly shapeId: string
+  readonly moreShapeIds?: readonly string[] | undefined
+}): readonly string[] =>
+  s.moreShapeIds === undefined ? [s.shapeId] : [s.shapeId, ...s.moreShapeIds]
 
 /** The rotation of a shape in degrees (0 for circles and absent rotations). */
 export const shapeRotation = (s: Shape): number =>
@@ -1108,6 +1120,7 @@ function shapeFromDTO(s: OperationShapeDTO): AppResult<Shape> {
       center: center.unwrap(),
       anchor,
       shapeId: s.shapeId,
+      ...(s.moreShapeIds === undefined ? {} : { moreShapeIds: s.moreShapeIds }),
       rotation: rotation.unwrap(),
       mirror: s.mirror === true,
       ...(s.scale === undefined ? {} : { scale: s.scale }),
@@ -1504,6 +1517,7 @@ function shapeToDTO(s: Shape): OperationShapeDTO {
     return {
       kind: 'named',
       shapeId: s.shapeId,
+      ...(s.moreShapeIds === undefined ? {} : { moreShapeIds: [...s.moreShapeIds] }),
       center,
       ...anchor,
       ...rotation,
@@ -1730,17 +1744,27 @@ export function frameFromDTO(dto: PartDTO['frame']): AppResult<PartFrame | undef
 }
 
 /**
+ * Where each shape is in the part's record, read once and only when asked: a mark may place
+ * hundreds (DF1364), each looked up through a command's draft.
+ */
+function shapeIndex(dto: Pick<PartDTO, 'shapes'>): () => ReadonlyMap<string, number> {
+  let index: Map<string, number> | undefined
+  return () => (index ??= new Map((dto.shapes ?? []).map((s, k) => [s.id, k])))
+}
+
+/**
  * The named shapes the part's operations reference, loaded (design-v0.3.md#persistence): a
  * `named` shape whose `shapeId` does not exist makes the part `input.malformed` (corruption,
  * never repaired). Shapes nothing references are not loaded (shapes.md#implementation-k2).
  */
 function referencedShapes(dto: PartDTO): AppResult<ReadonlyMap<string, NamedShape>> {
   const out = new Map<string, NamedShape>()
+  const at = shapeIndex(dto)
   const results: AppResult<unknown>[] = []
   dto.operations.forEach((op, i) => {
     for (const { id, path } of placedShapeIds(op)) {
       if (out.has(id)) continue
-      const k = dto.shapes?.findIndex((s) => s.id === id) ?? -1
+      const k = at().get(id) ?? -1
       if (k < 0) {
         results.push(
           fail('input.malformed', `${op.id} places shape ${id}, which the part does not have`, {
@@ -1835,10 +1859,11 @@ export function shapesOf(
   dto: Pick<PartDTO, 'shapes'>,
 ): AppResult<ReadonlyMap<string, NamedShape>> {
   const out = new Map<string, NamedShape>()
+  const at = shapeIndex(dto)
   for (const op of ops) {
     for (const { id, path } of placedShapeIds(op)) {
       if (out.has(id)) continue
-      const k = dto.shapes?.findIndex((s) => s.id === id) ?? -1
+      const k = at().get(id) ?? -1
       if (k < 0)
         return fail(
           'input.malformed',
@@ -1864,7 +1889,7 @@ export function shapesOf(
 
 /**
  * The named shapes an operation (model or record) places, with the path of each `shapeId`: a
- * pocket's or profile's `named` shape, every path of a Line (engraved-patterns.md E1).
+ * pocket's, profile's or mark's `named` shape (a mark's further ones too), every path of a Line (engraved-patterns.md E1).
  */
 export function placedShapeIds(
   op: OperationDTO | Operation,
@@ -1873,11 +1898,13 @@ export function placedShapeIds(
     return op.paths.flatMap((p, i) =>
       'shapeId' in p ? [{ id: p.shapeId, path: ['paths', i, 'shapeId'] }] : [],
     )
-  // DF234 LZ7: a mark's too
-  if (
-    (op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'mark') &&
-    op.shape.kind === 'named'
-  )
+  // DF234 LZ7: a mark's too, all of them (DF1364)
+  if (op.kind === 'mark' && op.shape.kind === 'named')
+    return namedIds(op.shape).map((id, i) => ({
+      id,
+      path: i === 0 ? ['shape', 'shapeId'] : ['shape', 'moreShapeIds', i - 1],
+    }))
+  if ((op.kind === 'pocket' || op.kind === 'profile') && op.shape.kind === 'named')
     return [{ id: op.shape.shapeId, path: ['shape', 'shapeId'] }]
   // DF145: a facing's shape region
   const region = op.kind === 'facing' ? op.region : undefined

@@ -7,6 +7,7 @@
 // "Snap" toggle and the snap grid setting) and the reference section on that face.
 // Doc: docs/conventions/ui.md#shape-editor, #shape-editor-window-df94, docs/architecture/shapes.md#where-the-2d-layer-runs
 import { useMemo, useState } from 'react'
+import { namedIds } from '../../../../core/design/operation'
 import { maxCornerRadius } from '../../../../core/design/shape-items'
 import type { UnitSystem } from '../../../../core/project/document'
 import {
@@ -101,7 +102,7 @@ export function faceContext(
   const loaded = part?.loaded
   if (loaded === undefined || part?.table === undefined || port === undefined) return null
   const op = loaded.part.operations.find(
-    (o) => placesShape(o) && o.shape.kind === 'named' && o.shape.shapeId === shapeId,
+    (o) => placesShape(o) && o.shape.kind === 'named' && namedIds(o.shape).includes(shapeId),
   )
   if (!placesShape(op)) return null
   const placement = shapePlacement(port, op.shape, loaded.part.shapes)

@@ -2,7 +2,8 @@
 // inspectors in the built app. Add › Mark › Shape › Import drawing…: the mark draws the logo as one
 // shape and drags in the 3D view. Add › Engraved pattern in a part without a shape: Motif › Shapes ›
 // Import drawing… takes the closed and the open shape, one is removed and added again.
-// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df1362-<name>-dark.png.
+// DF1364: a line-art logo of 200 and more open strokes and a few areas is one mark, dragged and
+// planned as one. Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df1362-<name>-dark.png.
 // Docs: docs/modes/design-mark.md#ui, docs/modes/engraved-patterns.md#ui
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -124,6 +125,215 @@ test('a mark follows an SVG imported from its shape picker @design @import', asy
   await page.mouse.up()
   await page.keyboard.up('Control')
   await expect.poll(async () => (await shape())!.center.map((c) => c.source)).not.toEqual(before)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+/**
+ * A line-art badge as a drawing program writes it, 80 × 50 mm: a filled sun with rays, three
+ * hatched peaks, trees and water in open strokes, a filled star each side.
+ */
+function lineArt(): string {
+  const f = (v: number) => v.toFixed(2)
+  const strokes: string[] = []
+  const line = (...p: number[][]) =>
+    strokes.push(`M ${p.map(([x, y]) => `${f(x!)} ${f(y!)}`).join(' L ')}`)
+  // the sun's rays
+  for (let k = 0; k <= 16; k++) {
+    const a = Math.PI + (k * Math.PI) / 16
+    const [c, s] = [Math.cos(a), Math.sin(a)]
+    const far = k % 2 === 0 ? 13 : 11
+    line([40 + 8 * c, 20 + 8 * s], [40 + far * c, 20 + far * s])
+  }
+  // peaks: an outline and hatching down the right flank of each
+  for (const [x, top, half] of [
+    [22, 16, 14],
+    [58, 14, 15],
+    [40, 22, 11],
+  ] as const) {
+    const foot = top + half * 1.2
+    line([x - half, foot], [x - half / 3, top + half * 0.5], [x, top], [x + half, foot])
+    for (let k = 1; k < 14; k++) {
+      const y = top + (k * (foot - top)) / 14
+      const edge = x + ((y - top) * half) / (foot - top)
+      line([edge, y], [edge - half * 0.09 * Math.min(k, 6), y + half * 0.12])
+    }
+  }
+  // trees: a trunk and branches
+  for (let i = 0; i < 9; i++) {
+    const x = 10 + i * 7.5
+    const top = 32 + (i % 3)
+    line([x, top], [x, 41])
+    for (let k = 1; k < 6; k++)
+      for (const side of [-1, 1])
+        line([x, top + k * 1.3], [x + side * k * 0.45, top + k * 1.3 + 0.9])
+  }
+  // water: rows of short waves
+  for (let row = 0; row < 4; row++)
+    for (let i = 0; i < 14 - row * 2; i++) {
+      const [x, y] = [12 + row * 4 + i * 4, 43 + row * 2]
+      strokes.push(`M ${f(x)} ${f(y)} q 0.9 -1.2 1.7 0 t 1.7 0`)
+    }
+  const star = (x: number, y: number) =>
+    Array.from({ length: 10 }, (_, k) => {
+      const [a, r] = [(k * Math.PI) / 5 - Math.PI / 2, k % 2 === 0 ? 2.6 : 1.1]
+      return `${f(x + r * Math.cos(a))},${f(y + r * Math.sin(a))}`
+    }).join(' ')
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="50mm" viewBox="0 0 80 50">' +
+    `<circle cx="40" cy="14" r="5"/><polygon points="${star(5, 25)}"/><polygon points="${star(75, 25)}"/>` +
+    `<g fill="none" stroke="#000" stroke-width="0.3">${strokes.map((d) => `<path d="${d}"/>`).join('')}</g></svg>`
+  )
+}
+
+test('a line-art logo of open strokes and areas is one mark, to its laser toolpath (DF1364) @design @import @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const { page, part, inspector, add, choose, importIt } = await board(dfyom, lineArt())
+  await add('Mark')
+  await choose('Shape', 'Import drawing…')
+  await importIt(/^Mark 1 now draws \d+ shapes as one\.$/)
+  type Drawn = { shapeId: string; moreShapeIds?: string[]; center: { source: string }[] }
+  const mark = async () => {
+    const op = (await part()).operations[0]!
+    return op.kind === 'mark' ? { fill: op.fill, shape: op.shape as unknown as Drawn } : null
+  }
+  const all = (await part()).shapes!.length
+  expect(all).toBeGreaterThan(200)
+  expect((await mark())!.shape.moreShapeIds).toHaveLength(all - 1)
+  await expect(inspector.getByRole('combobox', { name: 'Shape', exact: true })).toHaveText(
+    `${all} shapes`,
+  )
+  await inspector.getByRole('radio', { name: 'Fill' }).click()
+  // the sun and the stars are one shape of areas, every other one a stroke
+  await expect(inspector.getByText(`${all - 1} · traced`)).toBeVisible()
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await viewport.focus()
+  await page.keyboard.press('1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top\./)
+  await page.waitForTimeout(600)
+  await shoot(page, 'line-art-design')
+
+  // one stroke out of the mark and back: the others stay where they are
+  const list = inspector.getByRole('listbox', { name: 'Drawn shapes' })
+  await list.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Delete')
+  await expect.poll(async () => (await mark())!.shape.moreShapeIds?.length).toBe(all - 2)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await mark())!.shape.moreShapeIds?.length).toBe(all - 1)
+
+  // dragged by its middle: all of it moves
+  const before = (await mark())!.shape.center.map((c) => c.source)
+  const box = (await viewport.boundingBox())!
+  await viewport.focus()
+  await page.mouse.move(box.x + 40, box.y + box.height / 2)
+  await page.keyboard.down('Control')
+  const grip = page.locator('[data-op-grip="move"]')
+  await expect(grip).toBeVisible()
+  const g = (await grip.boundingBox())!
+  const at = { x: g.x + g.width / 2, y: g.y + g.height / 2 }
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 20, at.y + 8, { steps: 6 })
+  await shoot(page, 'line-art-drag')
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await expect
+    .poll(async () => (await mark())!.shape.center.map((c) => c.source))
+    .not.toEqual(before)
+
+  // Plan: one laser fill that traces the strokes too, generated without a finding of the laser
+  const machine = await call<{ id: string }>(page, 'library.machine.add', {
+    values: {
+      name: 'Laser router',
+      controller: 'grbl',
+      travel: { x: '400', y: '400', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      laser: {
+        name: 'IR 2 W',
+        power: '2 W',
+        wavelength: '1064',
+        offset: { x: '-45', y: '2' },
+        focusBelowNose: '45',
+        focusDistance: '25',
+        spotSize: '0.1',
+        presets: [{ name: 'Marks', power: '60%', speed: '300', passes: 1 }],
+      },
+    },
+  })
+  const partId = (await part()).id
+  // a small pocket beside it: Plan's simulation plays a setup with a tool
+  await call(page, 'library.tool.add', {
+    values: {
+      name: 'Flat 6',
+      type: 'flatEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '50',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [
+        {
+          name: 'Plywood',
+          materialClass: 'sheetGood',
+          spindleSpeed: '18000',
+          feedRate: '1500',
+          plungeRate: '400',
+          stepdown: '2',
+          stepover: '2.4',
+        },
+      ],
+    },
+  })
+  await call(page, 'design.pocket.add', {
+    partId,
+    shape: { kind: 'rectangle', center: ['7', '7'], length: '8', width: '8', cornerRadius: '4' },
+    depth: '1',
+  })
+  await call(page, 'project.apply')
+  const { planId } = await call<{ planId: string }>(page, 'plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  type Plan = { plan: { setups: { operations: { id: string; designOperationIds: string[] }[] }[] } }
+  const { plan } = await call<Plan>(page, 'plan.get', { planId })
+  const planned = plan.setups.flatMap((x) => x.operations)
+  const [marked, milled] = ['mark1', 'pocket1'].map(
+    (id) => planned.find((x) => x.designOperationIds.includes(id))!.id,
+  )
+  await call(page, 'plan.operation.update', { planId, planOperationId: milled, stickout: '30' })
+  await call(page, 'plan.operation.update', {
+    planId,
+    planOperationId: marked,
+    passes: [{ params: { laserPreset: 'Marks' } }],
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByRole('button', { name: /^Export/ })).toBeEnabled({ timeout: 60_000 })
+  const { warnings } = await call<{ warnings: { code: string }[] }>(page, 'plan.warning.list', {
+    planId,
+  })
+  expect(warnings.filter((w) => w.code === 'plan.laser')).toEqual([])
+  await navigator
+    .getByRole('button', { name: /^Mark 1/ })
+    .first()
+    .click()
+  await page.waitForTimeout(600)
+  await shoot(page, 'line-art-plan')
+  // the simulation at the end of the setup: every stroke burnt
+  await page.getByRole('radio', { name: 'Simulation', exact: true }).click()
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await bar.getByRole('radio', { name: 'Setup' }).click()
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  await bar.getByRole('slider', { name: 'Time' }).press('End')
+  await page.waitForTimeout(1500)
+  await shoot(page, 'line-art-simulation')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

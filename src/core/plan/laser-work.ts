@@ -7,7 +7,7 @@
 import { toGeometryInput } from '../design/geometry-input'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
-import { regionLoops, type Region } from '../geometry/2d/model'
+import { chainBounds, regionLoops, type Bounds2, type Region } from '../geometry/2d/model'
 import { hatch, hatchRows, type Segment } from '../geometry/hatch'
 import { flattenLine, lineChains } from '../geometry/line'
 import type { PartGeometryInput, Vec2 } from '../geometry/model'
@@ -111,8 +111,9 @@ export function laserDrawing(
   const shapes = (geometry(plan, port)?.operations ?? []).filter((g) => ids.has(g.id))
   const lines: LaserPath[] = []
   const areas: Vec2[][][] = []
-  // DF234 LZ7: a mark's open paths (a fill has nothing to hatch there)
+  // DF234 LZ7, DF1364: a filled mark's open paths have nothing to hatch: traced after its lines
   let open = 0
+  let closed = 0
   for (const g of shapes) {
     const place = faceToSetup(plan, setup, g.direction)
     if (place === undefined) continue
@@ -134,8 +135,9 @@ export function laserDrawing(
         const ring = flattenLoop(chain, 'shrink').points
         path(closed ? ring : [...ring, chain.elements.at(-1)!.b], closed)
       }
-    } else if (g.kind === 'mark')
+    } else if (g.kind === 'mark') {
       // DF234 LZ7: its outlines and paths traced, or its areas hatched (docs/modes/design-mark.md#plan)
+      const filled: Region[] = []
       for (const s of g.shapes) {
         const o = shapeOutline(s)
         if (o.kind === 'path') {
@@ -144,15 +146,19 @@ export function laserDrawing(
           path([...ring, o.path.elements.at(-1)!.b], false)
         } else if (work.type === 'laserLine')
           for (const l of regionLoops(o.region)) path(flattenLoop(l, 'shrink').points, true)
-        else
-          for (const piece of inset(o.region, spot / 2, port).pieces)
-            areas.push(
-              regionLoops({ pieces: [piece] }).map((l) =>
-                flattenLoop(l, 'shrink').points.map((p) => place(p)),
-              ),
-            )
+        else {
+          closed++
+          filled.push(o.region)
+        }
       }
-    else if (g.kind === 'facing' && g.region === undefined)
+      for (const region of joined(filled, port))
+        for (const piece of inset(region, spot / 2, port).pieces)
+          areas.push(
+            regionLoops({ pieces: [piece] }).map((l) =>
+              flattenLoop(l, 'shrink').points.map((p) => place(p)),
+            ),
+          )
+    } else if (g.kind === 'facing' && g.region === undefined)
       areas.push([[[0, 0], [size[0], 0], size, [0, size[1]]]])
     else if (g.kind === 'pocket' || g.kind === 'facing') {
       const o = g.kind === 'facing' ? shapeOutline(g.region!) : undefined
@@ -183,7 +189,7 @@ export function laserDrawing(
     }
   }
   const none = { paths: [], probe: [], step: PROBE.step }
-  if (areas.length === 0 && open > 0)
+  if (areas.length === 0 && open > 0 && closed === 0)
     return {
       ...none,
       refusal: {
@@ -192,7 +198,7 @@ export function laserDrawing(
         message: `${name}: open paths have no area to fill: trace them as an outline`,
       },
     }
-  if (areas.length === 0) return { ...none, refusal: beside(name) }
+  if (areas.length === 0 && lines.length === 0) return { ...none, refusal: beside(name) }
   const rings = areas.flat()
   const { interval } = fill
   if (interval === undefined)
@@ -236,19 +242,23 @@ export function laserDrawing(
         ),
       )
     : []
-  const count = hatched.length + outlines.reduce((n, p) => n + p.points.length - 1, 0)
+  // DF1364: the open paths beside the areas, in the same pass
+  const traced = nearestFirst(lines)
+  const count =
+    hatched.length + [...outlines, ...traced].reduce((n, p) => n + p.points.length - 1, 0)
   if (count > LASER_STROKES_MAX)
     return { ...none, refusal: tooDense(name, count, 'strategy.lineInterval') }
-  if (hatched.length === 0) return { ...none, refusal: beside(name) }
+  if (hatched.length + traced.length === 0) return { ...none, refusal: beside(name) }
   const step = Math.max(PROBE.step, Math.max(size[0], size[1]) / PROBE.across)
   const probed = interval >= step ? hatched : clip(hatch(rings, { ...o, interval: step }))
   return {
     paths: [
       ...hatched.map((points) => ({ points, closed: false, lead: fill.overscan })),
       ...outlines,
+      ...traced,
     ],
     // a thin area may have lines only between the coarse ones
-    probe: probed.length === 0 ? hatched : probed,
+    probe: [...(probed.length === 0 ? hatched : probed), ...traced.flatMap(strokesOf)],
     step,
   }
 }
@@ -271,6 +281,39 @@ function inset(region: Region, d: number, port: Region2dPort | undefined): Regio
   if (port === undefined || !(d > 0)) return region
   return port.offset(region, d).mapOr(region, (r) => r)
 }
+
+/**
+ * Areas of separate shapes (DF1364), those over each other joined: the hatch counts its rings
+ * even-odd, so a place two shapes share would stay empty.
+ */
+function joined(regions: readonly Region[], port: Region2dPort | undefined): Region[] {
+  if (port === undefined) return [...regions]
+  const out: { region: Region; box: Bounds2 }[] = []
+  for (const region of regions) {
+    let box = chainBounds(region.pieces.flatMap((p) => p.outer.elements))
+    if (box === undefined) continue
+    let one = region
+    for (let i = out.length - 1; i >= 0; i--) {
+      const o = out[i]!
+      if (!touch(o.box, box)) continue
+      const u = port.union(o.region, one)
+      if (u.isErr()) continue
+      one = u.unwrap()
+      box = {
+        min: [Math.min(o.box.min[0], box.min[0]), Math.min(o.box.min[1], box.min[1])],
+        max: [Math.max(o.box.max[0], box.max[0]), Math.max(o.box.max[1], box.max[1])],
+      }
+      out.splice(i, 1)
+      // the joined box may reach one already passed
+      i = out.length
+    }
+    out.push({ region: one, box })
+  }
+  return out.map((o) => o.region)
+}
+
+const touch = (a: Bounds2, b: Bounds2): boolean =>
+  a.min[0] <= b.max[0] && b.min[0] <= a.max[0] && a.min[1] <= b.max[1] && b.min[1] <= a.max[1]
 
 /** The path's straight pieces. */
 export const strokesOf = (p: Pick<LaserPath, 'points'>): Segment[] =>

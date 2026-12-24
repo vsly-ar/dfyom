@@ -27,7 +27,9 @@ import { regionRange } from '../geometry/slope'
 import {
   isGeneralShape,
   isInlinePath,
+  namedIds,
   shapeRotation,
+  type Anchor,
   type Operation,
   type Part,
   type Shape,
@@ -36,6 +38,7 @@ import type { PatternDefinition } from './pattern/layout'
 import type { ShapeDefinition } from './shape'
 import {
   definitionOf,
+  resolveDefinition,
   resolveShape,
   shapeChains,
   type AnyShapeDefinition,
@@ -150,6 +153,8 @@ export const shapeOrientation = (s: Shape): Orientation => ({
 export interface OrientedShape {
   readonly shape: ResolvedShape
   readonly bounds: Bounds2
+  /** Each shape of a mark of several (DF1364); `shape` is then every chain of them. */
+  readonly members?: readonly ResolvedShape[]
 }
 
 /** Entries kept per port (as the resolve cache). */
@@ -218,10 +223,109 @@ export function orientedShape(
   return r
 }
 
+/** Groups kept per port: one entry holds every shape of a mark. */
+const GROUP_CACHE_SIZE = 8
+const groups = new WeakMap<Region2dPort, Map<string, AppResult<OrientedShape>>>()
+
+/** The box around boxes. */
+const around = (all: readonly Bounds2[]): Bounds2 => {
+  const [first, ...rest] = all
+  if (first === undefined) return { min: [0, 0], max: [0, 0] }
+  let [x0, y0, x1, y1] = [...first.min, ...first.max]
+  for (const { min, max } of rest) {
+    x0 = Math.min(x0, min[0])
+    y0 = Math.min(y0, min[1])
+    x1 = Math.max(x1, max[0])
+    y1 = Math.max(y1, max[1])
+  }
+  return { min: [x0, y0], max: [x1, y1] }
+}
+
+/**
+ * The shapes of a mark of several (DF1364): each oriented about the origin of its own coordinates,
+ * which they share, so they keep their places to each other; `bounds` is their common box. Cached
+ * as one entry: hundreds of strokes would push every other shape out of the shapes' caches.
+ * Doc: docs/modes/design-mark.md#several-shapes-df1364
+ */
+function orientedGroup(
+  port: Region2dPort,
+  ids: readonly string[],
+  s: Extract<Shape, { kind: 'named' }>,
+  shapes: Part['shapes'],
+): AppResult<OrientedShape> {
+  const defs: AnyShapeDefinition[] = []
+  for (const shapeId of ids) {
+    const def = shapeDefinition({ ...s, shapeId }, shapes)
+    if (def.isErr()) return def
+    defs.push(def.unwrap())
+  }
+  const o = shapeOrientation(s)
+  let cache = groups.get(port)
+  if (cache === undefined) groups.set(port, (cache = new Map()))
+  const key = `${o.rotation}|${o.mirror ? 1 : 0}|${o.scale ?? 1}|${ids.join()}|${JSON.stringify(defs)}`
+  const hit = cache.get(key)
+  if (hit !== undefined) {
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit
+  }
+  const before = trapCount(port)
+  const r = ((): AppResult<OrientedShape> => {
+    const members: OrientedShape[] = []
+    for (const [i, def] of defs.entries()) {
+      const one = resolveDefinition(port, def).map((resolved) => orient(resolved, o))
+      if (one.isErr()) return Err(one.unwrapErr().prefixIssues('shapes', ids[i]!))
+      members.push(one.unwrap())
+    }
+    return Ok({
+      shape: { kind: 'paths', paths: members.flatMap((m) => shapeChains(m.shape)) },
+      bounds: around(members.map((m) => m.bounds)),
+      members: members.map((m) => m.shape),
+    })
+  })()
+  if (!keepable(port, before)) return r
+  cache.set(key, r)
+  if (cache.size > GROUP_CACHE_SIZE) cache.delete(cache.keys().next().value as string)
+  return r
+}
+
+/**
+ * An operation's shape resolved and oriented (`orientedShape`), with every shape of a mark of
+ * several. Issues of a named shape are prefixed with its id.
+ */
+export function orientedPlacement(
+  port: Region2dPort,
+  s: Shape,
+  shapes: Part['shapes'],
+): AppResult<OrientedShape> {
+  if (s.kind === 'named' && s.moreShapeIds !== undefined)
+    return orientedGroup(port, namedIds(s), s, shapes)
+  return shapeDefinition(s, shapes).andThen((def) =>
+    orientedShape(port, def, shapeOrientation(s)).mapErr((e) =>
+      s.kind === 'named' ? e.prefixIssues('shapes', s.shapeId) : e,
+    ),
+  )
+}
+
+/** A point of a box by the anchor (min, centre, max per axis). */
+const anchorPoint = (b: Bounds2, a: Anchor): Vec2 => [
+  a.u === 'min' ? b.min[0] : a.u === 'max' ? b.max[0] : (b.min[0] + b.max[0]) / 2,
+  a.v === 'min' ? b.min[1] : a.v === 'max' ? b.max[1] : (b.min[1] + b.max[1]) / 2,
+]
+
+/** Where the anchor point of a placement's box lies in the shapes' own (oriented) coordinates. */
+export const anchorInShape = (
+  port: Region2dPort,
+  s: Shape,
+  shapes: Part['shapes'],
+): AppResult<Vec2> => orientedPlacement(port, s, shapes).map((o) => anchorPoint(o.bounds, s.anchor))
+
 /** An operation's shape placed in its face frame. */
 export interface PlacedShape {
   /** Region or open path relative to `centre`, numbered (design-v0.3.md#surfaces). */
   readonly outline: ResolvedShape
+  /** Each shape of a mark of several (DF1364), relative to `centre`; else absent. */
+  readonly members?: readonly ResolvedShape[]
   /** Centre of the placed bounding box, `[u, v]` in the face frame (mm). */
   readonly centre: Vec2
   /** Size of the placed bounding box along `u` and `v` (mm). */
@@ -248,14 +352,9 @@ export function placeShape(
    */
   cut?: { readonly shape: Shape; readonly shapes: Part['shapes'] },
 ): AppResult<PlacedShape> {
-  const def = shapeDefinition(s, shapes)
-  if (def.isErr()) return def
-  const o = orientedShape(port, def.unwrap(), shapeOrientation(s))
-  if (o.isErr()) {
-    const e = s.kind === 'named' ? o.unwrapErr().prefixIssues('shapes', s.shapeId) : o.unwrapErr()
-    return Err(e.withContext(WHERE))
-  }
-  const { bounds } = o.unwrap()
+  const o = orientedPlacement(port, s, shapes)
+  if (o.isErr()) return Err(o.unwrapErr().withContext(WHERE))
+  const { bounds, members } = o.unwrap()
   let shape = o.unwrap().shape
   if (cut !== undefined) {
     const cutDef = shapeDefinition(cut.shape, cut.shapes)
@@ -274,13 +373,18 @@ export function placeShape(
     s.center[1].canonical - half(s.anchor.v, size[1]),
   ]
   const shift: Vec2 = [-mid[0], -mid[1]]
-  const outline: ResolvedShape =
-    shape.kind === 'region'
-      ? { kind: 'region', region: translateRegion(shape.region, shift) }
-      : shape.kind === 'path'
-        ? { kind: 'path', path: translatePath(shape.path, shift) }
-        : { kind: 'paths', paths: shape.paths.map((p) => translatePath(p, shift)) }
-  return Ok({ outline, centre, size })
+  const moved = (r: ResolvedShape): ResolvedShape =>
+    r.kind === 'region'
+      ? { kind: 'region', region: translateRegion(r.region, shift) }
+      : r.kind === 'path'
+        ? { kind: 'path', path: translatePath(r.path, shift) }
+        : { kind: 'paths', paths: r.paths.map((p) => translatePath(p, shift)) }
+  return Ok({
+    outline: moved(shape),
+    ...(members === undefined ? {} : { members: members.map(moved) }),
+    centre,
+    size,
+  })
 }
 
 /** Placed extents as exact rationals for re-anchoring (rounded to 1e-9 mm). */

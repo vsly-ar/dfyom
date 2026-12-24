@@ -7,7 +7,7 @@
 // Doc: docs/conventions/ui.md#inventory-v01, #design-and-plan-controls-v02
 import { Icon } from '../icons/Icon'
 import { Select as RadixSelect } from 'radix-ui'
-import { useId, type Ref } from 'react'
+import { useId, useState, type Ref } from 'react'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import { FieldTag } from '../Field/field-tag'
 import styles from './Select.module.css'
@@ -36,6 +36,9 @@ export function groupOptions<O extends { group?: string }>(
   }
   return groups
 }
+
+/** Options a closed list keeps mounted, so typing on the closed control still finds one. */
+const MOUNTED_MAX = 60
 
 export interface SelectProps<V extends string> {
   options: readonly SelectOption<V>[]
@@ -150,19 +153,21 @@ export function Select<V extends string>({
 }: SelectProps<V>): React.JSX.Element {
   const container = usePortalContainer()
   const item = itemOf(onHighlight)
+  // Radix mounts a closed list too (for the value's text): hundreds of a line-art drawing's shapes
+  // with their previews are mounted when it opens, closed only the value (DF1364)
+  const [open, setOpen] = useState(false)
+  const lazy = !open && options.length > MOUNTED_MAX && value !== undefined
+  const mounted = lazy ? options.filter((o) => o.value === value) : options
   return (
     <RadixSelect.Root
       {...(value !== undefined ? { value } : {})}
       {...(defaultValue !== undefined ? { defaultValue } : {})}
       {...(onValueChange ? { onValueChange: (v: string) => onValueChange(v as V) } : {})}
-      {...(onOpenChange || onHighlight
-        ? {
-            onOpenChange: (open: boolean) => {
-              if (!open) onHighlight?.(null)
-              onOpenChange?.(open)
-            },
-          }
-        : {})}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) onHighlight?.(null)
+        onOpenChange?.(next)
+      }}
       disabled={disabled}
     >
       <RadixSelect.Trigger
@@ -188,7 +193,7 @@ export function Select<V extends string>({
       <RadixSelect.Portal container={container}>
         <RadixSelect.Content className={styles['content']} position="popper" sideOffset={4}>
           <RadixSelect.Viewport className={styles['viewport']}>
-            {groupOptions(options).map((g, i) =>
+            {groupOptions(mounted).map((g, i) =>
               g.group === undefined && i === 0 ? (
                 g.options.map(item)
               ) : g.group === undefined ? (

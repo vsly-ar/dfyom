@@ -18,6 +18,17 @@ export type Vec3 = readonly [number, number, number]
  */
 export type OutlineLoop = readonly Vec3[] & { readonly open?: true }
 
+/**
+ * The lines of several loops as point pairs, a closed one back to its start, an open one not: one
+ * line object draws them all (a line-art logo has hundreds, DF1364).
+ */
+export function loopSegments<P>(loops: readonly (readonly P[] & { readonly open?: true })[]): P[] {
+  return loops.flatMap((l) => {
+    const n = l.length < 2 ? 0 : l.open ? l.length - 1 : l.length
+    return Array.from({ length: n }, (_, i) => [l[i]!, l[(i + 1) % l.length]!]).flat()
+  })
+}
+
 /** Axis-aligned box in the part frame (mm). */
 export interface Box {
   readonly min: Vec3

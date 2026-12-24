@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   expandMesh,
+  loopSegments,
   meshBounds,
   meshOperations,
   meshVolume,
@@ -185,5 +186,12 @@ describe('meshVolume', () => {
       surfaces: ['stock.top'],
     }
     expect(meshVolume(solid)).toBeCloseTo(4)
+  })
+})
+
+describe('loopSegments', () => {
+  it('a closed loop returns to its start, an open one does not (DF1364)', () => {
+    const open = Object.assign(['a', 'b', 'c'], { open: true as const })
+    expect(loopSegments([['p', 'q', 'r'], open, ['x']]).join('')).toBe('pqqrrpabbc')
   })
 })
