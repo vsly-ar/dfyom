@@ -266,16 +266,49 @@ test('a line-art logo of open strokes and areas is one mark, to its laser toolpa
     },
   })
   const partId = (await part()).id
+  // a small pocket beside it: Plan's simulation plays a setup with a tool
+  await call(page, 'library.tool.add', {
+    values: {
+      name: 'Flat 6',
+      type: 'flatEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '50',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [
+        {
+          name: 'Plywood',
+          materialClass: 'sheetGood',
+          spindleSpeed: '18000',
+          feedRate: '1500',
+          plungeRate: '400',
+          stepdown: '2',
+          stepover: '2.4',
+        },
+      ],
+    },
+  })
+  await call(page, 'design.pocket.add', {
+    partId,
+    shape: { kind: 'rectangle', center: ['7', '7'], length: '8', width: '8', cornerRadius: '4' },
+    depth: '1',
+  })
   await call(page, 'project.apply')
   const { planId } = await call<{ planId: string }>(page, 'plan.create', {
     partId,
     machineLibraryItemId: machine.id,
   })
-  type Plan = { plan: { setups: { operations: { id: string }[] }[] } }
+  type Plan = { plan: { setups: { operations: { id: string; designOperationIds: string[] }[] }[] } }
   const { plan } = await call<Plan>(page, 'plan.get', { planId })
+  const planned = plan.setups.flatMap((x) => x.operations)
+  const [marked, milled] = ['mark1', 'pocket1'].map(
+    (id) => planned.find((x) => x.designOperationIds.includes(id))!.id,
+  )
+  await call(page, 'plan.operation.update', { planId, planOperationId: milled, stickout: '30' })
   await call(page, 'plan.operation.update', {
     planId,
-    planOperationId: plan.setups.flatMap((x) => x.operations)[0]!.id,
+    planOperationId: marked,
     passes: [{ params: { laserPreset: 'Marks' } }],
   })
   await page.keyboard.press('ControlOrMeta+2')
@@ -293,9 +326,13 @@ test('a line-art logo of open strokes and areas is one mark, to its laser toolpa
     .click()
   await page.waitForTimeout(600)
   await shoot(page, 'line-art-plan')
+  // the simulation at the end of the setup: every stroke burnt
   await page.getByRole('radio', { name: 'Simulation', exact: true }).click()
-  await expect(page.getByRole('radio', { name: 'Simulation', exact: true })).toBeChecked()
-  await page.waitForTimeout(3000)
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await bar.getByRole('radio', { name: 'Setup' }).click()
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  await bar.getByRole('slider', { name: 'Time' }).press('End')
+  await page.waitForTimeout(1500)
   await shoot(page, 'line-art-simulation')
   expect(dfyom.rendererErrors).toEqual([])
 })
