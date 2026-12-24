@@ -176,12 +176,21 @@ export class Field {
   }
   /** The columns whose centre lies under a flat tool of `radius` at (x, y). */
   under(x: number, y: number, radius: number, visit: (k: number) => void): void {
+    // (every point of every program comes through here: no hypot, no column outside the sheet)
     const c = this.cell
-    for (let j = Math.floor((y - radius) / c); j <= (y + radius) / c; j++)
-      for (let i = Math.floor((x - radius) / c); i <= (x + radius) / c; i++) {
-        if (i < 0 || j < 0 || i >= this.nx || j >= this.ny) continue
-        if (Math.hypot((i + 0.5) * c - x, (j + 0.5) * c - y) < radius) visit(j * this.nx + i)
+    const [i0, i1] = [
+      Math.max(0, Math.floor((x - radius) / c)),
+      Math.min(this.nx - 1, (x + radius) / c),
+    ]
+    const j1 = Math.min(this.ny - 1, (y + radius) / c)
+    for (let j = Math.max(0, Math.floor((y - radius) / c)); j <= j1; j++) {
+      const dy = (j + 0.5) * c - y
+      const room = radius * radius - dy * dy
+      for (let i = i0; i <= i1; i++) {
+        const dx = (i + 0.5) * c - x
+        if (dx * dx < room) visit(j * this.nx + i)
       }
+    }
   }
   /** Cuts one motion; how many columns it lowered. */
   cut(m: Motion, radius: number): number {

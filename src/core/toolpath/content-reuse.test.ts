@@ -11,8 +11,10 @@ import { contentKey, toolpathId } from './content-key'
 import type { Toolpath } from './model'
 
 const SMALL = { pockets: 3, drills: 1, length: 160, width: 120 }
+/** One pocket beside another, for what a single edit cuts again. */
+const TWO = { pockets: 2, drills: 1, length: 130, width: 85 }
 
-async function counted() {
+async function counted(size = SMALL) {
   const inner = createInProcessWorkers({ region2d: () => Ok(port), solids: loadManifold })
   const tasks: string[] = []
   const workers: WorkerPort = {
@@ -21,7 +23,7 @@ async function counted() {
       return inner.run(task, input, ctl)
     },
   }
-  const p = await queryPlan(SMALL, workers)
+  const p = await queryPlan(size, workers)
   const toolpaths = () =>
     p.ops().map((o) => {
       const got = p.query('plan.toolpath.get', { planOperationId: o.id }) as {
@@ -185,7 +187,7 @@ describe('toolpaths kept by what they are made of (DF1351)', () => {
   )
 
   it('a rename cuts nothing, a pocket’s depth that pocket only', async () => {
-    const t = await counted()
+    const t = await counted(TWO)
     const first = await t.after()
     expect(first.cuts).toBeGreaterThanOrEqual(t.p.ops().length)
     const renamed = await t.after(

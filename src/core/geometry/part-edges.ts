@@ -8,6 +8,7 @@
  * Pure, headless: runs in the geometry worker inside `evaluatePart`.
  */
 import type { Element } from './2d/model'
+import { feetBeside, type FootSegment } from './edge-walls'
 import { DIRECTION, DIRECTIONS, faceFrame, STOCK_FACE, type Direction } from './face'
 import {
   unapplyPlacement,
@@ -43,6 +44,11 @@ export interface PartEdge {
    * open end. Only when one of the walls bends or meets another.
    */
   readonly foot?: readonly [readonly Vec2[], readonly Vec2[]]
+  /**
+   * DF1342: the feet of the walls that rise from the height of the face near the edge, as far as the
+   * widest bevel of the part goes, in plan view (face frame). Absent = none.
+   */
+  readonly beside?: readonly FootSegment[]
   /**
    * The edge in the face frame of `direction` (w along the normal, 0 at the stock's face), the air
    * on its left seen from the tool. A line has its two ends, an arc points within the chord
@@ -107,9 +113,10 @@ export function partEdges(mesh: LabelledPart, input: PartGeometryInput): PartEdg
 
 /**
  * Every edge of the solid, waste included: it depends only on the operations already cut, while
- * `withoutWaste` reads the outlines of the whole part.
+ * `withoutWaste` reads the outlines of the whole part. `reach`: how far beside an edge walls are
+ * looked for (mm).
  */
-export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEdge[] {
+export function solidEdges(mesh: LabelledPart, input: PartGeometryInput, reach = 0): PartEdge[] {
   const { positions: pos, indices, triangleSurface, surfaces } = mesh
   const never = neverEdge(input)
   const skip = surfaces.map(never)
@@ -154,6 +161,9 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
       else known.push(w)
     }
   }
+  // the feet of all walls but those of offcuts, whatever they rise from
+  const walls: { p: Vec3; q: Vec3; n: Vec3; other: Vec3 }[] = []
+  const offcut = surfaces.map((id) => surfaceParts(id).role === 'offcut')
   forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
     const t = Math.floor(h / 3)
     const u = Math.floor(twin / 3)
@@ -173,6 +183,8 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
     const e: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
     const turn = dot(cross(n1, n2), e)
     if (turn < 0) {
+      if (reach > 0 && !offcut[s1]! && !offcut[s2]!)
+        walls.push({ p: at(vi), q: at(vj), n: n1, other: n2 })
       if (!skip[s1]! && planar[s1] !== undefined) rises(s1, vi, vj)
       if (!skip[s2]! && planar[s2] !== undefined) rises(s2, vi, vj)
     }
@@ -200,6 +212,27 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
 
   const seen = sight(mesh, normals)
   const out: PartEdge[] = []
+  /** The walls that rise from the height of a face, in its face frame; kept per face. */
+  const feetAt = new Map<string, FootSegment[]>()
+  const feetOn = (face: number, d: Direction, plane: PlaneShape): FootSegment[] => {
+    const key = `${face} ${d}`
+    const known = feetAt.get(key)
+    if (known !== undefined) return known
+    const frame = faceFrame(d, input.stock)
+    const flat = (p: Vec3): Vec2 => {
+      const [x, y] = unapplyPlacement(frame, p)
+      return [x, y]
+    }
+    const made = walls
+      .filter(({ p, q }) => [p, q].every((x) => Math.abs(dot(plane.n, x) - plane.c) <= ON_SHAPE))
+      // a triangle lies on the left of its sides: the face's gives the foot with the wall on the right
+      .map(({ p, q, n, other }): FootSegment => {
+        const [a, b] = [flat(p), flat(q)]
+        return dot(n, plane.n) > dot(other, plane.n) ? [a, b] : [b, a]
+      })
+    feetAt.set(key, made)
+    return made
+  }
   for (const key of [...groups.keys()].sort((a, b) => a - b)) {
     const face = key % S
     const wall = Math.floor(key / S) % S
@@ -245,6 +278,7 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
         const foot = closed
           ? undefined
           : ([opens[0] ? [] : footAt(piece.from), opens[1] ? [] : footAt(piece.to)] as const)
+        const beside = feetBeside({ points: local }, feetOn(face, direction, facePlane), reach)
         const element = elementOf(local, piece.shape, frame, closed)
         if (closed) local[local.length - 1] = local[0]!
         out.push({
@@ -254,6 +288,7 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
           ends: closed ? null : [surfaces[ends[0]]!, surfaces[ends[1]]!],
           open: opens,
           ...(foot?.some((f) => f.length > 2) === true ? { foot } : {}),
+          ...(beside.length > 0 ? { beside } : {}),
           points: element?.kind === 'line' ? [local[0]!, local.at(-1)!] : local,
           element,
           length,

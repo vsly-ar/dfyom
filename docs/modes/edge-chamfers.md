@@ -355,12 +355,13 @@ Hardening [DF1169](../plans/hardening-log.md#intake-rows). The refusal stays: th
 
 Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal-real-edges.md#slices)). The evaluation of the plan's part says what became of each chamfer and fillet ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)). One without a bevel, or whose toolpath cannot follow its edge yet, is left out of everything the plan machines, as if it were switched off. It has no toolpath, no tool check and no line in the program; the other operations are generated and exported as before. It stays in the list as **Not cut**, with one warning, `plan.edgeBreak`:
 
-| Rule                           | When                                                                                         | Title             |
-| ------------------------------ | -------------------------------------------------------------------------------------------- | ----------------- |
-| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone         |
-| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone         |
-| `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet  |
-| `unmade` (the rest is cut)     | The bevel of a stretch cannot be made: "30 of 100 mm stay sharp"                             | Edge partly sharp |
+| Rule                           | When                                                                                                                              | Title                |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone                                            | Edge gone            |
+| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                                                         | Edge gone            |
+| `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later")                                      | Edge not cut yet     |
+| `unmade` (the rest is cut)     | The bevel of a stretch cannot be made: "30 of 100 mm stay sharp"                                                                  | Edge partly sharp    |
+| `beside` (it is cut, info)     | [A wall](#a-wall-beside-the-edge) stands nearer to the edge than the bevel is wide: the length, the place and the width that fits | Bevel ends at a wall |
 
 - **Everything else** that the design shows is cut as far as its tool reaches ([stretches](#stretches)), grooves too since DF1299. A stepped chamfer that would be cut elsewhere keeps the rules `height`, `slope`, `step` and `more` (title Not cut in Plan).
 - **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
@@ -377,6 +378,19 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer and fillet breaks with the plan (`plan/edge-runs.ts`), and `planOperationInputs` gives them to its input (`edges`). They enter that operation's own hash, rounded to 0.001 mm, not the chain: other operations keep their toolpaths, and a new evaluation with the same edges changes nothing. The V-bit's toolpath follows them ([stretches](#stretches)). A run recorded before 0.6.70 has no edges in a chamfer's key: [run-operations.md](run-operations.md#a-chamfer-cut-by-an-earlier-version).
 
 **Cut again after an edit** ([C4](cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up)): a run mark keeps the stretches the run cut, so a widened chamfer is cut only for the difference there, and in full where the edge stayed sharp ([which edges a run cut](cut-state.md#which-edges-a-run-cut-df1167)).
+
+### A wall beside the edge
+
+Status: **built** (2026-12-24, [DF1342](../plans/hardening-log.md#intake-rows)). A wall that rises from the face beside the edge, nearer to it than the bevel is wide: a rim 1.5 mm from the wall of a recess, with a bevel of 2.4 mm.
+
+- **The bevel ends at the wall.** The part has the bevel's slope up to the foot of the wall and the wall goes straight on down to it (0.9 mm in the example); nothing is taken off the wall above the face. A V-bit can make this shape: it stands further in the hole and deeper, so that its widest part touches the wall below the face ([DF429](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429) does the same beside a wall just outside the bevel). A bevel wide enough to take a recess's whole floor stays what it was, a [construction surface](construction-surfaces.md).
+- **The toolpath does not stand there yet** ([DF1344](../plans/hardening.md#intake-user-feedback-goes-here)). It keeps the tip on the edge, where the cone would meet the wall, so it [leaves the stretch](#stretches): `plan.chamferPartly` or `plan.chamferNone` says how long it is. Nothing is cut into the wall.
+- **What is said.** `dfm.edgeBreakBeside` in Design and `plan.edgeBreak` (`beside`) in Plan, both info: along which length the bevel ends at a wall, the middle of the longest stretch, and the widest bevel that fits beside the walls, in steps of 0.05 mm. That width is the design's limit: a wide V-bit may need still more room, which `plan.chamferPartly` counts.
+- **A wall the edge ends on** is no wall beside it: the bevel [ends at it](../architecture/geometry.md#bevels-on-the-real-edges). A wall that an arc of the edge runs into at a slant is counted, but not in the width that fits: the bevel ends at it at every width.
+- **A sharp corner** the material goes round is cut by the V-bit turning there; its cone ends at a wall near the corner in the same way.
+- **Fillets** follow the same rule with their radius. A stepped chamfer beside such a wall is [not cut in Plan](#chamfers-a-plan-does-not-cut) (`more`): its end mill follows the loops, not the wall.
+
+In code: `geometry/edge-walls.ts`. Tests: `design/edge-break-walls.test.ts`, `plan/chamfer-ends.test.ts`.
 
 ## Stretches
 

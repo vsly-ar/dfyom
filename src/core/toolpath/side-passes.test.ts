@@ -34,16 +34,23 @@ const port = nodeRegion2d()
 const CELL = 0.05
 const region = (outer: Loop, ...holes: Loop[]): Region => ({ pieces: [{ outer, holes }] })
 
+/** Even-odd; the edges' crossings are kept per row, since a height field is asked row by row. */
 function inside(r: Region): (p: Vec2) => boolean {
   const polys = regionLoops(r).map((l) => flattenLoop(l, 0.001))
+  let row = NaN
+  let xs: number[] = []
   return ([x, y]) => {
+    if (y !== row) {
+      row = y
+      xs = polys.flatMap((pts) =>
+        pts.flatMap((a, i) => {
+          const b = pts[(i + 1) % pts.length]!
+          return a[1] > y !== b[1] > y ? [a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])] : []
+        }),
+      )
+    }
     let odd = false
-    for (const pts of polys)
-      pts.forEach((a, i) => {
-        const b = pts[(i + 1) % pts.length]!
-        if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]))
-          odd = !odd
-      })
+    for (const at of xs) if (x < at) odd = !odd
     return odd
   }
 }
@@ -53,8 +60,8 @@ function inside(r: Region): (p: Vec2) => boolean {
  * low returns cross, independent of the generator's own.
  */
 class SweptPoints {
-  private readonly cells = new Map<string, Vec3[]>()
-  private static key = (x: number, y: number) => `${Math.floor(x / 0.5)} ${Math.floor(y / 0.5)}`
+  private readonly cells = new Map<number, Vec3[]>()
+  private static key = (i: number, j: number) => i * 100_000 + j
   add(from: Vec3, m: Exclude<Move, { kind: 'drill' }>): void {
     const pts: Vec3[] = []
     if (m.kind === 'arc') {
@@ -85,7 +92,7 @@ class SweptPoints {
     // each point counted at the shallower end of its move
     for (const p of pts) {
       const z: Vec3 = [p[0], p[1], Math.max(from[2], m.to[2])]
-      const k = SweptPoints.key(p[0], p[1])
+      const k = SweptPoints.key(Math.floor(p[0] / 0.5), Math.floor(p[1] / 0.5))
       const at = this.cells.get(k)
       if (at === undefined) this.cells.set(k, [z])
       else at.push(z)
@@ -111,21 +118,22 @@ class SweptPoints {
         if (off * off + w * w > r * r) continue
         const x = a[0] + ((b[0] - a[0]) * t - (b[1] - a[1]) * w) / L
         const y = a[1] + ((b[1] - a[1]) * t + (b[0] - a[0]) * w) / L
-        if (!onStock([x, y]) && free([x, y])) continue
-        if (!this.near(x, y, R + 0.05, onStock([x, y]) ? zc : Infinity)) return false
+        const stock = onStock([x, y])
+        if (!stock && free([x, y])) continue
+        if (!this.near(x, y, R + 0.05, stock ? zc : Infinity)) return false
       }
     return true
   }
   private hit: Vec3 | undefined
   private near(x: number, y: number, r: number, zc: number): boolean {
-    const ok = (p: Vec3) => p[2] <= zc + 1e-6 && Math.hypot(p[0] - x, p[1] - y) <= r
+    const ok = (p: Vec3) => p[2] <= zc + 1e-6 && (p[0] - x) ** 2 + (p[1] - y) ** 2 <= r * r
     if (this.hit !== undefined && ok(this.hit)) return true
     const n = Math.ceil(r / 0.5)
     const i0 = Math.floor(x / 0.5)
     const j0 = Math.floor(y / 0.5)
     for (let i = i0 - n; i <= i0 + n; i++)
       for (let j = j0 - n; j <= j0 + n; j++)
-        for (const p of this.cells.get(`${i} ${j}`) ?? [])
+        for (const p of this.cells.get(SweptPoints.key(i, j)) ?? [])
           if (ok(p)) {
             this.hit = p
             return true
@@ -425,7 +433,8 @@ describe('side passes', () => {
     expect(r.out.levels[0]!.passes).toBeGreaterThan(0)
   }, 60_000)
 
-  it('seeded random strips', () => {
+  // a seeded corpus, 26 strips
+  it('seeded random strips', { timeout: 240_000, tags: ['heavy'] }, () => {
     // 25, 35 and 58 were held without need: their rings never reach the air by themselves
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 35, 58]) {
       const rnd = random(seed * 7919)
@@ -451,7 +460,7 @@ describe('side passes', () => {
         x.out.toolpath.passes.flatMap((p) => p.moves).filter((m) => 'role' in m && m.role === 'cut')
       expect(cuts(prove({ ...input, trustSetup: true })), `seed ${seed}`).toEqual(cuts(r))
     }
-  }, 240_000)
+  })
 
   it('a pocket with no open side is held, and nothing moves', () => {
     const out = expectOk(
@@ -524,7 +533,7 @@ describe('side passes', () => {
   describe('DF1142: the steps of a slope open at both ends, a high clamp beside them', () => {
     // the slope falls to the stock's left edge: every level is narrower
     const pocket = (clampAt: number): SidePassInput => {
-      const base = strip({ size: [160, 40], region: region(rect(-9, -9, 15, 58)), R: 3.11 })
+      const base = strip({ size: [160, 26], region: region(rect(-9, -9, 15, 44)), R: 3.11 })
       return {
         ...base,
         heights: { retractHeight: 1, clearanceHeight: 20 },
@@ -532,9 +541,9 @@ describe('side passes', () => {
           levels: [0, 1, 2].map((i) => ({
             z: -1.4 * (i + 1),
             top: -1.4 * i,
-            region: region(rect(-9, -9, 15 - 1.4 * i, 58)),
+            region: region(rect(-9, -9, 15 - 1.4 * i, 44)),
           })),
-          blocked: region(rect(clampAt, 5, 30, 30)),
+          blocked: region(rect(clampAt, 5, 30, 16)),
         },
       }
     }
@@ -597,25 +606,30 @@ describe('side passes', () => {
       }
     }, 60_000)
 
-    it('DF1157: a trusted setup comes down at rapid, but never near the bottom', () => {
-      const off = links(pocket(100))
-      const input = { ...pocket(100), trustSetup: true as const }
-      const on = links(input)
-      expect(on.lifts).toBe(1)
-      expect(on.passes).toEqual(off.passes)
-      expect(on.minutes).toBeLessThan(off.minutes)
-      expect(on.across.get(1) ?? 0).toBeLessThanOrEqual(off.across.get(1) ?? 0)
-      const plunges = (x: SidePassInput) =>
-        expectOk(generateSidePasses(x, port))
-          .toolpath.passes.flatMap((p) => p.moves)
-          .filter((m) => m.kind === 'line' && m.role === 'plunge').length
-      expect(plunges(input)).toBe(0)
-      // a stock hardly thicker than the cut: the last half millimetre to its bottom is fed
-      const thin = { ...input, stock: { ...input.stock, thickness: 4.3 } }
-      prove(thin)
-      // DF1151: once per level, the way to the next pass of the same level stays down
-      expect(plunges(thin)).toBe(1)
-    }, 60_000)
+    // heavy: three strips swept, 3–4 s alone
+    it(
+      'DF1157: a trusted setup comes down at rapid, but never near the bottom',
+      { tags: ['heavy'] },
+      () => {
+        const off = links(pocket(100))
+        const input = { ...pocket(100), trustSetup: true as const }
+        const on = links(input)
+        expect(on.lifts).toBe(1)
+        expect(on.passes).toEqual(off.passes)
+        expect(on.minutes).toBeLessThan(off.minutes)
+        expect(on.across.get(1) ?? 0).toBeLessThanOrEqual(off.across.get(1) ?? 0)
+        const plunges = (x: SidePassInput) =>
+          expectOk(generateSidePasses(x, port))
+            .toolpath.passes.flatMap((p) => p.moves)
+            .filter((m) => m.kind === 'line' && m.role === 'plunge').length
+        expect(plunges(input)).toBe(0)
+        // a stock hardly thicker than the cut: the last half millimetre to its bottom is fed
+        const thin = { ...input, stock: { ...input.stock, thickness: 4.3 } }
+        prove(thin)
+        // DF1151: once per level, the way to the next pass of the same level stays down
+        expect(plunges(thin)).toBe(1)
+      },
+    )
 
     it('DF1157: near workholding a trusted setup lifts over it as before', () => {
       const near = { ...pocket(HOLDER_REACH - 10), trustSetup: true as const }
@@ -631,29 +645,34 @@ describe('side passes', () => {
     }, 60_000)
   })
 
-  it('steady (DF1065): never over the load, the corners left; a level like the one above the same', () => {
-    const pocket = region(rect(10, -9, 45, 21))
-    const base = strip({ size: [65, 30], region: pocket })
-    const input = {
-      ...base,
-      operation: {
-        levels: [
-          { z: -1.5, top: 0, region: pocket },
-          { z: -3, top: -1.5, region: pocket },
-        ],
-      },
-    }
-    const whole = prove(input)
-    const r = prove({ ...input, strategy: { ...base.strategy, steady: true } })
-    nothingHeld(r)
-    const [upper, lower] = r.out.levels
-    expect(lower!.passes).toBe(upper!.passes)
-    expect(regionArea(lower!.swept!)).toBeCloseTo(regionArea(upper!.swept!), 3)
-    // one pass per distance, the corners' passes left out; without it they read up to 90°
-    expect(upper!.passes).toBeLessThan(whole.out.levels[0]!.passes)
-    expect(whole.out.levels[0]!.maxDeg).toBeGreaterThan(upper!.maxDeg + 20)
-    expect(regionArea(upper!.swept!)).toBeLessThan(regionArea(whole.out.levels[0]!.swept!))
-  }, 60_000)
+  // heavy: two pockets swept with the engagement measured, 4 s alone
+  it(
+    'steady (DF1065): never over the load, the corners left; a level like the one above the same',
+    { tags: ['heavy'] },
+    () => {
+      const pocket = region(rect(10, -9, 26, 19))
+      const base = strip({ size: [46, 20], region: pocket })
+      const input = {
+        ...base,
+        operation: {
+          levels: [
+            { z: -1.5, top: 0, region: pocket },
+            { z: -3, top: -1.5, region: pocket },
+          ],
+        },
+      }
+      const whole = prove(input)
+      const r = prove({ ...input, strategy: { ...base.strategy, steady: true } })
+      nothingHeld(r)
+      const [upper, lower] = r.out.levels
+      expect(lower!.passes).toBe(upper!.passes)
+      expect(regionArea(lower!.swept!)).toBeCloseTo(regionArea(upper!.swept!), 3)
+      // one pass per distance, the corners' passes left out; without it they read up to 90°
+      expect(upper!.passes).toBeLessThan(whole.out.levels[0]!.passes)
+      expect(whole.out.levels[0]!.maxDeg).toBeGreaterThan(upper!.maxDeg + 20)
+      expect(regionArea(upper!.swept!)).toBeLessThan(regionArea(whole.out.levels[0]!.swept!))
+    },
+  )
 
   it('refuses a level deeper than its feed is rated for', () => {
     const base = strip({ size: [60, 30], region: region(rect(-9, -9, 78, 14)) })

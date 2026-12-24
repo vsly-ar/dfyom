@@ -10,7 +10,8 @@ import type { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { boxOf, boxesOverlap, geometryChecks, type Box, type ComposedOperation } from './checks'
 import { constructionSurfaces } from './construction'
-import { edgeBreakResult, runKey, type EdgeBreakResult } from './edge-break-bevels'
+import { edgeBreakResult, type EdgeBreakResult } from './edge-break-bevels'
+import { runKey } from './edge-walls'
 import { edgeBreakFindings, sharedStops } from './edge-break-runs'
 import {
   isWallChamfer,
@@ -30,7 +31,7 @@ import {
   type PlacedMesh,
 } from './operations'
 import { AIR_ROLE } from './local-solids'
-import { runBevelSolids, runOfAir } from './run-bevels'
+import { bevelOf, runBevelSolids, runOfAir } from './run-bevels'
 import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { solidStepEdges, type SolidStepEdges } from './step-edges'
@@ -549,6 +550,10 @@ function composeOnce(
         return part
       })
   }
+  // as far beside an edge as walls matter: the widest bevel, in steps, so that the edges are read
+  // again only when it grows past one
+  const widest = Math.max(0, ...[...chamferOf.values()].map((op) => bevelOf(op).width))
+  const reach = WALL_REACH * Math.ceil((widest + 0.01) / WALL_REACH)
   /** The edges of the part so far, in two steps; `null` when its mesh is on no surface somewhere. */
   const readEdges = (part: Solid): AppResult<readonly PartEdge[] | null> => {
     let left = 2
@@ -556,9 +561,10 @@ function composeOnce(
       solids
         .toMesh(part)
         .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables))
-        .andThen((mesh) => step('edge mesh', --left).map(() => solidEdges(mesh, input)))
+        .andThen((mesh) => step('edge mesh', --left).map(() => solidEdges(mesh, input, reach)))
     const known = cutKeys.every((k) => k !== undefined)
-    const r = cache !== undefined && known ? cache.edges(cutKeys.join('\n'), read) : read()
+    const r =
+      cache !== undefined && known ? cache.edges([reach, ...cutKeys].join('\n'), read) : read()
     // the finished part may still be whole: a later operation can cut such triangles away
     if (r.isErr() && r.unwrapErr().code !== 'geometry.evaluation') return Err(r.unwrapErr())
     const runs = r.isErr() ? null : withoutWaste(r.unwrap(), input)
@@ -707,6 +713,9 @@ function composeOnce(
       })),
     )
 }
+
+/** Walls beside the edges are looked for this far, or a multiple of it (mm, DF1342). */
+const WALL_REACH = 5
 
 /** Stands for a chamfer whose bevel is made once its edges are read. */
 const noSolids = (op: ChamferGeometry, input: PartGeometryInput): OperationSolids =>

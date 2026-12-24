@@ -308,3 +308,57 @@ describe('an edge ends at a rounded corner beside a narrow strip (DF1329)', () =
     expect(r.area).toBeLessThan(0.8 * 1.02 * 100)
   }, 60_000)
 })
+
+/** A recess 3 mm deep, and a pocket 50 × 30 on its floor. */
+const recess = (length: string, x = 50): [string, object] => [
+  'pocket',
+  { depth: '3', shape: rect([x, 30], length, '33', { cornerRadius: '4.5' }), on: 'stock.top' },
+]
+const inner: [string, object] = [
+  'pocket',
+  { depth: '9', shape: rect([50, 30], '50', '30', { cornerRadius: '3' }), on: 'pocket1.floor' },
+]
+/** The front side's strip, 1.5 mm wide under a wall 1 mm high. */
+const ledge: [string, object] = [
+  'pocket',
+  { depth: '1', shape: rect([50, 0.75], '200', '21.5'), on: 'stock.top' },
+]
+
+// Before, the bevel of the design went into the wall, and some widths were refused at the export
+describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => {
+  it.each<[string, Features, [string, object], object, number]>([
+    ['two sides, 2.3 mm', [recess('70'), inner], chamfer('pocket2', '2.3'), vbit('4'), 2.3],
+    ['two sides, 2.5 mm', [recess('70'), inner], chamfer('pocket2', '2.5'), vbit('6'), 2.5],
+    ['three sides', [recess('61.5', 54.25), inner], chamfer('pocket2', '2.4'), vbit('6'), 2.4],
+    ['an outline', [ledge, outline('4')], chamfer('profile1', '2.4'), vbit('6'), 2.4],
+  ])('%s: not into the part, and what stays sharp is said', async (_name, f, last, tool, width) => {
+    const r = await cut(CHAMFER, tool, build([...f, last]))
+    expect(r.errors).toEqual([])
+    const { breaks } = r.evaluations!.planState!(r.setup!.d.doc, r.planId!).evaluation!
+    const { beside } = breaks[0]!
+    const { warnings } = r.setup!.query('plan.warning.list', { planId: r.planId! }) as {
+      warnings: { code: string; rule?: string; severity: string; params: Record<string, number> }[]
+    }
+    const tenth = (v: number) => Math.round(v * 10) / 10
+    expect(warnings.filter((w) => w.code === 'plan.edgeBreak')).toMatchObject([
+      { rule: 'beside', severity: 'info', params: { length: tenth(beside!), width: 1.45 } },
+    ])
+    // the V-bit leaves what lies beside the wall, and a little before it (DF1344)
+    const left = warnings.filter((w) => w.code === 'plan.chamferPartly')
+    expect(left).toMatchObject([{ rule: 'wall', severity: 'warning' }])
+    expect(left[0]!.params['sharp']).toBeGreaterThan(beside! - 1)
+    expect(left[0]!.params['sharp']).toBeLessThan(beside! + 20)
+    expect(overPart(r, CHAMFER, width).below).toBeLessThan(0.03)
+  })
+
+  it.each(['2.3', '2.4', '2.5'])(
+    '%s mm with a Ø4: exported, and the walls stand',
+    async (width) => {
+      const r = await replayed([recess('70'), inner], chamfer('pocket2', width), '4')
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      expect(r.p.findings().filter((w) => w.rule === 'cutIntoMaterial')).toEqual([])
+    },
+    60_000,
+  )
+})

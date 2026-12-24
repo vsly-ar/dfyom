@@ -362,7 +362,8 @@ describe('the second early-out (mayHoldAir)', () => {
     return moves
   }
 
-  it('says no only where the sweep finds nothing to trim', () => {
+  // a seeded property loop, 200 plans: 3 s alone
+  it('says no only where the sweep finds nothing to trim', { tags: ['heavy'] }, () => {
     const rnd = rng(1179)
     let no = 0
     let trimmed = 0

@@ -6,13 +6,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { chamfer, pocket, rect, region2d } from '../design/edge-break.fixture'
+import { chamfer, noBevelAt, pocket, rect, region2d } from '../design/edge-break.fixture'
 import type { EvaluationService } from '../design/evaluation'
 import type { EdgeBreakResult } from '../geometry/edge-break-bevels'
+import { loadManifold } from '../geometry/manifold'
+import type { Vec3 } from '../geometry/model'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
 import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
-import { CHAMFER, on, planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
+import { CHAMFER, on, planOf, rim, step, ui, type Features } from './left-out.fixture'
+
+/** On the bevel of the rim's front side. */
+const RIM_FRONT: Vec3 = [50, 19.9, -0.1]
 
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
@@ -34,25 +39,15 @@ const CASES: [rule: string, title: string, features: Features][] = [
       }),
     ],
   ],
-  ['steep', 'its edge is too steep', [...slope(45), chamfer('pocket2', { sides: [0] })]],
+  // (a short slope: its generation tries several depths and widths, DF1159, DF1177)
   [
-    'failed',
-    'its bevel cannot be made',
+    'steep',
+    'its edge is too steep',
     [
-      [
-        'line',
-        {
-          paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }],
-          depth: '5',
-          on: 'stock.top',
-        },
-      ],
-      pocket(1, rect(50, 30, 30, 6.8, 3)),
-      // one stretch only; of the whole edge just this one stays sharp (chamfer-unmade.test.ts)
-      chamfer('line1', {
-        edgeSide: 'left',
-        at: { face: 'pocket1.floor', ends: ['pocket1.corner[2]', 'pocket1.corner[3]'] },
-      }),
+      ['plane.set', { hinge: 'uMin', angle: '45°' }],
+      ['pocket', { depth: '0', slope: 'plane1', shape: rect(5, 30, 10.2, 30, 3) }],
+      ['pocket', { depth: '11', shape: rect(5, 30, 8, 14, 3) }],
+      chamfer('pocket2', { sides: [0] }),
     ],
   ],
   [
@@ -68,37 +63,45 @@ const CASES: [rule: string, title: string, features: Features][] = [
 ]
 
 describe('a chamfer that is not cut (RE4)', () => {
-  it.each(CASES)(
+  const leftOut = async (rule: string, features: Features, solids = loadManifold) => {
+    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))], { solids })
+    const op = p.op()
+    expect(op).toBeDefined()
+    const operations = await p.generate()
+    expect(operations.map((o) => o.planOperationId)).not.toContain(op.id)
+    expect(operations.map((o) => o.status)).not.toContain('failed')
+    expect(operations.length).toBeGreaterThan(0)
+    expect(p.query('plan.toolpath.get', { planOperationId: op.id })).toMatchObject({
+      toolpath: null,
+      stale: false,
+    })
+    // still listed, with that finding and no other
+    const listed = p.query('plan.operation.list') as { operations: { id: string }[] }
+    expect(listed.operations.map((o) => o.id)).toContain(op.id)
+    const own = p.findings().filter((w) => w.planOperationId === op.id)
+    expect(own.map((w) => [w.code, w.severity, w.rule])).toEqual([
+      ['plan.edgeBreak', 'warning', rule],
+    ])
+    expect(p.findings().filter((w) => w.severity === 'error')).toEqual([])
+    // the program is the one of the plan without it
+    const program = await p.export()
+    await p.run('plan.update', { disabled: ['edgeBreak1'] })
+    expect(p.op()).toBeUndefined()
+    expect(moves(program)).toEqual(moves(await p.export()))
+  }
+  const slow = (rule: string) => rule === 'steep'
+  it.each(CASES.filter(([rule]) => !slow(rule)))('%s: %s', (rule, _title, features) =>
+    leftOut(rule, features),
+  )
+  it('failed: its bevel cannot be made', () =>
+    leftOut('failed', [rim, chamfer('pocket1', { sides: [0] })], async () =>
+      (await loadManifold()).map((k) => noBevelAt(k, RIM_FRONT)),
+    ))
+  // the slope's own passes, generated twice: 4 s alone
+  it.each(CASES.filter(([rule]) => slow(rule)))(
     '%s: %s',
-    async (rule, _title, features) => {
-      const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))])
-      const op = p.op()
-      expect(op).toBeDefined()
-      const operations = await p.generate()
-      expect(operations.map((o) => o.planOperationId)).not.toContain(op.id)
-      expect(operations.map((o) => o.status)).not.toContain('failed')
-      expect(operations.length).toBeGreaterThan(0)
-      expect(p.query('plan.toolpath.get', { planOperationId: op.id })).toMatchObject({
-        toolpath: null,
-        stale: false,
-      })
-      // still listed, with that finding and no other
-      const listed = p.query('plan.operation.list') as { operations: { id: string }[] }
-      expect(listed.operations.map((o) => o.id)).toContain(op.id)
-      const own = p.findings().filter((w) => w.planOperationId === op.id)
-      expect(own.map((w) => [w.code, w.severity, w.rule])).toEqual([
-        ['plan.edgeBreak', 'warning', rule],
-      ])
-      expect(p.findings().filter((w) => w.severity === 'error')).toEqual([])
-      // the program is the one of the plan without it
-      const program = await p.export()
-      await p.run('plan.update', { disabled: ['edgeBreak1'] })
-      expect(p.op()).toBeUndefined()
-      expect(moves(program)).toEqual(moves(await p.export()))
-      // a steep slope's generation tries several depths and widths (DF1159, DF1177)
-    },
-    // the steep case takes 50 s in a full run
-    180_000,
+    { tags: ['heavy'] },
+    (rule, _title, features) => leftOut(rule, features),
   )
 
   it('without a tool for it there is no tool error', async () => {

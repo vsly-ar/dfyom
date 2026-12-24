@@ -25,8 +25,9 @@ const SKIN = -SHEET.thickness + 0.3
 async function planned(skin: object = {}): Promise<{ s: SkinSheet; a: string; b: string }> {
   const s = await skinSheet()
   const extra = { skin: { thickness: '0.3 mm', ...skin } }
-  const a = await s.outline([50, 60], 50, 40, extra)
-  const b = await s.outline([130, 60], 60, 50, extra)
+  // small parts on the whole sheet: a smaller sheet would be simulated on a finer grid
+  const a = await s.outline([40, 60], 20, 16, extra)
+  const b = await s.outline([90, 60], 24, 18, extra)
   await s.planIt()
   return { s, a, b }
 }
@@ -185,27 +186,32 @@ describe('a whole run', () => {
     )
   })
 
-  it('a thicker skin afterwards is an edit: recut, and the old cut counts', async () => {
-    const { s, a } = await planned()
-    await mark(
-      s,
-      after(
+  // three plans generated and simulated: 3 to 6 s alone
+  it(
+    'a thicker skin afterwards is an edit: recut, and the old cut counts',
+    { tags: ['heavy'] },
+    async () => {
+      const { s, a } = await planned()
+      await mark(
         s,
-        ids(s).filter((id) => !id.endsWith('_skin')),
-        false,
-      ),
-    )
-    await s.run('design.profile.update', {
-      partId: s.partId,
-      operationId: a,
-      skin: { thickness: '0.2 mm' },
-    })
-    await follow(s)
-    expect([...recutUnits(part(s))]).toEqual([a])
-    const e = await s.program()
-    const swept = sweepProgram(e.lines, skinPauseLine(e.lines), -5.8)
-    expect(swept.lowBefore).toBeCloseTo(-5.8, 3)
-  })
+        after(
+          s,
+          ids(s).filter((id) => !id.endsWith('_skin')),
+          false,
+        ),
+      )
+      await s.run('design.profile.update', {
+        partId: s.partId,
+        operationId: a,
+        skin: { thickness: '0.2 mm' },
+      })
+      await follow(s)
+      expect([...recutUnits(part(s))]).toEqual([a])
+      const e = await s.program()
+      const swept = sweepProgram(e.lines, skinPauseLine(e.lines), -5.8)
+      expect(swept.lowBefore).toBeCloseTo(-5.8, 3)
+    },
+  )
 })
 
 describe('marks by hand', () => {

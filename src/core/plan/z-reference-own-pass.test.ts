@@ -25,9 +25,9 @@ import { planZReferences } from './z-reference'
 async function made() {
   const x = await sloped(
     [
-      { center: ['20', '25'], length: '20', width: '30', depth: '2', angle: '15' },
-      { center: ['50', '25'], length: '20', width: '30', depth: '2' },
-      { center: ['70', '25'], length: '12', width: '30', depth: '2', angle: '15' },
+      { center: ['20', '25'], length: '20', width: '16', depth: '2', angle: '15' },
+      { center: ['50', '25'], length: '20', width: '16', depth: '2' },
+      { center: ['70', '25'], length: '12', width: '16', depth: '2', angle: '15' },
     ],
     [ball('6')],
     undefined,

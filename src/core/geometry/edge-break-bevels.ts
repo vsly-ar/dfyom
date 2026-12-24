@@ -19,6 +19,7 @@ import {
   type PartGeometryInput,
   type Vec2,
 } from './model'
+import { runKey, wallsBeside } from './edge-walls'
 import type { PartEdge } from './part-edges'
 import { bevelOf, heightAt, runShapes, stationsOf } from './run-bevels'
 
@@ -43,6 +44,11 @@ export interface EdgeBreakResult {
   readonly steep?: number
   /** The length whose bevel cannot be made: it stays sharp and is not in `runs` (mm); absent = none. */
   readonly failed?: number
+  /**
+   * DF1342: the length beside walls nearer than the bevel's width: its bevel ends at them (mm);
+   * absent = none.
+   */
+  readonly beside?: number
   /** The runs it breaks; absent = no bevel, or the part's edges could not be read. */
   readonly runs?: readonly PartEdge[]
 }
@@ -64,10 +70,6 @@ const BLUR = 0.55
 const RUN_OUT = 2
 
 const NONE: ReadonlySet<string> = new Set()
-
-/** One run among a part's: the same in every try at composing it. */
-export const runKey = (r: PartEdge): string =>
-  JSON.stringify([r.direction, r.wall, r.face, r.points])
 
 const lengthOf = (runs: readonly PartEdge[]): number => runs.reduce((n, r) => n + r.length, 0)
 
@@ -113,6 +115,7 @@ export function edgeBreakResult(
   if (chosen.runs.length === 0) return { operation, bevel: 'none', none: 'failed' }
   const gone = lengthOf(all.runs) - lengthOf(chosen.runs)
   const { width, cot, radius } = bevelOf(op)
+  const walls = wallsBeside(chosen.runs, width)
   const shapes = runShapes(input)
   // the shape on slopes: how far the level bevel moved down with the edge is off it, and what is
   // out of reach
@@ -166,7 +169,7 @@ export function edgeBreakResult(
       ? 'height'
       : off > FOLLOWS || steep > 0
         ? 'slope'
-        : more
+        : more || walls !== undefined
           ? 'more'
           : undefined
   if (differs === undefined && missed === 0 && off <= EQUAL && !steps)
@@ -183,5 +186,6 @@ export function edgeBreakResult(
     ...(missed === 0 || uncut !== undefined || follows ? {} : { missed }),
     ...(steep === 0 ? {} : { steep }),
     ...(chosen.runs.length === all.runs.length ? {} : { failed: gone }),
+    ...(walls === undefined ? {} : { beside: walls.length }),
   }
 }

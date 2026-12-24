@@ -60,6 +60,8 @@ describe('the material check of a chamfer cut again (DF1314)', () => {
     ['on a rim, less than a level', [rim], RIM, ['1', '1.4'], '4', {}],
     ['on a lowered side', [rim, side], RIM, ['1', '2.4'], '12', {}],
     ['where a stretch was sharp', ledge, ['pocket2', {}], ['0.7', '1.4'], '12', { next: '2' }],
+    // the wall beside the ledge is nearer than the bevel's width (DF1342)
+    ['beside a near wall', ledge, ['pocket2', {}], ['1.5', '2.4'], '4', {}],
     ['on a round rim', round, RIM, ['1', '1.8'], '12', {}],
     ['on a round rim, by a V-bit no taller than it', round, RIM, ['1.5', '2.6'], '4', {}],
   ] as [string, Features, [string, object], [string, string], string, object][])(
@@ -74,8 +76,6 @@ describe('the material check of a chamfer cut again (DF1314)', () => {
   )
 
   it.each([
-    // the wall beside the ledge is nearer than the bevel's width (DF1342)
-    ['the stretches leave it open', ledge, ['pocket2', {}], ['1.5', '2.4'], {}],
     ['the part is not evaluated: no edges known', [rim], RIM, ['1.5', '2.6'], { evaluated: false }],
   ] as [string, Features, [string, object], [string, string], object][])(
     'warns and goes on when %s',

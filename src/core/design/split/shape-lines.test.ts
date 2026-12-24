@@ -6,7 +6,7 @@
 // Spec: docs/modes/split-parts.md#implementation-4e
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
-import { regionArea, type Region } from '../../geometry/2d/model'
+import { chainBounds, regionArea, type Region } from '../../geometry/2d/model'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { checkPartFits } from '../../plan/validity'
 import { designSetup, type DesignSetup } from '../design.fixture'
@@ -75,17 +75,25 @@ function shift(l: Region['pieces'][number]['outer'], dx: number, dy: number) {
  * (clearance band, T-bones) a small share; sampled every `step` mm off the grid lines.
  */
 function coversOnce(s: DesignSetup, footprint: Region, step: number): number {
-  const outlines = pieces(s).map((p) => outlineBack(s, p))
+  // (most points are far from most pieces: a piece's own box answers first)
+  const outlines = pieces(s).map((p) => {
+    const region = outlineBack(s, p)
+    const { min, max } = chainBounds(region.pieces.flatMap((q) => q.outer.elements))!
+    return (x: number, y: number) =>
+      x >= min[0] && x <= max[0] && y >= min[1] && y <= max[1] && region2d.contains(region, [x, y])
+  })
+  const wrong: string[] = []
   let inside = 0
   let missed = 0
   for (let x = 0.37; x < 1210; x += step)
     for (let y = 0.41; y < 1210; y += step) {
       const want = region2d.contains(footprint, [x, y])
-      const hits = outlines.filter((o) => region2d.contains(o, [x, y])).length
-      expect(hits, `${x} ${y}`).toBeLessThanOrEqual(want ? 1 : 0)
+      const hits = outlines.filter((o) => o(x, y)).length
+      if (hits > (want ? 1 : 0)) wrong.push(`${x} ${y}: ${hits}`)
       if (want) inside++
       if (want && hits === 0) missed++
     }
+  expect(wrong).toEqual([])
   return missed / inside
 }
 

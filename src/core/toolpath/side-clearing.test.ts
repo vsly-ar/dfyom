@@ -85,10 +85,15 @@ const cutLength = (tp: Toolpath): number => {
   return sum
 }
 
-/** The toolpaths' level cuts as a set of cells (0.2 mm) at the floor. */
-function floorCut(tps: readonly Toolpath[]): Set<string> {
-  const out = new Set<string>()
-  const c = 0.2
+const CELL = 0.2
+/** The cells of `floorCut`: x −20 to 120, y 0 (the stock's edge) to 40 mm. */
+const GRID = { x: -20, nx: 700, ny: 200 }
+
+/** The toolpaths' level cuts as cells (0.2 mm) at the floor. */
+function floorCut(tps: readonly Toolpath[]): Uint8Array {
+  const out = new Uint8Array(GRID.nx * GRID.ny)
+  const c = CELL
+  const i0 = GRID.x / c
   for (const tp of tps) {
     let at: readonly number[] | undefined
     for (const m of tp.passes.flatMap((p) => p.moves)) {
@@ -120,10 +125,13 @@ function floorCut(tps: readonly Toolpath[]): Set<string> {
             arc === undefined
               ? a[1]! + (b[1] - a[1]!) * t
               : arc.center[1] + r * Math.sin(a0 + turn * t)
-          for (let i = Math.floor((x - R) / c); i <= (x + R) / c; i++)
-            for (let j = Math.floor((y - R) / c); j <= (y + R) / c; j++)
-              if (j >= 0 && Math.hypot((i + 0.5) * c - x, (j + 0.5) * c - y) <= R)
-                out.add(`${i} ${j}`)
+          if (x - R < GRID.x || x + R > GRID.x + GRID.nx * c || y + R > GRID.ny * c)
+            throw new Error(`a cut outside the grid: ${x}, ${y}`)
+          for (let j = Math.max(0, Math.floor((y - R) / c)); j <= (y + R) / c; j++) {
+            const room = R * R - ((j + 0.5) * c - y) ** 2
+            for (let i = Math.floor((x - R) / c); i <= (x + R) / c; i++)
+              if (((i + 0.5) * c - x) ** 2 <= room) out[j * GRID.nx + i - i0] = 1
+          }
         }
       }
       at = m.to
@@ -132,8 +140,9 @@ function floorCut(tps: readonly Toolpath[]): Set<string> {
   return out
 }
 
-const missing = (now: Set<string>, old: Set<string>) =>
-  [...old].filter((k) => !now.has(k)).length * 0.04
+/** The area (mm²) that `old` cuts and `now` does not. */
+const missing = (now: Uint8Array, old: Uint8Array) =>
+  old.reduce((n, cut, k) => n + (cut === 1 && now[k] === 0 ? 1 : 0), 0) * CELL * CELL
 
 const ramped = (tps: readonly Toolpath[]) =>
   tps

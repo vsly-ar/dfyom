@@ -210,8 +210,8 @@ describe('an edge break finds its edge after an edit', () => {
 })
 
 describe('one bad chamfer stops nothing', () => {
-  it('a bevel that cannot be made stays out with a finding, the rest of it is made', async () => {
-    // an outline over a step, 2 mm beside the step's wall: a bevel of 3 mm has no room there
+  it('a bevel wider than the strip beside a step ends at the step (DF1342)', async () => {
+    // an outline over a step, 2 mm beside the step's wall, with a bevel of 3 mm
     const input = await part(
       ['facing', { depth: '0.4' }],
       pocket(6, rect(6, 30, 12, 80), { on: 'facing1.floor' }),
@@ -223,12 +223,13 @@ describe('one bad chamfer stops nothing', () => {
     const e = evaluate(input)
     expect(findings(e)).toEqual([
       {
-        code: 'dfm.edgeBreakPartly',
+        code: 'dfm.edgeBreakBeside',
         operation: 'edgeBreak1_edge1',
         edgeOf: 'profile1',
-        sharp: 40,
+        length: 40,
         of: 240,
         at: [10, 30],
+        width: 1.95,
       },
     ])
     expect(e.surfaces).toContain('edgeBreak2_edge1.bevel')

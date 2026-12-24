@@ -274,32 +274,39 @@ describe('plan.setup.update tiling', () => {
     )
   })
 
-  it('exports each tile within its reach, the push in the header', async () => {
-    const { s, planId } = await tiled()
-    const leader = s.plan(planId).setups[0]!
-    await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
-    for (const m of s.plan(planId).setups[0]!.operations.filter((o) => o.source === 'aid'))
-      await s.run('plan.operation.update', {
-        planId,
-        planOperationId: m.id,
-        passes: [
-          { feeds: { overrides: { spindleSpeed: '12000', feedRate: '300', plungeRate: '100' } } },
-        ],
-      })
-    const services = { workers: createInProcessWorkers(), toolpaths: createToolpathCache() }
-    const [t1, t2] = s.plan(planId).setups
-    const one = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t1!.id }))
-    const two = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t2!.id }))
-    expect(one.text).toContain('(Tile 1 of 2)')
-    expect(two.text).toContain('(Tile 2 of 2: push the stock 40 mm to the left, -X, after tile 1)')
-    expect(two.text).toContain('(Work zero on Tile mark 1)')
-    // every X of each program lies within the travel span (the reach: window + 2 × margin)
-    for (const e of [one, two]) {
-      const xs = [...e.text.matchAll(/^G[0-3][^(\n]*X(-?[\d.]+)/gm)].map((m) => Number(m[1]))
-      expect(xs.length).toBeGreaterThan(0)
-      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(70 + 1e-6)
-    }
-  })
+  // two exports of the whole part, each cut on its stock: 3.6 s alone
+  it(
+    'exports each tile within its reach, the push in the header',
+    { tags: ['heavy'] },
+    async () => {
+      const { s, planId } = await tiled()
+      const leader = s.plan(planId).setups[0]!
+      await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
+      for (const m of s.plan(planId).setups[0]!.operations.filter((o) => o.source === 'aid'))
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: m.id,
+          passes: [
+            { feeds: { overrides: { spindleSpeed: '12000', feedRate: '300', plungeRate: '100' } } },
+          ],
+        })
+      const services = { workers: createInProcessWorkers(), toolpaths: createToolpathCache() }
+      const [t1, t2] = s.plan(planId).setups
+      const one = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t1!.id }))
+      const two = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t2!.id }))
+      expect(one.text).toContain('(Tile 1 of 2)')
+      expect(two.text).toContain(
+        '(Tile 2 of 2: push the stock 40 mm to the left, -X, after tile 1)',
+      )
+      expect(two.text).toContain('(Work zero on Tile mark 1)')
+      // every X of each program lies within the travel span (the reach: window + 2 × margin)
+      for (const e of [one, two]) {
+        const xs = [...e.text.matchAll(/^G[0-3][^(\n]*X(-?[\d.]+)/gm)].map((m) => Number(m[1]))
+        expect(xs.length).toBeGreaterThan(0)
+        expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(70 + 1e-6)
+      }
+    },
+  )
 })
 
 describe('syncTiles', () => {
