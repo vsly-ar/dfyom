@@ -21,7 +21,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
-import { keepOutRegion, keepOutZones } from '../keep-out'
+import { keepOutRegion, keepOutZones, overKeepOut } from '../keep-out'
 import type { CuttingParams } from '../model'
 import { ADAPTIVE_NARROW } from '../region-adaptive'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
@@ -311,6 +311,10 @@ function pocketOf(
                           },
                         },
                 }
+          // DF1370: links across the workholding go over it
+          const over = overKeepOut(region2d, input.keepOut, base.heights.retractHeight, R, wcs)
+          if (over.isErr()) return Err(over.unwrapErr())
+          const overHeld = over.unwrap()
           if (around !== undefined)
             return Ok({
               kind: 'regionPocket',
@@ -321,7 +325,13 @@ function pocketOf(
                   ...base,
                   ...material,
                   cutting: c,
-                  operation: { ...lifted, region: around.region, ...rest, ...how.operation },
+                  operation: {
+                    ...lifted,
+                    region: around.region,
+                    ...rest,
+                    ...how.operation,
+                    ...(overHeld === undefined ? {} : { overHeld }),
+                  },
                   strategy: how.strategy,
                 },
               ],

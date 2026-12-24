@@ -134,6 +134,29 @@ export function keepOutZones(
   return low.length === 0 ? Ok({ pieces: [] }) : zoneRegion(port, low, wcs, margin)
 }
 
+/** The 2D offsets' precision (mm): a tool that runs along a zone is not over it. */
+const OVER_TOLERANCE = 0.01
+
+/**
+ * DF1370: where the axis of a tool of `radius` (its stated holder too) at Z `height` is within the
+ * margin of an item (face frame): a rapid there goes over it higher. Undefined: none reaches it.
+ */
+export function overKeepOut(
+  port: Region2dPort,
+  keepOut: KeepOut,
+  height: number,
+  radius: number,
+  wcs?: SetupWcs,
+): AppResult<Region | undefined> {
+  const low = keepOut.zones.filter((z) => height < z.zMax + keepOut.margin)
+  if (low.length === 0) return Ok(undefined)
+  const reach =
+    keepOut.holder === undefined
+      ? radius
+      : Math.max(radius, holderReach({ ...keepOut, zones: low }, height))
+  return zoneRegion(port, low, wcs, keepOut.margin + reach - OVER_TOLERANCE)
+}
+
 /**
  * The region to cut and the material left per item, for a cut whose deepest level is `deepest`
  * (Z in the face frame): only zones whose top + margin lies above it keep out. Undefined when no

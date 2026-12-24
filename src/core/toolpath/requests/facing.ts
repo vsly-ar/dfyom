@@ -14,7 +14,7 @@ import {
 } from '../../plan/passes/cover'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { coverOf, restOf, type CoverBounds } from './cover'
-import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
+import { facingRegion, keepOutRegion, overKeepOut, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import type { CuttingParams, FacingCover, FacingOperation, FacingWindow } from '../model'
 import type { Machine } from '../../library/machine'
@@ -403,6 +403,19 @@ function facingOf(
           if (away.isErr()) return Err(away.unwrapErr())
           around = { region: away.unwrap(), unmachined: around?.unmachined ?? [] }
         }
+        // DF1370: links across the workholding go over it
+        const over =
+          region2d === undefined || input.keepOut === undefined || around === undefined
+            ? Ok(undefined)
+            : overKeepOut(
+                region2d,
+                input.keepOut,
+                base.heights.retractHeight,
+                tool.diameter / 2,
+                wcs,
+              )
+        if (over.isErr()) return Err(over.unwrapErr())
+        const overHeld = over.unwrap()
         if (around !== undefined)
           return Ok({
             kind: 'regionPocket',
@@ -414,7 +427,12 @@ function facingOf(
                 ...material,
                 // DF1178: rings around workholding are not bounded rows
                 cutting: unboundedCutting(c),
-                operation: { region: around.region, onZ: 0, depth: operation.depth },
+                operation: {
+                  region: around.region,
+                  onZ: 0,
+                  depth: operation.depth,
+                  ...(overHeld === undefined ? {} : { overHeld }),
+                },
                 strategy: {
                   entry: 'ramp',
                   helixDiameter: 0.8 * tool.diameter,

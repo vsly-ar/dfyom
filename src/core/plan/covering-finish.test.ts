@@ -595,13 +595,6 @@ describe('a pattern beside what stands (FP6)', () => {
     ])('%s: goes round it, says what stays, leaves no allowance', async (_, items) => {
       const s = await faced()
       await hold(s, items)
-      // the clearing's own rapids cross a screw at the retract height (DF1370)
-      if ('center' in items[0]!)
-        await s.run('plan.setup.update', {
-          planId: s.planId,
-          setupId: s.plan(s.planId).setups[0]!.id,
-          retractHeight: '4 mm',
-        })
       await edit(s, PATTERN)
       expect(errors(s)).toEqual([])
       expect(uncut(s)).toHaveLength(1)
@@ -645,6 +638,22 @@ describe('a pattern beside what stands (FP6)', () => {
       const { field } = await swept(s)
       expect(besideWalls(field, WHOLE, zonesOf(s)).leave).toBe(0)
     }
+  })
+
+  it.each([
+    ['above the retract height', '1', true],
+    ['flush, below it', '0', false],
+  ])('a facing round a screw %s: exports, over it where it must (DF1370)', async (_, top, over) => {
+    const s = await faced()
+    await hold(s, [{ kind: 'screw', center: ['50', '30'], top }])
+    expect(errors(s)).toEqual([])
+    const { field, cuts } = await swept(s)
+    expect(besideWalls(field, WHOLE, zonesOf(s))).toMatchObject({ leave: 0, wall: [0, 0] })
+    const rapids = cuts.filter((m) => m.rapid)
+    const clearance = Math.max(...rapids.flatMap((m) => m.points.map((q) => q[2])))
+    const high = rapids.filter((m) => m.points.every((q) => q[2] >= clearance - 1e-6))
+    // the first way to the cut is one
+    expect(high.length > 1).toBe(over)
   })
 
   it('off with a clamp on the face: the clearing goes to size round it', async () => {
