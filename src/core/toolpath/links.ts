@@ -6,12 +6,12 @@
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
 import { HOLDER_STOCK_MARGIN } from '../stock/clearance'
-import { groundField, groundTopOver, type TiltGround } from './tilt'
+import { finish, type Stepped } from '../workers/steps'
+import { groundingField, groundTopOver, type TiltGround } from './tilt'
 import type { PlannerSettings } from './motion-time'
 import {
-  claimField,
-  cutField,
-  materialField,
+  claimingField,
+  materialFielding,
   TRAVEL_MARGIN,
   type FieldBelow,
   type FieldClaim,
@@ -273,7 +273,7 @@ export interface LinkSettings {
   /** The field's cell size (mm); default `STOCK_CELL` (tests: coarser never lowers a link). */
   readonly cell?: number
   /**
-   * SM-10c: a tilted setup's stock box, the links' and the travel pass's field top (`groundField`;
+   * SM-10c: a tilted setup's stock box, the links' and the travel pass's field top (`groundingField`;
    * SM-10h: under the truth after the earlier setups). Absent = the stock top at Z0.
    */
   readonly ground?: TiltGround
@@ -538,6 +538,17 @@ export function planLinks(
   claims: readonly FieldClaim[] = [],
   below?: FieldBelow,
 ): SetupLinks {
+  return finish(planningLinks(ops, s, seed, claims, below))
+}
+
+/** `planLinks` in pieces (`Stepped`), for the toolpath lane. */
+export function* planningLinks(
+  ops: readonly LinkOperation[],
+  s: LinkSettings,
+  seed: readonly TravelSeed[] = [],
+  claims: readonly FieldClaim[] = [],
+  below?: FieldBelow,
+): Stepped<SetupLinks> {
   const clearance = s.clearance
   const out: Toolpath[] = ops.map((o) => o.toolpath)
   const links: Link[] = []
@@ -561,14 +572,14 @@ export function planLinks(
       [-(s.zero?.[0] ?? 0), -(s.zero?.[1] ?? 0)],
     )
     // SM-10h: a tilted setup's material starts at its stock box under the earlier setups' truth
-    if (s.ground !== undefined) groundField(field, s.ground)
+    if (s.ground !== undefined) yield* groundingField(field, s.ground)
     for (const op of ops)
       if (s.envelope === true) {
         const moves = flat(op.toolpath)
-        field.clear(op.tool, undefined, moves, clearance)
+        yield* field.clearing(op.tool, undefined, moves, clearance)
         for (const p of holderParts(op.holder ?? s.holder, op.stickout))
-          field.clearPart(p.radius, p.zFrom, moves)
-      } else field.clear(op.tool, undefined, flat(op.toolpath), clearance, op.stickout)
+          yield* field.clearingPart(p.radius, p.zFrom, moves)
+      } else yield* field.clearing(op.tool, undefined, flat(op.toolpath), clearance, op.stickout)
   }
   const through = -s.stock[2]
   // the program's operation before (cut ones are not in it, DF135)
@@ -576,7 +587,7 @@ export function planLinks(
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i]!
     if (op.cut === true) {
-      field?.cut(op.tool, undefined, flat(op.toolpath), through)
+      if (field !== undefined) yield* field.cutting(op.tool, undefined, flat(op.toolpath), through)
       continue
     }
     if (prev !== undefined && !op.pauseBefore) {
@@ -665,7 +676,7 @@ export function planLinks(
         links.push(link)
       }
     }
-    field?.cut(op.tool, undefined, flat(op.toolpath), through)
+    if (field !== undefined) yield* field.cutting(op.tool, undefined, flat(op.toolpath), through)
     prev = op
   }
   const low = links.filter((l) => l.low).length
@@ -673,7 +684,7 @@ export function planLinks(
     out,
     links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
   )
-  const travel = travelPass(ops, linked, s, seed, claims, below)
+  const travel = yield* travelPass(ops, linked, s, seed, claims, below)
   for (const b of travel.blocked)
     collisions.push({
       index: b.index,
@@ -710,20 +721,20 @@ export function planLinks(
  * `below`), lowered by `seed`, then by the recut units' as-cut `claims` (DF252, as the check),
  * then by the program as it runs.
  */
-function travelPass(
+function* travelPass(
   ops: readonly LinkOperation[],
   linked: readonly Toolpath[],
   s: LinkSettings,
   seed: readonly TravelSeed[],
   claims: readonly FieldClaim[],
   below: FieldBelow | undefined,
-): TravelPass {
+): Stepped<TravelPass> {
   const radius = Math.max(
     0,
     ...ops.map((o) => o.tool.diameter / 2),
     ...seed.map((x) => x.tool.diameter / 2),
   )
-  const field = materialField(
+  const field = yield* materialFielding(
     [s.stock[0], s.stock[1]],
     [-(s.zero?.[0] ?? 0), -(s.zero?.[1] ?? 0)],
     [...linked, ...seed.map((x) => x.toolpath)],
@@ -731,13 +742,13 @@ function travelPass(
     s.ground,
     below,
   )
-  for (const x of seed) cutField(field, x.tool, x.toolpath)
-  claimField(
+  for (const x of seed) yield* field.cutting(x.tool, undefined, flat(x.toolpath), -Infinity)
+  yield* claimingField(
     field,
     claims,
     ops.flatMap((o, i) => (o.cut === true ? [{ tool: o.tool, toolpath: linked[i]! }] : [])),
   )
-  return raiseTravel(
+  return yield* raiseTravel(
     field,
     ops.map((o, i) => ({
       tool: o.tool,

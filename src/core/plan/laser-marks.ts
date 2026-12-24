@@ -60,20 +60,8 @@ import type { Footprint } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 import { stickoutIssue } from './set-stickout'
 import { toolStickout } from './stickout'
+import { LASER_CLEARANCE } from './module-watch'
 import { zHeadroomFindings } from './z-headroom'
-
-/**
- * Distances of the way checks (mm). The library has no size of a laser module, so the module and
- * the spindle body are assumed: docs/modes/alignment.md#the-way-checks.
- */
-export const LASER_CLEARANCE = {
-  /** Kept above the stock and the workholding, and around the bodies below. */
-  margin: 2,
-  /** The spindle body at the nose: up to Ø 60. */
-  noseRadius: 30,
-  /** The laser module at its nozzle: up to 40 mm square. */
-  moduleRadius: 20,
-} as const
 
 /** The plan without the laser's operations (the same object when it has none): what is milled. */
 export function millingPlan(plan: LoadedPlan): LoadedPlan {

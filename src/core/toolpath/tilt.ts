@@ -16,6 +16,7 @@ import type { OperationGeometry, Placement, StockGeometry, Vec2 } from '../geome
 import { stockWOver, type TiltGeometry } from '../geometry/plane'
 import type { HeightField } from '../stock/query'
 import type { StockHeights } from './stock-heights'
+import type { Stepped } from '../workers/steps'
 import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
 import { fromWcs, type SetupWcs, type WcsRotation, type WorkZero } from './wcs'
@@ -309,7 +310,17 @@ export interface TiltTruth {
   readonly key: string
   /** In the stock frame; (u, v, w) are `tilt.frame`'s (w = 0 on the plane). */
   readonly field: HeightField
-  toJSON(): string
+}
+
+/** A `TiltTruth` whose key stands for it in a JSON text (on the prototype: it is still clonable). */
+export class KeyedTiltTruth implements TiltTruth {
+  constructor(
+    readonly key: string,
+    readonly field: HeightField,
+  ) {}
+  toJSON(): string {
+    return `tiltTruth:${this.key}`
+  }
 }
 
 /**
@@ -397,11 +408,12 @@ export function groundTopOver(g: TiltGround, lo: Vec2, hi: Vec2): number | undef
  * Raises nothing and lowers the field's stock top to the tilted stock box (`TiltGround`): a cell
  * of the footprint takes the box's highest w over its square (exact at a vertex: an upper bound of
  * the material), no higher than the truth there (SM-10h), a cell over no material none. Run on a
- * fresh field, before any cut.
+ * fresh field, before any cut; in pieces (`Stepped`), as each cell meets every corner of the box.
  */
-export function groundField(f: StockHeights, g: TiltGround): void {
+export function* groundingField(f: StockHeights, g: TiltGround): Stepped<void> {
   const c = f.cell
-  for (let j = 0; j < f.ny; j++)
+  for (let j = 0; j < f.ny; j++) {
+    yield
     for (let i = 0; i < f.nx; i++) {
       const k = j * f.nx + i
       if (f.top[k] === -Infinity) continue
@@ -409,4 +421,5 @@ export function groundField(f: StockHeights, g: TiltGround): void {
       const y0 = (f.j0 + j) * c
       f.top[k] = groundTopOver(g, [x0, y0], [x0 + c, y0 + c]) ?? -Infinity
     }
+  }
 }

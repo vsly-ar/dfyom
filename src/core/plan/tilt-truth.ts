@@ -15,7 +15,7 @@ import { faceSetupFrame, type SetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { STOCK_CELL } from '../toolpath/stock-heights'
-import type { TiltTruth } from '../toolpath/tilt'
+import { KeyedTiltTruth, type TiltTruth } from '../toolpath/tilt'
 import { frameNumbers } from '../toolpath/setup-frame'
 import type { PlanOperationInput } from './inputs'
 import { seedCell, setupsOf, type UpstreamEntry } from './truth-before'
@@ -62,8 +62,7 @@ export function tiltTruth(
   }
   const sim = simulateStock({ stock, cell, setups: setupsOf(earlier) })
   const field = sim.isOk() ? sim.unwrap().model.heightField(frame, { mode: 'upper' }) : undefined
-  const got: TiltTruth | null =
-    field === undefined ? null : { key, field, toJSON: () => `tiltTruth:${key}` }
+  const got: TiltTruth | null = field === undefined ? null : new KeyedTiltTruth(key, field)
   cache.set(key, got)
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   return got ?? undefined

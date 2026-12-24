@@ -11,8 +11,9 @@
 import type { Move, Toolpath } from '../../toolpath/model'
 import { turnToolpath } from '../../toolpath/wcs'
 import { keptAnswers, keptByContent } from '../kept-by-content'
-import { checkWorkholding, type CheckInput, type WorkholdingCheck } from './check'
-import { clampTerms, type ClampTerm } from './stickout'
+import { finish, type Stepped } from '../../workers/steps'
+import { checkingWorkholding, type CheckInput, type WorkholdingCheck } from './check'
+import { findingClampTerms, type ClampTerm } from './stickout'
 
 export interface MoveCheck {
   readonly check: WorkholdingCheck
@@ -33,13 +34,26 @@ const kept = keptByContent<MoveCheck>({ entries: 32, chars: 4 * 2 ** 20 })
 /** How many programs were checked move by move so far (tests count them). */
 export const moveChecks = (): number => kept.computed()
 
-export function keptMoveCheck(input: CheckInput): MoveCheck {
+/** What a check is kept under: its whole input, each operation's moves by their identity. */
+export function moveCheckKey(input: CheckInput): string {
   const operations = input.operations.map((o) => ({ ...o, moves: idOf(o.moves) }))
-  return kept(JSON.stringify({ ...input, operations }), () => ({
-    check: checkWorkholding(input),
-    terms: clampTerms(input),
-  }))
+  return JSON.stringify({ ...input, operations })
 }
+
+export const keptMoveCheck = (input: CheckInput): MoveCheck =>
+  kept(moveCheckKey(input), () => finish(checkingMoves(input)))
+
+/** Both checks in pieces (`Stepped`), for the toolpath lane. */
+export function* checkingMoves(input: CheckInput): Stepped<MoveCheck> {
+  return {
+    check: yield* checkingWorkholding(input),
+    terms: yield* findingClampTerms(input),
+  }
+}
+
+/** Whether the check of `key` (`moveCheckKey`) is kept, and a lane's result for it. */
+export const isMoveCheckKept = (key: string): boolean => kept.get(key) !== undefined
+export const keepMoveCheck = (key: string, check: MoveCheck): void => kept.set(key, check)
 
 interface SetupMoves {
   readonly x: number

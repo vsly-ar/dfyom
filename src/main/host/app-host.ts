@@ -651,6 +651,7 @@ class Host implements AppHost {
     })
     const services: Services = {
       workers: this.o.workers,
+      log: this.o.log,
       evaluations: scheduler,
       toolpaths: createToolpathCache(undefined, this.o.trustSetup),
       // SM-11: the truth's metrics, swept in the compute worker, kept by input key

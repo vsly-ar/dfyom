@@ -1,10 +1,12 @@
 // A plan of pockets, holes and an outline with tabs, held by toe clamps, in an app that evaluates
 // its part: what the Plan window asks after an edit (docs/plans/proposal-plan-worker.md#measured).
-// Used by kept-answers.test.ts (small) and plan-queries.perf.ts (large).
+// Used by kept-answers.test.ts, lane-check.test.ts (small), plan-queries.perf.ts and
+// plan-check.perf.ts (large).
 import { Ok } from '../../shared/result'
+import { createTestLogger } from '../../shared/testing/logger'
 import { expectOk } from '../../shared/testing/result'
 import type { Services } from '../commands/context'
-import { createInProcessWorkers } from '../commands/jobs'
+import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { designSetup } from '../design/design.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
@@ -63,9 +65,16 @@ export interface Size {
   readonly width: number
 }
 
-export async function queryPlan({ pockets, drills, length, width }: Size) {
+/** `workers`: a real pool (plan-check.perf.ts); absent, in this process. */
+export async function queryPlan(
+  { pockets, drills, length, width }: Size,
+  workers: WorkerPort = createInProcessWorkers({
+    region2d: () => Ok(port),
+    solids: loadManifold,
+  }),
+) {
   const app = { trustSetup: false }
-  const workers = createInProcessWorkers({ region2d: () => Ok(port), solids: loadManifold })
+  const log = createTestLogger()
   // nothing waits: an evaluation is asked for (`evaluate`), never started by the clock
   const evaluations = createEvaluationScheduler({
     workers,
@@ -82,7 +91,7 @@ export async function queryPlan({ pockets, drills, length, width }: Size) {
       thickness: '20',
       material: { name: '6061-T6', class: 'aluminum' },
     },
-    services: { workers, evaluations, toolpaths, region2d: port },
+    services: { workers, evaluations, toolpaths, region2d: port, log },
   })
   const services: Services = {
     workers,
@@ -90,6 +99,7 @@ export async function queryPlan({ pockets, drills, length, width }: Size) {
     toolpaths,
     region2d: port,
     library: s.library,
+    log,
   }
   const add = async (kind: string, values: object) =>
     ((await s.run(`library.${kind}.add`, { values })) as { id: string }).id
@@ -171,6 +181,7 @@ export async function queryPlan({ pockets, drills, length, width }: Size) {
   return {
     ...s,
     app,
+    log,
     services,
     tools,
     machineId,

@@ -152,18 +152,21 @@ export function linkOperations(
 const CACHE_SIZE = 16
 const cache = new Map<string, { toolpaths: readonly Toolpath[]; links: SetupLinks }>()
 
-/**
- * `planLinks` for a setup, cached by the chain of input hashes (they cover the toolpaths), the
- * link settings and the travel pass's seed (`travel`, DF225 T2: the earlier setups of the face
- * and the opposite face's air below; absent = none, the field starts at the stock top): an edit elsewhere recomputes only its own
- * setup's links and those of the later setups of its face.
- */
-export function cachedSetupLinks(
+/** A setup's links ready to plan: their key and objects in the cache, and `planLinks`' arguments. */
+export interface PreparedLinks {
+  readonly key: string
+  readonly objects: readonly Toolpath[]
+  readonly ops: readonly LinkOperation[]
+  readonly settings: LinkSettings
+  readonly travel?: SetupTravel
+}
+
+function prepareLinks(
   inputs: readonly PlanOperationInput[],
   toolpaths: readonly Toolpath[],
   settings: LinkSettings,
   travel?: SetupTravel,
-): SetupLinks {
+): PreparedLinks {
   const machine = inputs[0]?.machine
   // the toolpaths are in the WCS: a moved work zero (alignment DF78) moves the stock and items
   const zero = inputs[0]?.setup.zero
@@ -181,27 +184,60 @@ export function cachedSetupLinks(
     travel?.claims?.key ?? null,
     travel?.unchecked ?? [],
   ])
-  const hit = keptAnswers.on ? cache.get(key) : undefined
-  // the same toolpath objects too (the toolpath cache hands out one object per hash)
-  const objects = [...toolpaths, ...(travel?.sources ?? [])]
-  if (hit !== undefined && hit.toolpaths.every((t, i) => t === objects[i])) {
-    cache.delete(key)
-    cache.set(key, hit)
-    return hit.links
-  }
   // a tilted setup's envelope rule reads each tool's own holder too (no items: margin 0)
   const margin = settings.obstacles?.margin ?? (settings.envelope === true ? 0 : undefined)
-  const ops =
-    machine === undefined
-      ? []
-      : linkOperations(inputs, toolpaths, machine, margin, travel?.unchecked)
-  const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims, travel?.below)
-  if (!keptAnswers.on) return links
-  cache.delete(key)
-  cache.set(key, { toolpaths: objects, links })
+  return {
+    key,
+    // the same toolpath objects too (the toolpath cache hands out one object per hash)
+    objects: [...toolpaths, ...(travel?.sources ?? [])],
+    ops:
+      machine === undefined
+        ? []
+        : linkOperations(inputs, toolpaths, machine, margin, travel?.unchecked),
+    settings,
+    ...(travel === undefined ? {} : { travel }),
+  }
+}
+
+/** The kept links of exactly `p` (its key and its toolpath objects), if there are any. */
+export function keptLinks(p: PreparedLinks): SetupLinks | undefined {
+  const hit = keptAnswers.on ? cache.get(p.key) : undefined
+  if (hit === undefined || !hit.toolpaths.every((t, i) => t === p.objects[i])) return undefined
+  cache.delete(p.key)
+  cache.set(p.key, hit)
+  return hit.links
+}
+
+/** Keeps `links` for exactly `p`. */
+export function keepLinks(p: PreparedLinks, links: SetupLinks): void {
+  if (!keptAnswers.on) return
+  cache.delete(p.key)
+  cache.set(p.key, { toolpaths: p.objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+}
+
+/** The kept links of `p`, else planned now. */
+function linksOf(p: PreparedLinks): SetupLinks {
+  const kept = keptLinks(p)
+  if (kept !== undefined) return kept
+  const { travel } = p
+  const links = planLinks(p.ops, p.settings, travel?.seed, travel?.claims?.claims, travel?.below)
+  keepLinks(p, links)
   return links
 }
+
+/**
+ * `planLinks` for a setup, cached by the chain of input hashes (they cover the toolpaths), the
+ * link settings and the travel pass's seed (`travel`, DF225 T2: the earlier setups of the face
+ * and the opposite face's air below; absent = none, the field starts at the stock top): an edit elsewhere recomputes only its own
+ * setup's links and those of the later setups of its face.
+ */
+export const cachedSetupLinks = (
+  inputs: readonly PlanOperationInput[],
+  toolpaths: readonly Toolpath[],
+  settings: LinkSettings,
+  travel?: SetupTravel,
+): SetupLinks => linksOf(prepareLinks(inputs, toolpaths, settings, travel))
 
 /**
  * SM-10c: a tilted setup's link settings: the program's clearance, the footprint turned as the
@@ -235,17 +271,17 @@ function tiltedLinkSettings(
 }
 
 /**
- * The links of a setup from the toolpath cache; undefined until every toolpath of the setup is
- * current (like `overreach`). `travel`: the travel pass's seed (`currentSetupTravel`).
+ * A setup's links from the toolpath cache, ready to plan; undefined until every toolpath of the
+ * setup is current (like `overreach`). `travel`: the travel pass's seed (`currentSetupTravel`).
  */
-export function currentSetupLinks(
+export function preparedLinks(
   inputs: readonly PlanOperationInput[],
   toolpaths: ToolpathCache,
   setup: SetupDTO,
   stock: Stock,
   machine: Option<Machine>,
   travel?: SetupTravel,
-): SetupLinks | undefined {
+): PreparedLinks | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== setup.operations.length) return undefined
   const current: Toolpath[] = []
@@ -254,12 +290,20 @@ export function currentSetupLinks(
     if (tp === undefined) return undefined
     current.push(tp)
   }
-  return cachedSetupLinks(
+  return prepareLinks(
     own,
     current,
     linkSettings(setup, stock, machine, toolpaths.trustSetup),
     travel,
   )
+}
+
+/** The links of `preparedLinks`. */
+export function currentSetupLinks(
+  ...args: Parameters<typeof preparedLinks>
+): SetupLinks | undefined {
+  const p = preparedLinks(...args)
+  return p === undefined ? undefined : linksOf(p)
 }
 
 /**

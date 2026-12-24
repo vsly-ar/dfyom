@@ -24,18 +24,14 @@ import type { ProjectDoc } from '../project/document'
 import { ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
 import {
-  claimField,
-  cutField,
   ENGAGEMENT_VOLUME,
   type FieldBelow,
   type FieldClaim,
   materialCheck,
-  materialField,
   TRAVEL_MARGIN,
   type MaterialCheck,
   type MaterialEngagement,
   type MaterialHit,
-  type MaterialOperation,
 } from '../toolpath/material-check'
 import type { Move, Toolpath, Vec2 } from '../toolpath/model'
 import type { ToolpathCache } from '../toolpath/cache'
@@ -46,6 +42,7 @@ import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
+import { finish } from '../workers/steps'
 import { tiltTruth } from './tilt-truth'
 import { milledOperations, stockSizeOf } from './aids'
 import { asCutStamps, type AsCutClaim } from './in-process-stock'
@@ -54,9 +51,16 @@ import type { PlanWarning } from './checks'
 import { planOperationInputs, setupTilt, type PlanOperationInput } from './inputs'
 import { keptAnswers } from './kept-by-content'
 import { laterEdges } from './later-edges'
+import {
+  checkingSetup,
+  fieldOf,
+  operationsOf,
+  type MaterialOperationData,
+  type MaterialRequest,
+} from './material-run'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
-import { recutBevel, type OldCut } from './recut-bevel'
+import { recutBevel } from './recut-bevel'
 import { grooveBefore, recutGroove } from './recut-groove'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 import { setupDirection } from './setups'
@@ -458,64 +462,18 @@ function checkSetup(
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
-  const made = () => setupField(plan, all, paths, generated, before, claims, port, measure)
-  const { field, ops, olds } = made()
-  // DF1115: the designed floors, with the program itself only (not DF691's comparisons)
-  const floors = measure
-    ? undefined
-    : setupFloors(all, paths, generated, wcsOf(plan, first.setup), plan.dto.design.part, port)
-  const checked = floors === undefined ? ops : ops.map((o, i) => ({ ...o, ...floors.get(i) }))
-  return materialCheck(field, checked)
-    .andThen((sure) => {
-      const found = [...sure.hits, ...sure.engagements].some((h) => olds.has(h.index))
-      if (!found) return Ok(sure)
-      // DF1314: what is still in the way when all the run may have cut is gone
-      const loose = checked.map((o, i): MaterialOperation => {
-        const old = olds.get(i)
-        return old === undefined || old === 'unknown'
-          ? o
-          : { ...o, before: old.perhaps, touch: true }
-      })
-      return materialCheck(made().field, loose).map((least) => certain(sure, least, olds))
-    })
-    .mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+  return finish(
+    checkingSetup(materialRequest(plan, all, paths, generated, before, claims, port, measure)),
+  ).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
 /**
- * DF1314: `sure` with the findings on a chamfer or Line cut for the difference (`olds`) held
- * against `least`, the check with all of its old cut gone: a hit there too stands, another is `unsure`.
+ * What the check over a setup's program reads, as plain data (`checkSetup`'s arguments; `all` is
+ * not empty): its stock, the earlier setups' cuts, the claims, and its operations with their
+ * designed floors. `travel`: the setup's travel inputs over the same `before`, when they are made
+ * already (they hold the same toolpaths in this setup's WCS).
  */
-function certain(
-  sure: MaterialCheck,
-  least: MaterialCheck,
-  olds: ReadonlyMap<number, OldCut>,
-): MaterialCheck {
-  return {
-    ...sure,
-    hits: sure.hits.map((h) => {
-      const old = olds.get(h.index)
-      if (old === undefined || h.beside === true) return h
-      const still =
-        old === 'unknown'
-          ? undefined
-          : least.hits.find((x) => x.index === h.index && x.kind === h.kind && x.beside !== true)
-      return still ?? { ...h, unsure: true }
-    }),
-    engagements: sure.engagements.filter((e) => {
-      const old = olds.get(e.index)
-      return (
-        old === undefined ||
-        (old !== 'unknown' && least.engagements.some((x) => x.index === e.index))
-      )
-    }),
-  }
-}
-
-/**
- * The field a setup's program is checked over (its stock, the earlier setups' cuts and the
- * claims) and its operations as the check takes them (`checkSetup`); `all` is not empty.
- */
-function setupField(
+export function materialRequest(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   paths: readonly (Toolpath | undefined)[],
@@ -524,14 +482,10 @@ function setupField(
   claims: SetupClaims | undefined,
   port: Region2dPort | undefined,
   measure = false,
-): {
-  readonly field: ReturnType<typeof materialField>
-  readonly ops: MaterialOperation[]
-  /** DF1314, DF1315: the old cuts of the chamfers and Lines cut for the difference, by index. */
-  readonly olds: ReadonlyMap<number, OldCut>
-} {
+  travel?: Pick<SetupTravel, 'seed' | 'below'>,
+): MaterialRequest {
   const first = all[0]!
-  const earlier = earlierOf(plan, first.setup, before)
+  const earlier = travel?.seed ?? earlierOf(plan, first.setup, before)
   // DF252: a recut unit starts from its as-cut state, which the field holds as the claims (a
   // wrong claim then shows as material under its rapids); without the claims (no 2D port) it only
   // lowers the field; DF1314, DF1315: a chamfer or Line cut for the difference starts from its old
@@ -551,7 +505,11 @@ function setupField(
   )
   // DF1337: DF691's comparisons judge depth themselves
   const uncut = measure ? undefined : laterEdges(plan, all, wcs)
-  const ops: MaterialOperation[] = all.map((input, i) => {
+  // DF1115: the designed floors, with the program itself only (not DF691's comparisons)
+  const floors = measure
+    ? undefined
+    : setupFloors(all, paths, generated, wcs, plan.dto.design.part, port)
+  const ops = all.map((input, i): MaterialOperationData => {
     const path = paths[i]
     const old = olds.get(i)
     return {
@@ -561,45 +519,48 @@ function setupField(
       ...(old === undefined || old === 'unknown' ? {} : { before: old.sure }),
       ...(measure ? { measure: true } : {}),
       ...(uncut?.has(i) === true ? { uncut: uncut.get(i) } : {}),
+      ...floors?.get(i),
     }
   })
   // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box; SM-10h: no
   // higher than the truth after every earlier setup
   const tilt = first.setup.tilt
   const face = tilt?.stock ?? localStock(first.setup.direction, stockSizeOf(plan))
-  const stock: [number, number] =
-    first.setup.rotation % 180 !== 0 ? [face.width, face.length] : [face.length, face.width]
   const zero = first.setup.zero ?? [0, 0]
-  const radius = Math.max(
-    ...ops.map((o) => o.tool.diameter / 2),
-    ...earlier.map((b) => b.tool.diameter / 2),
-  )
-  const field = materialField(
-    stock,
-    [-zero[0], -zero[1]],
-    [...ops.map((o) => o.toolpath), ...earlier.map((b) => b.toolpath)],
-    radius,
-    tilt === undefined
-      ? undefined
-      : tiltGround(
-          tilt,
-          first.setup.rotation,
-          first.setup.zero,
-          truthOf(plan, first.setup, before),
-        ),
-    belowOf(plan, first.setup, before),
-  )
-  for (const b of earlier) cutField(field, b.tool, b.toolpath)
-  // what the claims stand on: the setup's already-cut operations (and each other)
-  if (claims !== undefined)
-    claimField(
-      field,
-      claims.claims,
-      all.flatMap((input, i) =>
-        input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
-      ),
-    )
-  return { field, ops, olds }
+  const below = travel === undefined ? belowOf(plan, first.setup, before) : travel.below
+  return {
+    stock: first.setup.rotation % 180 !== 0 ? [face.width, face.length] : [face.length, face.width],
+    origin: [-zero[0], -zero[1]],
+    radius: Math.max(
+      ...ops.map((o) => o.tool.diameter / 2),
+      ...earlier.map((b) => b.tool.diameter / 2),
+    ),
+    ...(tilt === undefined
+      ? {}
+      : {
+          ground: tiltGround(
+            tilt,
+            first.setup.rotation,
+            first.setup.zero,
+            truthOf(plan, first.setup, before),
+          ),
+        }),
+    ...(below === undefined ? {} : { below }),
+    earlier,
+    // what the claims stand on: the setup's already-cut operations (and each other)
+    ...(claims === undefined
+      ? {}
+      : {
+          claims: {
+            claims: claims.claims,
+            support: all.flatMap((input, i) =>
+              input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
+            ),
+          },
+        }),
+    ops,
+    olds,
+  }
 }
 
 /**
@@ -745,22 +706,37 @@ export function currentSetupMaterial(
 ): AppResult<MaterialCheck> | undefined {
   const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
   if (c === undefined) return undefined
-  const hit = keptAnswers.on ? cache.get(c.key) : undefined
-  if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) {
-    cache.delete(c.key)
-    cache.set(c.key, hit)
-    return hit.check
-  }
+  const kept = keptMaterial(c)
+  if (kept !== undefined) return kept
   const check = checkSetup(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
-  if (!keptAnswers.on) return check
-  cache.delete(c.key)
-  cache.set(c.key, { paths: c.objects, check })
-  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  keepMaterial(c, check)
   return check
 }
 
+/** The kept result of exactly `c` (its key and its toolpath objects), if there is one. */
+export function keptMaterial(
+  c: Pick<CurrentSetup, 'key' | 'objects'>,
+): AppResult<MaterialCheck> | undefined {
+  const hit = keptAnswers.on ? cache.get(c.key) : undefined
+  if (hit === undefined || !hit.paths.every((t, i) => t === c.objects[i])) return undefined
+  cache.delete(c.key)
+  cache.set(c.key, hit)
+  return hit.check
+}
+
+/** Keeps `check` for exactly `c`. */
+export function keepMaterial(
+  c: Pick<CurrentSetup, 'key' | 'objects'>,
+  check: AppResult<MaterialCheck>,
+): void {
+  if (!keptAnswers.on) return
+  cache.delete(c.key)
+  cache.set(c.key, { paths: c.objects, check })
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+}
+
 /** A setup's check inputs from the toolpath cache (`currentSetupMaterial`); undefined until current. */
-interface CurrentSetup {
+export interface CurrentSetup {
   readonly own: readonly PlanOperationInput[]
   readonly generated: readonly Toolpath[]
   readonly paths: readonly (Toolpath | undefined)[]
@@ -771,7 +747,7 @@ interface CurrentSetup {
   readonly objects: readonly Toolpath[]
 }
 
-function currentSetup(
+export function currentSetup(
   plan: LoadedPlan,
   inputs: readonly PlanOperationInput[],
   toolpaths: ToolpathCache,
@@ -795,7 +771,7 @@ function currentSetup(
       ? undefined
       : (links?.toolpaths[i] ?? generated[i]!),
   )
-  const objects = [...paths.map((p, i) => p ?? generated[i]!), ...before.map((b) => b.toolpath)]
+  const objects = objectsOf(generated, paths, before)
   const claims = setupClaims(plan, own[0]!.setup, port)
   const key = JSON.stringify([
     setup.id,
@@ -815,6 +791,18 @@ function currentSetup(
   ])
   return { own, generated, paths, before, claims, key, objects }
 }
+
+/** `c` with the program's toolpaths of `links`, as `currentSetup` gives it once they are kept. */
+export function linkedSetup(c: CurrentSetup, links: SetupLinks): CurrentSetup {
+  const paths = c.paths.map((p, i) => (p === undefined ? undefined : (links.toolpaths[i] ?? p)))
+  return { ...c, paths, objects: objectsOf(c.generated, paths, c.before) }
+}
+
+const objectsOf = (
+  generated: readonly Toolpath[],
+  paths: readonly (Toolpath | undefined)[],
+  before: readonly Before[],
+): Toolpath[] => [...paths.map((p, i) => p ?? generated[i]!), ...before.map((b) => b.toolpath)]
 
 const fixCache = new Map<
   string,
@@ -848,7 +836,9 @@ export function currentSlopeMarginFixes(
   if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) return hit.fixes
   const fixes = new Map<number, SlopeMarginFix>()
   for (const h of hits) {
-    const { field, ops } = setupField(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
+    const request = materialRequest(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
+    const field = finish(fieldOf(request))
+    const ops = operationsOf({ ...request, ops: request.ops.map(withoutFloors) })
     // the program up to the pass cuts the field as the check does
     if (materialCheck(field, ops.slice(0, h.index)).isErr()) continue
     const fix = slopeMarginFix(c.own[h.index]!, ops[h.index]!.tool, field, port)
@@ -860,6 +850,9 @@ export function currentSlopeMarginFixes(
   if (fixCache.size > CACHE_SIZE) fixCache.delete(fixCache.keys().next().value!)
   return fixes
 }
+
+/** What an operation leaves standing is not asked here. */
+const withoutFloors = ({ floors: _, ...o }: MaterialOperationData): MaterialOperationData => o
 
 const isSlopeFinish = (
   inputs: readonly PlanOperationInput[],

@@ -6,7 +6,7 @@
  * noSteps` and call `steps.step()` between steps; nothing interrupts a step. Rule: no step takes
  * longer than 50 ms on the reference parts, so abort latency stays within one step.
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 
 /** Progress of one task: steps done, of `total` if known, and where ("pocket1: level 3/8"). */
 export interface StepProgress {
@@ -84,4 +84,29 @@ export function sharedSteps(control: Int32Array, hooks: SharedStepHooks = {}): S
 export function setRunState(control: Int32Array, state: RunState): void {
   Atomics.store(control, 0, state)
   Atomics.notify(control, 0)
+}
+
+/**
+ * A computation in pieces: it yields between them, and what it returns does not depend on who runs
+ * it. For a pure function whose synchronous callers want its value, not a `Result` that can only be
+ * aborted: `finish` runs it at once, `runSteps` lets a task's `Steps` abort or pause it.
+ */
+export type Stepped<T> = Generator<undefined, T, undefined>
+
+/** Runs `work` to its end without a pause. */
+export function finish<T>(work: Stepped<T>): T {
+  for (;;) {
+    const next = work.next()
+    if (next.done === true) return next.value
+  }
+}
+
+/** Runs `work` with a step between its pieces; `Err(op.aborted)` once aborted. */
+export function runSteps<T>(work: Stepped<T>, steps: Steps): AppResult<T> {
+  for (;;) {
+    const next = work.next()
+    if (next.done === true) return Ok(next.value)
+    const go = steps.step()
+    if (go.isErr()) return Err(go.unwrapErr())
+  }
 }

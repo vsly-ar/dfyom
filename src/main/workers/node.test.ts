@@ -11,10 +11,15 @@ import { loadManifold } from '../../core/geometry/manifold'
 import { nodeCavalierWasm } from '../../core/geometry/2d/testing/node-wasm'
 import { nodeManifoldSource } from '../../core/geometry/testing/node-wasm'
 import { testPart } from '../../core/geometry/testing/test-part'
+import type { WorkerPort } from '../../core/commands/jobs'
+import { keptAnswers } from '../../core/plan/kept-by-content'
+import { queryPlan } from '../../core/plan/plan-queries.fixture'
+import { moveChecks } from '../../core/plan/workholding/kept-check'
 import { createWorkerPool, type PoolOptions, type WorkerPool } from '../../core/workers/pool'
 import { geometryEvaluate } from '../../core/workers/tasks'
 import { stepImportTask } from '../../core/import/step/task'
 import { capability, need } from '../../shared/testing/capabilities'
+import type { AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { nodeWorkerFactory, readManifoldWasm, readOcctWasm } from './node'
 import { testExit, testHang, testLog, testLoop, testRegion2d, testThrow } from './test-tasks'
@@ -85,6 +90,29 @@ describe('worker_threads host', () => {
     expect(stats.stats.liveObjects).toBe(0)
     expect(stats.stats.heapBytes).toBeGreaterThan(0)
   })
+
+  it('checks the toolpaths of a generation on the toolpath lane (KE5): the findings as computed here', async () => {
+    const real = pool({ region2dWasm: () => region2dBytes })
+    const checks: AppResult<unknown>[] = []
+    const run: WorkerPort['run'] = async (task, input, c) => {
+      const r = await real.run(task, input, c)
+      if (task.name === 'plan.check') checks.push(r)
+      return r
+    }
+    const p = await queryPlan({ pockets: 3, drills: 1, length: 200, width: 160 }, { run })
+    await p.generate()
+    expect(checks).toHaveLength(1)
+    expectOk(checks[0]!)
+    const before = moveChecks()
+    const found = p.query('plan.warning.list')
+    expect(moveChecks()).toBe(before)
+    keptAnswers.on = false
+    try {
+      expect(found).toEqual(p.query('plan.warning.list'))
+    } finally {
+      keptAnswers.on = true
+    }
+  }, 60_000)
 
   it('reports progress, and abort resolves at once while the worker stops at its next step', async () => {
     const p = pool()

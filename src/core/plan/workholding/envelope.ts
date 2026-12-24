@@ -8,6 +8,21 @@
  */
 import type { ClearanceSegment } from '../../stock/clearance'
 
+/**
+ * Room above the stock top the stickout needs beyond the deepest cut (mm): the collet nut
+ * (research 2026-11-24 § 3: 31 mm cut + ~5 mm). Doc:
+ * docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
+ */
+export const STICKOUT_CLEARANCE = 5
+
+/** How far out a tool may be set (mm, `usableStickout`). */
+export interface UsableStickout {
+  /** Clear of its flutes (DF707), at most `max`. */
+  readonly min: number
+  /** Its max stickout: the entered one, else with `MIN_GRIP_SHANKS` left in the collet. */
+  readonly max: number
+}
+
 /** A holder's sizes (mm) and the name messages give it ("ER11", or none when measured). */
 export interface HolderSizes {
   readonly nutDiameter: number

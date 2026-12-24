@@ -16,8 +16,9 @@ import {
   travelTop,
   type TravelProbe,
 } from './material-check'
+import type { Stepped } from '../workers/steps'
 import type { Move, MoveRole, RapidMove, Toolpath, ToolpathTool, Vec3 } from './model'
-import type { StockHeights } from './stock-heights'
+import { MOVES_PER_STEP, type StockHeights } from './stock-heights'
 import { rapidPathSeconds, type PlannerSettings } from './motion-time'
 import { maxOf } from '../../shared/long-arrays'
 
@@ -127,25 +128,25 @@ const sameXY = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1
 /**
  * The travel pass over `f` (the stock as the setup starts: earlier setups of its face cut, see
  * `materialField`/`cutField`), cutting it as the program goes: a skipped operation lowers it, the
- * others are walked move by move (each starts where it is entered from, unknown, as the check).
+ * others are walked move by move (each starts where it is entered from, unknown, as the check). In
+ * pieces (`Stepped`), as `planningLinks` runs it.
  */
-export function raiseTravel(
+export function* raiseTravel(
   f: StockHeights,
   ops: readonly TravelOperation[],
   o: TravelOptions,
-): TravelPass {
+): Stepped<TravelPass> {
   const raised: RaisedTravel[] = []
   const blocked: TravelBlocked[] = []
-  ops.forEach((op, index) => {
+  for (const [index, op] of ops.entries())
     if (op.skip === true)
-      f.cut(
+      yield* f.cutting(
         op.tool,
         undefined,
         op.toolpath.passes.flatMap((p) => p.moves),
         -Infinity,
       )
-    else raiseOperation(f, op, index, o, raised, blocked)
-  })
+    else yield* raiseOperation(f, op, index, o, raised, blocked)
   return {
     toolpaths: raisedToolpaths(
       ops.map((op) => op.toolpath),
@@ -193,14 +194,14 @@ function raisedToolpath(tp: Toolpath, edits: readonly TravelEdit[]): Toolpath {
   return { ...tp, passes }
 }
 
-function raiseOperation(
+function* raiseOperation(
   f: StockHeights,
   op: TravelOperation,
   index: number,
   o: TravelOptions,
   raised: RaisedTravel[],
   blocked: TravelBlocked[],
-): void {
+): Stepped<void> {
   const probe = travelProbe(op.tool)
   let stopped = false
   let at: Vec3 | undefined
@@ -277,6 +278,7 @@ function raiseOperation(
   for (const pass of op.toolpath.passes)
     for (const m of pass.moves) {
       const i = j++
+      if (i % MOVES_PER_STEP === 0) yield
       if (m.kind === 'rapid') {
         run.push({ move: m, at: i })
         continue

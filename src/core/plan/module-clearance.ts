@@ -2,39 +2,32 @@
  * The laser module beside the spindle while the spindle cuts (DF832): its nozzle against the stock
  * as cut, the base under it and the workholding, over every move of a setup's program. Only on a
  * machine with a laser head, and not in a setup that says the module is taken off (`moduleOff`).
- * The stock part runs inside the holder's sweep of the truth (holder-stock.ts), so that is done
- * once. A known collision is an error, anything assumed at most a warning.
+ * The stock part (module-watch.ts) runs inside the holder's sweep of the truth (holder-sweep.ts), so
+ * that is done once. A known collision is an error, anything assumed at most a warning.
  * Doc: docs/modes/module-clearance.md
  *
  * Pure, headless; mm.
  */
 import type { Vec2 } from '../geometry/model'
 import type { Laser } from '../library/laser'
-import { ARC_SAG, arcPath, capsuleTop, CLEARANCE_TOL } from '../stock/clearance'
-import type { Move, Toolpath, Vec3 } from '../toolpath/model'
-import type { CutGrid } from '../toolpath/simulate'
+import type { Toolpath, Vec3 } from '../toolpath/model'
 import { moveEnd } from '../toolpath/stats'
-import { faceVectorOf } from '../toolpath/wcs'
 import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
-import { LASER_CLEARANCE, millsNothing, planLaser } from './laser-marks'
+import { millsNothing, planLaser } from './laser-marks'
+import {
+  MODULE_MARGIN,
+  MODULE_RADIUS,
+  movesOf,
+  Worst,
+  type ModuleHit,
+  type ModulePose,
+} from './module-watch'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
-import { checkMoves, moveSegments } from './workholding/check'
+import { moveSegments } from './workholding/check'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
-
-const { margin: MARGIN, moduleRadius: RADIUS } = LASER_CLEARANCE
-
-/** Where the module stands beside an operation's tool. */
-export interface ModulePose {
-  /** The beam from the spindle axis along machine X, Y. */
-  readonly offset: Vec2
-  /** The nozzle above the tool's tip; negative: below it. With `lowest` the lowest it can be. */
-  readonly above: number
-  /** `focusDistance` is not entered: the nozzle is taken at the focus. */
-  readonly lowest: boolean
-}
 
 /** The module during `input`'s moves; undefined: none on the machine, taken off, or not measured. */
 export function modulePose(plan: LoadedPlan, input: PlanOperationInput): ModulePose | undefined {
@@ -59,204 +52,6 @@ function mountedLaser(plan: LoadedPlan, setup: SetupDTO | undefined): Laser | un
   return planLaser(plan).mapOr<Laser | undefined>(undefined, (l) => l)
 }
 
-/** What the module meets during one operation. */
-export interface ModuleHit {
-  readonly planOperationId: string
-  readonly pose: ModulePose
-  /** It goes into the material or the item; false: it only comes within the margin. */
-  readonly inside: boolean
-  /** The worst move: the tool at its end (WCS), the nozzle and the top of what is under it. */
-  readonly at: Vec2
-  readonly nozzleZ: number
-  readonly top: number
-  /** How much higher the nozzle must be on every move to keep the margin. */
-  readonly lift: number
-  /** A tilted setup: the stock's box stands in for what the setup has cut. */
-  readonly box?: true
-}
-
-/** The worst of an operation's moves, near (within the margin) and inside. */
-class Worst {
-  /** How far the top rises over the nozzle: only what beats these matters. */
-  near = -MARGIN + CLEARANCE_TOL
-  inside = CLEARANCE_TOL
-  private nearAt: { at: Vec2; nozzleZ: number; top: number } | undefined
-  private insideAt: typeof this.nearAt
-
-  add(kind: 'near' | 'inside', top: number, nozzleZ: number, at: Vec2): void {
-    if (top - nozzleZ <= this[kind]) return
-    this[kind] = top - nozzleZ
-    this[`${kind}At`] = { at: [at[0], at[1]], nozzleZ, top }
-  }
-
-  hit(planOperationId: string, pose: ModulePose): ModuleHit | undefined {
-    const worst = this.insideAt ?? this.nearAt
-    if (worst === undefined) return undefined
-    return {
-      planOperationId,
-      pose,
-      inside: this.insideAt !== undefined,
-      ...worst,
-      lift: Math.max(this.near, this.insideAt === undefined ? -Infinity : this.inside) + MARGIN,
-    }
-  }
-}
-
-// ── Stock ─────────────────────────────────────────────────────────────────────────────────
-
-/** The truth's cell (mm) when nothing but the module is checked on it. */
-export const MODULE_CELL = 0.5
-/** Cells of the truth along a side of a coarse one. */
-const COARSE = 8
-/** Fine reads before the coarse map is read again from what is cut since. */
-const REFRESH = 64
-
-/**
- * The module over the truth while an operation is swept: `see` gets each move before it cuts. A
- * coarse map holds the highest material per block of cells. Cutting only lowers material, so a map
- * of before stays an upper bound, and only a move that could beat the worst one is read finely.
- */
-export class ModuleWatch {
-  private readonly worst = new Worst()
-  private readonly d: Vec2
-  private readonly half: number
-  private coarse!: ReturnType<typeof coarseOf>
-  private reads = 0
-
-  constructor(
-    private readonly grid: CutGrid,
-    /** The stock's underside: the base lies there, under and beside it. */
-    private readonly floor: number,
-    private readonly input: PlanOperationInput,
-    private readonly pose: ModulePose,
-  ) {
-    this.d = faceVectorOf(pose.offset, input.setup.rotation)
-    this.half = (grid.cell * Math.SQRT2) / 2
-    this.coarse = coarseOf(grid)
-  }
-
-  /** The tip moves from `from` along `m` (the face's frame) to `end` (the same in the WCS). */
-  see(from: Vec3 | undefined, m: Move, end: Vec3): void {
-    const at: Vec2 = [end[0], end[1]]
-    if (m.kind === 'drill') {
-      // the way to the hole at the retract height, then the hole
-      if (from !== undefined)
-        this.read([from[0], from[1], m.at[0], m.at[1]], Math.min(from[2], m.retract), 0, at)
-      this.read([m.at[0], m.at[1]], m.bottom, 0, at)
-    } else if (from === undefined) this.read([m.to[0], m.to[1]], m.to[2], 0, at)
-    else if (m.kind !== 'arc')
-      this.read([from[0], from[1], m.to[0], m.to[1]], Math.min(from[2], m.to[2]), 0, at)
-    else if (this.open(this.coarse.top, Math.min(from[2], m.to[2]) + this.pose.above))
-      this.read(arcPath(from, m), Math.min(from[2], m.to[2]), ARC_SAG, at)
-  }
-
-  hit(): ModuleHit | undefined {
-    return this.worst.hit(this.input.planOperationId, this.pose)
-  }
-
-  /** Whether material up to `top` would be worse than what is known. */
-  private open(top: number, nozzleZ: number): boolean {
-    const rise = Math.max(top, this.floor) - nozzleZ
-    return rise > this.worst.near || rise > this.worst.inside
-  }
-
-  private read(path: readonly number[], tipZ: number, widen: number, at: Vec2): void {
-    const nozzleZ = tipZ + this.pose.above
-    if (!this.open(this.coarse.top, nozzleZ)) return
-    for (const [kind, r] of [
-      ['near', RADIUS + MARGIN],
-      ['inside', RADIUS],
-    ] as const) {
-      this.worst.add(kind, this.floor, nozzleZ, at)
-      const reach = r + widen + this.half
-      const c = this.coarse
-      const bound = this.top(c.surface, path, reach + this.half * COARSE, c.top)
-      if (bound - nozzleZ <= this.worst[kind]) continue
-      if (++this.reads % REFRESH === 0) this.coarse = coarseOf(this.grid)
-      this.worst.add(kind, this.top(this.grid, path, reach, bound), nozzleZ, at)
-    }
-  }
-
-  private top(
-    s: Parameters<typeof capsuleTop>[0],
-    path: readonly number[],
-    r: number,
-    ceiling: number,
-  ): number {
-    const [dx, dy] = this.d
-    let top = Number.NEGATIVE_INFINITY
-    for (let k = path.length > 2 ? 2 : 0; k < path.length && top < ceiling; k += 2) {
-      const j = Math.max(0, k - 2)
-      const t = capsuleTop(
-        s,
-        path[j]! + dx,
-        path[j + 1]! + dy,
-        path[k]! + dx,
-        path[k + 1]! + dy,
-        r,
-        this.floor,
-        ceiling,
-      )
-      if (t > top) top = t
-    }
-    return top
-  }
-}
-
-/** The highest material per `COARSE` × `COARSE` cells, and of all. */
-function coarseOf(g: CutGrid) {
-  const nu = Math.ceil(g.nu / COARSE)
-  const nv = Math.ceil(g.nv / COARSE)
-  const h = new Float64Array(nu * nv).fill(Number.NEGATIVE_INFINITY)
-  let top = Number.NEGATIVE_INFINITY
-  for (let j = 0; j < g.nv; j++) {
-    const row = Math.floor(j / COARSE) * nu
-    for (let i = 0; i < g.nu; i++) {
-      const k = row + Math.floor(i / COARSE)
-      const v = g.h[j * g.nu + i]!
-      if (v > h[k]!) h[k] = v
-    }
-  }
-  for (const v of h) if (v > top) top = v
-  return { surface: { h, nu, nv, cell: g.cell * COARSE, ou: g.ou, ov: g.ov }, top }
-}
-
-/**
- * The module in a tilted setup (its frame: Z0 on the plane, the stock above it): each move's box
- * widened by the module against `topOver`, the stock's highest Z over a box.
- */
-export function tiltedModuleHit(
-  input: PlanOperationInput,
-  toolpath: Toolpath,
-  pose: ModulePose,
-  stockTop: number,
-  topOver: (lo: Vec2, hi: Vec2) => number | undefined,
-): ModuleHit | undefined {
-  const worst = new Worst()
-  let pos: Vec3 | undefined
-  for (const m of movesOf(input, toolpath)) {
-    const start = pos ?? m.to
-    pos = m.to
-    const nozzleZ = Math.min(start[2], m.to[2]) + pose.above
-    if (stockTop - nozzleZ <= worst.near && stockTop - nozzleZ <= worst.inside) continue
-    const ends = moveSegments(start, m).flatMap((s) => [s.a, s.b])
-    const xs = ends.map((p) => p[0] + pose.offset[0])
-    const ys = ends.map((p) => p[1] + pose.offset[1])
-    for (const [kind, r] of [
-      ['near', RADIUS + MARGIN],
-      ['inside', RADIUS],
-    ] as const) {
-      const top = topOver(
-        [Math.min(...xs) - r, Math.min(...ys) - r],
-        [Math.max(...xs) + r, Math.max(...ys) + r],
-      )
-      if (top !== undefined) worst.add(kind, top, nozzleZ, [m.to[0], m.to[1]])
-    }
-  }
-  const hit = worst.hit(input.planOperationId, pose)
-  return hit === undefined ? undefined : { ...hit, box: true }
-}
-
 // ── Workholding ───────────────────────────────────────────────────────────────────────────
 
 /** An operation of a setup's program with its final moves (WCS). */
@@ -264,13 +59,6 @@ export interface ModuleEntry {
   readonly input: PlanOperationInput
   readonly toolpath: Toolpath
 }
-
-const movesOf = (input: PlanOperationInput, toolpath: Toolpath) =>
-  checkMoves({
-    planOperationId: input.planOperationId,
-    tool: { diameter: 0 },
-    moves: toolpath.passes.flatMap((p) => p.moves),
-  })
 
 /** A footprint's bounds widened by `r`: x0, y0, x1, y1. */
 function boxOf(f: Prism['footprint'], r: number): readonly [number, number, number, number] {
@@ -295,7 +83,7 @@ export function moduleClampHits(
   prisms: readonly Prism[],
 ): ModuleClampHit[] {
   const highest = Math.max(Number.NEGATIVE_INFINITY, ...prisms.map((p) => p.zMax))
-  const boxes = prisms.map((p) => boxOf(p.footprint, RADIUS + MARGIN))
+  const boxes = prisms.map((p) => boxOf(p.footprint, MODULE_RADIUS + MODULE_MARGIN))
   const out: ModuleClampHit[] = []
   let pos: Vec3 | undefined
   for (const { input, toolpath, pose } of entries) {
@@ -312,7 +100,7 @@ export function moduleClampHits(
       const start = pos ?? m.to
       pos = m.to
       const nozzleZ = Math.min(start[2], m.to[2]) + pose.above
-      if (highest + MARGIN <= nozzleZ) continue
+      if (highest + MODULE_MARGIN <= nozzleZ) continue
       // the module's way: a line's ends, an arc's whole circle
       const arc = m.kind === 'arc' ? m.center : undefined
       const r = arc === undefined ? 0 : Math.hypot(start[0] - arc[0], start[1] - arc[1])
@@ -336,8 +124,8 @@ export function moduleClampHits(
         const gap = Math.min(
           ...segs.map((s) => segmentDistance(p.footprint, s.a, s.b).distance - s.slack),
         )
-        if (gap < RADIUS + MARGIN) w.add('near', p.zMax, nozzleZ, [m.to[0], m.to[1]])
-        if (gap < RADIUS) w.add('inside', p.zMax, nozzleZ, [m.to[0], m.to[1]])
+        if (gap < MODULE_RADIUS + MODULE_MARGIN) w.add('near', p.zMax, nozzleZ, [m.to[0], m.to[1]])
+        if (gap < MODULE_RADIUS) w.add('inside', p.zMax, nozzleZ, [m.to[0], m.to[1]])
       }
     }
     const hits = [...worst].flatMap(([itemId, w]) => {
@@ -432,7 +220,7 @@ export function moduleFindings(
         planOperationId: h.planOperationId,
         field: 'stickout',
         rule: itemIds === undefined ? 'moduleStock' : 'moduleClamp',
-        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MARGIN} mm. To clear: ${fix.join('; or ')}`,
+        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MODULE_MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MODULE_MARGIN} mm. To clear: ${fix.join('; or ')}`,
         params: {
           ...base.params,
           x: round(h.at[0]),

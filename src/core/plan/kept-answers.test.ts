@@ -5,6 +5,7 @@
 // content. Heavy: each step computes every answer twice; about 22 s alone.
 // Spec: docs/architecture/commands.md#kept-by-content
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fail } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { pendingChanges, type PendingChange } from '../commands/apply'
 import type { QueryContext, Services } from '../commands/context'
@@ -315,7 +316,7 @@ describe('answers kept by content (DF1257)', () => {
     expect(await count(() => p.undo())).toBe(0)
   })
 
-  it('the workholding is checked once for the same toolpaths, a stale plan not at all', async () => {
+  it('the workholding is checked again only for new inputs, a stale plan not at all', async () => {
     const p = await queryPlan({ ...SMALL, length: 180 })
     await p.generate()
     const count = async (edit: () => unknown) => {
@@ -324,13 +325,24 @@ describe('answers kept by content (DF1257)', () => {
       p.query('plan.warning.list')
       return moveChecks() - before
     }
-    expect(await count(() => undefined)).toBe(1)
+    // Generate had it checked on the toolpath lane (KE5, lane-check.test.ts)
     expect(await count(() => undefined)).toBe(0)
     expect(await count(() => EDITS['rename']!(p, () => 0.5))).toBe(0)
     expect(await count(() => p.feed(p.pocketOps()[0]!.id, 640))).toBe(0)
     expect(await count(() => p.undo())).toBe(0)
     await p.feed(p.pocketOps()[0]!.id, 640)
+    expect(await count(() => p.generate())).toBe(0)
+    // not checked there: once, by the first reading
+    const { workers } = p.services
+    const run = workers.run.bind(workers)
+    vi.spyOn(workers, 'run').mockImplementation((task, input, ctl) =>
+      task.name === 'plan.check'
+        ? Promise.resolve(fail('op.timeout', 'too long'))
+        : run(task, input, ctl),
+    )
+    await p.feed(p.pocketOps()[0]!.id, 660)
     expect(await count(() => p.generate())).toBe(1)
+    expect(await count(() => undefined)).toBe(0)
   })
 })
 
