@@ -15,6 +15,7 @@
  *
  * Pure and headless: a loaded plan and the toolpaths in, plain data (structured-cloneable) out.
  */
+import { floorPlanOperationId } from '../passes/floor-tool'
 import type { Direction, StockSize } from '../../geometry/face'
 import type { Vec2 } from '../../geometry/model'
 import type { Machine } from '../../library/machine'
@@ -192,6 +193,9 @@ function inScope(
   if (pass.type === 'rough') return pass.targets.some((t) => roughPlanOperationId(t.op) === op)
   // onion skin: a skin pass is its targets' `<op>_skin` operations
   if (pass.type === 'skin') return pass.targets.some((t) => skinPlanOperationId(t.op) === op)
+  // FP1: a floor pass with its own tool is its targets' `<op>_floor`
+  if (pass.type === 'floor' && pass.tool !== undefined)
+    return pass.targets.some((t) => floorPlanOperationId(t.op) === op)
   // PW14: a decorative pass is its targets' `<op>_<type>` operations
   if (isDecorType(pass.type)) {
     const type = pass.type

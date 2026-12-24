@@ -298,6 +298,12 @@ export const isCutType = (t: PassType): boolean =>
 
 /** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones; `skin` may have). */
 export const ownsTool = (t: PassType): boolean => t === 'rough' || t === 'skin' || isDecorType(t)
+
+/** FP1: whether `p` is a tool run of its own: those types, and a floor pass with a tool. */
+export const hasOwnTool = (p: {
+  readonly type: PassType
+  readonly tool?: string | undefined
+}): boolean => ownsTool(p.type) || (p.type === 'floor' && p.tool !== undefined)
 export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**

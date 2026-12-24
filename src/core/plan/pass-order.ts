@@ -13,7 +13,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { PlanWarning } from './checks'
 import { cutTest, type CutTest } from './cut'
 import { fewestRuns, operationDependencies, orderRules, type OrderStep } from './order'
-import { ownsTool } from './passes/fields'
+import { hasOwnTool } from './passes/fields'
 import { isLaserType } from './passes/model'
 import { orderedPasses, TYPE_RANK } from './passes/persisted'
 import { machiningDTO } from './passes/roughing'
@@ -33,7 +33,7 @@ const isLast = (p: PassDTO): boolean => p.type === 'skin' || isLaserType(p.type)
 
 /** The tool `p` cuts operation `op` with; undefined when it cuts nothing (off, or no tool). */
 const toolIn = (p: PassDTO, op: PlanOperationDTO | undefined): string | undefined =>
-  !p.enabled ? undefined : ownsTool(p.type) ? p.tool : op?.tool
+  !p.enabled ? undefined : hasOwnTool(p) ? p.tool : op?.tool
 
 /** `operations` in the order of their first pass; one without passes keeps its place. */
 export function operationsByPasses(
@@ -287,7 +287,7 @@ export function placeNewPasses(
 ): void {
   if (setup.tile !== undefined) return
   const fresh = setup.passes.filter(
-    (p) => isNew(p) && !isLast(p) && ownsTool(p.type) && p.enabled && p.tool !== undefined,
+    (p) => isNew(p) && !isLast(p) && hasOwnTool(p) && p.enabled && p.tool !== undefined,
   )
   if (fresh.length === 0) return
   const byId = new Map(setup.operations.map((o) => [o.id, o]))

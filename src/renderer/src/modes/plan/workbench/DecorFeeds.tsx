@@ -58,7 +58,7 @@ export function DecorFeeds({
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
   const target = op.tileOf ?? op.id
-  const id = passPlanOperationId(target, type)!
+  const id = passPlanOperationId(target, { type })!
   const data = usePlanData(plan.id)
   // its machining operation's row (absent while the pass is off or has no tool)
   const row = data?.operations?.find((o) => o.id === id)

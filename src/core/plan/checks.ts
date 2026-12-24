@@ -273,6 +273,8 @@ export interface ToolCheckInput {
    * bevel); absent for every other operation.
    */
   readonly bevelRough?: 'rough' | 'finish'
+  /** FP1: a facing's floor pass of its own tool: a bull nose too. */
+  readonly ownFloor?: boolean
 }
 
 type Finding = Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'>
@@ -329,7 +331,9 @@ export function toolFindings(
     ? ['flatEndMill']
     : fillet
       ? FILLET_TOOL_TYPES
-      : TOOL_TYPES_FOR[kind]
+      : i.ownFloor === true
+        ? ['flatEndMill', 'bullNoseEndMill']
+        : TOOL_TYPES_FOR[kind]
   if (!types.includes(tool.type)) {
     add(
       'tool',

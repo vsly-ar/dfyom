@@ -35,9 +35,9 @@ import { PROVENANCES } from '../library/cutting-preset.dto'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
-import { OVERRIDABLE, ownsTool, typeKeys } from './passes/fields'
+import { hasOwnTool, OVERRIDABLE, ownsTool, typeKeys } from './passes/fields'
 import { COVER_PATTERNS } from './passes/cover'
-import { isDecorType, PASS_TYPES, type LaserWorkType } from './passes/model'
+import { PASS_TYPES, type LaserWorkType } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
 export type LengthDTO = QuantityDTO & { kind: 'length' }
@@ -503,7 +503,7 @@ export const PassDtoSchema = z
       .string()
       .min(1)
       .optional()
-      .describe("Roughing, decorative, skin: id of its tool copy in the plan's snapshots"),
+      .describe("Roughing, decorative, skin, floor: id of its tool copy in the plan's snapshots"),
     // DF966: the stickout set for its own tool, as an operation's
     stickout: length()
       .optional()
@@ -511,11 +511,12 @@ export const PassDtoSchema = z
   })
   .superRefine((p, ctx) => {
     // PW14: a decorative pass has its own tool too, a skin pass may
-    if (p.tool !== undefined && p.type !== 'rough' && p.type !== 'skin' && !isDecorType(p.type))
+    // FP1: a facing's floor pass may too (docs/modes/covering-finish.md#a-tool-of-its-own)
+    if (p.tool !== undefined && p.type !== 'floor' && !ownsTool(p.type))
       ctx.addIssue({
         code: 'custom',
         path: ['tool'],
-        message: 'only a roughing, decorative or skin pass has a tool',
+        message: 'only a roughing, decorative, skin or floor pass has a tool',
       })
     if (p.stickout !== undefined && p.tool === undefined)
       ctx.addIssue({
@@ -525,7 +526,7 @@ export const PassDtoSchema = z
       })
     // DF1131: any other pass is in the run of its operation, which has the reference
     p.targets.forEach((t, i) => {
-      if (t.zRef !== undefined && !ownsTool(p.type))
+      if (t.zRef !== undefined && !hasOwnTool(p))
         ctx.addIssue({
           code: 'custom',
           path: ['targets', i, 'zRef'],

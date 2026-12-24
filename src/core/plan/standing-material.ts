@@ -188,7 +188,9 @@ function floorTarget(
     lowest:
       tilted || slope === undefined ? -Infinity : -thickness - SLOPE_BREAKOUT - zeroZ(wcs.zero),
     leave:
-      (finish ? 0 : (input.slopeLeave ?? 0) * Math.sqrt(1 + rise * rise) + floorStock) + rework,
+      (finish ? 0 : (input.slopeLeave ?? 0) * Math.sqrt(1 + rise * rise) + floorStock) +
+      (input.floorFinish?.leave ?? 0) +
+      rework,
     wall:
       (finish || !('finishAllowance' in s) ? 0 : s.finishAllowance) +
       (g.kind === 'pocket' ? g.floorRadius : 0) +

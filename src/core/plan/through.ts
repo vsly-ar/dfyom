@@ -10,6 +10,7 @@
  * docs/modes/plan-v0.2.md#material-left-for-later-cuts-df61,
  * docs/modes/design-llm-first.md#rule-as-built-d4-slice-lf3
  */
+import { flooredPlanOperation } from './passes/floor-tool'
 import { chamferRecess, toGeometryInput } from '../design/geometry-input'
 import { alreadyCutOperations } from '../design/already-cut'
 import { chamferEdgeKind, type Operation } from '../design/operation'
@@ -111,10 +112,16 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
     // (the setups in order, each in its order)
     const setupOf = new Map<string, number>()
     const indexOf = new Map<string, number>()
+    const floorAt = new Map<string, number>()
     let index = 0
     plan.setups.forEach((s, i) => {
       for (const op of s.operations) {
         for (const id of op.designOperationIds) {
+          // FP1: a floor pass of its own tool takes only what its facing left
+          if (flooredPlanOperation(op.id) !== undefined) {
+            floorAt.set(id, index)
+            continue
+          }
           // without a place it is before nothing
           if (notCut.get(plan)?.has(id) === true) continue
           setupOf.set(id, i)
@@ -209,6 +216,8 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
           const op = cuts.find((o) => o.id === id)
           if (op === undefined) return []
           const d = op.direction ?? '+z'
+          // FP1: a floor pass of its own tool may come later than its facing
+          const at = floorAt.get(id)
           return clearsOf(
             cuts,
             d,
@@ -216,7 +225,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
             op,
             input.stock,
             port,
-            earlier(indexOf),
+            earlier(at === undefined ? indexOf : new Map([...indexOf, [id, at]])),
             earlier(setupOf),
             asCut,
           )

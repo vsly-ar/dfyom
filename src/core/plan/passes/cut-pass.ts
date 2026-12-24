@@ -15,7 +15,7 @@ import { passVariant, planOpLabel } from '../labels'
 import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { hashJson } from '../snapshot'
 import type { PassArg } from './edit'
-import { isCutType, ownsTool } from './fields'
+import { hasOwnTool, isCutType } from './fields'
 import { isLaserType } from './model'
 import { passName } from './sections'
 
@@ -49,7 +49,7 @@ export function cutPassKey(
     return rest
   }
   const owner = setup.passes
-    .filter((p) => p !== pass && p.enabled && !ownsTool(p.type) && !isLaserType(p.type))
+    .filter((p) => p !== pass && p.enabled && !hasOwnTool(p) && !isLaserType(p.type))
     .filter((p) => p.targets.some((t) => t.op === op.id))
     .map((p) => [
       p.type,
@@ -74,10 +74,10 @@ export function cutPassKey(
  * has its own tool, else every other pass of the operation without one.
  */
 export function cutUnit(setup: Pick<SetupDTO, 'passes'>, op: string, pass: PassDTO): PassDTO[] {
-  if (ownsTool(pass.type)) return [pass]
+  if (hasOwnTool(pass)) return [pass]
   return setup.passes.filter(
     (p) =>
-      p.enabled && !ownsTool(p.type) && !isLaserType(p.type) && p.targets.some((t) => t.op === op),
+      p.enabled && !hasOwnTool(p) && !isLaserType(p.type) && p.targets.some((t) => t.op === op),
   )
 }
 
@@ -90,7 +90,7 @@ export const canMarkCut = (
   pass.enabled &&
   pass.type !== 'skin' &&
   !isLaserType(pass.type) &&
-  (!ownsTool(pass.type) || pass.tool !== undefined) &&
+  (!hasOwnTool(pass) || pass.tool !== undefined) &&
   setup.tile === undefined &&
   op.tileOf === undefined &&
   op.aid === undefined &&

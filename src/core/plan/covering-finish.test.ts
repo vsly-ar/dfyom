@@ -3,6 +3,13 @@
 // left of the stock is read off the exported program alone, swept through a height field.
 import { uiSource } from '../commands/testing'
 import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { len, libraryInput } from '../library/library.fixture'
+import { exportPlan } from '../post/plan-export'
+import { planOperationInputs } from './inputs'
+import { machiningDTO } from './passes/roughing'
+import { bull6, flat6 } from './plan.fixture'
 import { Field, motions, rect, skinSheet, type Motion, type SkinSheet } from './skin.fixture'
 
 const BLOCK = { length: '100 mm', width: '60 mm', thickness: '10 mm' }
@@ -65,18 +72,37 @@ interface Swept {
   cuts: Motion[]
 }
 
-/** The program cut in a field of the block, its cells 0.25 mm. */
+/**
+ * The program cut in a field of the block, its cells 0.25 mm. A tool set to Z0 on a surface the
+ * program names stands on what is there: the height it states must be the stock's.
+ */
 async function swept(s: SkinSheet, setupId?: string): Promise<Swept> {
   const { lines } = await s.program(setupId === undefined ? {} : { setupId })
   const field = new Field(0.25, SIZE)
-  let radius = 0
-  const at = lines.map((l) => {
+  let [radius, zero] = [0, 0]
+  const spots = new Map<number, [number, number]>()
+  const at = lines.map((l, i) => {
     const m = /^\(DFYOM TOOL CHANGE \d+: .*?, ([\d.]+) mm /.exec(l)
     if (m !== null) radius = Number(m[1]) / 2
-    return radius
+    const below = /^\(Z0 for tool \d+: .*, ([\d.]+) below the stock top\)/.exec(l)
+    if (below !== null) zero = -Number(below[1])
+    const spot = /^\(Touch off Z here, X([-\d.]+) Y([-\d.]+):/.exec(l)
+    if (spot !== null) spots.set(i, [Number(spot[1]), Number(spot[2])])
+    return { radius, zero }
   })
-  const cuts = motions(lines)
-  for (const m of cuts) field.cut(m, at[m.line]!)
+  const cuts: Motion[] = []
+  for (const m of motions(lines)) {
+    for (const [line, [x, y]] of spots) {
+      if (line > m.line) continue
+      const z = span(field, (u, v) => Math.hypot(u - x, v - y) < 1)
+      expect(z).toEqual([at[line]!.zero, at[line]!.zero])
+      spots.delete(line)
+    }
+    const { radius: r, zero: z0 } = at[m.line]!
+    const cut = { ...m, points: m.points.map(([x, y, z]) => [x, y, +(z + z0).toFixed(6)] as const) }
+    field.cut(cut, r)
+    cuts.push(cut)
+  }
   return { field, cuts }
 }
 
@@ -319,5 +345,109 @@ describe('a crosshatch is refused where something stands (FP1)', () => {
     expect(await refused({ floorAllowance: '0.4 mm' })).toEqual(['coverLeave'])
     expect(await refused({ floorAllowance: '0.01 mm' })).toEqual(['coverLeave'])
     expect(await refused({ angle2: '50°' })).toEqual(['coverAngles'])
+  })
+})
+
+describe('a floor pass with a tool of its own (FP1)', () => {
+  const FINER = { name: 'Finisher', diameter: len('4') }
+  const add = async (s: SkinSheet, values: object) =>
+    ((await s.run('library.tool.add', { values: libraryInput(values) })) as { id: string }).id
+  async function withTool(values: object = {}, params: object = CROSS.params) {
+    const s = await faced()
+    const tool = await add(s, { ...flat6(), ...FINER, ...values })
+    await edit(s, { type: 'floor', params, tool })
+    return { s, tool }
+  }
+  const view = (s: SkinSheet) =>
+    machiningDTO(s.plan(s.planId)).setups.flatMap((v) => v.operations.map((o) => o.id))
+
+  it.each([
+    ['a crosshatch', CROSS.params],
+    ['rows', { floorPattern: 'zigzag', floorAllowance: '0.1 mm' }],
+  ])('%s: the clearing leaves it, the other tool cuts to size', async (_, params) => {
+    const { s } = await withTool({}, params)
+    const id = ops(s)[0]!.id
+    expect(view(s)).toEqual([id, `${id}_floor`])
+    expect(errors(s)).toEqual([])
+    const { lines } = await s.program()
+    expect(lines.filter((l) => l.startsWith('(DFYOM TOOL CHANGE')).length).toBe(2)
+    const { field, cuts } = await swept(s)
+    expect(span(field)).toEqual([-DEPTH, -DEPTH])
+    const change = lines.findLastIndex((l) => l.startsWith('(DFYOM TOOL CHANGE'))
+    const low = Math.min(
+      ...cuts.filter((m) => m.line < change).flatMap((m) => m.points.map((p) => p[2])),
+    )
+    expect(low).toBeCloseTo(params.floorPattern === 'zigzag' ? -DEPTH + 0.1 : -DEPTH + 0.05, 6)
+  })
+
+  it('off, its tool taken off or refused: nothing is left standing', async () => {
+    const { s } = await withTool()
+    await edit(s, { type: 'floor', enabled: false })
+    expect(view(s)).toHaveLength(1)
+    expect(span((await swept(s)).field)).toEqual([-DEPTH, -DEPTH])
+    await edit(s, { type: 'floor', enabled: true, tool: null })
+    expect(view(s)).toHaveLength(1)
+    expect(errors(s)).toEqual([])
+    expect(span((await swept(s)).field)).toEqual([-DEPTH, -DEPTH])
+
+    const wide = await withTool()
+    // over 90 % of its flat Ø: not covered
+    const bull = await add(wide.s, { ...bull6(), name: 'Bull' })
+    await edit(wide.s, {
+      type: 'floor',
+      tool: bull,
+      feeds: { overrides: { stepover: '3 mm' } },
+    })
+    expect(errors(wide.s)).toEqual([
+      expect.objectContaining({
+        rule: 'coverStepover',
+        planOperationId: ops(wide.s)[0]!.id,
+        field: 'passes.floor.stepover',
+      }),
+    ])
+    const inputs = expectOk(
+      planOperationInputs(wide.s.d.doc, wide.s.planId, [ops(wide.s)[0]!.id], nodeRegion2d()),
+    )
+    expect(inputs.map((i) => i.floorFinish)).toEqual([undefined])
+    expect(
+      (await exportPlan(wide.s.d.doc, wide.s.planId, wide.s.services as never, {})).isErr(),
+    ).toBe(true)
+  })
+
+  it('a bull nose end mill: its stepover follows its flat', async () => {
+    const { s } = await withTool({ ...bull6() })
+    expect(errors(s)).toEqual([])
+    expect(span((await swept(s)).field)).toEqual([-DEPTH, -DEPTH])
+  })
+
+  it('the operation’s own tool is no other one', async () => {
+    const { s } = await withTool()
+    const own = s.plan(s.planId).snapshots.find((x) => x.id === ops(s)[0]!.tool)!.libraryItemId
+    await edit(s, { type: 'floor', tool: own })
+    expect(passes(s).find((p) => p.type === 'floor')?.tool).toBeUndefined()
+  })
+  it('marked as cut already: the clearing goes to the face', async () => {
+    const { s } = await withTool()
+    await edit(s, { type: 'floor', cut: true })
+    const { field, cuts } = await swept(s)
+    expect(span(field)).toEqual([-DEPTH, -DEPTH])
+    expect(directions(cuts).has(45)).toBe(false)
+  })
+
+  it('a pocket’s floor takes none', async () => {
+    const s = await skinSheet({ stock: BLOCK })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: rect([50, 30], 40, 30),
+      depth: '3',
+    })
+    await s.planIt()
+    const tool = await add(s, { ...flat6(), ...FINER })
+    const r = await s.d.dispatch(
+      'plan.operation.update',
+      { planId: s.planId, planOperationId: ops(s)[0]!.id, passes: [{ type: 'floor', tool }] },
+      uiSource(),
+    )
+    expect(r.unwrapErr().issues.map((i) => i.rule)).toEqual(['notForPass'])
   })
 })

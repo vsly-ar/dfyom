@@ -210,7 +210,7 @@ export function setupChangeTools(
   const left = laserOnlyZero(plan, before?.id)
   // DF1187: a pass marked by hand was not cut by the run that just ended: its tool is not in
   const marked = new Set(
-    cutPasses(plan).valid.map((c) => passPlanOperationId(c.op.id, c.pass.type) ?? c.op.id),
+    cutPasses(plan).valid.map((c) => passPlanOperationId(c.op.id, c.pass) ?? c.op.id),
   )
   const last =
     left === 'leg'

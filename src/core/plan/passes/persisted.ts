@@ -26,6 +26,7 @@ import { Quantity } from '../../quantity/quantity'
 import { writtenTolerance } from '../../design/cut-size'
 import { SLOPE_LEAVE } from './slope'
 import { toolFinishStepover } from './facing-finish'
+import { isCoverPattern } from './cover'
 import { fieldsOf, isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { hasSkinPass } from './skin'
@@ -492,7 +493,7 @@ export function clearPreset(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO)
   }
   for (const p of operationPasses(plan, op)) {
     if (p.type === 'rough' || p.feeds?.preset === undefined) continue
-    if (p.type === 'skin' && p.tool !== undefined) continue
+    if ((p.type === 'skin' || p.type === 'floor') && p.tool !== undefined) continue
     delete p.feeds.preset
     tidyFeeds(p)
   }
@@ -838,22 +839,32 @@ function followFinishStepover(plan: PlanDTO, setup: SetupDTO, before: PlanDTO | 
   if (before === undefined) return
   for (const o of setup.operations) {
     const was = before.setups.flatMap((x) => x.operations).find((x) => x.id === o.id)
-    if (was === undefined || was.tool === o.tool) continue
+    const had = before.setups
+      .flatMap((x) => x.passes)
+      .find((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)
+    const pass = setup.passes.find((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)
+    if (was === undefined || pass === undefined) continue
+    // FP1: the floor pass's own tool, and a covering pattern: that has its own stepover
+    const cover = isCoverPattern(pass.params.floorPattern)
+    const covered = isCoverPattern(had?.params.floorPattern)
+    const [from, to] = [had?.tool ?? was.tool, pass.tool ?? o.tool]
+    if (from === to && cover === covered) continue
     const design = plan.design.part.operations.find((d) => d.id === o.designOperationIds[0])
     if (design?.kind !== 'facing') continue
-    const pass = setup.passes.find((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)
-    const { stepover: own, ...others } = pass?.feeds?.overrides ?? {}
+    const { stepover: own, ...others } = pass.feeds?.overrides ?? {}
     const cut = setup.passes.find((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)
     // DF1002: a floor level One way by its own pattern, or (DF988's plans) by the clearing's
-    const oneWay = pass?.params.floorPattern === 'oneWay' || cut?.params.pattern === 'oneWay'
-    if (pass === undefined || (own === undefined && !oneWay)) continue
+    const oneWay = pass.params.floorPattern === 'oneWay' || cut?.params.pattern === 'oneWay'
+    if (own === undefined && !oneWay) continue
     const units = (own ?? setup.retractHeight).defaultUnit === 'in' ? 'inch' : 'mm'
-    if (own?.source !== toolFinishStepover(before, was.tool, units)?.source) continue
-    const stepover = toolFinishStepover(plan, o.tool, units)
+    if (own?.source !== (covered ? undefined : toolFinishStepover(before, from, units)?.source))
+      continue
+    const stepover = cover ? undefined : toolFinishStepover(plan, to, units)
     pass.feeds = {
       ...pass.feeds,
       overrides: { ...others, ...(stepover === undefined ? {} : { stepover }) },
     }
+    tidyFeeds(pass)
   }
 }
 

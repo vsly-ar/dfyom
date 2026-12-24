@@ -1,5 +1,5 @@
 /**
- * The tool of a pass that has one of its own (roughing, decoration or slope finish, skin): set to a
+ * The tool of a pass that has one of its own (roughing, decoration or slope finish, skin, floor): set to a
  * library tool, by `plan.operation.update` and, named by the operation it is machined as
  * (`<op>_slope`, DF1133), by `plan.tool.assign`.
  * Doc: docs/modes/plan-v0.4.md#replace-tool-in-a-run

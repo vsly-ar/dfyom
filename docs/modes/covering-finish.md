@@ -13,7 +13,7 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 ## Coverage
 
 - Every full set of the pattern covers the face alone. Rows are at most one stepover apart. They run until the tool centre is half a stepover past the outline, so the flat end passes over every corner, whatever the outline's shape.
-- **Stepover**: the floor pass's own. Default 40 % of the tool Ø, at most 90 % of the tool's flat Ø.
+- **Stepover**: the floor pass's own. Default 40 % of the tool Ø, at most 90 % of the tool's flat Ø; rows with a bull nose keep that limit too.
 - The tool then reaches past the outline by its radius and half a stepover: the **reach**. All that lies there must be open.
 - On a part with a frame, the waste beside it stands at the stock's face. The facing's overshoot grows to the reach there, so the pattern does not run into it.
 
@@ -27,6 +27,14 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 ## Feeds
 
 Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cutting values, with the leave as the stepdown and the stepover above, and the floor pass's own entries over them. The material, holder and engagement checks read it as the cutting pass it is.
+
+## A tool of its own
+
+- The floor pass of a facing may have its own **tool** (`tool` of the pass): a flat or bull nose end mill. Empty: the operation's. It works for rows too, with the leave of the pass.
+- It is a tool run of its own, as a roughing pass is: in the plan's [machining view](roughing.md#model) `<op>_floor` cuts the floor level alone, at the pass's place in the order, with its own feeds, stickout and Z reference.
+- The facing leaves the allowance only when that pass is cut. Refused, or marked as cut already, the facing goes to the face.
+- The run touches off on the facing's floor as it stands then: the leave above the face.
+- Not on a pocket's floor or in a tiled setup (`floorTool`); the leave must be less than the facing's depth (`floorLeave`).
 
 ## When it is refused
 

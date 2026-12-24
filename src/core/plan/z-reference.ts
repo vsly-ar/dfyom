@@ -7,6 +7,8 @@
  * the `plan.zRef` findings. Derived on every call (memoized per loaded plan), never stored.
  * Doc: docs/modes/z-reference.md
  */
+import { floorFinishOf } from './floor-finish'
+import { flooredPlanOperation } from './passes/floor-tool'
 import { DIRECTIONS, localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
@@ -356,7 +358,8 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
     let faceTakenBy: readonly string[] | undefined
     steps.forEach((op, i) => {
       const index = base + (bySection ? setup.operations.indexOf(op) : i)
-      const again = bySection && steps.indexOf(op) < i
+      const again =
+        flooredPlanOperation(op.id) !== undefined || (bySection && steps.indexOf(op) < i)
       const more = bySection && steps.lastIndexOf(op) > i
       if (i === 0) {
         if (patches.of(direction).every((s) => s.owner !== undefined))
@@ -443,7 +446,13 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
                   deferred: tileDeferred(setup, op.id),
                   radius: tool === undefined ? 0 : tool.diameter.canonical / 2,
                 })
-        patches.apply(g, flat, within)
+        // FP1: a facing leaves a floor pass of another tool its allowance: its floor stands higher
+        const leave = g.kind === 'facing' ? (floorFinishOf(plan, op, port)?.leave ?? 0) : 0
+        patches.apply(
+          leave > 0 && g.kind === 'facing' ? { ...g, depth: g.depth - leave } : g,
+          flat,
+          within,
+        )
         cutBy.set(id, { op, index, flat })
         if (again) continue
         if (g.kind === 'facing')

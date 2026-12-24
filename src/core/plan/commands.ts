@@ -94,7 +94,8 @@ import {
 } from './passes/preset'
 import { PRESETS_SHOWN } from '../presets/rank'
 import { PROVENANCES } from '../library/cutting-preset.dto'
-import { fieldsOf, isCutType, ownsTool } from './passes/fields'
+import { fieldsOf, hasOwnTool, isCutType, ownsTool } from './passes/fields'
+import { takesFloorTool } from './passes/floor-tool'
 import { decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
 import { assignPassTools, ownPassToChange, setPassTool } from './passes/own-tool'
@@ -445,7 +446,7 @@ function ownPassOperation(
   pass: PassDTO,
   units: UnitSystem,
 ): AppResult<{ plan: LoadedPlan; op: PlanOperationDTO }> | undefined {
-  const id = passPlanOperationId(opId, pass.type)
+  const id = passPlanOperationId(opId, pass)
   if (id === undefined || !pass.enabled || pass.tool === undefined) return undefined
   // a fresh object: the machining view is memoized per plan object, and the passes were edited
   const view = machiningDTO({ ...stored })
@@ -1970,7 +1971,7 @@ const operationUpdate = defineCommand({
       const edited = work.find((x) => x.id === passId)!
       // DF959: a pass of its own tool is checked against that tool, never the cutting pass's; one
       // chosen in the same edit is not resolved yet (the plan's findings check it)
-      const cutter = !ownsTool(edited.type)
+      const cutter = !hasOwnTool(edited)
         ? tool
         : argPasses[ai]?.tool !== undefined
           ? undefined
@@ -2023,8 +2024,7 @@ const operationUpdate = defineCommand({
       else if (fa.presetName !== undefined) {
         // DF863: a pass of its own tool takes that tool's presets
         const own = work.find((x) => x.id === passId)!
-        const passTool =
-          ownsTool(own.type) && own.tool !== undefined ? plan.tools.get(own.tool) : tool
+        const passTool = hasOwnTool(own) && own.tool !== undefined ? plan.tools.get(own.tool) : tool
         if (passTool === undefined || !passTool.presets.some((p) => p.name === fa.presetName))
           return fail('input.malformed', `the tool has no preset "${fa.presetName}"`, {
             issues: [{ path: at('presetName'), rule: 'unknownPreset', message: 'no such preset' }],
@@ -2053,7 +2053,7 @@ const operationUpdate = defineCommand({
             where,
           })
         // PW15: a decorative pass's preset is for its own tool, as a roughing pass's
-        const passTool = ownsTool(pass.type)
+        const passTool = hasOwnTool(pass)
           ? pass.tool === undefined
             ? // a skin pass without a tool of its own takes the profile's
               pass.type === 'skin'
@@ -2280,22 +2280,29 @@ const operationUpdate = defineCommand({
           : a.type !== undefined
             ? work.find((x) => x.type === a.type && targetOf(x, op.id) !== undefined)
             : undefined
-      if (p === undefined || !ownsTool(p.type)) {
+      // FP1: a facing's floor pass may have one (null: the operation's)
+      const floors =
+        p?.type === 'floor' && takesFloorTool(plan.dto, plan.dto.setups[passSetupIndex]!, op)
+      if (p === undefined || !(ownsTool(p.type) || floors)) {
         if (a.tool !== undefined || a.stickout !== undefined)
-          return fail('plan.pass', 'only a rough, skin or decorative pass has its own tool', {
-            issues: [
-              {
-                path: ['passes', ai, a.tool !== undefined ? 'tool' : 'stickout'],
-                rule: 'notForPass',
-                message: 'not a rough, skin or decorative pass',
-              },
-            ],
-            where,
-          })
+          return fail(
+            'plan.pass',
+            'only a rough, skin or decorative pass or the floor pass of a facing has its own tool',
+            {
+              issues: [
+                {
+                  path: ['passes', ai, a.tool !== undefined ? 'tool' : 'stickout'],
+                  rule: 'notForPass',
+                  message: 'not a rough, skin or decorative pass, nor the floor of a facing',
+                },
+              ],
+              where,
+            },
+          )
         continue
       }
-      if (a.tool === undefined && (p.tool !== undefined || p.type === 'skin')) continue
-      if (p.type === 'skin' && a.tool === null) {
+      if (a.tool === undefined && (p.tool !== undefined || p.type === 'skin' || floors)) continue
+      if ((p.type === 'skin' || floors) && a.tool === null) {
         changeTool(draftPlan as PlanDTO, p, undefined)
         continue
       }
@@ -2312,6 +2319,8 @@ const operationUpdate = defineCommand({
           where,
         )
         if (set.isErr()) return set
+        // the operation's own tool again: no tool run of its own
+        if (floors && p.tool === op.tool) changeTool(draftPlan as PlanDTO, p, undefined)
         continue
       }
       // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`); DF280: the

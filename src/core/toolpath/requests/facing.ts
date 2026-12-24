@@ -32,7 +32,11 @@ export function facingRequest(
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const floor = floorOf(passes)
-  return single(ctx, 'facing').andThen((face) => {
+  const own = ctx.input.floorOnly === true
+  return single(ctx, 'facing').andThen((whole) => {
+    // FP1: a floor pass of another tool cuts the floor level (`<op>_floor`)
+    const finish = ctx.input.floorFinish
+    const face = finish === undefined ? whole : { ...whole, depth: whole.depth - finish.leave }
     // DF280: a sloped floor is cleared in stepped levels down the slope
     const sloped = slopedOf(face)
     if (sloped !== undefined) return slopeRoughRequest(ctx, pass, passes, sloped)
@@ -41,7 +45,9 @@ export function facingRequest(
     if (
       ctx.input.slopeTruth !== undefined &&
       ctx.region2d !== undefined &&
-      !isCoverPattern(floor?.params.floorPattern)
+      !isCoverPattern(floor?.params.floorPattern) &&
+      !own &&
+      (finish?.reach ?? 0) === 0
     ) {
       const area =
         face.region === undefined
@@ -55,9 +61,18 @@ export function facingRequest(
       if ('request' in g) return Ok(g.request)
       return flatFacing(g.ctx, pass, passes, face, floor)
     }
-    return flatFacing(ctx, pass, passes, face, floor)
+    if (finish !== undefined) return facingOf(ctx, pass, passes, face, -whole.depth, finish.reach)
+    return flatFacing(ctx, pass, passes, face, floor).map((r) => (own ? lastLevel(r) : r))
   })
 }
+
+/** FP1: `r` with its last cut alone: the floor level. */
+const lastLevel = (r: GeneratorRequest): GeneratorRequest =>
+  r.kind === 'facing'
+    ? { ...r, inputs: r.inputs.slice(-1) }
+    : r.kind === 'regionPocket'
+      ? { ...r, inputs: r.inputs.slice(-1) }
+      : r
 
 function flatFacing(
   ctx: RequestContext,
