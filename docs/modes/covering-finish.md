@@ -39,13 +39,13 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 
 `floorPattern: outlineRings`: round rings in the middle that morph, ring by ring, into the outline of the face ([`toolpath/outline-rings.ts`](../../src/core/toolpath/outline-rings.ts)).
 
-- **Blend**: c is the centre, ρ its distance to the nearest edge, B(θ) the distance to the outline along the ray at θ. Ring t (0 < t ≤ 1) is `r(θ, t) = t · [(1 − w) · ρ + w · B(θ)]` with `w = t^morph`. **Morph** (`morph`, 0.5–4, default 1): higher keeps the rings round for longer.
+- **Blend**: c is the centre, ρ its distance to the nearest edge, B(θ) the distance to the outline along the ray at θ. Ring t (0 < t ≤ 1) is `r(θ, t) = t · [(1 − w) · ρ + w · B(θ)]` with `w = t^morph`. **Morph** (`morph`, 0.5–4, default 2): higher keeps the rings round for longer. At 1 the change is even and the corners show from the fourth ring; at 2 the middle stays round.
 - Rings never cross: B ≥ ρ, so r grows with t on every ray.
 - **Levels**: on the ray to the farthest point of the outline the rings are evenly spaced by at most the stepover; on every other ray they are closer. The first ring lies within half a stepover of the centre, as with `rings`. So no point of the face is more than half a stepover from a ring.
 - **The last ring is the outline itself**, whatever its shape, corners and narrow places included; the tool overhangs the edge by its radius. That is within the reach the checks keep open.
 - **Centre**: the point that sees the whole outline and lies farthest from it, the middle one where several do. In a convex outline that is the centre of the largest inscribed circle. It is not adjustable.
 - Entry, direction and links are those of [rings](#rings). The step to the next ring goes on round by at least 6° and by four times its width, a quarter of the ring at most.
-- **Moves**: rings are fitted with lines and arcs within 0.01 mm of the curve, and the levels keep that much of the stepover. On 100 × 60 mm at 900 mm/min a program has about 500 of them. Its densest 15 moves, what GRBL's planner holds, need at most 17 blocks a second.
+- **Moves**: rings are fitted with lines and arcs within 0.01 mm of the curve, and the levels keep that much of the stepover. On 100 × 60 mm at 900 mm/min a program has about 490 of them, the shortest 0.2 mm. Its densest 15 moves, what GRBL's planner holds, need about 6 blocks a second at the default and 17 at morph 0.5.
 
 | Outline                                                    | What happens                                                                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

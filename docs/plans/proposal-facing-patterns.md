@@ -50,13 +50,13 @@ A perfectly square spindle gives the faintest pattern. That can only be judged o
 
 ## The patterns
 
-Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 900 mm/min, from the app's motion-time model at 150 mm/s², pattern only. Paths of patterns not yet built were sketched for this estimate.
+Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 900 mm/min, from the app's motion-time model at 150 mm/s², pattern only. The first three rows are measured on the built patterns, the others sketched for this estimate.
 
 | Pattern                                     | Path            | 436 mm/min | 900 mm/min |
 | ------------------------------------------- | --------------- | ---------- | ---------- |
-| Crosshatch                                  | 5.1 m           | 12.5 min   | 6.6 min    |
-| Concentric rings                            | 2.6 m           | 6.7 min    | 3.8 min    |
-| Outline rings                               | 3.7 m           | 8.7 min    | 4.8 min    |
+| Crosshatch                                  | 5.7 m           | 13.1 min   | 6.6 min    |
+| Concentric rings                            | 3.0 m           | 7.9 min    | 4.3 min    |
+| Outline rings (morph 2)                     | 4.3 m           | 9.9 min    | 4.9 min    |
 | Perlage, swirl (today; spots 12, pitch 6)   | 3.2 m           | 9.2 min    | 5.8 min    |
 | Perlage, touch, pitch 3 / 4 mm, dwell 0.3 s | 704 / 408 spots | 13 / 8 min | the same   |
 | Brush, one way, rows 6 mm, 2000 mm/min      | 1.4 m           | 1.6 min    | –          |
@@ -84,7 +84,7 @@ Let c be the centre, ρ the distance from c to the nearest edge, and B(θ) the d
 
     r(θ, t) = t · [ (1 − w) · ρ + w · B(θ) ],   w = t^p
 
-- Near the centre w ≈ 0: circles of radius t·ρ. At t = 1: exactly the outline. **Morph** p (default 1, 0.5–4): higher keeps the circles round for longer.
+- Near the centre w ≈ 0: circles of radius t·ρ. At t = 1: exactly the outline. **Morph** p (default 2, 0.5–4): higher keeps the circles round for longer.
 - **Rings never cross:** B ≥ ρ, so ∂r/∂t = ρ + (B − ρ)(1 + p)·t^p ≥ ρ > 0.
 - **Spacing:** choose the levels from the outside in, so that the largest radial gap between two rings is exactly the stepover. The distance between rings is never more than the radial gap, so no ridge stays. Elsewhere rings are closer. On 100 × 60 at stepover 2.4: 24 rings, gaps from 0.8 mm (p = 1) or 0.5 mm (p = 3) to 2.4 mm.
 - **Outer ring:** the outline moved inward by i = R · min(⅔, 0.94 · sin(α/2)), α being the sharpest corner. The tool then covers every corner and overhangs the edge by R − i (1 mm for Ø 6).

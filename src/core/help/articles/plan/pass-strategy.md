@@ -114,7 +114,7 @@ A facing's last level is finished in **Lines** (its rows) or in a pattern over t
 
 - **Crosshatch**: two sets of crossing rows. The angles are measured from the machine's X axis and must be 15° apart.
 - **Rings**: circles about one centre, from the inside out. **Centre X** and **Centre Y** move it from the middle of the face, also past its edge. A small eye stays visible at the centre; it is on size.
-- **Outline rings**: round in the middle, changing ring by ring into the outline of the face. **Morph** says how long they stay round. In a U or a C, where no point sees the whole outline, they follow the outer shape and one more ring runs along the edge.
+- **Outline rings**: round in the middle, changing ring by ring into the outline of the face. **Morph** says how long they stay round: 1 changes evenly, higher stays round for longer. In a U or a C, where no point sees the whole outline, they follow the outer shape and one more ring runs along the edge.
 
 The tool runs past the edge all around, so the face must be open: a wall, a clamp or another part beside it is an error. **Floor tool** finishes with another end mill than the one that clears.
 

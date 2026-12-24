@@ -409,7 +409,7 @@ describe('Plan dock: pass params', () => {
     await waitFor(() => expect(t.strategyOf('facing1').floorPattern).toBe('outlineRings'))
     const floor = within(await within(tab).findByRole('region', { name: 'Floor' }))
     const morph = floor.getByLabelText('Morph', { selector: 'input' })
-    expect(morph).toHaveValue('1')
+    expect(morph).toHaveValue('2')
     expect(floor.queryByLabelText('Centre X', { selector: 'input' })).toBeNull()
     await t.user.clear(morph)
     await t.user.type(morph, '3{Enter}')

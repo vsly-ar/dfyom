@@ -2028,7 +2028,7 @@ export const planMessages = {
         },
         morph: {
           what: 'How long the rings stay round on the way out. Higher: circles for longer.',
-          unset: '1, an even change (0.5–4)',
+          unset: '2, round in the middle (0.5–4)',
           more: { article: 'pass-strategy', anchor: 'finish-pattern' },
         },
         waves: {

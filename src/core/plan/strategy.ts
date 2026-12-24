@@ -384,7 +384,7 @@ export const StrategyArgSchema = z
     centreX: clear(Src).describe('Spiral/radial: centre machine X from the area centre; default 0'),
     centreY: clear(Src).describe('Spiral/radial: centre machine Y from the area centre; default 0'),
     // FP3: described in plan.pass.types only
-    morph: clear(Src).describe('Outline rings: how long they stay round, 0.5–4; default 1'),
+    morph: clear(Src).describe('Outline rings: how long they stay round, 0.5–4; default 2'),
     waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
     hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
     spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
