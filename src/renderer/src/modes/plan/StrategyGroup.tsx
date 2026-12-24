@@ -111,8 +111,10 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   tipOffset: 'depth',
   strokeLength: 'length',
   boundaryOffset: 'allowance',
-  angle: 'chamfer',
-  angle2: 'chamfer',
+  angle: 'rowAngle',
+  angle2: 'rowAngle',
+  centreX: 'positionX',
+  centreY: 'positionY',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */

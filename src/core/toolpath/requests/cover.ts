@@ -5,14 +5,22 @@
  * Doc: docs/modes/covering-finish.md
  */
 import { Ok, type AppResult } from '../../../shared/result'
-import type { Region } from '../../geometry/2d/model'
+import { chainBounds, regionLoops, type Region } from '../../geometry/2d/model'
 import type { CoverPattern } from '../../plan/passes/cover'
 import { coverOverrun, coverReach } from '../../plan/passes/cover'
 import type { PassOfType } from '../../plan/passes/model'
 import { BESIDE_MARGIN } from '../beside-stock'
 import { facingRegion, keepOutZones, regionFacingArea } from '../keep-out'
-import type { CuttingParams, FacingCover, FacingOperation, FacingWindow } from '../model'
-import { faceAngleOf } from '../wcs'
+import type {
+  CrosshatchCover,
+  CutDirection,
+  CuttingParams,
+  FacingCover,
+  FacingOperation,
+  FacingWindow,
+  RingsCover,
+} from '../model'
+import { faceAngleOf, faceVectorOf, type WcsRotation } from '../wcs'
 import type { RequestContext } from './context'
 
 /** Room (mm) past the tool's radius to what the free way beside the stock keeps off. */
@@ -24,6 +32,7 @@ export function coverOf(
   floor: PassOfType<'floor'>,
   face: FacingOperation,
   cutting: Pick<CuttingParams, 'stepover'>,
+  direction: CutDirection,
   /** The machine's reach (face frame); undefined: not known. */
   reach: FacingWindow | undefined,
   /** The facing's clip to the work area. */
@@ -32,7 +41,6 @@ export function coverOf(
 ): AppResult<FacingCover> {
   const { stock, region2d: port, wcs } = ctx
   const turn = wcs?.rotation ?? 0
-  const { angle = 0, angle2 = angle + 90, bothWays } = floor.params
   const over = coverOverrun(cutting.stepover)
   const whole = facingRegion(stock.length, stock.width, 0)
   const own: AppResult<Region> =
@@ -48,16 +56,48 @@ export function coverOf(
       ? grown
       : grown.andThen((r) => port.intersect(r, windowRegion(clip, 0)))
   return area.andThen((a) =>
-    own
-      .andThen((o) => freeOf(ctx, o, face.depth, cutting.stepover, reach, windowRegion))
-      .map((free): FacingCover => ({
+    own.andThen((o) =>
+      freeOf(ctx, o, face.depth, cutting.stepover, reach, windowRegion).map(
+        (free): FacingCover => ({
+          area: a,
+          ...(free === undefined ? {} : { free }),
+          ...patternOf(pattern, floor.params, o, turn, direction),
+        }),
+      ),
+    ),
+  )
+}
+
+/** The pattern's own part, in the face frame; `own`: the face. */
+function patternOf(
+  pattern: CoverPattern,
+  p: PassOfType<'floor'>['params'],
+  own: Region,
+  turn: WcsRotation,
+  direction: CutDirection,
+): CrosshatchCover | RingsCover {
+  switch (pattern) {
+    case 'crosshatch': {
+      const { angle = 0, angle2 = angle + 90, bothWays } = p
+      return {
         pattern,
-        area: a,
-        ...(free === undefined ? {} : { free }),
         angles: [faceAngleOf(angle, turn), faceAngleOf(angle2, turn)],
         ...(bothWays === 'off' ? { oneWay: true as const } : {}),
-      })),
-  )
+      }
+    }
+    case 'rings': {
+      const { min, max } = chainBounds(regionLoops(own).flatMap((l) => l.elements)) ?? {
+        min: [0, 0],
+        max: [0, 0],
+      }
+      const [x, y] = faceVectorOf([p.centreX ?? 0, p.centreY ?? 0], turn)
+      return {
+        pattern,
+        centre: [(min[0] + max[0]) / 2 + x, (min[1] + max[1]) / 2 + y],
+        ...(direction === 'conventional' ? { cw: true as const } : {}),
+      }
+    }
+  }
 }
 
 /** Where the tool may be at the face's Z: over the face and beside the stock, off the rest. */

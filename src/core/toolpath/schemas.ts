@@ -317,6 +317,8 @@ const FacingWindowSchema = z.strictObject({
   v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
 })
 
+const CoverAreaShape = { area: RegionSchema, free: RegionSchema.exactOptional() }
+
 export const FacingInputSchema = exactSchema<FacingInput>()(
   z.strictObject({
     ...base,
@@ -326,13 +328,20 @@ export const FacingInputSchema = exactSchema<FacingInput>()(
     part: z.strictObject({ at: Vec2Schema, length: z.number(), width: z.number() }).exactOptional(),
     framedClosed: z.boolean().exactOptional(),
     cover: z
-      .strictObject({
-        pattern: z.literal('crosshatch'),
-        area: RegionSchema,
-        free: RegionSchema.exactOptional(),
-        angles: z.array(z.number()).readonly(),
-        oneWay: z.literal(true).exactOptional(),
-      })
+      .discriminatedUnion('pattern', [
+        z.strictObject({
+          pattern: z.literal('crosshatch'),
+          ...CoverAreaShape,
+          angles: z.array(z.number()).readonly(),
+          oneWay: z.literal(true).exactOptional(),
+        }),
+        z.strictObject({
+          pattern: z.literal('rings'),
+          ...CoverAreaShape,
+          centre: Vec2Schema,
+          cw: z.literal(true).exactOptional(),
+        }),
+      ])
       .exactOptional(),
     strategy: z.strictObject({
       pattern: z.enum(['zigzag', 'oneWay']),

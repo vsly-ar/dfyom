@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; FP1 is built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; FP1 and FP2 are built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -68,6 +68,8 @@ Times are for a 100 × 60 mm face, a Ø 6 tool and stepover 2.4 mm at 436 and 90
 - **What it leaves:** at each point the lower of the two sets stays, so with a leaning spindle each direction shows on about half the face. The second set removes almost nothing and partly rubs. Cutting it deeper would erase the first set, so there is no depth offset.
 
 ### Concentric rings
+
+Built; the rules are in [covering-finish.md](../modes/covering-finish.md#rings).
 
 - **Path:** closed circles about the area's centre (moved by **Centre X/Y**), one stepover apart, the first of radius ½ stepover. True arcs (`G2`/`G3`), clipped to the face, out to its farthest corner.
 - **Direction:** inside out, counter-clockwise: climb cutting with the spindle turning clockwise.

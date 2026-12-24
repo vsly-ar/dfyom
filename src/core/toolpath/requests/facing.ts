@@ -177,22 +177,30 @@ function coveredFacing(
           ? undefined
           : facingWindow('xy', machine, input.setup, [stock.length, stock.width])
       const top = Math.min(ctx.band.top ?? Infinity, -face.depth + leave)
-      return coverOf(ctx, pattern, floor, face, c, reach, i.strategy.window, windowRegion).map(
-        (cover) => ({
-          ...r,
-          inputs: [
-            i,
-            {
-              ...i,
-              material: { ...ctx.band, top },
-              cutting: c,
-              operation: face,
-              strategy: { ...i.strategy, floorPass: true as const },
-              cover,
-            },
-          ],
-        }),
-      )
+      return coverOf(
+        ctx,
+        pattern,
+        floor,
+        face,
+        c,
+        i.strategy.direction,
+        reach,
+        i.strategy.window,
+        windowRegion,
+      ).map((cover) => ({
+        ...r,
+        inputs: [
+          i,
+          {
+            ...i,
+            material: { ...ctx.band, top },
+            cutting: c,
+            operation: face,
+            strategy: { ...i.strategy, floorPass: true as const },
+            cover,
+          },
+        ],
+      }))
     }),
   )
 }

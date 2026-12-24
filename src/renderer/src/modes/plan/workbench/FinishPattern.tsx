@@ -1,9 +1,12 @@
 // The finish pattern of a facing, as small pictures drawn by the pattern's own generator
 // (`coverSets`), the name under each. Doc: docs/modes/covering-finish.md#in-plan
+import type { Seg } from '../../../../../core/toolpath/path'
+import { segPoint } from '../../../../../core/toolpath/path'
 import type { CoverPattern } from '../../../../../core/plan/passes/cover'
 import { CROSS_ANGLE } from '../../../../../core/plan/passes/cover'
-import { coverSets } from '../../../../../core/toolpath/cover'
+import { coverSets, strokeStart, type CoverStroke } from '../../../../../core/toolpath/cover'
 import { facingRegion } from '../../../../../core/toolpath/keep-out'
+import type { FacingCover } from '../../../../../core/toolpath/model'
 import { planMessages } from '../../../messages/plan'
 import { Field, LabelInfo, SegmentedControl, type FieldMessage } from '../../../ui'
 import styles from './Workbench.module.css'
@@ -15,25 +18,41 @@ export type FinishChoice = 'lines' | CoverPattern
 
 /** The pictured face and the stepover on it (mm = px). */
 const FACE = { length: 44, width: 28, stepover: 4.5 } as const
-/** Each choice's sets of rows (degrees). */
-const SETS: Readonly<Record<FinishChoice, readonly number[]>> = {
-  lines: [0],
-  crosshatch: [CROSS_ANGLE, CROSS_ANGLE + 90],
+const area = facingRegion(FACE.length, FACE.width, 0)
+/** Each choice on it. */
+const COVERS: Readonly<Record<FinishChoice, FacingCover>> = {
+  lines: { pattern: 'crosshatch', area, angles: [0] },
+  crosshatch: { pattern: 'crosshatch', area, angles: [CROSS_ANGLE, CROSS_ANGLE + 90] },
+  rings: { pattern: 'rings', area, centre: [FACE.length / 2, FACE.width / 2] },
 }
-const CHOICES = Object.keys(SETS) as FinishChoice[]
+const CHOICES = Object.keys(COVERS) as FinishChoice[]
+
+const at = ([x, y]: readonly [number, number]) => `${+x.toFixed(2)} ${+(FACE.width - y).toFixed(2)}`
+
+/** A piece as SVG, an arc in two halves (a whole circle has no other form). */
+function drawn(s: Seg): string {
+  if (s.kind === 'line') return `L${at(s.to)}`
+  // the picture's y points down
+  const turn = s.sweep > 0 ? 0 : 1
+  return [0.5, 1]
+    .map(
+      (u) => `A${+s.radius.toFixed(2)} ${+s.radius.toFixed(2)} 0 0 ${turn} ${at(segPoint(s, u))}`,
+    )
+    .join('')
+}
 
 /** The picture's paths: one per set, its strokes joined as the tool links them. */
 export function patternPaths(choice: FinishChoice): string[] {
-  const { length, width, stepover } = FACE
-  return coverSets(
-    { pattern: 'crosshatch', area: facingRegion(length, width, 0), angles: SETS[choice] },
-    stepover,
-  ).map(
-    (strokes) =>
-      `M${strokes
-        .flat()
-        .map(([x, y]) => `${+x.toFixed(2)} ${+(width - y).toFixed(2)}`)
-        .join('L')}`,
+  const cover = COVERS[choice]
+  // a clipped ring's arcs are not linked
+  const linked = (s: CoverStroke) => cover.pattern === 'crosshatch' || s.closed === true
+  return coverSets(cover, FACE.stepover).map((strokes) =>
+    strokes
+      .map(
+        (s, i) =>
+          `${i > 0 && linked(s) ? 'L' : 'M'}${at(strokeStart(s))}${s.segs.map(drawn).join('')}`,
+      )
+      .join(''),
   )
 }
 

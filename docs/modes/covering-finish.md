@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-24, slice FP1, DF1356) · Proposal: [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md) · Code: [`passes/cover.ts`](../../src/core/plan/passes/cover.ts), [`cover-findings.ts`](../../src/core/plan/cover-findings.ts), [`requests/cover.ts`](../../src/core/toolpath/requests/cover.ts), [`toolpath/cover.ts`](../../src/core/toolpath/cover.ts)
 
-A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-levels-own-pattern-df1002) cuts the whole face down to its size in crosshatch instead of rows. It is a value of the floor pass's own **`floorPattern`**, next to `zigzag` and `oneWay`. Rings (FP2) and outline rings (FP3) become further values of it.
+A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-levels-own-pattern-df1002) cuts the whole face down to its size in crosshatch or rings instead of rows. It is a value of the floor pass's own **`floorPattern`**, next to `zigzag` and `oneWay`: `crosshatch`, `rings`.
 
 ## Size
 
@@ -24,6 +24,17 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 - A row that starts a set or follows a lift starts beside the stock when the tool is clear there: no stock, no clamp, inside the machine's travel. Otherwise it ramps along its row at 3°.
 - The way down is always at the plunge rate, from the retract height or, over what the levels before have cut, from 2 mm above it.
 
+## Rings
+
+`floorPattern: rings`: closed circles about one centre, one stepover apart, cut from the inside out ([`toolpath/rings.ts`](../../src/core/toolpath/rings.ts)).
+
+- **Centre**: the middle of the face's bounds, moved by `centreX` and `centreY` (machine axes, default 0, at most 1000 mm). It may lie outside the face.
+- The first ring has a radius of half a stepover, so the flat end passes over the centre: nothing stands there. A small eye stays visible. The last ring reaches the farthest corner.
+- Rings are true arcs (`G2`/`G3`). Where a ring leaves the area it is cut into arcs that end where the rows would.
+- **Direction**: the facing's own; climb runs counter-clockwise, with the uncut face on the tool's right.
+- **Entry**: a ramp of 3° along the ring itself. An arc that starts at the edge starts beside the stock when the tool is clear there within 2 × Ø.
+- **Links**: from a whole ring the tool leaves along the tangent, at depth, until it is on the next ring, which cuts over the step. Each step starts where the last one ended, so they never line up. Between clipped arcs the tool lifts to 2 mm above what the levels before have cut.
+
 ## Feeds
 
 Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cutting values, with the leave as the stepdown and the stepover above, and the floor pass's own entries over them. The material, holder and engagement checks read it as the cutting pass it is.
@@ -39,8 +50,8 @@ Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cut
 ## In Plan
 
 - **Finish pattern** is in the facing's own parameters (its pass **Facing**) and in the group of its pass **Floor**: small pictures drawn by the pattern's own generator, the name under each. **Lines** is the facing's rows.
-- Crosshatch adds the floor pass, or switches it on, and sets the pattern in one command, so one undo takes it back. An entered floor allowance outside the pattern's range goes back to the default. Lines sets the rows of a new facing again: one way in metal, else as the clearing.
-- With a covering pattern the group **Floor** follows with all of its settings: Floor tool, Stepover, Floor allowance (the leave), Angle, Second angle; Both ways under More. With a tool of its own also Stickout and Z from.
+- A pattern adds the floor pass, or switches it on, and is set in one command, so one undo takes it back. An entered floor allowance outside the pattern's range goes back to the default. Lines sets the rows of a new facing again: one way in metal, else as the clearing.
+- With a covering pattern the group **Floor** follows with all of its settings: Floor tool, Stepover, Floor allowance (the leave), then the pattern's own: Angle and Second angle, with Both ways under More, or Centre X and Centre Y. With a tool of its own also Stickout and Z from.
 - Speed and feeds of the floor pass are in its **Floor feeds** group; a pass with its own tool shows the values of its own run.
 - The drawing shows the pass with its own tool as a roughing pass is shown: its own toolpath.
 
@@ -58,6 +69,7 @@ Errors (`plan.check`) on the facing.
 | `coverLeave`    | The leave is outside 0.02–0.3 mm, or not less than the facing's depth                                                                                                                                                    |
 | `coverStepover` | The stepover is over 90 % of the flat Ø                                                                                                                                                                                  |
 | `coverAngles`   | The two angles are less than 15° apart                                                                                                                                                                                   |
+| `coverCentre`   | The rings' centre is moved more than 1000 mm (a larger radius loses accuracy in the controller)                                                                                                                          |
 
 What stands is read from the plan, in machining order, as the [region stack](../architecture/stock-model.md#the-region-stack-sm-7) does: only what the setup and the plan contain counts. Working beside walls, islands and clamps is [FP6](../plans/proposal-facing-patterns.md#slices). A pocket's floor takes no covering pattern: it has walls.
 

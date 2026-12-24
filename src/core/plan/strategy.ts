@@ -576,6 +576,9 @@ export type ResolvedStrategy =
       readonly angle?: number
       readonly angle2?: number
       readonly bothWays?: 'on' | 'off'
+      /** FP2: the rings' centre from the middle of the face (mm, machine axes). */
+      readonly centreX?: number
+      readonly centreY?: number
     }
   | {
       readonly kind: 'pocket'
@@ -837,7 +840,10 @@ export function resolveStrategy(
         ...(c.floor === true && s.floorPattern !== undefined
           ? { floorPattern: s.floorPattern }
           : {}),
-        ...(cover
+        ...(cover && s.floorPattern === 'rings'
+          ? { centreX: mm(s.centreX).unwrapOr(0), centreY: mm(s.centreY).unwrapOr(0) }
+          : {}),
+        ...(cover && s.floorPattern === 'crosshatch'
           ? {
               angle,
               angle2: mm(s.angle2).unwrapOr(angle + 90),
@@ -1447,6 +1453,8 @@ export function strategyIssues(
         leave: r.floorAllowance ?? 0,
         ...(r.angle === undefined ? {} : { angle: r.angle }),
         ...(r.angle2 === undefined ? {} : { angle2: r.angle2 }),
+        ...(r.centreX === undefined ? {} : { centreX: r.centreX }),
+        ...(r.centreY === undefined ? {} : { centreY: r.centreY }),
       },
       faced.depth.canonical,
     ))

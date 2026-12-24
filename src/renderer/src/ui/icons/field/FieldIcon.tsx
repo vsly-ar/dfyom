@@ -366,6 +366,14 @@ const ICONS = {
       <path data-accent="" d="M10 9.5V18" />
     </>
   ),
+  /** The direction of a pattern's rows on a face. */
+  rowAngle: (
+    <>
+      <rect x="2.5" y="4" width="15" height="12" rx="1.5" />
+      <path d="M2.5 11.5L10 4M10 16L17.5 8.5" />
+      <path data-accent="" d="M4 16L16 4" />
+    </>
+  ),
   stepover: (
     <>
       <circle cx="7" cy="10" r="4" />

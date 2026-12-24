@@ -2279,7 +2279,7 @@ export const planMessages = {
     skinToolProfile: 'Profile’s tool',
     // FP1: a facing's floor finish (FloorPass.tsx)
     finishPattern: 'Finish pattern',
-    finishPatterns: { lines: 'Lines', crosshatch: 'Crosshatch' },
+    finishPatterns: { lines: 'Lines', crosshatch: 'Crosshatch', rings: 'Rings' },
     floorTool: 'Floor tool',
     floorToolOperation: 'Operation’s tool',
     roughDefault: 'Default',
@@ -3162,6 +3162,7 @@ export const FINDING_TITLES: Readonly<
       coverLeave: 'Floor allowance out of range',
       coverStepover: 'Stepover too wide for the pattern',
       coverAngles: 'Angles too close',
+      coverCentre: 'Centre too far off',
       floorTool: 'Floor pass can’t have its own tool',
       floorLeave: 'Floor allowance too deep',
       notForKind: 'Not for this operation',

@@ -121,10 +121,15 @@ export interface FloorParams {
   readonly angle?: number
   readonly angle2?: number
   readonly bothWays?: 'on' | 'off'
+  /** FP2: the rings' centre from the middle of the face (mm, machine axes). */
+  readonly centreX?: number
+  readonly centreY?: number
 }
+/** A covering pattern's own params: its floor pass's alone. */
+type CoverKeys = 'angle' | 'angle2' | 'bothWays' | 'centreX' | 'centreY'
 /** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
 export type ClearParams =
-  | Omit<Resolved<'facing'>, FinishKeys | 'angle' | 'angle2' | 'bothWays'>
+  | Omit<Resolved<'facing'>, FinishKeys | CoverKeys>
   | Omit<Resolved<'pocket'>, FinishKeys>
   | Omit<Resolved<'profile'>, FinishKeys>
 /**
