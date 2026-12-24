@@ -1,15 +1,25 @@
 // @module-tag heavy
-// DF1343, DF1347: a wide bevel cut by the V-bit alone, in levels. Each level leaves room for the body
+// DF1343, DF1347, DF1396: a wide bevel cut by the V-bit alone, in levels. Each level leaves room for the body
 // of the next: the program is exported, makes the bevel of the evaluated part, whole at its ends, and
 // no pass takes more than its feeds are made for.
 // Spec: docs/modes/edge-chamfers.md#implementation-e4a, docs/modes/edge-chamfers.md#stretches
 import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
+import { region2d } from '../design/edge-break.fixture'
 import { flankLayer } from '../geometry/chamfer-recess'
+import { toGeneratorInputs } from '../toolpath/inputs'
+import { materialCheck, materialField } from '../toolpath/material-check'
+import type { Toolpath } from '../toolpath/model'
+import { generateRequest, type GeneratorRequest } from '../toolpath/request'
+import { chamferMill, endMill } from '../toolpath/testing/fixtures'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
-import { CELL, cuts, partTops, SIZE } from './bevel-program.fixture'
+import { around, CELL, checked, cuts, partTops, SIZE } from './bevel-program.fixture'
 import { mill, vbitOnly } from './chamfer-recut.fixture'
 import { rect } from './chamfer-walls.fixture'
+import { planOperationInputs } from './inputs'
+import { machinedDoc } from './left-out'
 import { planOf, type Features } from './left-out.fixture'
 
 type Feature = Features[number]
@@ -151,4 +161,74 @@ describe('a bevel in levels beside a wall (DF1347)', () => {
     },
     60_000,
   )
+})
+
+// Before, each was refused with `cutIntoMaterial`: at the round corner before the wall all levels
+// ended at one place, and the body of the deeper ones stood in what the ones above left there
+describe('a very wide bevel close beside a wall (DF1396)', () => {
+  const planned = async (width: number, off: number, diameter: string) => {
+    const features = [...besideWalls(off), chamfer('pocket2', width)]
+    const p = await planOf(features, { mill: false, tools: [mill(diameter)] })
+    await vbitOnly(p)
+    await p.generate()
+    return p
+  }
+
+  it.each([
+    [4.8, 0.8, '4'],
+    [5.6, 0.8, '4'],
+    [5.6, 1.5, '4'],
+    [4.8, 0.8, '6'],
+    [5.7, 0.8, '6'],
+    [5.7, 1.5, '6'],
+  ])(
+    '%s mm wide, the wall %s mm off, a Ø%s: exported, and what stays sharp is said',
+    async (width, off, diameter) => {
+      const p = await planned(width, off, diameter)
+      const findings = p.findings()
+      expect(findings.filter((w) => w.severity === 'error')).toEqual([])
+      const said = findings.find((w) => w.code === 'plan.chamferPartly')!.params as {
+        sharp: number
+      }
+      const r = await checked(p, around(50, 30, 3, 1), width)
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      // never less than there is, and the four corners' ends are all it says too much
+      expect(r.sharp).toBeLessThan(said.sharp + 0.1)
+      expect(r.sharp).toBeGreaterThan(said.sharp - 5)
+    },
+    60_000,
+  )
+
+  // the plan always runs a chamfer in climb direction: the generator takes both
+  it('conventional: each ring starts where the levels above made room', async () => {
+    const p = await planned(5.6, 0.8, '4')
+    const doc = machinedDoc(p.d.doc, p.planId, { evaluations: p.evaluations })
+    const input = expectOk(planOperationInputs(doc, p.planId, [p.op().id], region2d)).find(
+      (i) => i.planOperationId === p.op().id,
+    )!
+    const request = structuredClone(expectOk(toGeneratorInputs(input, region2d))) as unknown as {
+      inputs: { strategy: { direction: string } }[]
+    }
+    for (const x of request.inputs) x.strategy.direction = 'conventional'
+    const back = expectOk(
+      generateRequest(request as unknown as GeneratorRequest, undefined, () => Ok(region2d)),
+    )
+    const pockets = p.d.doc.plans[p.planId]!.setups.flatMap((s) => s.operations)
+      .filter((o) => o.id !== p.op().id)
+      .map((o) => {
+        const { toolpath } = p.query('plan.toolpath.get', { planOperationId: o.id }) as {
+          toolpath: Toolpath
+        }
+        return { tool: endMill(6), toolpath, skip: true }
+      })
+    const ops = [...pockets, { tool: chamferMill(4, 90, 0), toolpath: back }]
+    const field = materialField(
+      [SIZE.length, SIZE.width],
+      [0, 0],
+      ops.map((o) => o.toolpath),
+      6,
+    )
+    expect(expectOk(materialCheck(field, ops)).hits).toEqual([])
+  })
 })

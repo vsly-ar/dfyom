@@ -114,6 +114,7 @@ import {
   type ReachTool,
   type TipStand,
 } from './edge-reach'
+import { LevelRoom } from './level-room'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { moveEnd } from './stats'
 import {
@@ -738,6 +739,13 @@ interface Run {
   readonly line?: number
 }
 
+/** A run as cut (`group`), or why not: a wall in its way (`unreached`), else it cuts nothing. */
+interface Made {
+  readonly segs: readonly Seg[]
+  readonly group?: Group
+  readonly unreached?: true
+}
+
 /** A lift at a corner (E4a): from the ring's point along the bisector to `crease`, up to `top`. */
 interface Lift {
   readonly crease: Vec2
@@ -951,6 +959,54 @@ export function generateEdgeChamfer(
   const highest = reach === undefined || reach.top < op.onZ + SAME_LEVEL ? op.onZ : reach.top
   const retract = highest + heights.retractHeight
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
+  /** One ring as cut, from over its start (`stay`: from where the ring before ended); its end. */
+  const cutRing = (
+    b: MoveBuilder,
+    ring: Group,
+    stay?: { readonly at: Vec2; readonly z: number },
+  ): Vec2 => {
+    const start = itemsStart(ring.items)
+    // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
+    // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
+    // EB3d: a ramp in starts at the face and runs down along the edge to the run
+    const first = ring.pre?.[0]
+    const from = first === undefined ? start : segPoint(first.seg, 0)
+    const down = ring.entry ?? from
+    if (stay !== undefined) {
+      // over to the air at the depth just cut, then down; or up out of the cut first
+      if (ring.z < stay.z) b.line(at(down, stay.z), cutting.feedRate, 'link')
+      else b.line(at(stay.at, ring.z), cutting.plungeRate, 'link')
+    } else {
+      b.rapid(at(down, heights.clearanceHeight), 'traverse')
+      b.rapid(at(down, retract), 'approach')
+    }
+    if (stay === undefined || ring.z < stay.z)
+      b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
+    if (ring.entry !== undefined && first !== undefined)
+      b.line(at(from, first.z0), cutting.feedRate, 'leadIn')
+    for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
+    if (ring.entry !== undefined || stay !== undefined)
+      b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
+    let p = start
+    for (const it of ring.items) {
+      if ('seg' in it) {
+        for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate, 'cut')
+        p = segPoint(it.seg, 1)
+        continue
+      }
+      // the corner lift: along the bisector to the crease, up it to the face, back (all `cut`)
+      b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+      b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
+      b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+      b.line(at(p, ring.z), cutting.feedRate, 'cut')
+    }
+    // EB3d: a ramp out along the edge up to the face
+    for (const s of ring.post ?? []) {
+      b.seg(s, cutting.feedRate, 'cut')
+      p = segPoint(s.seg, 1)
+    }
+    return p
+  }
   const b = new MoveBuilder()
   let kind: PassKind | undefined
   let here: Vec2 = [0, 0]
@@ -967,6 +1023,35 @@ export function generateEdgeChamfer(
   // DF1341: in levels the rings on the way go on past the end of a stretch too: the shank of the
   // level below passes there
   const inLevels = levels.length > 1 && !bySide
+  // DF1396: what the levels above a ring really cut. Asked where stretches end beside material and
+  // nothing but this V-bit took metal off the bevel; whole loops have no such ends
+  const { material: cutAlready } = input
+  const room =
+    around !== undefined &&
+    reach !== undefined &&
+    reach.sharp > 0 &&
+    fades &&
+    inLevels &&
+    groove === undefined &&
+    st.roughed === undefined &&
+    cutAlready === undefined
+      ? new LevelRoom(tool, around, { width: op.width, depth: loopChamferDepth(op) }, (p) =>
+          reach.beside(p),
+        )
+      : undefined
+  const noRoom: Vec2[][] = []
+  /** A ring's fed moves at the heights of its edge. */
+  const movesOf = (ring: Group): Move[] => {
+    const own = new MoveBuilder()
+    own.pass(ring.kind)
+    cutRing(own, ring)
+    return besideEdges(
+      own.build(),
+      reach!,
+      [{ from: 0, line: ring.line }],
+      op.onZ,
+    )[0]!.moves.slice()
+  }
   for (const ring of levels.flat()) {
     const wallRun = grooveRunOf(input, ring)
     if (wallRun.isErr()) return Err(wallRun.unwrapErr())
@@ -1038,7 +1123,7 @@ export function generateEdgeChamfer(
             .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
     const cutNow: Seg[] = []
     const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
-    for (const run of runs) {
+    const groupOf = (run: Run): AppResult<Made> => {
       const climb = st.direction === 'climb'
       const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
       const rampIn = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
@@ -1072,11 +1157,7 @@ export function generateEdgeChamfer(
       if (entry !== undefined && entry !== preEntry && reach !== undefined) {
         const start = itemsStart(items)
         if (!reach.clear(entry, start, ring.depth, run.line!)) {
-          if (ring.bevel) {
-            lost += segsLen(segs)
-            leftOut.push([segPoint(segs[0]!, 0), segPoint(segs.at(-1)!, 1)])
-          }
-          continue
+          return Ok(ring.bevel ? { segs, unreached: true } : { segs })
         }
       }
       // DF1123: single sides: where the end mill has no air beside it, the V-bit cuts alone
@@ -1085,15 +1166,14 @@ export function generateEdgeChamfer(
         (sideEnds !== undefined || (reach !== undefined && reach.sharp >= LEAST_SHARP)) &&
         !steppedInto(entry, items, tip, ring)
       )
-        continue
+        return Ok({ segs })
       // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
       // only far off (another loop, a narrow neck) would drag the end mill through material
       if (rough !== undefined && !airStart && !steppedInto(entry, items, tip, ring)) {
         const refused = noRoughAir(input, tool.diameter)
         if (refused.isErr()) return Err(refused.unwrapErr())
       }
-      cutNow.push(...segs)
-      group.push({
+      const group: Group = {
         items,
         kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
         z,
@@ -1103,7 +1183,31 @@ export function generateEdgeChamfer(
         ...(pre === undefined ? {} : { pre }),
         ...(post === undefined ? {} : { post }),
         ...(run.line === undefined ? {} : { line: run.line }),
-      })
+      }
+      return Ok({ segs, group })
+    }
+    for (const run of runs) {
+      const whole = groupOf(run)
+      if (whole.isErr()) return Err(whole.unwrapErr())
+      let one = whole.unwrap()
+      if (room !== undefined && one.group !== undefined && !room.cut(movesOf(one.group))) {
+        // DF1396: the levels above left metal in the body's way: this ring ends where it stands clear
+        const short = shortened(room, reach!, run, ring, op.onZ, airRings, st.direction, tip)
+        noRoom.push(...short.left)
+        if (short.run === undefined) continue
+        const next = groupOf(short.run)
+        if (next.isErr()) return Err(next.unwrapErr())
+        one = next.unwrap()
+        if (one.group !== undefined) room.cut(movesOf(one.group))
+      }
+      const { segs } = one
+      if (one.unreached === true) {
+        lost += segsLen(segs)
+        leftOut.push([segPoint(segs[0]!, 0), segPoint(segs.at(-1)!, 1)])
+      }
+      if (one.group === undefined) continue
+      cutNow.push(...segs)
+      group.push(one.group)
     }
     // DF1299: a groove too short for this ring
     if (groove !== undefined && ring.bevel && whole.length === 0) lost = reach?.length ?? 0
@@ -1114,6 +1218,7 @@ export function generateEdgeChamfer(
       ...(partly?.rings.has(ring) === true ? { only: partly.near } : {}),
     })
   }
+  if (noRoom.length > 0) reach!.leaveSharp(noRoom)
   // DF1344: straight stretches beside a wall nearer than the bevel is wide, from further in the hole
   const atWalls =
     reach !== undefined &&
@@ -1174,45 +1279,7 @@ export function generateEdgeChamfer(
       if (before !== undefined && !stay) b.rapid(at(here, heights.clearanceHeight), 'retract')
       if (k !== kind) b.pass((kind = k))
       if (reach !== undefined) beside.push({ from: b.count, line: ring.line })
-      // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
-      // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
-      // EB3d: a ramp in starts at the face and runs down along the edge to the run
-      const first = ring.pre?.[0]
-      const from = first === undefined ? start : segPoint(first.seg, 0)
-      const down = ring.entry ?? from
-      if (stay) {
-        // over to the air at the depth just cut, then down; or up out of the cut first
-        if (ring.z < before!.z) b.line(at(down, before!.z), cutting.feedRate, 'link')
-        else b.line(at(here, ring.z), cutting.plungeRate, 'link')
-      } else {
-        b.rapid(at(down, heights.clearanceHeight), 'traverse')
-        b.rapid(at(down, retract), 'approach')
-      }
-      if (!stay || ring.z < before!.z)
-        b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
-      if (ring.entry !== undefined && first !== undefined)
-        b.line(at(from, first.z0), cutting.feedRate, 'leadIn')
-      for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
-      if (ring.entry !== undefined || stay) b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
-      let p = start
-      for (const it of ring.items) {
-        if ('seg' in it) {
-          for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate, 'cut')
-          p = segPoint(it.seg, 1)
-          continue
-        }
-        // the corner lift: along the bisector to the crease, up it to the face, back (all `cut`)
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
-        b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
-        b.line(at(p, ring.z), cutting.feedRate, 'cut')
-      }
-      // EB3d: a ramp out along the edge up to the face
-      for (const s of ring.post ?? []) {
-        b.seg(s, cutting.feedRate, 'cut')
-        p = segPoint(s.seg, 1)
-      }
-      here = p
+      here = cutRing(b, ring, stay ? { at: here, z: before!.z } : undefined)
       before = ring
       done++
     }
@@ -1734,6 +1801,48 @@ function reachedRuns(
         ...(whole[1] && run.airOut === true ? { airOut: true } : {}),
       }
     })
+}
+
+/**
+ * DF1396: `run` as far as the levels above cleared the way of the V-bit's body, and the places along
+ * it that are lost. Beside a slope it stays whole, for the material check to refuse.
+ */
+function shortened(
+  room: LevelRoom,
+  reach: EdgeReach,
+  run: Run,
+  ring: EdgeChamferRing,
+  onZ: number,
+  airRings: readonly (readonly Seg[])[],
+  direction: CutDirection,
+  tip: number,
+): { readonly run: Run | undefined; readonly left: Vec2[][] } {
+  const { line } = run
+  if (line === undefined || run.closed || reach.sloped(line)) return { run, left: [] }
+  const inside = ring.offset < tip / 2 - 1e-9
+  const { way, left } = room.fit(
+    { pre: run.pre ?? [], core: flat(run.segs, onZ - ring.depth), post: run.post ?? [] },
+    (p) => reach.heightAt(p, line) - onZ,
+    (p) => (inside ? nearestOn(airRings, p) : undefined),
+    direction !== 'climb',
+  )
+  if (way === undefined) return { run: undefined, left }
+  const { pre: _pre, post: _post, airIn, airOut, ...rest } = run
+  const ends = (i: 0 | 1) => {
+    const [a, b] = [run.segs, way.core.map((x) => x.seg)].map((x) => segPoint(x.at(-i)!, i))
+    return dist(a!, b!) < 1e-6
+  }
+  return {
+    run: {
+      ...rest,
+      segs: way.core.map((x) => x.seg),
+      ...(way.pre.length === 0 ? {} : { pre: way.pre }),
+      ...(way.post.length === 0 ? {} : { post: way.post }),
+      ...(airIn === true && ends(0) ? { airIn } : {}),
+      ...(airOut === true && ends(1) ? { airOut } : {}),
+    },
+    left,
+  }
 }
 
 /**

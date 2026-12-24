@@ -169,13 +169,14 @@ export class EdgeReach {
         readonly floors: Map<number, Floor>
       }
     | undefined
-  private readonly reached: (readonly Reached[])[]
+  private reached: (readonly Reached[])[]
   private readonly tolerance: number
   /** The edge's highest point. */
   readonly top: number
-  /** The length of the edges, and how much of it stays sharp (mm). */
+  /** The length of the edges (mm). */
   readonly length: number
-  readonly sharp: number
+  /** How much of it stays sharp (mm). */
+  sharp: number
   /** How much of `sharp` climbs too steeply for a V-bit of this angle (mm). */
   readonly steep: number
 
@@ -187,7 +188,6 @@ export class EdgeReach {
     private readonly stands: readonly TipStand[],
     private readonly spots: ReachSpots = {},
   ) {
-    const { left } = spots
     this.index = new EdgeTopIndex({ chains: edges.runs })
     this.lines = linesOf(edges.runs)
     this.heights = new Map(
@@ -224,20 +224,59 @@ export class EdgeReach {
         : undefined
     const own = this.withRoom(edges.runs.map((r, i) => this.stretchesOf(r, i, stands)))
     this.reached = withoutIslands(edges.runs, own)
-    let [length, sharp, steep] = [0, 0, 0]
+    let [length, steep] = [0, 0]
     edges.runs.forEach((r, i) => {
-      const { flat, real } = lengthOf(r)
-      length += real
+      length += lengthOf(r).real
       steep +=
         tool.fillet === undefined ? this.steepOf(r, edges.faces[i]!) : this.tooHigh(r, i, stands)
-      if (flat <= 0) return
-      const cut = this.reached[i]!.reduce((n, [a, b]) => n + b - a, 0)
-      const spared = left === undefined || flat - cut < 1e-6 ? 0 : this.spared(r, i, left)
-      sharp += (real * Math.max(0, flat - cut - spared)) / flat
     })
     this.length = length
-    this.sharp = sharp < 1e-6 ? 0 : sharp
+    this.sharp = this.sharpNow()
     this.steep = Math.min(this.sharp, steep)
+  }
+
+  /** How much of the edges is not reached and not left on purpose (mm). */
+  private sharpNow(): number {
+    const { left } = this.spots
+    const sharp = this.edges.runs.reduce((n, r, i) => {
+      const { flat, real } = lengthOf(r)
+      if (flat <= 0) return n
+      const cut = this.reached[i]!.reduce((k, [a, b]) => k + b - a, 0)
+      const spared = left === undefined || flat - cut < 1e-6 ? 0 : this.spared(r, i, left)
+      return n + (real * Math.max(0, flat - cut - spared)) / flat
+    }, 0)
+    return sharp < 1e-6 ? 0 : sharp
+  }
+
+  /**
+   * DF1396: the edge beside `ways` stays sharp after all: stretches of rings, as places along them,
+   * that a level could not take. Told before anything is read from the stretches.
+   */
+  leaveSharp(ways: readonly (readonly Vec2[])[]): void {
+    const off = this.edges.runs.map((): [number, number][] => [])
+    for (const way of ways) {
+      const own = new Map<number, [number, number]>()
+      for (const p of way) {
+        const at = this.index.place(p)
+        if (at === undefined) continue
+        const [a, b] = own.get(at.chain) ?? [at.s, at.s]
+        own.set(at.chain, [Math.min(a, at.s), Math.max(b, at.s)])
+      }
+      for (const [chain, x] of own) off[chain]!.push(x)
+    }
+    const kept = this.reached.map((r, i) =>
+      off[i]!.reduce<readonly Reached[]>(
+        (all, [from, to]) =>
+          all.flatMap(([a, b]): Reached[] =>
+            [[a, Math.min(b, from)] as const, [Math.max(a, to), b] as const].filter(
+              ([x, y]) => y - x > NOISE,
+            ),
+          ),
+        r,
+      ),
+    )
+    this.reached = withoutIslands(this.edges.runs, kept)
+    this.sharp = this.sharpNow()
   }
 
   /**
@@ -265,6 +304,11 @@ export class EdgeReach {
   /** The height beside `p` a ring of a level bevel is moved to along the edges of line `line`. */
   heightAt(p: Vec2, line: number): number {
     return this.heights.get(line)?.at(p) ?? this.top
+  }
+
+  /** The edge's own height nearest `p`, and how far off it is. */
+  beside(p: Vec2): { readonly z: number; readonly d: number } | undefined {
+    return this.index.place(p)
   }
 
   /** The connected edges run `i` is of. */
