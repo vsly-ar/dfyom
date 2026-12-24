@@ -2327,10 +2327,15 @@ export function adaptivePlans(
       fallbacks.push({ node: n, reason: 'boundary' })
       continue
     }
-    plans.set(n, {
-      plan: p,
-      passes: p.cuts.flatMap((c) => (c.kind === 'pass' ? [fitPass(c.points)] : [])),
-    })
+    const passes: Seg[][] = []
+    for (const c of p.cuts) {
+      if (c.kind !== 'pass') continue
+      // a step per pass: fitting them all was the longest stretch that saw no abort (DF1349)
+      const step = o.steps?.step()
+      if (step?.isErr() === true) return Err(step.unwrapErr())
+      passes.push(fitPass(c.points))
+    }
+    plans.set(n, { plan: p, passes })
   }
   return Ok({ plans, fallbacks })
 }

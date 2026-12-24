@@ -19,10 +19,15 @@ import { planErrorSplit, planOperationInputs } from '../plan/inputs'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { leavesSkin } from '../plan/order'
 import { derivePasses } from '../plan/passes/derive'
-import { tagPasses } from '../plan/passes/tag'
+import { passTags, tagPasses } from '../plan/passes/tag'
 import { planPendingApply } from '../plan/pending'
 import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
-import { toolpathGenerate, toolpathSeedTask, toolpathTrimTask } from '../workers/tasks'
+import {
+  toolpathGenerate,
+  toolpathSeedTask,
+  toolpathTrimTask,
+  type ToolpathTrimTaskInput,
+} from '../workers/tasks'
 import type { Operation } from '../design/operation'
 import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
@@ -59,6 +64,7 @@ import { toolEnvelope } from '../plan/workholding/envelope'
 import { holderSizes } from '../plan/workholding/findings'
 import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
+import { contentKey, toolpathId } from './content-key'
 import { toGeneratorInputs } from './inputs'
 import { capToolFeeds } from './tool-cap'
 import type { Toolpath } from './model'
@@ -411,51 +417,64 @@ async function airTrimmed(
   const others = stamps.length > 0 || swept.some((g) => g.id !== input.setup.id)
   // DF1179: a through profile's part may be loose once it is cut through
   const loose = input.kind === 'profile' && input.operations.some(freesPieces)
-  const got = await workers.run(
-    toolpathTrimTask,
-    {
-      toolpath,
-      simulate: { stock, cell: seedCell(stock), setups: swept.map((g) => g.setup) },
-      own: swept.map((g) => g.id === input.setup.id),
-      stamps,
-      frame,
-      loose,
-      // a stamped (cut) operation is not known: pinned (any earlier through cut: its piece)
-      pinned: stamps.length > 0 || inputs.some((e) => e.operations.some(freesPieces)),
-      options: {
-        tool,
-        ...(others ? { margin: AIR_MARGIN_OTHER } : {}),
-        ...(machine === undefined
-          ? {}
-          : {
-              maxFeed: Math.min(machine.maxFeedRate.x.canonical, machine.maxFeedRate.y.canonical),
-            }),
-        ...(envelope.length === 0 ? {} : { envelope }),
-        // the setup's workholding: never air within the check's margin of an item (the
-        // generator went round it)
-        ...(input.keepOut === undefined || input.keepOut.zones.length === 0
-          ? {}
-          : {
-              workholding: {
-                zones: input.keepOut.zones.map((z) => ({ footprint: z.footprint, zMax: z.zMax })),
-                margin: input.keepOut.margin,
-                radius:
-                  Math.max(
-                    tool.diameter,
-                    input.tool.shankDiameter.isSome()
-                      ? input.tool.shankDiameter.unwrap().canonical
-                      : 0,
-                  ) / 2,
-              },
-            }),
-        ...(first?.maxFeedRate === undefined ? {} : { maxFeedRate: first.maxFeedRate }),
-        ...(first?.planner === undefined ? {} : { planner: first.planner }),
-      },
+  const trim: ToolpathTrimTaskInput = {
+    toolpath,
+    simulate: { stock, cell: seedCell(stock), setups: swept.map((g) => g.setup) },
+    own: swept.map((g) => g.id === input.setup.id),
+    stamps,
+    frame,
+    loose,
+    // a stamped (cut) operation is not known: pinned (any earlier through cut: its piece)
+    pinned: stamps.length > 0 || inputs.some((e) => e.operations.some(freesPieces)),
+    options: {
+      tool,
+      ...(others ? { margin: AIR_MARGIN_OTHER } : {}),
+      ...(machine === undefined
+        ? {}
+        : {
+            maxFeed: Math.min(machine.maxFeedRate.x.canonical, machine.maxFeedRate.y.canonical),
+          }),
+      ...(envelope.length === 0 ? {} : { envelope }),
+      // the setup's workholding: never air within the check's margin of an item (the
+      // generator went round it)
+      ...(input.keepOut === undefined || input.keepOut.zones.length === 0
+        ? {}
+        : {
+            workholding: {
+              zones: input.keepOut.zones.map((z) => ({ footprint: z.footprint, zMax: z.zMax })),
+              margin: input.keepOut.margin,
+              radius:
+                Math.max(
+                  tool.diameter,
+                  input.tool.shankDiameter.isSome()
+                    ? input.tool.shankDiameter.unwrap().canonical
+                    : 0,
+                ) / 2,
+            },
+          }),
+      ...(first?.maxFeedRate === undefined ? {} : { maxFeedRate: first.maxFeedRate }),
+      ...(first?.planner === undefined ? {} : { planner: first.planner }),
     },
-    quiet,
-  )
+  }
+  // DF1351: the same trim of the same toolpaths gives the same moves
+  const key = contentKey('trim', {
+    ...trim,
+    toolpath: toolpathId(toolpath),
+    simulate: {
+      ...trim.simulate,
+      setups: trim.simulate.setups.map((s) => ({
+        ...s,
+        toolpaths: s.toolpaths.map((t) => ({ ...t, toolpath: toolpathId(t.toolpath) })),
+      })),
+    },
+  })
+  const known = cache.content(key)
+  if (known !== undefined) return Ok(known)
+  const got = await workers.run(toolpathTrimTask, trim, quiet)
   if (got.isErr()) return got.unwrapErr().code === 'op.aborted' ? got : Ok(toolpath)
-  return Ok(got.unwrap().trimmed ?? toolpath)
+  const trimmed = got.unwrap().trimmed ?? toolpath
+  cache.keepContent(key, trimmed)
+  return Ok(trimmed)
 }
 
 /**
@@ -463,18 +482,26 @@ async function airTrimmed(
  * timed as the generator timed it (the request's machine rates and planner).
  * Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
  */
-function toolCapped(input: PlanOperationInput, request: GeneratorRequest, tp: Toolpath): Toolpath {
+function toolCapped(
+  cache: ToolpathCache,
+  input: PlanOperationInput,
+  request: GeneratorRequest,
+  tp: Toolpath,
+): Toolpath {
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
   const t = input.tool
-  return capToolFeeds(
-    tp,
-    {
-      ...(t.maxFeedRate.isSome() ? { feed: t.maxFeedRate.unwrap().canonical } : {}),
-      ...(t.maxPlungeRate.isSome() ? { plunge: t.maxPlungeRate.unwrap().canonical } : {}),
-    },
-    first?.maxFeedRate,
-    first?.planner,
-  )
+  const caps = {
+    ...(t.maxFeedRate.isSome() ? { feed: t.maxFeedRate.unwrap().canonical } : {}),
+    ...(t.maxPlungeRate.isSome() ? { plunge: t.maxPlungeRate.unwrap().canonical } : {}),
+  }
+  const { maxFeedRate, planner } = first ?? {}
+  // DF1351: the capped toolpath stays one object while nothing it is made of changes
+  const key = contentKey('cap', { toolpath: toolpathId(tp), caps, maxFeedRate, planner })
+  const known = cache.content(key)
+  if (known !== undefined) return known
+  const capped = capToolFeeds(tp, caps, maxFeedRate, planner)
+  if (capped !== tp) cache.keepContent(key, capped)
+  return capped
 }
 
 /**
@@ -538,9 +565,8 @@ export const holderBoxes = (
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
  * SM-8: a pass that reads the truth (`readsTruth`: adaptive clearing after a rest) is seeded
- * first (`toolpath.seed`, after the operations before it); its seeded request keys the early
- * cutoff (`ToolpathCache.view`), so an upstream edit that leaves its region of interest alone
- * reuses the toolpath ('cached').
+ * first (`toolpath.seed`, after the operations before it). DF1351: the request itself keys the
+ * generation too (`contentKey`), so an edit that leaves it alone reuses the toolpath ('cached').
  */
 export async function ensureToolpath(
   cache: ToolpathCache,
@@ -586,7 +612,7 @@ async function cachedOrGenerated(
       upstream,
     )
     if (trimmed.isErr()) return trimmed
-    const capped = toolCapped(input, request.unwrap(), trimmed.unwrap())
+    const capped = toolCapped(cache, input, request.unwrap(), trimmed.unwrap())
     cache.set(input.planId, input.planOperationId, input.inputHash, capped)
     return Ok({ toolpath: capped, status: 'generated' })
   }
@@ -596,7 +622,7 @@ async function cachedOrGenerated(
   const request = requestOf(cache, truthful.unwrap(), region2d)
   if (request.isErr()) return request
   let req = request.unwrap()
-  let view: string | undefined
+  let seededPass = false
   // DF995: what the truth says of the cut a pocket crosses is in the toolpath, not in its
   // generation key
   const crossing = seeds(input, req) && !readsSeed(req)
@@ -607,27 +633,29 @@ async function cachedOrGenerated(
     if (got.isErr() && passedOn(got.unwrapErr())) return got
     if (got.isOk()) {
       req = got.unwrap()
-    }
-    if (got.isOk() && !crossing) {
-      // the generator's whole input: equal keys, equal toolpaths
-      view = hashJson({ request: req, passes: derivePasses(input), kind: input.strategy.kind })
-      const was = cache.view(view)
-      const found = was === undefined ? undefined : cache.get(was)
-      const old = found === undefined ? undefined : toolCapped(input, req, found)
-      if (old !== undefined) {
-        cache.set(input.planId, input.planOperationId, input.inputHash, old)
-        cache.setView(view, input.inputHash)
-        return Ok({ toolpath: old, status: 'cached' })
-      }
+      seededPass = !crossing
     }
   }
-  const tp = await workers.run(toolpathGenerate, req, ctl)
-  if (tp.isErr()) return tp
-  // each pass names the plan pass that cut it (PW2)
-  let toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
-  // SM-13: the air the truth before it proves re-linked (not a seeded request: its view key
-  // reuses a toolpath across upstream edits)
-  if (view === undefined) {
+  const passes = derivePasses(input)
+  // DF1351: the generator's whole input and what tags its passes: equal keys, equal toolpaths. The
+  // `inputHash` changes with every edit of the design or of an earlier operation, this does not
+  const key = contentKey('generate', {
+    request: req,
+    tags: passTags(passes, input.strategy.kind),
+  })
+  const known = cache.content(key)
+  let toolpath: Toolpath
+  if (known !== undefined) toolpath = known
+  else {
+    const tp = await workers.run(toolpathGenerate, req, ctl)
+    if (tp.isErr()) return tp
+    // each pass names the plan pass that cut it (PW2)
+    toolpath = tagPasses(tp.unwrap(), passes, input.strategy.kind)
+    cache.keepContent(key, toolpath)
+  }
+  // SM-13: the air the truth before it proves re-linked (not a pass cut from its seed: that one
+  // knows it)
+  if (!seededPass) {
     // the generation on its own key: a change of the truth alone only trims again
     if (input.generationHash !== input.inputHash && !crossing)
       cache.set(input.planId, input.planOperationId, input.generationHash, toolpath)
@@ -636,10 +664,9 @@ async function cachedOrGenerated(
     toolpath = trimmed.unwrap()
   }
   // DF860: last, so nothing scaled after the feeds' resolution runs above the tool's caps
-  toolpath = toolCapped(input, req, toolpath)
+  toolpath = toolCapped(cache, input, req, toolpath)
   cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
-  if (view !== undefined) cache.setView(view, input.inputHash)
-  return Ok({ toolpath, status: 'generated' })
+  return Ok({ toolpath, status: known === undefined ? 'generated' : 'cached' })
 }
 
 /** The laser marks among `ids` (all by default) as outcomes: there, or failed with their errors. */

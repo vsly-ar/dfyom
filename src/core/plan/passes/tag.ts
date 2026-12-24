@@ -31,6 +31,31 @@ export function passIdsByKind(
   }
 }
 
+/** What a toolpath pass of one kind is tagged with. */
+export interface PassTag {
+  readonly passId: string
+  /** A finishing pass's own spindle speed (PW6). */
+  readonly spindleSpeed?: number
+}
+
+/** The tag of each toolpath pass kind, plain data: all `tagPasses` reads of the derived passes. */
+export function passTags(
+  passes: readonly DerivedPass[],
+  kind: OperationKind,
+): Readonly<Partial<Record<PassKind, PassTag>>> {
+  return Object.fromEntries(
+    Object.entries(passIdsByKind(passes, kind)).map(([k, passId]): [string, PassTag] => {
+      const own = passes.find((x) => x.id === passId)
+      const rpm =
+        // a cut through the floor is the cutting pass's load: its speed (DF1213)
+        own !== undefined && isFinishType(own.type) && k !== 'through'
+          ? own.feeds.fields.spindleSpeed.mapOr<number | undefined>(undefined, (v) => v.value)
+          : undefined
+      return [k, { passId, ...(rpm === undefined ? {} : { spindleSpeed: rpm }) }]
+    }),
+  )
+}
+
 /**
  * `toolpath` with each pass's `passId` (passes no derived pass matches stay untagged) and (PW6)
  * a finishing pass's own spindle speed where it differs from the toolpath's (the export writes
@@ -41,18 +66,13 @@ export function tagPasses(
   passes: readonly DerivedPass[],
   kind: OperationKind,
 ): Toolpath {
-  const ids = passIdsByKind(passes, kind)
+  const tags = passTags(passes, kind)
   return {
     ...toolpath,
     passes: toolpath.passes.map((p) => {
-      const passId = ids[p.kind]
-      if (passId === undefined) return p
-      const own = passes.find((x) => x.id === passId)
-      const rpm =
-        // a cut through the floor is the cutting pass's load: its speed (DF1213)
-        own !== undefined && isFinishType(own.type) && p.kind !== 'through'
-          ? own.feeds.fields.spindleSpeed.mapOr<number | undefined>(undefined, (v) => v.value)
-          : undefined
+      const tag = tags[p.kind]
+      if (tag === undefined) return p
+      const { passId, spindleSpeed: rpm } = tag
       return rpm === undefined || rpm === toolpath.spindleSpeed
         ? { ...p, passId }
         : { ...p, passId, spindleSpeed: rpm }

@@ -178,7 +178,7 @@ Extends [geometry.md](geometry.md#wasm-lifetime-and-ownership):
 
 - **Granularity.** Pure code calls `steps.step()` between steps; nothing interrupts a step (a running WASM call cannot be interrupted at all). **Rule: no step takes longer than 50 ms** on the reference parts of the [budgets](#performance-budgets), so abort latency stays within budget.
   - Evaluation: after each operation's solids are built, after each subtraction layer (a batch union of up to `UNION_CHUNK` tools with disjoint bounds, subtracted from the part; [geometry.md](geometry.md#building-the-solids)), after `toMesh`, after each check (each piece's `toMesh`, each `retainedRemoved` pair). On the stress case (30 pockets + 120 drills) that is 7 layers of ≈ 30 ms each (loaded machine), where the old final subtraction was one ≈ 45 ms call. Clone layers (v0.4) hold up to 100 instances and take ≈ 100–150 ms each at 100 counterbored holes, an accepted exception ([geometry.md § Clone layers](geometry.md#clone-layers)); when the part after them is kept, one step stands for them all.
-  - Toolpaths: per level (step-down) and per pass inside each generator, per hole for drilling; the job checkpoints per plan operation in the host ([plan-v0.1.md](../modes/plan-v0.1.md#toolpath-generation-job)).
+  - Toolpaths: per level (step-down) and per pass inside each generator (an adaptive level: per cut of the search, then per pass fitted, DF1349), per hole for drilling; the job checkpoints per plan operation in the host ([plan-v0.1.md](../modes/plan-v0.1.md#toolpath-generation-job)).
 - **Abort.** `signal` aborts → host writes 2 to `control` → the next `step()` returns `Err(op.aborted)`; the task returns it, `withSolids` frees the arena on that `Err`. The host **resolves the run at once** with `op.aborted` and does not wait for the worker; the lane stays busy until the worker's `result` arrives (at most one step later) or the [abort grace](#worker-death-timeouts-and-restart) ends in `terminate()`.
 - **Pause.** Only jobs pause (automatic evaluations have no `PauseState`). `job.pause` → host writes 1 → the worker parks at the next step (`checkpoint` `paused`). `job.resume` writes 0 and notifies. Abort while parked wakes it with `op.aborted`. The job's own `ctx.checkpoint()` between operations keeps working as today. `plan.toolpath.generate` passes no `PauseState`: the `toolpath` lane has one worker shared by every job and project, so a paused toolpath job finishes its current plan operation and parks in `ctx.checkpoint()` instead of parking the worker ([implementation](#implementation-task-29)).
 - **Partial results are never published.**
@@ -265,11 +265,43 @@ Toolpaths are generated from the design's values (outline, slot, tab positions),
 - **Where:** an in-memory `ToolpathCache` per dispatcher (`src/core/toolpath/cache.ts`), injected through `Services` so the job handler, `plan.toolpath.get` and export share it. Not in `ProjectDoc`, not persisted.
 - **Mode (DF1157):** in a trusted setup toolpaths have their own keys ([safe-links.md § Nothing but the setup](../modes/safe-links.md#nothing-but-the-setup-df1157)); `cacheOf` hands out the cache pinned to the mode of the moment.
 - **Key:** `inputHash` from `planOperationInputs` – content-addressed and chained over the machining order, so a duplicated plan or an undo back to earlier inputs hits the same entry. A second map remembers, per (plan, plan operation), the hash of its last generated toolpath, to return a stale one for preview.
+- **Kept by content too** (DF1351): the chained key changes with every edit of the design, a rename included, and with every edit of an earlier operation. So on a miss each step first looks for what it made of exactly the same input, `contentKey` (`src/core/toolpath/content-key.ts`):
+  - the generation: the whole generator request (a seed, a tilted setup's truth and the trust mode are in it), the derived passes that tag it, the kind;
+  - the air trim: its whole task input, the toolpaths in it by their object;
+  - the tool's caps: the toolpath by its object, the caps, the machine's rates.
+
+  A rename generates and trims nothing, a deeper pocket only itself and what reads it. The toolpath stays the same object; what is remembered by toolpath but reads more than its moves names the `inputHash` too (`slow-adaptive.ts`, `chamfer-reach.ts`). The trial plans of the suggestions share the entries. The status is `cached` when nothing was generated. **Rule:** a step may read nothing that is not in its key. `content-reuse.test.ts` makes each edit on a plan that keeps its toolpaths and on one that forgets them, and compares.
+
 - **Job flow** (`plan.toolpath.generate`, `src/core/toolpath/generate.ts`): `planOperationInputs` in the host (`plan.check`/`plan.order` findings fail the job before any worker runs) → for each plan operation in machining order: `await ctx.checkpoint()`; on a cache hit skip, else `toGeneratorInputs`, `workers.run(toolpathGenerate, request, ctl)` and store the `Ok` value (`ensureToolpath`, shared with [`plan.export`](grbl.md#plan-export-command), which fails on the first generator error instead). Operations run one after another on the `toolpath` lane. `done`/`total` count plan operations; worker level progress updates the label. A generator `Err` does not stop the job: the result lists each operation as `generated`, `cached` or `failed` with its error; the job is `Ok` unless aborted.
 - **`plan.toolpath.get`:** computes the current `inputHash`; returns the entry for it with `stale: false`, else the last generated one with `stale: true`, else `{ toolpath: null, stale: true }`.
 - **Failures** (DF1335): the cache also remembers which `inputHash` failed to generate (not an aborted one) until it is generated, so Plan can tell "cannot be generated" from "not generated yet" ([safe-links.md § Material check, Earlier setup not known](../modes/safe-links.md#material-check-df224)).
 - **Invalidation:** none needed – any changed input is a different hash. Library edits do not reach plans until `plan.libraryItem.update` changes the plan's copy (a document change).
-- **Eviction:** LRU by estimated size (moves × 64 B), cap 128 MB per project; closing the project drops it. Eviction only costs a regeneration; export (`exportPlan`) regenerates missing or stale entries. Persisting the cache would also need a generator version in the key; not in v0.1.
+- **Eviction:** LRU by estimated size (moves × 64 B), cap 128 MB per project; closing the project drops it. Eviction only costs a regeneration; export (`exportPlan`) regenerates missing or stale entries. Not persisted: [what it would take](#a-cache-on-disk-not-built).
+
+### Where the time goes (DF1348)
+
+A real two-sided project (20 operations, four large adaptive pockets), successive saves loaded into one session, in the app's worker, on 32 vCPUs (2026-12-24; before and after DF1349–DF1351 one after the other; load before 5–12, after 7–9). The 192 toolpaths of all steps are byte-identical:
+
+| Step                                                      | Before | After  | Operations with new moves |
+| --------------------------------------------------------- | ------ | ------ | ------------------------- |
+| Two names and the clearing or feeds of several operations | 66.4 s | 24.8 s | 9 of 18                   |
+| An operation switched off in one setup                    | 1.0 s  | 0.7 s  | 0 of 18                   |
+| A large redesign, a second setup                          | 72.7 s | 32.0 s | all 19                    |
+| Where one chamfer starts                                  | 66.9 s | 8.3 s  | 1 of 19                   |
+| A profile's depth and tabs, a second profile              | 69.7 s | 8.6 s  | 2 of 20                   |
+| The first facing's pass                                   | 71.2 s | 11.0 s | 1 of 20                   |
+| The same save again; the last edit undone                 | 1.7 s  | 2.0 s  | 0 of 20                   |
+| Closed and opened                                         | 70.0 s | 29.8 s | (nothing cached)          |
+
+Of the last row, before and after: the operations 19 and 10 s, "Cuts compared" 28 and 15 s, "Roughing suggestions" 21 and 3 s, the checks 1.6 and 1.8 s. What is left after a small edit is mostly the main thread (the trials' inputs), the trims and the checks.
+
+- **The trials are the larger part.** The job ends with the trials of the notes ("Cuts compared", "Roughing suggestions"), and Plan shows the new toolpaths when the job finishes, so the user waits for them too (hardening DF1352, open).
+- **The size limit does not matter:** 23 MB of 128 MB after five saves before, 7 MB after.
+- **Other work on the computer:** with 32 or 64 busy threads beside it that yield to it (CPU weight 20 of 100), the generation of the last row takes 69 and 74 s instead of 32 s; at equal weight 77 s. Its threads wait 10–16 s of that for a CPU; the rest is that they run slower while the other half of their core and the memory are busy (46 s of CPU time become 106 s). So a higher priority wins at most those 10–16 s (and the app cannot raise its own without privileges); fewer parallel jobs, or whole cores left free, win the rest.
+
+### A cache on disk (not built)
+
+Reopening a project generates everything again (30 s here). Entries on disk would make that almost nothing. The cost: a generator version in the key that must rise with **every** change of a generator, the tagging, the trim or the caps (a forgotten one serves a stale toolpath, so it would have to be derived from the built worker's hash, which drops the cache at each update); files per project outside the `.dfyom` (3 MB in memory here), with a size limit and cleaning; a Zod check on reading; failure paths for a damaged file. The content keys are what it would be keyed by. Recommended only if reopening stays a complaint after DF1352.
 
 ## The checks of new toolpaths (KE5)
 

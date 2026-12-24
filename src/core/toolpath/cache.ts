@@ -36,12 +36,12 @@ export interface ToolpathCache {
    */
   generated(planId: string): boolean
   /**
-   * SM-8 early cutoff: the `inputHash` a pass that reads the truth was last generated under for
-   * `key` (its seeded request's hash), stored by `setView`. Doc:
-   * docs/architecture/stock-model.md#adaptive-seeding-sm-8
+   * DF1351: what a step (the generation, the air trim, the tool's caps) made of exactly the input
+   * `key` names (`contentKey`), whatever the plan's `inputHash` is now. The same object, so what
+   * is remembered by toolpath stays.
    */
-  view(key: string): string | undefined
-  setView(key: string, inputHash: string): void
+  content(key: string): Toolpath | undefined
+  keepContent(key: string, toolpath: Toolpath): void
   /**
    * DF1335: whether the last generation for `inputHash` failed (not one that was aborted), so
    * "cannot be generated" and "not generated yet" are told apart; `set` ends it.
@@ -80,12 +80,11 @@ export function createToolpathCache(
   const entries = new Map<string, { toolpath: Toolpath; bytes: number }>()
   const lastHash = new Map<string, string>()
   const plans = new Set<string>()
-  const views = new Map<string, string>()
   const failures = new Set<string>()
   let bytes = 0
   let version = 0
-  // SM-13: one toolpath may be cached under two keys (a trimmable operation's generation and its
-  // served toolpath when the trim changed nothing): its size counts once
+  // SM-13, DF1351: one toolpath may be cached under several keys (its content's, a trimmable
+  // operation's generation, the served one when nothing changed it): its size counts once
   const refs = new Map<Toolpath, number>()
   const hold = (e: { toolpath: Toolpath; bytes: number }) => {
     const n = refs.get(e.toolpath) ?? 0
@@ -108,6 +107,18 @@ export function createToolpathCache(
       release(e)
     }
   }
+  const put = (hash: string, toolpath: Toolpath) => {
+    version++
+    const old = entries.get(hash)
+    if (old !== undefined) {
+      entries.delete(hash)
+      release(old)
+    }
+    const e = { toolpath, bytes: toolpathBytes(toolpath) }
+    entries.set(hash, e)
+    hold(e)
+    evict()
+  }
   /** The cache in the mode `trust` gives; `of`: a trusted setup's toolpaths under their own keys. */
   const view = (trust: () => boolean): ToolpathCache => {
     const of = (hash: string) => {
@@ -129,8 +140,8 @@ export function createToolpathCache(
       has: (hash) => store.has(of(hash)),
       generated: (planId) => store.generated(planId),
       // (the key is the hash of the whole request, its mode included)
-      view: (key) => store.view(key),
-      setView: (key, hash) => store.setView(key, hash),
+      content: (key) => store.content(key),
+      keepContent: (key, toolpath) => store.keepContent(key, toolpath),
       failed: (hash) => store.failed(of(hash)),
       setFailed: (hash) => store.setFailed(of(hash)),
       get bytes() {
@@ -152,18 +163,9 @@ export function createToolpathCache(
     },
     set(planId, planOperationId, inputHash, toolpath) {
       failures.delete(inputHash)
-      version++
-      const old = entries.get(inputHash)
-      if (old !== undefined) {
-        entries.delete(inputHash)
-        release(old)
-      }
-      const e = { toolpath, bytes: toolpathBytes(toolpath) }
-      entries.set(inputHash, e)
-      hold(e)
       lastHash.set(key(planId, planOperationId), inputHash)
       plans.add(planId)
-      evict()
+      put(inputHash, toolpath)
     },
     remember(planId, planOperationId, inputHash) {
       version++
@@ -183,11 +185,11 @@ export function createToolpathCache(
         ? undefined
         : { inputHash: hash, toolpath: e.toolpath }
     },
-    view(key) {
-      return views.get(key)
+    content(key) {
+      return store.get(key)
     },
-    setView(key, inputHash) {
-      views.set(key, inputHash)
+    keepContent(key, toolpath) {
+      put(key, toolpath)
     },
     failed(inputHash) {
       return failures.has(inputHash)
@@ -207,7 +209,6 @@ export function createToolpathCache(
       entries.clear()
       lastHash.clear()
       plans.clear()
-      views.clear()
       failures.clear()
       refs.clear()
       bytes = 0

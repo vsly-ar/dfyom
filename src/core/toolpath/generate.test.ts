@@ -148,8 +148,11 @@ describe('plan.toolpath.generate', () => {
       rest: null,
     })
     const r = expectOk(await t.generate()) as Outcome
-    // the facing and everything after it (chained hash) regenerate
-    expect(r.operations.every((o) => o.status === 'generated')).toBe(true)
+    // the facing only: every later key changes with it (chained hash), what they cut does not
+    // (DF1351)
+    expect(r.operations.map((o) => o.status)).toEqual(
+      t.order.map((id) => (id === facing ? 'generated' : 'cached')),
+    )
     expect(t.get(facing).stale).toBe(false)
     expect(t.get(facing).toolpath).not.toEqual(before)
   })

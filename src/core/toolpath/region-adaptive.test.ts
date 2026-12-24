@@ -12,7 +12,7 @@ import type { Loop } from '../geometry/2d/model'
 import { circle, dumbbell, hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { aborted, noSteps } from '../workers/steps'
-import { Ok } from '../../shared/result'
+import { Ok, type AppResult } from '../../shared/result'
 import type { PocketStrategy, Toolpath, ToolpathTool } from './model'
 import {
   adaptivePiece,
@@ -208,6 +208,45 @@ describe('sharpestCorner (AC2 early exit)', () => {
     ).unwrap()
     expect(got.fallbacks.map((f) => f.reason)).toEqual(['boundary'])
     expect(calls).toBe(0)
+  })
+  it('stops between the passes it fits, not only between its cuts (DF1349)', () => {
+    const tree = port
+      .offset(port.normalise([rect(0, 0, 40, 30, 4)]).unwrap(), R + ALLOWANCE)
+      .unwrap()
+    const plans = (step: () => AppResult<void>) =>
+      adaptivePlans(port, [{ piece: tree.pieces[0]!, region: tree, children: [], offset: 0 }], {
+        radius: R,
+        optimalLoad: 0.6,
+        climb: true,
+        helixRadius: 2.4,
+        steps: { step },
+      })
+    let calls = 0
+    const [made] = [
+      ...plans(() => (calls++, Ok(undefined)))
+        .unwrap()
+        .plans.values(),
+    ]
+    const passes = made!.passes.length
+    expect(passes).toBeGreaterThan(5)
+    // the abort comes when only the last pass is still to fit
+    const all = calls
+    calls = 0
+    const r = plans(() => (++calls === all ? aborted() : Ok(undefined)))
+    expect(r.isErr() && r.unwrapErr().code).toBe('op.aborted')
+    let cutting = 0
+    adaptivePiece(
+      port,
+      {
+        piece: tree.pieces[0]!,
+        radius: R,
+        optimalLoad: 0.6,
+        climb: true,
+        helix: { center: [20, 15], radius: 2.4 },
+      },
+      { step: () => (cutting++, Ok(undefined)) },
+    ).unwrap()
+    expect(all).toBe(cutting + passes)
   })
 })
 

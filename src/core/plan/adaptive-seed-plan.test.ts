@@ -288,12 +288,10 @@ describe('SM-8 adaptive seeding through the plan', () => {
       l.s.run('design.pocket.update', { partId: l.s.partId, operationId: 'pocket1', depth: '3' }),
     )
     expect(second).toEqual(
-      expect.arrayContaining([
-        `toolpath.generate:${far.id}`,
-        `toolpath.generate:${l.pocket}_rough`,
-        `toolpath.seed:${l.pocket}`,
-      ]),
+      expect.arrayContaining([`toolpath.generate:${far.id}`, `toolpath.seed:${l.pocket}`]),
     )
+    // nor does the roughing's own request (DF1351)
+    expect(second).not.toContain(`toolpath.generate:${l.pocket}_rough`)
     expect(second).not.toContain(`toolpath.generate:${l.pocket}`)
     expect(l.toolpath(l.pocket)).toEqual(rest)
     // a thicker roughing wall: inside the region of interest, the rest is generated again
