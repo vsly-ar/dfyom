@@ -2729,6 +2729,10 @@ export function findingText(
     case 'plan.rawTop': {
       const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : '?')
       const off = `${p['over'] === 1 ? 'more than ' : ''}${mm('flatness')}`
+      if (w.rule === 'facingShallow')
+        return `Faces ${mm('depth')} deep, but the raw top may be ${off} lower in places than where Z0 is set: raw spots may stay. ${p['over'] === 1 ? 'Face deeper than the top is uneven.' : `Face at least ${mm('flatness')} deep.`}`
+      if (w.rule === 'firstPassDeep')
+        return `The first pass goes ${mm('first')} deep, but the raw top may stand ${off} higher in places than where Z0 is set: there it cuts ${p['over'] === 1 ? 'more than ' : ''}${mm('reach')}, and the feeds are for ${mm('allowed')}. Use a smaller stepdown.`
       const [clearance, needed] = [p['clearanceHeight'], p['needed']]
       const low =
         typeof clearance === 'number' && typeof needed === 'number' && clearance < needed - 1e-6
@@ -3176,7 +3180,11 @@ export const FINDING_TITLES: Readonly<
   // DF1235, DF1236
   'plan.rawTop': {
     default: 'Raw top uneven',
-    rules: { heightLow: 'Travel low over the raw top' },
+    rules: {
+      heightLow: 'Travel low over the raw top',
+      facingShallow: 'Facing may leave raw spots',
+      firstPassDeep: 'First pass may cut too deep',
+    },
   },
   'plan.machine': {
     default: 'Machine limit',

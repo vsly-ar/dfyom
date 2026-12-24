@@ -423,6 +423,31 @@ describe('plan findings of one cause (DF300)', () => {
     })
   })
 
+  it('DF1235: a facing of an uneven raw top: both numbers, no fix (the depth is the design’s)', () => {
+    const w = (rule: string, params: PlanWarning['params']): PlanWarning => ({
+      code: 'plan.rawTop',
+      severity: 'warning',
+      rule,
+      planOperationId: 'op1',
+      message: '',
+      params: { setupId: 's1', operation: 'facing1', flatness: 0.5, ...params },
+    })
+    const shallow = w('facingShallow', { depth: 0.3 })
+    expect(findingTitle(shallow)).toBe('Facing may leave raw spots')
+    expect(findingText(shallow, 'mm')).toBe(
+      'Faces 0.30 mm deep, but the raw top may be 0.50 mm lower in places than where Z0 is set: raw spots may stay. Face at least 0.50 mm deep.',
+    )
+    expect(findingText(w('facingShallow', { depth: 0.3, over: 1 }), 'inch')).toBe(
+      'Faces 0.012 in deep, but the raw top may be more than 0.020 in lower in places than where Z0 is set: raw spots may stay. Face deeper than the top is uneven.',
+    )
+    const deep = w('firstPassDeep', { first: 1, reach: 1.5, allowed: 1 })
+    expect(findingTitle(deep)).toBe('First pass may cut too deep')
+    expect(findingText(deep, 'mm')).toBe(
+      'The first pass goes 1.00 mm deep, but the raw top may stand 0.50 mm higher in places than where Z0 is set: there it cuts 1.50 mm, and the feeds are for 1.00 mm. Use a smaller stepdown.',
+    )
+    for (const x of [shallow, deep]) expect(findingFix(x, [], 'mm')).toBeUndefined()
+  })
+
   it('DF1010: a rubbing finish in metal: the speed on the finishing pass only, or no fix', () => {
     const view = { id: 'op1', auto: 'on' } as unknown as PlanOperationView
     const w = rubs('op1', 'spindleSpeed', 0.005)
