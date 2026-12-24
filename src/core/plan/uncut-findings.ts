@@ -5,9 +5,11 @@
  */
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PlanWarning } from './checks'
+import { splitDismissed } from './finding-key'
 import type { PlanOperationInput } from './inputs'
 import { namedPlanMessages } from './labels'
 import type { LoadedPlan } from './plan'
+import { ownerFindings } from './passes/roughing'
 import { regionFindings, type PathOf } from './region-uncut'
 import { shapeFindings } from './shape-findings'
 import { isUncut, uncutPlaces } from './uncut-places'
@@ -27,10 +29,16 @@ export function setupUncutFindings(
   const own = new Set(plan.setups.find((s) => s.id === setupId)?.operations.map((o) => o.id))
   return [
     ...regionFindings(plan, port, pathOf, setupId),
+    // DF1403: a dismissed place is not in the count of the others
     ...folded(
-      shapeFindings(plan, port).filter(
-        (w) => isUncut(w) && w.planOperationId !== undefined && own.has(w.planOperationId),
-      ),
+      splitDismissed(
+        ownerFindings(
+          shapeFindings(plan, port).filter(
+            (w) => isUncut(w) && w.planOperationId !== undefined && own.has(w.planOperationId),
+          ),
+        ),
+        plan.dto.dismissed,
+      ).active,
     ),
     ...unmachinedFindings(plan, inputs, port),
   ]
@@ -49,7 +57,11 @@ function folded(findings: readonly PlanWarning[]): PlanWarning[] {
       : {
           ...first!,
           message: `${first!.message} (and ${rest.length} more such places)`,
-          params: { ...first!.params, more: rest.length },
+          params: {
+            ...first!.params,
+            more: rest.length,
+            scope: [first!, ...rest].map((f) => f.params['scope']).join('.'),
+          },
         },
   )
 }

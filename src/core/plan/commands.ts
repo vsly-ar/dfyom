@@ -567,7 +567,7 @@ const planUpdate = defineCommand({
     dismissed: z
       .array(z.string().min(1))
       .optional()
-      .describe('Dismissed finding keys: code|rule|planOperationId|field|setupId'),
+      .describe('Dismissed: code|rule|planOperationId|field|setupId[|scope]'),
   }),
   result: Empty,
   run(draft, args, ctx) {
@@ -604,7 +604,7 @@ const planUpdate = defineCommand({
     }
     if (args.dismissed !== undefined) {
       // DF893 PR2 (docs/plans/proposal-plan-ui-revamp.md): the plan's dismissed findings, by
-      // `findingKey` (code|rule|planOperationId|field|setupId); the list replaces the old one
+      // `findingKey` (code|rule|planOperationId|field|setupId, scope); the list replaces the old one
       const list = [...new Set(args.dismissed)]
       const plan = draft.plans[args.planId]!
       if (!sameValue(plan.dismissed ?? [], list)) {

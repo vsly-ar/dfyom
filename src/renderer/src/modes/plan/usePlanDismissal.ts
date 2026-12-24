@@ -3,6 +3,7 @@
 // restore of a row's keys, each one `plan.update { dismissed }` (one undo step, every status).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/plans/proposal-plan-ui-revamp.md (PR2)
 import type { PlanWarning } from '../../../../core/plan/checks'
+import { restored } from '../../../../core/plan/finding-key'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { WarningDismissal } from '../../ui'
@@ -24,6 +25,6 @@ export function usePlanDismissal(
     // grouped as the active list is (DF300: one cause on several operations is one card)
     items: planWarningViews((data?.dismissed ?? []).filter(only), plan, { units }),
     onDismiss: (keys) => set([...was, ...keys.filter((k) => !was.includes(k))]),
-    onRestore: (keys) => set(was.filter((k) => !keys.includes(k))),
+    onRestore: (keys) => set(restored(was, keys)),
   }
 }

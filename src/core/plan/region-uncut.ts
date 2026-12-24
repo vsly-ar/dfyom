@@ -24,6 +24,7 @@ import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
 import { evaluateOperation } from './evaluate'
+import { findingScope, placeToken } from './finding-key'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { planPocketOpening } from './pocket-opening'
@@ -169,8 +170,8 @@ function uncutRegions(
   // on a slope any cut counts: its depth differs from place to place
   const depth = g.slope === undefined ? top - g.depth / 2 : top - Math.min(0.05, g.depth / 2)
   const cells = g.kind === 'pocket' && g.cells === true
-  const narrow: Vec2[] = []
-  const noCut: Vec2[] = []
+  const narrow: Place[] = []
+  const noCut: Place[] = []
   const missed = new Set(o.room.missed)
   for (const piece of o.region.pieces) {
     const tooNarrow = missed.has(piece)
@@ -185,9 +186,24 @@ function uncutRegions(
       return hit >= need
     })
     if (cut || cutters.some((x) => counted(port, x, c, g, piece, tooNarrow, geometry))) continue
-    ;(tooNarrow ? narrow : noCut).push(middle(piece, points))
+    ;(tooNarrow ? narrow : noCut).push({
+      at: middle(piece, points),
+      token: placeToken(boxOf(piece, g.kind === 'pocket' ? g.shape.center : [0, 0])),
+    })
   }
   return [...finding(c, g.id, 'regionUncut', narrow), ...finding(c, g.id, 'regionNoCut', noCut)]
+}
+
+/** A region a finding names, and what tells it from the others (`findingScope`). */
+interface Place {
+  readonly at: Vec2
+  readonly token: string
+}
+
+/** A region's box: its middle from its shape's `origin` (a moved shape keeps it), and its size. */
+function boxOf(piece: RegionPiece, [u, v]: Vec2): number[] {
+  const { min, max } = chainBounds(piece.outer.elements)!
+  return [(min[0] + max[0]) / 2 - u, (min[1] + max[1]) / 2 - v, max[0] - min[0], max[1] - min[1]]
 }
 
 const mm = (v: number): string => String(Math.round(v * 100) / 100)
@@ -196,8 +212,9 @@ function finding(
   c: Cutter,
   operation: string,
   rule: 'regionUncut' | 'regionNoCut',
-  at: readonly Vec2[],
+  places: readonly Place[],
 ): PlanWarning[] {
+  const at = places.map((p) => p.at)
   const [first] = at
   if (first === undefined) return []
   const some = at.slice(0, NAMED).map((p) => `(${mm(p[0])}, ${mm(p[1])})`)
@@ -224,6 +241,7 @@ function finding(
           .slice(0, NAMED)
           .map((p) => `${p[0]},${p[1]}`)
           .join(';'),
+        scope: findingScope(places.map((p) => p.token)),
       },
     },
   ]

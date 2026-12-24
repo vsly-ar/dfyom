@@ -23,13 +23,14 @@ import { toolpathTool } from '../toolpath/inputs'
 import { keptFromOthers } from '../toolpath/requests/waste'
 import { clearingStep, stepoverClamped } from '../toolpath/region-pocket'
 import { profileStep, profileStepClamped } from '../toolpath/region-profile'
-import { findRestMaterial } from '../geometry/2d/rest-material'
+import { findRestMaterial, type RestPiece } from '../geometry/2d/rest-material'
 import { toolRoom } from '../geometry/2d/tool-room'
 import { TOOL_FIT_TOLERANCE } from '../toolpath/pocket'
 import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
+import { findingScope, placeToken } from './finding-key'
 import type { LoadedPlan } from './plan'
 import { closedFrameEnds, keptByOthers, planPocketOpening } from './pocket-opening'
 
@@ -150,7 +151,7 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
             field: 'tool',
             rule: 'restAtFrame',
             message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: the tool can't run past the part frame there`,
-            params: { operation: g.id, area: piece.area, u: piece.at[0], v: piece.at[1] },
+            params: restParams(g, piece),
           })
       if (rest.isErr()) continue
       for (const piece of rest.unwrap())
@@ -161,12 +162,24 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
           field: 'tool',
           rule: 'restMaterial',
           message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: a neck is narrower than the tool`,
-          params: { operation: g.id, area: piece.area, u: piece.at[0], v: piece.at[1] },
+          params: restParams(g, piece),
         })
     }
   }
   return out
 }
+
+/** One place that stays uncut; its `scope` from the shape's centre, so a moved shape keeps it. */
+const restParams = (
+  g: Extract<OperationGeometry, { kind: 'pocket' }>,
+  { area, at }: RestPiece,
+): PlanWarning['params'] => ({
+  operation: g.id,
+  area,
+  u: at[0],
+  v: at[1],
+  scope: placeToken([at[0] - g.shape.center[0], at[1] - g.shape.center[1]]),
+})
 
 /**
  * DF1365: what the plan's tool leaves of a pattern's cells of a named shape, as one finding (the
@@ -203,7 +216,13 @@ function cellsUncut(
       field: 'tool',
       rule: 'cellsUncut',
       message: `${mm(u.area)} mm² (${mm(share * 100)} %) of ${g.id} stays uncut: ${only ? 'corners keep the tool radius' : 'parts of the cells are narrower than the tool'}`,
-      params: { operation: g.id, area: u.area, share, pieces: u.places.length },
+      params: {
+        operation: g.id,
+        area: u.area,
+        share,
+        pieces: u.places.length,
+        ...(only ? {} : { scope: findingScope(u.places.map((p) => placeToken(p.at))) }),
+      },
     },
   ]
 }

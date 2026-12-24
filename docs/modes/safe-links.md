@@ -298,11 +298,12 @@ The standing-material check counts only what the tool can reach, so a whole regi
 | `regionNoCut`                       | The tool enters it, and no move goes over 2 % of it: a fault of the toolpath, whatever its cause |
 
 - **One finding per operation and rule**, with the number of regions (`count`) and the first three places (`places`, `u,v;u,v`, face frame).
+- **Dismissing it holds for the regions it named** (DF1403): `params.scope` has one short token per region (its box, from the shape's centre), and the stored key carries them. The warning comes back when a region is uncut that was never dismissed, with all its regions; it stays away when fewer are left, when the shape moves as a whole, and when each region was dismissed at some time. The same holds for the material a tool cannot reach (`restMaterial`, `cellsUncut`) and for `plan.workholding.unmachined`. Tokens: `src/core/plan/finding-key.ts`.
 - **Another operation counts** (a second pocket with a smaller tool, a hole, a later setup of the same face): by its moves at half the region's depth or below; without a current toolpath, by its region, depth and tool. A roughing pass does not count.
 - **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).
 - **Not seen:** a region that an operation from the opposite face cuts through is still reported.
 - **Where:** `plan.warning.list`, and first in the export ([grbl.md § What stays uncut](../architecture/grbl.md#what-stays-uncut-df1399)).
-- **Tests:** `plan/equal-regions.test.ts`.
+- **Tests:** `plan/equal-regions.test.ts`, `plan/finding-key.test.ts`.
 
 ## Travel pass (DF225 T2)
 

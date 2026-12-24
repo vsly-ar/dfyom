@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { len, libraryInput } from '../library/library.fixture'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
-import { findingKey } from './finding-key'
+import { findingKey, restored, splitDismissed } from './finding-key'
 import { loadMachiningPlan } from './plan'
 import { flat6 } from './plan.fixture'
 import { regionFindings } from './region-uncut'
@@ -201,6 +201,51 @@ describe('a region without a cut', () => {
     const after = await s.program()
     expect(after.warnings.filter((w) => w.code === 'plan.restMaterial')).toEqual([])
     expect(uncutSummary(s.plan(s.planId), after.warnings)).toBeUndefined()
+  })
+
+  it('comes back when other regions, or more, stay uncut, not when fewer do (DF1403)', async () => {
+    const { s } = await some()
+    await planned(s, 6)
+    const pocketOp = s.plan(s.planId).setups[0]!.operations[0]!
+    const plan = () => loadMachiningPlan(s.plan(s.planId), 'mm', 'test').unwrap()
+    /** The finding with the circles `narrow` 5 mm wide, the others 8 mm. */
+    const shape = s.d.doc.parts[s.partId]!.shapes![0]!.id
+    const at = places(6)
+    const told = async (narrow: number[]) => {
+      await s.run('design.shape.update', {
+        partId: s.partId,
+        shapeId: shape,
+        items: at.map((p, i) => item('circle', narrow.includes(i) ? 5 : 8, p)),
+      })
+      await s.run('project.apply', {})
+      return regionFindings(plan(), nodeRegion2d(), () => undefined)
+    }
+    const both = await told([2, 4])
+    expect(both).toHaveLength(1)
+    expect(both[0]!.planOperationId).toBe(pocketOp.id)
+    const dismissed = [findingKey(both[0]!)]
+    const active = async (narrow: number[]) =>
+      splitDismissed(await told(narrow), dismissed).active.length
+    expect(await active([2, 4])).toBe(0)
+    expect(await active([4])).toBe(0)
+    expect(await active([2, 3, 4])).toBe(1)
+    expect(await active([1, 4])).toBe(1)
+    // what is dismissed later counts with it
+    const more = [...dismissed, findingKey((await told([3]))[0]!)]
+    expect(splitDismissed(await told([2, 3, 4]), more).active).toEqual([])
+    // the same pocket at another place of the part
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: s.op('pocket1').id,
+      shape: { kind: 'named', shapeId: shape, center: ['98 mm', '22 mm'] },
+    })
+    expect(await active([2, 4])).toBe(0)
+    // a key without the places says nothing about them
+    const [code, rule, op, field, setup] = dismissed[0]!.split('|')
+    expect(splitDismissed(both, [[code, rule, op, field, setup].join('|')]).active).toEqual(both)
+    // Restore of fewer places than were dismissed brings them back
+    expect(restored(dismissed, [findingKey((await told([4]))[0]!)])).toEqual([])
+    expect(restored(dismissed, [findingKey((await told([3]))[0]!)])).toEqual(dismissed)
   })
 
   it('is none where another operation of the plan cuts it', async () => {
