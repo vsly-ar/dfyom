@@ -198,6 +198,7 @@ import {
   partsToPlan,
   planFollowsPart,
 } from './plan-parts'
+import { regionFindings } from './region-uncut'
 import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
 import { rawTopFindings } from './raw-top'
@@ -3779,6 +3780,16 @@ const warningList = defineQuery({
           : planOperationInputs(doc, args.planId, undefined, ctx.services.region2d).mapOr<
               PlanOperationInput[] | undefined
             >(undefined, (v) => v)
+      if (ctx.services.region2d !== undefined) {
+        const made = new Map(inputs?.map((i) => [i.planOperationId, i.inputHash]))
+        // DF1399: from the moves where they are current
+        findings.push(
+          ...regionFindings(plan, ctx.services.region2d, (id) => {
+            const hash = made.get(id)
+            return hash === undefined ? undefined : cache?.get(hash)
+          }),
+        )
+      }
       const timed = plan.machine.isSome()
       for (const s of plan.setups) {
         findings.push(...clampFindings(s, plan))

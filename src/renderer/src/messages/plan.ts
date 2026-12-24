@@ -1250,6 +1250,9 @@ export const planMessages = {
     linksNote:
       'Links between operations run low over the stock. Before the first real cut with this program, run it once in the air with Z0 set 30 mm above the stock.',
     warnings: 'Export warnings',
+    /** DF1399: first in the dialog, with what stays and where. */
+    uncut: (n: number) =>
+      `${plural(n, 'place', 'places')} of the design ${n === 1 ? 'stays' : 'stay'} uncut`,
     noWarnings: 'No machine warnings.',
     close: 'Close',
     /** DF45: Export works with outdated toolpaths; its hint says it regenerates them. */
@@ -3013,6 +3016,27 @@ export function findingText(
         return `What stays uncut of ${names.design(op)} could not be measured: its drawing is too detailed. Check it in Simulation.`
       if (w.rule === 'cellsUncut' && op !== undefined && typeof area === 'number')
         return `${areaText(area, units)} (${shareText(p['share'])}) of ${names.design(op)} stays uncut: ${p['pieces'] === 0 ? 'only corners, which keep the tool radius' : 'parts of its cells are narrower than the tool'}.`
+      // DF1399: whole regions, said once for the operation with the first places
+      if (
+        op !== undefined &&
+        (w.rule === 'regionUncut' || w.rule === 'regionNoCut') &&
+        typeof p['count'] === 'number' &&
+        typeof p['places'] === 'string'
+      ) {
+        const [n, d] = [p['count'], p['diameter']]
+        const places = p['places'].split(';').map((x) => {
+          const [a = 0, b = 0] = x.split(',').map(Number)
+          return `(${lengthText(a, units)}, ${lengthText(b, units)})`
+        })
+        const near = `${places.join(', ')}${n > places.length ? ` and ${n - places.length} more` : ''}`
+        const why =
+          w.rule === 'regionUncut'
+            ? `narrower than the ${typeof d === 'number' ? `${lengthText(d, units)} ` : ''}tool`
+            : 'no toolpath goes there'
+        return n === 1
+          ? `The region of ${names.design(op)} near ${near} is not cut: ${why}.`
+          : `${n} regions of ${names.design(op)} are not cut, near ${near}: ${why}.`
+      }
       if (
         op === undefined ||
         typeof area !== 'number' ||
@@ -3020,7 +3044,7 @@ export function findingText(
         typeof v !== 'number'
       )
         return sentence(message)
-      return `${areaText(area, units)} of ${names.design(op)} near (${lengthText(u, units)}, ${lengthText(v, units)}) stays uncut: ${w.rule === 'restAtFrame' ? 'the tool can’t run past the part frame there' : 'a neck is narrower than the tool'}.`
+      return `${areaText(area, units)} of ${names.design(op)} near (${lengthText(u, units)}, ${lengthText(v, units)}) stays uncut: ${w.rule === 'restAtFrame' ? 'the tool can’t run past the part frame there' : 'a neck is narrower than the tool'}.${typeof p['more'] === 'number' ? ` ${p['more']} more such ${p['more'] === 1 ? 'place' : 'places'}.` : ''}`
     }
     case 'plan.check': {
       if (w.rule === 'cornerRadius') {
@@ -3344,7 +3368,13 @@ export const FINDING_TITLES: Readonly<
       cutSize: 'No size left to cut',
     },
   },
-  'plan.restMaterial': { default: 'Material left uncut' },
+  'plan.restMaterial': {
+    default: 'Material left uncut',
+    rules: {
+      regionUncut: 'Region narrower than the tool',
+      regionNoCut: 'Region without a cut',
+    },
+  },
   'plan.tabsMerge': { default: 'Tabs merge' },
   // FR5
   'plan.neighbourSlot': {

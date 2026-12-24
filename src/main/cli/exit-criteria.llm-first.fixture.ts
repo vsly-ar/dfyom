@@ -520,9 +520,13 @@ export async function exitCriteriaLlmFirstFlow(
     expect(exported).toMatchObject({
       setupId: setup.id,
       softLimitChecked: true,
-      warnings: [],
       regenerated: [],
     })
+    // DF1399: the first setup's facing goes round the clamps, and the export says so; nothing else
+    expect(exported.warnings.map((w) => w.code)).toEqual(
+      i === 0 ? ['plan.workholding.unmachined'] : [],
+    )
+    expect(exported.uncut?.count).toBe(i === 0 ? 1 : undefined)
     const program = readFileSync(target, 'utf8')
     await expect(withoutAppVersion(program)).toMatchFileSnapshot(GOLDEN_LLM_FIRST[i]!)
     expect(program).toContain('(Every move checked: 2 mm clear of the workholding)')
@@ -620,7 +624,7 @@ export async function exitCriteriaLlmFirstFlow(
       s.id,
       exports[i]!.lines + waits[i]! * FIRST_TOOL_WAIT_LINES,
       exports[i]!.stats.toolChanges + waits[i]!,
-      [],
+      exports[i]!.warnings,
     ]),
   )
   expect(continued.filter((a) => 'toolChange' in (a as object))).toHaveLength(
@@ -750,6 +754,8 @@ interface ExportResult {
   setupId: string
   lines: number
   stats: { toolChanges: number }
+  warnings: Finding[]
+  uncut?: { count: number; first: string[] }
 }
 interface JobWait {
   state: string

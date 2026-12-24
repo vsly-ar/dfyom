@@ -24,6 +24,8 @@ import { keptFromOthers } from '../toolpath/requests/waste'
 import { clearingStep, stepoverClamped } from '../toolpath/region-pocket'
 import { profileStep, profileStepClamped } from '../toolpath/region-profile'
 import { findRestMaterial } from '../geometry/2d/rest-material'
+import { toolRoom } from '../geometry/2d/tool-room'
+import { TOOL_FIT_TOLERANCE } from '../toolpath/pocket'
 import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
@@ -123,8 +125,17 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
                 keptFromOthers(port, r, framed?.waste),
               )
             : Ok(own)
+      // a whole region the tool does not enter is `regionFindings`' (DF1399): a neck is part of one
       const rest = region
-        .andThen((region) => findRestMaterial(port, region, R))
+        .andThen((region) => toolRoom(port, region, R, TOOL_FIT_TOLERANCE))
+        .andThen(({ entered, tight }) =>
+          findRestMaterial(port, { pieces: [...entered] }, R).andThen((a) =>
+            findRestMaterial(port, { pieces: [...tight] }, R - TOOL_FIT_TOLERANCE).map((b) => [
+              ...a,
+              ...b,
+            ]),
+          ),
+        )
         .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
       // DF942: what stays at the part frame where the tool can't run past it
       if (framed !== undefined)

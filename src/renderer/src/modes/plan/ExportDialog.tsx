@@ -5,6 +5,7 @@
 // docs/architecture/grbl.md#plan-export-command
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import { isUncut, uncutPlaces } from '../../../../core/plan/uncut-places'
 import type { UnitSystem } from '../../../../core/project/document'
 import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
 import { useReplica, useShell } from '../../shell/ShellContext'
@@ -128,6 +129,7 @@ function ExportOutcome(): React.JSX.Element | null {
           </>
         }
       >
+        <UncutPlaces warnings={files.flatMap((f) => f.result.warnings)} plan={plan} units={units} />
         <ul className={styles['exportFiles']} aria-label={m.allFiles}>
           {files.map((f) => (
             <li key={f.result.filePath}>
@@ -153,7 +155,7 @@ function ExportOutcome(): React.JSX.Element | null {
             labels={{ ...planWarningLabels, list: m.warnings }}
             sentence="visible"
             items={exportWarningViews(
-              files.flatMap((f) => f.result.warnings),
+              files.flatMap((f) => f.result.warnings).filter((w) => !isUncut(w)),
               plan,
               units,
             )}
@@ -194,6 +196,7 @@ function ExportOutcome(): React.JSX.Element | null {
         </>
       }
     >
+      <UncutPlaces warnings={r.warnings} plan={plan} units={units} />
       {folder !== undefined ? (
         <TruncatedText as="p" className={styles['exportFolder']} full={r.filePath}>
           {m.folder(folder)}
@@ -234,11 +237,47 @@ function ExportOutcome(): React.JSX.Element | null {
           labels={{ ...planWarningLabels, list: m.warnings }}
           // DF228 RL10: a dialog keeps its sentences: each title with its sentence under it
           sentence="visible"
-          items={exportWarningViews(r.warnings, plan, units)}
+          items={exportWarningViews(
+            r.warnings.filter((w) => !isUncut(w)),
+            plan,
+            units,
+          )}
           empty={m.noWarnings}
         />
       </section>
     </Dialog>
+  )
+}
+
+/**
+ * DF1399: what of the design stays uncut, first in the dialog: the count, then each operation with
+ * its places. Doc: docs/architecture/grbl.md#what-stays-uncut-df1399
+ */
+function UncutPlaces({
+  warnings,
+  plan,
+  units,
+}: {
+  warnings: readonly PlanWarning[]
+  plan: PlanDTO | undefined
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const uncut = warnings.filter(isUncut)
+  if (uncut.length === 0) return null
+  const title = m.uncut(uncutPlaces(uncut))
+  return (
+    <section className={styles['exportUncut']} aria-label={title}>
+      <p role="alert">
+        <Icon name="warning" />
+        {title}
+      </p>
+      <WarningList
+        labels={{ ...planWarningLabels, list: title }}
+        sentence="visible"
+        items={exportWarningViews(uncut, plan, units)}
+        empty=""
+      />
+    </section>
   )
 }
 

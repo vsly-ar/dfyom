@@ -626,6 +626,15 @@ describe('Plan mode', () => {
             rule: 'zHeadroomUnknown',
             params: { missing: 'spoilboardThickness' },
           },
+          {
+            code: 'plan.restMaterial',
+            severity: 'warning',
+            message: '4 regions are not cut',
+            planOperationId: three[0]!.id,
+            field: 'tool',
+            rule: 'regionUncut',
+            params: { operation: 'pocket1', count: 4, diameter: 6, places: '10,5;20,5;30,5' },
+          },
         ],
         softLimitChecked: false,
         regenerated: [],
@@ -660,6 +669,11 @@ describe('Plan mode', () => {
     expect(t.bridge.shownInFolder).toEqual(['/out/Plan 1.nc'])
     expect(within(dialog).getByText('1234 lines')).toBeInTheDocument()
     expect(within(dialog).getByText('About 12 min 5 s without tool changes')).toBeInTheDocument()
+    // DF1399: what stays uncut comes first, with its count and places, and is not said again below
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('4 places of the design stay uncut')
+    const uncut = within(dialog).getByRole('list', { name: '4 places of the design stay uncut' })
+    expect(uncut).toHaveTextContent('near (10.00 mm, 5.00 mm)')
+    expect(uncut.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const exportWarnings = within(dialog).getByRole('list', { name: 'Export warnings' })
     expect(exportWarnings).toHaveTextContent(
       'Feed 1200 mm/min exceeds the Z max feed rate 1000 mm/min.',
