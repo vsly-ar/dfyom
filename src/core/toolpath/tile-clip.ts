@@ -264,14 +264,103 @@ function levelStep(tp: Toolpath): number {
 
 // ── the clip ────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The tool's footprint is read this far inside its radius (mm): as far out as the 0.5 mm cells the
+ * material check reads reach (1 mm inside, plus a cell's diagonal), short of a wall at the radius.
+ */
+const PAST_INSET = 0.3
+/** Samples of the footprint: rings, and points on each. */
+const PAST_RINGS = 4
+const PAST_POINTS = 72
+
+/**
+ * DF1380: the material past the later boundary of a clearing. It stands at the setup's start
+ * height (Z 0 at most) until this toolpath's own pieces have cut it, and where they cross the seam
+ * differs from level to level (a level's helix lies past it, the next one's does not), so "the
+ * level above is cleared" holds for a re-entry on the seam only as far as those pieces reached.
+ */
+class PastSeam {
+  private readonly cuts: { readonly a: Vec3; readonly m: Move }[] = []
+  constructor(
+    private readonly axis: 0 | 1,
+    private readonly hi: number,
+    private readonly R: number,
+  ) {}
+
+  /** A move of the output from `a`: kept when its tool reaches past the seam. */
+  cut(a: Vec3, m: Move): void {
+    if (m.kind === 'rapid' || m.kind === 'drill') return
+    const [, top] = passSpan(a, [m], this.axis)
+    if (Math.max(top, a[this.axis]) + this.R > this.hi) this.cuts.push({ a, m })
+  }
+
+  under(s: Vec3): number {
+    const r = this.R - PAST_INSET
+    if (r <= 0 || s[this.axis] + r <= this.hi) return -Infinity
+    const across = this.axis === 0 ? 1 : 0
+    const near = this.cuts.filter(({ a, m }) => {
+      const [lo, hi] = passSpan(a, [m], across)
+      const reach = r + this.R
+      return (
+        Math.min(lo, a[across]) <= s[across] + reach && Math.max(hi, a[across]) >= s[across] - reach
+      )
+    })
+    let highest = -Infinity
+    for (let k = 1; k <= PAST_RINGS; k++)
+      for (let i = 0; i < PAST_POINTS; i++) {
+        const w = (2 * Math.PI * i) / PAST_POINTS
+        const d = (r * k) / PAST_RINGS
+        const q: Vec2 = [s[0] + d * Math.cos(w), s[1] + d * Math.sin(w)]
+        if (q[this.axis] <= this.hi) continue
+        let z = 0
+        for (const { a, m } of near) {
+          const p = nearestOn(a, m, q)
+          if (p[2] < z && Math.hypot(p[0] - q[0], p[1] - q[1]) <= this.R) z = p[2]
+          if (z <= highest) break
+        }
+        highest = Math.max(highest, z)
+      }
+    return highest
+  }
+}
+
+/** The point of a line or arc from `a` nearest `q` in XY. */
+function nearestOn(a: Vec3, m: Move, q: Vec2): Vec3 {
+  if (m.kind === 'arc') {
+    const g = arcGeom(a, m)
+    const turn = 2 * Math.PI
+    const from = (Math.atan2(q[1] - g.c[1], q[0] - g.c[0]) - g.a0) * Math.sign(g.sweep)
+    const t = (((from % turn) + turn) % turn) / Math.abs(g.sweep)
+    if (t <= 1) return arcPoint(a, m, g, t)
+    const d = (p: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1])
+    return d(a) <= d(m.to) ? a : m.to
+  }
+  const to = endOf(m)
+  const u = [to[0] - a[0], to[1] - a[1]] as const
+  const l2 = u[0] * u[0] + u[1] * u[1]
+  // straight down: its end is what it cut to
+  if (l2 < EPS) return to[2] < a[2] ? to : a
+  const t = ((q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1]) / l2
+  return lerp3(a, to, Math.max(0, Math.min(1, t)))
+}
+
 class Out {
   readonly passes: Pass[] = []
   moves: Move[] = []
   pos: Vec3 | undefined
-  constructor(readonly clearance: number) {}
+  constructor(
+    readonly clearance: number,
+    /** DF1380: what the clearing leaves past the later boundary (absent: nothing to know). */
+    private readonly past?: PastSeam,
+  ) {}
   push(m: Move): void {
+    if (this.pos !== undefined) this.past?.cut(this.pos, m)
     this.moves.push(m)
     this.pos = endOf(m)
+  }
+  /** The highest material past the later boundary under the tool at `s` (−∞: none there). */
+  standing(s: Vec3): number {
+    return this.past?.under(s) ?? -Infinity
   }
   /** Up to clearance, over, and down by rapid to `to` (in air): retract, traverse, approach. */
   link(to: Vec3): void {
@@ -343,7 +432,7 @@ function headOf(piece: Piece, len: number): { move: Move; at: Vec3; t: number } 
  */
 function reenter(out: Out, piece: Piece, step: number, entryFeed: number): void {
   const s = piece.start
-  const top = Math.min(out.clearance, s[2] + step + RAMP_ABOVE)
+  const top = Math.min(out.clearance, Math.max(s[2] + step, out.standing(s)) + RAMP_ABOVE)
   out.link([s[0], s[1], top])
   if (top <= s[2] + EPS) return
   const tan = Math.tan((RAMP_DEG * Math.PI) / 180)
@@ -398,7 +487,12 @@ export function clipToolpath(
   planner?: PlannerSettings,
   entryFeed = Infinity,
 ): Toolpath {
-  const out = new Out(clearanceOf(tp))
+  const [, hi] = clipRange(clip, mode, toolRadius)
+  const past =
+    mode === 'clear' && clip.to !== undefined && toolRadius > 0
+      ? new PastSeam(clip.axis, hi, toolRadius)
+      : undefined
+  const out = new Out(clearanceOf(tp), past)
   if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
   else clipPaths(tp, clip, mode, out, toolRadius, entryFeed)
   out.finish()
