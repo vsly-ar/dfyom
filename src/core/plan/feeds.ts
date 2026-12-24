@@ -40,6 +40,7 @@ import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../f
 import type { MaterialRow } from '../feeds-speeds/data'
 import { chamferFullDepth, insideArcFeed } from '../feeds-speeds/formulas'
 import { helixPlunges } from '../toolpath/drilling'
+import { BRUSH_FEED, BRUSH_PLUNGE } from './passes/brush'
 import {
   adaptPreset,
   FOLLOWED_FIELDS,
@@ -756,6 +757,7 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  * (`resolvePassFeeds`).
  */
 export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
+  if (input.tool.type === 'brush') return brushFeeds(input)
   const r = resolveOwn(input, data)
   if (input.boundedRows !== undefined) return narrowRows(r, input, data)
   if (input.clearing !== 'adaptive' || r.adaptive === undefined) return r
@@ -765,6 +767,52 @@ export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): 
   return stepUp !== undefined && r.fields.stepdown.mapOr(false, (d) => stepUp < d.value)
     ? { ...rated, stepUp }
     : rated
+}
+
+/**
+ * A brush's feeds: it cuts no chip, so no calculator and no preset: the values entered, else the
+ * spindle off and the brush's own feed within the machine's and the tool's limits.
+ * Doc: docs/modes/surface-finish.md#feeds-of-a-brush
+ */
+function brushFeeds(i: FeedsInput): ResolvedFeeds {
+  const machine = withToolCaps(i.machine, i.tool)
+  const limit = (f: (m: MachineLimits) => number) => machine.mapOr(Infinity, f)
+  const own: Partial<Record<FeedField, number>> = {
+    spindleSpeed: 0,
+    feedRate: Math.min(
+      BRUSH_FEED,
+      limit((m) => m.maxFeedXY),
+    ),
+    plungeRate: Math.min(
+      BRUSH_PLUNGE,
+      limit((m) => m.maxFeedZ),
+    ),
+  }
+  const { fields, warnings } = toolCapped(
+    perField((f): Option<ResolvedFeed> => {
+      const o = i.overrides[f]
+      const v = own[f]
+      if (v === undefined) return None
+      return Some(o === undefined ? given(v, 'strategy', f) : given(o.canonical, 'override', f))
+    }),
+    i.tool,
+  )
+  return {
+    applicable: DRILLING,
+    fields,
+    engagement: { kind: 'slot' },
+    auto: { unavailable: 'a brush cuts no chip' },
+    locked: [],
+    recommended: perField<Option<number>>(() => None),
+    locks: perField<LockState>(() => HIDDEN),
+    chipLoad: None,
+    used: None,
+    finish: None,
+    arc: None,
+    concaveArcs: None,
+    warnings,
+    level: { value: DEFAULT_FEEDS_LEVEL, source: 'default' },
+  }
 }
 
 /**

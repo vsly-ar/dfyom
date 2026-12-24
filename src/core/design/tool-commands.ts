@@ -209,7 +209,7 @@ const toolSet = opCommand(
             {
               path: ['tool'],
               rule: 'noTool',
-              message: "a surface finish takes its tool in the plan, on its 'perlee' pass",
+              message: 'a surface finish takes its tool in the plan, on its one pass',
             },
           ],
           where,

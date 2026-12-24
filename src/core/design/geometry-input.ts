@@ -973,7 +973,10 @@ function operationGeometry(
         ...finishFloor(
           on.owner < 0 ? undefined : ctx.built.find((g) => g.id === ops[on.owner]?.id),
         ),
-        finish: op.finish,
+        finish:
+          op.finish.kind === 'brushed'
+            ? { kind: 'brushed', angle: op.finish.angle.canonical }
+            : op.finish,
       }))
     }
   }

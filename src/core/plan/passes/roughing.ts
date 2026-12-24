@@ -8,7 +8,7 @@
  * them. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8,
  * docs/modes/roughing.md#model
  */
-import { FINISHES, finishOf } from './finish'
+import { finishOf, finishParams } from './finish'
 import type { OperationDTO, PartDTO } from '../../design/part.dto'
 import type {
   LengthDTO,
@@ -42,7 +42,7 @@ export const decorPlanOperationId = (op: string, type: DecorType): string => `${
 
 /**
  * The machining-view operation that makes stored plan operation `op`: a surface finish's one pass
- * (`<op>_perlee`), whose tool and toolpath are the operation's; `op` itself for every other one,
+ * (`<op>_perlee`, `<op>_brush`), whose tool and toolpath are the operation's; `op` itself for every other one,
  * and for a finish whose pass has no tool or is off.
  */
 export function machinedOperation(
@@ -53,7 +53,7 @@ export function machinedOperation(
   const id = op.tileOf ?? op.id
   const own = setup?.passes.filter((p) => p.targets.some((t) => t.op === id)) ?? []
   const [pass] = own
-  if (own.length !== 1 || pass?.type !== 'perlee') return op
+  if (own.length !== 1 || (pass?.type !== 'perlee' && pass?.type !== 'brush')) return op
   return pass.tool === undefined || !pass.enabled
     ? op
     : { ...op, id: decorPlanOperationId(op.id, pass.type), tool: pass.tool }
@@ -396,8 +396,8 @@ function decorOperations(
       enabled: true,
       // PW15: only the types with randomness take a seed (perlée and fluting have none)
       params: {
-        // DF1359: a surface finish's own default depth (docs/modes/surface-finish.md#plan)
-        ...(finish === undefined ? {} : { depthMax: mmLength(FINISHES[finish.finish.kind].depth) }),
+        // DF1359: what a surface finish itself sets (docs/modes/surface-finish.md#plan)
+        ...(finish === undefined ? {} : finishParams(finish)),
         ...pass.params,
         ...t.overrides,
         ...(typeKeys(type).includes('seed') ? { seed: pass.params.seed ?? seedOf(pass.id) } : {}),

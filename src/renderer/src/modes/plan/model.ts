@@ -1079,6 +1079,8 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'order',
   // DF1002
   'floorPattern',
+  // DF1360
+  'testStrip',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -1188,8 +1190,8 @@ export function shownStrategyKeys(
         // DF234 LZ7: only its laser pass's (shown with the pass)
         return false
       case 'surfaceFinish':
-        // DF1359: only its decorative pass's (shown with the pass)
-        return false
+        // DF1359: only its one pass's; the group shows that pass's keys (`passKeys`)
+        return true
     }
   }
   return STRATEGY_KEYS[kind].filter((k) => !LASER_ONLY.has(k) && applies(k))

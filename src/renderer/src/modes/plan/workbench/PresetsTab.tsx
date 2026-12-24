@@ -142,6 +142,8 @@ export function PresetsTab({
       ? []
       : passPresets(plan, toolSnapshot, pass.type, lib.candidates, now, view?.kind)
   // a laser pass's presets are the machine's, in the Passes tab
+  // DF1360: a brush cuts no chip: its feeds have no presets
+  if (pass?.type === 'brush') return <></>
   if (pass === undefined || pass.type === 'mark' || isLaserType(pass.type))
     return (
       <InspectorGroup

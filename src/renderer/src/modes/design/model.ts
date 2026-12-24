@@ -190,6 +190,7 @@ export function updateArgs(
   }
   if (head === 'tabs') return { tabs: { [rest.join('.')]: source } }
   if (head === 'skin') return { skin: { [rest.join('.')]: source } }
+  if (head === 'finish') return { finish: { [rest.join('.')]: source } }
   if (head === 'reliefs') return { reliefs: { [rest.join('.')]: source } }
   // DF145: a facing's band width (its edge kept)
   if (head === 'region' && op.kind === 'facing' && op.region !== undefined && 'band' in op.region)

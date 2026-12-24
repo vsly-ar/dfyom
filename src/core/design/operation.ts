@@ -25,7 +25,6 @@ import type {
   PartDTO,
   OperationShapeDTO,
   ProfileSide,
-  SurfaceFinishKind,
 } from './part.dto'
 import { shapeFromDTO as namedShapeFromDTO, type NamedShape } from './shape'
 import { designToolFromDTO, designToolToDTO, type DesignTool } from './tool'
@@ -580,11 +579,16 @@ export interface Mark extends Common {
  * stays; no tool (`tool` stays None): the plan's pass has its own.
  * Doc: docs/modes/surface-finish.md#model
  */
+export type FinishLook =
+  | { readonly kind: 'perlage' }
+  /** DF1360: its grain's angle from the face's X. */
+  | { readonly kind: 'brushed'; readonly angle: Quantity }
+
 export interface SurfaceFinish extends Common {
   readonly kind: 'surfaceFinish'
   /** Absent: the whole face. */
   readonly shape?: Shape
-  readonly finish: SurfaceFinishKind
+  readonly finish: FinishLook
 }
 
 /** The kinds that remove nothing the solid shows: a mark, a surface finish. */
@@ -865,6 +869,8 @@ export const DEFAULTS = {
   // chamfer operation (design-v0.4.md#chamfer-operation-v04-circular-edges): width (D45)
   chamferAngle: { mm: '90°', inch: '90°' },
   chamferWidth: { mm: '0.5 mm', inch: '1/64"' },
+  // DF1360: a brushed finish's grain (docs/modes/surface-finish.md#model)
+  finishAngle: { mm: '0°', inch: '0°' },
   // EB6: an edge break's fillet radius (proposal-edge-finishes.md § The edge break feature)
   filletRadius: { mm: '1 mm', inch: '1/32"' },
   // layer joint DF185 (docs/modes/layer-joints.md#model)
@@ -984,6 +990,7 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       break
     case 'surfaceFinish':
       if (op.shape !== undefined) shape(op.shape)
+      if (op.finish.kind === 'brushed') add('finish.angle', op.finish.angle)
       break
   }
   return out
@@ -1022,6 +1029,8 @@ export function withParam(op: Operation, path: string, value: Quantity): Operati
   if (op.kind === 'drilling' && head === 'pointAngle') return { ...op, pointAngle: Some(value) }
   if (op.kind === 'chamfer' && head === 'stepdown') return { ...op, stepdown: Some(value) }
   if (op.kind === 'line') return lineWithParam(op, path, value)
+  if (op.kind === 'surfaceFinish' && path === 'finish.angle')
+    return { ...op, finish: { kind: 'brushed', angle: value } }
   return { ...op, [head]: value } as Operation
 }
 
@@ -1496,15 +1505,16 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         fill: dto.fill === true,
       }))
     case 'surfaceFinish': {
-      const finish = {
-        ...base,
-        kind: 'surfaceFinish' as const,
-        on: dto.on,
-        finish: dto.finish,
-      }
-      return dto.shape === undefined
-        ? Ok(finish)
-        : shapeFromDTO(dto.shape).map((shape) => ({ ...finish, shape }))
+      const look: AppResult<FinishLook> =
+        dto.finish.kind === 'brushed'
+          ? q(dto.finish.angle, 'finish', 'angle').map((angle) => ({ kind: 'brushed', angle }))
+          : Ok(dto.finish)
+      return look.andThen((finish): AppResult<SurfaceFinish> => {
+        const op = { ...base, kind: 'surfaceFinish' as const, on: dto.on, finish }
+        return dto.shape === undefined
+          ? Ok(op)
+          : shapeFromDTO(dto.shape).map((shape) => ({ ...op, shape }))
+      })
     }
   }
 }
@@ -1745,7 +1755,10 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...base,
         on: op.on,
         ...(op.shape === undefined ? {} : { shape: shapeToDTO(op.shape) }),
-        finish: op.finish,
+        finish:
+          op.finish.kind === 'brushed'
+            ? { kind: 'brushed', angle: op.finish.angle.toDTO() }
+            : op.finish,
       } as OperationDTO
   }
 }

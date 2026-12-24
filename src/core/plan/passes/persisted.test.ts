@@ -392,6 +392,7 @@ describe('plan.pass.types', () => {
       }[]
     }
     expect(r.types.map((t) => t.type).sort()).toEqual([
+      'brush',
       'chamfer',
       'clear',
       'crosshatch',

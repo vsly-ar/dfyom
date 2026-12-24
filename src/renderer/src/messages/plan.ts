@@ -1691,6 +1691,10 @@ export const planMessages = {
         waves: 'Waves per turn',
         hub: 'Hub radius',
         spot: 'Spot Ø',
+        // DF1360
+        press: 'Press',
+        spacing: 'Spacing',
+        testStrip: 'Test strip',
         ramp: 'Ramp length',
         // DF234 LZ4
         laserPreset: 'Laser preset',
@@ -1714,6 +1718,7 @@ export const planMessages = {
         springPass: { off: 'Off', on: 'On' },
         bothWays: { off: 'Off', on: 'On' },
         outline: { off: 'Off', on: 'On' },
+        testStrip: { off: 'Off', on: 'On' },
         toolOut: { off: 'Off', on: 'On' },
         workAreaClip: { off: 'Off', x: 'X', y: 'Y', xy: 'X Y' },
         clearing: { offset: 'Offset', adaptive: 'Adaptive' },
@@ -2046,6 +2051,21 @@ export const planMessages = {
           unset: 'A flat end mill 2 × its Ø; another tool 4 × its cut’s half width',
           more: PLAN_ARTICLES.decorPerlee,
         },
+        press: {
+          what: 'How far the bristles are pushed onto the face: the programmed Z lies this deep, the face stays. 0.5 mm to 25 % of the bristles.',
+          unset: '10 % of the bristle length, at least 1 mm',
+          more: PLAN_ARTICLES.brushPress,
+        },
+        spacing: {
+          what: 'Distance between the rows. The first and the last lie on the edges of the face.',
+          unset: 'Half the brush Ø',
+          more: PLAN_ARTICLES.brush,
+        },
+        testStrip: {
+          what: 'Brushes only a few rows of 50 mm, each pressed harder: 1 mm up to the most. Choose the press by them.',
+          typical: 'On for a first try on scrap',
+          more: PLAN_ARTICLES.brushStrip,
+        },
         ramp: {
           what: 'How long each flute tapers in and out at its ends.',
           unset: '3 × the flute’s width',
@@ -2194,6 +2214,7 @@ export const planMessages = {
       radial: 'Radial',
       perlee: 'Perlée',
       flute: 'Fluting',
+      brush: 'Brushing',
       slope: 'Slope finish',
       skin: 'Skin pass',
       laserMark: 'Laser mark',
@@ -2243,6 +2264,7 @@ export const planMessages = {
       radial: 'Cuts rays out from the centre into the surface.',
       perlee: 'Spots overlapping circles in rows: engine turning.',
       flute: 'Cuts parallel grooves with ramped ends.',
+      brush: 'Drags a wire brush over the face in straight rows, the spindle off.',
       slope: 'Finishes a sloped floor in rows across or along the slope.',
       skin: 'Cuts the thin skin that holds the parts, last in the setup. The parts come loose: hold them with tape, vacuum or a push block. Switched off, the skin stays and you free the parts by hand.',
       laserMark:
@@ -2297,6 +2319,17 @@ export const planMessages = {
     // PW14: a decorative pass's own tool (DecorPass.tsx)
     decorTool: 'Tool',
     decorAuto: 'Auto (ball, about Ø 6)',
+    // DF1360: a brush pass's (DecorPass.tsx, DecorFeeds.tsx)
+    brushAuto: 'Auto',
+    brushForce: 'Force',
+    brushForceValue: (from: number, to: number) => `≈ ${from}–${to} N`,
+    /** A test strip's presses (mm), in the order they are brushed. */
+    brushPresses: (mm: readonly number[], units: UnitSystem) =>
+      units === 'inch'
+        ? `${mm.map((v) => +(v / 25.4).toFixed(3)).join(' · ')} in`
+        : `${mm.map((v) => +v.toFixed(2)).join(' · ')} mm`,
+    brushSpindle: 'Spindle',
+    brushSpindles: { off: 'Off', on: 'On' },
     stockRadial: 'Stock to leave, walls',
     stockAxial: 'Stock to leave, floor',
     /** DF601: a chamfer's roughing leaves its stock on the bevel. */
@@ -2428,6 +2461,26 @@ export const planMessages = {
         what: 'The pass’s own tool: a ball; also a bull nose (raster) or a V-bit (crosshatch, spiral, radial, fluting). Perlée takes a flat end mill; elsewhere it is refused.',
         unset: 'Auto: the library ball nearest Ø 6 (perlée: a flat end mill)',
         more: PLAN_ARTICLES.decorTool,
+      },
+      brushTool: {
+        what: 'A brush of the library: its diameter and its free bristle length.',
+        unset: 'Auto: the plan’s brush, else the library’s nearest to Ø 6',
+        more: PLAN_ARTICLES.brush,
+      },
+      brushPresses: {
+        what: 'The press of each row of the test strip, in the order they are brushed.',
+        why: 'The bristle length sets them.',
+        more: PLAN_ARTICLES.brushStrip,
+      },
+      brushForce: {
+        what: 'Estimated push of the whole brush on the part; wide, as its tips may slide or catch.',
+        why: 'Over 250 N a light machine may give way. Thinner wire pushes less.',
+        more: PLAN_ARTICLES.brushPress,
+      },
+      brushSpindle: {
+        what: 'Off: the brush is dragged and leaves a straight grain. On: it turns, up to its max speed, and leaves arcs.',
+        typical: 'Off',
+        more: PLAN_ARTICLES.brushSpindle,
       },
       passFeeds: {
         what: 'This finishing pass’s own speed and feed for its light cut; it follows its cutting pass’s preset.',
@@ -3165,6 +3218,16 @@ export const FINDING_TITLES: Readonly<
       decorThrough: 'Finish near the far side',
       decorPitch: 'Pitch too fine',
       decorGap: 'Flat left between the cuts',
+      // DF1360: docs/modes/surface-finish.md#checks
+      brushPress: 'Press out of range',
+      brushPressLow: 'Light press may leave gaps',
+      brushSpacing: 'Rows too close',
+      brushGap: 'Bare bands between the rows',
+      brushThin: 'Bristles brush under the part',
+      brushForce: 'Brush pushes hard',
+      brushWire: 'Steel wire rusts on aluminium',
+      brushSpeed: 'Too fast for the brush',
+      brushStrip: 'Test strip only',
       // FP1: docs/modes/covering-finish.md#when-it-is-refused
       coverWall: 'Material beside the pattern',
       coverClamp: 'Clamp in the pattern’s way',

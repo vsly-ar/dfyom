@@ -50,6 +50,7 @@ import {
   isCoverPattern,
   type CoverPattern,
 } from './passes/cover'
+import { brushIssues } from './passes/brush'
 import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
@@ -168,6 +169,11 @@ function materialUnder(plan: LoadedPlan, op: Operation | undefined): number | un
     return materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes)
   return undefined
 }
+
+/** Whether a finish stands on a pocket's floor: walls on every side of it. */
+const onPocketFloor = (plan: LoadedPlan, op: Operation | undefined): boolean =>
+  op?.kind === 'surfaceFinish' &&
+  plan.part.operations.some((o) => o.kind === 'pocket' && o.id === op.on.split('.')[0])
 
 /**
  * PW12: an applied cutting preset's copy as the pass's preset (its stored values: their speed and
@@ -573,6 +579,14 @@ function evaluated(
       slopeAngle(plan, ops[0]),
     ))
       push(f, 'plan.check', severity)
+  if (decor?.type === 'brush' && t.type === 'brush')
+    for (const { severity, ...f } of brushIssues(decor.params, t, {
+      // between a pocket's walls the brush never leaves the floor
+      below: onPocketFloor(plan, ops[0]) ? undefined : materialUnder(plan, ops[0]),
+      materialClass,
+      spindleSpeed: overridesOf(settings).spindleSpeed?.canonical ?? 0,
+    }))
+      push(f, 'plan.check', severity)
   for (const issue of strategyIssues(kind, stored, strategy, sctx))
     push({
       field: issue.path.join('.'),
@@ -733,7 +747,7 @@ function evaluated(
       : {}),
     // DF880: a decorative pass's V-bit or tapered ball at its max depth (a slope pass: its full
     // cone, `coneEngagement` in feeds.ts)
-    ...(decor !== undefined && decor.params.depthMax > 0
+    ...(decor !== undefined && decor.type !== 'brush' && decor.params.depthMax > 0
       ? { chamferDepth: decor.params.depthMax }
       : {}),
     ...(decor?.type === 'slope' ? { chamferPassDepth: decor.params.stockAxial } : {}),

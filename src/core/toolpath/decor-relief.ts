@@ -8,6 +8,7 @@
  * map (0.25 mm). Pure and headless.
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14b
  */
+import { DECOR_LIFT } from './decorative'
 import type { Move, Toolpath, ToolpathTool, Vec3 } from './model'
 import { toolProfile, type ToolProfile } from './tool-profile'
 
@@ -67,6 +68,7 @@ export function decorRelief(
   budget: number = RELIEF_BUDGET,
 ): DecorRelief | undefined {
   const moves = tp.passes.flatMap((p) => p.moves)
+  if (tool.type === 'brush') return grain(moves, tool.diameter / 2, budget)
   let surface = Infinity
   let x0 = Infinity
   let y0 = Infinity
@@ -169,6 +171,80 @@ export function decorRelief(
     if (d > deepest) deepest = d
   }
   return { x0, y0, cell, nu, nv, surface, depth, deepest, sheen }
+}
+
+/** A brushed grain's scratches (mm): how wide, how long at least, how deep; for the eye only. */
+const SCRATCH = { width: 0.25, length: 9, depth: 0.04 } as const
+
+/** A number in 0–1 that stays the same for `a` and `b`. */
+function scratchNoise(a: number, b: number): number {
+  const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+  return h - Math.floor(h)
+}
+
+/**
+ * DF1360: the grain a brush leaves: scratches along each row, as wide as the brush, within the
+ * bounds of the rows. A picture, not a depth: the face stays where it is.
+ * Doc: docs/modes/surface-finish.md#what-the-simulation-shows
+ */
+function grain(moves: readonly Move[], radius: number, budget: number): DecorRelief | undefined {
+  let lift = Infinity
+  let at: Vec3 | undefined
+  const rows: (readonly [Vec3, Vec3])[] = []
+  for (const m of moves) {
+    if (m.kind === 'drill') continue
+    // the worker's moves keep no rapid's role: the lowest one ends just over the face
+    if (m.kind === 'rapid') lift = Math.min(lift, m.to[2])
+    if (m.kind === 'line' && m.role === 'cut' && at !== undefined) rows.push([at, m.to])
+    at = m.to
+  }
+  if (rows.length === 0 || !Number.isFinite(lift)) return undefined
+  const xs = rows.flatMap(([a, b]) => [a[0], b[0]])
+  const ys = rows.flatMap(([a, b]) => [a[1], b[1]])
+  // a single row is as wide as the brush
+  const pad = (lo: number, hi: number) => (hi - lo < radius ? radius : 0)
+  const px = pad(Math.min(...xs), Math.max(...xs))
+  const py = pad(Math.min(...ys), Math.max(...ys))
+  const x0 = Math.min(...xs) - px
+  const y0 = Math.min(...ys) - py
+  const length = Math.max(...xs) + px - x0
+  const width = Math.max(...ys) + py - y0
+  let cell = Math.max(RELIEF_CELL_MIN, Math.sqrt((length * width) / budget) * 1.001)
+  while (Math.ceil(length / cell) * Math.ceil(width / cell) > budget) cell *= 1.01
+  const nu = Math.max(1, Math.ceil(length / cell))
+  const nv = Math.max(1, Math.ceil(width / cell))
+  const depth = new Float32Array(nu * nv)
+  const scratch = Math.max(SCRATCH.width, 1.2 * cell)
+  let deepest = 0
+  for (const [a, b] of rows) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (l < 1e-9) continue
+    const ux = (b[0] - a[0]) / l
+    const uy = (b[1] - a[1]) / l
+    const i0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - radius - x0) / cell))
+    const i1 = Math.min(nu - 1, Math.ceil((Math.max(a[0], b[0]) + radius - x0) / cell))
+    const j0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - radius - y0) / cell))
+    const j1 = Math.min(nv - 1, Math.ceil((Math.max(a[1], b[1]) + radius - y0) / cell))
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const x = x0 + (i + 0.5) * cell
+        const y = y0 + (j + 0.5) * cell
+        const along = (x - a[0]) * ux + (y - a[1]) * uy
+        const across = (y - a[1]) * ux - (x - a[0]) * uy
+        if (along < -cell || along > l + cell || Math.abs(across) > radius) continue
+        // by the place on the face, whichever way the row runs, so rows blend
+        const flip = ux < -1e-9 || (Math.abs(ux) <= 1e-9 && uy < 0) ? -1 : 1
+        const line = Math.floor((flip * (y * ux - x * uy)) / scratch)
+        const run = flip * (x * ux + y * uy) + 100 * scratchNoise(line, 0)
+        const d =
+          SCRATCH.depth * (0.15 + 0.85 * scratchNoise(line, Math.floor(run / SCRATCH.length)))
+        const o = j * nu + i
+        if (d > depth[o]!) depth[o] = d
+        if (d > deepest) deepest = d
+      }
+  }
+  const sheen = new Float32Array(nu * nv).fill(0.5)
+  return { x0, y0, cell, nu, nv, surface: lift - DECOR_LIFT, depth, deepest, sheen }
 }
 
 /** The lowest z of the feed moves' ends. */

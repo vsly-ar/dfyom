@@ -275,6 +275,10 @@ export const StrategyDtoSchema = z
     waves: z.number().int().min(0).max(72).optional(),
     hub: length().optional(),
     spot: length().optional(),
+    // DF1360: a brush pass's (docs/modes/surface-finish.md#brushed)
+    press: length().optional(),
+    spacing: length().optional(),
+    testStrip: z.enum(OFF_ON).optional(),
     ramp: length().optional(),
     // DF234 LZ4: a laser mark's (docs/modes/alignment.md#laser-witness-marks)
     laserPreset: z.string().min(1).max(LASER_TEXT_MAX).optional(),

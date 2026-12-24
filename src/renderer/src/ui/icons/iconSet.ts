@@ -727,6 +727,16 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ circle: [5.5, 6, 3] }, { circle: [10.5, 6, 3] }, { circle: [8, 10.5, 3], a: true }],
   },
+  // brushed: a straight grain of uneven strokes
+  'pass-brush': {
+    label: 'Brushing',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M1.5 4h9M5 6.7h9.5M1.5 9.3h6M10 9.3h4.5M3.5 12h11' },
+      { d: 'M12.5 4h2M1.5 6.7h1.5', a: true },
+    ],
+  },
   // fluting in section: round grooves side by side
   'pass-flute': {
     label: 'Fluting',

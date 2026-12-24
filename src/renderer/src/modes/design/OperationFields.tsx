@@ -132,6 +132,7 @@ export function paramTip(kind: OperationDTO['kind'], path: string): HelpTip | un
     'skin.thickness': tips.skinThickness,
     'region.band.width': tips.bandWidth,
     center: tips.centre,
+    'finish.angle': tips.grainAngle,
     diameter: tips.holeDiameter,
     pointAngle: tips.pointAngle,
   }
@@ -838,10 +839,36 @@ function SurfaceFinishFields({
   const op = ctx.op
   if (op.kind !== 'surfaceFinish') return null
   const area = op.shape === undefined ? 'whole' : 'shape'
+  const look = op.finish.kind
   return (
     <>
       <InspectorGroup title={t.groups.finish} level={level}>
         <OnField ctx={ctx} />
+        <Field label={t.look} kind="toggle" info={tips.finishLook} readOnly={ctx.readOnly}>
+          <SegmentedControl<'brushed' | 'perlage'>
+            label={t.look}
+            options={(['brushed', 'perlage'] as const).map((k) => ({
+              value: k,
+              label: t.looks[k],
+              icon: <Icon name={k === 'brushed' ? 'pass-brush' : 'pass-perlee'} size="sm" />,
+            }))}
+            value={look}
+            disabled={ctx.readOnly}
+            onValueChange={(next) => {
+              if (next !== look) ctx.send({ finish: { kind: next } }, 'finish')
+            }}
+          />
+        </Field>
+        {look === 'brushed' ? (
+          <ParamField
+            ctx={ctx}
+            path="finish.angle"
+            stepKind="angle"
+            label={t.grainAngle}
+            kind="angle"
+            icon="rowAngle"
+          />
+        ) : null}
         <Field
           label={t.area}
           kind="toggle"

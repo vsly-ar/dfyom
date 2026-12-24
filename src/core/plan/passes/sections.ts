@@ -36,6 +36,7 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   radial: 'Radial',
   perlee: 'Perlée',
   flute: 'Fluting',
+  brush: 'Brushing',
   slope: 'Slope finish',
   skin: 'Skin pass',
   laserMark: 'Laser mark',

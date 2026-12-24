@@ -798,7 +798,10 @@ function instanceOf(
         ? positionDelta(value.exact, flipped[axis], delta[axis])
         : turned !== undefined
           ? flippedRotation(turned.kind, value.exact, flip).sub(value.exact)
-          : Rational.ZERO
+          : path === 'finish.angle'
+            ? // DF1360: a brushed grain runs both ways alike, as a rectangle's side does
+              flippedRotation('rectangle', value.exact, flip).sub(value.exact)
+            : Rational.ZERO
     const q = valueOf(value, d)
     if (q.isErr()) return Err(q.unwrapErr().prefixIssues(...path.split('.')))
     moved = withParam(moved, path, q.unwrap())

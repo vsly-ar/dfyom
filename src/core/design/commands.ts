@@ -105,7 +105,6 @@ import {
   PROFILE_SIDES,
   LINE_PATHS_MAX,
   MARK_SHAPES_MAX,
-  SurfaceFinishKindSchema,
   SurfaceIdSchema,
   type OperationKind,
   UserPlaneDtoSchema,
@@ -341,7 +340,10 @@ const surfaceFinishParams = {
   on: OnArg.optional(),
   shape: ShapeArg.nullable().optional().describe('Absent/null = whole face'),
   anchor: AnchorArg.optional(),
-  finish: SurfaceFinishKindSchema.optional(),
+  finish: z
+    .object({ kind: z.enum(['perlage', 'brushed']).optional(), angle: Src.optional() })
+    .optional()
+    .describe('Default perlage; angle: brushed, its grain from the face X, default 0°'),
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -3443,6 +3445,12 @@ const surfaceFinishSpec: KindSpec<typeof surfaceFinishParams, SurfaceFinish> = {
   // callable, not in tools/list (its budget): the primer names it
   unlisted: true,
   build: (a, prev, { f, id, name, ops }) => {
+    const before = prev?.finish
+    // an angle alone means a brushed finish: the only one that has one
+    const look =
+      a.finish?.kind ?? (a.finish?.angle === undefined ? (before?.kind ?? 'perlage') : 'brushed')
+    if (look === 'perlage' && a.finish?.angle !== undefined)
+      f.issue('finish.angle', 'notForKind', 'perlage has no grain')
     const shape =
       a.shape === null || (a.shape === undefined && prev?.shape === undefined)
         ? undefined
@@ -3463,7 +3471,19 @@ const surfaceFinishSpec: KindSpec<typeof surfaceFinishParams, SurfaceFinish> = {
       generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
       on: a.on ?? prev?.on ?? defaultOn(ops),
       ...(shape === undefined ? {} : { shape }),
-      finish: a.finish ?? prev?.finish ?? { kind: 'perlage' },
+      finish:
+        look === 'perlage'
+          ? { kind: look }
+          : {
+              kind: look,
+              angle: f.pick(
+                'finish.angle',
+                'angle',
+                a.finish?.angle,
+                before?.kind === 'brushed' ? before.angle : undefined,
+                'finishAngle',
+              ),
+            },
     }
   },
 }

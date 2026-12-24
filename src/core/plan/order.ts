@@ -398,7 +398,8 @@ export function orderRules(
 /**
  * DF1359: a surface finish comes after every cut of its approach, so no later chip scratches it,
  * but the ones that wait for it: a cut that frees it and whatever follows such a cut. Laser marks
- * and the other finishes do not count.
+ * do not count, nor the other finishes, but a brushed one follows the spots (DF1360: it takes their
+ * burrs off).
  * Doc: docs/modes/surface-finish.md#plan
  */
 export function finishDependencies(
@@ -410,6 +411,10 @@ export function finishDependencies(
   const kind = new Map(part.operations.map((o) => [o.id, o.kind]))
   const is = (p: PlanOperationDTO, k: OperationKind) => kind.get(p.designOperationIds[0]!) === k
   const finishes = planOps.filter((p) => is(p, 'surfaceFinish'))
+  const look = new Map(
+    part.operations.map((o) => [o.id, o.kind === 'surfaceFinish' ? o.finish.kind : undefined]),
+  )
+  const looks = (p: PlanOperationDTO) => look.get(p.designOperationIds[0]!)
   const out = new Map<string, Set<string>>()
   if (finishes.length === 0) return out
   const approach = operationApproaches(planOps, part)
@@ -435,7 +440,7 @@ export function finishDependencies(
             (p) =>
               !after.has(p.id) &&
               approach.get(p.id) === approach.get(f.id) &&
-              !is(p, 'surfaceFinish') &&
+              (!is(p, 'surfaceFinish') || (looks(f) === 'brushed' && looks(p) === 'perlage')) &&
               !is(p, 'mark'),
           )
           .map((p) => p.id),

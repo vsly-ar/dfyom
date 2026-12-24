@@ -98,7 +98,10 @@ export function passIcon(
 const PASS_GROUPS: readonly (readonly [keyof typeof w.passGroups, readonly PassType[]])[] = [
   ['machining', ['rough', 'clear', 'profile', 'engrave']],
   ['finishing', ['walls', 'floor', 'slope', 'chamfer', 'mark']],
-  ['decorative', ['texture', 'raster', 'crosshatch', 'spiral', 'radial', 'perlee', 'flute']],
+  [
+    'decorative',
+    ['texture', 'raster', 'crosshatch', 'spiral', 'radial', 'perlee', 'flute', 'brush'],
+  ],
   ['drilling', ['drill']],
   // LZ6: offered with a laser head only (`addablePassTypes`)
   ['laser', ['laserLine', 'laserFill']],

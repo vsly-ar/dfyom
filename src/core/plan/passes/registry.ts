@@ -8,6 +8,7 @@
  */
 import type { OperationKind } from '../../design/part.dto'
 import type { PassGenerator } from '../../toolpath/requests/context'
+import { brushRequest } from '../../toolpath/requests/brush'
 import { chamferRequest } from '../../toolpath/requests/chamfer'
 import { decorRequest } from '../../toolpath/requests/decor'
 import { slopeRequest } from '../../toolpath/requests/slope'
@@ -73,6 +74,11 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
     type: 'perlee',
     fields: PASS_FIELDS.perlee,
     generate: { pocket: decorRequest, facing: decorRequest, surfaceFinish: decorRequest },
+  },
+  brush: {
+    type: 'brush',
+    fields: PASS_FIELDS.brush,
+    generate: { surfaceFinish: brushRequest },
   },
   flute: {
     type: 'flute',

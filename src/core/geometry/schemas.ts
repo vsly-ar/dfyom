@@ -475,7 +475,10 @@ export const SurfaceFinishGeometrySchema = z.strictObject({
   onZ: z.number(),
   shape: ShapeSchema.exactOptional(),
   floor: z.strictObject({ shape: ShapeSchema, radius: z.number() }).exactOptional(),
-  finish: z.strictObject({ kind: z.literal('perlage') }),
+  finish: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('perlage') }),
+    z.strictObject({ kind: z.literal('brushed'), angle: z.number() }),
+  ]),
 })
 
 // two chamfer shapes share `kind`: the circular one first (it needs `center`), then the loop one

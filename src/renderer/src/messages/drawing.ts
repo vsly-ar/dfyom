@@ -51,6 +51,8 @@ export const drawingMessages = {
     retract: 'Retract',
     pitch: 'Pitch',
     depthMax: 'Max depth',
+    spacing: 'Spacing',
+    press: 'Press',
   } satisfies Record<DimKey, string>,
   /** A finishing pass's or floor pass's allowance names its own field. */
   wallsAllowance: 'Finishing allowance',

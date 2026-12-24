@@ -1,6 +1,6 @@
 /**
  * A surface finish's pass (DF1359): which pass and tools each kind of finish takes, its default
- * spot depth and the tool a new one gets. The pass is a decorative one with a tool of its own
+ * params and the tool a new one gets. The pass is a decorative one with a tool of its own
  * (`<op>_perlee` in the machining view, passes/roughing.ts).
  * Doc: docs/modes/surface-finish.md#plan
  */
@@ -12,15 +12,16 @@ import { Quantity } from '../../quantity/quantity'
 import type { QuantityDTO } from '../../quantity/quantity.dto'
 import type { ToolpathToolType } from '../../toolpath/model'
 import type { BuildContext } from '../build'
-import type { PlanDTO, PlanOperationDTO } from '../plan.dto'
+import type { PlanDTO, PlanOperationDTO, StrategyDTO } from '../plan.dto'
+import { mmLength } from '../aids'
 import { decorTool } from './decor'
 import type { DecorType } from './model'
 
 type FinishDTO = Extract<OperationDTO, { kind: 'surfaceFinish' }>
 
 /**
- * Per kind of finish: its pass, the tool types a default is chosen from (first first) and the
- * default max depth (mm). A brush or a soft polishing point is one more entry.
+ * Per kind of finish: its pass and the tool types a default is chosen from (first first). A soft
+ * polishing point is one more entry.
  */
 export const FINISHES: Readonly<
   Record<
@@ -28,12 +29,19 @@ export const FINISHES: Readonly<
     {
       readonly pass: DecorType
       readonly tools: readonly ToolpathToolType[]
-      readonly depth: number
     }
   >
 > = {
-  perlage: { pass: 'perlee', tools: ['flatEndMill'], depth: 0.05 },
+  perlage: { pass: 'perlee', tools: ['flatEndMill'] },
+  brushed: { pass: 'brush', tools: ['brush'] },
 }
+
+/** Perlage's max depth (mm) as a surface finish. */
+const PERLAGE_DEPTH = 0.05
+
+/** The params a finish gives its pass: perlage its default depth, a brushed one its grain's angle. */
+export const finishParams = ({ finish }: FinishDTO): Pick<StrategyDTO, 'depthMax' | 'angle'> =>
+  finish.kind === 'brushed' ? { angle: finish.angle } : { depthMax: mmLength(PERLAGE_DEPTH) }
 
 /** The surface finish a plan operation cuts; undefined for any other operation. */
 export function finishOf(
@@ -55,7 +63,8 @@ function narrowest(shape: FinishDTO['shape']): number {
 /**
  * The tool a finish gets by default: a flat end mill the plan already has in its program, so it
  * costs no new tool: the one that cut the floor it stands on, else the largest at most half as wide
- * as the finished area; none: the library's (`decorTool`). A copy in the plan or a library item.
+ * as the finished area; none: the library's (`decorTool`). A copy in the plan or a library item. A
+ * brush may be as wide as the area: only the walls hold it off.
  */
 export function finishTool(
   plan: PlanDTO,
@@ -70,7 +79,10 @@ export function finishTool(
       : owner?.kind === 'facing' && owner.region !== undefined && 'shape' in owner.region
         ? owner.region.shape
         : undefined
-  const most = Math.min(narrowest(finish.shape), narrowest(floor)) / 2
+  const most =
+    pass === 'brush'
+      ? Math.min(narrowest(finish.shape), narrowest(floor))
+      : Math.min(narrowest(finish.shape), narrowest(floor)) / 2
   const users = plan.setups.flatMap((s) => [
     ...s.operations.map((o) => ({ tool: o.tool, cuts: o.designOperationIds })),
     ...s.passes.map((p) => ({ tool: p.tool, cuts: [] as readonly string[] })),

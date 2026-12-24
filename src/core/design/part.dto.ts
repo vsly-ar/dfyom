@@ -455,11 +455,12 @@ export const MarkDtoSchema = z.object({
 })
 
 /**
- * How a surface finish looks. Each kind brings its own fields, so `brushed` (FP5) joins as one more
- * member. Doc: docs/modes/surface-finish.md#model
+ * How a surface finish looks. Each kind brings its own fields: a brushed one the angle of its grain
+ * from the face's X. Doc: docs/modes/surface-finish.md#model
  */
 export const SurfaceFinishKindSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('perlage') }),
+  z.object({ kind: z.literal('brushed'), angle: quantityDto('angle') }),
 ])
 export type SurfaceFinishKind = z.output<typeof SurfaceFinishKindSchema>
 

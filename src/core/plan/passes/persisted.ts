@@ -223,7 +223,7 @@ export function optionalPassTypes(
     ...(floors ? (['floor'] as const) : []),
     // PW14: decorative finishes on a blind pocket's floor or a faced area
     ...(floors && !(d.kind === 'pocket' && d.through === true)
-      ? DECOR_TYPES.filter((t) => t !== 'slope')
+      ? DECOR_TYPES.filter((t) => t !== 'slope' && t !== 'brush')
       : []),
     // LZ6: the laser head's, on the surface or on the floor (docs/modes/laser-passes.md)
     ...(laser === undefined ? [] : [laser]),
@@ -531,6 +531,7 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   radial: 3,
   perlee: 3,
   flute: 3,
+  brush: 3,
   // DF280: the slope finish after the clearing and its walls
   slope: 3,
   // after every other pass of the setup (`orderedPasses`)
@@ -685,6 +686,24 @@ function markPassSwitch(
 }
 
 /**
+ * DF1360: a surface finish whose kind changed in Design takes the new kind's pass afresh: nothing of
+ * a brush's (tool, values, feeds) fits spots. Undefined when the pass is of its kind.
+ * Doc: docs/modes/surface-finish.md#plan
+ */
+function finishPassSwitch(
+  plan: PlanDTO,
+  p: PassDTO,
+  byId: ReadonlyMap<string, PlanOperationDTO>,
+  taken: Set<string>,
+): PassDTO | undefined {
+  const o = p.targets.length === 1 ? byId.get(p.targets[0]!.op) : undefined
+  const d = plan.design.part.operations.find((x) => x.id === o?.designOperationIds[0])
+  if (o === undefined || d?.kind !== 'surfaceFinish') return undefined
+  const type = FINISHES[d.finish.kind].pass
+  return type === p.type ? undefined : defaultPass(o, type, taken)
+}
+
+/**
  * Keeps every setup's passes in step with its operations (after any change of a plan; `before`
  * is the plan before it): targets of operations no longer in the setup leave the pass (a pass
  * without targets is deleted) and follow their operation into its new setup or into its parked
@@ -729,7 +748,9 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
     const keep = s.passes.flatMap((p) => {
       // DF234 LZ7: a mark whose `fill` changed keeps its pass as the other type, with the
       // values the new type has (docs/modes/design-mark.md#plan)
-      const switched = markPassSwitch(plan, p, byId)
+      const switched =
+        markPassSwitch(plan, p, byId) ??
+        finishPassSwitch(plan, p, byId, new Set(s.passes.map((x) => x.id)))
       if (switched !== undefined) return [switched]
       // FR2: a bore whose tool became a drill leaves its walls pass (a drill decides the size)
       if (

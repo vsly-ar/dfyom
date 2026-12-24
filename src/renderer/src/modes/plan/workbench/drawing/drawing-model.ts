@@ -329,6 +329,9 @@ export const DIM_KEYS = [
   // PW14: a decorative pass's row pitch and max depth
   'pitch',
   'depthMax',
+  // DF1360: a brush pass's row spacing and press
+  'spacing',
+  'press',
 ] as const
 export type DimKey = (typeof DIM_KEYS)[number]
 
@@ -507,7 +510,11 @@ const FEED = (field: 'stepover' | 'stepdown'): EditTarget => ({ kind: 'feed', fi
  * PW14: a raster's or crosshatch's (PW15: fluting's) pitch: from the middle of its longest row square to the
  * nearest row parallel to it (plan view); undefined with fewer than two parallel rows.
  */
-function pitchDim(moves: PassMoves, key: string): Dimension | undefined {
+function pitchDim(
+  moves: PassMoves,
+  key: string,
+  dim: 'pitch' | 'spacing' = 'pitch',
+): Dimension | undefined {
   const cuts = moves.segments.filter(isCutting)
   const len = (s: DrawSegment) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
   const long = cuts.reduce<DrawSegment | undefined>(
@@ -532,14 +539,14 @@ function pitchDim(moves: PassMoves, key: string): Dimension | undefined {
   const b: Pt = [mid[0] + n[0] * best, mid[1] + n[1] * best]
   return {
     key,
-    dim: 'pitch',
+    dim,
     view: 'plan',
     a: mid,
     b,
     value: best,
     side: u,
     rule: 'onFeature',
-    edit: PARAM('pitch'),
+    edit: PARAM(dim),
   }
 }
 
@@ -661,6 +668,14 @@ export function passDimensions(input: DimensionInput): Dimension[] {
       const surface = cutLevels(input.operation).at(-1)
       if (surface !== undefined && sec !== undefined)
         out.push(zDim(k('depthMax'), 'depthMax', x, surface, sec.min[1], PARAM('depthMax')))
+      break
+    }
+    // DF1360: how far the bristles are pressed below the face
+    case 'brush': {
+      out.push(pitchDim(moves, k('spacing'), 'spacing'))
+      const surface = cutLevels(input.operation).at(-1) ?? 0
+      if (sec !== undefined)
+        out.push(zDim(k('press'), 'press', x, surface, sec.min[1], PARAM('press')))
       break
     }
     default:

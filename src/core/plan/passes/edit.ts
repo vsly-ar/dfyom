@@ -208,8 +208,8 @@ export function editPasses(
       if (pass === undefined) {
         // DF1359: spots are an operation of their own now; a pass a plan has stays
         // (docs/modes/surface-finish.md#perlée-on-a-facing-or-pocket)
-        if (type === 'perlee' && a.remove !== true)
-          return refused(where, 'spots are added as a surface finish (design.surfaceFinish.add)', [
+        if ((type === 'perlee' || type === 'brush') && a.remove !== true)
+          return refused(where, 'a finish is added in the design (design.surfaceFinish.add)', [
             {
               path: ['passes', i, 'type'],
               rule: 'notForOperation',
