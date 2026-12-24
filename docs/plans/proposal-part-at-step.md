@@ -44,6 +44,18 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 - An operation whose surfaces are all cut away later (roughing of a slope, a facing under a pocket) has nothing to mark in Finished; In process shows it.
 - The start of an operation is the Simulation view at 0, or the operation above it.
 
+### What the tools do not cut (DF1401)
+
+Plan's In process leaves standing what the step's own operations are known not to cut. The solids stay the designed ones, so the picture is still exact and can be marked; only whole parts of an operation are left out (`planStepCuts`, `src/core/plan/step-limits.ts`).
+
+| Left                                         | Rule                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What other [tiles](../modes/tiling.md) cut   | An operation is cut up to the ownership boundaries of the tiles in the step; the seam and the lead past them are not drawn. A hole or its chamfer goes whole to the tile that owns it. With every tile in the step the operation is whole                                                          |
+| A region of a pocket or facing without a cut | The regions of [`regionUncut` and `regionNoCut`](../modes/safe-links.md#regions-without-a-cut-df1399), and a pattern's cells too narrow for the tool, judged by the step's operations only: a region a later, smaller tool cuts is cut from that operation on. No toolpath is needed for the first |
+
+- The face where a cut ends early has the cut colour and belongs to its operation (surface `<operation>.air`).
+- Still drawn as designed: corners and necks narrower than the tool, an operation whose tool fits nowhere (it has an error), the tiles of a tilted setup, and an operation marked cut. **Finished** and Design draw the design. The Simulation shows the real cut.
+
 ## Drawing it
 
 - **Solid:** opaque, the part's neutral material with its edges, as Design draws parts. Raw stock faces use `--vp-stock`, cut faces the part's colour, so what is still raw reads at a glance.
@@ -60,25 +72,27 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 
 `evaluatePart` on the operations up to the step, in the geometry worker (removal does not depend on order, so any subset is a valid solid). Heights and bevels are resolved on the whole design first, so a subset never changes an operation.
 
-| Topic    | Choice                                                                                                  |
-| -------- | ------------------------------------------------------------------------------------------------------- |
-| Request  | `partAtStep(subject, operationIds)`; warnings are not computed                                          |
-| Cache    | By hash of the subset, least recently used out; operation solids are shared with the normal evaluation  |
-| Priority | After the normal evaluation; a newer selection in the same window aborts the older request              |
-| Warm-up  | The next and the previous step when idle, so stepping through the list with the arrow keys is immediate |
+| Topic    | Choice                                                                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Request  | `partAtStep(subject, operationIds)`, in Plan with the limits of [DF1401](#what-the-tools-do-not-cut-df1401); warnings are not computed |
+| Cache    | By hash of the subset, least recently used out; operation solids are shared with the normal evaluation                                 |
+| Priority | After the normal evaluation; a newer selection in the same window aborts the older request                                             |
+| Warm-up  | The next and the previous step when idle, so stepping through the list with the arrow keys is immediate                                |
 
 **Cost.** Never more than one evaluation of the whole part: 17 ms on the test part and 232 ms on the stress part (30 pockets, 120 holes), [documented](../architecture/geometry.md#performance-budgets-v01). A prefix of half the operations took a fifth to two fifths of the whole ([probe](proposal-real-edges.md#finding-the-edges)). Budget: 100 ms from click to picture on the lid, 300 ms on the stress part. Measured in Design (PS4, 26 rows, 47 operations with the clones' copies): 90–220 ms from click to picture for a step not made before (the chamfer 550 ms), 75–150 ms made before (the chamfer 250 ms). The longest hold of the window is 60–145 ms, 45–130 ms for the same clicks with Finished chosen; the chamfer 270 ms and 160 ms.
+
+With the limits of DF1401 (26 operations, one a pocket of 40 regions, toolpaths made; in-process workers on a busy machine, 2026-12-24): the median step took 45–60 ms before and 46–60 ms after; tiled, a step of the first tile 28–33 ms before and 35–52 ms after. Working out the limits takes main 5–9 ms of it, once the findings have been read (`regionsMemo` keeps what they share).
 
 ### Why not the simulated stock
 
 The row's first idea was to build on Stock cut so far and the simulation's cut map.
 
-|                           | Design solids (taken) | Simulated stock                                                         |
-| ------------------------- | --------------------- | ----------------------------------------------------------------------- |
-| Small features            | Exact                 | Cell of 0.5 mm or more: a 0.5 mm chamfer disappears, edges look rounded |
-| Highlight                 | By surface id, exists | Needs new code to find the cells an operation cut                       |
-| Without toolpaths         | Works, in Design too  | Nothing to show until they are generated                                |
-| What a tool leaves behind | Not shown             | Shown                                                                   |
+|                           | Design solids (taken)                                            | Simulated stock                                                         |
+| ------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Small features            | Exact                                                            | Cell of 0.5 mm or more: a 0.5 mm chamfer disappears, edges look rounded |
+| Highlight                 | By surface id, exists                                            | Needs new code to find the cells an operation cut                       |
+| Without toolpaths         | Works, in Design too                                             | Nothing to show until they are generated                                |
+| What a tool leaves behind | Whole regions only ([DF1401](#what-the-tools-do-not-cut-df1401)) | Shown                                                                   |
 
 The last row is the Simulation's and the deviation view's job, and both stay. Stretches a chamfer could not reach ([proposal-real-edges.md](proposal-real-edges.md#what-the-tool-can-reach)) have their marker in the 3D view, so the exact picture does not hide them.
 

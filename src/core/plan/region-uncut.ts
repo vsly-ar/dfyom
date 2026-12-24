@@ -6,8 +6,15 @@
  * Doc: docs/modes/safe-links.md#regions-without-a-cut-df1399
  */
 import type { Region2dPort } from '../geometry/2d/port'
+import { portMemo } from '../geometry/2d/traps'
 import { regionContains } from '../geometry/2d/measure'
-import { chainBounds, regionArea, type Region, type RegionPiece } from '../geometry/2d/model'
+import {
+  boundsOverlap,
+  chainBounds,
+  regionArea,
+  type Region,
+  type RegionPiece,
+} from '../geometry/2d/model'
 import { toolRoom, type ToolRoom } from '../geometry/2d/tool-room'
 import { localStock } from '../geometry/face'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
@@ -65,6 +72,91 @@ export function regionFindings(
   pathOf: PathOf,
   setupId?: string,
 ): PlanWarning[] {
+  return readRegions(plan, port, pathOf, { setupId }).flatMap(({ c, id, places }) =>
+    (['regionUncut', 'regionNoCut'] as const).flatMap((rule) =>
+      finding(
+        c,
+        id,
+        rule,
+        places.filter((p) => p.rule === rule),
+      ),
+    ),
+  )
+}
+
+/**
+ * DF1401: the regions the operations `inStep` leave, as pieces (by index) of each design
+ * operation's own region: for the part at a step, with a pattern's narrow cells too. A piece only
+ * partly in such a region is not among them, nor is the only piece of an operation.
+ * Doc: docs/plans/proposal-part-at-step.md#what-the-tools-do-not-cut-df1401
+ */
+export function uncutPieces(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  pathOf: PathOf,
+  inStep: (op: PlanOperationDTO) => boolean,
+): ReadonlyMap<string, readonly number[] | 'all'> {
+  const out = new Map<string, readonly number[] | 'all'>()
+  for (const { g, id, face, places } of readRegions(plan, port, pathOf, {
+    inStep,
+    several: true,
+  })) {
+    if (places.length === 0) continue
+    const { pieces } = ownRegion(g)
+    const left = new Set(places.map((p) => p.piece))
+    const own = pieces.flatMap((piece, i) => {
+      if (left.has(piece)) return [i]
+      // open sides make other pieces of it
+      const box = chainBounds(piece.outer.elements)!
+      const near = [...left].filter(
+        (p) => !pieces.includes(p) && boundsOverlap(chainBounds(p.outer.elements)!, box),
+      )
+      if (near.length === 0) return []
+      const points = samples(piece, face)
+      const all = points.every((p) => regionContains({ pieces: near }, p))
+      return points.length > 0 && all ? [i] : []
+    })
+    if (own.length > 0) out.set(id, own.length === pieces.length ? 'all' : own)
+  }
+  return out
+}
+
+const regions = new WeakMap<Floored, Region>()
+
+/** The designed region; none for a facing of the whole face. */
+function ownRegion(g: Floored): Region {
+  const known = regions.get(g)
+  if (known !== undefined) return known
+  const pocket = g.kind === 'pocket' ? g : g.region && regionPocket(g, g.region)
+  const region = pocket === undefined ? { pieces: [] } : pocketRegion(pocket).region
+  regions.set(g, region)
+  return region
+}
+
+/** The uncut regions of one design operation, on its first operation of the plan. */
+interface Read {
+  readonly c: Cutter
+  readonly id: string
+  readonly g: Floored
+  readonly face: FaceRect
+  readonly places: readonly Place[]
+}
+
+/** `inStep`: only these operations cut; `several`: only operations of more than one region. */
+function readRegions(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  pathOf: PathOf,
+  {
+    setupId,
+    inStep = () => true,
+    several = false,
+  }: {
+    readonly setupId?: string | undefined
+    readonly inStep?: (op: PlanOperationDTO) => boolean
+    readonly several?: boolean
+  },
+): Read[] {
   const geometry = planGeometry(plan, port)
   const isCut = cutTest(plan.dto.design.part)
   const size = {
@@ -79,7 +171,7 @@ export function regionFindings(
     const wcs = setupWcs(direction, setup.rotation ?? 0, size, setupZero(plan, setup, port))
     for (const op of setup.operations) {
       const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
-      if (tool === undefined || op.aid !== undefined) continue
+      if (tool === undefined || op.aid !== undefined || !inStep(op)) continue
       const ids = op.designOperationIds.filter((id) => {
         const g = geometry.get(id)
         // a roughing pass leaves the region to the operation it roughs
@@ -91,7 +183,7 @@ export function regionFindings(
       list.push({ op, setup, radius: tool.diameter.canonical / 2, ids, path: pathOf(op.id), wcs })
     }
   }
-  const out: PlanWarning[] = []
+  const out: Read[] = []
   for (const [direction, cutters] of byFace) {
     const face = localStock(direction as Parameters<typeof localStock>[0], size)
     const told = new Set<string>()
@@ -103,7 +195,9 @@ export function regionFindings(
         const g = geometry.get(id)!
         if ((g.kind !== 'pocket' && g.kind !== 'facing') || told.has(id)) continue
         told.add(id)
-        out.push(...uncutRegions(plan, port, c, g, face, cutters, geometry))
+        if (several && ownRegion(g).pieces.length < 2) continue
+        const places = uncutRegions(plan, port, c, g, face, cutters, geometry)
+        out.push({ c, id, g, face, places })
       }
     }
   }
@@ -115,6 +209,8 @@ interface Opened {
   readonly region: Region
   readonly room: ToolRoom
   readonly sides: FaceRect
+  /** What the moves of the plan's operations do in its regions, as far as asked. */
+  readonly overs: Map<RegionPiece, Map<string, Over>>
 }
 
 /** The regions of `g`, and which of them a tool of radius `R` enters. */
@@ -127,9 +223,8 @@ function opened(
   strategy: ReturnType<typeof evaluateOperation>['strategy'],
   face: FaceRect,
 ): AppResult<Opened | undefined> {
-  const pocket = g.kind === 'pocket' ? g : g.region && regionPocket(g, g.region)
-  if (pocket === undefined) return Ok(undefined)
-  const own = pocketRegion(pocket).region
+  if (g.kind === 'facing' && g.region === undefined) return Ok(undefined)
+  const own = ownRegion(g)
   const framed = g.kind === 'pocket' ? planPocketOpening(plan, g.id, strategy, port) : undefined
   const sides = framed?.sides ?? face
   const region = opensStock(port, own, sides)
@@ -144,10 +239,21 @@ function opened(
         g.kind === 'pocket' &&
         slotSplit({ pieces: [p] }, 2 * R, allowance, face, port, framed?.slots).region.pieces
           .length === 0
-      return { region: r, sides, room: { ...room, missed: room.missed.filter((p) => !isSlot(p)) } }
+      return {
+        region: r,
+        sides,
+        overs: new Map(),
+        room: { ...room, missed: room.missed.filter((p) => !isSlot(p)) },
+      }
     }),
   )
 }
+
+/** The regions of a design operation and its tool's room in them: each step asks again (DF1401). */
+const regionsMemo = portMemo<LoadedPlan, AppResult<Opened | undefined>>()
+
+/** Whether an operation is counted on in a region. */
+const countedMemo = portMemo<Opened, boolean>()
 
 function uncutRegions(
   plan: LoadedPlan,
@@ -157,50 +263,77 @@ function uncutRegions(
   face: FaceRect,
   cutters: readonly Cutter[],
   geometry: ReadonlyMap<string, OperationGeometry>,
-): PlanWarning[] {
-  const { strategy } = evaluateOperation(plan, c.op, undefined, undefined, undefined, port)
-  // a facing clipped to the work area leaves stock on purpose, and says so
-  if (strategy.kind === 'facing' && strategy.workAreaClip !== undefined) return []
-  const allowance = 'finishAllowance' in strategy ? strategy.finishAllowance : 0
-  const at = opened(plan, port, g, c.radius, allowance, strategy, face)
-  const o = at.unwrapOr(undefined)
+): Place[] {
+  const o = regionsMemo(
+    plan,
+    port,
+    () => {
+      const { strategy } = evaluateOperation(plan, c.op, undefined, undefined, undefined, port)
+      // a facing clipped to the work area leaves stock on purpose, and says so
+      if (strategy.kind === 'facing' && strategy.workAreaClip !== undefined) return Ok(undefined)
+      const allowance = 'finishAllowance' in strategy ? strategy.finishAllowance : 0
+      return opened(plan, port, g, c.radius, allowance, strategy, face)
+    },
+    `${c.op.id}|${g.id}`,
+  ).unwrapOr(undefined)
   // none fits: the operation's own error (`pocketSize`, `noFit`)
   if (o === undefined || o.room.missed.length === o.region.pieces.length) return []
   const top = g.kind === 'pocket' ? g.onZ : 0
   // on a slope any cut counts: its depth differs from place to place
   const depth = g.slope === undefined ? top - g.depth / 2 : top - Math.min(0.05, g.depth / 2)
   const cells = g.kind === 'pocket' && g.cells === true
-  const narrow: Place[] = []
-  const noCut: Place[] = []
+  const out: Place[] = []
+  const at = new Map(o.region.pieces.map((p, i) => [p, i]))
+  const counts = (x: Cutter, piece: RegionPiece, tooNarrow: boolean): boolean =>
+    x.path === undefined &&
+    countedMemo(
+      o,
+      port,
+      () => counted(port, x, c, g, piece, tooNarrow, geometry),
+      `${x.op.id}|${at.get(piece)}`,
+    )
   const missed = new Set(o.room.missed)
-  const kept = keptOut(plan, c)
+  const blocked = keptOut(plan, c)
   // the operation's own moves mostly answer
-  const first = [c, ...cutters.filter((x) => x !== c)]
+  const first = [c, ...cutters.filter((x) => x !== c)].filter((x) => x.path !== undefined)
   for (const piece of o.region.pieces) {
     const tooNarrow = missed.has(piece)
-    // `cellsUncut` says what a pattern's drawing keeps
-    if (tooNarrow && cells) continue
     // most regions are settled by the operation's own moves, without all their points
-    if (!tooNarrow && sweeps(c, piece, o.sides, depth, kept)) continue
-    const points = samples(piece, o.sides).filter((p) => tooNarrow || !kept(p))
+    if (!tooNarrow && swept(o, c, piece, () => sweeps(c, piece, o.sides, depth, blocked))) continue
+    const all = samples(piece, o.sides)
+    const points = all.flatMap((p, i) => (tooNarrow || !blocked(p) ? [i] : []))
     if (points.length === 0) continue
     const need = Math.max(1, Math.ceil((tooNarrow ? TAKEN : NO_CUT) * points.length))
     let hit = 0
-    const cut = points.some((p) => {
-      if (first.some((x) => goesOver(x, p, depth))) hit++
-      return hit >= need
-    })
-    if (cut || cutters.some((x) => counted(port, x, c, g, piece, tooNarrow, geometry))) continue
-    ;(tooNarrow ? narrow : noCut).push({
-      at: middle(piece, points),
+    const near = first
+      .filter((x) => comesNear(x, piece))
+      .map((x) => overPoints(o, x, piece, all, depth))
+    const cut =
+      near.length > 0 &&
+      points.some((i) => {
+        if (near.some((over) => over(i))) hit++
+        return hit >= need
+      })
+    if (cut || cutters.some((x) => counts(x, piece, tooNarrow))) continue
+    out.push({
+      piece,
+      // `cellsUncut` says what a pattern's drawing keeps
+      rule: !tooNarrow ? 'regionNoCut' : cells ? 'cell' : 'regionUncut',
+      at: middle(
+        piece,
+        points.map((i) => all[i]!),
+      ),
       token: placeToken(boxOf(piece, g.kind === 'pocket' ? g.shape.center : [0, 0])),
     })
   }
-  return [...finding(c, g.id, 'regionUncut', narrow), ...finding(c, g.id, 'regionNoCut', noCut)]
+  return out
 }
 
 /** A region a finding names, and what tells it from the others (`findingScope`). */
 interface Place {
+  readonly piece: RegionPiece
+  /** Its finding; a pattern's cell has another one. */
+  readonly rule: 'regionUncut' | 'regionNoCut' | 'cell'
   readonly at: Vec2
   readonly token: string
 }
@@ -278,12 +411,13 @@ function counted(
       )
     if (other.kind !== 'pocket' && other.kind !== 'facing') return false
     if (floor(other) > floor(g) + 1e-6) return false
-    const shape =
-      other.kind === 'pocket' ? other : other.region && regionPocket(other, other.region)
     // a facing without a region covers the whole face
-    if (shape === undefined) return true
+    if (other.kind === 'facing' && other.region === undefined) return true
+    const region = ownRegion(other)
+    const box = chainBounds(piece.outer.elements)!
+    if (!region.pieces.some((p) => boundsOverlap(chainBounds(p.outer.elements)!, box))) return false
     return port
-      .intersect({ pieces: [piece] }, pocketRegion(shape).region)
+      .intersect({ pieces: [piece] }, region)
       .andThen((both) => toolRoom(port, both, x.radius, TOOL_FIT_TOLERANCE))
       .andThen(({ centres }) =>
         centres.pieces.length === 0 ? Ok(centres) : port.offset(centres, -x.radius),
@@ -304,10 +438,19 @@ function keptOut(plan: LoadedPlan, c: Cutter): (p: Vec2) => boolean {
   }
 }
 
+const sameRect = (a: FaceRect, b: FaceRect): boolean =>
+  a.length === b.length && a.width === b.width && String(a.at) === String(b.at)
+
+const sampled = new WeakMap<RegionPiece, { sides: FaceRect; points: readonly Vec2[] }>()
+
 /** Points spread over `piece` within `sides`. */
-function samples(piece: RegionPiece, sides: FaceRect): Vec2[] {
+function samples(piece: RegionPiece, sides: FaceRect): readonly Vec2[] {
+  const known = sampled.get(piece)
+  if (known !== undefined && sameRect(known.sides, sides)) return known.points
   const one: Region = { pieces: [piece] }
-  return grid(piece, sides).filter((p) => regionContains(one, p))
+  const points = grid(piece, sides).filter((p) => regionContains(one, p))
+  sampled.set(piece, { sides, points })
+  return points
 }
 
 /** The grid `samples` keeps the points inside `piece` of. */
@@ -396,6 +539,59 @@ function segments(tp: Toolpath): Map<string, Segment[]> {
   }
   indexes.set(tp, out)
   return out
+}
+
+/** What is known of the moves of one operation over one region. */
+interface Over {
+  readonly path: Toolpath
+  /** `sweeps`; undefined: not asked yet. */
+  swept?: boolean
+  /** Per point of `samples`: 0 not asked yet, 1 gone over, 2 not. */
+  points?: Uint8Array
+}
+
+/** Kept with the plan's regions (`regionsMemo`): the findings and each step ask the same (DF1401). */
+function overOf(o: Opened, x: Cutter, path: Toolpath, piece: RegionPiece): Over {
+  let byOp = o.overs.get(piece)
+  if (byOp === undefined) o.overs.set(piece, (byOp = new Map<string, Over>()))
+  const had = byOp.get(x.op.id)
+  if (had?.path === path) return had
+  const made: Over = { path }
+  byOp.set(x.op.id, made)
+  return made
+}
+
+function swept(o: Opened, c: Cutter, piece: RegionPiece, sweep: () => boolean): boolean {
+  if (c.path === undefined) return false
+  return (overOf(o, c, c.path, piece).swept ??= sweep())
+}
+
+/** `goesOver` at the points of a region, each worked out once. */
+function overPoints(
+  o: Opened,
+  x: Cutter,
+  piece: RegionPiece,
+  points: readonly Vec2[],
+  z: number,
+): (i: number) => boolean {
+  if (x.path === undefined) return () => false
+  const known = (overOf(o, x, x.path, piece).points ??= new Uint8Array(points.length))
+  return (i) => (known[i] ||= goesOver(x, points[i]!, z) ? 1 : 2) === 1
+}
+
+/** Whether `x` has fed moves in the buckets around `piece`: without any it goes over none of it. */
+function comesNear(x: Cutter, piece: RegionPiece): boolean {
+  if (x.path === undefined) return false
+  const { min, max } = chainBounds(piece.outer.elements)!
+  const at = ([min, max] as const).map((p) => (x.wcs === undefined ? p : toWcs(p, x.wcs)))
+  const [a, b] = [at[0]!, at[1]!]
+  const all = segments(x.path)
+  const reach = x.radius + BUCKET / 2
+  const from = (k: 0 | 1) => Math.floor((Math.min(a[k], b[k]) - reach) / BUCKET)
+  const to = (k: 0 | 1) => Math.floor((Math.max(a[k], b[k]) + reach) / BUCKET)
+  for (let i = from(0); i <= to(0); i++)
+    for (let j = from(1); j <= to(1); j++) if (all.has(`${i},${j}`)) return true
+  return false
 }
 
 /** Whether a fed move of `x` at or below `z` passes over `p` (face frame). */

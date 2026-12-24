@@ -132,6 +132,8 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     expect(scene().partStep?.operations).toBe(cut().length)
     expect(scene().surfaceState).toMatchObject({ selectedOperation: 'pocket1', rawStock: true })
     expect(t.bridge.stepRequests.at(-1)!.warmUp.length).toBeGreaterThan(0)
+    // main cuts it as far as its tiles and tools go (DF1401)
+    expect(t.bridge.stepRequests.at(-1)!.at).toBe(t.op('pocket1').id)
 
     // a group, all its copies
     const group = t.op('hole1_drill')

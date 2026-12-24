@@ -23,6 +23,7 @@ import {
   type ProfileSkin,
   type ProfileTabs,
   type StockGeometry,
+  CutLimit,
 } from './model'
 import type { EdgeBreakResult } from './edge-break-bevels'
 import type { PartEdge } from './part-edges'
@@ -548,6 +549,17 @@ const EdgeBreakResultSchema = exactSchema<EdgeBreakResult>()(
   }),
 )
 
+const CutLimitSchema = exactSchema<CutLimit>()(
+  z.strictObject({
+    operation: z.string(),
+    within: z
+      .array(z.strictObject({ min: Vec3Schema, max: Vec3Schema }))
+      .readonly()
+      .exactOptional(),
+    uncut: z.array(z.number()).readonly().exactOptional(),
+  }),
+)
+
 export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
   z.strictObject({
     stock: StockGeometrySchema,
@@ -561,6 +573,7 @@ export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
     edgeBreaks: z.array(z.array(EdgeBreakEdgeSchema).readonly()).readonly().exactOptional(),
     bevels: z.array(EdgeBreakResultSchema).readonly().exactOptional(),
     readEdges: z.literal(true).exactOptional(),
+    limits: z.array(CutLimitSchema).readonly().exactOptional(),
   }),
 )
 

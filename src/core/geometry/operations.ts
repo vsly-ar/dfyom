@@ -37,6 +37,7 @@ import {
   type AnalyticOperation,
   type AnalyticShape,
   type Level,
+  type CutLimit,
   type OperationGeometry,
   type PartGeometryInput,
   type OperationPlane,
@@ -70,6 +71,8 @@ export interface BuildContext {
   readonly triangulate: Triangulate
   /** Required by general shapes (named, rotated, `on`, blind, tab positions); a host bug without. */
   readonly region2d?: Region2dPort
+  /** `CutLimit.uncut` of the operation built. */
+  readonly uncut?: readonly number[]
 }
 
 type LocalSolids = LocalSolidsOf<AnalyticShape>
@@ -94,6 +97,17 @@ export interface OperationSolids {
   readonly retained: readonly PlacedMesh[]
   /** Nominal retained regions (no overshoot) for the `dfm.retainedRemoved` check. */
   readonly nominal: readonly NominalRegion[]
+  /** Boxes the cut is limited to (`limitedTo`); absent = none. */
+  readonly within?: readonly PlacedMesh[]
+}
+
+/** `solids` cutting only inside the boxes of `limit` (part frame), their faces air. */
+export function limitedTo(solids: OperationSolids, limit: CutLimit | undefined): OperationSolids {
+  if (limit?.within === undefined) return solids
+  return {
+    ...solids,
+    within: limit.within.map((b) => ({ mesh: tiledBox(b.min, b.max, () => AIR) })),
+  }
 }
 
 /**
@@ -345,11 +359,11 @@ function build(
       // pocket's roles; those past the stock edge cut air)
       const p = regionPocket(op, op.region)
       if (isAnalyticOperation(p)) return pocket(p)
-      return general(op, context).andThen((c) => shapePocket(p, c))
+      return general(op, context).andThen((c) => shapePocket(p, c, context.uncut))
     }
     case 'pocket':
       if (isAnalyticOperation(op)) return pocket(op)
-      return general(op, context).andThen((c) => shapePocket(op, c))
+      return general(op, context).andThen((c) => shapePocket(op, c, context.uncut))
     case 'drilling':
       return drilling(op, stock)
     case 'chamfer':

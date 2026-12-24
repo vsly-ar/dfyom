@@ -28,6 +28,7 @@ import {
 import { createDispatcher, type Dispatcher } from '../../core/commands/dispatcher'
 import type { WorkerPort } from '../../core/commands/jobs'
 import type { StepOptions } from '../../core/design/part-at-step'
+import { planStepCuts } from '../../core/plan/step-limits'
 import type { Region2dPort } from '../../core/geometry/2d/port'
 import type { PermissionPolicy } from '../../core/commands/permission'
 import {
@@ -170,6 +171,13 @@ function isDirty(rt: ProjectRuntime): boolean {
   return rt.session.dirty || rt.dispatcher.revision !== rt.clean
 }
 
+/** A window's request for a part at a step (`PartStepRequest`). */
+export interface StepAsk extends Omit<StepOptions, 'warmUp' | 'limits'> {
+  readonly warmUp?: readonly (readonly string[])[]
+  /** The plan's row whose step it is (DF1401). */
+  readonly at?: string
+}
+
 export interface AppHost extends SessionHost, HostPort {
   readonly instanceId: string
   readonly appData: string
@@ -228,7 +236,7 @@ export interface AppHost extends SessionHost, HostPort {
     key: string,
     subject: EvaluationSubject,
     operationIds: readonly string[],
-    opts: StepOptions,
+    opts: StepAsk,
   ): AsyncAppResult<StepResult> | undefined
   /** A plan's part evaluation may have changed (`planEvaluation` reads it). Returns the unsubscribe. */
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void
@@ -774,9 +782,22 @@ class Host implements AppHost {
     key: string,
     subject: EvaluationSubject,
     operationIds: readonly string[],
-    opts: StepOptions,
+    { warmUp = [], at, ...opts }: StepAsk,
   ): AsyncAppResult<StepResult> | undefined {
-    return this.runtimes.get(key)?.scheduler.partAtStep(subject, operationIds, opts)
+    const rt = this.runtimes.get(key)
+    if (rt === undefined) return undefined
+    // DF1401: a row of a plan is cut as far as its tiles and tools go
+    const cuts =
+      at === undefined || subject.kind !== 'plan'
+        ? undefined
+        : planStepCuts(rt.dispatcher.doc, subject.id, at, rt.services)
+    if (cuts === undefined)
+      return rt.scheduler.partAtStep(subject, operationIds, {
+        ...opts,
+        warmUp: warmUp.map((ids) => ({ operationIds: ids })),
+      })
+    const [{ operationIds: ids, limits = [] }, ...next] = cuts
+    return rt.scheduler.partAtStep(subject, ids, { ...opts, limits, warmUp: next })
   }
 
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void {

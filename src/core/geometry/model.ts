@@ -909,6 +909,15 @@ export interface EdgeBreakEdge {
   readonly at?: EdgeRunAt
 }
 
+/** The part at a step only (DF1401): what the step leaves of an operation's cut. */
+export interface CutLimit {
+  readonly operation: string
+  /** Boxes of the part frame it cuts in (the tiles of the step); absent = everywhere. */
+  readonly within?: readonly { readonly min: Vec3; readonly max: Vec3 }[]
+  /** The pieces of a general pocket's or facing's region that stay, by index; absent = none. */
+  readonly uncut?: readonly number[]
+}
+
 /** Stock size plus operations, all in canonical float64 mm. */
 export interface PartGeometryInput {
   readonly stock: StockGeometry
@@ -943,6 +952,11 @@ export interface PartGeometryInput {
   readonly bevels?: readonly EdgeBreakResult[]
   /** The part at a step only: read its edges too, for a picker (`PartAtStep.solidEdges`). */
   readonly readEdges?: true
+  /**
+   * The part at a step only: operations that do not cut all of their shape. The faces where a cut
+   * ends early are on the surface `<operation>.air` (docs/architecture/geometry.md#part-at-a-step).
+   */
+  readonly limits?: readonly CutLimit[]
 }
 
 /**

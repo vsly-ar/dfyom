@@ -2211,7 +2211,7 @@ export const planMessages = {
     /** DF1125: the (i) of the 3D view's part (`viewportMessages.partView`), beside the canvas control. */
     partHint: {
       what: 'In process draws the part as it is once the selected operation or setup is cut, everything before it included; Finished always the finished part.',
-      why: 'It is the part as designed; the Simulation shows what the toolpaths leave.',
+      why: 'It is the part as designed, without other tiles and regions the tool does not fit; the Simulation shows exactly what the toolpaths leave.',
       more: { article: 'plan-mode', anchor: 'the-part-in-the-3d-view' },
     } satisfies HelpTip,
     /** The Passes tab: the pass list and the shown pass's params. */

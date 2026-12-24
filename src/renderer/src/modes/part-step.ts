@@ -32,6 +32,8 @@ export function usePartView(mode: 'design' | 'plan'): [PartView, (v: PartView) =
 export interface StepRequest {
   readonly operationIds: readonly string[]
   readonly warmUp: readonly (readonly string[])[]
+  /** The plan's row whose step it is, and what makes its cut another one (tiles, uncut regions). */
+  readonly at?: { readonly id: string; readonly cut: string }
   /** Its edges too, for picking them (RE5). */
   readonly edges?: boolean
 }
@@ -78,7 +80,9 @@ export function useStepPicture(
     evaluation?.status === 'done' || (kind === 'part' && evaluation?.status === 'failed')
   const input = evaluation?.inputHash ?? ''
   const edges = step?.edges === true
-  const key = `${input}|${ids ?? ''}${edges ? '|edges' : ''}`
+  const at = step?.at?.id
+  const cut = step?.at?.cut ?? ''
+  const key = `${input}|${ids ?? ''}${edges ? '|edges' : ''}|${cut}`
   useEffect(() => {
     if (paused) return
     if (id === undefined || subject === undefined || ids === undefined) {
@@ -93,6 +97,7 @@ export function useStepPicture(
         subject: { kind, id },
         operationIds,
         warmUp: JSON.parse(warmUp) as string[][],
+        ...(at === undefined ? {} : { at }),
         ...(edges ? { edges } : {}),
         ...(asker === undefined ? {} : { asker }),
       })
@@ -104,7 +109,7 @@ export function useStepPicture(
           if (r.ok) {
             // the same picture again (only the warm-up is another): the mesh drawn stays
             if (last?.key === key && !last.failed) return all
-            const partStep = { key: ids, operations: operationIds.length }
+            const partStep = { key: `${ids}${cut}`, operations: operationIds.length }
             return {
               subject,
               key,
@@ -127,7 +132,7 @@ export function useStepPicture(
     return () => {
       live = false
     }
-  }, [bridge, kind, id, subject, ids, warmUp, edges, settled, input, key, paused, asker])
+  }, [bridge, kind, id, subject, ids, warmUp, at, cut, edges, settled, input, key, paused, asker])
   if (step === undefined || paused) return undefined
   const mine = answer?.subject === subject ? answer : undefined
   return {
