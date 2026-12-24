@@ -11,6 +11,7 @@ import {
   checkingMaterial,
   claimingField,
   materialFielding,
+  type EntryHeights,
   type FieldBelow,
   type FieldClaim,
   type MaterialCheck,
@@ -37,6 +38,8 @@ export interface MaterialRequest {
   readonly origin: Vec2
   /** The largest tool radius: how far the field reaches past the moves. */
   readonly radius: number
+  /** The setup's heights its operations are entered by (WCS, DF1389). */
+  readonly entry: EntryHeights
   /** SM-10c: a tilted setup's stock box, SM-10h: under the truth after the earlier setups. */
   readonly ground?: TiltGround
   readonly below?: FieldBelow
@@ -85,8 +88,8 @@ export const operationsOf = (r: MaterialRequest): MaterialOperation[] =>
 
 export function* checkingSetup(r: MaterialRequest): Stepped<AppResult<MaterialCheck>> {
   const ops = operationsOf(r)
-  const { olds } = r
-  const first = yield* checkingMaterial(yield* fieldOf(r), ops)
+  const { entry, olds } = r
+  const first = yield* checkingMaterial(yield* fieldOf(r), ops, { entry })
   if (first.isErr()) return first
   const sure = first.unwrap()
   if (![...sure.hits, ...sure.engagements].some((h) => olds.has(h.index))) return Ok(sure)
@@ -95,7 +98,7 @@ export function* checkingSetup(r: MaterialRequest): Stepped<AppResult<MaterialCh
     const old = olds.get(i)
     return old === undefined || old === 'unknown' ? o : { ...o, before: old.perhaps, touch: true }
   })
-  const least = yield* checkingMaterial(yield* fieldOf(r), loose)
+  const least = yield* checkingMaterial(yield* fieldOf(r), loose, { entry })
   return least.map((l) => certain(sure, l, olds))
 }
 
