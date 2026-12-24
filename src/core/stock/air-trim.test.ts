@@ -164,21 +164,73 @@ describe('trimAir (SM-13)', () => {
     }
   })
 
-  it('keeps a straight descent through air at its plunge rate when asked (DF1179)', () => {
+  it('keeps a straight descent through air at its plunge rate (DF1179, DF1218)', () => {
     // down from Z 8 over the opening, then a row in it
+    const down = (role: 'plunge' | 'ramp' | 'cut', x = 50): Move => ({
+      kind: 'line',
+      to: [x, 10, -2],
+      feed: 200,
+      role,
+    })
+    for (const first of [down('plunge'), down('ramp'), down('cut'), down('ramp', 55)]) {
+      const moves: Move[] = [
+        { kind: 'rapid', to: [50, 10, 8], role: 'traverse' },
+        first,
+        { kind: 'line', to: [50, 50, -2], feed: 600, role: 'cut' },
+      ]
+      const passes: Pass[] = [{ kind: 'rough', moves }]
+      const kept = trimAir({ ...rows(), passes, stats: toolpathStats(passes, MAX) }, opts())
+      expect(kept.trimmed).toBeDefined()
+      expect(fed(kept)[0]).toEqual(first)
+    }
+  })
+
+  it('a helix through air becomes no straight descent (DF1218)', () => {
+    // two turns of radius 4 from Z 0 to −2 over the opening, then on in it
+    const turn = (z: number): Move => ({
+      kind: 'arc',
+      to: [54, 30, z],
+      center: [50, 30],
+      cw: false,
+      feed: 300,
+      role: 'ramp',
+    })
     const moves: Move[] = [
-      { kind: 'rapid', to: [50, 10, 8], role: 'traverse' },
-      { kind: 'line', to: [50, 10, -2], feed: 200, role: 'plunge' },
-      { kind: 'line', to: [50, 50, -2], feed: 600, role: 'cut' },
+      { kind: 'rapid', to: [54, 30, 0], role: 'traverse' },
+      turn(-1),
+      turn(-2),
+      { kind: 'line', to: [54, 31, -2], feed: 600, role: 'cut' },
     ]
     const passes: Pass[] = [{ kind: 'rough', moves }]
-    const tp = { ...rows(), passes, stats: toolpathStats(passes, MAX) }
-    const down = (t: Toolpath) => fed(t).filter((m) => m.to[1] === 10)
-    // without it, the descent joins the span's straight link
-    expect(down(trimAir(tp, opts()))).toEqual([])
-    const kept = trimAir(tp, opts({ keepDescents: true }))
-    expect(kept.trimmed).toBeDefined()
-    expect(down(kept)).toEqual([moves[1]])
+    const t = trimAir({ ...rows(), passes, stats: toolpathStats(passes, MAX) }, opts())
+    // the chord would fall 2 mm over 1 mm: the turns stay, at the link feed
+    expect(fed(t).map((m) => [m.kind, m.role, m.feed])).toEqual([
+      ['arc', 'link', 3000],
+      ['arc', 'link', 3000],
+      ['line', 'link', 3000],
+    ])
+    // a steep helix is a straight descent itself: only what follows it is linked
+    const steep: Move = { ...turn(-2), to: [54, 30, -30] } as Move
+    const deep: Pass[] = [
+      { kind: 'rough', moves: [moves[0]!, steep, { ...moves[3]!, to: [54, 40, -30] } as Move] },
+    ]
+    const s = trimAir(
+      { ...rows(), passes: deep, stats: toolpathStats(deep, MAX) },
+      opts({ field: field(30, 70, -40) }),
+    )
+    expect(fed(s).map((m) => [m.role, m.feed])).toEqual([
+      ['ramp', 300],
+      ['link', 3000],
+    ])
+    // level turns are still cut short by one straight link
+    const level: Pass[] = [
+      {
+        kind: 'rough',
+        moves: moves.map((m) => (m.kind === 'drill' ? m : { ...m, to: [m.to[0], m.to[1], -2] })),
+      },
+    ]
+    const flat = trimAir({ ...rows(), passes: level, stats: toolpathStats(level, MAX) }, opts())
+    expect(fed(flat)).toEqual([{ kind: 'line', to: [54, 31, -2], feed: 3000, role: 'link' }])
   })
 
   it('trims only offset clearing with a flat or bull-nose end mill', () => {
@@ -362,7 +414,6 @@ describe('the second early-out (mayHoldAir)', () => {
         to,
         stock,
         trimRegion(tp, 3 + AIR_MARGIN_OTHER.xy + 1)!,
-        { keepDescents: false },
       )
       if (got.trimmed !== undefined) trimmed++
       if (!may) {
@@ -419,9 +470,7 @@ describe('the second early-out (mayHoldAir)', () => {
     const a = reading([near], AIR_MARGIN)
     const b = reading([near, other], AIR_MARGIN_OTHER)
     const may = (readings: (typeof a)[]) =>
-      mayHoldAir(tp, 12, readings, to, stock, trimRegion(tp, 12 + AIR_MARGIN_OTHER.xy + 1)!, {
-        keepDescents: false,
-      })
+      mayHoldAir(tp, 12, readings, to, stock, trimRegion(tp, 12 + AIR_MARGIN_OTHER.xy + 1)!)
     expect([may([a]), may([b]), may([a, b])]).toEqual([false, false, true])
   })
 })

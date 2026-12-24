@@ -930,7 +930,6 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, ToolpathTrimTas
       tool: ToolpathToolSchema,
       maxFeed: z.number().positive().exactOptional(),
       margin: z.object({ xy: z.number(), z: z.number() }).exactOptional(),
-      keepDescents: z.boolean().exactOptional(),
       envelope: z
         .array(
           z.object({
@@ -1045,7 +1044,6 @@ function sweptForTrim(
   const near = reading(here, AIR_MARGIN)
   const may = (readings: readonly (typeof near)[], point = false) =>
     mayHoldAir(toolpath, radius, readings, frame, stock, region, {
-      keepDescents: options.keepDescents === true,
       point,
       // aborted: the sweep below ends at its first step
       stop: () => steps.step().isErr(),

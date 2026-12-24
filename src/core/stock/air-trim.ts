@@ -6,7 +6,8 @@
  * `AIR_MARGIN_Z` below its lower end; off the stock's footprint is never air. A span of air
  * pieces is re-linked by one straight stay-down link when that chord is air too (and the holder's
  * parts clear the truth along it), else along its own path, at the link feed (the machine's X/Y
- * maximum, never below the span's feed). The untrimmed toolpath is kept unless its time drops.
+ * maximum, never below the span's feed). A straight descent keeps its plunge feed, and no link
+ * becomes one (DF1218). The untrimmed toolpath is kept unless its time drops.
  * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
  *
  * Pure, headless.
@@ -88,11 +89,6 @@ export interface AirTrimOptions {
    * whose top + margin lies above it (the generator went round it).
    */
   readonly workholding?: TrimWorkholding
-  /**
-   * DF1179: straight descents keep their plunge rate (a profile's): a Z zero set too low or a loose
-   * part under them is what no model knows (docs/modes/cleared-moves.md, DF699).
-   */
-  readonly keepDescents?: boolean
   /** The stats' machine (as the generator's). */
   readonly maxFeedRate?: Vec3
   readonly planner?: PlannerSettings
@@ -298,10 +294,20 @@ function freeBelow(p: Pass, start: Vec3 | undefined, under: ClearanceSurface, ra
   return -depth + under.cell + AIR_MARGIN_Z
 }
 
-/** A move down steeper than 45°: a plunge, not a ramp. */
-const descends = (from: Vec3, m: LineMove | ArcMove): boolean =>
-  m.role === 'plunge' ||
-  (m.kind === 'line' && from[2] - m.to[2] > Math.hypot(m.to[0] - from[0], m.to[1] - from[1]))
+/**
+ * DF1218: a straight descent: a plunge, or a move down steeper than 45°. It keeps its feed, also
+ * through proven air: a Z zero set too low or a loose part under it is what no model knows
+ * (docs/modes/cleared-moves.md#descents-through-an-earlier-cut-df1218).
+ */
+const descends = (from: Vec3, m: LineMove | ArcMove): boolean => {
+  if (m.role === 'plunge') return true
+  // along X/Y: an arc by its length (a helix)
+  const along =
+    m.kind === 'line'
+      ? Math.hypot(m.to[0] - from[0], m.to[1] - from[1])
+      : Math.hypot(from[0] - m.center[0], from[1] - m.center[1]) * Math.abs(arcSweep(from, m))
+  return from[2] - m.to[2] > along
+}
 
 /** The pieces of a trimmable move: steps of at most `TRIM_STEP`, each read for air. */
 function split(from: Vec3, m: LineMove | ArcMove, tests: readonly AirTest[]): Piece[] {
@@ -370,7 +376,7 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
         TRIMMABLE.has(m.role) &&
         feedLength(pos, m) > 1e-9 &&
         Math.min(pos[2], m.to[2]) > keep &&
-        !(opts.keepDescents === true && descends(pos, m))
+        !descends(pos, m)
       )
         entries.push({ kind: 'split', move: m, from: pos, pieces: split(pos, m, tests) })
       else entries.push({ kind: 'move', move: m })
@@ -434,43 +440,70 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
   return { ...tp, passes, stats, trimmed }
 }
 
-/** A span's link: one straight chord when it is air, else its own pieces as links. */
+/** A piece of a span with its move and its start. */
+interface SpanPiece {
+  readonly m: LineMove | ArcMove
+  readonly from: Vec3
+  readonly pc: Piece
+}
+
+/**
+ * A span's links: one straight chord when it is air, else its own pieces as links. A chord that would
+ * be a straight descent (DF1218: over a helix's turns): the pieces that go down along their path,
+ * the stretches between them each by this rule.
+ */
 function relink(
   run: readonly { e: number; k: number }[],
   entries: readonly Entry[],
   tests: readonly AirTest[],
   opts: AirTrimOptions,
 ): Move[] {
-  const pieces = run.map((x) => {
+  const pieces = run.map((x): SpanPiece => {
     const it = entries[x.e] as Item
     // the piece's start: the item's start or the end of the piece before it
     const from = x.k === 0 ? it.from : it.pieces[x.k - 1]!.to
-    return { it, pc: it.pieces[x.k]!, from }
+    return { m: it.move, pc: it.pieces[x.k]!, from }
   })
   const feed = maxOf(
-    pieces.map((q) => q.it.move.feed),
+    pieces.map((q) => q.m.feed),
     opts.maxFeed ?? Number.NEGATIVE_INFINITY,
   )
-  const start = pieces[0]!.from
-  const end = pieces.at(-1)!.pc.to
-  const path = pieces.reduce((s, q) => s + q.pc.length, 0)
-  const chord = Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2])
-  if (
-    chord < path - 1e-6 &&
-    tests.some(
-      (t) =>
-        t.air(start, end) &&
-        (opts.envelope === undefined || t.envelopeClear(start, end, opts.envelope)),
+  const along = (of: readonly SpanPiece[]): Move[] =>
+    of.map(({ m, pc }) =>
+      m.kind === 'line'
+        ? { kind: 'line', to: pc.to, feed, role: 'link' }
+        : { kind: 'arc', to: pc.to, center: m.center, cw: m.cw, feed, role: 'link' },
     )
-  )
-    return [{ kind: 'line', to: end, feed, role: 'link' }]
-  return pieces.map(({ it, pc }): Move => {
-    const m = it.move
-    return m.kind === 'line'
-      ? { kind: 'line', to: pc.to, feed, role: 'link' }
-      : { kind: 'arc', to: pc.to, center: m.center, cw: m.cw, feed, role: 'link' }
-  })
+  const link = (of: readonly SpanPiece[]): Move[] => {
+    const start = of[0]!.from
+    const end = of.at(-1)!.pc.to
+    const path = of.reduce((s, q) => s + q.pc.length, 0)
+    const chord = Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2])
+    const clear =
+      chord < path - 1e-6 &&
+      tests.some(
+        (t) =>
+          t.air(start, end) &&
+          (opts.envelope === undefined || t.envelopeClear(start, end, opts.envelope)),
+      )
+    return clear ? [{ kind: 'line', to: end, feed, role: 'link' }] : along(of)
+  }
+  const [start, end] = [pieces[0]!.from, pieces.at(-1)!.pc.to]
+  if (!(start[2] - end[2] > Math.hypot(end[0] - start[0], end[1] - start[1]))) return link(pieces)
+  const out: Move[] = []
+  for (let i = 0; i < pieces.length;) {
+    const down = sinks(pieces[i]!)
+    let j = i + 1
+    while (j < pieces.length && sinks(pieces[j]!) === down) j++
+    const part = pieces.slice(i, j)
+    pushAll(out, down ? along(part) : link(part))
+    i = j
+  }
+  return out
 }
+
+/** Whether a piece goes down. */
+const sinks = (q: SpanPiece): boolean => q.from[2] - q.pc.to[2] > 1e-6
 
 /** An axis-aligned box (mm). */
 export interface TrimBox {
@@ -550,12 +583,11 @@ export function mayHoldAir(
   stock: StockBox,
   region: TrimBox,
   opts: {
-    readonly keepDescents: boolean
     /** Any single point of the path, not a span: whether the readings can prove a chord either. */
     readonly point?: boolean
     /** Asked per earlier toolpath: whether to give up (an aborted task); the answer is then `true`. */
     readonly stop?: () => boolean
-  },
+  } = {},
 ): boolean {
   const size = [stock.length, stock.width, stock.thickness]
   const axes = [to.u, to.v, to.n]
@@ -710,7 +742,7 @@ export function mayHoldAir(
         (m.kind !== 'line' && m.kind !== 'arc') ||
         !TRIMMABLE.has(m.role) ||
         !(len > 1e-9) ||
-        (opts.keepDescents && descends(from, m))
+        descends(from, m)
       ) {
         run = 0
         continue

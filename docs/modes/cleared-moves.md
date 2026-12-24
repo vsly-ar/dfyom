@@ -98,6 +98,34 @@ What remains is the descent from the retract plane to the stock's top (2 mm by d
 
 Those 2 mm are the only clearance that covers what no model knows: a Z zero set too low, a thicker or bowed blank, a chip under the stock. At the plunge rate that error is a deeper plunge; as a rapid it is a broken tool. Who wants the time can lower the retract height, a setting that shows what it does. **Never sped up**, whatever the stock model says: the last part before contact, descents over a surface this operation did not cut itself, and any descent beside a part that may be loose.
 
+## Descents through an earlier cut (DF1218)
+
+Status: decided and implemented 2026-12-24.
+
+The [air trim](../architecture/stock-model.md#air-cut-trimming-sm-13) turns fed moves over what an **earlier** operation cut into links. It left a profile's straight descents alone, but not a pocket's or a facing's. One rule now holds for all three:
+
+- **A straight descent keeps its plunge feed**, also where the stock model proves its whole way to be air. Straight means a plunge, or any fed move down steeper than 45°, a steep helix included.
+- **No link becomes one.** Where the straight link over a stretch of air would go down steeper than 45° (over the turns of a helix), the turns stay, as links, and only the stretches between them are shortened.
+- Ramps and flat helices through proven air still run at the link feed.
+
+**Why not fast down to a margin above the metal.** That was the alternative: the link feed through proven air, the plunge feed for the last part and for everything unproven.
+
+- The proof covers the plan's stock, not a Z zero set too low, a thicker blank or a loose part: what the plunge feed is there for ([above](#other-fed-approaches-do-not-build-df699)). An uneven raw top is not in the field the trim reads either ([DF1331](safe-links.md#an-uneven-raw-top-df1331)).
+- It saves next to nothing, even with only the last 0.5 mm fed:
+
+| Plan (planner estimates)                                       |   Before | **Plunge feed (built)** | Fast to 0.5 mm above |
+| -------------------------------------------------------------- | -------: | ----------------------: | -------------------: |
+| The aluminium clamp, a real part, 14 operations                | 3110.6 s |            **3110.6 s** |             3110.6 s |
+| Twelve test plans with ramp or helix entry, largest difference |          |                 **0 s** |   −0.4 s of 1878.6 s |
+| Plunge entry: pocket over a deeper one, hardwood               |  467.3 s |             **467.8 s** |              467.8 s |
+| Plunge entry: the same, aluminium                              | 1790.7 s |            **1794.6 s** |             1791.0 s |
+| Plunge entry: the same, a screw beside it                      | 2086.8 s |            **2091.4 s** |             2090.3 s |
+| Plunge entry: profile across a pocket, aluminium               | 1196.4 s |            **1196.4 s** |             1195.1 s |
+
+So the rule costs at most 4.7 s (0.2 %), only with plunge entry, and no golden program changes.
+
+Tests: `plan/air-trim-descents.test.ts` (each kind of cut, its program replayed on the stock), `stock/air-trim.test.ts`.
+
 ## Links at the maximum feed: do not build (DF698)
 
 This is about links over what the **same** operation cut, on its own floor. Stretches of a profile that cross what an **earlier** operation cleared, with material at least the margin below, do run at the link feed: [DF1179](../architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179).

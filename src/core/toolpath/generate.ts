@@ -425,7 +425,6 @@ async function airTrimmed(
       options: {
         tool,
         ...(others ? { margin: AIR_MARGIN_OTHER } : {}),
-        ...(input.kind === 'profile' ? { keepDescents: true } : {}),
         ...(machine === undefined
           ? {}
           : {
