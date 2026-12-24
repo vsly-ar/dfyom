@@ -14,6 +14,8 @@ import { exportPlan } from '../post/plan-export'
 import type { ProjectDoc } from '../project/document'
 import { ranMachine } from '../run/last-run.fixture'
 import { createToolpathCache } from '../toolpath/cache'
+import { ballEndMill, chamferMill } from '../toolpath/testing/fixtures'
+import { programCuts, stockOracle } from '../toolpath/testing/stock-oracle'
 import { planOperationInputs } from './inputs'
 import { currentSetupMaterial } from './material-check'
 import { loadPlan } from './plan'
@@ -58,6 +60,7 @@ const RULES = ['cutIntoMaterial', 'travelIntoMaterial', 'recutUnsure']
 async function planned(
   { tool, depth, to = '60', on }: Cut,
   before?: (s: PlanSetup) => Promise<unknown>,
+  by: boolean | 'library' = true,
 ) {
   const { machine, ran } = ranMachine()
   const services = {
@@ -77,10 +80,13 @@ async function planned(
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const op = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('line1'))!
-  /** The plan cuts the Line with `values`; `design`: as its design says. */
-  const take = async (values: object, design = true) => {
+  /**
+   * The plan cuts the Line with `values`; `design`: as its design says, by the shape of the tool or
+   * by the library tool itself.
+   */
+  const take = async (values: object, design: boolean | 'library' = by) => {
     const t = values as { type: string; diameter: { source: string }; angle?: { source: string } }
-    if (design) {
+    if (design === true) {
       await s.run('design.operation.tool.set', {
         partId: s.partId,
         operationId: 'line1',
@@ -95,6 +101,14 @@ async function planned(
     }
     const { id } = (await s.run('library.tool.add', { values: libraryInput(values) })) as {
       id: string
+    }
+    if (design === 'library') {
+      await s.run('design.operation.tool.set', {
+        partId: s.partId,
+        operationId: 'line1',
+        tool: { kind: 'specific', toolLibraryItemId: id },
+      })
+      await s.run('project.apply', {})
     }
     await s.run('plan.tool.assign', { planId, planOperationId: op().id, toolLibraryItemId: id })
   }
@@ -125,22 +139,26 @@ async function planned(
             .map((w) => w.rule),
         }
   }
-  const levels = async () => {
-    const r = await exportPlan(s.d.doc, planId, services)
-    const zs = [...r.unwrap().text.matchAll(/^G1 .*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
-    return zs
-  }
-  return { s, services, planId, take, run, mark, edit, exported, levels }
+  const program = async (doc: ProjectDoc = s.d.doc) =>
+    expectOk(await exportPlan(doc, planId, services)).text
+  const levels = async (doc?: ProjectDoc) =>
+    [...(await program(doc)).matchAll(/^[^(;\n]*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
+  return { s, services, planId, take, run, mark, edit, exported, program, levels }
 }
 
 /** `from` run and marked, edited by `change`; and a new plan of the edited design. */
-async function again(from: Cut, change: Partial<Cut>, before?: (s: PlanSetup) => Promise<unknown>) {
-  const p = await planned(from, before)
+async function again(
+  from: Cut,
+  change: Partial<Cut>,
+  before?: (s: PlanSetup) => Promise<unknown>,
+  by?: boolean | 'library',
+) {
+  const p = await planned(from, before, by)
   await p.exported()
   p.run()
   await p.mark()
   await p.edit(change)
-  return { p, full: await planned({ ...from, ...change }, before) }
+  return { p, full: await planned({ ...from, ...change }, before, by) }
 }
 /** The project without the tools its run marks keep. */
 const withoutCutters = (doc: ProjectDoc): ProjectDoc => {
@@ -291,5 +309,79 @@ describe('the material check of a Line cut again (DF1315)', () => {
     await hold('2')
     await p.s.run('project.apply', {})
     expect(await p.exported()).toEqual({ warned: [] })
+  }, 120_000)
+})
+
+const TIP = cutter('V-bit tip', 'chamferMill', '6', {
+  angle: deg('60'),
+  tipDiameter: len('0.5'),
+  fluteLength: len('4.8'),
+})
+const CONES = {
+  'V-bit 60': chamferMill(6, 60, 0),
+  'V-bit tip': chamferMill(6, 60, 0.5),
+  'V-bit 30': chamferMill(6, 30, 0),
+  'Ball 4': ballEndMill(4),
+}
+
+describe("cut again by the run's own tool, whatever the design says (DF1318)", () => {
+  it.each([
+    ['a library V-bit', V60, 'library', { depth: '2' }, { depth: '3' }],
+    ['a library V-bit with a tip', TIP, 'library', { depth: '2' }, { depth: '3' }],
+    ['a library ball', BALL, 'library', { depth: '3' }, { depth: '3.6' }],
+    ['a library flat', FLAT, 'library', { depth: '3' }, { depth: '3.6' }],
+    [
+      'a library ball, a ramp',
+      BALL,
+      'library',
+      { depth: { start: '3', end: '4' } },
+      { depth: { start: '4', end: '4.6' } },
+    ],
+    ['the default V-bit, but a ball in the plan', BALL, false, { depth: '3' }, { depth: '3.6' }],
+  ] as [string, object, 'library' | false, Pick<Cut, 'depth'>, Pick<Cut, 'depth'>][])(
+    '%s: only the difference, and the stock ends as a new plan leaves it',
+    async (_, tool, by, was, now) => {
+      const p = await planned({ tool, ...was }, undefined, by)
+      const before = await p.program()
+      p.run()
+      await p.mark()
+      await p.edit(now)
+      const full = await planned({ tool, ...now }, undefined, by)
+      expect(await p.exported()).toEqual({ warned: [] })
+      const old = typeof was.depth === 'string' ? was.depth : was.depth.start
+      expect(Math.max(...(await p.levels()))).toBeLessThanOrEqual(-Number(old) + 1e-9)
+      expect(Math.max(...(await full.levels()))).toBeGreaterThan(-Number(old))
+      const cuts = (text: string) => programCuts(text, CONES)
+      const [recut, whole] = [cuts(await p.program()), cuts(await full.program())]
+      const size = { length: 80, width: 50 }
+      const o = stockOracle(cuts(before), recut, whole, { size, cell: 0.1 })
+      expect(o.gouge).toBe(0)
+      expect(o.left).toBeLessThan(0.1)
+      expect(o.rapidsInMaterial).toBe(0)
+    },
+    120_000,
+  )
+
+  it.each([
+    ['another library tool than the run', V30, V60],
+    ['a wider library tool', BALL, FLAT],
+  ])(
+    'in full: %s',
+    async (_, was, now) => {
+      const from = { tool: was, depth: '2' }
+      const { p, full } = await again(from, { depth: '2.6', tool: now }, undefined, 'library')
+      expect(await p.levels()).toEqual(await full.levels())
+    },
+    120_000,
+  )
+
+  it('in full when the mark does not say which tool cut it, also after a toolpath that knew', async () => {
+    const from = { tool: BALL, depth: '3' }
+    const { p, full } = await again(from, { depth: '3.6' }, undefined, 'library')
+    const known = await p.levels()
+    const whole = await full.levels()
+    expect(known).not.toEqual(whole)
+    expect(await p.levels(withoutCutters(p.s.d.doc))).toEqual(whole)
+    expect(await p.levels()).toEqual(known)
   }, 120_000)
 })
