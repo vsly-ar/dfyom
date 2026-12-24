@@ -142,6 +142,8 @@ export class MeshBvh {
     const stop2 = stopBelow * stopBelow
     // scratch reused across queries (millions per compare; P5 performance)
     const stack = this.stack
+    // the box distances of the nodes on the stack
+    const far = this.far
     const q = this.q
     // a nearby query's triangle bounds the search from the start (P5 performance)
     if (hint >= 0 && hint < this.triangles) {
@@ -154,10 +156,11 @@ export class MeshBvh {
       if (best <= stop2) return { distance: Math.sqrt(best), triangle: bestT }
     }
     let top = 0
+    far[top] = boxDistance2(this.boxes, 0, px, py, pz)
     stack[top++] = 0
     while (top > 0) {
       const node = stack[--top]!
-      if (boxDistance2(this.boxes, node, px, py, pz) >= best) continue
+      if (far[top]! >= best) continue
       const c = this.count[node]!
       if (c > 0) {
         const s = this.first[node]!
@@ -180,15 +183,54 @@ export class MeshBvh {
       const da = boxDistance2(this.boxes, a, px, py, pz)
       const db = boxDistance2(this.boxes, a + 1, px, py, pz)
       // nearer child last, so it is popped first
-      if (da < db) {
-        stack[top++] = a + 1
-        stack[top++] = a
-      } else {
-        stack[top++] = a
-        stack[top++] = a + 1
+      const first = da < db ? 0 : 1
+      const [dn, df] = first === 0 ? [da, db] : [db, da]
+      if (df < best) {
+        far[top] = df
+        stack[top++] = a + 1 - first
+      }
+      if (dn < best) {
+        far[top] = dn
+        stack[top++] = a + first
       }
     }
     return { distance: Math.sqrt(best), triangle: bestT }
+  }
+
+  /**
+   * A triangle within `r` of `p`, or -1 when none is: `closest` for who needs no distance, and much
+   * less work where the mesh is far, as nothing beyond `r` is looked at. `hint` as there.
+   */
+  within(px: number, py: number, pz: number, r: number, hint = -1): number {
+    if (this.triangles === 0) return -1
+    const r2 = r * r
+    const stack = this.stack
+    const q = this.q
+    const near = (t: number): boolean => {
+      closestOnTriangle(this.corners, t, px, py, pz, q)
+      const dx = q[0]! - px,
+        dy = q[1]! - py,
+        dz = q[2]! - pz
+      // as `closest` has it, to the last bit: the two decide alike at `r` itself
+      return Math.sqrt(dx * dx + dy * dy + dz * dz) <= r
+    }
+    if (hint >= 0 && hint < this.triangles && near(hint)) return hint
+    // a hair more: at `r` itself the triangles decide
+    const most = r2 * (1 + 1e-9)
+    let top = 0
+    if (boxDistance2(this.boxes, 0, px, py, pz) <= most) stack[top++] = 0
+    while (top > 0) {
+      const node = stack[--top]!
+      const c = this.count[node]!
+      const first = this.first[node]!
+      if (c === 0) {
+        if (boxDistance2(this.boxes, first + 1, px, py, pz) <= most) stack[top++] = first + 1
+        if (boxDistance2(this.boxes, first, px, py, pz) <= most) stack[top++] = first
+        continue
+      }
+      for (let i = first; i < first + c; i++) if (near(this.order[i]!)) return this.order[i]!
+    }
+    return -1
   }
 
   /**
@@ -452,6 +494,7 @@ export class MeshBvh {
   }
 
   private readonly stack = new Int32Array(256)
+  private readonly far = new Float64Array(256)
   private readonly q = new Float64Array(3)
   private normals: Float64Array | undefined
   private dipole: Float64Array | undefined
