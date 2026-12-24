@@ -8,7 +8,18 @@ import { chamferMill } from '../toolpath/testing/fixtures'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
 import { mill, vbitOnly } from './chamfer-recut.fixture'
-import { ball, cut, overPart, rect, roundingMill, vbit, type Run } from './chamfer-walls.fixture'
+import {
+  ball,
+  cut,
+  intoWalls,
+  overPart,
+  rect,
+  roundingMill,
+  segment,
+  vbit,
+  wall,
+  type Run,
+} from './chamfer-walls.fixture'
 import { CHAMFER, planOf, type Features } from './left-out.fixture'
 
 const build =
@@ -98,11 +109,11 @@ const cuts = (text: string): Sweep[] =>
  * the evaluated part (mm, beside steep places the grid cannot tell), and the area (mm²) that `last`
  * makes lower than the program without it.
  */
-async function replayed(features: Features, last: [string, object], diameter: string) {
+async function replayed(features: Features, last: [string, object], diameter: string, own = false) {
   const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
-  const p = await planOf([...features, last], { tools: [mill(diameter)] })
+  const p = await planOf([...features, last], { tools: [mill(diameter)], mill: !own })
   const { text } = await p.program()
-  const bare = await planOf(features, { tools: [mill(diameter)] })
+  const bare = await planOf(features, { tools: [mill(diameter)], mill: !own })
   const reference = sweptStock(cuts((await bare.program()).text), o)
   const stock = sweptStock([], o)
   const { rapidsInMaterial } = replay(stock, cuts(text), o)
@@ -343,11 +354,13 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
     expect(warnings.filter((w) => w.code === 'plan.edgeBreak')).toMatchObject([
       { rule: 'beside', severity: 'info', params: { length: tenth(beside!), width: 1.45 } },
     ])
-    // the V-bit leaves what lies beside the wall, and a little before it (DF1344)
     const left = warnings.filter((w) => w.code === 'plan.chamferPartly')
     expect(left).toMatchObject([{ rule: 'wall', severity: 'warning' }])
-    expect(left[0]!.params['sharp']).toBeGreaterThan(beside! - 1)
-    expect(left[0]!.params['sharp']).toBeLessThan(beside! + 20)
+    // a bevel in levels stops at the wall, a little before it; one ring is cut up to it (DF1344)
+    if (width === 2.3) {
+      expect(left[0]!.params['sharp']).toBeGreaterThan(beside! - 1)
+      expect(left[0]!.params['sharp']).toBeLessThan(beside! + 20)
+    } else expect(left[0]!.params['sharp']).toBeLessThan(25)
     expect(overPart(r, CHAMFER, width).below).toBeLessThan(0.03)
   })
 
@@ -361,4 +374,110 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
     },
     60_000,
   )
+})
+
+/** The stretches of an edge, every 0.1 mm: the place and the way into the material. */
+type Place = { readonly at: readonly [number, number]; readonly into: readonly [number, number] }
+const side = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+  into: Place['into'],
+): Place[] => {
+  const n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1)
+  return Array.from({ length: n }, (_, i) => {
+    const u = (i + 0.5) / n
+    return { at: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], into }
+  })
+}
+/** A rounded corner; `out`: 1 into the material away from its centre, −1 towards it. */
+const corner = (c: readonly [number, number], r: number, from: number, out: 1 | -1): Place[] => {
+  const n = Math.round((r * Math.PI) / 2 / 0.1)
+  return Array.from({ length: n }, (_, i) => {
+    const w = from + (Math.PI / 2) * ((i + 0.5) / n)
+    const v = [Math.cos(w), Math.sin(w)] as const
+    return { at: [c[0] + r * v[0], c[1] + r * v[1]], into: [out * v[0], out * v[1]] }
+  })
+}
+/** The rectangle round (50, 30) with rounded corners. */
+const around = (length: number, width: number, r: number, out: 1 | -1): Place[] => {
+  const [x0, x1, y0, y1] = [50 - length / 2, 50 + length / 2, 30 - width / 2, 30 + width / 2]
+  return [
+    ...side([x0 + r, y0], [x1 - r, y0], [0, -out]),
+    ...side([x0 + r, y1], [x1 - r, y1], [0, out]),
+    ...side([x0, y0 + r], [x0, y1 - r], [-out, 0]),
+    ...side([x1, y0 + r], [x1, y1 - r], [out, 0]),
+    ...corner([x0 + r, y0 + r], r, Math.PI, out),
+    ...corner([x1 - r, y0 + r], r, 1.5 * Math.PI, out),
+    ...corner([x1 - r, y1 - r], r, 0, out),
+    ...corner([x0 + r, y1 - r], r, Math.PI / 2, out),
+  ]
+}
+
+// Before, the V-bit left all that lies beside the wall sharp
+describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)', () => {
+  const W = 2.4
+  it.each<[string, Features, string, Place[], number]>([
+    ['two sides', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 135],
+    ['three sides', [recess('61.5', 54.25), inner], 'pocket2', around(50, 30, 3, 1), 135],
+    ['an outline', [ledge, outline('4')], 'profile1', around(80, 40, 4, -1), 200],
+  ])(
+    '%s: the program makes the bevel of the part, and what stays sharp is what is said',
+    async (_name, f, edgeOf, places, gained) => {
+      const r = await replayed(f, chamfer(edgeOf, String(W)), '6', true)
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      const findings = r.p.findings()
+      expect(findings.filter((w) => w.severity === 'error')).toEqual([])
+      await r.p.generate()
+      const said = r.p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+        sharp: number
+        of: number
+      }
+      const { text } = await r.p.program()
+      const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
+      const stock = sweptStock(cuts(text), o)
+      const tops = partTops(r.p.evaluations.planState!(r.p.d.doc, r.p.planId).evaluation!)
+      const zAt = (all: ArrayLike<number>, x: number, y: number) =>
+        all[Math.floor(y / CELL) * stock.nx + Math.floor(x / CELL)]!
+      // a place is bevelled when nothing is left on the part across it, but beside the wall itself
+      const sharp = places.filter(({ at, into }) => {
+        for (let d = 0.15; d < W - 0.15; d += 0.1) {
+          const [x, y] = [at[0] + into[0] * d, at[1] + into[1] * d]
+          const [px, py] = [x + into[0] * 0.15, y + into[1] * 0.15]
+          const top = zAt(tops, x, y)
+          if (zAt(tops, px, py) > top + 0.5) return false
+          if (zAt(stock.z, x, y) > top + 0.15) return true
+        }
+        return false
+      })
+      const length = sharp.length * 0.1
+      expect(said.of - said.sharp).toBeGreaterThan(gained)
+      expect(length).toBeLessThan(said.sharp + 0.5)
+      // at each of the four ends the V-bit's radius takes up to 1.5 mm of the corner, which is not counted
+      expect(length).toBeGreaterThan(said.sharp - 4 * 1.5)
+    },
+    60_000,
+  )
+
+  it('keeps off the walls, the floor and the other side of the hole, shank and all', async () => {
+    const tool = vbit('6')
+    const r = await cut(CHAMFER, tool, build([recess('70'), inner, chamfer('pocket2', '2.4')]))
+    // deep and shifted: beside both long walls
+    const deep = r
+      .toolpath!.passes.flatMap((p) => p.moves)
+      .filter((m) => m.kind === 'line' && Math.abs(m.to[2] + 6.92) < 0.01)
+    expect(deep.length).toBeGreaterThan(4)
+    const walls = [
+      // the recess, 3 mm deep: above the bevel's end at its foot
+      ...wall(
+        [...segment([19.5, 13.5], [80.5, 13.5]), ...segment([19.5, 46.5], [80.5, 46.5])],
+        -3.85,
+        0,
+      ),
+      // the hole below its bevel, and its floor
+      ...wall([...segment([28, 15], [72, 15]), ...segment([28, 45], [72, 45])], -12, -5.41),
+      ...wall([...segment([25, 18], [25, 42]), ...segment([75, 18], [75, 42])], -12, -5.41),
+    ]
+    expect(intoWalls(r.toolpath!, r.mill, walls)).toBeLessThan(0.01)
+  })
 })

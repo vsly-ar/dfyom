@@ -125,6 +125,25 @@ function tipOffsetFor(
 }
 
 /**
+ * DF1344: what bounds the V-bit of `op` beside a wall nearer than the bevel is wide: the air the cuts
+ * before leave under the edge, and how far it is set out (`PlanOperationInput.dropRoom`).
+ */
+function atWallOf(
+  { input }: RequestContext,
+  op: EdgeChamferOperation,
+): Pick<EdgeChamferStrategy, 'atWall'> {
+  const air = input.tipRooms?.get(op.id)?.air
+  if (input.dropRoom === undefined || air === undefined || input.tool.type !== 'chamferMill')
+    return {}
+  const usual = op.width / Math.tan((op.angle * Math.PI) / 360)
+  const depth = Math.min(air, op.tipLimit ?? Infinity, usual + input.dropRoom)
+  const shank = input.tool.shankDiameter.mapOr(0, (q) => q.canonical) / 2
+  if (depth <= usual || input.bevelRough?.role === 'rough') return {}
+  const wide = shank > input.tool.diameter.canonical / 2 + 1e-6
+  return { atWall: { depth, ...(wide ? { shank } : {}) } }
+}
+
+/**
  * DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel);
  * DF950: its terraces get floors where the V-bit's widest part passes, the same for both.
  */
@@ -273,6 +292,7 @@ export function chamferRequest(
                     ...(tipOffset > 0 ? { tipOffset } : {}),
                     // DF1338: a groove that is still solid
                     ...(slot === undefined ? {} : { slot }),
+                    ...atWallOf(ctx, operation),
                   },
                 },
               ],

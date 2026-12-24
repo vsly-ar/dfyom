@@ -45,7 +45,7 @@ import {
   type DecorSpec,
   type OperationEvaluation,
 } from './evaluate'
-import { toolStickout } from './stickout'
+import { stickoutSpare, toolStickout } from './stickout'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
@@ -76,11 +76,12 @@ import type { MaterialBand, MaterialCover, TabLift } from '../geometry/through-d
 import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
-import type { Vec2 } from '../geometry/model'
+import { isLoopChamfer, type Vec2 } from '../geometry/model'
 import { uncovered, type CutStretches } from '../geometry/cut-stretches'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
-import type { LabelledPart } from '../geometry/part-edges'
+import { wallsBeside } from '../geometry/edge-walls'
+import type { LabelledPart, PartEdge } from '../geometry/part-edges'
 import { cutAsCircle, edgesCutBefore } from './cut-edges'
 import { edgeRunsOf, loopBevelsOf, partMeshOf, runsKey, type EdgeRuns } from './edge-runs'
 import type { KeepOut } from '../toolpath/keep-out'
@@ -221,6 +222,12 @@ export interface PlanOperationInput {
    * hash cut the same bevel. Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
    */
   readonly older?: { readonly inputHash: string; readonly same: boolean }
+  /**
+   * DF1344: how much deeper than its usual ring the V-bit may go for its stickout (mm), where a wall
+   * stands nearer to an edge than the bevel is wide; absent = no such wall. With `edges` in the hash.
+   * Doc: docs/modes/edge-chamfers.md#up-to-the-wall
+   */
+  readonly dropRoom?: number
   /** RE7: with `edges`: the finished part from the same evaluation (its design is in the hash). */
   readonly partMesh?: LabelledPart
   /**
@@ -499,6 +506,19 @@ export function planErrorSplit(
     else skipped.push({ planOperationId: id, error: findingsError(plan, own, where).unwrapErr() })
   }
   return Ok({ ready, skipped })
+}
+
+/** DF1344: whether a wall stands beside `runs` nearer than bevel `id` is wide. */
+function wallNearer(
+  plan: LoadedPlan,
+  id: string,
+  runs: readonly PartEdge[],
+  port: Region2dPort | undefined,
+): boolean {
+  if (!runs.some((r) => r.beside !== undefined)) return false
+  const g = planGeometry(plan, port).get(id)
+  if (g?.kind !== 'chamfer' || !isLoopChamfer(g) || g.radius !== undefined) return false
+  return wallsBeside(runs, g.width) !== undefined
 }
 
 /**
@@ -786,6 +806,10 @@ function computeInputs(
       const known = edgesCutBefore(plan.dto.design.part, id)
       return known === undefined ? [] : [[id, known] as const]
     })
+    const dropRoom =
+      own.plane === undefined && ownRuns.some(([id, runs]) => wallNearer(plan, id, runs, port))
+        ? stickoutSpare(plan, op, port)
+        : undefined
     // DF1318: the tool of a recut Line's groove (`asCutTops`), when the mark names another one than
     // the design's: no other part of the hash has the mark
     const grooves = e.ops.flatMap((o) => {
@@ -806,6 +830,7 @@ function computeInputs(
               key: before,
               edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]),
               ...(marks.length === 0 ? {} : { cutBefore: marks }),
+              ...(dropRoom === undefined ? {} : { dropRoom }),
             })
       const generationHash = withAbsent(key)
       const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
@@ -813,7 +838,7 @@ function computeInputs(
       const mark = clamped ? CLAMPS_STATED : ''
       const older = {
         inputHash: withAbsent(before),
-        same: e.ops.every((o) => loopBevels?.has(o.id) === true),
+        same: dropRoom === undefined && e.ops.every((o) => loopBevels?.has(o.id) === true),
       }
       return {
         generationHash: generationHash + mark,
@@ -988,6 +1013,7 @@ function computeInputs(
       ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
       ...(ownRuns.length === 0 ? {} : { edges: new Map(ownRuns) }),
       ...(ownRuns.length === 0 || partMesh === undefined ? {} : { partMesh }),
+      ...(dropRoom === undefined ? {} : { dropRoom }),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(cutBefore.size === 0 ? {} : { cutBefore }),

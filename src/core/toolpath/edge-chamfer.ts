@@ -54,6 +54,13 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { RAMP_STEPS } from '../geometry/chamfer-solids'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
 import { noSteps, type Steps } from '../workers/steps'
+import {
+  bevelsAtWalls,
+  lengthAtWalls,
+  withWalls,
+  type AtWall,
+  type WallStretch,
+} from './bevel-at-wall'
 import { commonIssues, InputIssues, toolpath } from './common'
 import type {
   CutDirection,
@@ -156,6 +163,8 @@ export interface EdgeChamferStrategy {
   readonly tipOffset?: number
   /** DF1338: a groove's chamfer whose groove is still solid: what bounds each pass. */
   readonly slot?: SlotLimit
+  /** DF1344: what bounds the V-bit where it cuts the bevel up to a wall; absent: it does not. */
+  readonly atWall?: AtWall
 }
 
 export { FILLET_SCALLOP }
@@ -1077,6 +1086,24 @@ export function generateEdgeChamfer(
       ...(partly?.rings.has(ring) === true ? { only: partly.near } : {}),
     })
   }
+  // DF1344: straight stretches beside a wall nearer than the bevel is wide, from further in the hole
+  const atWalls =
+    reach !== undefined &&
+    around !== undefined &&
+    st.atWall !== undefined &&
+    fades &&
+    !stock &&
+    groove === undefined &&
+    levels.length === 1 &&
+    levels[0]!.length === 1
+      ? bevelsAtWalls(around, reach, op, cone, st.atWall, (p) => spots.left?.(p) === true)
+      : []
+  for (let k = 0; k < maxOf([0, ...atWalls.map((w) => w.depths.length)]); k++)
+    groups.push(
+      atWalls.flatMap((w): Group[] =>
+        k >= w.depths.length ? [] : [wallGroup(w, op.onZ - w.depths[k]!, st.direction)],
+      ),
+    )
   const total = groups.reduce((s, g) => s + g.length, 0)
   if (rough !== undefined && sideEnds !== undefined && reach === undefined && total === 0) {
     const refused = noRoughAir(input, tool.diameter)
@@ -1086,7 +1113,10 @@ export function generateEdgeChamfer(
   let done = 0
   // DF950: terraces and the cone-side levels of one loop stay down between their rings
   const staysDown =
-    groove === undefined && (rough !== undefined || bySide) && groups.every((g) => g.length <= 1)
+    groove === undefined &&
+    (rough !== undefined || bySide) &&
+    atWalls.length === 0 &&
+    groups.every((g) => g.length <= 1)
   let before: Group | undefined
   // RE7: the line of edges beside the moves from the `from`th on
   const beside: { readonly from: number; readonly line: number | undefined }[] = []
@@ -1165,7 +1195,7 @@ export function generateEdgeChamfer(
   if (before !== undefined) b.rapid(at(here, heights.clearanceHeight), 'retract')
   if (reach !== undefined) {
     const tp = toolpath(input, besideEdges(b.build(), reach, beside, op.onZ))
-    const length = Math.min(reach.length, reach.sharp + lost)
+    const length = Math.min(reach.length, Math.max(0, reach.sharp - lengthAtWalls(atWalls)) + lost)
     const steep = reach.steep >= LEAST_STRETCH ? { steep: reach.steep } : {}
     const into = deepestInWaste(tp, reach)
     return Ok({
@@ -1174,7 +1204,9 @@ export function generateEdgeChamfer(
         ? { sharp: [{ operation: op.id, length, of: reach.length, ...steep }] }
         : {}),
       ...(into > INTO_WASTE ? { intoOffcut: into } : {}),
-      ...(rough === undefined && fillet === undefined ? cutEdgesOf(op, reach, did, unlifted) : {}),
+      ...(rough === undefined && fillet === undefined
+        ? cutEdgesOf(op, reach, did, unlifted, atWalls)
+        : {}),
     })
   }
   // DF668: an edge that is not level: every fed move follows the edge's height beside it
@@ -1231,14 +1263,32 @@ interface Did {
 /** DF1167: a place was cut when the tool's axis passed this near (mm). */
 const PASSED = 0.03
 
+/** DF1344: one level of a stretch at a wall: down and up clear of the wall, across at its depth. */
+function wallGroup(w: WallStretch, z: number, direction: CutDirection): Group {
+  const climb = direction === 'climb'
+  const seg = climb ? w.way : segReverse(w.way)
+  const [entry, out] = climb ? [w.from, w.to] : [w.to, w.from]
+  return {
+    items: [{ seg }],
+    kind: 'finish',
+    z,
+    closed: false,
+    offset: 0,
+    entry,
+    post: flat([{ kind: 'line', from: segPoint(seg, 1), to: out }], z),
+    line: w.line,
+  }
+}
+
 /** DF1167: the stretches of `op`'s edges its bevel was cut on; absent when there are none. */
 function cutEdgesOf(
   op: EdgeChamferOperation,
   reach: EdgeReach,
   did: readonly Did[],
   unlifted: readonly Vec2[],
+  atWalls: readonly WallStretch[],
 ): Pick<Toolpath, 'cutEdges'> {
-  const runs = reach.cutAlong(
+  const usual = reach.cutAlong(
     (k, p) => {
       const ring = did[k]
       if (ring === undefined) return false
@@ -1251,6 +1301,7 @@ function cutEdgesOf(
     // the metal in a corner without its lift reaches a bevel's width along both edges
     (q) => unlifted.some((c) => dist(c, q) <= 2 * op.width),
   )
+  const runs = atWalls.length === 0 ? usual : withWalls(usual, atWalls)
   return runs.some((r) => r.length > 0) ? { cutEdges: [{ operation: op.id, runs }] } : {}
 }
 

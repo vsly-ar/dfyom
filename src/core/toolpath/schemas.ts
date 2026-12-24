@@ -681,6 +681,10 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
       slot: z
         .union([z.strictObject({ area: z.number() }), z.strictObject({ stepdown: z.number() })])
         .exactOptional(),
+      // DF1344: what bounds the V-bit beside a wall (edge-chamfers.md § Up to the wall)
+      atWall: z
+        .strictObject({ depth: z.number(), shank: z.number().exactOptional() })
+        .exactOptional(),
     }),
     // DF1299: the groove whose side it bevels
     groove: z
@@ -702,6 +706,11 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
         // DF1168: what of the part belongs to a fillet's edges
         own: z
           .strictObject({ of: z.instanceof(Uint32Array), runs: z.array(z.number()).readonly() })
+          .exactOptional(),
+        // DF1344: the feet of the walls beside each run
+        beside: z
+          .array(z.array(z.tuple([Vec2Schema, Vec2Schema]).readonly()).readonly())
+          .readonly()
           .exactOptional(),
       })
       .exactOptional(),
