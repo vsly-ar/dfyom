@@ -28,6 +28,8 @@ export interface SeamCase {
   readonly travel?: string
   readonly overlap?: string
   readonly params?: object
+  /** The design operations with a Roughing pass, a 10 mm end mill's. */
+  readonly rough?: readonly string[]
   /** The end mill's diameter (mm; default 6). */
   readonly diameter?: string
 }
@@ -69,6 +71,18 @@ export async function tiledPrograms(c: SeamCase) {
         planOperationId: o.id,
         passes: [{ id: `${o.id}.clear`, params: c.params }],
       })
+  if (c.rough !== undefined) {
+    const { id: tool } = (await s.run('library.tool.add', {
+      values: libraryInput({ ...flat6(), name: 'Big 10', diameter: len('10'), presets: [] }),
+    })) as { id: string }
+    for (const o of s.plan(planId).setups[0]!.operations)
+      if (o.designOperationIds.some((id) => c.rough!.includes(id)))
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: o.id,
+          passes: [{ type: 'rough', tool }],
+        })
+  }
   const setupId = s.plan(planId).setups[0]!.id
   await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: c.overlap ?? '30' } })
   await setCutting(s, [planId])

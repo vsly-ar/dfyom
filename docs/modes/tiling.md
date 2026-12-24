@@ -48,7 +48,11 @@ A tiled setup's tiles each carry the same `tile` record except `index` (stored i
 
 A plan operation in tile 2..N carries `tileOf`: the id of the operation in tile 1 it copies. All coordinates stay in the **setup frame**, which is fixed to the stock ([alignment.md § Frames](alignment.md#frames)) and identical for every tile of a group; the push is not a transform of the program, it is the next tile's **work zero** (on a mark that moved with the stock).
 
-A decorative or surface finish pass is an operation of its own only in the machining view (`<op>_perlee`), so each later tile gets a copy of it there, in tile 1's order (DF1372, `withTileDecor` in [`roughing.ts`](../../src/core/plan/passes/roughing.ts)). A **roughing pass** is not copied yet: export refuses such a tile (`materialStanding`, [DF1373](../plans/hardening.md#intake-user-feedback-goes-here)).
+**Every pass is cut in every tile (DF1372, DF1373).** A pass with an operation of its own (a Roughing pass, a decorative or slope finish, a surface finish) has it only in the machining view (`<op>_rough`). One step after all those expansions (`withTileCopies` in [`roughing.ts`](../../src/core/plan/passes/roughing.ts)) gives each later tile a copy of whatever was added to tile 1, in tile 1's order, so a new kind of pass needs nothing of its own. Before, a roughing was cut in tile 1 alone; within one stepdown even the material check was silent, and the floor stayed standing in the other tiles.
+
+- **Not made in a tiled setup, and said:** the skin pass (info `skinByHand`, [onion-skin.md](onion-skin.md#plan)), a floor pass with its own tool (error `floorTool`, [covering-finish.md](covering-finish.md)), every laser pass (error `tiled`, in each tile). Witness marks belong to the tile that cuts them.
+- **Guard:** export compares each later tile with tile 1 by itself (`tileGaps` in [`tile-gaps.ts`](../../src/core/plan/tile-gaps.ts)) and refuses one that misses an operation (`plan.tiling`, rule `tileGap`): "Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile 2".
+- **Tests:** `plan/tiled-passes.test.ts` goes over every pass type and compares the tiles' programs with one untiled program; a new type fails until it is listed.
 
 ### Layout
 

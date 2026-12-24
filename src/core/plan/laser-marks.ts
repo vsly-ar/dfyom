@@ -285,6 +285,11 @@ function laserMark(
     refuse(work.refused, `${name}: ${message}`, at)
     return done(None)
   }
+  // DF1373: a later tile's copy: its pass is tile 1's, nothing else about it is to be said
+  if (op.tileOf !== undefined) {
+    refuse('tiled', `${name}: the laser does not mark a tiled setup yet`, field)
+    return done(None)
+  }
   const noHead = plan.machine.andThen((m) => m.laser).isNone()
   // without a laser its spot and presets are not known either: say the cause, not what follows
   if (drawing.refusal !== undefined && !(noHead && drawing.refusal.rule === 'noInterval')) {

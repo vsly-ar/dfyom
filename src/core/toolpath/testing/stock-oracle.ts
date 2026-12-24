@@ -167,21 +167,28 @@ export const gcodeSweeps = (text: string): Sweep[] =>
   parseGcode(text).map((p) => ({ tool: p.tool, tp: p.toolpath }))
 
 /**
- * A program's moves per tool in stock coordinates: each tool's Z shifted by its "Z0 … below the
- * stock top" header (see cut-state.test.ts); `cones` gives the real tool by its name (the G-code
+ * A program's moves per tool change in stock coordinates: each one's Z shifted by the "Z0 … below
+ * the stock top" line before it (a tool loaded twice may be zeroed on two surfaces); `cones` gives the real tool by its name (the G-code
  * reader takes every tool for a flat end mill or a drill).
  */
 export function programCuts(
   text: string,
   cones: Readonly<Record<string, ToolpathTool>> = {},
 ): Sweep[] {
-  const below = new Map<string, number>()
-  for (const m of text.matchAll(/^\(Z0 for tool (\d+): .*?([\d.]+) below the stock top\)$/gm))
-    below.set(`T${m[1]}`, Number(m[2]))
+  const below: number[] = []
+  let said = 0
+  for (const [line, z] of text.matchAll(
+    /^\((?:DFYOM TOOL CHANGE \d+:.*|Z0 for tool \d+: .*?([\d.]+) below the stock top\))$/gm,
+  ))
+    if (line.startsWith('(Z0')) said = Number(z)
+    else {
+      below.push(said)
+      said = 0
+    }
   const names = new Map<string, string>()
   for (const m of text.matchAll(/^\(Tool (\d+): (.*?), dia /gm)) names.set(`T${m[1]}`, m[2]!)
-  return parseGcode(text).map((p) => {
-    const dz = below.get(p.tool.id) ?? 0
+  return parseGcode(text).map((p, k) => {
+    const dz = below[k] ?? 0
     const cone = cones[names.get(p.tool.id) ?? '']
     const shift = (m: Move): Move =>
       m.kind === 'drill' ? m : { ...m, to: [m.to[0], m.to[1], m.to[2] - dz] }

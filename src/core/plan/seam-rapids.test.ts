@@ -46,6 +46,13 @@ const waste: SeamCase['features'] = [
   ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(['50', '30'], '40', '40', '4') }],
 ]
 const alongY = { axis: 'y', travel: '45', overlap: '15' } as const
+const roughed: SeamCase['features'] = [
+  ['pocket', { depth: '6', shape: rect(['50', '30'], '80', '44', '5.5') }],
+]
+const bevelled: SeamCase['features'] = [
+  ...roughed,
+  ['chamfer', { edgeOf: 'pocket1', width: '2.5' }],
+]
 const adaptive = { params: { clearing: 'adaptive' } }
 
 describe('a tiled program’s rapids beside its seams (DF1346)', () => {
@@ -59,6 +66,14 @@ describe('a tiled program’s rapids beside its seams (DF1346)', () => {
     [
       'a facing whose ends are out of reach, and a finished profile',
       { features: waste, travel: '45', overlap: '12' },
+    ],
+    // DF1373: the later tiles' copies of a roughing pass
+    ['a roughed pocket', { features: roughed, rough: ['pocket1'] }],
+    ['a roughed pocket, pushed along Y', { features: roughed, rough: ['pocket1'], ...alongY }],
+    ['a roughed bevel', { features: bevelled, rough: ['chamfer1'] }],
+    [
+      'a pocket and its bevel, both roughed',
+      { features: bevelled, rough: ['pocket1', 'chamfer1'] },
     ],
   ])('%s: none meets stock', async (_, c) => {
     const programs = await tiledPrograms(c)

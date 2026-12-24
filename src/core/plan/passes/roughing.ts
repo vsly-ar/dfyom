@@ -212,7 +212,7 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
   const known = memo.get(plan)
   if (known !== undefined) return known
   const lasers = expandLasers(plan)
-  const out = withCutPasses(plan, expandSkins(expandOwnTools(lasers.plan)))
+  const out = withCutPasses(plan, withTileCopies(plan, expandSkins(expandOwnTools(lasers.plan))))
   if (lasers.uncut !== undefined) uncut.set(out, lasers.uncut)
   memo.set(plan, out)
   return out
@@ -252,8 +252,6 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
   const machined = new Set(
     plan.setups.flatMap((x) => x.operations.flatMap((o) => o.designOperationIds)),
   )
-  // DF1372: the decorative operations of each stored one, for its copies in later tiles
-  const decorated = new Map<string, PlanOperationDTO[]>()
   for (const setup of plan.setups) {
     const added: PlanOperationDTO[] = []
     const passes: PassDTO[] = []
@@ -261,12 +259,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
     for (const pass of setup.passes) {
       if (isDecorType(pass.type)) {
         if (decor(pass)) {
-          const own = decorOperations(plan, setup, pass, passes)
-          added.push(...own)
-          for (const op of own) {
-            const of = decoratedPlanOperation(op.id)!
-            decorated.set(of, [...(decorated.get(of) ?? []), op])
-          }
+          added.push(...decorOperations(plan, setup, pass, passes))
           // DF1359: a surface finish is that operation and nothing else
           for (const t of pass.targets)
             if (finishOf(plan, operationIn(setup, t.op)) !== undefined) replaced.add(t.op)
@@ -363,39 +356,55 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
         : { ...setup, operations: setup.operations.filter((o) => !replaced.has(o.id)) }
     out.setups.push(added.length === 0 ? setup : withOperations(left, added, passes))
   }
-  if (decorated.size === 0) return out
-  return { ...out, setups: out.setups.map((s) => withTileDecor(plan, out, s, decorated)) }
+  return out
 }
 
 /**
- * DF1372: a later tile's setup with the decorative operations of tile 1: a copy each (`tileOf`:
- * its passes are tile 1's), in tile 1's order; a surface finish's copy is that operation alone.
- * Doc: docs/modes/tiling.md#tile-copies-follow-tile-1
+ * DF1373: `view` with the operations its passes added to tile 1 in the later tiles too: whatever
+ * `plan` does not store in tile 1 (a roughing, a decoration, one of a pass still to come) is copied
+ * to each tile that holds a copy of its operation (`tileOf`: its passes are tile 1's), in tile 1's
+ * order. An operation that is only what its pass made of it (a surface finish) is left out as there.
+ * Doc: docs/modes/tiling.md#model
  */
-function withTileDecor(
-  plan: PlanDTO,
-  view: PlanDTO,
+function withTileCopies(plan: PlanDTO, view: PlanDTO): PlanDTO {
+  if (!plan.setups.some((s) => s.operations.some((o) => o.tileOf !== undefined))) return view
+  // the added operations of each stored one: `<op>_<what>`
+  const added = new Map<string, PlanOperationDTO[]>()
+  const place = new Map<string, number>()
+  view.setups.forEach((s) => {
+    const stored = plan.setups.find((x) => x.id === s.id)!.operations
+    s.operations.forEach((o, i) => {
+      place.set(o.id, i)
+      if (o.tileOf !== undefined || stored.some((x) => x.id === o.id)) return
+      const of = stored.find((x) => o.id.startsWith(`${x.id}_`))
+      if (of !== undefined) added.set(of.id, [...(added.get(of.id) ?? []), o])
+    })
+  })
+  if (added.size === 0) return view
+  return { ...view, setups: view.setups.map((s) => withCopiesOf(s, added, place)) }
+}
+
+function withCopiesOf(
   setup: SetupDTO,
-  decorated: ReadonlyMap<string, readonly PlanOperationDTO[]>,
+  added: ReadonlyMap<string, readonly PlanOperationDTO[]>,
+  place: ReadonlyMap<string, number>,
 ): SetupDTO {
-  if (!setup.operations.some((o) => o.tileOf !== undefined && decorated.has(o.tileOf))) return setup
-  const leader = view.setups.find((s) => s.id === setup.tile?.group)
-  const place = new Map(leader?.operations.map((o, i) => [o.id, i]))
+  if (!setup.operations.some((o) => o.tileOf !== undefined && added.has(o.tileOf))) return setup
   let last = -1
   const keyed = setup.operations.flatMap((o) => {
     if (o.tileOf === undefined) return [{ o, k: last }]
-    const finish = finishOf(plan, o) !== undefined
-    const own = (decorated.get(o.tileOf) ?? []).map((of): PlanOperationDTO => {
+    const replaced = !place.has(o.tileOf)
+    const own = (added.get(o.tileOf) ?? []).map((of): PlanOperationDTO => {
       // (a touch-off spot is of the tile it is in)
       const { zRef: _z, ...rest } = of
       return {
         ...rest,
         id: `${o.id}${of.id.slice(o.tileOf!.length)}`,
         tileOf: of.id,
-        ...(finish && o.zRef !== undefined ? { zRef: o.zRef } : {}),
+        ...(replaced && o.zRef !== undefined ? { zRef: o.zRef } : {}),
       }
     })
-    const all = finish && own.length > 0 ? own : [o, ...own]
+    const all = replaced && own.length > 0 ? own : [o, ...own]
     const out = all.map((x) => ({ o: x, k: place.get(x.tileOf!) ?? last }))
     last = Math.max(last, ...out.map((x) => x.k))
     return out

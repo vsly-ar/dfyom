@@ -20,6 +20,7 @@ import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
+import { tileGaps } from '../plan/tile-gaps'
 import {
   focusCountsFrom,
   laserMarks,
@@ -323,6 +324,19 @@ export async function exportPlan(
   if (chosen.isErr()) return Err(chosen.unwrapErr().withContext(where, { planId }))
   const setup = chosen.unwrap().setup
   const setupIndex = plan.setups.findIndex((s) => s.id === setup.id)
+  // DF1373: what tile 1 cuts and this tile has no copy of is never left out without a word
+  const gaps = tileGaps(whole.dto, setup.id).map(({ planOperationId, label }) => ({
+    path: [planOperationId],
+    rule: 'tileGap',
+    message: `${label} is cut in tile 1 but missing in ${setup.name}`,
+    params: { setupId: setup.id, operation: label },
+  }))
+  if (gaps[0] !== undefined)
+    return fail('plan.tiling', gaps[0].message, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: gaps,
+    })
   // only this setup's findings block its program (as plan.toolpath.generate per operation)
   const inputs = planOperationInputs(
     doc,

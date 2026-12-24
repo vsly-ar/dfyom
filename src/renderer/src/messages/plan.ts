@@ -3483,6 +3483,7 @@ export const FINDING_TITLES: Readonly<
       stepUnderPitch: 'Push under one hole pitch',
       stepToPitch: 'Push in whole hole pitches',
       tabOnBoundary: 'Tab on a tile boundary',
+      tileGap: 'Pass missing in a tile',
     },
   },
   'plan.workholding.none': { default: 'No workholding' },

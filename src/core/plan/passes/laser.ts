@@ -125,8 +125,10 @@ export function expandLasers(plan: PlanDTO): LaserView {
   const { units, kept } = undrawnUnits(plan, works)
   for (const id of kept) works.set(id, { ...works.get(id)!, refused: 'keepsCut' })
   const setups = plan.setups.map((s) => {
-    if (!s.passes.some((p) => isLaserWorkType(p.type))) return s
     const workOf = (o: PlanOperationDTO) => works.get(o.tileOf ?? o.id)
+    // (a later tile stores no passes: its copy of a drawn operation is refused there too, DF1373)
+    const drawnCopy = (o: PlanOperationDTO) => o.tileOf !== undefined && workOf(o)?.instead === true
+    if (!s.passes.some((p) => isLaserWorkType(p.type)) && !s.operations.some(drawnCopy)) return s
     const instead = new Set(s.operations.filter((o) => workOf(o)?.instead).map((o) => o.id))
     const milled = s.operations.filter((o) => !instead.has(o.id) && !isLaserMark(o))
     const passes: PassDTO[] = []
