@@ -50,6 +50,11 @@ export interface WorkerControl {
   readonly progress: (p: JobProgress) => void
   /** Absent for automatic evaluations: they never pause. */
   readonly pause?: PauseState
+  /**
+   * Nobody waits for it: it gives the lane to any other task, also while it runs, and starts again
+   * after it. Doc: docs/architecture/workers.md#background-tasks
+   */
+  readonly background?: true
 }
 
 /** Inside the worker (or inline in the fake). */
@@ -288,6 +293,10 @@ export const JobInfoSchema = z.object({
   pausable: z.literal(false).optional().describe('Present when job.pause is refused'),
   progress: JobProgressSchema.optional(),
   startRevision: z.number().describe('Revision when the job started'),
+  ready: z
+    .unknown()
+    .optional()
+    .describe('While it still runs: the result, usable now; the rest only adds to it'),
   outcome: ResultWireSchema.optional().describe(
     'Only once finished: { ok: true, value } or { ok: false, error }',
   ),
@@ -302,6 +311,7 @@ function jobInfo(j: JobHandle): z.output<typeof JobInfoSchema> {
     ...(j.pausable ? {} : { pausable: false as const }),
     ...(j.progress === undefined ? {} : { progress: j.progress }),
     startRevision: j.startRevision,
+    ...(outcome !== undefined || j.ready === undefined ? {} : { ready: j.ready }),
     ...(outcome === undefined ? {} : { outcome: toDataWire(outcome) }),
   }
 }
@@ -362,11 +372,13 @@ export interface JobHandle<R = unknown> {
   onProgress(listener: (p: JobProgress) => void): () => void
   /** Settles when the job finishes; aborted jobs end in `op.aborted`. */
   readonly result: AsyncAppResult<R>
+  /** What the job gave as ready (`JobContext.ready`), also after it finished; else undefined. */
+  readonly ready: unknown
   /** The result once finished (readable synchronously, for `job.get`). */
   readonly outcome: AppResult<R> | undefined
 }
 
-export type JobLifecycle = 'started' | 'paused' | 'resumed' | 'finished'
+export type JobLifecycle = 'started' | 'paused' | 'resumed' | 'ready' | 'finished'
 
 export interface JobOptions {
   readonly id: string
@@ -374,6 +386,8 @@ export interface JobOptions {
   readonly progressIntervalMs: number
   /** Called on each lifecycle transition (the dispatcher logs them). */
   readonly onLifecycle: (state: JobLifecycle, outcome?: AppResult<unknown>) => void
+  /** Subscribes to the document after every commit (`JobContext.onDocument`). */
+  readonly onDocument: (listener: (doc: ProjectDoc) => void) => () => void
 }
 
 /** A job run in-process; heavy work inside goes through `ctx.services.workers`. */
@@ -386,6 +400,9 @@ export class JobRun<R = unknown> implements JobHandle<R> {
   private currentState: JobState = 'running'
   private finalOutcome: AppResult<R> | undefined
   private latest: JobProgress | undefined
+  private readyValue: unknown
+  /** The handler's `onDocument` subscriptions, ended with the job. */
+  private readonly docSubscriptions: (() => void)[] = []
   private lastEmitMs = Number.NEGATIVE_INFINITY
   private readonly listeners = new Set<(p: JobProgress) => void>()
   private readonly pauseListeners = new Set<(paused: boolean) => void>()
@@ -440,6 +457,18 @@ export class JobRun<R = unknown> implements JobHandle<R> {
         if (paused) this.pause()
         else this.resume()
       },
+      ready: (value) => {
+        if (this.readyValue !== undefined || this.currentState === 'finished') return
+        // an abort that came first wins: the job ends aborted
+        if (this.controller.signal.aborted) return
+        this.readyValue = value
+        this.opts.onLifecycle('ready')
+      },
+      onDocument: (listener) => {
+        const off = opts.onDocument(listener)
+        this.docSubscriptions.push(off)
+        return off
+      },
     }
     this.result = started.then(() => this.execute(doc, args, jobCtx))
   }
@@ -454,6 +483,10 @@ export class JobRun<R = unknown> implements JobHandle<R> {
 
   get progress(): JobProgress | undefined {
     return this.latest
+  }
+
+  get ready(): unknown {
+    return this.readyValue
   }
 
   get outcome(): AppResult<R> | undefined {
@@ -563,7 +596,9 @@ export class JobRun<R = unknown> implements JobHandle<R> {
       this.name,
     )
     const abortedErr = result.isErr() && result.unwrapErr().code === 'op.aborted'
-    if (this.controller.signal.aborted && !abortedErr)
+    // (after `ready` the abort stopped only what followed: the handler's result says so)
+    const kept = this.readyValue !== undefined && result.isOk()
+    if (this.controller.signal.aborted && !abortedErr && !kept)
       result = fail('op.aborted', `${this.name} was aborted`, {
         where: this.name,
         data: { jobId: this.id },
@@ -571,6 +606,7 @@ export class JobRun<R = unknown> implements JobHandle<R> {
     this.currentState = 'finished'
     this.finalOutcome = result
     this.pauseListeners.clear()
+    for (const off of this.docSubscriptions.splice(0)) off()
     this.pauseHandler = undefined
     this.opts.onLifecycle('finished', result)
     return result

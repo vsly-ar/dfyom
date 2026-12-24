@@ -4,6 +4,7 @@
  *
  * Ports keep src/core headless: each process injects its own implementations.
  */
+import type { ProjectDoc } from '../project/document'
 import type { EntryPoint } from '../../shared/boundary'
 import type { Library } from '../library/library'
 import type { ProjectSession } from '../project/storage'
@@ -188,6 +189,18 @@ export interface JobContext extends CommandContext {
    * usual. A no-op for other policies or a finished job. Doc: docs/architecture/commands.md#pausing-a-job
    */
   readonly adoptPause: (paused: boolean) => void
+  /**
+   * `value` is the result as far as it matters: what is still done after it improves nothing the
+   * caller waits for. The job runs on (`state: 'running'`, `job.get` carries `ready`), and an abort
+   * from now on ends it with the handler's own `Ok`. Once per job.
+   * Doc: docs/architecture/commands.md#ready-before-finished
+   */
+  readonly ready: (value: unknown) => void
+  /**
+   * Called with the document after every commit (undo and redo too), inside it: keep it short.
+   * Returns the unsubscribe; the job's end unsubscribes too.
+   */
+  readonly onDocument: (listener: (doc: ProjectDoc) => void) => () => void
 }
 
 /** Holds and resumes a job's work (`JobContext.onPause`). */

@@ -238,6 +238,86 @@ describe('jobs', () => {
 })
 
 // Pause policies (hardening DF82): docs/architecture/commands.md#pausing-a-job
+// docs/architecture/commands.md#ready-before-finished
+describe('a job that is ready before it is finished', () => {
+  function early() {
+    const s = stepper()
+    const docs: string[] = []
+    const events: ActionEvent[] = []
+    const job = defineCommand({
+      kind: 'job',
+      name: 'plan.toolpath.generate',
+      summary: 'Generate toolpaths (test job).',
+      title: () => 'Generate toolpaths',
+      machine: false,
+      args: z.object({}),
+      result: z.object({ rest: z.string() }),
+      async run(_doc, _args, ctx) {
+        ctx.onDocument((doc) => void docs.push(doc.name))
+        await s.wait()
+        ctx.ready({ rest: 'running' })
+        await s.wait()
+        return Ok({ rest: ctx.signal.aborted ? 'stopped' : 'done' })
+      },
+    })
+    const d = createDispatcher({
+      registry: expectOk(createRegistry({ commands: [renameProject, job], queries: [getProject] })),
+      doc: newProjectDoc({ name: 'A', unitSystem: 'mm' }),
+      ids: fakeIds(),
+    })
+    d.log.subscribe({}, (e) => void events.push(e))
+    const start = async () =>
+      (expectOk(await d.dispatch('plan.toolpath.generate', {}, ui)).value as { jobId: string })
+        .jobId
+    const info = (jobId: string) =>
+      expectOk(d.query('job.get', { jobId }, ui)).value as Record<string, unknown>
+    const states = () => events.flatMap((e) => (e.type === 'job' ? [e.state] : []))
+    return { s, d, start, info, states, docs }
+  }
+
+  it('job.get carries the result while it runs on; its end has the full one', async () => {
+    const x = early()
+    const jobId = await x.start()
+    expect(x.info(jobId)).not.toHaveProperty('ready')
+    await x.s.step()
+    expect(x.info(jobId)).toMatchObject({ state: 'running', ready: { rest: 'running' } })
+    expect(x.states()).toEqual(['started', 'ready'])
+    await x.s.step()
+    expect(expectOk(await x.d.job(jobId).unwrap().result)).toEqual({ rest: 'done' })
+    expect(x.info(jobId)).toMatchObject({ state: 'finished' })
+    expect(x.info(jobId)).not.toHaveProperty('ready')
+    expect(x.states()).toEqual(['started', 'ready', 'finished'])
+  })
+
+  it('aborted before ready it is aborted; after it the result it has counts', async () => {
+    const x = early()
+    const a = await x.start()
+    await x.d.dispatch('job.abort', { jobId: a }, ui)
+    await x.s.step()
+    expect(x.info(a)).not.toHaveProperty('ready')
+    await x.s.step()
+    expectErrCode(await x.d.job(a).unwrap().result, 'op.aborted')
+    const b = await x.start()
+    await x.s.step()
+    await x.d.dispatch('job.abort', { jobId: b }, ui)
+    await x.s.step()
+    expect(expectOk(await x.d.job(b).unwrap().result)).toEqual({ rest: 'stopped' })
+  })
+
+  it('onDocument follows commits and undo until the job ends', async () => {
+    const x = early()
+    const jobId = await x.start()
+    expectOk(await x.d.dispatch('project.name.update', { name: 'B' }, ui))
+    expectOk(await x.d.dispatch('history.undo', {}, ui))
+    expect(x.docs).toEqual(['B', 'A'])
+    await x.s.step()
+    await x.s.step()
+    await x.d.job(jobId).unwrap().result
+    expectOk(await x.d.dispatch('project.name.update', { name: 'C' }, ui))
+    expect(x.docs).toEqual(['B', 'A'])
+  })
+})
+
 describe('job pause policies', () => {
   /** A job with `policy`; `hold`/`resume` count the handler calls, `release` ends it. */
   function policySetup(pause: 'refuse' | 'handled', holdFails = false) {

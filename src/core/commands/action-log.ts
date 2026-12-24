@@ -40,7 +40,8 @@ export type ActionEventBody =
       readonly jobId: string
       /** Name of the job command. */
       readonly name: string
-      readonly state: 'started' | 'paused' | 'resumed' | 'finished'
+      /** `ready`: the result is there, the job works on (commands.md#ready-before-finished). */
+      readonly state: 'started' | 'paused' | 'resumed' | 'ready' | 'finished'
       /** Only on `finished`. */
       readonly outcome?: ResultWire<unknown>
     }

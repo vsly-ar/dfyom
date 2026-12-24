@@ -135,7 +135,11 @@ interface Active {
   remainingMs: number
   timerStartedAt: number
   graceTimer: unknown
+  /** Told to stop for a task somebody waits for: it runs again from the queue. */
+  yielding: boolean
 }
+
+const aborted = (r: AppResult<unknown>): boolean => r.isErr() && r.unwrapErr().code === 'op.aborted'
 
 interface LaneState {
   readonly name: Lane
@@ -385,7 +389,8 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
       },
       'task finished',
     )
-    settle(a.pending, result)
+    if (a.yielding && !a.pending.settled && aborted(result)) enqueue(lane, a.pending, true)
+    else settle(a.pending, result)
     // recycling (docs/architecture/workers.md#wasm-lifetime)
     if (s.liveObjects !== undefined && s.liveObjects > 0) {
       log.error({ worker: slot.id, liveObjects: s.liveObjects }, 'solid objects leaked: recycling')
@@ -437,6 +442,28 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
     pump(lane)
   }
 
+  // ── background tasks (docs/architecture/workers.md#background-tasks) ─────────────────────────
+
+  const isBackground = (p: Pending) => p.ctl.background === true
+
+  /** FIFO, the background tasks after all others; `first`: before the other background tasks. */
+  function enqueue(lane: LaneState, p: Pending, first = false): void {
+    const at = isBackground(p) && !first ? -1 : lane.queue.findIndex(isBackground)
+    if (at < 0) lane.queue.push(p)
+    else lane.queue.splice(at, 0, p)
+  }
+
+  /**
+   * The running background task stops at its next step for a task somebody waits for. No grace:
+   * a slow step only makes that task wait, the worker stays.
+   */
+  function yieldLane(lane: LaneState): void {
+    const a = lane.active
+    if (a === undefined || a.yielding || a.pending.settled || !isBackground(a.pending)) return
+    a.yielding = true
+    setRunState(a.control, RUN_STATE.abort)
+  }
+
   // ── running ──────────────────────────────────────────────────────────────────────────────
 
   function pump(lane: LaneState): void {
@@ -474,6 +501,7 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
       remainingMs: p.task.timeoutMs,
       timerStartedAt: 0,
       graceTimer: undefined,
+      yielding: false,
     }
     lane.active = a
     slot.handle.setIdle(false)
@@ -482,7 +510,7 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
       if (pause.paused) setRunState(control, RUN_STATE.pause)
       p.cleanup.push(
         pause.onChange((paused) => {
-          if (lane.active !== a || p.settled) return
+          if (lane.active !== a || p.settled || a.yielding) return
           if (paused) {
             setRunState(control, RUN_STATE.pause)
             stopTimer(a)
@@ -590,7 +618,8 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
         }
         ctl.signal.addEventListener('abort', onAbort, { once: true })
         p.cleanup.push(() => ctl.signal.removeEventListener('abort', onAbort))
-        lane.queue.push(p)
+        enqueue(lane, p)
+        if (!isBackground(p)) yieldLane(lane)
         pump(lane)
       })
     },

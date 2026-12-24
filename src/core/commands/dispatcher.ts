@@ -381,7 +381,8 @@ class ProjectDispatcher implements Dispatcher {
   private runningApplyJobs(): string[] {
     return [...this.applyRuns.values()].filter((id) => {
       const j = this.runs.get(id)
-      return j !== undefined && j.state !== 'finished'
+      // (a ready one only adds to its result: nothing waits for it)
+      return j !== undefined && j.state !== 'finished' && j.ready === undefined
     })
   }
 
@@ -687,6 +688,9 @@ class ProjectDispatcher implements Dispatcher {
     return { ...done, revision: this.rev, applied: applied.unwrap().value as ApplyOutcome }
   }
 
+  /** Jobs that follow the document (`JobContext.onDocument`). */
+  private readonly docListeners = new Set<(doc: ProjectDoc) => void>()
+
   /** Whether a job of the last Apply failed (then an Apply with nothing pending retries). */
   private failedApplyJobs(): boolean {
     return this.lastApplyJobIds.some((id) => {
@@ -949,6 +953,7 @@ class ProjectDispatcher implements Dispatcher {
       const [root, id] = p.path
       this.touched.set(`${String(root)}/${id === undefined ? '*' : String(id)}`, by)
     }
+    for (const l of [...this.docListeners]) l(next)
   }
 
   /** `job.resume` of a job whose command is a machine command: that command, else undefined. */
@@ -1066,6 +1071,10 @@ class ProjectDispatcher implements Dispatcher {
       id: jobId,
       startRevision: this.rev,
       progressIntervalMs: this.progressIntervalMs,
+      onDocument: (listener) => {
+        this.docListeners.add(listener)
+        return () => void this.docListeners.delete(listener)
+      },
       onLifecycle: (state, outcome) => {
         this.emit(ctx.source, {
           type: 'job',

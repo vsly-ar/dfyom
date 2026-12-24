@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { AppError } from '../../shared/errors/app-error'
-import { Err, Ok, toWire, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, toWire, type AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import type { PauseState, Timers } from '../commands/context'
 import type { Lane, WorkerTask } from '../commands/jobs'
@@ -106,7 +106,7 @@ function setup(over: Partial<PoolOptions> = {}) {
   const start = <I, O>(
     t: WorkerTask<I, O>,
     input: I,
-    ctl: { signal?: AbortSignal; pause?: PauseState } = {},
+    ctl: { signal?: AbortSignal; pause?: PauseState; background?: true } = {},
   ) => {
     let out: AppResult<O> | undefined
     const ac = new AbortController()
@@ -115,6 +115,7 @@ function setup(over: Partial<PoolOptions> = {}) {
         signal: ctl.signal ?? ac.signal,
         progress: () => {},
         ...(ctl.pause === undefined ? {} : { pause: ctl.pause }),
+        ...(ctl.background === undefined ? {} : { background: ctl.background }),
       })
       .then((r) => (out = r))
     return { promise, abort: () => ac.abort(), settled: () => out }
@@ -231,6 +232,88 @@ describe('worker pool', () => {
     expect(expectOk(await b.promise)).toBe(2)
     w.events.exit(1) // the terminated worker's exit is ignored
     expect(s.workers).toHaveLength(2)
+  })
+
+  // docs/architecture/workers.md#background-tasks
+  describe('background tasks', () => {
+    const background = { background: true } as const
+    const aborted = fail('op.aborted', 'aborted')
+
+    it('wait behind every other task, and run in their own order', async () => {
+      const s = setup()
+      s.start(tp, 1)
+      s.start(tp, 10, background)
+      s.start(tp, 11, background)
+      s.start(tp, 2)
+      const w = s.workers[0]!
+      s.ready(w)
+      for (const n of [1, 2, 10, 11]) {
+        expect(s.lastRun(w).input).toBe(n)
+        s.reply(w, Ok(n))
+      }
+    })
+
+    it('a running one gives way at its next step, then starts again before the others', async () => {
+      const s = setup()
+      const a = s.start(tp, 10, background)
+      const b = s.start(tp, 11, background)
+      const w = s.workers[0]!
+      s.ready(w)
+      const control = new Int32Array(s.lastRun(w).control)
+      const c = s.start(tp, 1)
+      const d = s.start(tp, 2)
+      expect(Atomics.load(control, 0)).toBe(2)
+      s.clock.advance(900) // a slow step: the worker stays, the task it gives way to waits
+      expect(w.terminated).toBe(false)
+      s.reply(w, aborted)
+      await settle()
+      expect(a.settled()).toBeUndefined()
+      expect(s.lastRun(w).input).toBe(1)
+      s.reply(w, Ok(1))
+      expect(s.lastRun(w).input).toBe(2)
+      s.reply(w, Ok(2))
+      expect(s.lastRun(w).input).toBe(10)
+      expect(new Int32Array(s.lastRun(w).control)[0]).toBe(0)
+      s.reply(w, Ok(10))
+      s.reply(w, Ok(11))
+      expect(expectOk(await a.promise)).toBe(10)
+      expect(expectOk(await b.promise)).toBe(11)
+      expect(expectOk(await c.promise)).toBe(1)
+      expect(expectOk(await d.promise)).toBe(2)
+    })
+
+    it('one that finished before it saw the request keeps its result', async () => {
+      const s = setup()
+      const a = s.start(tp, 10, background)
+      const w = s.workers[0]!
+      s.ready(w)
+      s.start(tp, 1)
+      s.reply(w, Ok(10))
+      expect(expectOk(await a.promise)).toBe(10)
+      expect(s.lastRun(w).input).toBe(1)
+    })
+
+    it('aborted while it gives way or waits again, it does not come back', async () => {
+      const s = setup()
+      const a = s.start(tp, 10, background)
+      const w = s.workers[0]!
+      s.ready(w)
+      s.start(tp, 1)
+      a.abort()
+      await settle()
+      expectErrCode(a.settled()!, 'op.aborted')
+      s.reply(w, aborted)
+      s.reply(w, Ok(1))
+      expect(s.runs(w)).toHaveLength(2)
+      const b = s.start(tp, 11, background)
+      s.start(tp, 2)
+      s.reply(w, aborted)
+      b.abort()
+      await settle()
+      expectErrCode(b.settled()!, 'op.aborted')
+      s.reply(w, Ok(2))
+      expect(s.lastRun(w).input).toBe(2)
+    })
   })
 
   it('abort while queued removes the task without touching the worker', async () => {
