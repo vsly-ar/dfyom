@@ -9,6 +9,9 @@ pass rough
   arc ramp
   arc cut
   arc cut
+  line link
+  arc cut
+  arc cut
 pass finish
   line link
   arc cut

@@ -433,10 +433,12 @@ describe('generateEdgeChamfer (E4a)', () => {
     expect(view(edgeChamferPasses({ width: 3, angle: 90 }, { diameter: 6 }))).toEqual([
       [[0, 3, true]],
     ])
-    // c = 2, cusp 1, Δ = 1: three levels, each from the edge out to the bevel ring
+    // c = 2, cusp 1, Δ = 1: three levels, each from the edge out to the bevel ring; the rings close
+    // enough that their cusps leave the body of the next level room (DF1343)
     expect(view(edgeChamferPasses({ width: 3, angle: 90 }, { diameter: 4 }))).toEqual([
       [
         [0, 1, false],
+        [-1, 1, false],
         [-2, 1, true],
       ],
       [

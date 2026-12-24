@@ -1,5 +1,5 @@
 toolpath op-hole1_countersink tool cm6.35 S16000
-stats cut 259.0655 rapid 21.72 s 21.1831
+stats cut 286.9628 rapid 21.72 s 23.2754
 pass rough
   rapid 15 11.8 10
   rapid 15 11.8 2
@@ -10,6 +10,9 @@ pass rough
   arc 15 11.8 -1.24 c 15 15 ccw F800
   arc 15 18.2 -1.24 c 15 15 ccw F800
   arc 15 11.8 -1.24 c 15 15 ccw F800
+  line 15 10.56 -1.24 F800
+  arc 15 19.44 -1.24 c 15 15 ccw F800
+  arc 15 10.56 -1.24 c 15 15 ccw F800
 pass finish
   line 15 9.32 -1.24 F800
   arc 15 20.68 -1.24 c 15 15 ccw F800

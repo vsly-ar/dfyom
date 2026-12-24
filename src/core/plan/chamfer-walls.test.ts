@@ -310,8 +310,10 @@ describe('a bevel in levels beside a wall (DF680)', () => {
     )
     expect(r.errors).toEqual([])
     // the point 0.5 mm below the bevel's line, in the hole, at 3.72 · √(i / 5); then with the cone's
-    // widest part 0.1 of its height over the face
+    // widest part 0.1 of its height over the face. The third layer goes over 0.5 mm across with the
+    // cone full, so it takes two passes (DF1343)
     const z = [1, 2, 3, 4, 5].map((i) => -0.5 - 3.72 * Math.sqrt(i / 5))
+    z.splice(2, 0, (z[1]! + z[2]!) / 2)
     expect(depths(r.toolpath!).map((v) => +v.toFixed(4))).toEqual(
       [...z, -3.175 * 0.9].map((v) => +v.toFixed(4)),
     )

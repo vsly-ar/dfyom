@@ -126,9 +126,10 @@ describe('chamfer in levels (DF142)', () => {
 
   it('the M6 countersink with a 1/4" V-bit: three levels from the hole out to the cone', () => {
     // width 3.72, c = 3.175, cusp 1.5875, Δ = 1.5875 → 3 levels of 1.24 mm; the edge ring and
-    // the bevel ring (2.48 then 1.24 into the material, within c), then the one ring
+    // the bevel ring (2.48 then 1.24 into the material), with one between them on the first level (no
+    // further apart than a level is deep, DF1343), then the one ring
     const levels = chamferLevels(m6(), vbit)
-    expect(levels.map((l) => l.length)).toEqual([2, 2, 1])
+    expect(levels.map((l) => l.length)).toEqual([3, 2, 1])
     expect(levels.map((l) => l[0]!.depth)).toEqual(
       [1.24, 2.48, 3.72].map((v) => expect.closeTo(v, 9)),
     )

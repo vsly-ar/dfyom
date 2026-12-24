@@ -7,7 +7,7 @@
  *
  * Pure float64, headless: runs with the toolpath in the compute worker.
  */
-import { flankLayer, fluteAboveCone, type Cone } from '../geometry/chamfer-recess'
+import { flankLayer, flankSteps, fluteAboveCone, type Cone } from '../geometry/chamfer-recess'
 import { overlap, type Along } from '../geometry/cut-stretches'
 import type { FootSegment } from '../geometry/edge-walls'
 import type { Vec2 } from '../geometry/model'
@@ -48,8 +48,6 @@ export interface WallStretch {
 const KEEP = 0.02
 /** It comes down and goes up this far off the wall (mm). */
 const ASIDE = 1
-/** Each level takes at most this much more across the flank (mm), so little stands over the cone. */
-const LAYER = 0.5
 /** Places are asked this often (mm). */
 const STEP = 0.1
 /** An end without room beside it is moved in by up to this (mm). */
@@ -161,13 +159,12 @@ export function bevelsAtWalls(
  * The tip depths from one place whose point stands `out` in the air off the edge and whose cone
  * reaches `reach` into the material: first down to the cone's widest part at the face, which takes
  * the triangle under its flank, then `over` deeper. No pass takes more than `layer` (mm² across the
- * edge, what the feeds are made for), nor more than `LAYER` across the flank with the cone full.
+ * edge, what the feeds are made for), nor goes too far across the flank (`flankSteps`).
  */
 function levelsAt(out: number, reach: number, over: number, t: number, layer: number): number[] {
-  const passes = (area: number) => Math.max(1, Math.ceil(area / layer - 1e-9))
   const [first, high] = [out / t, reach / t]
-  const down = passes((reach * high) / 2)
-  const deeper = Math.max(passes(reach * over), Math.ceil((over * t) / LAYER - 1e-9))
+  const down = flankSteps((reach * high) / 2, layer)
+  const deeper = flankSteps(reach * over, layer, over * t)
   return [
     ...Array.from({ length: down }, (_, i) => first + high * Math.sqrt((i + 1) / down)),
     ...Array.from({ length: deeper }, (_, i) => first + high + (over * (i + 1)) / deeper),

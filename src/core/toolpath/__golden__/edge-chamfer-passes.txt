@@ -1,5 +1,5 @@
 toolpath op-chamfer1 tool cm4 S16000
-stats cut 773.9291 rapid 102 s 68.2957
+stats cut 912.2123 rapid 122 s 80.4939
 pass rough
   rapid 30 8 10
   rapid 30 8 2
@@ -10,7 +10,21 @@ pass rough
   line 10 8 -1 F800
   line 30 8 -1 F800
   rapid 30 8 10
+  rapid 30 8 2
+  line 30 8 -1 F200
+  line 30 7 -1 F800
+  line 50 7 -1 F800
+  arc 51 8 -1 c 50 8 ccw F800
+  line 51 32 -1 F800
+  arc 50 33 -1 c 50 32 ccw F800
+  line 10 33 -1 F800
+  arc 9 32 -1 c 10 32 ccw F800
+  line 9 8 -1 F800
+  arc 10 7 -1 c 10 8 ccw F800
+  line 30 7 -1 F800
+  rapid 30 7 10
 pass finish
+  rapid 30 8 10
   rapid 30 8 2
   line 30 8 -1 F200
   line 30 6 -1 F800

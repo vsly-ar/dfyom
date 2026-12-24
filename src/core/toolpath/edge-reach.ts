@@ -156,11 +156,19 @@ export class EdgeReach {
   private readonly solid: readonly Floor[]
   private readonly shank: Floor
   /**
-   * DF1341: over the finished part a cone as wide as the deepest ring's bevel, for the rings whose
-   * cone ends below the face (deeper than `cone`): what the levels above leave at the end of a stretch
-   * rises like the cone, and the shank may not stand in it.
+   * DF1341: for the rings whose cone ends below the face (deeper than `cone`), over the finished part
+   * a cone that goes on up to the face: what the levels above leave at the end of a stretch rises like
+   * it, and the shank may not stand in it. DF1347: one per depth (`floors`), so that each level goes on
+   * further than the one below it, which comes down where it cut. `off`: the deepest's more radius.
    */
-  private readonly whole: (Floor & { readonly cone: number; readonly off: number }) | undefined
+  private readonly whole:
+    | {
+        readonly cone: number
+        readonly off: number
+        readonly deepest: number
+        readonly floors: Map<number, Floor>
+      }
+    | undefined
   private readonly reached: (readonly Reached[])[]
   private readonly tolerance: number
   /** The edge's highest point. */
@@ -208,10 +216,10 @@ export class EdgeReach {
     this.whole =
       tool.inLevels === true && off > 1e-6
         ? {
-            floor: new TipFloor(edges.part, { ...tool, radius: tool.radius + off }),
-            lift: 0,
             cone: (tool.radius - tool.tip) * tool.rise,
             off,
+            deepest: deep,
+            floors: new Map(),
           }
         : undefined
     const own = this.withRoom(edges.runs.map((r, i) => this.stretchesOf(r, i, stands)))
@@ -384,9 +392,15 @@ export class EdgeReach {
 
   /** DF1341: the lowest the tip of a ring `depth` deep may stand over `p` for its shank. */
   private shankFloor(p: Vec2, depth: number): number {
-    return this.whole === undefined || depth <= this.whole.cone + 1e-6
-      ? -Infinity
-      : lowest([this.whole], p)
+    const { whole, tool } = this
+    if (whole === undefined || depth <= whole.cone + 1e-6) return -Infinity
+    let floor = whole.floors.get(depth)
+    if (floor === undefined) {
+      const profile = { ...tool, radius: tool.tip + depth / tool.rise }
+      floor = { floor: new TipFloor(this.edges.part, profile), lift: 0 }
+      whole.floors.set(depth, floor)
+    }
+    return lowest([floor], p)
   }
 
   /**
@@ -675,7 +689,8 @@ export class EdgeReach {
   /**
    * The stretches of the run `segs` that are cut, `depth` below the edge. `fade`: where one ends at
    * something it may not enter, the tool goes on along the ring as high as the tip floor asks, up to
-   * the face, so the bevel fades out.
+   * the face, so the bevel fades out. `airEnds`: whether the run starts and ends with a run-out past a
+   * convex corner, which is kept though the nearest edge there is the next side's (DF1343).
    */
   split(
     segs: readonly Seg[],
@@ -683,6 +698,7 @@ export class EdgeReach {
     depth: number,
     fade: boolean,
     onZ: number,
+    airEnds: readonly [boolean, boolean] = [false, false],
   ): Stretch[] {
     type Piece = { readonly seg: Seg; readonly state: State }
     const pieces: Piece[] = segs.flatMap((s) => {
@@ -734,6 +750,10 @@ export class EdgeReach {
     const kept = groups.map((g, i): number | undefined => {
       if (isCut(g.state)) return lineOf(g.state)
       if (g.state === 'off' || n === 1) return undefined
+      const inner = [i === 0 && airEnds[0] ? 1 : 0, i === n - 1 && airEnds[1] ? -1 : 0]
+        .map((k) => (k === 0 || closed ? undefined : groups[i + k]!.state))
+        .find((s) => s !== undefined && isCut(s))
+      if (inner !== undefined) return lineOf(inner)
       const [x, y] = [beside(i, -1)?.state, beside(i, 1)?.state]
       if (x === undefined || y === undefined || !isCut(x) || !isCut(y)) return undefined
       if (g.segs.reduce((l, q) => l + segLength(q), 0) > AIR_PASS) return undefined
@@ -786,6 +806,12 @@ export class EdgeReach {
     const out: Seg3[] = []
     let z = onZ - depth
     let went = 0
+    // DF1347: a level goes on further than the one below it, whose shank comes down there
+    const { whole } = this
+    const most =
+      whole === undefined
+        ? FADE_MOST * depth
+        : FADE_MOST * whole.deepest + FADE_AHEAD * (whole.deepest - depth)
     // the last piece: where on its segment it starts
     let from = 0
     for (const s of segs) {
@@ -801,7 +827,7 @@ export class EdgeReach {
           return out
         went += l / n
         // a wall over the cone: nothing more to cut beside it
-        if (up > onZ || (up - z) * n > 2 * l || went > FADE_MOST * depth) return out
+        if (up > onZ || (up - z) * n > 2 * l || went > most) return out
         const last = out.at(-1)
         const steady =
           k > 1 && last !== undefined && Math.abs(last.z1 - last.z0) < 1e-6 && up - z < 1e-6
@@ -841,6 +867,8 @@ const meet = (a: Vec3, b: Vec3): boolean =>
 /** The steps of a fade, and its longest way (× the bevel's depth). */
 const FADE_STEP = 0.1
 const FADE_MOST = 4
+/** In levels, how much longer per mm a level lies above the deepest. */
+const FADE_AHEAD = 2
 
 /** Where in `lo`…`hi` `ok` stops being `now`. */
 function changeOf(ok: (u: number) => boolean, lo: number, hi: number, now: boolean): number {

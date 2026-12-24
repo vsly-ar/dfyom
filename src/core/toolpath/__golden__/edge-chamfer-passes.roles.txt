@@ -9,7 +9,21 @@ pass rough
   line cut
   line cut
   rapid retract
+  rapid approach
+  line plunge
+  line leadIn
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  rapid retract
 pass finish
+  rapid traverse
   rapid approach
   line plunge
   line leadIn
