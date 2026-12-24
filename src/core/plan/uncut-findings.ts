@@ -10,7 +10,8 @@ import type { PlanOperationInput } from './inputs'
 import { namedPlanMessages } from './labels'
 import type { LoadedPlan } from './plan'
 import { ownerFindings } from './passes/roughing'
-import { regionFindings, type PathOf } from './region-uncut'
+import type { PathOf } from './cleared-elsewhere'
+import { regionFindings } from './region-uncut'
 import { shapeFindings } from './shape-findings'
 import { isUncut, uncutPlaces } from './uncut-places'
 import { unmachinedFindings } from './workholding/findings'
@@ -33,14 +34,14 @@ export function setupUncutFindings(
     ...folded(
       splitDismissed(
         ownerFindings(
-          shapeFindings(plan, port).filter(
+          shapeFindings(plan, port, pathOf).filter(
             (w) => isUncut(w) && w.planOperationId !== undefined && own.has(w.planOperationId),
           ),
         ),
         plan.dto.dismissed,
       ).active,
     ),
-    ...unmachinedFindings(plan, inputs, port),
+    ...unmachinedFindings(plan, inputs, port, pathOf),
   ]
 }
 

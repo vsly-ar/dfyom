@@ -321,7 +321,7 @@ The standing-material check counts only what the tool can reach, so a whole regi
 
 | Rule (`plan.restMaterial`, warning) | When                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `regionUncut`                       | The tool does not enter the region, and no other operation of the plan cuts at least half of it  |
+| `regionUncut`                       | The tool does not enter the region, and no other operation of the plan clears it                 |
 | `regionNoCut`                       | The tool enters it, and no move goes over 2 % of it: a fault of the toolpath, whatever its cause |
 
 - **One finding per operation and rule**, with the number of regions (`count`) and the first three places (`places`, `u,v;u,v`, face frame).
@@ -331,9 +331,8 @@ The standing-material check counts only what the tool can reach, so a whole regi
   - a chamfer's edges that stay sharp (`plan.chamferPartly`, `plan.chamferNone`): the ends of each sharp stretch, from the edges' own corner, so a moved shape keeps them;
   - `plan.workholding.edgeHeld`: the item and the ends of each stretch it keeps;
   - summed per setup: the pairs of operations whose link a clamp height would lower (`clampHeightUnknown`), the items checked without the collet nut (`plan.holder.unknown`), the operations and items the laser module comes near (`moduleUnchecked` without a focus distance, `moduleStock`, `moduleClamp`).
-- **Another operation counts** (a second pocket with a smaller tool, a hole, a later setup of the same face): by its moves at half the region's depth or below; without a current toolpath, by its region, depth and tool. A roughing pass does not count.
+- **Another operation counts** (a second pocket with a smaller tool, a hole, another setup) where it clears the region to its full depth: [grbl.md § Cut by another operation](../architecture/grbl.md#cut-by-another-operation-df1410).
 - **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).
-- **Not seen:** a region that an operation from the opposite face cuts through is still reported.
 - **Where:** `plan.warning.list`, and first in the export ([grbl.md § What stays uncut](../architecture/grbl.md#what-stays-uncut-df1399)).
 - **Tests:** `plan/equal-regions.test.ts`, `plan/finding-key.test.ts`; the dialog: `e2e/export-uncut.e2e.ts`.
 

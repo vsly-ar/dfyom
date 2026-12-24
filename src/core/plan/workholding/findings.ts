@@ -9,14 +9,19 @@
  * toolpath generation.
  * Doc: docs/modes/workholding.md#collision-check
  */
-import { isStockEdgeId } from '../../design/operation'
+import { isStockEdgeId, roughingOwnerId } from '../../design/operation'
+import { regionContains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { localStock } from '../../geometry/face'
+import type { OperationGeometry, Vec2 } from '../../geometry/model'
+import { pocketRegion, regionPocket } from '../../geometry/outline'
 import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
 import type { GeneratorRequest } from '../../toolpath/request'
-import { setupWcs, toWcs } from '../../toolpath/wcs'
+import { setupWcs, toWcs, type SetupWcs } from '../../toolpath/wcs'
 import { setupZero } from '../alignment'
 import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
+import { clearedElsewhere, type Elsewhere, type Left, type PathOf } from '../cleared-elsewhere'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
 import { findingScope, nameToken, placeToken } from '../finding-key'
@@ -26,6 +31,7 @@ import { aidName, planOpLabel } from '../labels'
 import { milledOperations } from '../aids'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { planGeometry } from '../through'
 import type { PlanStickout } from '../stickout'
 import { offBedSide } from './bed-bolts'
 import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
@@ -36,7 +42,7 @@ import { adaptiveUnusedFindings } from '../adaptive-unused'
 import { widenFindings } from '../adaptive-widen'
 import { rangeFindings } from './devices'
 import { keptMoveCheck, movesInSetup } from './kept-check'
-import { highestTop } from './obstacles'
+import { highestTop, pointDistance } from './obstacles'
 import { setupWorkholding, type SetupWorkholding } from './setup'
 import { stickoutNeed, type ClampTerm } from './stickout'
 
@@ -520,23 +526,39 @@ const keptUnmachined = keptByContent<Uncut>({ entries: 1024, chars: 2 ** 20 })
  * automatic arrangement failed). The message names each item with its area and bounds in the
  * setup's WCS; `params` carry the total `area`, the union bounds, `itemIds` (comma-separated, in
  * the keep-out's order) and, with one item, `itemId`. Needs the 2D port; a mapping failure is left
- * to the toolpath job.
+ * to the toolpath job. DF1410: not what another operation cuts (`pathOf`: by its current toolpath),
+ * nor under a roughing pass what its own operation names there.
  */
 export function unmachinedFindings(
   plan: LoadedPlan,
   inputs: readonly PlanOperationInput[],
   port: Region2dPort,
+  pathOf: PathOf,
 ): PlanWarning[] {
   const out: PlanWarning[] = []
-  for (const input of inputs) {
-    if (input.keepOut === undefined) continue
+  const elsewhere = clearedElsewhere(plan, port, pathOf)
+  const geometry = planGeometry(plan, port)
+  const kept = (input: PlanOperationInput): NonNullable<Uncut> =>
     // the key covers all that the request, and so a toolpath kept under it, is made of
-    const list = keptUnmachined(
+    keptUnmachined(
       input.inputHash,
       () => toGeneratorInputs(input, port).mapOr<Uncut>(undefined, (r) => r.unmachined),
       port,
+    ) ?? []
+  for (const input of inputs) {
+    if (input.keepOut === undefined) continue
+    const owners = new Set(input.operations.flatMap((o) => roughingOwnerId(o) ?? []))
+    const named = new Set(
+      owners.size === 0
+        ? []
+        : inputs
+            .filter(
+              (i) => i.setup.id === input.setup.id && i.operations.some((o) => owners.has(o.id)),
+            )
+            .flatMap((i) => (i.keepOut === undefined ? [] : kept(i).map((u) => u.itemId))),
     )
-    if (list === undefined || list.length === 0) continue
+    const all = kept(input).filter((u) => !named.has(u.itemId))
+    if (all.length === 0) continue
     const setup = plan.setups.find((s) => s.id === input.setup.id)
     if (setup === undefined) continue
     const h = setupWorkholding(setup, plan)
@@ -550,18 +572,27 @@ export function unmachinedFindings(
       },
       input.setup.zero,
     )
+    const list = all.flatMap((u) => {
+      const left = heldLeft(elsewhere, geometry, input, u, wcs)
+      return left === undefined ? [] : [{ ...left, whole: u.bounds }]
+    })
+    if (list.length === 0) continue
     const parts = list.map((u) => {
-      const corners = [u.bounds[0], u.bounds[1]].map((p) => (wcs === undefined ? p : toWcs(p, wcs)))
-      const xs = corners.map((p) => p[0])
-      const ys = corners.map((p) => p[1])
-      return {
-        itemId: u.itemId,
-        area: u.area,
-        xMin: Math.min(...xs),
-        xMax: Math.max(...xs),
-        yMin: Math.min(...ys),
-        yMax: Math.max(...ys),
+      const boxOf = (bounds: Held['bounds']) => {
+        const corners = bounds.map((p) => (wcs === undefined ? p : toWcs(p, wcs)))
+        const xs = corners.map((p) => p[0])
+        const ys = corners.map((p) => p[1])
+        return {
+          xMin: Math.min(...xs),
+          xMax: Math.max(...xs),
+          yMin: Math.min(...ys),
+          yMax: Math.max(...ys),
+        }
       }
+      // a dismissal holds whatever part of the place another operation cuts
+      const { xMin, yMin, xMax, yMax } = boxOf(u.whole)
+      const scope = placeToken([xMin, yMin, xMax, yMax])
+      return { itemId: u.itemId, area: u.area, scope, ...boxOf(u.bounds) }
     })
     const name = planOpLabel(plan.dto.design.part, {
       designOperationIds: input.operations.map((o) => o.id),
@@ -586,7 +617,7 @@ export function unmachinedFindings(
         setupId: input.setup.id,
         ...(one === undefined ? {} : { itemId: one.itemId }),
         itemIds: parts.map((p) => p.itemId).join(','),
-        scope: findingScope(parts.map((p) => placeToken([p.xMin, p.yMin, p.xMax, p.yMax]))),
+        scope: findingScope(parts.map((p) => p.scope)),
         area,
         xMin: Math.min(...parts.map((p) => p.xMin)),
         xMax: Math.max(...parts.map((p) => p.xMax)),
@@ -596,6 +627,49 @@ export function unmachinedFindings(
     })
   }
   return out
+}
+
+type Held = NonNullable<Uncut>[number]
+
+/** What of the material `u` that `input` leaves under an item no other operation cuts (DF1410). */
+function heldLeft(
+  elsewhere: Elsewhere,
+  geometry: ReadonlyMap<string, OperationGeometry>,
+  input: PlanOperationInput,
+  u: Held,
+  wcs: SetupWcs | undefined,
+): Held | undefined {
+  const { zones, margin } = input.keepOut!
+  const own = zones.filter((z) => z.itemId === u.itemId)
+  const by = { op: input.planOperationId, radius: input.tool.diameter.canonical / 2 }
+  const face = localStock(input.setup.direction, {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  })
+  const under = (p: Vec2) => {
+    const q = wcs === undefined ? p : toWcs(p, wcs)
+    return own.some((z) => pointDistance(z.footprint, q) < margin)
+  }
+  const inStock = (p: Vec2) => p[0] >= 0 && p[0] <= face.length && p[1] >= 0 && p[1] <= face.width
+  const parts: { left: Left | undefined }[] = []
+  for (const o of input.operations) {
+    const g = geometry.get(o.id)
+    if (g?.kind !== 'pocket' && g?.kind !== 'facing') continue
+    const pocket = g.kind === 'pocket' ? g : g.region && regionPocket(g, g.region)
+    const region = pocket === undefined ? undefined : pocketRegion(pocket).region
+    const holds = (p: Vec2) =>
+      inStock(p) && under(p) && (region === undefined || regionContains(region, p))
+    const box = { min: u.bounds[0], max: u.bounds[1] }
+    parts.push({ left: elsewhere.left({ box, holds }, g, by) })
+  }
+  // a group of several regions is judged as one: it goes when all of it is cut
+  if (parts.length === 0) return u
+  const left = parts.flatMap((p) => (p.left === undefined ? [] : [p.left]))
+  if (left.length === 0) return undefined
+  const [only] = left
+  if (parts.length > 1 || only!.box === undefined) return u
+  return { ...u, area: u.area * only!.share, bounds: [only!.box.min, only!.box.max] }
 }
 
 /**
@@ -680,7 +754,12 @@ export function checkedWorkholdingFindings(
   if (inputs === undefined) return { findings: out, unchecked }
   if (port !== undefined) {
     const mine = inputs.filter((i) => setupId === undefined || i.setup.id === setupId)
-    out.push(...unmachinedFindings(plan, mine, port))
+    const byId = new Map(inputs.map((i) => [i.planOperationId, i]))
+    const pathOf: PathOf = (id) => {
+      const input = byId.get(id)
+      return input === undefined ? undefined : current(input)
+    }
+    out.push(...unmachinedFindings(plan, mine, port, pathOf))
     // EB3b: a stock outline's bevel lifted over the workholding
     out.push(...edgeHeldFindings(plan, mine, port))
     // AC7b: a widened adaptive roughing slot cut by its offset passes, and what narrowed it

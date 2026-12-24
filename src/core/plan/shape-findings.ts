@@ -12,7 +12,7 @@ import { toGeometryInput } from '../design/geometry-input'
 import { isGeneralShape, type Operation } from '../design/operation'
 import { relievesCorners } from '../design/relief-tools'
 import type { Region2dPort } from '../geometry/2d/port'
-import { isAnalyticOperation, type OperationGeometry } from '../geometry/model'
+import { isAnalyticOperation, type OperationGeometry, type Vec2 } from '../geometry/model'
 import { pocketRegion } from '../geometry/outline'
 import { localStock } from '../geometry/face'
 import { openReach, openRegion, opensStock, type FaceRect } from '../geometry/open-sides'
@@ -23,12 +23,13 @@ import { toolpathTool } from '../toolpath/inputs'
 import { keptFromOthers } from '../toolpath/requests/waste'
 import { clearingStep, stepoverClamped } from '../toolpath/region-pocket'
 import { profileStep, profileStepClamped } from '../toolpath/region-profile'
-import { findRestMaterial, type RestPiece } from '../geometry/2d/rest-material'
+import { findRestMaterial, movedPiece, type RestPiece } from '../geometry/2d/rest-material'
 import { toolRoom } from '../geometry/2d/tool-room'
 import { TOOL_FIT_TOLERANCE } from '../toolpath/pocket'
 import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
+import { clearedElsewhere, type Elsewhere, type PathOf } from './cleared-elsewhere'
 import { evaluateOperation } from './evaluate'
 import { findingScope, placeToken } from './finding-key'
 import type { LoadedPlan } from './plan'
@@ -46,9 +47,11 @@ const mm = (v: number): string => String(Math.round(v * 1000) / 1000)
 /**
  * The shape findings of the plan's pocket and profile operations with their tool and resolved
  * stepover. Plain v0.1 rectangles and circles keep the v0.1 generators and get none. A geometry
- * mapping failure is left to the toolpath job, which reports it.
+ * mapping failure is left to the toolpath job, which reports it. DF1410: material another operation
+ * takes (`pathOf`: by its current toolpath) is not named as rest.
  */
-export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning[] {
+export function shapeFindings(plan: LoadedPlan, port: Region2dPort, pathOf: PathOf): PlanWarning[] {
+  const elsewhere = clearedElsewhere(plan, port, pathOf)
   const general = plan.operations
     .map((op) => evaluateOperation(plan, op, undefined, undefined, undefined, port))
     .filter((e) => (e.kind === 'pocket' || e.kind === 'profile') && e.tool.isSome())
@@ -117,7 +120,9 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
         p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
       const open = opensStock(port, own, sides)
       // DF1365: a pattern's drawing is cut as far as the tool goes: one finding for all of it
-      if (g.cells === true) out.push(...cellsUncut(port, g, R, face, planOperationId))
+      const by = { op: planOperationId, radius: R }
+      const standing = (piece: RestPiece) => stays(elsewhere, g, by, piece, inFace)
+      if (g.cells === true) out.push(...cellsUncut(port, g, R, face, planOperationId, standing))
       const region: AppResult<Region> =
         g.cells === true
           ? Ok({ pieces: [] })
@@ -140,10 +145,10 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
         .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
       // DF942: what stays at the part frame where the tool can't run past it
       if (framed !== undefined)
-        for (const piece of [
+        for (const { piece, scope } of [
           ...closedFrameEnds(whole, tool.diameter, allowance, framed),
           ...keptByOthers(port, own, R, allowance, framed),
-        ])
+        ].flatMap(standing))
           out.push({
             code: 'plan.restMaterial',
             severity: 'warning',
@@ -151,10 +156,10 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
             field: 'tool',
             rule: 'restAtFrame',
             message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: the tool can't run past the part frame there`,
-            params: restParams(g, piece),
+            params: restParams(g, piece, scope),
           })
       if (rest.isErr()) continue
-      for (const piece of rest.unwrap())
+      for (const { piece, scope } of rest.unwrap().flatMap(standing))
         out.push({
           code: 'plan.restMaterial',
           severity: 'warning',
@@ -162,23 +167,48 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
           field: 'tool',
           rule: 'restMaterial',
           message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: a neck is narrower than the tool`,
-          params: restParams(g, piece),
+          params: restParams(g, piece, scope),
         })
     }
   }
   return out
 }
 
+/** A place that stays uncut, as far as no other operation takes it. */
+interface Standing {
+  readonly piece: RestPiece
+  /** The middle of the whole place: a dismissal holds whatever part of it another one takes. */
+  readonly scope: Vec2
+}
+
+/** What of `piece` stays (DF1410); none when the others take all of it. */
+function stays(
+  elsewhere: Elsewhere,
+  g: Extract<OperationGeometry, { kind: 'pocket' }>,
+  by: { readonly op: string; readonly radius: number },
+  piece: RestPiece,
+  inFace: (p: Vec2) => boolean,
+): Standing[] {
+  const { place, area, at } = piece
+  if (place === undefined) return [{ piece, scope: at }]
+  const { box, holds } = place
+  // past the face there is nothing to cut
+  const left = elsewhere.left({ box, holds: (p) => inFace(p) && holds(p) }, g, by)
+  if (left === undefined) return []
+  return [{ piece: { ...piece, area: area * left.share, at: left.at ?? at }, scope: at }]
+}
+
 /** One place that stays uncut; its `scope` from the shape's centre, so a moved shape keeps it. */
 const restParams = (
   g: Extract<OperationGeometry, { kind: 'pocket' }>,
   { area, at }: RestPiece,
+  scope: Vec2,
 ): PlanWarning['params'] => ({
   operation: g.id,
   area,
   u: at[0],
   v: at[1],
-  scope: placeToken([at[0] - g.shape.center[0], at[1] - g.shape.center[1]]),
+  scope: placeToken([scope[0] - g.shape.center[0], scope[1] - g.shape.center[1]]),
 })
 
 /**
@@ -191,6 +221,7 @@ function cellsUncut(
   R: number,
   face: FaceRect,
   planOperationId: string,
+  standing: (piece: RestPiece) => readonly Standing[],
 ): PlanWarning[] {
   const u = shapeMeasure(port, g, face)?.uncut(R - FIT_SLACK)
   if (u?.unknown === true)
@@ -206,8 +237,18 @@ function cellsUncut(
       },
     ]
   if (u === undefined || u.area <= 0) return []
-  const share = u.area / u.total
-  const only = u.places.length === 0
+  // DF1410: the places are in the shape's frame; what stays of them in the face frame
+  const places = u.places.map((p) => ({ p, left: standing(movedPiece(p, g.shape.center)) }))
+  const taken = places.reduce(
+    (sum, { p, left }) => sum + p.area - left.reduce((s, l) => s + l.piece.area, 0),
+    0,
+  )
+  const kept = places.flatMap(({ p, left }) => (left.length === 0 ? [] : [p]))
+  const area = Math.max(0, u.area - taken)
+  const share = area / u.total
+  const only = kept.length === 0
+  // the others took all of it
+  if (taken > 0 && only && area < 0.01) return []
   return [
     {
       code: 'plan.restMaterial',
@@ -215,13 +256,13 @@ function cellsUncut(
       planOperationId,
       field: 'tool',
       rule: 'cellsUncut',
-      message: `${mm(u.area)} mm² (${mm(share * 100)} %) of ${g.id} stays uncut: ${only ? 'corners keep the tool radius' : 'parts of the cells are narrower than the tool'}`,
+      message: `${mm(area)} mm² (${mm(share * 100)} %) of ${g.id} stays uncut: ${only ? 'corners keep the tool radius' : 'parts of the cells are narrower than the tool'}`,
       params: {
         operation: g.id,
-        area: u.area,
+        area,
         share,
-        pieces: u.places.length,
-        ...(only ? {} : { scope: findingScope(u.places.map((p) => placeToken(p.at))) }),
+        pieces: kept.length,
+        ...(only ? {} : { scope: findingScope(kept.map((p) => placeToken(p.at))) }),
       },
     },
   ]

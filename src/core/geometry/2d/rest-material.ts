@@ -15,18 +15,51 @@ import {
   chainBounds,
   regionArea,
   regionLoops,
+  type Bounds2,
   type Element,
   type Loop,
   type Region,
+  type RegionPiece,
 } from './model'
-import { elementPointAt } from './measure'
+import { elementPointAt, regionContains } from './measure'
 import type { Region2dPort } from './port'
+
+/** Where a piece lies: its bounds, and whether it holds a point. */
+export interface Place {
+  readonly box: Bounds2
+  readonly holds: (p: Vec2) => boolean
+}
 
 /** One piece of rest material: its area (mm²) and a point inside it for the marker. */
 export interface RestPiece {
   readonly area: number
   readonly at: Vec2
+  /** Where it lies, for what asks whether another operation cuts it (DF1410). */
+  readonly place?: Place
 }
+
+/** The place of a region's piece. */
+export const placeOf = (piece: RegionPiece): Place => ({
+  box: chainBounds(piece.outer.elements)!,
+  holds: (p) => regionContains({ pieces: [piece] }, p),
+})
+
+/** A piece moved by `d`. */
+export const movedPiece = ({ area, at, place }: RestPiece, [u, v]: Vec2): RestPiece => ({
+  area,
+  at: [at[0] + u, at[1] + v],
+  ...(place === undefined
+    ? {}
+    : {
+        place: {
+          box: {
+            min: [place.box.min[0] + u, place.box.min[1] + v],
+            max: [place.box.max[0] + u, place.box.max[1] + v],
+          },
+          holds: (p) => place.holds([p[0] - u, p[1] - v]),
+        },
+      }),
+})
 
 /** Corners turning more than this (rad) are U-turns (a slot end): no zone, the slot is rest. */
 const MAX_CORNER_TURN = (170 * Math.PI) / 180
@@ -126,7 +159,7 @@ export function findRestMaterial(
     for (const p of left.pieces) {
       const one: Region = { pieces: [p] }
       const area = regionArea(one)
-      if (area > min) out.push({ area, at: pointIn(port, one) })
+      if (area > min) out.push({ area, at: pointIn(port, one), place: placeOf(p) })
     }
   }
   return Ok(out.sort((x, y) => y.area - x.area))

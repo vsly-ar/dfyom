@@ -163,10 +163,12 @@ The design's [tool field](design-v0.2.md#operation-tool) is an input to Plan's [
 A Line (a line along an edge, a text's or an engraved pattern's lines) is cut at the design's depth whatever V-bit the plan has, so a V-bit of another angle makes the groove, or the chamfer it leaves on an edge, wider or narrower than the model. `plan.vBitAngle` (warning, rules `wider` and `narrower`, on the operation's tool) names both bits with their angles and both widths at the deepest point. The user assigns a V-bit of the design's angle, or chooses this one in Design.
 
 - **None** when the angles are within 0.5° (the [chamfer rule](design-v0.4.md#chamfer-operation-v04-circular-edges)'s tolerance), when the widths differ by 0.05 mm or less (a hairline), when the design has no tool, or when the operation is already cut.
+- **Several operations with the same two V-bits (DF1411)** are one card with their count, in Plan and in the export's dialog, with one sentence and the width where it differs most; another pair is another card. `plan.warning.list` keeps one finding per operation (the operation's Checks and the dismissals need it). In the export's `warnings` a pair is one finding: `params.count`, and in one order `planOperations`, `operations`, `depths`, `widths` and `designWidths` (comma-separated).
+- **None for a spot under a hole (DF1411).** A hole centre spotted with a V-bit is a very short Line (DF1294). Its depth is right whatever the angle, and when a drilled hole of the plan from the same face, at least as deep, holds the whole groove with either V-bit, no width is left on the part. A spot wider than its hole leaves a bevel there and is named; so is one under a pocket or under a hole from the opposite face (not compared).
 - **Not needed** for chamfers and a layer joint's grooves: a V-bit of another angle is refused there (`plan.check`, rule `angle`).
 - **Not compared:** another kind of tool (a ball for a V-bit) and another tip diameter.
 - **Compare** does not name it: it holds the design against the reference model and knows no plan.
-- **Where:** `plan.warning.list` and the export's warnings. Code: `src/core/plan/vbit-angle.ts`; tests: `plan/vbit-angle.test.ts`.
+- **Where:** `plan.warning.list` and the export's warnings. Code: `src/core/plan/vbit-angle.ts`; tests: `plan/vbit-angle.test.ts`, `finding-causes.test.tsx`, `e2e/vbit-angle.e2e.ts`.
 
 ### Implementation (task E4)
 

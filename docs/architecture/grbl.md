@@ -352,6 +352,30 @@ The warnings that material of the design stays were in `plan.warning.list` only,
 
 Code: `setupUncutFindings`, `uncutSummary` (`src/core/plan/uncut-findings.ts`), `isUncut` (`src/core/plan/uncut-places.ts`).
 
+#### Cut by another operation (DF1410)
+
+A place counts only when no operation of the plan clears it to the depth the design has there. `clearedElsewhere` (`src/core/plan/cleared-elsewhere.ts`) asks this for `plan.restMaterial` and `plan.workholding.unmachined`, in Plan and in the export alike, point by point over the place:
+
+- **By the moves** of the other operation where its toolpath is current, with the tool's real lower surface (a V-bit or ball clears less at the floor than its diameter); a roughing pass counts by its moves too.
+- **By its geometry** otherwise: a pocket, facing, hole or profile whose tool fits there and whose floor is as deep. Tabs and an onion skin count as standing, a roughing pass and what lies near that setup's workholding do not count as cut.
+
+| The other operation                       | The place                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| is in another setup of the same face      | is cleared, before or after                                                                      |
+| is on the opposite face                   | is cleared only where that cut comes through to the top of the place                             |
+| is on another face, or in a tilted setup  | stays: not compared                                                                              |
+| is marked as cut                          | is cleared, by its geometry: the material is gone                                                |
+| is disabled, or has no tool               | stays: it cuts nothing                                                                           |
+| is too shallow, or its tool does not fit  | stays                                                                                            |
+| clears a part of it                       | stays, with the area and position of what is left; a whole region (`regionUncut`) is named whole |
+| clears it together with a third operation | is cleared where each point is taken to the full depth by one of them                            |
+
+- **What is left counts** in connected pieces above 0.5 × R² of the smallest tool that cuts there (the rule one tool's rest has), and in any case from a tenth of the place on. In doubt the place stays.
+- **A roughing pass** does not name material under workholding that the operation it roughs names there.
+- **A dismissal** holds for the place, whatever part of it another operation takes.
+- **Not seen:** a strip narrower than about a quarter of the smaller tool's radius.
+- **Tests:** `plan/cleared-elsewhere.test.ts`.
+
 ### Resumed programs (hardening DF129)
 
 `run.job.start { fromLine }` streams a generated **lead-in** and then a plan's or a file's program from that line on ([run-recovery.md § The lead-in](../modes/run-recovery.md#the-lead-in), [§ Implementation (RC2)](../modes/run-recovery.md#implementation-rc2)). The lead-in is not post output (`src/core/run/recovery.ts` writes it from the parsed modal state at the line) and keeps to the dialect above, with these differences:
