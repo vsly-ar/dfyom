@@ -8,6 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec2 } from '../geometry/model'
 import type { Region } from '../geometry/2d/model'
+import { relieveShape } from '../geometry/relief'
+import { Ok } from '../../shared/result'
 import { circle, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { CuttingParams, Move, Toolpath } from './model'
@@ -301,6 +303,32 @@ describe('DF1071: corner reliefs', () => {
       const tp = generateRegionPocket(inp, port).unwrap()
       expect(tp.adaptiveUnused).toBeUndefined()
       expect(tp.adaptiveFallbacks).toContain('boundary')
+      proved(inp, tp, size)
+    },
+    180_000,
+  )
+
+  // DF1324
+  it.each([0.05, 0.3, 0.9])(
+    'a T-bone pocket stays adaptive: reliefs %d mm over the tool',
+    (clearance) => {
+      const size: Vec2 = [36, 31]
+      const contour = {
+        kind: 'region' as const,
+        region: port.normalise([rect(5, 5, 26, 21)]).unwrap(),
+      }
+      const { shape, relief } = relieveShape(
+        { center: [0, 0], contour },
+        'pocket',
+        1,
+        { kind: 'tbone', wall: 'longer', clearance, toolRadius: R },
+        () => Ok(port),
+      ).unwrap()
+      expect(relief.corners).toHaveLength(4)
+      if (shape.contour.kind !== 'region') throw new Error('a relieved shape is a region')
+      const inp = input(shape.contour.region, size)
+      const tp = generateRegionPocket(inp, port).unwrap()
+      expect(tp.adaptiveUnused).toBeUndefined()
       proved(inp, tp, size)
     },
     180_000,

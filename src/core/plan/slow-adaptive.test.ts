@@ -19,8 +19,11 @@ const port = nodeRegion2d()
 
 type Setup = Awaited<ReturnType<typeof planSetup>>
 
-/** A plan of what `draw` adds to a 120 × 90 × 12 walnut board, and its jobs. */
-async function board(draw: (s: Setup) => Promise<void>) {
+/** A plan of what `draw` adds to a 120 × 90 × 12 board (walnut unless said), and its jobs. */
+async function board(
+  draw: (s: Setup) => Promise<void>,
+  material: 'hardwood' | 'aluminum' = 'hardwood',
+) {
   const cache = createToolpathCache()
   const s = await planSetup({
     part: false,
@@ -35,7 +38,7 @@ async function board(draw: (s: Setup) => Promise<void>) {
       length: '120',
       width: '90',
       thickness: '12',
-      material: { name: 'Walnut', class: 'hardwood' as const },
+      material: { name: material, class: material },
     },
   })
   await draw(s)
@@ -158,6 +161,45 @@ describe('adaptiveSlower (DF1279)', () => {
     await x.generate()
     expect(Math.round(x.seconds(id))).toBe(note!.params['seconds'])
   }, 240_000)
+
+  it.each([
+    ['dogbones', 'aluminum', { clearance: '0.3' }],
+    ['T-bones', 'hardwood', { kind: 'tbone', clearance: '0.9' }],
+  ] as const)(
+    'a pocket relieved by %s, in %s: noted, and the fix gives the time promised',
+    async (_name, material, reliefs) => {
+      const x = await board(
+        async (s) =>
+          void (await s.run('design.pocket.add', {
+            partId: s.partId,
+            shape: {
+              kind: 'rectangle',
+              center: ['60', '45'],
+              length: '25',
+              width: '20',
+              cornerRadius: '0',
+            },
+            depth: '6',
+            reliefs,
+          })),
+        material,
+      )
+      const id = x.ops()[0]!.id
+      await x.update(id, [{ type: 'clear', params: { clearing: 'adaptive' } }])
+      await x.generate()
+      // cut adaptively, its reliefs by the offset run (DF1322)
+      expect(x.cache.get(x.inputs()[0]!.inputHash)!.adaptiveUnused).toBeUndefined()
+      const [note, ...more] = x.notes()
+      expect(more).toEqual([])
+      expect(note).toMatchObject({ planOperationId: id, field: 'clearing' })
+      expect(note!.params['before']).toBe(Math.round(x.seconds(id)))
+      await x.update(id, [back('clear')])
+      await x.generate()
+      expect(Math.round(x.seconds(id))).toBe(note!.params['seconds'])
+      expect(x.notes()).toEqual([])
+    },
+    240_000,
+  )
 
   it('in a shared pass only the operation compared is cut plain, what is cut before it stays', async () => {
     const x = await board(async (s) => {

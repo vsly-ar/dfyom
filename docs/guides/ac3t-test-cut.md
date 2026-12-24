@@ -7,7 +7,7 @@ Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. St
 ## The program
 
 - **File:** [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc) (GRBL, mm, G54, one tool, about 26 500 lines).
-- **Made by** the test [`src/core/plan/ac3t-test-cut.test.ts`](../../src/core/plan/ac3t-test-cut.test.ts). It builds the plan through the app's commands, with your 3020 Nova and wexme 1/4" 1F copied from your 40_clamp project. Regenerate it with `npx vitest run -u src/core/plan/ac3t-test-cut.test.ts`.
+- **Made by** the test [`src/core/plan/ac3t-test-cut.test.ts`](../../src/core/plan/ac3t-test-cut.test.ts). It builds the plan through the app's commands, with your 3020 Nova and wexme 1/4" 1F copied from your 40_clamp project. Regenerate it with `npx vitest run src/core/plan/ac3t-test-cut.test.ts -u` (the file before `-u`: after it, it is swallowed and the whole suite is updated).
 - **Checked before the cut** by the same test:
   - no plan finding above info;
   - the engagement oracle: each pocket's passes stay within the optimal load's angle + 4°;
