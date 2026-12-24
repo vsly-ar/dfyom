@@ -1,6 +1,6 @@
 // DF1365: a drawing as the cell of a normal Pattern, in the built app. Add › Pattern, Cell › Shape ›
 // Import drawing…: Fit to tool says what the tool leaves, in Design and in Plan; Cut › Outline cuts
-// along the drawing with an owned Line; both planned, simulated and exported.
+// along the drawing with an owned Line; both planned and simulated (exported: shape-cells.test.ts).
 // Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df1365-<name>-dark.png.
 // Doc: docs/modes/patterns.md#custom-shapes-df1365
 import { writeFileSync } from 'node:fs'
