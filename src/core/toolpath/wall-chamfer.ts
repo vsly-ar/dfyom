@@ -7,15 +7,11 @@
  * reach the slot's other wall.
  * Doc: docs/modes/engraved-patterns.md#one-sided-chamfer-along-a-line
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { contourHit, recessShift, type ChamferRecess } from '../geometry/chamfer-recess'
-import {
-  isWallRefusal,
-  wallChamferDepth,
-  wallPath,
-  type ChamferWall,
-} from '../geometry/wall-chamfer'
+import type { ChamferWall } from '../geometry/wall-chamfer'
 import { edgeChamferPasses } from './edge-chamfer'
+import { aboveFloor, groovePath } from './groove-runs'
 import type { LineOperation } from './line'
 import type { ToolpathTool } from './model'
 
@@ -36,8 +32,6 @@ export interface WallChamferRing {
   readonly depth: number
 }
 
-const TOL = 1e-6
-
 /**
  * The rings of `op` cut by `tool` (a chamfer mill) on a face `length` × `width`, outermost level
  * first, each from the wall out to the bevel; refused (`model.invariant`, rule `otherWall`)
@@ -50,7 +44,6 @@ export function wallChamferRings(
 ): AppResult<WallChamferRing[]> {
   const dt = tool.tipDiameter ?? 0
   const angle = tool.angle ?? op.angle
-  const t = Math.tan(((angle / 2) * Math.PI) / 180)
   const cone = { diameter: tool.diameter, tipDiameter: dt }
   // DF709: never cut a wall around the groove
   const hit = recessShift(op, cone) === undefined ? contourHit(op, cone) : undefined
@@ -67,59 +60,14 @@ export function wallChamferRings(
       ],
     })
   const levels = edgeChamferPasses(op, cone)
-  const g = op.wall.halfWidth
-  // a blind groove (or one above tabs): the bevel ends above its floor (rule `belowGroove`)
-  const floor = op.wall.floor
-  if (floor !== undefined && wallChamferDepth(op) > floor + TOL)
-    return fail(
-      'model.invariant',
-      `${op.id}: the bevel (${wallChamferDepth(op).toFixed(2)} mm deep) reaches below the groove's wall (${floor.toFixed(2)} mm)`,
-      {
-        where: 'wallChamferRings',
-        issues: [
-          {
-            path: ['operations', op.id, 'width'],
-            rule: 'belowGroove',
-            message: 'the bevel is deeper than the groove',
-            params: { depth: wallChamferDepth(op), floor },
-          },
-        ],
-      },
-    )
+  const above = aboveFloor(op)
+  if (above.isErr()) return Err(above.unwrapErr())
   const out: WallChamferRing[] = []
   for (const level of levels)
     for (const ring of level) {
-      // the axis at the wall less the ring's offset into the air (the slot)
-      const d = g - ring.offset
-      const reach = Math.min(tool.diameter / 2, dt / 2 + ring.depth * t)
-      if (d - reach < -g - TOL)
-        return fail(
-          'model.invariant',
-          `${op.id}: the tool's cone (${(2 * reach).toFixed(2)} mm at the face) reaches past the slot's other wall`,
-          {
-            where: 'wallChamferRings',
-            issues: [
-              {
-                path: ['operations', op.id, 'width'],
-                rule: 'otherWall',
-                message: 'the chamfer and the tool tip are wider than the slot',
-                params: { slot: 2 * g, reach: 2 * reach },
-              },
-            ],
-          },
-        )
-      const elements = wallPath(op.wall, d, reach, face)
-      if (isWallRefusal(elements))
-        return fail('model.invariant', `${op.id}: ${elements.message}`, {
-          where: 'wallChamferRings',
-          issues: [
-            {
-              path: ['operations', op.id, 'edgeOf'],
-              rule: elements.refused,
-              message: elements.message,
-            },
-          ],
-        })
+      const path = groovePath(op, ring, tool, face)
+      if (path.isErr()) return Err(path.unwrapErr())
+      const elements = path.unwrap()
       if (elements === undefined) continue
       out.push({
         depth: ring.depth,

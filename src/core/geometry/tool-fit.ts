@@ -681,7 +681,11 @@ export function chamferFit(
     return (
       (edge + TOL >= slant ? undefined : shankFit(tool)) ??
       // RE7: no wall refuses a tool: the stretch of the edge it does not reach stays sharp
-      entryFit(tool, c.wall === undefined ? withoutWalls(c) : c, entry)
+      entryFit(
+        tool,
+        c.wall === undefined || c.recess?.followed === true ? withoutWalls(c) : c,
+        entry,
+      )
     )
   }
   if (tip >= c.edgeDiameter - TOL)
@@ -725,10 +729,10 @@ export function wallsRefuse(
 
 /**
  * RE7: whether `tool` cuts a bevel or fillet past every wall around it, so that a tool chosen for it
- * leaves nothing sharp. True for a groove's and a stepped bevel and every other operation.
+ * leaves nothing sharp. True for a stepped bevel and every other operation.
  */
 export function clearsWalls(tool: DfmTool, op: OperationGeometry): boolean {
-  if (op.kind !== 'chamfer' || isWallChamfer(op)) return true
+  if (op.kind !== 'chamfer') return true
   if (!isLoopChamfer(op)) return !wallsRefuse(tool, op)
   if (op.radius !== undefined) {
     const shape = tool.type === 'ballEndMill' ? 'ball' : 'rounding'

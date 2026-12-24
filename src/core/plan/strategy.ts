@@ -993,7 +993,7 @@ export function resolveStrategy(
         walls !== undefined &&
         op?.kind === 'chamfer' &&
         (loop || along.includes(op.id)) &&
-        op.edgeSide.isNone() &&
+        (op.edgeSide.isNone() || along.includes(op.id)) &&
         recessShift({ ...bevel, recess: walls }, coneOf(tool!)) === undefined
           ? undefined
           : walls
@@ -1070,7 +1070,8 @@ export function takesBevelRough(
 
 /**
  * DF1168: the round chamfers of `c` that are cut along their real edges: those that are not one level
- * circle, and those where a wall would refuse the tool. DF954: and every roughed one. Else none for a
+ * circle, and those where a wall would refuse the tool. DF1299: grooves' chamfers by the same rule.
+ * DF954: and every roughed one. Else none for a
  * stepped chamfer, a hole's own countersink or a mouth on a user plane.
  * Doc: docs/modes/edge-chamfers.md#round-mouths-along-their-edges
  */
@@ -1081,8 +1082,9 @@ function alongEdges(
 ): string[] {
   const refused = (entry: 'plunge' | 'contour') =>
     c.ops.flatMap((o) => {
-      if (o.kind !== 'chamfer' || o.stepdown.isSome() || isLoopChamferOp(o, c.allOps)) return []
-      if (o.edgeSide.isSome()) return []
+      if (o.kind !== 'chamfer' || o.stepdown.isSome()) return []
+      if (o.edgeSide.isSome()) return grooveAlong(o, c, tool) ? [o.id] : []
+      if (isLoopChamferOp(o, c.allOps)) return []
       // DF954: a roughed one and its roughing, in the rings of a general edge
       if (c.bevelRough !== undefined && takesBevelRough(o, c.allOps)) return [o.id]
       if (c.edges?.get(o.id) === 'runs') return [o.id]
@@ -1095,6 +1097,24 @@ function alongEdges(
   return first.length > 0 && entry === 'plunge'
     ? [...new Set([...first, ...refused('contour')])]
     : first
+}
+
+/**
+ * DF1299: whether a groove's chamfer is cut along its real edges: they are known, and not level at
+ * its face or beside a wall that would refuse the tool.
+ */
+function grooveAlong(
+  o: Extract<Operation, { kind: 'chamfer' }>,
+  c: StrategyContext,
+  tool: Tool | undefined,
+): boolean {
+  const bevel = c.edges?.get(o.id)
+  if (bevel === undefined || tool?.type !== 'chamferMill') return false
+  if (bevel === 'runs') return true
+  const recess = c.recesses?.get(o.id)
+  if (recess?.followed !== true) return false
+  const cut = { width: o.width.canonical, angle: o.angle.canonical, recess }
+  return recessShift(cut, coneOf(tool)) === undefined
 }
 
 const fitTool = (tool: Tool): DfmTool => ({

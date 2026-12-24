@@ -2913,6 +2913,9 @@ export function findingText(
         const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
         return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
       }
+      // DF1337: a chamfer before the cut that lowers its edge
+      if (w.rule === 'cutTooDeep' && typeof p['depth'] === 'number')
+        return `Cuts ${lengthText(p['depth'], units)} deep, planned for ${typeof p['planned'] === 'number' ? lengthText(p['planned'], units) : '?'}: ${String(p['later'])} is cut later and its material still stands over this edge. Move it before the chamfer.`
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -3056,6 +3059,7 @@ export const FINDING_TITLES: Readonly<
       fits: 'Helix too wide for the pocket',
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
+      cutTooDeep: 'Cut too deep before another cut',
       recutUnsure: 'Material from the last run not certain',
       earlierUnknown: 'An earlier setup cannot be generated',
       // DF1115: the stock after the pass against the designed floor

@@ -110,7 +110,7 @@ Code: `geometry/chamfer-recess.ts` (where a tool meets a wall, `recessShift`), `
 
 ### The walls around a chamfer (DF679)
 
-> **Since RE7 and DF1168** (2026-12-23) a wall no longer refuses a V-bit or a fillet's tool along an edge: it is cut where the tool reaches and the rest stays sharp ([edge-chamfers.md](edge-chamfers.md#stretches)). The walls below still move the ring into the hole, and they still refuse tools (rule `recess`) for grooves, the countersinks a hole makes itself and round mouths on a user plane, and in a plan whose part was not evaluated. The same goes for the slotted holes of DF429.
+> **Since RE7 and DF1168** (2026-12-23) a wall no longer refuses a V-bit or a fillet's tool along an edge: it is cut where the tool reaches and the rest stays sharp ([edge-chamfers.md](edge-chamfers.md#stretches)). The walls below still move the ring into the hole, and they still refuse tools (rule `recess`) for the countersinks a hole makes itself and for round mouths and grooves on a user plane, and in a plan whose part was not evaluated. The same goes for the slotted holes of DF429.
 
 Any chamfer or fillet below the stock's face can have walls around it: a countersink near the side of a rectangular pocket, the outer wall of a nested recess, a pocket's broken edge beside the pocket around it. One rule reads them all from the geometry of the operations before the chamfer, whichever of them made the wall.
 

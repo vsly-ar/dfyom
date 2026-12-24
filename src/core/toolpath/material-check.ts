@@ -64,6 +64,21 @@ const SLACK = 0.05
  */
 export const MAX_REGION_CELLS = 2 ** 25
 
+/** DF1337: a place on an edge that a later operation makes (WCS). */
+export interface EdgePlace {
+  readonly at: Vec3
+  /** Beside it, over the part: where the later operation's metal stands. */
+  readonly into: readonly [number, number]
+  /** That operation's name. */
+  readonly later: string
+}
+
+/** DF1337: a chamfer's edges that a later operation makes, and how deep it cuts by itself (mm). */
+export interface UncutEdges {
+  readonly places: readonly EdgePlace[]
+  readonly planned: number
+}
+
 /** One toolpath of the setup in machining order, in the setup's WCS. */
 export interface MaterialOperation {
   readonly tool: ToolpathTool
@@ -76,6 +91,8 @@ export interface MaterialOperation {
   readonly touch?: true
   /** DF691: measure its `deepest`. */
   readonly measure?: boolean
+  /** DF1337: its edges that a later operation makes. */
+  readonly uncut?: UncutEdges | undefined
   /** DF1115: the designed floors the stock is read against once it is cut (a skipped one too). */
   readonly floors?: readonly FloorTarget[]
   /** Whether it cuts at all (all its sections together). */
@@ -98,6 +115,10 @@ export interface MaterialHit {
   readonly limit: number
   /** DF987: a rapid down within `TRAVEL_MARGIN` sideways of the stock's standing side. */
   readonly beside?: true
+  /** DF1337: the operation to cut first. */
+  readonly later?: string
+  /** DF1337: a chamfer that goes this deep (mm) under the metal of `later`, instead of `planned`. */
+  readonly deep?: { readonly depth: number; readonly planned: number }
   /** DF1314: only there when the run before left more than its mark says for certain. */
   readonly unsure?: true
 }
@@ -527,6 +548,7 @@ export function materialCheck(
     let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     let at: Vec3 | undefined
+    const deep = op.uncut === undefined ? undefined : edgeDepth(f, op.tool, op.uncut, op.toolpath)
     const finishing = new Set(
       op.measure === true
         ? op.toolpath.passes
@@ -618,11 +640,66 @@ export function materialCheck(
     }
     const moved = travel ?? beside
     if (moved !== undefined) hits.push(moved)
-    if (cutting !== undefined) hits.push(cutting)
+    const later = deep?.later ?? op.uncut?.places[0]?.later
+    if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
+    else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
     stands(index, op)
   }
   return Ok({ hits, engagements, standing, ...(deepest.size === 0 ? {} : { deepest }) })
+}
+
+/**
+ * DF1337: where a chamfer's `toolpath` goes deepest under metal that a later operation takes off
+ * its edge, when that is more than it cuts by itself. The metal is read as each of its passes
+ * finds it: an earlier level has taken its own.
+ */
+function edgeDepth(
+  f: StockHeights,
+  tool: ToolpathTool,
+  { places, planned }: UncutEdges,
+  toolpath: Toolpath,
+): Pick<MaterialHit, 'role' | 'at' | 'material' | 'limit' | 'later' | 'deep'> | undefined {
+  const { surface } = toolProfile(tool)
+  const field = f.copy()
+  const most = planned * 1.1 + DEPTH_SLACK
+  let worst: ReturnType<typeof edgeDepth>
+  let from: Vec3 | undefined
+  for (const pass of toolpath.passes) {
+    const standing = places.flatMap((p) => {
+      const cell = field.cellAt(p.into[0], p.into[1])
+      const top = cell < 0 ? -Infinity : field.top[cell]!
+      return top > p.at[2] + DEPTH_SLACK ? [{ ...p, top }] : []
+    })
+    let at = from
+    for (const m of pass.moves) {
+      const pieces: Parameters<typeof feedPieces>[2] = []
+      if (standing.length > 0) feedPieces(at, m, pieces)
+      at = moveEnd(m)
+      for (const q of pieces)
+        for (const p of standing) {
+          const [dx, dy] = [q.bx - q.ax, q.by - q.ay]
+          const l2 = dx * dx + dy * dy
+          const along = (p.at[0] - q.ax) * dx + (p.at[1] - q.ay) * dy
+          const u = l2 > 0 ? Math.min(1, Math.max(0, along / l2)) : 0
+          const [x, y] = [q.ax + u * dx, q.ay + u * dy]
+          const d = Math.hypot(p.at[0] - x, p.at[1] - y)
+          if (d >= tool.diameter / 2) continue
+          const depth = p.top - q.zMin - surface(d)
+          if (depth <= Math.max(most, worst?.deep?.depth ?? 0)) continue
+          worst = {
+            role: roleOf(m),
+            at: [x, y, q.zMin],
+            material: p.top,
+            limit: p.top - depth + planned,
+            later: p.later,
+            deep: { depth, planned },
+          }
+        }
+    }
+    from = field.cut(tool, from, pass.moves, -Infinity) ?? from
+  }
+  return worst
 }
 
 /**

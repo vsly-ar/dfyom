@@ -15,10 +15,12 @@ import {
 import { shapeCentre } from '../design/anchor'
 import type { OperationKind } from '../design/part.dto'
 import { placeShape } from '../design/placement'
+import { inlineGeometry } from '../design/line-inline'
 import { isOpenShape } from '../design/surfaces'
 import { DIRECTIONS, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
+import { elementPointAt } from '../geometry/2d/measure'
 import type { Vec2 } from '../geometry/model'
 import type { PlanWarning } from './checks'
 import type { PlanOperationDTO } from './plan.dto'
@@ -363,6 +365,7 @@ export function orderRules(
   const all = infos(planOps, part)
   const freeing = freeingDependencies(planOps, part, port)
   const openings = openingDependencies(planOps, part)
+  const lowering = loweringDependencies(planOps, part, port)
   const key = runSortKey(new Map(all.map((x) => [x.op.id, x])))
   return new Map(
     all.map((x) => [
@@ -372,7 +375,9 @@ export function orderRules(
           ...x.deps,
           ...(freeing.get(x.op.id) ?? []),
           // never one that itself waits for what it frees
-          ...(openings.get(x.op.id) ?? []).filter((q) => !freeing.has(q)),
+          ...[...(openings.get(x.op.id) ?? []), ...(lowering.get(x.op.id) ?? [])].filter(
+            (q) => !freeing.has(q),
+          ),
         ]),
         key: key(x),
       },
@@ -412,6 +417,79 @@ function openingDependencies(
         .filter((q) => direction.get(q.id) === direction.get(p.id) && operations(q).some(opening))
         .map((q) => q.id),
     ]),
+  )
+}
+
+/** A cut this near a through Line's path (mm) can lower the edge of its groove: half a slot and the bevel. */
+const GROOVE_MARGIN = 5
+/** Places along a Line's path at which the cuts over it are looked for. */
+const GROOVE_SAMPLES = 100
+
+/**
+ * DF1299: a through Line's one-sided chamfer is cut before its Line and names no other cut, but
+ * the facings and pockets of its side that are designed before it and lie over its groove lower
+ * its edge: it follows them, else the V-bit would go through their material.
+ * Doc: docs/modes/edge-chamfers.md#grooves-along-their-edges
+ */
+function loweringDependencies(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+  port: Region2dPort | undefined,
+): Map<string, string[]> {
+  const index = new Map(part.operations.map((o, i) => [o.id, i]))
+  const operations = (p: PlanOperationDTO) =>
+    p.designOperationIds.flatMap((id) => part.operations[index.get(id) ?? -1] ?? [])
+  const direction = operationDirections(planOps, part)
+  const out = new Map<string, string[]>()
+  for (const p of planOps)
+    for (const op of operations(p)) {
+      if (op.kind !== 'chamfer' || op.edgeSide.isNone()) continue
+      const line = part.operations[index.get(op.edgeOf) ?? -1]
+      if (line?.kind !== 'line' || !isThroughLine(line)) continue
+      const places = line.paths.flatMap(placesOn)
+      const over = (o: Operation): boolean => {
+        if (index.get(o.id)! > index.get(op.id)!) return false
+        if (o.kind !== 'facing' && o.kind !== 'pocket') return false
+        const box = o.kind === 'pocket' ? shapeBox(o.shape, part, port) : facedBox(o, part, port)
+        return box !== undefined && places.some((q) => near(q, box, GROOVE_MARGIN))
+      }
+      const before = planOps
+        .filter((q) => q !== p && direction.get(q.id) === direction.get(p.id))
+        .filter((q) => operations(q).some(over))
+      if (before.length > 0) out.set(p.id, [...(out.get(p.id) ?? []), ...before.map((q) => q.id)])
+    }
+  return out
+}
+
+/** Bounds of what a facing cuts, at least. */
+function facedBox(
+  op: Extract<Operation, { kind: 'facing' }>,
+  part: Part,
+  port: Region2dPort | undefined,
+): Box | undefined {
+  const { region } = op
+  if (region?.kind === 'shape') return shapeBox(region.shape, part, port)
+  // the face's size is not known here: a band from the right or back counts as the whole face
+  const w = region?.width.canonical ?? 0
+  return {
+    min: [-Infinity, -Infinity],
+    max: [region?.edge === 'left' ? w : Infinity, region?.edge === 'front' ? w : Infinity],
+  }
+}
+
+/** Whether `p` lies in `b` or at most `by` mm beside it. */
+const near = (p: Vec2, b: Box, by: number): boolean =>
+  p[0] > b.min[0] - by && p[0] < b.max[0] + by && p[1] > b.min[1] - by && p[1] < b.max[1] + by
+
+/** Places along an inline path of a Line (one a chamfer can bevel has no other). */
+function placesOn(path: Line['paths'][number]): Vec2[] {
+  const g = isInlinePath(path) ? inlineGeometry(path) : undefined
+  if (g?.contour.kind !== 'path') return []
+  return g.contour.path.elements.flatMap((e) =>
+    Array.from({ length: GROOVE_SAMPLES + 1 }, (_, k): Vec2 => {
+      const [x, y] = elementPointAt(e, k / GROOVE_SAMPLES).point
+      return [x + g.center[0], y + g.center[1]]
+    }),
   )
 }
 

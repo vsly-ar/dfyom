@@ -86,7 +86,7 @@ const ell =
     await breakEdges(run, p, [{ edgeOf: 'pocket1', sides: [side] }])
   }
 
-/** Refused tools, tools that fit, the design and its walls. */
+/** Tools a wall is in the way of, tools that clear it, the design and its walls. */
 const CASES: {
   readonly name: string
   readonly op?: string
@@ -96,6 +96,8 @@ const CASES: {
   readonly walls: readonly WallPoints[]
   /** The walls are of the offcut: the cutting edge may enter them. */
   readonly waste?: boolean
+  /** Less than this stays sharp (mm). */
+  readonly sharpest?: number
 }[] = [
   {
     name: "a pocket's rim across a step: both levels are cut",
@@ -113,6 +115,8 @@ const CASES: {
     op: 'chamfer1',
     refused: ['4', '16'],
     fits: [],
+    // 0.8 mm of floor beside a 20 mm groove: too near all along
+    sharpest: 21,
     build: groove(['40', '36'], ['60', '36'], 'left'),
     walls: grooveWalls,
   },
@@ -121,6 +125,7 @@ const CASES: {
     op: 'chamfer1',
     refused: ['4', '16'],
     fits: [],
+    sharpest: Infinity,
     build: groove(['40', '39'], ['60', '39'], 'left'),
     walls: grooveWalls,
   },
@@ -173,27 +178,30 @@ const CASES: {
 ]
 
 describe('the walls at heights, grooves and open ends (DF709)', () => {
-  it.each(CASES)('$name', async ({ op = EDGE, refused, fits, build, walls, waste }) => {
-    for (const d of refused) {
-      const no = await cut(op, vbit(d), build)
-      // RE7: along an edge the stretch beside the wall stays sharp, the rest is cut
-      if (op === EDGE) {
+  it.each(CASES)(
+    '$name',
+    async ({ op = EDGE, refused, fits, build, walls, waste, sharpest = 12 }) => {
+      for (const d of refused) {
+        const no = await cut(op, vbit(d), build)
+        // RE7, DF1299: the stretch beside the wall stays sharp, the rest is cut
         expect(no.errors, `Ø${d}`).toEqual([])
+        // no edge is left where the groove runs under the wall: the plan leaves it out
+        if (no.toolpath === undefined) {
+          expect(sharpest).toBe(Infinity)
+          continue
+        }
         const into = intoWalls(no.toolpath!, no.mill, walls)
         // of an 80 mm rim across the step, a little beside it
-        expect(no.sharp, `Ø${d}`).toBeLessThan(12)
+        expect(no.sharp, `Ø${d}`).toBeLessThan(sharpest)
         if (!waste) expect(into, `Ø${d}`).toBeLessThanOrEqual(0.02)
-        continue
       }
-      expect(no.errors, `Ø${d}`).toContain('recess')
-      expect(no.toolpath, `Ø${d}`).toBeUndefined()
-    }
-    for (const d of fits) {
-      const yes = await cut(op, vbit(d), build)
-      expect(yes.errors, `Ø${d}`).toEqual([])
-      expect(intoWalls(yes.toolpath!, yes.mill, walls), `Ø${d}`).toBeLessThanOrEqual(0.011)
-    }
-  })
+      for (const d of fits) {
+        const yes = await cut(op, vbit(d), build)
+        expect(yes.errors, `Ø${d}`).toEqual([])
+        expect(intoWalls(yes.toolpath!, yes.mill, walls), `Ø${d}`).toBeLessThanOrEqual(0.011)
+      }
+    },
+  )
 
   // the tool dived beside the step: z −5, up to 3.8 mm into it
   it.each([['one side', { sides: [0] }] as const, ['the whole outline', {}] as const])(

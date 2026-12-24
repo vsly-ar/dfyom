@@ -310,7 +310,7 @@ Before this, a loop chamfer's bevel sat at its `on` face's Z (an edge break's fa
 - **Steps and walls.** A rim is cut on both sides of a step and the step stays sharp ([stretches](#stretches)). A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
 - **The design's bevel** follows the part's real edges since RE4 ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)); these heights drive the toolpath. Where the two differ the plan [does not cut](#chamfers-a-plan-does-not-cut) the chamfer.
 - **Round mouths** (drillings, circle edges) take their real height when it is level all round (`mouthHeight`, RE4).
-- **Known gaps.** Groove walls keep `on`'s Z. A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
+- **Known gaps.** A groove's wall keeps `on`'s Z in the operation; where the part's edge lies elsewhere the toolpath [follows the edge](#grooves-along-their-edges). A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
 - **Tests.** `design/edge-height.test.ts` (a level edge under a facing, an edge on a pocket floor and one started from the stock top inside it, a sloped facing's outline with its volume, a bottom edge under a bottom facing, a bottom edge picked after a top one, On, no `dfm.surfaceCutAway`, no height where no edge is left); `toolpath/edge-chamfer.test.ts` (`drapePasses`).
 
 ## A fillet on a slope (DF714)
@@ -359,14 +359,9 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 | ------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
 | `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone        |
 | `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone        |
-| `height` (grooves)             | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan  |
-| `slope` (grooves)              | The edge climbs                                                                              | Not cut in Plan  |
-| `step` (grooves)               | The edge steps and the toolpath cannot get past                                              | Not cut in Plan  |
-| `more` (grooves)               | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan  |
-| `partly` (grooves; it is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan  |
 | `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet |
 
-- **Grooves** (a chamfer on one side of a Line) still follow the Line, so they keep these rules ([DF1299](../plans/hardening.md#intake-user-feedback-goes-here)). Everything else that the design shows is cut as far as its tool reaches ([stretches](#stretches)).
+- **Everything else** that the design shows is cut as far as its tool reaches ([stretches](#stretches)), grooves too since DF1299. A stepped chamfer that would be cut elsewhere keeps the rules `height`, `slope`, `step` and `more` (title Not cut in Plan).
 - **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
 - **A part that cannot be evaluated** fails generate and export of a plan with chamfers: where they lie is not known. The message names the operation: "the part cannot be made at Pocket 2 (pocket2), so where its edge breaks are cut is not known: …". A plan without chamfers does not ask.
 - **Already cut** chamfers stay: their cut is in the stock.
@@ -383,14 +378,14 @@ Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer a
 
 ## Stretches
 
-Status: **built** (2026-12-22, RE7; fillets and round mouths 2026-12-23, DF1168). The tool of a chamfer or fillet follows the real edges of the finished part at their heights. Where a wall or floor keeps it from the edge, that stretch stays sharp and the rest is cut. No wall refuses a tool any more.
+Status: **built** (2026-12-22, RE7; fillets and round mouths 2026-12-23, DF1168; grooves 2026-12-23, DF1299). The tool of a chamfer or fillet follows the real edges of the finished part at their heights. Where a wall or floor keeps it from the edge, that stretch stays sharp and the rest is cut. No wall refuses a tool any more.
 
 - **Heights.** Each ring is moved to the height of the edge beside it (on a slope, of [the bevel](#a-bevel-on-a-slope)), so an outline over a step is bevelled on both levels and a side that a cut from another face lowered is cut where it is now. Beside level edges a ring keeps its lines and arcs.
 - **What is cut.** The edge is asked every 0.25 mm whether the tip may stand where the bevel needs it ([the tip floor](#the-tip-floor)), for all rings of the chamfer at once, so no ring meets what another left out. A stretch under 1 mm between two sharp ones stays sharp. Loops that are whole keep the path and entry they had.
 - **Ends.** Beside material the tool ramps in and out along the edge, as [single sides](#decisions-proposed) do; in open air it runs straight on. A corner lift that would touch a wall is left out alone, and its length counts as sharp.
 - **Findings** (`plan/chamfer-reach.ts`, read from the current toolpath's `sharp`): `plan.chamferPartly` "12 of 236 mm stay sharp", and `plan.chamferNone` when nothing is in reach: the operation then has no moves and the rest of the plan is generated and exported. From 1 mm on. Each names the widest V-bit of the library with the same angle that leaves at least 1 mm less sharp (up to four are tried). Stretches left on purpose, at tabs and clamps, are not counted. Where most of the sharp length climbs too steeply, the finding says that (`steep`) and names no other V-bit.
 - **Tool choice** goes by angle, width and flutes. Walls only decide between moving the ring into the hole ([DF429](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429)) and leaving a stretch.
-- **Keep the old rules** (`recess` refuses the tool): grooves ([DF1299](../plans/hardening.md#intake-user-feedback-goes-here)); the countersinks a hole makes itself and round mouths on a user plane, which have no edges in the evaluation ([DF1301](../plans/hardening.md#intake-user-feedback-goes-here)); and every chamfer of a plan whose part was not evaluated (on a slope that one is refused).
+- **Keep the old rules** (`recess` refuses the tool): the countersinks a hole makes itself, and round mouths and grooves on a user plane, which have no edges in the evaluation ([DF1301](../plans/hardening.md#intake-user-feedback-goes-here)); and every chamfer of a plan whose part was not evaluated (on a slope that one is refused).
 
 ### The tip floor
 
@@ -416,6 +411,27 @@ Status: **built** (2026-12-23, [DF1168](../plans/hardening-log.md#intake-rows)).
 - **Beside a wall** that would refuse the tool: the stretch at the wall stays sharp, the rest is cut. A tool that clears the wall is still chosen first.
 - **Entry** is a contour. A plunge that was set by hand is an error on an uneven rim and gives way to the contour beside a wall. When a plan operation holds several mouths and one takes this path, the others are contoured too.
 - **Tests.** `plan/round-mouths.test.ts`.
+
+### Grooves along their edges
+
+Status: **built** (2026-12-23, [DF1299](../plans/hardening-log.md#intake-rows)). A chamfer on one side of a groove (a Line, a profile on its line) is cut as a Line along the groove's wall ([engraved-patterns.md](engraved-patterns.md#implementation-sl3sl4)). That stays, with the same program, where the edge is level at its face and no wall is in the way. Else it is cut along its real edges, chosen as for [round mouths](#round-mouths-along-their-edges) (`alongEdges`):
+
+- **Path.** The same wall path at the same offsets (`toolpath/groove-runs.ts`), split into the stretches the tool reaches and moved to the height of the edge. Climb: the groove on the tool's left. Corners, round ends and closed loops are the wall path's.
+- **Entry.** The groove of a through Line is still solid when its chamfer is cut first. So the V-bit never plunges beside a stretch: it ramps down along it at the pass's ramp angle, back and forth where the stretch is short. At an end that is open and in reach it comes in from outside the stock.
+- **Round ends** inside the stock are not bevelled, as before, and not counted as sharp.
+- **Groove width.** The evaluated part has the groove as wide as the plan's tool on the Line, whatever tool the design has on it (`planGeometryInput`).
+- **Order.** The chamfer of a through Line comes before the Line and names no other cut. It waits for the facings and pockets of its side, designed before it, that lie over the groove (within 5 mm of the path, by their bounds; a faced band from the right or back edge always counts, as the order does not know the face's size): they lower its edge, and the V-bit would else go through their material (`loweringDependencies` in `plan/order.ts`). An order changed by hand can still put it first: Plan then warns (`beforeWall`), and Plan and the export refuse it where the V-bit would go much deeper than its bevel ([DF1337](safe-links.md#material-check-df224)).
+- **Still refused:** a cone that reaches the groove's other wall, a bevel deeper than the groove, a curve too tight, a path too close to itself.
+- **No tip offset**, as before: the point stays on the bevel's bottom edge.
+- **Cut again:** a run records which stretches of such a chamfer it cut, so a widened one is cut for the difference. One cut along its Line records none and is cut in full.
+- **Tests.** `plan/groove-edges.test.ts`.
+
+### Edges the evaluation does not read
+
+Status: **draft** ([DF1301](../plans/hardening.md#intake-user-feedback-goes-here)). What it takes to cut the rest along real edges:
+
+- **A hole's own countersink.** Listing it as an edge break (`edgeBreakGroups` in `design/geometry-input.ts`) gives it edges, but its drilling comes right before it, so each hole adds a stop of the evaluation: 30 holes, 30 stops. It would also come under the rules that leave a chamfer out (`gone`, `failed`). So: one shared state for the countersinks of a face whose holes do not touch, a result that never leaves a countersink out, and the time measured (`geometry/evaluate.perf.ts`).
+- **Round mouths and grooves on a user plane.** Edges are read only toward the six faces (`geometry/edge-break-runs.ts`, `bevelsOf` in `geometry/evaluate.ts`). They would have to be read in the plane's frame, with the part around them turned into it for the tip floor.
 
 ### Offcuts beside the edge
 

@@ -15,6 +15,7 @@
  * docs/modes/edge-chamfers.md#implementation-e2, docs/modes/edge-chamfers.md#implementation-e4a,
  * docs/modes/edge-chamfers.md#implementation-e4b
  */
+import type { AppError } from '../../shared/errors/app-error'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import {
   CHAMFER_ANGLE_TOLERANCE,
@@ -48,6 +49,7 @@ import {
   stockFaceSize,
   stockSide,
 } from '../geometry/stock-edge'
+import type { ChamferWall } from '../geometry/wall-chamfer'
 import type { Region2dPort } from '../geometry/2d/port'
 import { RAMP_STEPS } from '../geometry/chamfer-solids'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
@@ -104,6 +106,14 @@ import {
 } from './edge-reach'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { moveEnd } from './stats'
+import {
+  aboveFloor,
+  grooveEdge,
+  grooveRun,
+  pastEnds,
+  rampDown,
+  type GrooveRun,
+} from './groove-runs'
 import { loopRing, ringFrom, ringStart, segClosest } from './region-rings'
 import { maxOf, minOf, pushAll } from '../../shared/long-arrays'
 
@@ -205,6 +215,16 @@ export type EdgeChamferInput = GeneratorInput<
    * walls of the operation. Doc: docs/modes/edge-chamfers.md#stretches
    */
   readonly edges?: ChamferEdges
+  /**
+   * DF1299: the groove whose kept side it bevels, on its face; the rings run along its wall and
+   * ramp down at `rampAngle`°. `operation.edge` is that wall. Only with `edges`.
+   * Doc: docs/modes/edge-chamfers.md#grooves-along-their-edges
+   */
+  readonly groove?: {
+    readonly wall: ChamferWall
+    readonly face: { readonly length: number; readonly width: number }
+    readonly rampAngle: number
+  }
   /**
    * DF1167: with `edges` and a recut chamfer's `material`: the stretches the run cut. The old bevel
    * is counted as gone there only. Doc: docs/modes/cut-state.md#which-edges-a-run-cut-df1167
@@ -796,16 +816,24 @@ export function generateEdgeChamfer(
       depth: loopChamferDepth(op),
       limit: op.tipLimit,
     })
-  const loops = edgeChamferLoops(op, tip, port)
+  const { groove } = input
+  // DF1299: without the part around it a groove is cut along its Line (`wallChamferRings`)
+  if (groove !== undefined && around === undefined)
+    issues.rule('check', 'operation.edge', 'edges', "the groove's edges are not evaluated yet")
+  const loops = groove === undefined ? edgeChamferLoops(op, tip, port) : Ok([])
   if (loops.isErr()) return Err(loops.unwrapErr())
   // air narrower than the tip everywhere: nothing of the edge is reached
-  if (loops.unwrap().filter((r) => r.length > 0).length === 0)
+  if (groove === undefined && loops.unwrap().filter((r) => r.length > 0).length === 0)
     issues.rule('check', 'tool.tipDiameter', 'tip', "the tip does not fit the edge's opening", {
       tipDiameter: tip,
     })
   const ok = issues.result('generateEdgeChamfer', input.planOperationId)
   if (ok.isErr()) return Err(ok.unwrapErr())
 
+  if (groove !== undefined) {
+    const above = aboveFloor({ ...op, wall: groove.wall })
+    if (above.isErr()) return Err(above.unwrapErr())
+  }
   const made = ringsOf(input, op, st.tipOffset ?? 0, st.roughed, port)
   if (made.isErr()) return Err(made.unwrapErr())
   let { all, levels, bySide } = made.unwrap()
@@ -849,7 +877,7 @@ export function generateEdgeChamfer(
   if (held.isErr()) return Err(held.unwrapErr())
   // RE7: tabs, clamps and other pieces' stretches are left on purpose
   const heldAt = held.unwrap()
-  const spots: ReachSpots = {
+  const spots: { -readonly [K in keyof ReachSpots]: ReachSpots[K] } = {
     left: (p) => skip?.(p) === true || heldAt?.(p) === true || !keepIn(p, box),
     // beside a tab the design ends the bevel square, half-way along the cone's own end
     ...(tabs.length === 0
@@ -860,6 +888,21 @@ export function generateEdgeChamfer(
               ? loopChamferDepth(op) / 2
               : 0,
         }),
+  }
+  if (groove !== undefined) {
+    // DF1299: the groove's round ends are not bevelled: past the ends of its rings as they are
+    // without the walls around (a ring moved off a wall ends sooner, which is said)
+    const { recess: _around, ...open } = op
+    const own = ringsOf(input, open, 0, undefined, port)
+    if (own.isErr()) return Err(own.unwrapErr())
+    const past: ((p: Vec2) => boolean)[] = []
+    for (const ring of own.unwrap().all.flat()) {
+      const run = grooveRunOf(input, ring)
+      if (run.isErr()) return Err(run.unwrapErr())
+      const one = run.unwrap()
+      if (one !== undefined) past.push(pastEnds(one))
+    }
+    spots.left = (p) => past.some((f) => f(p))
   }
   let reach: EdgeReach | undefined
   let partly: Rings['partly']
@@ -891,11 +934,14 @@ export function generateEdgeChamfer(
   const did: Did[] = []
   const unlifted: Vec2[] = []
   for (const ring of levels.flat()) {
-    const rings = stock
-      ? Ok([])
-      : ring.offset === tip / 2
-        ? loops
-        : edgeChamferRings(op, ring.offset, port)
+    const wallRun = grooveRunOf(input, ring)
+    if (wallRun.isErr()) return Err(wallRun.unwrapErr())
+    const rings =
+      stock || groove !== undefined
+        ? Ok([])
+        : ring.offset === tip / 2
+          ? loops
+          : edgeChamferRings(op, ring.offset, port)
     if (rings.isErr()) return Err(rings.unwrapErr())
     const z = op.onZ - ring.depth
     const lifts = (ring.bevel ? corners : [])
@@ -910,35 +956,38 @@ export function generateEdgeChamfer(
         return free
       })
     const group: Group[] = []
-    const whole: Run[] = stock
-      ? stockRuns(op, ring.offset, runOut, held.unwrap())
-      : sideEnds !== undefined
-        ? rings
-            .unwrap()
-            .filter((x) => x.length > 0)
-            .flatMap((r) =>
-              rough !== undefined
-                ? roughSideRuns(
-                    r,
-                    (p) => keepIn(p, box) && keep!(p),
-                    edges,
-                    sideEnds,
-                    tip / 2,
-                    ring.offset,
-                    skip,
-                  )
-                : sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
-                    offset: ring.offset,
-                    runOut,
-                    z,
-                    // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
-                    depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
-                  }),
-            )
-        : rings
-            .unwrap()
-            .filter((x) => x.length > 0)
-            .flatMap((r) => runsOf(r, box, keep, skip))
+    const whole: Run[] =
+      groove !== undefined
+        ? [wallRun.unwrap() ?? []].flat()
+        : stock
+          ? stockRuns(op, ring.offset, runOut, held.unwrap())
+          : sideEnds !== undefined
+            ? rings
+                .unwrap()
+                .filter((x) => x.length > 0)
+                .flatMap((r) =>
+                  rough !== undefined
+                    ? roughSideRuns(
+                        r,
+                        (p) => keepIn(p, box) && keep!(p),
+                        edges,
+                        sideEnds,
+                        tip / 2,
+                        ring.offset,
+                        skip,
+                      )
+                    : sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
+                        offset: ring.offset,
+                        runOut,
+                        z,
+                        // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
+                        depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
+                      }),
+                )
+            : rings
+                .unwrap()
+                .filter((x) => x.length > 0)
+                .flatMap((r) => runsOf(r, box, keep, skip))
     const runs =
       reach === undefined
         ? whole
@@ -953,9 +1002,14 @@ export function generateEdgeChamfer(
     for (const run of runs) {
       const climb = st.direction === 'climb'
       const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
-      const pre = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
+      const rampIn = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
       const post = climb ? run.post : run.pre === undefined ? undefined : reverse3(run.pre)
-      const items = withLifts(run.closed ? startAtLongest(segs) : segs, lifts)
+      const way = run.closed ? startAtLongest(segs) : segs
+      const items = withLifts(way, lifts)
+      const pre =
+        groove === undefined || run.airIn === true
+          ? rampIn
+          : grooveEntry(way, rampIn, z, op.onZ, groove.rampAngle)
       // EB3b: a stock run starting past a corner starts in the air: no step in. EB3d: nor does a
       // run-out past a convex corner or a ramp in from the face
       const airStart =
@@ -998,6 +1052,8 @@ export function generateEdgeChamfer(
         ...(run.line === undefined ? {} : { line: run.line }),
       })
     }
+    // DF1299: a groove too short for this ring
+    if (groove !== undefined && ring.bevel && whole.length === 0) lost = reach?.length ?? 0
     groups.push(group)
     did.push({
       segs: cutNow,
@@ -1013,7 +1069,8 @@ export function generateEdgeChamfer(
   const single = all.length === 1 && all[0]!.length === 1
   let done = 0
   // DF950: terraces and the cone-side levels of one loop stay down between their rings
-  const staysDown = (rough !== undefined || bySide) && groups.every((g) => g.length <= 1)
+  const staysDown =
+    groove === undefined && (rough !== undefined || bySide) && groups.every((g) => g.length <= 1)
   let before: Group | undefined
   // RE7: the line of edges beside the moves from the `from`th on
   const beside: { readonly from: number; readonly line: number | undefined }[] = []
@@ -1115,6 +1172,34 @@ export function generateEdgeChamfer(
       top === undefined && least === undefined ? passes : drapePasses(passes, top, op.onZ, least),
     ),
   )
+}
+
+/** DF1299: the way of `ring` along the input's groove; undefined: no groove, or nothing is left. */
+function grooveRunOf(
+  input: EdgeChamferInput,
+  ring: EdgeChamferRing,
+): AppResult<GrooveRun | undefined> {
+  const { groove, operation: op, tool } = input
+  if (groove === undefined) return Ok(undefined)
+  return grooveRun({ id: op.id, angle: op.angle, wall: groove.wall }, ring, tool, groove.face)
+}
+
+/**
+ * DF1299: the way in along a stretch of a groove that may still be solid: from the face down along
+ * the stretch, then up and down its fade (`fade`) where that does not start at the face.
+ */
+function grooveEntry(
+  way: readonly Seg[],
+  fade: readonly Seg3[] | undefined,
+  z: number,
+  onZ: number,
+  angle: number,
+): readonly Seg3[] {
+  if (fade !== undefined && fade[0]!.z0 >= onZ - 1e-6) return fade
+  return [
+    ...rampDown(way, z, onZ, angle),
+    ...(fade === undefined ? [] : [...reverse3(fade), ...fade]),
+  ]
 }
 
 /** DF1167: what a ring cut: all of its loops, or some stretches (`only`: it cut nothing but air elsewhere). */
@@ -1350,7 +1435,7 @@ function ringsReaching(
     const D = roughed.diameter
     const mill = { tip: D / 2, radius: D / 2, rise: 1, fluteLength: Infinity }
     const reach = reachOf(
-      operation,
+      input,
       around,
       mill,
       bevelRoughPasses(operation, D / 2, roughed),
@@ -1373,6 +1458,7 @@ function ringsReaching(
         }),
   }
   let best: (Rings & { readonly reach: EdgeReach }) | undefined
+  let refused: AppError | undefined
   for (const [i, x] of tries.entries()) {
     const rings =
       i === 0 && walled && roughed === st.roughed && x.cone === level
@@ -1380,36 +1466,48 @@ function ringsReaching(
         : ringsOf(input, x.op, x.offset, roughed, port, x.cone)
     if (rings.isErr()) return Err(rings.unwrapErr())
     if (rings.unwrap().levels.length === 0) continue
-    const reach = reachOf(operation, around, profile, rings.unwrap().levels, port, spots)
-    if (reach.isErr()) return Err(reach.unwrapErr())
+    const reach = reachOf(input, around, profile, rings.unwrap().levels, port, spots)
+    if (reach.isErr()) {
+      // DF1299: moved off a wall the cone may reach the groove's other one: only that try is out
+      refused ??= reach.unwrapErr()
+      if (input.groove === undefined) break
+      continue
+    }
     if (best === undefined || reach.unwrap().sharp < best.reach.sharp - LEAST_SHARP)
       best = { ...rings.unwrap(), reach: reach.unwrap() }
     if (best.reach.sharp < LEAST_SHARP) break
   }
+  if (refused !== undefined && (best === undefined || input.groove === undefined))
+    return Err(refused)
   if (best !== undefined) return Ok(best)
-  return reachOf(operation, around, profile, [], port, spots).map((reach) => ({ ...made, reach }))
+  return reachOf(input, around, profile, [], port, spots).map((reach) => ({ ...made, reach }))
 }
 
 /** What `levels` reach of the edges with a tool of `profile` (its cone rises `rise` per mm). */
 function reachOf(
-  op: EdgeChamferOperation,
+  input: EdgeChamferInput,
   around: ChamferEdges,
   profile: ReachTool,
   levels: readonly (readonly EdgeChamferRing[])[],
   port: Region2dPort,
   spots?: ReachSpots,
 ): AppResult<EdgeReach> {
-  const known = new Map<number, Seg[][]>()
+  const { operation: op, groove } = input
+  const known = new Map<string, Seg[][]>()
   const stands: TipStand[] = []
   for (const ring of levels.flat()) {
-    let rings = known.get(ring.offset)
+    // a groove's path ends as far from its round ends as the cone is wide at that depth
+    const key = `${ring.offset} ${groove === undefined ? '' : ring.depth}`
+    let rings = known.get(key)
     if (rings === undefined) {
       const made =
-        op.edge.stock === undefined
-          ? edgeChamferRings(op, ring.offset, port)
-          : Ok(stockRuns(op, ring.offset, 0).map((r) => r.segs))
+        groove !== undefined
+          ? grooveRunOf(input, ring).map((r) => (r === undefined ? [] : [r.segs]))
+          : op.edge.stock === undefined
+            ? edgeChamferRings(op, ring.offset, port)
+            : Ok(stockRuns(op, ring.offset, 0).map((r) => r.segs))
       if (made.isErr()) return Err(made.unwrapErr())
-      known.set(ring.offset, (rings = made.unwrap()))
+      known.set(key, (rings = made.unwrap()))
     }
     const reach =
       profile.fillet?.tool.shape === 'ball'
@@ -1421,7 +1519,10 @@ function reachOf(
           : Math.min(profile.radius, profile.tip + ring.depth / profile.rise)
     stands.push({ offset: ring.offset, depth: ring.depth, rings, reach })
   }
-  const loops = loopChamferEdgeLoops(op).map((l) => l.loop)
+  const loops =
+    groove === undefined
+      ? loopChamferEdgeLoops(op).map((l) => l.loop)
+      : [{ elements: grooveEdge(groove.wall) }]
   const shape = { width: op.width, cot: 1 / Math.tan((op.angle * Math.PI) / 360) }
   return Ok(new EdgeReach(around, loops, shape, profile, stands, spots))
 }

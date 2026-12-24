@@ -32,7 +32,7 @@ import type {
   Shape as ShapeGeometry,
   SurfaceReference,
 } from '../geometry/model'
-import { isLoopChamfer, isWallChamfer, OVERSHOOT } from '../geometry/model'
+import { isLoopChamfer, OVERSHOOT } from '../geometry/model'
 import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
 import {
   faceToFace,
@@ -1432,9 +1432,8 @@ export function chamferRecess(
     chamferHole(op, ops),
     filletRays(g, built, stock),
   )
-  if (recess === undefined || isLoopChamfer(g) || isWallChamfer(g) || g.plane !== undefined)
-    return recess
-  // DF1168: a hole's own countersink has no edges in the evaluation
+  if (recess === undefined || isLoopChamfer(g) || g.plane !== undefined) return recess
+  // DF1168, DF1299 (grooves): a hole's own countersink has no edges in the evaluation
   return isEdgeBreak(op, (id) => ops.find((o) => o.id === id))
     ? { ...recess, followed: true }
     : recess
