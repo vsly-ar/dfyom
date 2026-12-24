@@ -6,7 +6,7 @@ import { expectOk } from '../../shared/testing/result'
 import { chosenRuns } from '../geometry/edge-break-runs'
 import { evaluatePart, evaluateStep, type PartEvaluation } from '../geometry/evaluate'
 import { loadManifold } from '../geometry/manifold'
-import type { ChamferGeometry, PartGeometryInput } from '../geometry/model'
+import type { ChamferGeometry, PartGeometryInput, Vec3 } from '../geometry/model'
 import { stepInput } from '../geometry/part-at-step'
 import type { SolidKernel } from '../geometry/solid-port'
 import { loadPart } from './load'
@@ -14,6 +14,7 @@ import { partWarnings } from './warnings'
 import {
   chamfer,
   inputOf,
+  noBevelAt,
   part,
   partSetup,
   pocket,
@@ -209,7 +210,7 @@ describe('an edge break finds its edge after an edit', () => {
 })
 
 describe('one bad chamfer stops nothing', () => {
-  it('a bevel that cannot be made is left out with a finding', async () => {
+  it('a bevel that cannot be made stays out with a finding, the rest of it is made', async () => {
     // an outline over a step, 2 mm beside the step's wall: a bevel of 3 mm has no room there
     const input = await part(
       ['facing', { depth: '0.4' }],
@@ -222,14 +223,74 @@ describe('one bad chamfer stops nothing', () => {
     const e = evaluate(input)
     expect(findings(e)).toEqual([
       {
-        code: 'dfm.edgeBreakStale',
+        code: 'dfm.edgeBreakPartly',
         operation: 'edgeBreak1_edge1',
         edgeOf: 'profile1',
-        reason: 'failed',
+        sharp: 40,
+        of: 240,
+        at: [10, 30],
       },
     ])
     expect(e.surfaces).toContain('edgeBreak2_edge1.bevel')
-    expect(e.surfaces).not.toContain('edgeBreak1_edge1.bevel')
+    expect(e.surfaces).toContain('edgeBreak1_edge1.bevel')
+  })
+
+  it('left out whole where no stretch of it can be made', async () => {
+    const input = await part(rim, chamfer('pocket1'))
+    const sides: Vec3[] = [
+      [50, 19.9, -0.1],
+      [50, 40.1, -0.1],
+      [29.9, 30, -0.1],
+      [70.1, 30, -0.1],
+    ]
+    const kept = noBevelAt(kernel, ...sides)
+    const e = expectOk(kept.withSolids((s) => evaluatePart(input, s, undefined, region2d)))
+    expect(findings(e)).toMatchObject([
+      { code: 'dfm.edgeBreakStale', operation: 'edgeBreak1_edge1', reason: 'failed' },
+    ])
+  })
+
+  // DF1336: no gap and no spike where the bevels beside it end or meet each other
+  it.each([0, 4])('one that fails on one side leaves the others, corners R%d', async (r) => {
+    const volume = (input: PartGeometryInput, k = kernel) =>
+      expectOk(k.withSolids((s) => evaluatePart(input, s, undefined, region2d)))
+    for (const [id, front, sides, features] of [
+      [
+        'profile1',
+        10.3,
+        [80, 40, 80, 40],
+        ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40, r) }],
+      ],
+      ['pocket1', 14.7, [50, 30, 50, 30], pocket(6, rect(50, 30, 50, 30, r))],
+    ] as [string, number, number[], [string, object]][])
+      // its section 1 mm wide: the area, how far its middle is from the wall, and the volume of a
+      // corner where two of them cross (a round's area with its chords: 4 % over 1 − π / 4)
+      for (const [form, area, middle, corner] of [
+        [{ width: '1' }, 1 / 2, 1 / 3, 1 / 3],
+        [{ form: 'fillet', radius: '1' }, 0.2234, 0.2234, 5 / 3 - Math.PI / 2],
+      ] as const) {
+        const input = await part(features, ['edgeBreak', { ...form, targets: [{ edgeOf: id }] }])
+        const e = volume(input, noBevelAt(kernel, [50, front, -0.1]))
+        const [made] = e.breaks
+        const [lost, ...kept] = sides.map((l) => l - 2 * r)
+        expect(made).toMatchObject({ bevel: 'runs' })
+        expect(made!.runs).toHaveLength(r === 0 ? 3 : 7)
+        expect(made!.failed).toBeCloseTo(lost!, 3)
+        expect(findings(e)).toMatchObject([{ code: 'dfm.edgeBreakPartly', sharp: lost }])
+        const inside = id === 'pocket1'
+        // of the four corners the two at the sharp side have one bevel each, cut off square
+        const corners =
+          r === 0
+            ? 2 * corner * (inside ? Math.PI / 4 : -1)
+            : 2 * Math.PI * (r + (inside ? middle : -middle)) * area
+        const want = kept.reduce((n, l) => n + l, 0) * area + corners
+        const { edgeBreaks: _, ...rest } = input
+        const uncut = volume({
+          ...rest,
+          operations: input.operations.filter((o) => o.kind !== 'chamfer'),
+        })
+        expect(Math.abs((uncut.volume - e.volume) / want - 1), `${id} R${r}`).toBeLessThan(0.01)
+      }
   })
 })
 

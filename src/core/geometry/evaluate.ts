@@ -10,7 +10,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { boxOf, boxesOverlap, geometryChecks, type Box, type ComposedOperation } from './checks'
 import { constructionSurfaces } from './construction'
-import { edgeBreakResult, type EdgeBreakResult } from './edge-break-bevels'
+import { edgeBreakResult, runKey, type EdgeBreakResult } from './edge-break-bevels'
 import { edgeBreakFindings, sharedStops } from './edge-break-runs'
 import {
   isWallChamfer,
@@ -22,14 +22,14 @@ import {
   type SurfaceId,
 } from './model'
 import {
-  AIR,
   operationSolids,
   placedSolids,
   stockSolids,
   type OperationSolids,
   type PlacedMesh,
 } from './operations'
-import { runBevelSolids } from './run-bevels'
+import { AIR_ROLE } from './local-solids'
+import { runBevelSolids, runOfAir } from './run-bevels'
 import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { solidStepEdges, type SolidStepEdges } from './step-edges'
@@ -306,14 +306,24 @@ const statsOf = (shape: Pick<PartAtStep, 'indices'>, started: number): PartAtSte
 interface BevelTries {
   /** The solid from the operation's loops could not be made: its runs are taken. */
   readonly fromRuns: ReadonlySet<string>
+  /** The runs whose bevel cannot be made (`runKey`): left out, the others are bevelled. */
+  readonly lost: ReadonlyMap<string, ReadonlySet<string>>
   /** Not from its runs either: left out. */
   readonly dropped: ReadonlySet<string>
+  /** Filled by a try that fails: the runs of each chamfer of `fromRuns` that it fails on. */
+  readonly blamed: Map<string, Set<string>>
 }
 
 /**
+ * So many times runs are taken out of one chamfer: all that fail are found at once, and more only
+ * where the end of a run is made anew because the one beside it went.
+ */
+const RUN_TRIES = 4
+
+/**
  * The part composed. A chamfer or fillet whose solid from its loops cannot be made (its solids fail,
- * or the part then has triangles on no surface) is made from its runs, and left out when that fails
- * as well: one bad chamfer never stops the evaluation
+ * or the part then has triangles on no surface) is made from its runs; the runs that fail as well are
+ * left out, and the whole chamfer when none is to blame: one bad chamfer never stops the evaluation
  * (docs/architecture/geometry.md#a-bevel-that-cannot-be-made).
  */
 function composePart(
@@ -327,16 +337,26 @@ function composePart(
   const chamfers = new Set(input.operations.flatMap((o) => (o.kind === 'chamfer' ? [o.id] : [])))
   const read = new Set((input.edgeBreaks ?? []).flat().map((e) => e.operation))
   const fromRuns = new Set<string>()
+  const lost = new Map<string, ReadonlySet<string>>()
+  const tried = new Map<string, number>()
   const dropped = new Set<string>()
   for (;;) {
-    const tries = { fromRuns, dropped }
+    const blamed = new Map<string, Set<string>>()
+    const tries = { fromRuns, lost, dropped, blamed }
     const r = composeOnce(input, solids, steps, chunk, tries, region2d, cache)
     if (r.isOk()) return r
     const bad = failedBevels(r.unwrapErr(), chamfers).filter((id) => !dropped.has(id))
     if (bad.length === 0) return Err(r.unwrapErr())
-    for (const id of bad)
-      if (read.has(id) && !fromRuns.has(id)) fromRuns.add(id)
-      else dropped.add(id)
+    for (const id of bad) {
+      if (read.has(id) && !fromRuns.has(id)) {
+        fromRuns.add(id)
+        continue
+      }
+      const [runs, n] = [blamed.get(id), tried.get(id) ?? 0]
+      tried.set(id, n + 1)
+      if (runs === undefined || n >= RUN_TRIES) dropped.add(id)
+      else lost.set(id, new Set([...(lost.get(id) ?? []), ...runs]))
+    }
   }
 }
 
@@ -357,7 +377,7 @@ function composeOnce(
   solids: SolidPort,
   steps: Steps,
   chunk: number,
-  { fromRuns, dropped }: BevelTries,
+  { fromRuns, lost, dropped, blamed }: BevelTries,
   region2d?: Region2dPort,
   cache?: OperationCache,
 ): AppResult<ComposedPart> {
@@ -377,12 +397,14 @@ function composeOnce(
     op: ChamferGeometry,
     runs: readonly PartEdge[],
   ): AppResult<OperationSolids> => {
+    // tried again: its air says which run it is
+    const blame = fromRuns.has(op.id)
     const fresh = () =>
-      runBevelSolids(op, runs, { triangulate: context.triangulate, input, step: atStep })
+      runBevelSolids(op, runs, { triangulate: context.triangulate, input, step: atStep, blame })
         .map((local) => placedSolids(op.direction ?? '+z', input.stock, local))
         .mapErr(ctx(WHERE, { operation: op.id }))
     if (cache === undefined) return fresh()
-    const key = `${operationKey(op, input.stock)}\n${atStep}${JSON.stringify(runs)}`
+    const key = `${operationKey(op, input.stock)}\n${atStep}${blame ? 'blame' : ''}${JSON.stringify(runs)}`
     const r = cache.solids(key, fresh)
     if (r.isOk()) keys.set(r.unwrap(), key)
     return r
@@ -565,7 +587,7 @@ function composeOnce(
         changed ||= failed
         continue
       }
-      const result = edgeBreakResult(op, edgeOf.get(id) ?? {}, runs, input, failed)
+      const result = edgeBreakResult(op, edgeOf.get(id) ?? {}, runs, input, failed, lost.get(id))
       results.set(id, result)
       if (result.bevel === 'loops') {
         out.push(tool)
@@ -578,10 +600,12 @@ function composeOnce(
         continue
       }
       const made = bevelFromRuns(op, result.runs)
-      if (made.isErr()) return Err(made.unwrapErr())
+      const s = made.andThen((x) => build(x).mapErr(ctx(WHERE, { operation: id })))
+      if (made.isErr() || s.isErr()) {
+        if (failed) blame(id, badAlone(op, result.runs))
+        return Err(s.unwrapErr())
+      }
       const solids = made.unwrap()
-      const s = build(solids).mapErr(ctx(WHERE, { operation: id }))
-      if (s.isErr()) return Err(s.unwrapErr())
       const box = boxOf(solids.removal)
       composed.set(solids, { op: solids, originalId: s.unwrap().id, solid: s.unwrap().solid, box })
       ops[at] = solids
@@ -592,6 +616,23 @@ function composeOnce(
     all += count(layers) - count(breaks)
     total += count(layers) - count(breaks)
     return Ok(layers)
+  }
+  const blame = (id: string, runs: readonly PartEdge[]): void => {
+    if (runs.length === 0) return
+    const known = blamed.get(id) ?? new Set()
+    for (const r of runs) known.add(runKey(r))
+    blamed.set(id, known)
+  }
+  /** The runs whose own bevel has no solid; one with nothing to bevel is not to blame. */
+  const badAlone = (op: ChamferGeometry, runs: readonly PartEdge[]): PartEdge[] =>
+    runs.filter((r) => {
+      const made = bevelFromRuns(op, [r]).andThen(build)
+      return made.isErr() && made.unwrapErr().issues?.[0]?.rule !== 'chamferEmpty'
+    })
+  /** A triangle of the part on the air of a bevel: the run it is of. */
+  const blameAir = (id: string, face: number): void => {
+    const run = fromRuns.has(id) ? results.get(id)?.runs?.[runOfAir(face)] : undefined
+    if (run !== undefined) blame(id, [run])
   }
   let stockOriginalId: number | undefined
   const built = build(stockSolidsValue).andThen((stockSolid) => {
@@ -644,7 +685,7 @@ function composeOnce(
   return solids
     .toMesh(part)
     .andThen((mesh) => step('mesh').map(() => mesh))
-    .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables))
+    .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables, blameAir))
     .andThen((labelled) =>
       solids.volume(part).map((volume) => ({
         shape: { ...labelled, volume },
@@ -711,6 +752,8 @@ function labelMesh(
   mesh: SolidMesh,
   order: readonly OperationSolids[],
   tables: ReadonlyMap<number, OperationSolids>,
+  /** Told of every triangle on the air of an operation, with its face id. */
+  onAir?: (operation: string, face: number) => void,
 ): AppResult<Pick<PartEvaluation, 'positions' | 'indices' | 'triangleSurface' | 'surfaces'>> {
   const triangles = mesh.triangleFace.length
   const rank = new Map(order.map((op, i) => [op, i]))
@@ -721,10 +764,13 @@ function labelMesh(
   for (let t = 0; t < triangles; t++) {
     const op = tables.get(mesh.triangleOriginal[t]!)
     const face = mesh.triangleFace[t]!
-    if (op === undefined || face === AIR || face >= op.surfaces.length) {
+    if (op === undefined || (op.surfaces[face] ?? AIR_ROLE) === AIR_ROLE) {
       const k = op === undefined ? `original ${mesh.triangleOriginal[t]}` : `${op.id}.air`
       bad.set(k, (bad.get(k) ?? 0) + 1)
-      if (op !== undefined) owners.add(op.id)
+      if (op !== undefined) {
+        owners.add(op.id)
+        onAir?.(op.id, face)
+      }
       continue
     }
     keyOf[t] = rank.get(op)! * 65536 + face

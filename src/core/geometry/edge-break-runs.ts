@@ -320,8 +320,12 @@ export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
         if (!named) continue
       }
       if (result.none !== undefined) out.push(stale(op, result.none, edge))
-      const chosen = chosenRuns(op, edge, runs, input)
-      if (result.bevel === 'none' || chosen.why !== undefined) continue
+      const named = chosenRuns(op, edge, runs, input)
+      if (result.bevel === 'none' || named.why !== undefined) continue
+      // without those whose bevel cannot be made
+      const chosen = { runs: result.runs ?? named.runs }
+      if (result.failed !== undefined)
+        out.push(sharpStretch(op, result.failed, named.runs, chosen.runs))
       if (result.uncut !== undefined) out.push(notCut(op, result.uncut))
       else if (result.missed !== undefined) {
         const of = chosen.runs.reduce((n, r) => n + r.length, 0)
@@ -371,6 +375,28 @@ function stale(
       reason,
       ...(reason === 'level' && level !== undefined ? { level } : {}),
     },
+  }
+}
+
+/** DF1336: the bevel of some runs cannot be made: they stay sharp in the design and in a plan. */
+function sharpStretch(
+  op: ChamferGeometry,
+  failed: number,
+  all: readonly PartEdge[],
+  kept: readonly PartEdge[],
+): DfmWarning {
+  const bevelled = new Set(kept)
+  const longest = all
+    .filter((r) => !bevelled.has(r))
+    .reduce((a, b) => (b.length > a.length ? b : a))
+  const [sharp, of] = [tenth(failed), tenth(all.reduce((n, r) => n + r.length, 0))]
+  return {
+    code: 'dfm.edgeBreakPartly',
+    severity: 'warning',
+    message: `${op.id}: ${sharp} of ${of} mm of its edge stay sharp: the bevel cannot be made there`,
+    operation: op.id,
+    parameter: 'edgeOf',
+    params: { edgeOf: op.edgeOf, sharp, of, at: middle(longest).map(tenth) },
   }
 }
 

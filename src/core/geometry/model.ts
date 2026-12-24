@@ -999,6 +999,8 @@ export const DFM_WARNING_CODES = [
   // RE3: a later operation takes its edge: docs/plans/proposal-real-edges.md#storing-an-edge
   'dfm.edgeBreakCutAway',
   'dfm.edgeBreakNotCut',
+  // DF1336: a stretch whose bevel cannot be made: docs/architecture/geometry.md#a-bevel-that-cannot-be-made
+  'dfm.edgeBreakPartly',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b
