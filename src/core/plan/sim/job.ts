@@ -73,7 +73,7 @@ export interface PlanSimUnit {
   readonly passId?: string
   /**
    * DF888: the plan tool it cuts with (its machining operation's, else its toolpath's): a
-   * roughing or decorative pass's own tool. Doc: docs/conventions/ui.md#tool-shape-df614-df615
+   * roughing or decorative pass's own tool. '': no tool in the spindle (a laser-only setup, DF1366). Doc: docs/conventions/ui.md#tool-shape-df614-df615
    */
   readonly toolId: string
   /**
@@ -286,7 +286,9 @@ export function planSimInput(
       const tp = entry?.toolpath ?? null
       const toolId = op.tool ?? tp?.tool
       const t = toolId === undefined ? undefined : plan.tools.get(toolId)
-      if (tp === null || t === undefined || toolId === undefined) {
+      // DF1366: the laser of a setup that mills nothing runs with no tool in the spindle
+      const bare = tp?.tool === ''
+      if (tp === null || toolId === undefined || (t === undefined && !bare)) {
         // a placeholder per pass of the section, so the scope still finds it
         for (const p of section.passes.length === 0 ? [undefined] : section.passes) {
           missing.push({ at: units.length, id: op.id })
@@ -306,7 +308,7 @@ export function planSimInput(
       }
       const cut = sectionToolpath(tp, section, machine)
       const byType = new Map(section.passes.map((p) => [p.type as string, p.id]))
-      const tool = toolpathTool(t, toolId)
+      const tool = t === undefined ? NO_TOOL : toolpathTool(t, toolId)
       let previous: string | undefined = section.passes[0]?.id
       for (const pass of cut.passes) {
         // a pass tagged with no type follows the one before it (as `sectionToolpath`)
@@ -369,7 +371,7 @@ export function planSimInput(
       const u0 = units[at]!
       const passes: Pass[] = []
       while (at < first && units[at]!.section === u0.section) passes.push(units[at++]!.pass)
-      toolpaths.push({ tool: u0.tool, toolpath: { ...u0.toolpath, passes } })
+      if (sweeps(u0.tool)) toolpaths.push({ tool: u0.tool, toolpath: { ...u0.toolpath, passes } })
     }
     const direction = setupDirection(setup)
     // SM-10c: an earlier tilted setup sweeps in its frame (into every family, as a side setup)
@@ -575,6 +577,12 @@ const NO_TOOLPATH: Toolpath = {
     },
   },
 }
+
+/**
+ * Whether a unit's tool cuts what it passes: not the empty spindle of a setup that only lasers
+ * (DF1366), whose program Z counts from the focus, at the surface or below it.
+ */
+export const sweeps = (tool: Pick<ToolpathTool, 'id'>): boolean => tool.id !== ''
 
 const NO_TOOL: ToolpathTool = {
   id: '',

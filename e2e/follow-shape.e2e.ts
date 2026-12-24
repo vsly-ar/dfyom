@@ -3,14 +3,17 @@
 // shape and drags in the 3D view. Add › Engraved pattern in a part without a shape: Motif › Shapes ›
 // Import drawing… takes the closed and the open shape, one is removed and added again.
 // DF1364: a line-art logo of 200 and more open strokes and a few areas is one mark, dragged and
-// planned as one. Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df1362-<name>-dark.png.
+// planned, simulated, exported and run as one, with nothing milled beside it (DF1366).
+// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df1362-<name>-dark.png.
 // Docs: docs/modes/design-mark.md#ui, docs/modes/engraved-patterns.md#ui
 import { writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { type AppFixture, expect, test } from './app.fixture'
+import { runLaserOnly } from './laser-run'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 type Root = { document: { documentElement: { setAttribute(n: string, v: string): void } } }
@@ -185,10 +188,17 @@ function lineArt(): string {
   )
 }
 
-test('a line-art logo of open strokes and areas is one mark, to its laser toolpath (DF1364) @design @import @plan', async ({
+test('a line-art logo of open strokes and areas is one mark, etched alone to the end of a simulated run (DF1364, DF1366) @design @import @plan @run', async ({
   dfyom,
 }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(420_000)
+  await dfyom.app.evaluate(({ dialog }, dir) => {
+    dialog.showSaveDialog = (() =>
+      Promise.resolve({
+        canceled: false,
+        filePath: `${dir}/logo.nc`,
+      })) as typeof dialog.showSaveDialog
+  }, dfyom.dataDir)
   const { page, part, inspector, add, choose, importIt } = await board(dfyom, lineArt())
   await add('Mark')
   await choose('Shape', 'Import drawing…')
@@ -266,49 +276,16 @@ test('a line-art logo of open strokes and areas is one mark, to its laser toolpa
     },
   })
   const partId = (await part()).id
-  // a small pocket beside it: Plan's simulation plays a setup with a tool
-  await call(page, 'library.tool.add', {
-    values: {
-      name: 'Flat 6',
-      type: 'flatEndMill',
-      diameter: '6',
-      fluteLength: '20',
-      overallLength: '50',
-      fluteCount: '2',
-      toolMaterial: 'carbide',
-      presets: [
-        {
-          name: 'Plywood',
-          materialClass: 'sheetGood',
-          spindleSpeed: '18000',
-          feedRate: '1500',
-          plungeRate: '400',
-          stepdown: '2',
-          stepover: '2.4',
-        },
-      ],
-    },
-  })
-  await call(page, 'design.pocket.add', {
-    partId,
-    shape: { kind: 'rectangle', center: ['7', '7'], length: '8', width: '8', cornerRadius: '4' },
-    depth: '1',
-  })
   await call(page, 'project.apply')
   const { planId } = await call<{ planId: string }>(page, 'plan.create', {
     partId,
     machineLibraryItemId: machine.id,
   })
-  type Plan = { plan: { setups: { operations: { id: string; designOperationIds: string[] }[] }[] } }
+  type Plan = { plan: { setups: { operations: { id: string }[] }[] } }
   const { plan } = await call<Plan>(page, 'plan.get', { planId })
-  const planned = plan.setups.flatMap((x) => x.operations)
-  const [marked, milled] = ['mark1', 'pocket1'].map(
-    (id) => planned.find((x) => x.designOperationIds.includes(id))!.id,
-  )
-  await call(page, 'plan.operation.update', { planId, planOperationId: milled, stickout: '30' })
   await call(page, 'plan.operation.update', {
     planId,
-    planOperationId: marked,
+    planOperationId: plan.setups[0]!.operations[0]!.id,
     passes: [{ params: { laserPreset: 'Marks' } }],
   })
   await page.keyboard.press('ControlOrMeta+2')
@@ -334,6 +311,19 @@ test('a line-art logo of open strokes and areas is one mark, to its laser toolpa
   await bar.getByRole('slider', { name: 'Time' }).press('End')
   await page.waitForTimeout(1500)
   await shoot(page, 'line-art-simulation')
+
+  // only etched, nothing milled: exported and run to its end (DF1366)
+  await navigator.getByRole('button', { name: /^Export/ }).click()
+  const exported = page.getByRole('dialog', { name: 'gCode exported' })
+  await expect(exported.getByRole('region', { name: 'Laser only' })).toContainText('logo-laser.nc')
+  const laser = await readFile(join(dfyom.dataDir, 'logo-laser.nc'), 'utf8')
+  expect(laser).toContain('(LASER FILE: zero X Y, and Z with the laser leg)')
+  expect(laser.split('\n').length).toBeGreaterThan(1000)
+  await exported.getByRole('button', { name: 'Close' }).click()
+  await expect(exported).toBeHidden()
+  const done = await runLaserOnly(page, planId)
+  expect([done.removedVolume, done.findings]).toEqual([0, []])
+  await shoot(page, 'line-art-run')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

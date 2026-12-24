@@ -14,7 +14,7 @@ import { takeTiles, type SimTiles, type SimTilesHeader } from '../../run/sim/til
 import type { Vec3 } from '../../toolpath/model'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import { simulateStock } from '../../stock/simulate-stock'
-import type { PlanSimJob } from './job'
+import { sweeps, type PlanSimJob } from './job'
 
 /** The index of the first segment whose end is past `t` (`ends.length` when none). */
 export function segmentAt(ends: Float64Array, t: number): number {
@@ -59,7 +59,7 @@ export class PlanSimulation {
   readonly map: ColumnMap
   readonly header: SimTilesHeader
   private readonly start: SimStart | undefined
-  private readonly profiles: ToolProfile[]
+  private readonly profiles: (ToolProfile | undefined)[]
   /** Segments swept whole. */
   private done = 0
   /** The segment being swept and how far (its tip at `partAt`). */
@@ -75,7 +75,7 @@ export class PlanSimulation {
     this.map = new ColumnMap(job.stock, job.cell)
     this.start = start
     this.map.reset(start)
-    this.profiles = job.tools.map(toolProfile)
+    this.profiles = job.tools.map((t) => (sweeps(t) ? toolProfile(t) : undefined))
     this.header = {
       id,
       nu: this.map.nu,

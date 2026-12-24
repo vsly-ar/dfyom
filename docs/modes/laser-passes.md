@@ -87,6 +87,7 @@ The travel height stands at least 2 mm above the focus (DF830), so the steps can
 
 - **Passes:** "Laser line" and "Laser fill" in **Add pass**, group Laser, only when the plan's machine has a laser head. An operation drawn instead of cut shows the laser as its head, and only the Passes tab.
 - **Decal** (token `--laser`): what the beam burns, on the surface it burns. It grows with the simulation in Plan, and is drawn whole in 3D and in Run. No material is removed.
+- **A setup of laser work only** (DF1366) plays in Plan's Simulation too: no tool is in the spindle, so none is drawn, the panel's Tool row names the laser, and no move cuts the stock, a focus below the surface neither.
 - **Drawing:** the beam's path, not the spindle's, without a cut width.
 - **Time:** the laser's toolpath is timed by the [planner model](plan-v0.1.md) of every other one, acceleration and `S0` runs included; Plan's estimate and `plan_get`'s `seconds` add it.
 - **Agents:** `plan.pass.*` with the two types; `plan.operation.list` says `laserFill`, the id to ask `plan.toolpath.get` for.
