@@ -23,9 +23,11 @@ import {
   loopChamferDepth,
   type ChamferGeometry,
   type LineCutter,
+  type LineGeometry,
   type OperationGeometry,
 } from '../geometry/model'
 import type { MaterialBand } from '../geometry/through-depth'
+import { cutterTool, isCutter } from '../toolpath/line'
 import type { LoadedPlan } from './plan'
 import { withPlanReliefs } from './relief-tools'
 import { minOf } from '../../shared/long-arrays'
@@ -50,6 +52,8 @@ export interface AsCutRemoval {
    * facing or of another cut. Absent: not known.
    */
   readonly floor?: 'facing' | 'other'
+  /** DF1318: a Line whose `cutter` is the one the run cut it with, as its mark says. */
+  readonly cutterKnown?: true
 }
 
 /** The design operation of a hidden removal's id; another id as it is. */
@@ -131,13 +135,12 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
       )
       if (input.isErr()) return
       const suffix = run === 0 ? SUFFIX : SUFFIX + String(run)
-      for (const g of input.unwrap().operations)
+      for (const g of input.unwrap().operations) {
+        const cutter = run === 0 && g.kind === 'line' ? mark?.cutters?.[g.id] : undefined
         if (ids.has(g.id))
           out.push({
-            geometry: {
-              ...asRun(g, run === 0 ? mark?.cutters?.[g.id] : undefined),
-              id: g.id + suffix,
-            },
+            geometry: { ...asRun(g, cutter), id: g.id + suffix },
+            ...(cutter === undefined ? {} : { cutterKnown: true }),
             unit,
             index: first.index,
             setup: first.setup,
@@ -145,6 +148,7 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
               ? { floor: wholeFace(asCut.find((o) => o.id === g.id)) ? 'facing' : 'other' }
               : {}),
           })
+      }
     })
   }
   return out
@@ -180,15 +184,30 @@ export const asCutTwin = (
   id: string,
 ): OperationGeometry | undefined => removals.find((g) => g.id === id + SUFFIX)
 
-/** The fields that make two Lines the same grooves (centrelines and cutter), depth aside. */
-const lineKey = (g: Extract<OperationGeometry, { kind: 'line' }>): string =>
-  JSON.stringify([g.direction ?? '+z', g.onZ, g.paths, g.within ?? null, g.cutter])
+/** The fields that make two Lines run along the same centrelines, depth and cutter aside. */
+const lineKey = (g: LineGeometry): string =>
+  JSON.stringify([g.direction ?? '+z', g.onZ, g.paths, g.within ?? null])
+
+/**
+ * Whether `tool`, which cuts Line `op` in the plan, runs in the groove of its twin: it has the shape
+ * of the tool the run cut it with (DF1318), whatever the design's tool is. Where the mark names none
+ * the groove counts as cut by the design's tool, if that has not changed.
+ */
+const inGroove = (
+  op: LineGeometry,
+  twin: LineGeometry,
+  known: boolean,
+  tool: LineCutter | undefined,
+): boolean =>
+  tool !== undefined &&
+  isCutter(cutterTool(tool), twin.cutter) &&
+  (known || JSON.stringify(op.cutter) === JSON.stringify(twin.cutter))
 
 /**
  * The material top (z in the face frame) of each recut Line and chamfer whose as-cut twin (its
  * hidden removal of the same id) is the same cut, less deep or less wide (C4 follow-up): the level
  * down to which the run already cut along the cut's own surface. A Line's twin has the same
- * centrelines and cutter; the top is its shallowest depth along any line. A chamfer's twin has the
+ * centrelines and was cut by the tool `toolOf` gives (`plannedCutter`); the top is its shallowest depth along any line. A chamfer's twin has the
  * same edge and angle (`chamferKey`); the top is its bevel's depth. Others: none (cut in full
  * again).
  * Doc: docs/modes/cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up
@@ -196,6 +215,7 @@ const lineKey = (g: Extract<OperationGeometry, { kind: 'line' }>): string =>
 export function asCutTops(
   ops: readonly OperationGeometry[],
   removals: readonly AsCutRemoval[],
+  toolOf: (id: string) => LineCutter | undefined,
 ): Map<string, MaterialBand> {
   const out = new Map<string, MaterialBand>()
   for (const r of removals) {
@@ -205,7 +225,9 @@ export function asCutTops(
     const id = twin.id.slice(0, -SUFFIX.length)
     const op = ops.find((o) => o.id === id)
     if (op === undefined) continue
-    if (op.kind === 'line' && twin.kind === 'line' && lineKey(op) === lineKey(twin)) {
+    if (op.kind === 'line' && twin.kind === 'line') {
+      if (lineKey(op) !== lineKey(twin)) continue
+      if (!inGroove(op, twin, r.cutterKnown === true, toolOf(id))) continue
       const depths = lineChains(twin).lines.flatMap((l) => l.profile.d)
       const shallowest = minOf(depths)
       if (depths.length > 0 && shallowest > EPSILON) out.set(id, { top: op.onZ - shallowest })

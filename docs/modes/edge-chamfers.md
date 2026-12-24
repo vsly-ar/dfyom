@@ -355,20 +355,22 @@ Hardening [DF1169](../plans/hardening-log.md#intake-rows). The refusal stays: th
 
 Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal-real-edges.md#slices)). The evaluation of the plan's part says what became of each chamfer and fillet ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)). One without a bevel, or whose toolpath cannot follow its edge yet, is left out of everything the plan machines, as if it were switched off. It has no toolpath, no tool check and no line in the program; the other operations are generated and exported as before. It stays in the list as **Not cut**, with one warning, `plan.edgeBreak`:
 
-| Rule                           | When                                                                                         | Title            |
-| ------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
-| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone        |
-| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone        |
-| `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet |
+| Rule                           | When                                                                                         | Title             |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | ----------------- |
+| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone         |
+| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone         |
+| `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet  |
+| `unmade` (the rest is cut)     | The bevel of a stretch cannot be made: "30 of 100 mm stay sharp"                             | Edge partly sharp |
 
 - **Everything else** that the design shows is cut as far as its tool reaches ([stretches](#stretches)), grooves too since DF1299. A stepped chamfer that would be cut elsewhere keeps the rules `height`, `slope`, `step` and `more` (title Not cut in Plan).
 - **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
 - **A part that cannot be evaluated** fails generate and export of a plan with chamfers: where they lie is not known. The message names the operation: "the part cannot be made at Pocket 2 (pocket2), so where its edge breaks are cut is not known: …". A plan without chamfers does not ask.
+- **A stretch whose bevel cannot be made** (DF1336) stays sharp in the part and in the toolpath, and the rest is cut up to it ([geometry.md](../architecture/geometry.md#a-bevel-that-cannot-be-made)). Round corners the V-bit fades out up to about 1 mm before it, as before a wall; `plan.chamferPartly` counts that.
 - **Already cut** chamfers stay: their cut is in the stock.
 - **In Run** (DF1166) the operation list, the counts, the scene and "Resume at" show the plan as it is cut (`useRunPlan` with `machinedPlan`; main sends the left-out chamfers with the plan's evaluation, `PartEvaluationView.notCut`).
 - **A run stopped before** the chamfer was left out (by an edit, or an app update) resumes at any other operation. What it finished stays proven: `cutKeys` are those of the stored plan, so a chamfer that goes changes no other operation's key. Stopped in the chamfer itself, the dialog names it and asks where to resume; `run.job.start { from }` is refused (`notCut`) with the finding. A start at a line is refused (`programChanged`), since the lines are others.
 - **A setup with nothing else** has no program; the export says why.
-- **Tests:** `plan/left-out.test.ts`, one end-to-end case per rule: the exported program is the one of the plan with the chamfer switched off.
+- **Tests:** `plan/left-out.test.ts`, one end-to-end case per rule: the exported program is the one of the plan with the chamfer switched off. `plan/chamfer-unmade.test.ts` for `unmade`.
 
 ### Edges in the plan
 

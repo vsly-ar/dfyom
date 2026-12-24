@@ -346,6 +346,7 @@ export function leftOutFindings(
         w.operation === r.operation &&
         (w.code === 'dfm.edgeBreakStale' || w.code === 'dfm.edgeBreakNotCut'),
     )
+    const unmade = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakPartly')
     if (out.includes(r))
       return finding(
         r,
@@ -359,6 +360,12 @@ export function leftOutFindings(
       ...(own?.params['reason'] === 'partly'
         ? finding(r, 'partly', own.message, { sharp: Number(sharp), of: Number(of) })
         : []),
+      ...(unmade === undefined
+        ? []
+        : finding(r, 'unmade', unmade.message, {
+            sharp: Number(unmade.params['sharp']),
+            of: Number(unmade.params['of']),
+          })),
     ]
   })
 }

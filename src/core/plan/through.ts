@@ -34,6 +34,7 @@ import {
   type MaterialCover,
 } from '../geometry/through-depth'
 import { asCutRemovals, asCutTops, asCutUnplaced } from './as-cut'
+import { plannedCutter } from './line-tools'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 import type { ChamferRecesses } from './strategy'
@@ -187,7 +188,10 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       )
       // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
       // Lines or chamfers otherwise)
-      for (const [id, top] of asCutTops(input.operations, removals)) bands.set(id, top)
+      for (const [id, top] of asCutTops(input.operations, removals, (line) =>
+        plannedCutter(plan.dto, line),
+      ))
+        bands.set(id, top)
       return {
         geometry: new Map(input.operations.map((o) => [o.id, o])),
         through,

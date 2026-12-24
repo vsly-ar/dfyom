@@ -3163,6 +3163,7 @@ export const FINDING_TITLES: Readonly<
       step: 'Not cut in Plan',
       more: 'Not cut in Plan',
       partly: 'Not cut in Plan',
+      unmade: 'Edge partly sharp',
       beforeWall: 'Edge not cut yet',
       cutBefore: 'Cut by an earlier version',
     },

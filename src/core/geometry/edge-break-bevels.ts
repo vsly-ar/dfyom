@@ -41,6 +41,8 @@ export interface EdgeBreakResult {
   readonly missed?: number
   /** The length no V-bit of this angle reaches (mm); absent = none. */
   readonly steep?: number
+  /** The length whose bevel cannot be made: it stays sharp and is not in `runs` (mm); absent = none. */
+  readonly failed?: number
   /** The runs it breaks; absent = no bevel, or the part's edges could not be read. */
   readonly runs?: readonly PartEdge[]
 }
@@ -60,6 +62,14 @@ const BLUR = 0.55
 
 /** A toolpath may bevel this much of an edge that was left out (× the bevel's width). */
 const RUN_OUT = 2
+
+const NONE: ReadonlySet<string> = new Set()
+
+/** One run among a part's: the same in every try at composing it. */
+export const runKey = (r: PartEdge): string =>
+  JSON.stringify([r.direction, r.wall, r.face, r.points])
+
+const lengthOf = (runs: readonly PartEdge[]): number => runs.reduce((n, r) => n + r.length, 0)
 
 /** Places along a run (its share from the start). */
 const SHARES = [0.02, 0.25, 0.5, 0.75, 0.98]
@@ -86,7 +96,7 @@ function heightsOn(r: PartEdge, clear: number, shares = SHARES): { p: Vec2; z: n
 
 /**
  * What to make of chamfer `op` on the part's `runs` before it. `failed`: its solid from the loops
- * could not be made.
+ * could not be made; `lost`: the runs whose bevel cannot be made either (`runKey`).
  */
 export function edgeBreakResult(
   op: ChamferGeometry,
@@ -94,10 +104,14 @@ export function edgeBreakResult(
   runs: readonly PartEdge[],
   input: PartGeometryInput,
   failed: boolean,
+  lost: ReadonlySet<string> = NONE,
 ): EdgeBreakResult {
   const operation = op.id
-  const chosen = chosenRuns(op, edge, runs, input)
-  if (chosen.why !== undefined) return { operation, bevel: 'none', none: chosen.why }
+  const all = chosenRuns(op, edge, runs, input)
+  if (all.why !== undefined) return { operation, bevel: 'none', none: all.why }
+  const chosen = lost.size === 0 ? all : { runs: all.runs.filter((r) => !lost.has(runKey(r))) }
+  if (chosen.runs.length === 0) return { operation, bevel: 'none', none: 'failed' }
+  const gone = lengthOf(all.runs) - lengthOf(chosen.runs)
   const { width, cot, radius } = bevelOf(op)
   const shapes = runShapes(input)
   // the shape on slopes: how far the level bevel moved down with the edge is off it, and what is
@@ -111,7 +125,7 @@ export function edgeBreakResult(
     if (radius === undefined)
       for (const s of at) off = Math.max(off, Math.abs(width * (cot - s.g + s.across)))
   }
-  const total = chosen.runs.reduce((n, r) => n + r.length, 0)
+  const total = lengthOf(chosen.runs)
   if (steep >= total - 1e-6) return { operation, bevel: 'none', none: 'steep' }
 
   const top = isLoopChamfer(op) ? op.edge.top : undefined
@@ -162,5 +176,6 @@ export function edgeBreakResult(
     ...(uncut === undefined ? {} : { uncut }),
     ...(missed === 0 || uncut !== undefined || follows ? {} : { missed }),
     ...(steep === 0 ? {} : { steep }),
+    ...(chosen.runs.length === all.runs.length ? {} : { failed: gone }),
   }
 }

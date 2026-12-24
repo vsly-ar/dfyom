@@ -41,7 +41,7 @@ export type LineInput = GeneratorInput<LineOperation, LineStrategy, LineCutting>
 
 /**
  * Whether `tool` has the shape of `cutter` (DF135 C4 follow-up): a recut Line credits its as-cut
- * groove only then (the groove was cut by the Line's cutter; a wider tool would meet more than one
+ * groove only then (`cutter` is the tool the run cut the groove with; a wider tool would meet more than one
  * stepdown of material on its first kept pass).
  * Doc: docs/modes/cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up
  */

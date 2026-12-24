@@ -52,9 +52,11 @@ import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { isLaserMark } from './aids'
 import { keepsDerived } from './kept-plan'
+import { cutterBefore } from './line-tools'
 import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
   planEarlierCuts,
+  planGeometry,
   planMaterialBands,
   planProfilesAfter,
   planRecesses,
@@ -767,7 +769,17 @@ function computeInputs(
       const known = edgesCutBefore(plan.dto.design.part, id)
       return known === undefined ? [] : [[id, known] as const]
     })
-    const served = (before: string, clamped: boolean) => {
+    // DF1318: the tool of a recut Line's groove (`asCutTops`), when the mark names another one than
+    // the design's: no other part of the hash has the mark
+    const grooves = e.ops.flatMap((o) => {
+      const by = o.kind === 'line' ? cutterBefore(plan.dto.design.part, o.id) : undefined
+      const own = by === undefined ? undefined : planGeometry(plan, port).get(o.id)
+      return own?.kind !== 'line' || JSON.stringify(own.cutter) === JSON.stringify(by)
+        ? []
+        : [[o.id, by] as const]
+    })
+    const served = (plain: string, clamped: boolean) => {
+      const before = grooves.length === 0 ? plain : hashJson({ key: plain, grooves })
       const withAbsent = (key: string) =>
         absentKey === undefined ? key : hashJson({ key, absent: absentKey })
       const key =

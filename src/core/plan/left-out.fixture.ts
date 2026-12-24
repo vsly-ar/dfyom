@@ -51,6 +51,7 @@ export async function planOf(
     tools = [],
     thickness = '20',
     rigidity,
+    solids = loadManifold,
   }: {
     evaluated?: boolean
     mill?: boolean
@@ -58,6 +59,7 @@ export async function planOf(
     thickness?: string
     /** Another machine rigidity than the test machine's. */
     rigidity?: Rigidity
+    solids?: typeof loadManifold
   } = {},
 ) {
   const s = await planSetup({ part: false, stock: testStock(thickness), services: { region2d } })
@@ -88,7 +90,7 @@ export async function planOf(
     machineId = (added as { id: string }).id
   }
   const planId = await s.create({ machineLibraryItemId: machineId })
-  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
+  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids })
   // DF1167: what the machine says of its last run (`ran`)
   let last: (LastCutEdges & Partial<LastRun>) | undefined
   const machine = {

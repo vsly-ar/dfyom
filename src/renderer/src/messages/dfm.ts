@@ -113,11 +113,13 @@ export const edgeBreakUncut = (
   p: Readonly<Record<string, unknown>>,
   L: (mm: unknown) => string,
 ): string =>
-  reason === 'partly'
-    ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
-    : (EDGE_NOT_CUT[reason] ??
-      EDGE_STALE[reason] ??
-      'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
+  reason === 'unmade'
+    ? `This edge stays sharp along ${L(p['sharp'])} of ${L(p['of'])}: the bevel cannot be made there. Try a smaller width.`
+    : reason === 'partly'
+      ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
+      : (EDGE_NOT_CUT[reason] ??
+        EDGE_STALE[reason] ??
+        'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
 
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
@@ -414,6 +416,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       : `${name.item(String(p['by']))} cuts this edge away later.`,
   // RE4: the design shows the bevel, its toolpath cannot follow yet (proposal-real-edges.md § Slices)
   'dfm.edgeBreakNotCut': (p, L) => edgeBreakUncut(String(p['reason']), p, L),
+  'dfm.edgeBreakPartly': (p, L) => edgeBreakUncut('unmade', p, L),
   'dfm.edgeBreakStale': (p, _L, name) => {
     const why = EDGE_STALE[String(p['reason'])]
     if (why !== undefined) return why
@@ -738,6 +741,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.edgeBreakStale': 'Edge gone',
   'dfm.edgeBreakCutAway': 'Edge cut away later',
   'dfm.edgeBreakNotCut': 'Not cut in Plan',
+  'dfm.edgeBreakPartly': 'Edge partly sharp',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

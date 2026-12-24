@@ -15,7 +15,7 @@ import { BevelHeights, climbs, linesOf } from './bevel-heights'
 import { LOOP_CHAMFER_RUN, FLOOR_CLEARANCE, roundLevels, tabMasks } from './chamfer-solids'
 import { arcSegments } from './contour'
 import { faceFrame } from './face'
-import { AIR, localSolids, Table, type LocalMesh, type LocalSolids } from './local-solids'
+import { AIR, AIR_ROLE, localSolids, Table, type LocalMesh, type LocalSolids } from './local-solids'
 import type { LabelledMesh } from './loft'
 import {
   isLoopChamfer,
@@ -184,6 +184,8 @@ export function stationsOf(r: PartEdge, face: FacePlane, cot: number, fillet = f
 /** One tube: consecutive places the V-bit reaches, and what is at its two ends. */
 interface Tube {
   readonly run: PartEdge
+  /** The surface of its sides that never survive. */
+  readonly air: number
   readonly face: FacePlane
   readonly at: readonly Station[]
   readonly closed: boolean
@@ -209,19 +211,29 @@ export interface RunBevelContext {
    * the stock.
    */
   readonly step?: boolean
+  /** The sides that never survive are named per run (`runOfAir`), to tell which run fails. */
+  readonly blame?: boolean
 }
+
+/** The surface before the runs' own air: `air` itself and the bevel. */
+const OWN_SURFACES = 2
+
+/** The run (its index) that surface `face` of a bevel made with `blame` is the air of. */
+export const runOfAir = (face: number): number => face - OWN_SURFACES
 
 /** The bevels of `op` on `runs`, in the face frame of its direction. */
 export function runBevelSolids(
   op: ChamferGeometry,
   runs: readonly PartEdge[],
-  { triangulate, input, step = false }: RunBevelContext,
+  { triangulate, input, step = false, blame = false }: RunBevelContext,
 ): AppResult<LocalSolids> {
   const { width, cot, radius } = bevelOf(op)
   const table = new Table()
   const label = table.add(
     isLoopChamfer(op) || isWallChamfer(op) ? (radius === undefined ? 'bevel' : 'round') : 'cone',
   )
+  const airs = blame ? new Map(runs.map((r) => [r, table.add(AIR_ROLE)])) : undefined
+  const airOf = (r: PartEdge): number => airs?.get(r) ?? AIR
   const shapes = runShapes(input)
   const lift = isLoopChamfer(op) && op.cornerLift === true
   const blind =
@@ -248,9 +260,11 @@ export function runBevelSolids(
     const heights = curved.get(lines[i]!)
     const run =
       heights === undefined ? r : isArc(r) ? finerArc(r) : nearArcs(r, runs.filter(isArc), width)
-    return tubesOf(run, faces[i]!, cot, width, radius !== undefined).map((t): Tube =>
-      heights === undefined ? t : { ...t, heights },
-    )
+    return tubesOf(run, faces[i]!, cot, width, radius !== undefined).map((t): Tube => ({
+      ...t,
+      air: airOf(r),
+      ...(heights === undefined ? {} : { heights }),
+    }))
   })
   const meshes: LabelledMesh[] = []
 
@@ -400,7 +414,7 @@ export function runBevelSolids(
       rings.push({ r: r0 + (roof - tip) / cot, z: roof })
     }
     if (step) rings.push({ r: rings.at(-1)!.r, z: Math.max(OVERSHOOT, rings.at(-1)!.z + ABOVE) })
-    return turned(s.p, rings, label)
+    return turned(s.p, rings, label, a.air)
   }
 
   for (const tube of tubes) {
@@ -410,7 +424,7 @@ export function runBevelSolids(
     const rings = tube.at.map((s, i) =>
       section(tube, s, tube.closed ? () => 0 : i === 0 ? first : i === n - 1 ? last : () => 0),
     )
-    const mesh = tubeMesh(rings, tube.closed, label, step ? label : AIR, triangulate, tube.at)
+    const mesh = tubeMesh(rings, tube, label, step ? label : tube.air, triangulate)
     if (mesh.isErr()) return mesh.map(() => undefined as never)
     meshes.push(mesh.unwrap())
   }
@@ -497,7 +511,7 @@ function tubesOf(
   cot: number,
   width: number,
   fillet: boolean,
-): Tube[] {
+): Omit<Tube, 'air'>[] {
   const all = stationsOf(run, face, cot, fillet)
   const e = run.element
   const inner =
@@ -513,7 +527,7 @@ function tubesOf(
   const ring = closed ? all.slice(0, -1) : all
   const from = closed ? ring.findIndex((s) => !s.reach) : 0
   const order = [...ring.slice(from), ...ring.slice(0, from)]
-  const out: Tube[] = []
+  const out: Omit<Tube, 'air'>[] = []
   let open: Station[] = []
   const flush = (end: boolean) => {
     if (open.length > 1)
@@ -538,12 +552,11 @@ function tubesOf(
 /** The closed mesh through sections of one point count (the bevel's below, the last two above). */
 function tubeMesh(
   rings: readonly (readonly Vec3[])[],
-  closed: boolean,
+  { closed, at, air }: Pick<Tube, 'closed' | 'at' | 'air'>,
   label: number,
   /** Of what is over the edge. */
   over: number,
   triangulate: Triangulate,
-  at: readonly Station[],
 ): AppResult<LabelledMesh> {
   const n = rings.length
   const k = rings[0]!.length
@@ -557,7 +570,7 @@ function tubeMesh(
       const l = (j + 1) % k
       tris.push(a + j, b + l, a + l, a + j, b + j, b + l)
       // the side over the wall may end in the material
-      const face = j === k - 2 ? AIR : j === k - 3 ? over : label
+      const face = j === k - 2 ? air : j === k - 3 ? over : label
       faces.push(face, face)
     }
   }
@@ -579,7 +592,12 @@ function tubeMesh(
 }
 
 /** A solid of revolution about a corner of the edge: rings bottom to top, the first of radius 0. */
-function turned(p: Vec2, rings: readonly { r: number; z: number }[], label: number): LabelledMesh {
+function turned(
+  p: Vec2,
+  rings: readonly { r: number; z: number }[],
+  label: number,
+  air: number,
+): LabelledMesh {
   const n = Math.max(8, arcSegments(Math.max(...rings.map((r) => r.r)), 2 * Math.PI))
   const positions: number[] = [p[0], p[1], rings[0]!.z]
   for (const { r, z } of rings.slice(1))
@@ -600,7 +618,7 @@ function turned(p: Vec2, rings: readonly { r: number; z: number }[], label: numb
     }
     if (i > 0 && i + 1 < n) {
       tris.push(at(top, 0), at(top, i), at(top, i + 1))
-      faces.push(AIR)
+      faces.push(air)
     }
   }
   return {

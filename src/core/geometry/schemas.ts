@@ -517,6 +517,7 @@ const EdgeBreakResultSchema = exactSchema<EdgeBreakResult>()(
     uncut: z.enum(['height', 'slope', 'step', 'more']).exactOptional(),
     missed: z.number().exactOptional(),
     steep: z.number().exactOptional(),
+    failed: z.number().exactOptional(),
     runs: z.array(PartEdgeSchema).readonly().exactOptional(),
   }),
 )

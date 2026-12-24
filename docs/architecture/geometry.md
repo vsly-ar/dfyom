@@ -177,7 +177,12 @@ Four groups on the 30 pockets and 120 drills, each bevel right after its pocket:
 
 ##### A bevel that cannot be made
 
-A chamfer or fillet whose solid from its loops fails, or that leaves triangles on no surface, is made from its runs. When that fails as well, it is left out and the part composed again without it, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step, and a plan leaves it out too. Every other failure still fails the evaluation.
+A chamfer or fillet whose solid from its loops fails, or that leaves triangles on no surface, is made from its runs. When that fails as well, only the runs that cannot be made stay sharp (DF1336) and the part is composed again without them. When no run is left, or none can be blamed, the whole of it is left out, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step, and a plan leaves it out too. Every other failure still fails the evaluation.
+
+- **Which run fails.** Triangles on no surface name it: once a try has failed, each run's bevel has its own number for its faces that lie in the air. When the solid itself cannot be made, each run is tried alone. At most four rounds, then the whole chamfer is left out.
+- **What is said.** `EdgeBreakResult.runs` has only the runs that are bevelled, so the part, the toolpath and what a run cut agree; `failed` is the length that stays sharp. `dfm.edgeBreakPartly` says it in the design, with the place, and [Plan](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut) too. A bevel beside a sharp run ends square to the edge there, as at the end of a chosen side.
+- **At a step** a bevel that cannot be made there is still left out whole; the finished part is not affected.
+- **Time.** A bevel that can be made takes the same path as before. Of a rim with 56 runs, one of which fails: 104 ms instead of 62 ms for the part without it (41 ms when nothing fails).
 
 ##### Bevels on the real edges
 
@@ -193,7 +198,7 @@ At a step, `stepInput` passes the whole part's `breaks` on, so a bevel is where 
 
 A chamfer on a user plane, and one whose edges could not be read, keep the solid of their loops.
 
-Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `evaluate.perf.ts`.
+Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `plan/chamfer-unmade.test.ts`, `evaluate.perf.ts`.
 
 ### Evaluation rules
 

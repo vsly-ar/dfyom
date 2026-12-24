@@ -10,6 +10,8 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { fakeClock, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
+import { runKey } from '../geometry/edge-break-bevels'
+import type { PartEdge } from '../geometry/part-edges'
 import { chamferEdges } from '../toolpath/requests/chamfer-edges'
 import { planOperationInputs } from './inputs'
 import { machinedDoc } from './left-out'
@@ -203,9 +205,10 @@ export async function cut(
   /** Without the part's evaluation: the rules of before RE7. */
   evaluated = true,
   thickness = '20',
+  solids: typeof loadManifold = loadManifold,
 ) {
   // RE7: the walls around an edge are those of the evaluated part
-  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
+  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids })
   const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
   const s = await planSetup({
     part: false,
@@ -313,16 +316,35 @@ export const m4 = (run: Run, partId: string, on: string, extra: object = {}) =>
     ...extra,
   })
 
+/** DF1336: the runs along the walls of chamfer `op` whose bevel cannot be made. */
+export function unmadeRuns(r: Awaited<ReturnType<typeof cut>>, op: string): readonly PartEdge[] {
+  const { evaluation } = r.evaluations!.planState!(r.setup!.d.doc, r.planId!)
+  const kept = new Set(evaluation!.breaks.find((b) => b.operation === op)!.runs!.map(runKey))
+  const own = r
+    .setup!.plan(r.planId!)
+    .design.part.operations.find((o) => o.id === op && o.kind === 'chamfer') as { edgeOf: string }
+  const walls = new Set(
+    evaluation!.breaks.find((b) => b.operation === op)!.runs!.map((x) => x.direction),
+  )
+  return evaluation!.edges
+    .find((g) => g.operations.includes(op))!
+    .runs!.filter(
+      (x) => walls.has(x.direction) && x.wall.startsWith(`${own.edgeOf}.`) && !kept.has(runKey(x)),
+    )
+}
+
 /**
  * RE8: how the surface that `r`'s toolpath leaves lies over the evaluated part beside the edges of
  * chamfer `op`, `width` wide: the deepest cut below it anywhere the tool reaches, and the most left
- * on the bevel further than `ends` from the ends of its runs (mm).
+ * on the bevel further than `ends` from the ends of its runs (mm). `unmade`: only beside the runs
+ * whose bevel cannot be made (DF1336).
  */
 export function overPart(
   r: Awaited<ReturnType<typeof cut>>,
   op: string,
   width: number,
   ends = Infinity,
+  unmade = false,
 ): { below: number; left: number; at: Point; leftAt: Point } {
   const doc = machinedDoc(r.setup!.d.doc, r.planId!, { evaluations: r.evaluations! })
   const input = expectOk(planOperationInputs(doc, r.planId!, [r.planOperationId!], region2d)).find(
@@ -334,7 +356,8 @@ export function overPart(
     width: across.canonical,
     thickness: thickness.canonical,
   }
-  const runs = input.edges!.get(op)!
+  const kept = input.edges!.get(op)!
+  const runs = unmade ? unmadeRuns(r, op) : kept
   const { part } = chamferEdges(runs, input.partMesh!, [], '+z', stock, r.mill.diameter + width)
   const top = (x: number, y: number): number => {
     let z = -Infinity

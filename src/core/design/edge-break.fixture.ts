@@ -1,10 +1,11 @@
 // The parts the edge break tests evaluate: a 100 × 60 × 20 stock with features added by commands.
-import { Ok } from '../../shared/result'
+import { fail, Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { PartEvaluation } from '../geometry/evaluate'
-import type { PartGeometryInput } from '../geometry/model'
+import type { PartGeometryInput, Vec3 } from '../geometry/model'
+import type { SolidKernel, SolidPort } from '../geometry/solid-port'
 import { designSetup, testStock } from './design.fixture'
 import { partGeometryInput } from './load'
 
@@ -53,4 +54,42 @@ export function runs(e: PartEvaluation, owner: string, direction = '+z', group =
     out[key] = Math.round(((out[key] ?? 0) + r.length) * 1e3) / 1e3
   }
   return out
+}
+
+/**
+ * DF1336: `kernel`, but no solid can be made of a bevel (a mesh under 12 mm high) whose box holds one
+ * of `points` (part frame): the runs there fail alone, and so does a bevel all round them.
+ */
+export function noBevelAt(kernel: SolidKernel, ...points: Vec3[]): SolidKernel {
+  const holds = (at: Float64Array, p: Vec3): boolean => {
+    const box = [0, 1, 2].map((k) => {
+      const v = Array.from(at).filter((_, i) => i % 3 === k)
+      return [Math.min(...v), Math.max(...v)] as const
+    })
+    return box[2]![1] - box[2]![0] < 12 && box.every(([lo, hi], k) => p[k]! > lo && p[k]! < hi)
+  }
+  const port = (s: SolidPort): SolidPort => ({
+    reserveOriginalId: () => s.reserveOriginalId(),
+    fromMesh: (mesh, id) =>
+      points.some((p) => holds(mesh.positions, p))
+        ? fail('geometry.evaluation', 'no solid', { where: 'noBevelAt' })
+        : s.fromMesh(mesh, id),
+    union: (all) => s.union(all),
+    subtract: (a, b) => s.subtract(a, b),
+    intersect: (a, b) => s.intersect(a, b),
+    transform: (a, placement) => s.transform(a, placement),
+    status: (a) => s.status(a),
+    decompose: (a) => s.decompose(a),
+    volume: (a) => s.volume(a),
+    toMesh: (a) => s.toMesh(a),
+    triangulate: (rings) => s.triangulate(rings),
+    kept: (key, make) => s.kept(key, make),
+  })
+  return {
+    withSolids: (fn) => kernel.withSolids((s) => fn(port(s))),
+    keepSolids: (n) => kernel.keepSolids(n),
+    keptObjects: () => kernel.keptObjects(),
+    liveObjects: () => kernel.liveObjects(),
+    heapBytes: () => kernel.heapBytes(),
+  }
 }

@@ -8,16 +8,17 @@ import type { Vec3 } from './model'
 
 /**
  * Surface roles of one operation (or the stock); a mesh's face label is the index here.
- * Index 0 is `air` (never survives); `offcut` (profiles) may survive but is not referenceable.
+ * Index 0 is `air` (never survives; a bevel made with `blame` has one more per run); `offcut` (profiles) may survive but is not referenceable.
  * Several indices may share one role: the tiles of a planar face (`top`, `floor`).
  */
 export type SurfaceTable = readonly string[]
 
 export const AIR = 0
+export const AIR_ROLE = 'air'
 
 /** Surface table under construction: role → index. */
 export class Table {
-  private readonly roles: string[] = ['air']
+  private readonly roles: string[] = [AIR_ROLE]
   add(role: string): number {
     this.roles.push(role)
     return this.roles.length - 1

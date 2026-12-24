@@ -39,10 +39,20 @@ const CASES: [rule: string, title: string, features: Features][] = [
     'failed',
     'its bevel cannot be made',
     [
-      step[0]!,
-      pocket(6, rect(6, 30, 12, 80, 3), { on: 'facing1.floor' }),
-      step[2]!,
-      chamfer('profile1', {}, '3'),
+      [
+        'line',
+        {
+          paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }],
+          depth: '5',
+          on: 'stock.top',
+        },
+      ],
+      pocket(1, rect(50, 30, 30, 8.4, 3)),
+      // one stretch only; of the whole edge just this one stays sharp (chamfer-unmade.test.ts)
+      chamfer('line1', {
+        edgeSide: 'left',
+        at: { face: 'pocket1.floor', ends: ['pocket1.corner[2]', 'pocket1.corner[3]'] },
+      }),
     ],
   ],
   [

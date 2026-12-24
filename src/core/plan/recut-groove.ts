@@ -34,7 +34,7 @@ export function grooveBefore(
   const id = input.operations[0]?.id
   if (input.kind !== 'line' || input.material === undefined || id === undefined) return undefined
   const old = asCutTwin(planEarlierCuts(plan, port).cuts, id)
-  // as the generator: another tool takes no account of the old groove (`lineRequest`)
+  // as the generator: another tool takes no account of the old groove (`asCutTops`)
   return old?.kind === 'line' &&
     isCutter(toolpathTool(input.tool, input.toolSnapshotId), old.cutter)
     ? old

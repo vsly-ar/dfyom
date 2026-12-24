@@ -8,7 +8,6 @@ import { defaultCornerRadius } from '../corner-rounding'
 import { regionContains } from '../../geometry/2d/measure'
 import { signedArea } from '../../geometry/2d/model'
 import { profileChain, profileOutlines, type ProfileGeometry } from '../../geometry/outline'
-import { isCutter } from '../line'
 import type { GeneratorRequest, SingleRequest } from '../request'
 import { SPF, WHERE, cutting, single, type RequestContext } from './context'
 import { regionProfileOperation } from './profile'
@@ -17,7 +16,7 @@ export function lineRequest(
   ctx: RequestContext,
   pass: PassOfType<'engrave'>,
 ): AppResult<GeneratorRequest> {
-  const { turned, tool, base, material, id } = ctx
+  const { turned, base, material, id } = ctx
   const s = pass.params
   // DF1198 LC4: held by tabs it is cut as the profile along its loops
   if (ctx.targets[0]?.kind === 'profile') return tabbedRequest(ctx, pass)
@@ -29,9 +28,9 @@ export function lineRequest(
       inputs: [
         {
           ...base,
-          // a recut Line starts on its as-cut groove's floor (DF135 C4 follow-up) when the
-          // plan's tool is the Line's cutter: the run cut the groove with it
-          ...(isCutter(tool, operation.cutter) ? material : {}),
+          // a recut Line starts on its as-cut groove's floor (DF135 C4 follow-up); only one cut
+          // again by the groove's own tool has a material top (`asCutTops`, DF1318)
+          ...material,
           cutting: {
             spindleSpeed: c.spindleSpeed,
             feedRate: c.feedRate,
