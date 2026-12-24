@@ -16,7 +16,7 @@ import type { StockHeights } from './stock-heights'
 import { reachSurface, toolProfile } from './tool-profile'
 
 /** The tool's edge is read this far inside its radius (mm), and stock counts this much over it. */
-const RIM_INSET = 0.05
+export const RIM_INSET = 0.05
 const RIM_DEPTH = 0.05
 /** How far in from the radius is asked (mm): from there on the field itself is read (TV-1). */
 const RIM_WIDTH = 2
@@ -115,10 +115,24 @@ export class CutHistory {
 
   /** The lowest the cuts left the stock at a place, at most Z 0; one at or under `enough` will do. */
   height(x: number, y: number, enough: number): number {
+    return this.lowest(x, y, enough, 0)
+  }
+
+  /**
+   * DF1390: whether one cut alone took all within `around` of a place down to `enough`. The
+   * tool counts a little narrower than it is, where `height` counts it a little wider: no chord and
+   * no rounded coordinate makes a proof of it.
+   */
+  took(x: number, y: number, around: number, enough: number): boolean {
+    return this.lowest(x, y, enough, around) <= enough
+  }
+
+  private lowest(x: number, y: number, enough: number, around: number): number {
     this.sort()
-    let z = 0
+    // a proof starts from nothing cut: an uneven raw top stands higher than Z 0
+    let z = around > 0 ? Infinity : 0
     if (this.last !== undefined) {
-      z = Math.min(z, heightOf(this.last, x, y))
+      z = Math.min(z, heightOf(this.last, x, y, around))
       if (z <= enough) return z
     }
     // a cut is in the squares of places at most half a square apart along it (`sort`)
@@ -133,7 +147,7 @@ export class CutHistory {
           for (let k = (own?.length ?? 0) - 1; k >= 0; k--) {
             const cut = own![k]!
             if (cut.low >= z) continue
-            const h = heightOf(cut, x, y)
+            const h = heightOf(cut, x, y, around)
             if (h >= z) continue
             z = h
             if (z > enough) continue
@@ -167,14 +181,20 @@ export class CutHistory {
 
 const key = (i: number, j: number): number => (i + 32768) * 65536 + (j + 32768)
 
-/** How high a cut leaves the stock at a place; ∞ where it does not reach. */
-function heightOf(cut: Cut, x: number, y: number): number {
-  const { a, dx, dy, l2, reach, tool } = cut
+/**
+ * How high a cut leaves the stock at a place; ∞ where it does not reach. With `around` (DF1390):
+ * at most how high it leaves it anywhere within that distance, ∞ where it does not reach all of it.
+ */
+function heightOf(cut: Cut, x: number, y: number, around = 0): number {
+  const { a, dx, dy, l2, tool } = cut
+  const reach = around > 0 ? tool.R - REACH_SLACK - around : cut.reach
+  if (reach <= 0) return Infinity
   const px = x - a[0]
   const py = y - a[1]
   const r2 = reach * reach
+  const above = (rho: number) => over(tool, rho + around)
   // first of all whether it passes near at all
-  if (l2 < EPS) return px * px + py * py > r2 ? Infinity : cut.low + over(tool, Math.hypot(px, py))
+  if (l2 < EPS) return px * px + py * py > r2 ? Infinity : cut.low + above(Math.hypot(px, py))
   const across = px * dy - py * dx
   if (across * across > r2 * l2) return Infinity
   const u = (px * dx + py * dy) / l2
@@ -183,7 +203,7 @@ function heightOf(cut: Cut, x: number, y: number): number {
   if (ex * ex + ey * ey > r2) return Infinity
   const dz = cut.b[2] - a[2]
   const at = (t: number) =>
-    a[2] + dz * t + (tool.flat ? 0 : over(tool, Math.hypot(px - dx * t, py - dy * t)))
+    a[2] + dz * t + (tool.flat ? 0 : above(Math.hypot(px - dx * t, py - dy * t)))
   if (Math.abs(dz) < EPS) return at(near)
   // a slope is lowest where it goes on to: over the stretch whose tool covers the place
   const half = Math.sqrt(Math.max(0, r2 / l2 - (across * across) / (l2 * l2)))
@@ -309,4 +329,116 @@ export function rimContact(
     }
   }
   return worst ?? (unknown ? 'unknown' : undefined)
+}
+
+// ── A travel hit the moves disprove (DF1390) ────────────────────────────────────────────────
+
+/** A rapid or travel move the field stands in the way of, as TV-1 reads it. */
+export interface TravelWay {
+  readonly from: Vec3
+  readonly to: Vec3
+  /** The tip's lowest on it, taken for all of it. */
+  readonly low: number
+  /** Kept over the stock within `inner` of the way; outside it the tool may only not touch. */
+  readonly margin: number
+  readonly inner: number
+  /** Within this of either end it may only not touch as well (0: nowhere). */
+  readonly ends: number
+  /** How much higher than that stock counts (mm). */
+  readonly slack: number
+}
+
+/** A cell is split in four this often, down to 0.016 mm, before a part of it counts as not known. */
+const SPLITS = 5
+/** Parts looked at per move; one that needs more is not proven. */
+const PARTS_MAX = 40_000
+
+/**
+ * Whether the moves prove that nothing stands in a way the field says is blocked: the field holds a
+ * cell that two cuts took a part of each at its old height. Proven means that every part of every
+ * such cell under the whole tool, to `RIM_INSET` inside its radius, was taken low enough by one
+ * single cut. Whatever is not proven (a sliver as thin as the last split, a cell at or around an
+ * earlier run's, too many parts) stands.
+ */
+export function wayIsClear(
+  f: StockHeights,
+  h: StockHistory,
+  tool: ToolpathTool,
+  way: TravelWay,
+): boolean {
+  const { from: a, to: b, low, margin, ends, slack } = way
+  const profile = toolProfile(tool)
+  const R = profile.radius - RIM_INSET
+  if (R <= 0) return false
+  const c = f.cell
+  // the field asks for the margin over whole cells
+  const inner = way.inner + c * Math.SQRT1_2
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+  const l2 = dx * dx + dy * dy
+  const distance = (x: number, y: number): number => {
+    const t = l2 > 0 ? ((x - a[0]) * dx + (y - a[1]) * dy) / l2 : 0
+    const u = t < 0 ? 0 : t > 1 ? 1 : t
+    return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)
+  }
+  /** The lowest the stock has to be within `around` of a place, `d` from the way. */
+  const limit = (x: number, y: number, d: number, around: number): number => {
+    const near = Math.max(0, d - around)
+    const own =
+      ends > 0 &&
+      Math.min(Math.hypot(x - a[0], y - a[1]), Math.hypot(x - b[0], y - b[1])) + around <= ends
+    return (
+      low +
+      profile.surface(Math.min(near, profile.radius)) -
+      (near <= inner && !own ? margin : 0) +
+      slack
+    )
+  }
+  const { stock } = h
+  const uncut = f.raw?.off ?? 0
+  let parts = 0
+  const clear = (x: number, y: number, half: number, splits: number): boolean => {
+    if (
+      x + half <= stock.from[0] ||
+      y + half <= stock.from[1] ||
+      x - half >= stock.to[0] ||
+      y - half >= stock.to[1]
+    )
+      return true
+    const around = half * Math.SQRT2
+    const d = distance(x, y)
+    if (d - around > R) return true
+    const enough = limit(x, y, d, around)
+    if (uncut <= enough || h.cuts.took(x, y, around, enough)) return true
+    if (splits === 0 || ++parts > PARTS_MAX) return false
+    // stock for sure: no need to look further
+    if (d <= R && h.cuts.height(x, y, enough) > limit(x, y, d, 0)) return false
+    const q = half / 2
+    return (
+      clear(x - q, y - q, q, splits - 1) &&
+      clear(x + q, y - q, q, splits - 1) &&
+      clear(x - q, y + q, q, splits - 1) &&
+      clear(x + q, y + q, q, splits - 1)
+    )
+  }
+  const cell = (v: number, i0: number, n: number) =>
+    Math.min(n - 1, Math.max(0, Math.floor(v / c) - i0))
+  const [i0, i1] = [
+    cell(Math.min(a[0], b[0]) - R, f.i0, f.nx),
+    cell(Math.max(a[0], b[0]) + R, f.i0, f.nx),
+  ]
+  const [j0, j1] = [
+    cell(Math.min(a[1], b[1]) - R, f.j0, f.ny),
+    cell(Math.max(a[1], b[1]) + R, f.j0, f.ny),
+  ]
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const k = j * f.nx + i
+      const [x, y] = [(f.i0 + i + 0.5) * c, (f.j0 + j + 0.5) * c]
+      const around = c * Math.SQRT1_2
+      const d = distance(x, y)
+      // the field is an upper bound over the whole cell
+      if (d - around > R || f.standing(k) <= limit(x, y, d, around)) continue
+      if (h.unknown?.[k] === 1 || !clear(x, y, c / 2, SPLITS)) return false
+    }
+  return true
 }

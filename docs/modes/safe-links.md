@@ -252,6 +252,17 @@ The links only check the links they write. The **material check** walks a setup'
 - **Where it runs:** for the findings, on the toolpath worker at the end of a generation ([workers.md](../architecture/workers.md#the-checks-of-new-toolpaths-ke5)), else in the query; for the export always in the export itself.
 - **Not yet:** in-process stock across faces; the simulated cut (`CutGrid`) as the field (MQ4: T1 keeps DF224's conservative `StockHeights`, which already covers earlier setups and tiles of the face).
 
+### Cells cut by two passes (DF1390)
+
+A cell counts as cut only when one pass covers all of it. Two passes that each take a part of a cell leave it standing in the field, and a rapid beside it was refused although nothing is there. So before a travel hit is reported (a rapid, a link, an entry, the way into an operation), the moves cut so far are asked (`wayIsClear` in `src/core/toolpath/rim-check.ts`, over the `CutHistory` of [DF1388](#rapids-at-the-tools-edge-df1388)). The hit is dropped only when they **prove** the way clear:
+
+- **All of the tool:** every cell under it that stands too high, to 0.05 mm inside its radius, not only where the field is read (1 mm inside). The margins are the check's own.
+- **All of the cell:** it is split into quarters, down to 0.016 mm. A part is gone only when **one** move alone took all of it low enough. A sliver thinner than the last part, or two passes that only just touch, are not proven.
+- **Refused as before** where the stock is not known from moves (the places where the check of DF1388 is [silent](#rapids-at-the-tools-edge-df1388)), where only the opposite face's cuts would clear it, and when a move needs more than 40 000 parts.
+- **Not asked:** cuts under material higher than the cutting height (`cutIntoMaterial`), rapids beside the stock's side (DF987), the holder check. The travel pass still raises links by the field alone, so such a link may go higher than it must.
+- **Cost:** none without a hit.
+- **Tests:** `travel-proof.test.ts`: the false refusals; walls, ribs, slivers, cusps and an uncut raw top stay refused; random passes and ramps against an oracle that knows only the tool's discs. `plan/travel-proof.test.ts`: tiles.
+
 ### Beside the stock (DF987)
 
 A tool coming down past the stock's edge passes the stock's whole side, and that side is only known as well as the stock was measured and set. The footprint above reads the height under the tool, so a rapid 0.3 mm beside a full-height side was not seen; stock a little oversize or askew is hit at rapid. Rule: **a rapid descent that ends below the top of the stock's side keeps `BESIDE_MARGIN` = 1 mm (`TRAVEL_MARGIN`) clear of it sideways, or goes down at the plunge feed.** Code: `src/core/toolpath/beside-stock.ts`, one rule for both users.

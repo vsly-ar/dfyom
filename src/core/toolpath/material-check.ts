@@ -40,7 +40,13 @@ import {
 } from './model'
 import type { RawOff } from '../library/stock'
 import { finish, type Stepped } from '../workers/steps'
-import { rimContact, type RimContact, type StockHistory } from './rim-check'
+import {
+  rimContact,
+  wayIsClear,
+  type RimContact,
+  type StockHistory,
+  type TravelWay,
+} from './rim-check'
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
 import {
@@ -484,6 +490,8 @@ function claimHeights(f: StockHeights, c: HeightClaim): void {
 export interface TravelProbe {
   readonly radius: number
   readonly under: (rho: number) => number
+  /** DF1390: whether the moves prove that the field is wrong about what stands in a way. */
+  readonly clear?: (way: Omit<TravelWay, 'inner' | 'slack'>) => boolean
 }
 
 export function travelProbe(tool: ToolpathTool): TravelProbe {
@@ -526,11 +534,15 @@ function breakOver(
   ends = 0,
 ): TravelBreak | undefined {
   const limit = low[2] - margin
+  const way = { from: a, to: b, low: low[2], margin, ends }
   const flat = travelTop(f, probe, a, b, false, ends)
-  if (flat > limit + SLACK) return { at: low, material: flat, limit }
+  if (flat > limit + SLACK)
+    return probe.clear?.(way) === true ? undefined : { at: low, material: flat, limit }
   if (f.raw === undefined) return undefined
   const top = travelTop(f, probe, a, b, true, ends)
-  return top > limit + SLACK ? { at: low, material: top, limit, raw: f.raw } : undefined
+  return top > limit + SLACK && probe.clear?.(way) !== true
+    ? { at: low, material: top, limit, raw: f.raw }
+    : undefined
 }
 
 /**
@@ -734,8 +746,16 @@ export function* checkingMaterial(
       yield* stands(index, op)
       continue
     }
-    const probe = travelProbe(op.tool)
-    const R = probe.radius
+    const field = travelProbe(op.tool)
+    const R = field.radius
+    // DF1390: a cell two passes took a part of each stands in the field; the moves know better
+    const probe: TravelProbe =
+      history === undefined
+        ? field
+        : {
+            ...field,
+            clear: (way) => wayIsClear(f, history, op.tool, { ...way, inner: R, slack: SLACK }),
+          }
     const height = cuttingHeight(op.tool)
     let region: StockHeights | undefined
     if (moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))) {
