@@ -125,7 +125,7 @@ const shifted = (sweep: Sweep, [x, y]: readonly [number, number]): Sweep => ({
 
 /**
  * The programs of `p`'s setups run one after the other: the length (mm) of `places` whose bevel, `width`
- * wide, is not made, the rapids in material (`ofVBit`: the V-bit's), and how deep it goes into the evaluated part (mm).
+ * wide, is not made, the rapids in material, and how deep it goes into the evaluated part (mm).
  */
 export async function checked(
   p: Awaited<ReturnType<typeof planOf>>,
@@ -136,14 +136,11 @@ export async function checked(
   const stock = sweptStock([], o)
   const plan = p.d.doc.plans[p.planId]!
   let rapidsInMaterial = 0
-  let ofVBit = 0
   for (const setup of plan.setups) {
     const { text } = expectOk(await p.exportedSetup(setup.id))
     const own = cuts(text).map((s) => shifted(s, zeroOf(plan, setup)))
     for (const sweep of own) {
-      const n = replay(stock, [sweep], o).rapidsInMaterial
-      rapidsInMaterial += n
-      if (sweep.tool.type === 'chamferMill') ofVBit += n
+      rapidsInMaterial += replay(stock, [sweep], o).rapidsInMaterial
     }
   }
   const tops = partTops(p.evaluations.planState!(p.d.doc, p.planId).evaluation!)
@@ -168,7 +165,6 @@ export async function checked(
     sharp: sharp.length * 0.1,
     at: sharp.map((q) => q.at),
     rapidsInMaterial,
-    ofVBit,
     deepest,
   }
 }
