@@ -426,6 +426,13 @@ Status: **built** (2026-12-23, [DF1299](../plans/hardening-log.md#intake-rows)).
 - **Cut again:** a run records which stretches of such a chamfer it cut, so a widened one is cut for the difference. One cut along its Line records none and is cut in full.
 - **Tests.** `plan/groove-edges.test.ts`.
 
+### Edges the evaluation does not read
+
+Status: **draft** ([DF1301](../plans/hardening.md#intake-user-feedback-goes-here)). What it takes to cut the rest along real edges:
+
+- **A hole's own countersink.** Listing it as an edge break (`edgeBreakGroups` in `design/geometry-input.ts`) gives it edges, but its drilling comes right before it, so each hole adds a stop of the evaluation: 30 holes, 30 stops. It would also come under the rules that leave a chamfer out (`gone`, `failed`). So: one shared state for the countersinks of a face whose holes do not touch, a result that never leaves a countersink out, and the time measured (`geometry/evaluate.perf.ts`).
+- **Round mouths and grooves on a user plane.** Edges are read only toward the six faces (`geometry/edge-break-runs.ts`, `bevelsOf` in `geometry/evaluate.ts`). They would have to be read in the plane's frame, with the part around them turned into it for the tip floor.
+
 ### Offcuts beside the edge
 
 A single side runs out past a convex corner, so that its bevel is whole at the corner. In a narrow slot that took the V-bit into the offcut: 4.5 mm deep for a Ø6, 11 mm for a Ø16, without a finding.
