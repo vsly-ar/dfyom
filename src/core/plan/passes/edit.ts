@@ -91,12 +91,7 @@ export type PassFeedsArgs = z.output<typeof PassFeedsArgSchema>
 
 export const PassArgSchema = z.object({
   id: z.string().min(1).max(200).optional().describe('Pass id (plan_get setups[].passes)'),
-  type: z
-    .enum(PASS_TYPES)
-    .optional()
-    .describe(
-      'Without id: its pass of this type (a removed walls returns); neither: its cutting pass',
-    ),
+  type: z.enum(PASS_TYPES).optional().describe('Names it without id; neither: its cutting pass'),
   enabled: z.boolean().optional(),
   params: Values.optional(),
   override: Values.nullable()
@@ -213,8 +208,8 @@ export function editPasses(
       if (pass === undefined) {
         // DF1359: spots are an operation of their own now; a pass a plan has stays
         // (docs/modes/surface-finish.md#perlée-on-a-facing-or-pocket)
-        if (type === 'perlee' && a.remove !== true)
-          return refused(where, 'spots are added as a surface finish (design.surfaceFinish.add)', [
+        if ((type === 'perlee' || type === 'brush') && a.remove !== true)
+          return refused(where, 'a finish is added in the design (design.surfaceFinish.add)', [
             {
               path: ['passes', i, 'type'],
               rule: 'notForOperation',

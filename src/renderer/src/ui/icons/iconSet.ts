@@ -461,6 +461,16 @@ export const ICON_SET = {
       { d: 'M2.5 8a3.5 3.5 0 0 1 3.5 3.5v3h4v-3a3.5 3.5 0 0 1 3.5-3.5', a: true },
     ],
   },
+  // DF1360: shank, ferrule, and the bristles below it
+  'brush-tool': {
+    label: 'Brush',
+    group: 'tool',
+    src: 'b22',
+    parts: [
+      { d: 'M6.5 5V1.5h3V5M4 5h8v3H4z' },
+      { d: 'M4.6 8L4 14.5M6.9 8l-.3 6.5M9.1 8l.3 6.5M11.4 8l.6 6.5', a: true },
+    ],
+  },
   // ── drawing tools and shape kinds (top views) ───────────────────────────────────────────────
   select: {
     label: 'Select',
@@ -716,6 +726,16 @@ export const ICON_SET = {
     group: 'operation',
     src: 'b22',
     parts: [{ circle: [5.5, 6, 3] }, { circle: [10.5, 6, 3] }, { circle: [8, 10.5, 3], a: true }],
+  },
+  // brushed: a straight grain of uneven strokes
+  'pass-brush': {
+    label: 'Brushing',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M1.5 4h9M5 6.7h9.5M1.5 9.3h6M10 9.3h4.5M3.5 12h11' },
+      { d: 'M12.5 4h2M1.5 6.7h1.5', a: true },
+    ],
   },
   // fluting in section: round grooves side by side
   'pass-flute': {

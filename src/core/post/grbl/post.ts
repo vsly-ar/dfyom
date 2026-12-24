@@ -61,6 +61,7 @@ const TYPE_WORD: Readonly<Record<ProgramTool['type'], string>> = {
   chamferMill: 'chamfer',
   taperedBallEndMill: 'tapered ball',
   cornerRoundingMill: 'corner rounding',
+  brush: 'brush',
 }
 
 const MM_PER_INCH = 25.4
@@ -144,6 +145,8 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
   if (!Number.isFinite(spin) || spin < 0 || spin > 3600)
     issues.push({ path: ['spinUpSeconds'], message: 'must be 0..3600 s', rule: 'range' })
   let spindleOn = false
+  // a brush drags with the spindle off (docs/modes/surface-finish.md#the-spindle-stays-off)
+  let brush = false
   // DF234 LZ4: what may stand while the laser is the head (docs/architecture/grbl.md#laser-marks)
   let laser = false
   let heads = 0
@@ -194,7 +197,7 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
     if (b.kind === 'feed' || b.kind === 'arc' || b.kind === 'drill') {
       num([...at, 'feed'], b.feed, perMm, 1)
       // an air pass runs with the spindle off (docs/modes/run-air-pass.md#program)
-      if (!spindleOn && p.airPass === undefined)
+      if (!spindleOn && !brush && p.airPass === undefined)
         issues.push({ path: at, message: 'feed move with the spindle off', rule: 'spindleOff' })
     }
     if (b.kind === 'arc') {
@@ -218,6 +221,7 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       if (!Number.isInteger(b.number) || b.number < 1)
         issues.push({ path: [...at, 'number'], message: 'must be 1, 2, …', rule: 'integer' })
       spindleOn = false
+      brush = b.tool.type === 'brush'
     }
   })
   if (p.laserFile !== undefined && (heads !== 1 || p.blocks[0]?.kind !== 'head'))
@@ -251,6 +255,9 @@ class Writer {
   private level = 0
   /** The spindle was started and not stopped since: a manual one still needs its stop. */
   private turning = false
+  /** The tool of the stretch is a brush, and whether a pause already had the spindle stopped. */
+  private brush = false
+  private stopped = false
   /** DF234 LZ4: the laser's last written `S` while it is the head; undefined: the spindle is. */
   private power: string | undefined
   /** The Z a head change asked to keep (mm): the post's own moves never go below it again. */
@@ -579,7 +586,8 @@ class Writer {
     if (
       this.p.spindleControl === 'manual' &&
       this.p.airPass === undefined &&
-      this.keepZ === -Infinity
+      this.keepZ === -Infinity &&
+      !(this.brush && this.stopped)
     ) {
       this.pause('Stop the spindle')
     }
@@ -627,6 +635,8 @@ class Writer {
   private toolChange(number: number, tool: ProgramTool, zRef: ProgramZRef | undefined): void {
     const first = !this.toolLoaded
     this.toolLoaded = true
+    this.brush = tool.type === 'brush'
+    this.stopped = false
     const manual = this.p.spindleControl === 'manual' && this.p.airPass === undefined
     // DF69: a first tool whose Z0 is off the up face pauses like a tool change
     const pauses =
@@ -661,6 +671,7 @@ class Writer {
     this.out(toolChangeMarker(number, tool.name, markerSpec))
     if (!pauses) return
     this.out(message)
+    this.stopped = !first
     this.level = zRef?.level ?? 0
     // The user jogged and re-zeroed Z while paused: forget the position and modal motion/feed,
     // and go back to clearance in the new WCS before the spindle starts.
@@ -842,8 +853,14 @@ class Writer {
   private spindle(rpm: number | 'off'): void {
     if (rpm === 'off') {
       this.out('M5')
+      // hand-switched: `M5` stops nothing, and no message has asked for it yet
+      if (this.brush && !this.stopped && this.p.spindleControl === 'manual')
+        this.pause('Stop the spindle: the brush runs without it')
+      this.stopped = true
+      this.turning = false
       return
     }
+    this.stopped = false
     const s = formatNumber(rpm, 0)
     this.turning = true
     this.out(`M3 S${s}`)

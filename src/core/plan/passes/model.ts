@@ -33,6 +33,8 @@ export const PASS_TYPES = [
   'radial',
   'perlee',
   'flute',
+  // DF1360: a brushed surface finish (docs/modes/surface-finish.md#brushed)
+  'brush',
   // DF280: the finish of a sloped floor (docs/modes/sloped-floor.md#finishing-the-slope-pass)
   'slope',
   // the skins of onion-skinned profiles, last in their setup (docs/modes/onion-skin.md#plan)
@@ -71,6 +73,7 @@ export const DECOR_TYPES = [
   'radial',
   'perlee',
   'flute',
+  'brush',
   'slope',
 ] as const
 export type DecorType = (typeof DECOR_TYPES)[number]
@@ -194,6 +197,7 @@ export type DerivedPass =
   | PassOf<'radial', DecorParams>
   | PassOf<'perlee', DecorParams>
   | PassOf<'flute', DecorParams>
+  | PassOf<'brush', DecorParams>
   | PassOf<'slope', DecorParams>
   | PassOf<'skin', SkinParams>
   | PassOf<'laserMark', LaserMarkParams>

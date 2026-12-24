@@ -534,7 +534,8 @@ interface SurfaceFinishFields {
   readonly onZ: number
   readonly shape?: Shape
   readonly floor?: { readonly shape: Shape; readonly radius: number }
-  readonly finish: { readonly kind: 'perlage' }
+  readonly finish:
+    { readonly kind: 'perlage' } | { readonly kind: 'brushed'; readonly angle: number }
 }
 
 export type SurfaceFinishGeometry = FacePlacement & SurfaceFinishFields

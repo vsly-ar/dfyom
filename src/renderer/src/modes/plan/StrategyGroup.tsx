@@ -69,6 +69,7 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
     case 'bothWays':
     case 'outline':
     case 'toolOut':
+    case 'testStrip':
       return ['off', 'on']
     case 'workAreaClip':
       return ['off', 'x', 'y', 'xy']
@@ -107,6 +108,9 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   lineInterval: 'stepover',
   overscan: 'length',
   scallop: 'allowance',
+  // DF1360
+  press: 'depth',
+  spacing: 'stepover',
   // DF886
   tipOffset: 'depth',
   strokeLength: 'length',
@@ -136,6 +140,7 @@ type QuantityStrategyKey = Exclude<
   | 'laserPreset'
   | 'outline'
   | 'toolOut'
+  | 'testStrip'
   | 'marginSides'
   | NumberKey
 >
@@ -195,6 +200,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   centreY: 'small',
   hub: 'small',
   spot: 'small',
+  press: 'fit',
+  spacing: 'small',
   ramp: 'small',
   speed: 'small',
   zStepPerPass: 'fit',

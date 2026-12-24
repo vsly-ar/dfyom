@@ -15,12 +15,14 @@ import type { DecorType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { passPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import type { FeedField, PassDTO, PlanDTO } from '../../../../../core/plan/plan.dto'
+import { Quantity } from '../../../../../core/quantity/quantity'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
-import { InspectorGroup, LabelInfo, StatusChip } from '../../../ui'
+import { Field, InspectorGroup, LabelInfo, SegmentedControl, StatusChip } from '../../../ui'
 import { FeedsGroup } from '../FeedsGroup'
 import { FeedsLevel } from '../FeedsLevel'
+import { toolValues } from '../snapshot-values'
 import { feedFields, machineFeedsLevel, toolDiameter, type PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { adaptiveInput, byEngagement } from './level-inputs'
@@ -80,9 +82,12 @@ export function DecorFeeds({
       ? undefined
       : { ...row, kind: view.kind, designOperationIds: view.designOperationIds }
   const rough = type === 'rough'
+  // DF1360: a brush is dragged with the spindle off until the user turns it on
+  const brush = type === 'brush'
+  const turns = f?.overrides?.spindleSpeed !== undefined
   const fields = (
     rough && view !== undefined ? feedFields(view.kind, type) : DECOR_FEED_FIELDS
-  ).filter((x) => decorView?.feeds[x] != null)
+  ).filter((x) => decorView?.feeds[x] != null && (!brush || turns || x !== 'spindleSpeed'))
   const onUpdate = (args: object, gesture?: string) =>
     onPasses([{ id: pass.id, feeds: args as PassFeedsArgs }], gesture)
   const title = w.passFeeds(passName(type, view?.kind))
@@ -124,8 +129,16 @@ export function DecorFeeds({
         onUpdate={onUpdate}
         onCancelGesture={onCancelGesture}
         title={title}
+        calculated={!brush}
         level={
-          decorView !== undefined && row?.tool != null ? (
+          brush ? (
+            <BrushSpindle
+              turns={turns}
+              start={brushStart(plan, pass.tool)}
+              readOnly={readOnly}
+              onSet={(v) => onUpdate({ overrides: { spindleSpeed: v } })}
+            />
+          ) : decorView !== undefined && row?.tool != null ? (
             <FeedsLevel
               view={decorView}
               ownLevel={f?.level}
@@ -152,5 +165,39 @@ export function DecorFeeds({
         }
       />
     </section>
+  )
+}
+
+/** The speed a brush starts to turn at: half its max speed; a slow one while that is not known. */
+function brushStart(plan: PlanDTO, toolId: string | undefined): string {
+  const q = toolValues(plan, toolId)?.maxSpeed
+  const max = q === undefined ? undefined : Quantity.fromDTO(q).mapOr(undefined, (v) => v.canonical)
+  return `${Math.round((max ?? 1000) / 2)} rpm`
+}
+
+/** DF1360: the spindle of a brush pass: off, or a speed (docs/modes/surface-finish.md#ui). */
+function BrushSpindle({
+  turns,
+  start,
+  readOnly,
+  onSet,
+}: {
+  turns: boolean
+  start: string
+  readOnly: boolean
+  onSet: (speed: string | null) => void
+}): React.JSX.Element {
+  return (
+    <Field label={w.brushSpindle} kind="toggle" readOnly={readOnly} info={w.tips.brushSpindle}>
+      <SegmentedControl<'off' | 'on'>
+        label={w.brushSpindle}
+        options={(['off', 'on'] as const).map((v) => ({ value: v, label: w.brushSpindles[v] }))}
+        value={turns ? 'on' : 'off'}
+        disabled={readOnly}
+        onValueChange={(v) => {
+          if ((v === 'on') !== turns) onSet(v === 'on' ? start : null)
+        }}
+      />
+    </Field>
   )
 }

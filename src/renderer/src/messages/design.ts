@@ -42,9 +42,19 @@ const operationTips = {
     more: at('mark', 'several-shapes'),
   },
   /** DF1359 (surface-finish.md § UI). */
+  finishLook: {
+    what: 'Brushed: a straight grain from a wire brush. Perlage: rows of overlapping turned spots.',
+    why: 'The face stays where it is with both.',
+    more: at('surfaceFinish', 'finish'),
+  },
+  grainAngle: {
+    what: 'Direction of the grain, from the face’s X axis.',
+    typical: '0°, along the longer side',
+    more: at('surfaceFinish', 'finish'),
+  },
   finishArea: {
     what: 'The whole face up to its edges, or a shape on it.',
-    why: 'The spots stay clear of walls and clamps; the tool, depth and pitch are set in Plan.',
+    why: 'The tool stays clear of walls and clamps; its own values are set in Plan.',
     more: at('surfaceFinish', 'area'),
   },
   on: {
@@ -262,7 +272,7 @@ export const designMessages = {
     fillet: 'Rounds over edges of one face with one radius: rims, outlines.',
     line: 'A groove or a slot along a line: engraved with a V-bit, or cut with a flat end mill.',
     mark: 'A shape the laser draws on a face, as an outline or filled: no depth, no tool.',
-    surfaceFinish: 'A look on a face that stays where it is: perlage, overlapping turned spots.',
+    surfaceFinish: 'A look on a face that stays where it is: perlage spots or a brushed grain.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
@@ -2048,6 +2058,10 @@ export const designMessages = {
     },
     /** DF1359: what a surface finish covers (docs/modes/surface-finish.md#ui). */
     area: 'Area',
+    /** DF1360: how a surface finish looks. */
+    look: 'Finish',
+    looks: { brushed: 'Brushed', perlage: 'Perlage' },
+    grainAngle: 'Angle',
     /** DF234 LZ7: a mark (docs/modes/design-mark.md#ui). */
     mark: {
       /** The chip of laser work: the Add item, the inspector's header. */

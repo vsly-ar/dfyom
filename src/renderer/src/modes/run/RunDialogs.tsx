@@ -248,6 +248,12 @@ function labelOf(mapping: ReturnType<typeof resumeMapping>): string | undefined 
   return p?.label
 }
 
+/** Whether the setup's program holds a brush pass (docs/modes/surface-finish.md#in-run). */
+function brushes(plan: PlanDTO, setupId: string): boolean {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  return setup?.passes.some((p) => p.type === 'brush' && p.enabled) === true
+}
+
 function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const store = useRunStore()
   const open = useRun((s) => s.preflightOpen)
@@ -685,6 +691,13 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </div>
       )}
       <LaserSafetyList safety={safety} />
+      {/* DF1360: a wire brush throws bristles, also with the spindle off */}
+      {plan !== undefined && info !== undefined && brushes(plan, info.setup.id) ? (
+        <div className={styles['notice']} data-tone="warning" role="note" data-brush-eyes="">
+          <Icon name="warning" />
+          <span>{m.brushEyes}</span>
+        </div>
+      ) : null}
       {/* DF702: the plan cuts another stock than the design has, both sizes visible */}
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../../toolpath/model'
 import { toolProfile } from '../../toolpath/tool-profile'
-import { bullNose, chamferMill, drill, endMill } from '../../toolpath/testing/fixtures'
+import { brush, bullNose, chamferMill, drill, endMill } from '../../toolpath/testing/fixtures'
 import { firstChange } from '../grbl/emulator/probe-scene'
 import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'
 import { MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
@@ -170,6 +170,22 @@ describe('StockSimulation (DF227 SM3, run-simulation.md#model)', () => {
     s.segment(seg([20, 20, -1.5], [20, 20, 3], { kind: 'jog', spindleOn: false }), WCO)
     s.segment(seg([60, 20, 3], [60, 20, -1], { kind: 'jog', spindleOn: false }), WCO)
     expect(s.summary().findings).toHaveLength(2)
+  })
+
+  it('a brush takes nothing off with its bristles, spindle off or not; its ferrule is a finding', () => {
+    const s = new StockSimulation(setup({ tools: [{ n: 1, tool: brush(12, 20) }] }))
+    const before = Float32Array.from(s.map.top)
+    const drag = { spindleOn: false, spindleRpm: 0 }
+    s.segment(seg([-8, 30, -2], [108, 30, -2], drag), WCO)
+    expect(s.map.top).toEqual(before)
+    expect(s.summary().findings).toEqual([])
+    // the same stroke with an end mill is one
+    const mill = new StockSimulation(setup())
+    mill.segment(seg([-8, 30, -2], [108, 30, -2], drag), WCO)
+    expect(mill.summary().findings.map((f) => f.kind)).toContain('spindleOff')
+    // 1 mm deeper than the bristles are long
+    s.segment(seg([-8, 30, -21], [50, 30, -21], drag), WCO)
+    expect(s.summary().findings.map((f) => f.kind)).toContain('spindleOff')
   })
 
   it('in laser mode the tool cuts nothing: touching the stock is a crash, and no tool none (LZ4)', () => {

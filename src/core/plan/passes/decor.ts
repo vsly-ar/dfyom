@@ -18,6 +18,7 @@ import {
 } from '../../toolpath/decorative'
 import type { ToolpathTool, ToolpathToolType } from '../../toolpath/model'
 import type { StrategyDTO } from '../plan.dto'
+import { brushStrategyView, resolveBrush } from './brush'
 import type { DecorType } from './model'
 import { SLOPE_LEAVE, SLOPE_SCALLOP, SLOPE_TOOLS, slopeIssues } from './slope'
 
@@ -36,6 +37,8 @@ export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]
   radial: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
   perlee: ['flatEndMill', 'bullNoseEndMill', 'ballEndMill', 'chamferMill'],
   flute: ['ballEndMill', 'chamferMill', 'taperedBallEndMill'],
+  // DF1360: a brush alone (passes/brush.ts)
+  brush: ['brush'],
   // DF280: the slope finish (passes/slope.ts)
   slope: SLOPE_TOOLS,
 }
@@ -53,6 +56,7 @@ export const decorDepthDefault = (type: DecorType): number =>
     radial: 0.4,
     perlee: 0.1,
     flute: 1,
+    brush: 0,
     slope: 0,
   })[type]
 
@@ -103,6 +107,7 @@ export function resolveDecor(
   tool: ToolpathTool,
   passId: string,
 ): DecorStrategy & { readonly boundaryOffset: number } {
+  if (type === 'brush') return resolveBrush(s, tool)
   // DF280: the slope finish's own params (its spacing follows in the generator)
   if (type === 'slope')
     return {
@@ -207,11 +212,13 @@ export function decorIssues(
       rule: 'decorTool',
       severity: 'error',
       message:
-        tool.type === 'flatEndMill'
+        tool.type === 'flatEndMill' && type !== 'brush'
           ? `a flat end mill leaves square steps: a ${NAME[type]} takes ${allowed.map(word).join(', ')}`
           : `a ${NAME[type]} takes ${allowed.map(word).join(', ')}`,
       params: { toolType: tool.type, allowed: allowed.join(',') },
     })
+  // DF1360: the rest are the brush's own (`brushIssues`)
+  if (type === 'brush') return out
   if (r.depthMax > tool.fluteLength + 1e-9)
     out.push({
       field: 'depthMax',
@@ -283,6 +290,7 @@ const NAME: Readonly<Record<DecorType, string>> = {
   radial: 'radial',
   perlee: 'perlée',
   flute: 'fluting pass',
+  brush: 'brushed finish',
   slope: 'slope finish',
 }
 
@@ -294,6 +302,7 @@ const word = (t: ToolpathToolType): string =>
     drill: 'drill',
     chamferMill: 'V-bit',
     cornerRoundingMill: 'corner rounding end mill',
+    brush: 'brush',
     taperedBallEndMill: 'tapered ball',
   })[t]
 
@@ -330,6 +339,7 @@ export function decorTool(
 export function decorStrategyView(
   r: ReturnType<typeof resolveDecor>,
 ): Record<string, number | string> {
+  if (r.pattern === 'brush') return brushStrategyView(r)
   const pct = (v: number | undefined) => (v === undefined ? {} : { pct: +(v * 100).toFixed(6) })
   const out: Record<string, number | string> = {}
   for (const [k, v] of Object.entries(r))

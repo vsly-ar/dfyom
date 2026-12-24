@@ -221,7 +221,18 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   // DF234 LZ7: a mark has only its laser pass's keys (docs/modes/design-mark.md#plan)
   mark: [...LASER_FILL_KEYS, 'angle', 'bothWays'],
   // DF1359: its pass's (docs/modes/surface-finish.md#plan)
-  surfaceFinish: ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset'],
+  surfaceFinish: [
+    'depthMax',
+    'spot',
+    'pitch',
+    'angle',
+    'boundaryOffset',
+    // DF1360: a brush's
+    'press',
+    'spacing',
+    'pattern',
+    'testStrip',
+  ],
 }
 
 const LENGTH_KEYS = [
@@ -252,6 +263,8 @@ const LENGTH_KEYS = [
   'centreY',
   'hub',
   'spot',
+  'press',
+  'spacing',
   'ramp',
   'zStepPerPass',
   'lineInterval',
@@ -289,7 +302,7 @@ const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
 export const StrategyArgSchema = z
   .object({
     direction: clear(z.enum(DIRECTIONS)).describe('Default climb'),
-    pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing; default zigzag'),
+    pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing; default zigzag (brush: oneWay)'),
     axis: clear(z.enum(FACING_AXES)).describe("Facing: rows' machine axis; default along length"),
     overshoot: clear(Src).describe('Facing: tool edge past the stock edge; default 1 mm / 0.04"'),
     workAreaClip: clear(z.enum(WORK_AREA_CLIPS)).describe(
@@ -394,6 +407,14 @@ export const StrategyArgSchema = z
     waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
     hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
     spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
+    // DF1360: described in plan.pass.types only
+    press: clear(Src).describe(
+      'Brush: how far the bristles are pressed onto the face, 0.5 mm to 25 % of their length; default 10 %, at least 1 mm',
+    ),
+    spacing: clear(Src).describe('Brush: between rows; default ½ brush Ø'),
+    testStrip: clear(z.enum(OFF_ON)).describe(
+      'Brush: on brushes only one short row per press, 1 mm up to the most; default off',
+    ),
     ramp: clear(Src).describe(
       'Fluting: ramp in/out length at each flute end; default 3 × flute width',
     ),

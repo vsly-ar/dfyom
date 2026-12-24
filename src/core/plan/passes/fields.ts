@@ -110,6 +110,8 @@ const RADIAL: readonly StrategyKey[] = [
 ]
 const PERLEE: readonly StrategyKey[] = ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset']
 const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'boundaryOffset']
+/** DF1360: a brush pass's keys (docs/modes/surface-finish.md#brushed); its angle is the design's. */
+const BRUSH: readonly StrategyKey[] = ['press', 'spacing', 'pattern', 'testStrip']
 /** DF280: the slope finish's keys (docs/modes/sloped-floor.md#finishing-the-slope-pass); DF891 its margin. */
 const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial', 'margin', 'marginSides']
 
@@ -201,6 +203,7 @@ export const PASS_FIELDS: {
   radial: { pocket: RADIAL, facing: RADIAL },
   perlee: { pocket: PERLEE, facing: PERLEE, surfaceFinish: PERLEE },
   flute: { pocket: FLUTE, facing: FLUTE },
+  brush: { surfaceFinish: BRUSH },
   slope: { pocket: SLOPE, facing: SLOPE },
   // absent values are the profile pass's (passes/skin.ts)
   skin: { profile: SKIN },
@@ -255,6 +258,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   radial: [],
   perlee: [],
   flute: [],
+  brush: [],
   slope: [],
   skin: ['direction', 'entry', 'rampAngle', 'breakthrough'],
   laserMark: [],
@@ -284,6 +288,7 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   radial: false,
   perlee: false,
   flute: false,
+  brush: false,
   slope: false,
   // one tool run over every skinned profile of the setup
   skin: true,

@@ -18,6 +18,7 @@ import {
   zHeadroomUnknown,
   type ZHeadroomTool,
 } from '../plan/z-headroom'
+import type { Issue } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
@@ -396,11 +397,17 @@ export function toMachiningProgram(
         },
       ],
     })
+  const speed = speedIssue(input.operations, machine)
+  if (speed !== undefined)
+    return fail('model.invariant', 'a spindle speed this program cannot have', {
+      where: 'toMachiningProgram',
+      issues: [speed],
+    })
   const units = machine.programUnits
   const blocks: Block[] = []
   const numbers = new Map<string, number>()
   let tool: string | undefined
-  let rpm: number | undefined
+  let rpm: number | 'off' | undefined
   let pos: Vec3 | undefined
   // DF225 R2: every block carries the index of its operation, motion blocks the move's role;
   // PW7: and its pass (`ExportOperation.passes`), when the operation names them
@@ -499,7 +506,7 @@ export function toMachiningProgram(
     }
     // never below minSpeed nor above maxSpeed: the controller's $30/$31 may span a wider PWM
     // range (spindle.controllerMin/MaxSpeed), so GRBL's own clamp would not catch it
-    const s = clampRpm(tp.spindleSpeed, machine)
+    const s = programRpm(tp.spindleSpeed, operation.tool, machine)
     if (s !== rpm) {
       rpm = s
       blocks.push({ kind: 'spindle', rpm, op, ...tag() })
@@ -514,8 +521,10 @@ export function toMachiningProgram(
         blocks.push({ kind: 'comment', text, op, ...tag() })
       position = text
       // PW6: a finishing pass's own spindle speed (it starts above the material)
-      const ps: number | undefined =
-        tpPass.spindleSpeed === undefined ? rpm : clampRpm(tpPass.spindleSpeed, machine)
+      const ps: number | 'off' | undefined =
+        tpPass.spindleSpeed === undefined
+          ? rpm
+          : programRpm(tpPass.spindleSpeed, operation.tool, machine)
       if (ps !== undefined && ps !== rpm) {
         rpm = ps
         blocks.push({ kind: 'spindle', rpm, op, ...tag() })
@@ -684,6 +693,28 @@ export function programToolChanges(
   })
   return out
 }
+
+/**
+ * docs/modes/surface-finish.md#the-spindle-stays-off: speed 0 (off) is a brush's alone, and a
+ * brush is never turned faster than asked because the spindle cannot go that slowly.
+ */
+function speedIssue(operations: ExportInput['operations'], machine: Machine): Issue | undefined {
+  const min = machine.spindle.minSpeed.mapOr(0, (q) => q.canonical)
+  for (const [k, { tool, toolpath }] of operations.entries())
+    for (const rpm of [toolpath.spindleSpeed, ...toolpath.passes.map((p) => p.spindleSpeed)]) {
+      if (rpm === undefined) continue
+      const at = { path: ['operations', k, 'spindleSpeed'], params: { spindleSpeed: rpm, min } }
+      if (tool.type !== 'brush' && !(rpm > 0))
+        return { ...at, rule: 'spindleOff', message: 'only a brush runs with the spindle off' }
+      if (tool.type === 'brush' && rpm !== 0 && rpm < min - EPS)
+        return { ...at, rule: 'brushSpeed', message: 'the spindle cannot turn a brush this slowly' }
+    }
+  return undefined
+}
+
+/** What the program says for a toolpath's speed: `off` for a brush at 0, else within the range. */
+const programRpm = (rpm: number, tool: ProgramTool, machine: Machine): number | 'off' =>
+  tool.type === 'brush' && rpm === 0 ? 'off' : clampRpm(rpm, machine)
 
 /** The spindle speed within the machine's usable range (library.md#machine). */
 function clampRpm(rpm: number, machine: Machine): number {
@@ -966,6 +997,7 @@ export function machineChecks(
   for (const op of ops) {
     const id = op.toolpath.planOperationId
     const rpm = op.toolpath.spindleSpeed
+    if (op.tool.type === 'brush' && rpm === 0) continue
     if (rpm < min - EPS || rpm > max + EPS)
       warn({
         planOperationId: id,

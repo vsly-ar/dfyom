@@ -14,6 +14,7 @@
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
 import type { Region } from '../geometry/2d/model'
+import { generateBrush, type BrushWork } from './brush'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
 import {
@@ -45,6 +46,8 @@ export const DECOR_PATTERNS = [
   'flute',
   // DF280: the slope finish (slope-finish.ts)
   'slope',
+  // DF1360: a brush dragged over the face (brush.ts)
+  'brush',
 ] as const
 export type DecorPattern = (typeof DECOR_PATTERNS)[number]
 
@@ -80,6 +83,8 @@ export interface DecorOperation {
    * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
    */
   readonly layers?: readonly SlopeLayer[]
+  /** DF1360: where a brush may go beside the finished area. */
+  readonly brush?: BrushWork
 }
 
 /** DF904: one step layer of the slope finish (`DecorOperation.layers`). */
@@ -138,6 +143,10 @@ export interface DecorStrategy {
    */
   readonly margin?: number
   readonly marginSides?: readonly MarginSide[]
+  /** DF1360 brush: rows there and back; absent: one way. */
+  readonly bothWays?: true
+  /** DF1360 brush: a test strip, one short row per press (mm), rising, in place of the face. */
+  readonly strip?: readonly number[]
 }
 
 export type DecorCutting = Pick<CuttingParams, 'spindleSpeed' | 'feedRate' | 'plungeRate'>
@@ -358,6 +367,7 @@ function textureStrokes(
  */
 export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppResult<Toolpath> {
   if (input.strategy.pattern === 'slope') return generateSlopeFinish(input, steps)
+  if (input.strategy.pattern === 'brush') return generateBrush(input, steps)
   const issues = commonIssues(input)
   const s = input.strategy
   issues.positive('strategy.depthMax', s.depthMax)

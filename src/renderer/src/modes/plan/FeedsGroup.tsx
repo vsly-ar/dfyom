@@ -35,6 +35,7 @@ export function FeedsGroup({
   level,
   title,
   severity,
+  calculated = true,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -59,6 +60,8 @@ export function FeedsGroup({
    * findings about the group's own fields.
    */
   severity?: GroupSeverity | undefined
+  /** DF1360: false: nothing is calculated for it (a brush), so no calculation to show. */
+  calculated?: boolean
 }): React.JSX.Element {
   const marker =
     severity ??
@@ -118,12 +121,14 @@ export function FeedsGroup({
               {t.chipLoad(lengthText(view.chipLoad, units))}
             </LabelInfo>
           ) : null}
-          <FeedsCalculation
-            planId={plan.id}
-            planOperationId={op.id}
-            fields={fields}
-            presetName={view.presetName}
-          />
+          {calculated ? (
+            <FeedsCalculation
+              planId={plan.id}
+              planOperationId={op.id}
+              fields={fields}
+              presetName={view.presetName}
+            />
+          ) : null}
         </>
       ) : (
         <LabelInfo label={m.about(t.groups.feeds)} info={planTip('toolChoice', t.feedsNoToolHint)}>

@@ -102,6 +102,9 @@ export interface PassRow {
   readonly toggles: boolean
 }
 
+/** The passes only a surface finish of Design brings (surface-finish.md § Plan). */
+const isFinishPass = (t: PassType): boolean => t === 'perlee' || t === 'brush'
+
 /** The passes targeting `op`, in machining order (the setup's `passes`, PW4). */
 export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): PassRow[] {
   const passes = operationPasses(plan, op)
@@ -115,7 +118,9 @@ export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): P
     targetIds: p.targets.map((t) => t.op),
     overridden: Object.keys(targetOf(p, id)?.overrides ?? {}),
     // DF1359: a surface finish's one pass stays on too
-    toggles: isCutType(p.type) ? !p.enabled || cuts > 1 : p.type !== 'perlee' || passes.length > 1,
+    toggles: isCutType(p.type)
+      ? !p.enabled || cuts > 1
+      : !isFinishPass(p.type) || passes.length > 1,
   }))
 }
 
@@ -161,7 +166,7 @@ export function addablePassTypes(
   const have = new Set(operationPasses(plan, op).map((p) => p.type))
   // DF1359: perlage is a surface finish of its own (Design's Add), no pass to add any more
   return passTypesOf(plan, op).filter(
-    (t) => !have.has(t) && t !== 'perlee' && (laser || !isLaserType(t)),
+    (t) => !have.has(t) && !isFinishPass(t) && (laser || !isLaserType(t)),
   )
 }
 

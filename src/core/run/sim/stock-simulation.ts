@@ -867,9 +867,11 @@ export class StockSimulation implements ProbeSurface {
       found.push(['throughBottom', r.pastFar, undefined])
     if (seg.kind === 'feed' && !r.overlap && this.expectedOver(from, seg.to, off, wco, profile)) {
       // below the up face (from below: above the bottom face, z > 0) beside the stock
-      const below = this.fromBelow
-        ? Math.max(a[2], b[2])
-        : this.setup.stock.thickness - Math.min(a[2], b[2])
+      // (a brush: its ferrule, the bristles bend over the edge)
+      const below =
+        (this.fromBelow
+          ? Math.max(a[2], b[2])
+          : this.setup.stock.thickness - Math.min(a[2], b[2])) - profile.surface(0)
       if (below > FINDING_DEPTH) found.push(['outsideStock', below, undefined])
     }
     const before = this.open

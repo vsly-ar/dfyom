@@ -5,7 +5,13 @@
 // end mill's in vendor order with their read-outs (tapered-ball-nose.md § Library window, T3).
 // Doc: docs/conventions/ui-library-window.md#layout, L4
 import { useState } from 'react'
-import { TOOL_MATERIALS, TOOL_TYPES, type ToolMaterial } from '../../../core/library/tool.dto'
+import {
+  BRUSH_WIRES,
+  TOOL_MATERIALS,
+  TOOL_TYPES,
+  type BrushWire,
+  type ToolMaterial,
+} from '../../../core/library/tool.dto'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select, type StepKind } from '../ui'
@@ -36,6 +42,7 @@ const m = libraryMessages.tool
 /** DF229 HL3: every field's help tip (Name and Notes exempt, HLQ7). */
 const tips = m.tips
 const NO_MATERIAL = 'none'
+const NO_WIRE = 'none'
 /** The tool form's quantity fields. */
 type ToolQuantityField =
   | 'diameter'
@@ -50,6 +57,8 @@ type ToolQuantityField =
   | 'pointAngle'
   | 'taperAngle'
   | 'overallLength'
+  | 'maxSpeed'
+  | 'wireDiameter'
 /** Adjust steps per tool field (inspector-layout.md § Step assignment per field). */
 const TOOL_STEP: Record<ToolQuantityField, StepKind> = {
   diameter: 'small',
@@ -64,6 +73,8 @@ const TOOL_STEP: Record<ToolQuantityField, StepKind> = {
   angle: 'angle',
   pointAngle: 'angle',
   taperAngle: 'angle',
+  maxSpeed: 'rpm',
+  wireDiameter: 'small',
 }
 
 /** Every field key of the tool form (issue mapping, focus on the first invalid one). */
@@ -82,6 +93,9 @@ export const TOOL_FIELDS: readonly string[] = [
   'angle',
   'tipDiameter',
   'taperAngle',
+  'maxSpeed',
+  'wire',
+  'wireDiameter',
   'toolMaterial',
   'coating',
   'presets',
@@ -162,6 +176,7 @@ export function ToolFields({
   const chamfer = values.type === 'chamferMill'
   const tapered = values.type === 'taperedBallEndMill'
   const rounding = values.type === 'cornerRoundingMill'
+  const brush = values.type === 'brush'
   const [focused, setFocused] = useState<ToolDimension | undefined>(undefined)
   // the read-outs beside a tapered ball's fields and the Q153 hint, after the field's own issues
   const notes = taperedNotes(values, units)
@@ -176,7 +191,7 @@ export function ToolFields({
   const computed = stickoutPlaceholders(values, colletDepths, units)
   const quantity = (
     field: ToolQuantityField,
-    kind: 'length' | 'scalar' | 'angle',
+    kind: 'length' | 'scalar' | 'angle' | 'spindleSpeed',
     icon: Parameters<typeof QuantityField>[0]['icon'],
     opts: { optional?: boolean; info?: HelpTip; placeholder?: string; label?: string } = {},
     onCommit: (v: QuantityDTO | undefined) => void = (v) => set({ [field]: v }),
@@ -217,6 +232,32 @@ export function ToolFields({
     </>
   )
 
+  // docs/architecture/library.md#brush
+  const brushFields = (
+    <>
+      <Focusable field="wire" onFocusField={onFocusField}>
+        <Field label={m.wire} messages={messages('wire')} info={tips.wire}>
+          <Select<string>
+            options={[
+              { value: NO_WIRE, label: m.noMaterial },
+              ...BRUSH_WIRES.map((w) => ({ value: w, label: m.wires[w] })),
+            ]}
+            value={values.wire ?? NO_WIRE}
+            onValueChange={(w) => set({ wire: w === NO_WIRE ? undefined : (w as BrushWire) })}
+          />
+        </Field>
+      </Focusable>
+      {quantity('wireDiameter', 'length', 'diameter', {
+        optional: true,
+        placeholder: m.noMaterial,
+      })}
+      {quantity('maxSpeed', 'spindleSpeed', 'spindle', {
+        optional: true,
+        placeholder: m.maxSpeedNone,
+      })}
+    </>
+  )
+
   const geometry = (
     <>
       <Focusable field="type" onFocusField={onFocusField}>
@@ -227,6 +268,7 @@ export function ToolFields({
               value: t,
               label: m.types[t],
               ...(t === 'chamferMill' ? { description: m.chamferHint } : {}),
+              ...(t === 'brush' ? { description: m.brushHint } : {}),
             }))}
             value={values.type}
             onValueChange={(type) => commit(withToolType(values, type, units))}
@@ -257,7 +299,12 @@ export function ToolFields({
             placeholder: m.tipPointed,
           })
         : null}
-      {quantity('fluteLength', 'length', 'fluteLength')}
+      {brush
+        ? quantity('fluteLength', 'length', 'fluteLength', {
+            label: m.bristleLength,
+            info: tips.bristleLength,
+          })
+        : quantity('fluteLength', 'length', 'fluteLength')}
       {/* the stickout, not the overall length, is the length people set (DF26), so the full form
           has the overall length under Details; the quick dialog has no Details, and the computed
           stickouts count from it (DF945) */}
@@ -268,7 +315,7 @@ export function ToolFields({
         placeholder: computed.min,
       })}
       {full && !tapered ? quantity('shankDiameter', 'length', 'shank', { optional: true }) : null}
-      {quantity('fluteCount', 'scalar', 'tool')}
+      {brush ? brushFields : quantity('fluteCount', 'scalar', 'tool')}
       {values.type === 'drill' ? quantity('pointAngle', 'angle', 'chamfer') : null}
     </>
   )
@@ -304,7 +351,7 @@ export function ToolFields({
       <>
         {name}
         <div className={styles['group']}>{geometry}</div>
-        {material}
+        {brush ? null : material}
       </>
     )
 
@@ -316,14 +363,19 @@ export function ToolFields({
           {geometry}
         </WithAside>
       </InspectorGroup>
-      <InspectorGroup title={libraryMessages.window.groups.presets} info={m.presets.tips.group}>
-        <PresetTable
-          presets={values.presets}
-          tool={values}
-          units={units}
-          messages={messages}
-          onChange={(presets) => set({ presets })}
-        />
+      <InspectorGroup
+        title={brush ? m.maxFeedRate : libraryMessages.window.groups.presets}
+        info={brush ? tips.maxFeedRate : m.presets.tips.group}
+      >
+        {brush ? null : (
+          <PresetTable
+            presets={values.presets}
+            tool={values}
+            units={units}
+            messages={messages}
+            onChange={(presets) => set({ presets })}
+          />
+        )}
         {/* DF860: the tool's caps, a hard ceiling of every feed with it (feeds-speeds.md) */}
         {(['maxFeedRate', 'maxPlungeRate'] as const).map((field) => (
           <QuantityField
@@ -353,14 +405,20 @@ export function ToolFields({
         summary={detailsSummary}
       >
         {quantity('overallLength', 'length', 'overallLength')}
-        {material}
-        <Field label={m.coating} messages={messages('coating')} info={tips.coating}>
-          <FieldInput
-            value={values.coating ?? ''}
-            maxLength={60}
-            onChange={(e) => set({ coating: e.target.value === '' ? undefined : e.target.value })}
-          />
-        </Field>
+        {brush ? null : (
+          <>
+            {material}
+            <Field label={m.coating} messages={messages('coating')} info={tips.coating}>
+              <FieldInput
+                value={values.coating ?? ''}
+                maxLength={60}
+                onChange={(e) =>
+                  set({ coating: e.target.value === '' ? undefined : e.target.value })
+                }
+              />
+            </Field>
+          </>
+        )}
         {/* DF132 H6: a tool in its own holder (an extension) overrides the machine's */}
         <HolderGroup
           variant="tool"

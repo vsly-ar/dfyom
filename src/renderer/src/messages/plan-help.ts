@@ -93,6 +93,11 @@ const OPERATION = {
   decorPerlee: { article: 'decorative-finishes', anchor: 'perlee' },
   decorFlute: { article: 'decorative-finishes', anchor: 'fluting' },
   decorCentre: { article: 'decorative-finishes', anchor: 'centre' },
+  // DF1360
+  brush: { article: 'surface-finish', anchor: 'brushing' },
+  brushPress: { article: 'surface-finish', anchor: 'press' },
+  brushStrip: { article: 'surface-finish', anchor: 'test-strip' },
+  brushSpindle: { article: 'surface-finish', anchor: 'spindle' },
   shared: { article: 'shared-passes' },
   ownValues: { article: 'shared-passes', anchor: 'own-values' },
   separate: { article: 'shared-passes', anchor: 'separate' },

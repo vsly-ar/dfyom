@@ -12,10 +12,14 @@ import type { DecorType } from '../../../../../core/plan/passes/model'
 import { targetOf, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { decorPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/plan.dto'
+import { Quantity } from '../../../../../core/quantity/quantity'
+import type { QuantityDTO } from '../../../../../core/quantity/quantity.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
+import { brushForce } from '../../../../../core/toolpath/brush'
 import { Field, Select } from '../../../ui'
 import { fieldMessages } from '../fieldMessages'
+import { toolValues } from '../snapshot-values'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { Slot } from '../field-slot'
@@ -76,6 +80,11 @@ export function DecorPass({
     ...(pass.tool === undefined ? {} : { tool: pass.tool }),
     strategy: { ...pass.params, ...targetOf(pass, target)?.overrides } as StrategyDTO,
   }
+  // DF1360: a test strip has presses of its own and no spacing: only they are shown
+  const strip = decorView.strategy['testStrip'] === 'on'
+  const presses = String(decorView.strategy['presses'] ?? '')
+    .split(',')
+    .map(Number)
   // the operation's `passes.<type>.<field>` findings as the group's `strategy.<field>`
   const prefix = `passes.${type}.`
   const own = findings.flatMap((f) =>
@@ -88,7 +97,7 @@ export function DecorPass({
   const current = copy?.kind === 'tool' ? copy.libraryItemId : undefined
   const allowed: readonly string[] = DECOR_TOOLS[type]
   const options = [
-    { value: AUTO, label: w.decorAuto },
+    { value: AUTO, label: type === 'brush' ? w.brushAuto : w.decorAuto },
     ...(tools ?? [])
       .filter((t) => allowed.includes(String(t['type'])))
       .map((t) => ({ value: t.id, label: t.name })),
@@ -103,7 +112,7 @@ export function DecorPass({
             <Slot field={`passes.${type}.tool`}>
               <Field
                 label={w.decorTool}
-                info={w.tips.decorTool}
+                info={type === 'brush' ? w.tips.brushTool : w.tips.decorTool}
                 messages={fieldMessages(own, 'strategy.tool', units)}
               >
                 <Select
@@ -143,7 +152,23 @@ export function DecorPass({
         units={units}
         readOnly={readOnly}
         findings={own}
-        passKeys={passKeys(type, view.kind)}
+        passKeys={passKeys(type, view.kind).filter((k) => !strip || k === 'testStrip')}
+        tail={
+          type === 'brush' ? (
+            <>
+              {strip ? (
+                <Field
+                  label={planMessages.inspector.strategy.labels.press}
+                  readOnly
+                  info={w.tips.brushPresses}
+                >
+                  <span data-brush-presses>{w.brushPresses(presses, units)}</span>
+                </Field>
+              ) : null}
+              <BrushForce plan={plan} toolId={pass.tool} />
+            </>
+          ) : undefined
+        }
         slope={type === 'slope'}
         title={title}
         onUpdate={(args) => {
@@ -155,5 +180,37 @@ export function DecorPass({
         paramViews={paramViews}
       />
     </div>
+  )
+}
+
+/**
+ * DF1360: how hard the brush may push the part and the machine, an estimate from its wire
+ * (docs/modes/surface-finish.md#press); nothing without a tool.
+ */
+function BrushForce({
+  plan,
+  toolId,
+}: {
+  plan: PlanDTO
+  toolId: string | undefined
+}): React.JSX.Element | null {
+  const brush = toolValues(plan, toolId)
+  const mm = (q: QuantityDTO | undefined) =>
+    q === undefined ? undefined : Quantity.fromDTO(q).mapOr(undefined, (v) => v.canonical)
+  const diameter = mm(brush?.diameter)
+  const length = mm(brush?.fluteLength)
+  if (brush?.type !== 'brush' || diameter === undefined || length === undefined) return null
+  const { from, to } = brushForce({
+    diameter,
+    length,
+    wire: brush.wire,
+    wireDiameter: mm(brush.wireDiameter),
+  })
+  // two figures: the estimate knows no more
+  const round = (n: number) => Number(n.toPrecision(2))
+  return (
+    <Field label={w.brushForce} readOnly info={w.tips.brushForce}>
+      <span data-brush-force>{w.brushForceValue(round(from), round(to))}</span>
+    </Field>
   )
 }

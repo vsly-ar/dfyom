@@ -2798,6 +2798,8 @@ export const runMessages = {
   preflight: {
     title: 'Start run?',
     description: 'Check the run before the machine moves.',
+    /** DF1360: the program holds a wire brush. */
+    brushEyes: 'Wire brush: wear eye protection, it loses bristles',
     /** DF308: the (i) the description sits behind. */
     info: 'About starting a run',
     plan: 'Plan',

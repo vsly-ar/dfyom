@@ -20,16 +20,26 @@ const ICON: Record<OperationDTO['kind'], IconName> = {
   line: 'groove',
   // DF234 LZ7: the laser's line (an outline) or fill
   mark: 'pass-laserLine',
-  // DF1359: its one finish so far, perlage
+  // DF1359: perlage; a brushed one below
   surfaceFinish: 'pass-perlee',
 }
 
 /** A profile cut on its line is a groove (B22-5: the bent slot); EB7: a fillet's round. */
 export function operationIcon(
-  op: Pick<OperationDTO, 'kind'> & { side?: unknown; radius?: unknown; fill?: unknown },
+  op: Pick<OperationDTO, 'kind'> & {
+    side?: unknown
+    radius?: unknown
+    fill?: unknown
+    finish?: unknown
+  },
 ): IconName {
   if (op.kind === 'chamfer' && op.radius !== undefined) return 'edge-fillet'
   if (op.kind === 'mark' && op.fill === true) return 'pass-laserFill'
+  if (
+    op.kind === 'surfaceFinish' &&
+    (op.finish as { kind?: string } | undefined)?.kind === 'brushed'
+  )
+    return 'pass-brush'
   return op.kind === 'profile' && op.side === 'on' ? 'groove' : ICON[op.kind]
 }
 

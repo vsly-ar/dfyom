@@ -2,7 +2,8 @@
  * The tool's lower surface: the one definition every stock model, check and test oracle reads
  * (stock model SM-3, docs/architecture/stock-model.md#primitives). Flat, bull nose, ball, a
  * drill's point, a chamfer mill's cone over its tip diameter, a tapered ball's ball under its cone,
- * a corner rounding end mill's concave round over its pilot (EB6).
+ * a corner rounding end mill's concave round over its pilot (EB6), a brush's ferrule over its free
+ * bristles, which bend and take nothing off (docs/modes/surface-finish.md#brushed).
  * Pure, headless.
  */
 import type { ToolpathTool } from './model'
@@ -45,6 +46,8 @@ export function toolProfile(tool: ToolpathTool): ToolProfile {
       },
     }
   }
+  // bristles bend: what is solid begins at the ferrule
+  if (tool.type === 'brush') return { radius: R, flat: false, surface: () => tool.fluteLength }
   if (tool.type === 'drill') {
     const half = ((tool.pointAngle ?? 180) * Math.PI) / 360
     if (half >= Math.PI / 2 - 1e-12) return { radius: R, flat: true, surface: () => 0 }

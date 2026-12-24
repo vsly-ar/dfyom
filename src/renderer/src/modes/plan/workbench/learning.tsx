@@ -201,6 +201,7 @@ export function passArticle(type: PassType): string {
   if (type === 'rough') return 'roughing'
   if (type === 'skin') return 'onion-skin#skin-pass'
   if (type === 'slope') return 'pass-strategy'
+  if (type === 'brush') return 'surface-finish#brushing'
   if (isDecorType(type)) {
     const anchor: Partial<Record<PassType, string>> = {
       texture: 'texture',

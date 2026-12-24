@@ -838,6 +838,8 @@ export function feedFindings(feeds: ResolvedFeeds, machine: Machine): Finding[] 
       })
   })
   f.spindleSpeed.map((v) => {
+    // off, which only a brush is (docs/modes/surface-finish.md#the-spindle-stays-off)
+    if (v.value === 0) return
     const min = machine.spindle.minSpeed.mapOr(0, (q) => q.canonical)
     const max = machine.spindle.maxSpeed.canonical
     if (v.value < min - EPS || v.value > max + EPS)

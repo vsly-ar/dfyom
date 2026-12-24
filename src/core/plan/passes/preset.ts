@@ -177,7 +177,10 @@ export function applyPreset(
   where: string,
 ): AppResult<PresetApplied> {
   // PW15: decorative passes take presets too (their own tool's; fluting's built-ins)
-  const passType = p.passType === 'mark' || isLaserType(p.passType) ? undefined : p.passType
+  const passType =
+    p.passType === 'mark' || p.passType === 'brush' || isLaserType(p.passType)
+      ? undefined
+      : p.passType
   const ctx =
     passType === undefined
       ? undefined
@@ -254,7 +257,7 @@ export function passPresets(
   /** The operation's kind: without it, adaptive presets are left out (AC6). */
   kind?: OperationKind,
 ): RankedPreset[] {
-  if (passType === 'mark' || isLaserType(passType)) return []
+  if (passType === 'mark' || passType === 'brush' || isLaserType(passType)) return []
   const snap = (id: string | undefined) => plan.snapshots.find((s) => s.id === id)
   const model = (id: string | undefined) => {
     const s = snap(id)

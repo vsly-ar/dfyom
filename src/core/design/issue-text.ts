@@ -22,6 +22,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'skin.thickness': 'skin thickness',
   reliefs: 'corner reliefs',
   'reliefs.clearance': 'relief clearance',
+  'finish.angle': 'grain angle',
 }
 
 /** `slotWidth` → "slot width". */

@@ -72,12 +72,12 @@ const COLUMNS: readonly { key: QuantityColumn; kind: QuantityKind; optional: boo
 /** Feed per tooth in the window's length unit, or undefined when it cannot be derived. */
 export function chipLoad(
   preset: Pick<CuttingPresetDTO, 'spindleSpeed' | 'feedRate'>,
-  fluteCount: QuantityDTO,
+  fluteCount: QuantityDTO | undefined,
   units: UnitSystem,
 ): string | undefined {
   const feed = quantityOf(preset.feedRate)
   const speed = quantityOf(preset.spindleSpeed)
-  const flutes = quantityOf(fluteCount)
+  const flutes = fluteCount === undefined ? undefined : quantityOf(fluteCount)
   if (feed === undefined || speed === undefined || flutes === undefined) return undefined
   const perTooth = feed.canonical / (speed.canonical * flutes.canonical) // mm per tooth
   if (!Number.isFinite(perTooth) || perTooth <= 0) return undefined

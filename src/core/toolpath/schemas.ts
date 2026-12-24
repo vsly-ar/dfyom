@@ -238,6 +238,7 @@ export const ToolpathToolSchema = exactSchema<ToolpathTool>()(
       'chamferMill',
       'taperedBallEndMill',
       'cornerRoundingMill',
+      'brush',
     ]),
     diameter: z.number(),
     cornerRadius: z.number(),
@@ -761,6 +762,9 @@ export const DecorInputSchema = exactSchema<DecorInput>()(
         .array(z.strictObject({ lift: z.number(), rows: z.array(SlopeRowSchema).readonly() }))
         .readonly()
         .exactOptional(),
+      brush: z
+        .strictObject({ stock: Vec2Schema, free: RegionSchema.exactOptional() })
+        .exactOptional(),
     }),
     strategy: z.strictObject({
       pattern: z.enum(DECOR_PATTERNS),
@@ -784,6 +788,8 @@ export const DecorInputSchema = exactSchema<DecorInput>()(
       stockAxial: z.number().exactOptional(),
       margin: z.number().exactOptional(),
       marginSides: z.array(z.enum(MARGIN_SIDES)).exactOptional(),
+      bothWays: z.literal(true).exactOptional(),
+      strip: z.array(z.number()).readonly().exactOptional(),
     }),
   }),
 )
