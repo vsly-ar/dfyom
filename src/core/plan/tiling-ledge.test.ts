@@ -1,7 +1,7 @@
 // Hardening DF224 (TG #614): a chamfer under the next tile's uncut ledge. The user's Mirror tray
 // (setup 3 of 4, tile 1 of 2) bevelled a joint step with a 90° V-bit: the bevel re-entered at its
 // lead's end, 10 mm past the tile boundary, where the step's clearing had stopped at the seam, and
-// ramped down into stock still at Z 0. Synthetic: a 200 × 60 × 20 board on 120 mm of X travel, a
+// ramped down into stock still at Z 0. Synthetic: a 200 × 40 × 20 board on 120 mm of X travel, a
 // wide 8 mm step (pocket), a 4 mm pocket on its floor and a 1 mm chamfer of that pocket's edge
 // (Z −8 under the step). Doc: docs/modes/tiling.md#material-past-the-boundary-df224,
 // docs/modes/safe-links.md#material-check-df224
@@ -28,7 +28,7 @@ const BOARD = {
   name: 'Board',
   shape: 'block',
   length: '200',
-  width: '60',
+  width: '40',
   thickness: '20',
   material: { name: 'Walnut', class: 'hardwood' },
 } as const
@@ -51,11 +51,11 @@ async function ledgePlan() {
   await addVBit(s)
   const { flat, vbit } = await userTools(s)
   const partId = s.partId
-  await s.run('design.pocket.add', { partId, shape: rect('100', '30', '180', '44'), depth: '8' })
+  await s.run('design.pocket.add', { partId, shape: rect('100', '20', '180', '26'), depth: '8' })
   await s.run('design.pocket.add', {
     partId,
     on: 'pocket1.floor',
-    shape: rect('100', '30', '160', '20'),
+    shape: rect('100', '20', '160', '14'),
     depth: '4',
   })
   await s.run('design.chamfer.add', { partId, edgeOf: 'pocket2', width: '1', angle: '90' })
@@ -155,7 +155,7 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
       toolpath: paths[k]!,
     }))
     const zero = old[0]!.setup.zero ?? [0, 0]
-    const field = materialField([200, 60], [-zero[0], -zero[1]], paths, 4)
+    const field = materialField([200, 40], [-zero[0], -zero[1]], paths, 4)
     const hits = expectOk(materialHits(field, ops))
     expect(hits.map((h) => [h.index, h.kind])).toEqual([[2, 'cut']])
     expect(hits[0]!.material).toBeCloseTo(0, 6)
@@ -171,7 +171,7 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
         generateRequest(expectOk(toGeneratorInputs(i, region2d)), undefined, () => Ok(region2d)),
       ),
     )
-    const fresh = materialField([200, 60], [-zero[0], -zero[1]], now, 4)
+    const fresh = materialField([200, 40], [-zero[0], -zero[1]], now, 4)
     expect(
       expectOk(
         materialHits(

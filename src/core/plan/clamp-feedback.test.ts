@@ -152,41 +152,46 @@ describe('40_clamp (DF880–DF882)', () => {
     expect(v.used.fz).toBeLessThanOrEqual(0.0254)
   })
 
-  it('DF881: no built-in of the stock’s class trips a check on any pass it is offered for', async () => {
-    const { d: d0, planId } = await open()
-    const base = new Set(warnings(d0, planId).map(key))
-    const plan0 = d0.doc.plans[planId]!
-    let applied = 0
-    for (const s of plan0.setups)
-      for (const pass of s.passes) {
-        const op = s.operations.find((o) => o.id === pass.targets[0]!.op)!
-        const kind = plan0.design.part.operations.find(
-          (o) => o.id === op.designOperationIds[0],
-        )?.kind
-        const tool = ownsTool(pass.type) ? (pass.tool ?? op.tool) : op.tool
-        const ids = passPresets(plan0, tool, pass.type, [], 0, kind)
-          .map((r) => r.candidate)
-          .filter((c) => c.source === 'builtin' && c.id.endsWith('-aluminum'))
-          .map((c) => c.id)
-        for (const preset of ids) {
-          const { d } = await open()
-          expectOk(
-            await d.dispatch(
-              'plan.operation.update',
-              { planId, planOperationId: op.id, passes: [{ id: pass.id, feeds: { preset } }] },
-              ui,
-            ),
-          )
-          const added = warnings(d, planId).filter(
-            (w) => w.severity !== 'info' && !base.has(key(w)),
-          )
-          expect(
-            added.map((w) => `${w.code}:${w.field ?? ''}`),
-            `${preset} on ${pass.type}`,
-          ).toEqual([])
-          applied++
+  // the project opened and checked anew for every pass and built-in: 6 s alone
+  it(
+    'DF881: no built-in of the stock’s class trips a check on any pass it is offered for',
+    { tags: ['heavy'] },
+    async () => {
+      const { d: d0, planId } = await open()
+      const base = new Set(warnings(d0, planId).map(key))
+      const plan0 = d0.doc.plans[planId]!
+      let applied = 0
+      for (const s of plan0.setups)
+        for (const pass of s.passes) {
+          const op = s.operations.find((o) => o.id === pass.targets[0]!.op)!
+          const kind = plan0.design.part.operations.find(
+            (o) => o.id === op.designOperationIds[0],
+          )?.kind
+          const tool = ownsTool(pass.type) ? (pass.tool ?? op.tool) : op.tool
+          const ids = passPresets(plan0, tool, pass.type, [], 0, kind)
+            .map((r) => r.candidate)
+            .filter((c) => c.source === 'builtin' && c.id.endsWith('-aluminum'))
+            .map((c) => c.id)
+          for (const preset of ids) {
+            const { d } = await open()
+            expectOk(
+              await d.dispatch(
+                'plan.operation.update',
+                { planId, planOperationId: op.id, passes: [{ id: pass.id, feeds: { preset } }] },
+                ui,
+              ),
+            )
+            const added = warnings(d, planId).filter(
+              (w) => w.severity !== 'info' && !base.has(key(w)),
+            )
+            expect(
+              added.map((w) => `${w.code}:${w.field ?? ''}`),
+              `${preset} on ${pass.type}`,
+            ).toEqual([])
+            applied++
+          }
         }
-      }
-    expect(applied).toBeGreaterThan(20)
-  }, 120_000)
+      expect(applied).toBeGreaterThan(20)
+    },
+  )
 })

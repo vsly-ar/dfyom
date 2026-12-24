@@ -246,19 +246,24 @@ describe('pockets', () => {
     fits(swept(e.lines), [OPENING], dogbones(OPENING, 3.05), 3.05, 4)
   }, 60_000)
 
-  it('cleared adaptively, alone and as the rest after a roughing', async () => {
-    for (const rough of [false, true]) {
-      const s = await reliefSheet([3])
-      await square(s, { tool: specific(s.mills.get(3)!) })
-      await s.planIt()
-      if (rough) await passes(s, 'pocket1', [{ type: 'rough', tool: s.mills.get(6)! }])
-      await passes(s, 'pocket1', [
-        { id: `${planOp(s, 'pocket1')}.clear`, params: { clearing: 'adaptive' } },
-      ])
-      expect(errors(s)).toEqual([])
-      fits(swept((await s.program()).lines), [OPENING], dogbones(OPENING, 1.55), 1.55, 4)
-    }
-  }, 120_000)
+  // heavy: two adaptive clearings and their sweeps, 4 s alone
+  it(
+    'cleared adaptively, alone and as the rest after a roughing',
+    { tags: ['heavy'] },
+    async () => {
+      for (const rough of [false, true]) {
+        const s = await reliefSheet([3])
+        await square(s, { tool: specific(s.mills.get(3)!) })
+        await s.planIt()
+        if (rough) await passes(s, 'pocket1', [{ type: 'rough', tool: s.mills.get(6)! }])
+        await passes(s, 'pocket1', [
+          { id: `${planOp(s, 'pocket1')}.clear`, params: { clearing: 'adaptive' } },
+        ])
+        expect(errors(s)).toEqual([])
+        fits(swept((await s.program()).lines), [OPENING], dogbones(OPENING, 1.55), 1.55, 4)
+      }
+    },
+  )
 
   it('on a side face', async () => {
     const size = { length: 80, width: 40, thickness: 60 }

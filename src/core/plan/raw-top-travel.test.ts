@@ -86,6 +86,16 @@ async function planned({ flatness, faced, retract = '1 mm', clearance = '10 mm' 
   return { s, planId, setupId: setup.id, exported, findings, generate }
 }
 
+/** The program of a flat stock, made once per retract height: several cases compare with it. */
+const flatPrograms = new Map<string, Promise<string>>()
+function flatBands(retract = '1 mm'): Promise<string> {
+  const made =
+    flatPrograms.get(retract) ??
+    planned({ faced: 'bands', retract }).then(async (p) => expectOk(await p.exported()).text)
+  flatPrograms.set(retract, made)
+  return made
+}
+
 interface Step {
   readonly rapid: boolean
   readonly from: Vec3
@@ -174,7 +184,7 @@ describe('the program of a stock with an uneven top (DF1331)', () => {
   ] as const)(
     'flatness %s: clear of a top %s mm higher, retract %s',
     async (flatness, high, r) => {
-      const flat = expectOk(await (await planned({ faced: 'bands', retract: r })).exported()).text
+      const flat = await flatBands(r)
       const p = await planned({ flatness, faced: 'bands', retract: r })
       const { text } = expectOk(await p.exported())
       // the replay sees the fault that the flat program has where travel is low over the raw rest
@@ -192,7 +202,7 @@ describe('the program of a stock with an uneven top (DF1331)', () => {
 
   it('a flat stock and a wholly faced one: the same program', async () => {
     const text = async (shape: Shape) => expectOk(await (await planned(shape)).exported()).text
-    const bands = await text({ faced: 'bands' })
+    const bands = await flatBands()
     for (const flatness of ['0.05', '0.1'] as const)
       expect(await text({ faced: 'bands', flatness })).toBe(bands)
     expect(await text({ faced: 'whole', flatness: '0.5' })).toBe(await text({ faced: 'whole' }))

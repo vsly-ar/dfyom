@@ -199,17 +199,19 @@ describe('outline', () => {
       return Math.hypot(dx, dy)
     }
     let groove = 0
+    // (240 000 cells: the failing ones are collected, one `expect` for all)
+    const wrong: string[] = []
     for (let j = 0; j < hm.ny; j++)
       for (let i = 0; i < hm.nx; i++) {
         const [x, y] = hm.center(i, j)
         const z = hm.z[j * hm.nx + i]!
-        expect(z).toBeGreaterThanOrEqual(-0.1 - 1e-9)
         const d = dist(x, y)
-        if (d < 1.5 - 0.1) {
-          expect(z).toBeCloseTo(-0.1, 9)
-          groove++
-        } else if (d > 1.5 + 0.1) expect(z).toBe(0)
+        const cut = Math.abs(z + 0.1) < 5e-10
+        const ok = d < 1.5 - 0.1 ? cut : d > 1.5 + 0.1 ? z === 0 : z >= -0.1 - 1e-9
+        if (!ok) wrong.push(`${x}, ${y}: ${z}`)
+        if (d < 1.5 - 0.1) groove++
       }
+    expect(wrong.slice(0, 10)).toEqual([])
     expect(groove).toBeGreaterThan(0)
     // the groove's outer edge 1 mm inside the stock's edges
     expect(hm.z[Math.round(20 / 0.1) * hm.nx + 9]).toBe(0)

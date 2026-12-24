@@ -152,6 +152,11 @@ export function rasterMaterial(opts: {
     probeRadius: probe,
     begin: () => {},
     material: (p, z) => {
+      // the map first: most probe points are in the air there, and need no look at the lag's discs
+      const i = Math.floor((p[0] - x0) / cell)
+      const j = Math.floor((p[1] - y0) / cell)
+      if (i < 0 || j < 0 || i >= nu || j >= nv) return false
+      if (!(h[j * nu + i]! > z + Z_EPS)) return false
       for (let k = recent.length - 1; k >= 0; k--) {
         const q = recent[k]!
         if (q[2] > z + Z_EPS) continue
@@ -159,10 +164,7 @@ export function rasterMaterial(opts: {
         const dy = p[1] - q[1]
         if (dx * dx + dy * dy <= P2) return false
       }
-      const i = Math.floor((p[0] - x0) / cell)
-      const j = Math.floor((p[1] - y0) / cell)
-      if (i < 0 || j < 0 || i >= nu || j >= nv) return false
-      return h[j * nu + i]! > z + Z_EPS
+      return true
     },
     cut: (_u, at) => {
       const last = recent.at(-1)

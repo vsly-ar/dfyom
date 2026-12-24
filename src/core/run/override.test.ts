@@ -19,20 +19,24 @@ const run = (from: number, steps: ReturnType<typeof overrideSteps>) =>
 
 describe('overrideSteps', () => {
   it('reaches every target from every start, never clamped on the way, in few bytes', () => {
+    // (36 481 pairs: the failing ones are collected, one `expect` for all)
+    const wrong: string[] = []
     for (let from = range.min; from <= range.max; from++)
       for (let to = range.min; to <= range.max; to++) {
         const steps = overrideSteps(from, to, range)
-        expect(run(from, steps)).toBe(to)
+        const pair = `${from} to ${to}: ${steps.join(' ')}`
+        if (run(from, steps) !== to) wrong.push(`${pair} misses`)
         // unclamped: every step moves by its full size and stays inside 10–200 %
         let v = from
         for (const s of steps) {
           v = applyOverrideStep(v, s, unbounded)
-          expect(v).toBeGreaterThanOrEqual(range.min)
-          expect(v).toBeLessThanOrEqual(range.max)
+          if (!(v >= range.min && v <= range.max)) wrong.push(`${pair} is at ${v}`)
         }
         // never more than going via 100 % (a reset, then coarse and at most 5 fine steps)
-        expect(steps.length).toBeLessThanOrEqual(1 + Math.ceil(Math.abs(to - 100) / 10) + 5)
+        if (!(steps.length <= 1 + Math.ceil(Math.abs(to - 100) / 10) + 5))
+          wrong.push(`${pair} is long`)
       }
+    expect(wrong).toEqual([])
   })
 
   it('takes the coarse and fine mix and the reset when they are shorter', () => {

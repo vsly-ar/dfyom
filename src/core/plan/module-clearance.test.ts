@@ -346,40 +346,48 @@ describe('other moves and setups', () => {
     expect(new Set(p.setups().map((x) => x.moduleOff))).toEqual(new Set([true]))
   })
 
-  it('a tilted setup: a warning at most, against the stock box in its frame', async () => {
-    const of = async (nozzle: string) => {
-      const t = await tiltedPlan({
-        laser: laserHead({
-          offset: { x: len('-30'), y: len('0') },
-          focusBelowNose: len('25'),
-          focusDistance: len(nozzle),
-        }),
-      })
-      const tilted = t.d.doc.plans[t.planId]!.setups.find((x) => x.plane !== undefined)!
-      for (const x of t.d.doc.plans[t.planId]!.setups)
-        for (const o of x.operations)
-          await t.run('plan.operation.update', {
-            planId: t.planId,
-            planOperationId: o.id,
-            stickout: '25',
-          })
-      const { jobId } = (await t.run('plan.toolpath.generate', { planId: t.planId })) as {
-        jobId: string
+  // heavy: two plans of a tilted setup generated, 3–4 s alone
+  it(
+    'a tilted setup: a warning at most, against the stock box in its frame',
+    { tags: ['heavy'] },
+    async () => {
+      const of = async (nozzle: string) => {
+        const t = await tiltedPlan({
+          laser: laserHead({
+            offset: { x: len('-30'), y: len('0') },
+            focusBelowNose: len('25'),
+            focusDistance: len(nozzle),
+          }),
+        })
+        const tilted = t.d.doc.plans[t.planId]!.setups.find((x) => x.plane !== undefined)!
+        for (const x of t.d.doc.plans[t.planId]!.setups)
+          for (const o of x.operations)
+            await t.run('plan.operation.update', {
+              planId: t.planId,
+              planOperationId: o.id,
+              stickout: '25',
+            })
+        const { jobId } = (await t.run('plan.toolpath.generate', { planId: t.planId })) as {
+          jobId: string
+        }
+        expectOk(await t.d.job(jobId).unwrap().result)
+        const all = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, uiSource()))
+        return (all.value as { warnings: PlanWarning[] }).warnings.filter(
+          (w) => w.rule === 'moduleStock' && w.params['setupId'] === tilted.id,
+        )
       }
-      expectOk(await t.d.job(jobId).unwrap().result)
-      const all = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, uiSource()))
-      return (all.value as { warnings: PlanWarning[] }).warnings.filter(
-        (w) => w.rule === 'moduleStock' && w.params['setupId'] === tilted.id,
-      )
-    }
-    // the pocket 6 deep on the plane, the stock rising behind it: the nozzle 5 above the tip is in
-    // the box, 60 above it is over everything
-    const [f, ...more] = await of('5')
-    expect(more).toEqual([])
-    expect(f).toMatchObject({ severity: 'warning', params: { nozzleZ: -1, inside: 1, tilted: 1 } })
-    expect(Number(f!.params['top'])).toBeGreaterThan(0)
-    expect(await of('60')).toEqual([])
-  })
+      // the pocket 6 deep on the plane, the stock rising behind it: the nozzle 5 above the tip is in
+      // the box, 60 above it is over everything
+      const [f, ...more] = await of('5')
+      expect(more).toEqual([])
+      expect(f).toMatchObject({
+        severity: 'warning',
+        params: { nozzleZ: -1, inside: 1, tilted: 1 },
+      })
+      expect(Number(f!.params['top'])).toBeGreaterThan(0)
+      expect(await of('60')).toEqual([])
+    },
+  )
 })
 
 describe('the module against the workholding', () => {

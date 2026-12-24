@@ -43,7 +43,7 @@ describe('a folded pattern in a plan', () => {
   it('engraves the plane portion of a folded engraved pattern in the tilted setup', async () => {
     const s = await planSetup({
       part: false,
-      stock: testStock('30'),
+      stock: { ...testStock('30'), length: '50', width: '40' },
       services: { region2d: nodeRegion2d(), toolpaths: createToolpathCache() },
     })
     const { partId } = s
@@ -51,7 +51,7 @@ describe('a folded pattern in a plan', () => {
     await s.run('design.facing.add', { partId, on: 'plane1', depth: '0' })
     await s.run('design.engraving.add', {
       partId,
-      layout: { lattice: 'square', spacing: { gap: '2' } },
+      layout: { lattice: 'square', spacing: { gap: '8' } },
       margin: '0',
       fold: 'plane1',
     })
