@@ -105,6 +105,8 @@ export function EdgePick3d({
   /** The part frame as drawn (the scene may be posed, DF1200). */
   const space = useRef<Group>(null)
   const latest = useRef(view)
+  /** Reads the hover again where the pointer rests. */
+  const again = useRef<() => void>(null)
   useLayoutEffect(() => {
     latest.current = view
   })
@@ -206,6 +208,9 @@ export function EdgePick3d({
       last = null
       show(null)
     }
+    again.current = () => {
+      if (last !== null) show(snapAt(last))
+    }
     window.addEventListener('keydown', key)
     window.addEventListener('keyup', key)
     el.addEventListener('pointermove', move)
@@ -223,7 +228,11 @@ export function EdgePick3d({
     }
   }, [gl, getState, invalidate])
 
-  useEffect(() => invalidate(), [view, invalidate])
+  useEffect(() => {
+    // the pointer may rest where the loops just changed: its hover is read again
+    again.current?.()
+    invalidate()
+  }, [view, invalidate])
   // each loop's anchor but a taken one's on screen (its segment midpoint nearest the camera, canvas px) on
   // the canvas as `data-pick-anchors`, for the e2e tests' pointer; rewritten as the camera moves
   const anchorsKey = useRef('')
