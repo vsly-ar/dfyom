@@ -580,6 +580,20 @@ export async function ensureToolpath(
   region2d: Region2dPort | undefined,
   upstream: PlanUpstream,
 ): AsyncAppResult<{ toolpath: Toolpath; status: 'generated' | 'cached' }> {
+  const got = await cachedOrGenerated(cache, workers, input, ctl, region2d, upstream)
+  // DF1335: Plan says of the setups after it that they count on it
+  if (got.isErr() && !passedOn(got.unwrapErr())) cache.setFailed(input.inputHash)
+  return got
+}
+
+async function cachedOrGenerated(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<{ toolpath: Toolpath; status: 'generated' | 'cached' }> {
   const hit = cache.get(input.inputHash)
   if (hit !== undefined) {
     cache.remember(input.planId, input.planOperationId, input.inputHash)

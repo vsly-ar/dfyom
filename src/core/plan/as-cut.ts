@@ -45,7 +45,15 @@ export interface AsCutRemoval {
   readonly index: number
   /** That plan operation's setup index. */
   readonly setup: number
+  /**
+   * DF1334: its floor is known to be flat and whole (`CutMarkDTO.flatFloors`), of a whole face's
+   * facing or of another cut. Absent: not known.
+   */
+  readonly floor?: 'facing' | 'other'
 }
+
+/** The design operation of a hidden removal's id; another id as it is. */
+export const designIdOf = (id: string): string => id.replace(/#asCut\d*$/, '')
 
 /** Whether a geometry id is a hidden as-cut removal's (any run's). */
 export const isAsCutId = (id: string): boolean => /#asCut\d*$/.test(id)
@@ -133,6 +141,9 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
             unit,
             index: first.index,
             setup: first.setup,
+            ...(run === 0 && mark?.flatFloors?.includes(g.id) === true
+              ? { floor: wholeFace(asCut.find((o) => o.id === g.id)) ? 'facing' : 'other' }
+              : {}),
           })
     })
   }
@@ -155,6 +166,9 @@ export function asCutUnplaced(plan: LoadedPlan, removals: readonly AsCutRemoval[
     return placed.size < runs.length
   })
 }
+
+const wholeFace = (o: OperationDTO | undefined): boolean =>
+  o?.kind === 'facing' && o.region === undefined
 
 /** A Line with the cutter its run cut it with (DF1315), when the mark says; others unchanged. */
 const asRun = (g: OperationGeometry, cutter: LineCutter | undefined): OperationGeometry =>

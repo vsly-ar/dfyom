@@ -37,7 +37,7 @@ What happens today:
 A surface may be a tool run's Z reference when, **at the start of that tool run** (machining order: earlier setups, then earlier tool runs of this setup):
 
 - it faces **up in this setup** (normal = the setup's up direction): the setup's up face, or the floor of a facing, pocket or blind profile (step, groove) of the setup's direction;
-- it **exists**: the up face always (until cut over the spot); a floor only once its operation has run (in an earlier tool run of this setup, or in an earlier setup of the same direction, [plan-v0.2.md § Merge, split, reorder](plan-v0.2.md#merge-split-reorder));
+- it **exists** (one a run left: [below](#the-floor-a-run-left-df1334)): the up face always (until cut over the spot); a floor only once its operation has run (in an earlier tool run of this setup, or in an earlier setup of the same direction, [plan-v0.2.md § Merge, split, reorder](plan-v0.2.md#merge-split-reorder));
 - it is **flat**: cut by a tool with a flat bottom (flat end mill, facing / surfacing bit; not ball, V, chamfer or drill), and not a fillet or tab top;
 - it has a **flat patch** large enough for a [touch-off spot](#touch-off-spot).
 
@@ -58,6 +58,16 @@ Absent a choice, each tool run's Z reference is, in order:
 4. No eligible surface (everything cut away or not flat): **error** `zRef.none`, the setup's export and `run.job.start` are blocked until the user chooses (Q84).
 
 The setup's **first** tool run gets the up face by rule 1 in every normal plan (nothing has cut it yet in this setup; a through opening of an earlier setup leaves the rest of the face). The default is derived on every read, never stored, so a design edit or a reorder updates it; a **chosen** reference is stored and checked (Q83).
+
+### The floor a run left (DF1334)
+
+A whole face that a run cut and that was edited deeper since is cut again for the difference ([cut-state.md, C4](cut-state.md#cutting-only-the-difference-c4)). What stands in the machine is the face as last cut, at its old depth, so that floor is what the first tool is zeroed on: surface `<operation id>#asCut.floor`, "Facing 1 floor as last cut", at the as-cut level. The program shifts Z by that level like for any other floor, so its depths stay the design's.
+
+- **Kept by the run mark** (`flatFloors`): the operations whose floor the run left flat and whole. All of these must hold: the last run was a real one that ran to its end, of the plan as it still is (`planHash`), and its setup alone cuts the operation (the rule of [DF1319](cut-state.md#which-tool-cut-a-line-df1315)); it finished every pass of it, none skipped or taken as done by hand; each pass had a flat end mill. Code: `finishedFlat` (`src/core/run/finished-floors.ts`).
+- **What runs cut is gone from the start:** the as-cut removals lower the patches before the plan's first operation, and an as-cut floor also loses what the operations still marked cut take, wherever the plan has them. So a spot is never in a pocket the run cut.
+- **In the default rule** a whole facing's as-cut floor counts as the earliest facing (rule 2), any other's by rule 3. Once the recut has cut it away, later tools have the new floor.
+- **Not known, so refused:** a mark by hand or without `flatFloors`, a run of the mark that no longer has its place (DF250), a cut through Line (which side is gone is not known). The error `none` then names the operation and says that the height is not known. No height is guessed. A floor of an earlier run (`earlier`) is never offered.
+- A stored choice of such a floor is `cutAway` once cut again, `missing` when it is no longer known.
 
 ## Touch-off spot
 

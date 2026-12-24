@@ -48,7 +48,8 @@ import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { toolRuns } from './tool-runs'
-import { asCutRemovals } from './as-cut'
+import { asCutRemovals, asCutUnplaced, designIdOf, isAsCutId } from './as-cut'
+import { alreadyCutOperations } from '../design/already-cut'
 import { cutTest } from './cut'
 import { tileClipOf, tileDeferred } from './tiling'
 import { machiningSections, sectionOperations, wholeOperations } from './passes/sections'
@@ -254,7 +255,7 @@ export function setupZReferences(
 export function knownSurfaceId(plan: LoadedPlan, surface: string): boolean {
   if (Object.values(STOCK_FACE).includes(surface)) return true
   const m = /^(.+)\.floor$/.exec(surface)
-  return m !== null && plan.part.operations.some((o) => o.id === m[1])
+  return m !== null && plan.part.operations.some((o) => o.id === designIdOf(m[1]!))
 }
 
 /**
@@ -302,10 +303,24 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
   // DF135: a cut operation has run before (docs/modes/cut-state.md#setups-and-work-zero)
   let afterCut = false
   const isCut = cutTest(plan.dto.design.part)
-  // DF135 C4: a recut unit's as-cut removal is gone before its first plan operation; its floor is
-  // no touch-off surface (the tool that cut it is not known here)
-  // (docs/modes/cut-state.md#cutting-only-the-difference-c4)
+  // DF135 C4, DF1334: what a run cut of the recut units is gone before the plan starts, whatever
+  // comes before them in it; a floor it left is a surface only when its height is certain
+  // (docs/modes/z-reference.md#the-floor-a-run-left-df1334)
   const removals = asCutRemovals(plan, port)
+  // the operations cut as they are, that stay so: gone too, wherever the plan has them
+  const stay = [...alreadyCutOperations(plan.dto.design.part)].map((id) => byId.get(id))
+  // an offcut that is gone is no floor, and which side it was is not known
+  const loose = [...stay, ...removals.map((r) => r.geometry)].some(
+    (g) => g === undefined || (g.kind === 'line' && g.through === true),
+  )
+  const known = !loose && !asCutUnplaced(plan, removals)
+  const asCutFloors = new Map<string, 'facing' | 'other'>()
+  for (const { geometry, floor } of removals) {
+    patches.apply(geometry, known && floor !== undefined)
+    if (known && floor !== undefined) asCutFloors.set(geometry.id, floor)
+    afterCut = true
+  }
+  if (asCutFloors.size > 0) for (const g of stay) if (g !== undefined) patches.lowerFloors(g)
   // DF151: cut-offs so far whose kept side no one-sided chamfer names
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
@@ -344,11 +359,6 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
       const index = base + (bySection ? setup.operations.indexOf(op) : i)
       const again = bySection && steps.indexOf(op) < i
       const more = bySection && steps.lastIndexOf(op) > i
-      for (const r of removals)
-        if (r.index === index && !again) {
-          patches.apply(r.geometry, false)
-          afterCut = true
-        }
       if (i === 0) {
         if (patches.of(direction).every((s) => s.owner !== undefined))
           faceTakenBy = patches.stockFace(direction)?.takenBy
@@ -386,6 +396,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
             uneven: unevenFace(plan, setup) !== undefined,
             faceTakenBy,
             cutBy,
+            asCutFloors,
             index,
             byId,
             afterCut,
@@ -493,6 +504,8 @@ interface RunInput {
   /** The operations that cut the whole up face away before the setup (DF952). */
   readonly faceTakenBy: readonly string[] | undefined
   readonly cutBy: ReadonlyMap<string, { op: PlanOperationDTO; index: number; flat: boolean }>
+  /** The floors a run left of recut units, by hidden id (DF1334). */
+  readonly asCutFloors: ReadonlyMap<string, 'facing' | 'other'>
   readonly index: number
   readonly byId: ReadonlyMap<string, OperationGeometry>
   /** An already-cut operation comes before the run (DF135). */
@@ -564,9 +577,9 @@ function polygonRegion(poly: readonly Vec2[]): Region {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 function surfaceLabel(plan: LoadedPlan, s: { owner: string | undefined; direction: Direction }) {
-  return s.owner === undefined
-    ? `${capital(DIRECTION_LABEL[s.direction])} face`
-    : `${planOperationLabel(plan.dto.design.part, [s.owner])} floor`
+  if (s.owner === undefined) return `${capital(DIRECTION_LABEL[s.direction])} face`
+  const label = `${planOperationLabel(plan.dto.design.part, [designIdOf(s.owner)])} floor`
+  return isAsCutId(s.owner) ? `${label} as last cut` : label
 }
 
 /** "the top face" / "Facing 1 floor": a label as program and messages write it. */
@@ -699,7 +712,13 @@ function runReference(r: RunInput): ToolRunZRef {
   // the latest facing with a floor to touch off on; a region facing's only when asked (DF145)
   const facingFloor = (region: boolean): ZRefCandidate | undefined => {
     let facing: ZRefCandidate | undefined
+    // what the last run left comes before every facing of the plan
     let latest = -1
+    if (!region)
+      facing = candidates.find((c) => {
+        const owner = patchOf.get(c.surface)?.owner
+        return owner !== undefined && r.asCutFloors.get(owner) === 'facing'
+      })
     for (const c of candidates) {
       const owner = patchOf.get(c.surface)?.owner
       // the design's operation: PF3's frame facing is a region facing in the workpiece
@@ -817,9 +836,11 @@ function runReference(r: RunInput): ToolRunZRef {
     finding(
       'error',
       'none',
-      r.surfaces.length === 0 && r.faceTakenBy !== undefined && r.faceTakenBy.length > 0
-        ? `nothing is left for ${toolName} to touch off Z on: ${takenByText(plan, r.faceTakenBy)} cut the ${DIRECTION_LABEL[r.direction]} face away in an earlier setup; machine ${r.setupName} before it`
-        : `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
+      r.surfaces.length === 0 && r.faceTakenBy?.some(isAsCutId) === true
+        ? `nothing is left for ${toolName} to touch off Z on: the last run cut the ${DIRECTION_LABEL[r.direction]} face away (${takenByText(plan, r.faceTakenBy.filter(isAsCutId))}), and how high it left it is not known for certain`
+        : r.surfaces.length === 0 && r.faceTakenBy !== undefined && r.faceTakenBy.length > 0
+          ? `nothing is left for ${toolName} to touch off Z on: ${takenByText(plan, r.faceTakenBy)} cut the ${DIRECTION_LABEL[r.direction]} face away in an earlier setup; machine ${r.setupName} before it`
+          : `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
     )
   if (zRef !== undefined && !zRef.chosen && zRef.rule === 'largest')
     finding(
@@ -949,6 +970,12 @@ function unavailable(r: RunInput, surface: string): { rule: string; message: str
   }
   const m = /^(.+)\.floor$/.exec(surface)
   const owner = m?.[1]
+  if (owner !== undefined && isAsCutId(owner)) {
+    const label = surfaceLabel(r.plan, { owner, direction: r.direction })
+    return r.asCutFloors.has(owner)
+      ? { rule: 'cutAway', message: `${label} is cut away before this tool starts` }
+      : { rule: 'missing', message: `${label} is not there, or its height is not known` }
+  }
   const g = owner === undefined ? undefined : r.byId.get(owner)
   if (owner === undefined || g === undefined)
     return { rule: 'missing', message: `the Z reference surface ${surface} no longer exists` }

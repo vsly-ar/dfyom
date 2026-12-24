@@ -11,15 +11,22 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
 import { toGeometryInput } from './geometry-input'
 import { loadPart } from './load'
+import { ranMachine } from '../run/last-run.fixture'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 
 const region2d = nodeRegion2d()
 const kernel = expectOk(await loadManifold())
 let s: PlanSetup
+let last: ReturnType<typeof ranMachine>
 beforeEach(async () => {
+  last = ranMachine()
   s = await planSetup({
     part: false,
-    services: { region2d, workers: createInProcessWorkers({ region2d: () => Ok(region2d) }) },
+    services: {
+      machine: last.machine,
+      region2d,
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    },
     stock: {
       name: 'Sheet',
       shape: 'block',
@@ -366,7 +373,14 @@ describe('the cutter', () => {
     })
     // the design shows its own tool's reliefs until the plan's have been cut
     expect(r()).toBeCloseTo(3.05, 9)
-    await s.run('design.part.update', { partId: s.partId, alreadyCut: [id], cutByRun: planId })
+    const mark = () =>
+      s.run('design.part.update', { partId: s.partId, alreadyCut: [id], cutByRun: planId })
+    // DF1319: no run cut this plan as it is, so its tool is not what cut the pocket
+    await mark()
+    expect(r()).toBeCloseTo(3.05, 9)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
+    last.ran(s.d.doc, planId)
+    await mark()
     expect(r()).toBeCloseTo(2.05, 9)
     await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
     expect(r()).toBeCloseTo(3.05, 9)

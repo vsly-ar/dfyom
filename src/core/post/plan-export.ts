@@ -121,6 +121,7 @@ import {
   setupMaterialCheck,
   unsureFinding,
 } from '../plan/material-check'
+import { earlierUnknownFinding, earlierUnknownText } from '../plan/earlier-unknown'
 import { ownerFindings } from '../plan/passes/roughing'
 import {
   standingFinding,
@@ -576,7 +577,7 @@ export async function exportPlan(
   const settings = linkSettings(setup, plan.stock, plan.machine, cache.unwrap().trustSetup)
   // DF224, DF225: the earlier setups of the face (other tiles included) seed the travel pass and
   // the material check
-  const before = await earlierSetups(
+  const read = await earlierSetups(
     doc,
     plan,
     all,
@@ -584,11 +585,16 @@ export async function exportPlan(
     opts.signal ?? neverAborted,
     services.region2d,
   )
+  // DF1317: without one that cannot be generated its cut is unknown
+  const before = read.missing.length === 0 ? read.before : undefined
   // DF696: an earlier setup's operation not proven stands, as one of this setup left out does
-  const provenBefore = (cuts: EarlierCuts): readonly Before[] | undefined =>
+  const provenBefore = (
+    cuts: EarlierCuts,
+    setups: readonly Before[] | undefined = before,
+  ): readonly Before[] | undefined =>
     inOrder
-      ? before
-      : before?.filter(
+      ? setups
+      : setups?.filter(
           (b) => b.input.cut === true || operationProven(b.input.planOperationId, cuts),
         )
   const under = provenBefore(earlier)
@@ -748,12 +754,16 @@ export async function exportPlan(
     there.map((i) => all[i]!),
     there.map((i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
     there.map((i) => generated[i]!.toolpath),
-    under,
+    provenBefore(earlier, read.before),
     services.region2d,
   )
   if (materialResult.isErr())
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
-  const found = materialResult.unwrap()
+  const checkedMoves = materialResult.unwrap()
+  // DF1317: checked with the metal of an earlier cut that cannot be generated still there: a hit is
+  // refused as ever, but what it leaves over a floor or beside a link says nothing
+  const found =
+    read.missing.length === 0 ? checkedMoves : { ...checkedMoves, engagements: [], standing: [] }
   const hits = found.hits.map((h) => ({ ...h, index: there[h.index]! }))
   // DF1314: a chamfer or Line cut again, where the run's mark does not settle it: said, not refused
   const unsure = hits.filter((h) => h.unsure === true)
@@ -795,12 +805,13 @@ export async function exportPlan(
     const first = blocked.find((h) => h.kind === 'travel') ?? blocked[0]
     if (first === undefined) return Ok(undefined)
     const names = missing([first.index], stands, cuts)
+    const unknown = read.missing.length === 0 ? '' : ` (${earlierUnknownText(plan, read.missing)})`
     // DF1169: a chamfer beside a slope left in steps says so
     const messageOf = (h: MaterialHit) =>
       materialMessage(h, chamferSteps(plan, all[h.index]!) !== undefined)
     return fail(
       first.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
-      `${generated[first.index]!.label}: ${messageOf(first)}${whereUnfinished(names)}`,
+      `${generated[first.index]!.label}: ${messageOf(first)}${whereUnfinished(names)}${unknown}`,
       {
         where,
         data: { planId, setupId: setup.id },
@@ -1168,6 +1179,7 @@ export async function exportPlan(
         [
           ...stockChangedFindings(plan.dto, doc, services.region2d),
           ...partFailed,
+          ...(read.missing.length === 0 ? [] : [earlierUnknownFinding(plan, setup, read.missing)]),
           ...e.warnings,
           ...engagements,
           ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
@@ -2020,7 +2032,7 @@ export const planExport = defineCommand({
     warnings: z
       .array(PlanWarningSchema)
       .describe(
-        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rule recutUnsure) findings; they never block the export',
+        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown) findings; they never block the export',
       ),
     softLimitChecked: z
       .boolean()

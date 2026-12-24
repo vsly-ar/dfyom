@@ -268,6 +268,8 @@ export function cutMarksFor(
   cutEdges?: Readonly<Record<string, CutStretches>>,
   /** DF1315: the shape of the tool the run cut a Line with, by design operation. */
   cutter?: (operationId: string) => LineCutter | undefined,
+  /** DF1334: whether the run left an operation's floor flat, all of it. */
+  flatFloor?: (operationId: string) => boolean,
 ): Record<string, CutMarkDTO> | undefined {
   if (list.length === 0) return undefined
   const before = new Set(part.alreadyCut ?? [])
@@ -305,6 +307,7 @@ export function cutMarksFor(
         asCut,
         ...edgesOf(asCut, cutEdges),
         ...cuttersOf(asCut, cutter),
+        ...flatFloorsOf(asCut, flatFloor),
         ...(earlier.length === 0 ? {} : { earlier }),
         ...(context === undefined ? {} : { context }),
         ...skins,
@@ -338,6 +341,20 @@ function cuttersOf(
     return by === undefined ? [] : [[o.id, by] as const]
   })
   return own.length === 0 ? {} : { cutters: Object.fromEntries(own) }
+}
+
+/** DF1334: the floors among `asCut` the run left flat, as a mark keeps them. */
+function flatFloorsOf(
+  asCut: readonly OperationDTO[],
+  flatFloor?: (operationId: string) => boolean,
+): Pick<CutMarkDTO, 'flatFloors'> {
+  const own = asCut.flatMap((o) =>
+    (o.kind === 'facing' || o.kind === 'pocket' || o.kind === 'profile') &&
+    flatFloor?.(o.id) === true
+      ? [o.id]
+      : [],
+  )
+  return own.length === 0 ? {} : { flatFloors: own }
 }
 
 /**

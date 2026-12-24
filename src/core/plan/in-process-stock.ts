@@ -7,7 +7,7 @@
  * toolpaths the host holds.
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */
-import type { StockSize } from '../geometry/face'
+import { localStock, type Direction, type StockSize } from '../geometry/face'
 import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { StockGeometry, Vec2 } from '../geometry/model'
@@ -172,25 +172,38 @@ export interface AsCutStamp {
   readonly on: number
 }
 
+/** `AsCutStamp` on any axis face: what the material check reads (DF1316). */
+export type AsCutClaim = Omit<AsCutStamp, 'direction'> & { readonly direction: Direction }
+
 /**
  * The stamps of the plan's recut units (DF135 C4 follow-up): the regions C4 counts as removed
  * (`asCutRemovals`) – a facing's face, a pocket's region inset by its floor fillet, a blind
  * profile's slot, a blind hole's disc, an opening's interior through – each to its floor. As-cut
  * chamfers and Lines have no region (their material shows as still there, the safe side); side
- * faces have no map. Empty without the 2D port or recut units.
+ * faces have no map, so only the material check asks for theirs (`sides`, DF1316). Empty without the 2D port or recut units.
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */
-export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): AsCutStamp[] {
+export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): AsCutStamp[]
+export function asCutStamps(
+  plan: LoadedPlan,
+  port: Region2dPort | undefined,
+  sides: true,
+): AsCutClaim[]
+export function asCutStamps(
+  plan: LoadedPlan,
+  port: Region2dPort | undefined,
+  sides = false,
+): AsCutClaim[] {
   if (port === undefined || recutUnits(plan.dto.design.part).size === 0) return []
   const stock: StockGeometry = {
     length: plan.stock.length.canonical,
     width: plan.stock.width.canonical,
     thickness: plan.stock.thickness.canonical,
   }
-  const out: AsCutStamp[] = []
+  const out: AsCutClaim[] = []
   for (const { geometry: g, unit } of asCutRemovals(plan, port)) {
     const direction = g.direction ?? '+z'
-    if (direction !== '+z' && direction !== '-z') continue
+    if (!sides && direction !== '+z' && direction !== '-z') continue
     const add = (region: Region | 'face' | undefined, floor: number, on = 0) => {
       if (region !== undefined && floor < 0) out.push({ unit, direction, region, floor, on })
     }
@@ -209,7 +222,8 @@ export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): A
       )
     } else if (g.kind === 'profile' && g.depth !== undefined && g.roughing !== true)
       add(slotRegion(g, stock, port), -g.depth)
-    else if (isOpening(g)) add(openingRegion(g, stock, port), -stock.thickness)
+    else if (isOpening(g))
+      add(openingRegion(g, stock, port), -localStock(direction, stock).thickness)
     else if (g.kind === 'drilling' && g.bottom.kind !== 'through')
       add(holeRegion(g, stock, port), g.onZ - g.bottom.depth, g.onZ)
   }

@@ -341,6 +341,25 @@ export class FlatPatches {
   }
 
   /**
+   * DF1334: `op` was cut before everything applied so far, or it is not known when: the floors
+   * there are lose what it took. The stock faces, and later floors, see it when it is applied.
+   */
+  lowerFloors(op: OperationGeometry): void {
+    const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut => ({
+      ...c,
+      by: op.id,
+      tilted: !onAxisFace(op),
+    }))
+    for (let i = 0; i < this.surfaces.length; i++) {
+      const s = this.surfaces[i]!
+      if (s.owner === undefined) continue
+      let patch = s.patch
+      for (const c of cuts) patch = this.lower(s, patch, c)
+      this.surfaces[i] = { ...s, patch }
+    }
+  }
+
+  /**
    * Hardening DF151: `region` (face frame of `direction`) is no longer part of the workpiece, the
    * offcut of a cut-off: every surface of that direction loses it, so no touch-off spot lands there.
    */

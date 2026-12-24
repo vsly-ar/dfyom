@@ -18,6 +18,7 @@ import type { FlatPatches } from '../geometry/flat-patch'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { setupOrientation } from '../toolpath/wcs'
 import { setupAlignment } from './alignment'
+import { designIdOf } from './as-cut'
 import type { PlanWarning } from './checks'
 import { planOperationLabel } from './labels'
 import type { LoadedPlan } from './plan'
@@ -33,7 +34,7 @@ const CORNER = 5
 
 /** "Profile 1", "Profile 1 and Pocket 2": the operations as messages name them. */
 export const takenByText = (plan: LoadedPlan, ids: readonly string[]): string =>
-  ids.map((id) => planOperationLabel(plan.dto.design.part, [id])).join(' and ')
+  ids.map((id) => planOperationLabel(plan.dto.design.part, [designIdOf(id)])).join(' and ')
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 

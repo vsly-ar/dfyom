@@ -148,6 +148,7 @@ import { plannedCutter } from '../plan/line-tools'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
+import { finishedFlat } from '../run/finished-floors'
 import { runPlanHash } from '../run/plan-hash'
 import type { CutStretches } from '../geometry/cut-stretches'
 import { idsByPart, partPlanView, planPartIds, plansPart } from '../plan/plan-parts'
@@ -2502,6 +2503,22 @@ const partUpdate = defineCommand({
 })
 
 /**
+ * The setup of plan `planId` the last run cut, when the plan is still the one it was exported
+ * from: only then do its tools say what cut the material (DF1319).
+ * Doc: docs/modes/cut-state.md#which-tool-cut-a-line-df1315
+ */
+function lastRunSetup(
+  draft: Draft<ProjectDoc>,
+  planId: string,
+  last:
+    { readonly planId?: string; readonly setupId?: string; readonly planHash?: string } | undefined,
+): string | undefined {
+  const plan = Object.hasOwn(draft.plans, planId) ? baseOf(draft.plans[planId]!) : undefined
+  if (last?.planId !== planId || plan === undefined || last.setupId === undefined) return undefined
+  return runPlanHash(plan, last.setupId) === last.planHash ? last.setupId : undefined
+}
+
+/**
  * DF1167: the stretches of chamfer edges the last run cut of part `partId`, by the part's own
  * operation ids; none when that run was of another plan, or the plan has changed since.
  * Doc: docs/modes/cut-state.md#which-edges-a-run-cut-df1167
@@ -2513,9 +2530,8 @@ function runCutEdges(
   ctx: CommandContext,
 ): Record<string, CutStretches> {
   const last = ctx.services.machine?.lastCutEdges?.()
-  const plan = Object.hasOwn(draft.plans, planId) ? baseOf(draft.plans[planId]!) : undefined
-  if (last?.planId !== planId || plan === undefined) return {}
-  if (runPlanHash(plan, last.setupId) !== last.planHash) return {}
+  if (last === undefined || lastRunSetup(draft, planId, last) === undefined) return {}
+  const plan = baseOf(draft.plans[planId]!)
   return Object.fromEntries(
     idsByPart(
       plan,
@@ -2588,6 +2604,24 @@ function setCutList(
     runPlan = view.plan
     runPart = runPlan.design.part
   }
+  // DF1319: the plan names the tool of an operation only where the last run cut it as it is now
+  const ran =
+    args.cutByRun === undefined
+      ? undefined
+      : lastRunSetup(draft, args.cutByRun, ctx.services.machine?.status().lastRun)
+  const ranWith =
+    <T>(tool: (plan: PlanDTO, id: string) => T | undefined) =>
+    (id: string): T | undefined =>
+      ran !== undefined &&
+      runPlan?.setups.every(
+        (s) => s.id === ran || !s.operations.some((o) => o.designOperationIds.includes(id)),
+      ) === true
+        ? tool(runPlan, id)
+        : undefined
+  // DF1334: the floors the run finished flat
+  const left = ranWith((plan, id) =>
+    finishedFlat(plan, ctx.services.machine?.status(), baseOf(draft.plans[args.cutByRun!]!), id),
+  )
   // C4: recut units the run cut again take a new run mark (cut-state.md#cutting-only-the-difference-c4)
   const marks = cutMarksFor(
     baseOf(target),
@@ -2596,9 +2630,10 @@ function setCutList(
     new Date(ctx.clock.now()).toISOString(),
     args.recut ?? [],
     args.skinsCut,
-    (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
+    ranWith(plannedDiameter),
     args.cutByRun === undefined ? {} : runCutEdges(draft, args.cutByRun, partId, ctx),
-    (id) => (runPlan === undefined ? undefined : plannedCutter(runPlan, id)),
+    ranWith(plannedCutter),
+    (id) => left(id) === true,
   )
   if (list.length === 0) delete target.alreadyCut
   else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list
