@@ -288,6 +288,7 @@ The links only plan the moves between operations; the generators' own rapids (re
 
 ## Not covered
 
+- A raw top that is not flat: the field starts flat at Z0. Plan warns when the setup's heights are too low for it ([z-reference.md](z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236), DF1236); a move raised to 1 mm above the flat top is DF1331.
 - Diagonal rapids, XY detours round obstacles, arcs in links.
 - In-process stock across setups (the field starts flat at Z0 for every setup) and for generation (DF61 bands stay).
 - The tool holder and collet nut without a holder on the machine (the tool counts as a disc from the tip up); with one, links keep the nut and body above the items ([tool-holder.md § Implementation (H4)](tool-holder.md#implementation-h4)).

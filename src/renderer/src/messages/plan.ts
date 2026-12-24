@@ -2477,6 +2477,10 @@ export const planMessages = {
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
       faceTip: (stepover: string) => `Floor pass one way, rows ${stepover} apart`,
+      /** DF1236: the setup's heights over an uneven raw top. */
+      heights: (height: string) => `Raise to ${height}`,
+      heightsTip: (retract: string, clearance: string | undefined) =>
+        `Retract height ${retract}${clearance === undefined ? '' : `, clearance height ${clearance}`}`,
       /** DF984: the setup's default pass order of a `plan.toolOrder` note. */
       order: 'Group by tool',
       /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
@@ -2720,6 +2724,15 @@ export function findingText(
       const stepover = p['stepover']
       if (typeof stepover !== 'number') return sentence(message)
       return `Its last level is cut both ways, rows up to ${lengthText(stepover, units)} apart: in metal the face may come out rough.`
+    }
+    // DF1235, DF1236: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+    case 'plan.rawTop': {
+      const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : '?')
+      const off = `${p['over'] === 1 ? 'more than ' : ''}${mm('flatness')}`
+      const [clearance, needed] = [p['clearanceHeight'], p['needed']]
+      const low =
+        typeof clearance === 'number' && typeof needed === 'number' && clearance < needed - 1e-6
+      return `Retract height ${mm('retractHeight')}${low ? `, clearance height ${mm('clearanceHeight')}` : ''}: the raw top may stand ${off} higher than where Z0 is set. Use at least ${mm('needed')} to travel ${mm('margin')} above it.`
     }
     // RE4: a chamfer the plan does not cut, or not all of it
     case 'plan.edgeBreak':
@@ -3160,6 +3173,11 @@ export const FINDING_TITLES: Readonly<
   'plan.facingClosed': { default: 'Facing stops at the part frame' },
   // DF988
   'plan.facingFinish': { default: 'Face may come out rough' },
+  // DF1235, DF1236
+  'plan.rawTop': {
+    default: 'Raw top uneven',
+    rules: { heightLow: 'Travel low over the raw top' },
+  },
   'plan.machine': {
     default: 'Machine limit',
     rules: {

@@ -1,6 +1,6 @@
 // Hardening DF300: sends a plan finding's fix (finding-fixes.ts): one `plan.operation.update` per
 // operation, a feeds override turned into the cutting pass's edit (`passArgsFor`), all as one
-// gesture (DF984: a setup's pass order by `plan.setup.update`) so the fix is one undo step.
+// gesture (DF984, DF1236: a setup's pass order or heights by `plan.setup.update`) so the fix is one undo step.
 // Doc: docs/conventions/ui.md#warnings-and-dfm
 import { useCallback } from 'react'
 import { passArgsFor } from '../../../../core/plan/passes/edit'

@@ -198,6 +198,7 @@ import {
 } from './plan-parts'
 import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
+import { rawTopFindings } from './raw-top'
 import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
@@ -3667,6 +3668,7 @@ const warningList = defineQuery({
           ...tabsGoneFindings(loaded.unwrap(), ctx.services.region2d),
           ...facingFindings(loaded.unwrap(), ctx.services.region2d),
           ...facingFinishFindings(loaded.unwrap()),
+          ...rawTopFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings
           ...planFitFindings(loaded.unwrap()),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),

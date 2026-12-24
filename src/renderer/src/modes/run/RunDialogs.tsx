@@ -128,6 +128,7 @@ import {
   PlanErrorsList,
   setupErrors,
   setupFindings,
+  surfaceMapCovers,
   StockChangedCheck,
   usePlanCheck,
   usePlanFindings,
@@ -262,13 +263,20 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const stored = planId === undefined ? undefined : doc.plans[planId]
   const plan = useRunPlan(stored)
   const info = plan ? planRunInfo(plan, setupId) : undefined
+  // RV11: a followed bed map has no setup (run-surface.md#uses); ticking one unticks the other
+  const followKind = useRun((s) =>
+    s.followSurface === undefined ? '' : 'setupId' in s.followSurface ? 'map' : 'bed',
+  )
+  const following = followKind === 'map'
   // DF292: the setup's open Plan findings, read while the dialog is open
   const planCheck = usePlanCheck(plan?.id, open)
   const allFindings = planCheck?.warnings
   const findings =
     allFindings === undefined || plan === undefined || info === undefined
       ? undefined
-      : setupFindings(allFindings, plan, info.setup.id)
+      : setupFindings(allFindings, plan, info.setup.id).filter(
+          (w) => !(following && surfaceMapCovers(w)),
+        )
   // DF702: counted with the others, listed apart
   const listed = findings?.filter((w) => !isStockChanged(w))
   const hardFindings = findings?.some((w) => w.severity === 'error') === true
@@ -355,11 +363,6 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // v0.5 RV10: "Follow the surface map" (off each time the pre-flight opens; run-surface.md)
   const surfaceMaps = useSettings((s) => s.settings.surfaceMaps)
   const maxRange = useSettings((s) => s.settings.surfaceMapMaxRange)
-  // RV11: a followed bed map has no setup (run-surface.md#uses); ticking one unticks the other
-  const followKind = useRun((s) =>
-    s.followSurface === undefined ? '' : 'setupId' in s.followSurface ? 'map' : 'bed',
-  )
-  const following = followKind === 'map'
   const compensating = followKind === 'bed'
   const surfaceMap =
     planId === undefined || info === undefined

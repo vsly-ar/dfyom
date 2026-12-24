@@ -234,6 +234,22 @@ export function PlanChecksList({
   )
 }
 
+/**
+ * DF1235, DF1236: whether a finding is about an uneven raw top that a followed surface map makes up
+ * for: every move below the clearance height follows the measured top. The clearance height does
+ * not, so one that is too low stays.
+ * Doc: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+ */
+export function surfaceMapCovers(w: PlanWarning): boolean {
+  if (w.code !== 'plan.rawTop') return false
+  const { clearanceHeight, needed } = w.params
+  return !(
+    typeof clearanceHeight === 'number' &&
+    typeof needed === 'number' &&
+    clearanceHeight < needed - 1e-6
+  )
+}
+
 /** Hardening DF702: the plan cuts another stock than its part now has. */
 export const isStockChanged = (w: PlanWarning): boolean => w.code === 'plan.stockChanged'
 

@@ -484,6 +484,38 @@ describe('Tool changes (DF66)', () => {
     )
   })
 
+  it('DF1236: heights low over an uneven raw top: a check on the setup, raised in one press', async () => {
+    const t = await renderTop(
+      async (s) => {
+        await s.run('design.part.update', { partId: s.partId, stock: { flatness: '0.5' } })
+      },
+      {
+        zRefs: true,
+        plan: async (s, planId) => {
+          await s.run('plan.setup.update', {
+            planId,
+            setupId: s.plan(planId).setups[1]!.id,
+            retractHeight: '1 mm',
+            clearanceHeight: '1.2 mm',
+          })
+        },
+      },
+    )
+    expect(await within(t.inspector()).findByText('Travel low over the raw top')).toBeVisible()
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'Raise to 1.5 mm' }))
+    await waitFor(() =>
+      expect(within(t.inspector()).queryByText('Travel low over the raw top')).toBeNull(),
+    )
+    expect(t.callsOf('plan.setup.update')).toEqual([
+      {
+        planId: t.planId,
+        setupId: t.top().id,
+        retractHeight: '1.5 mm',
+        clearanceHeight: '1.6 mm',
+      },
+    ])
+  })
+
   it('shows the list read-only outside draft and settled design', async () => {
     const t = await renderTop()
     await t.s.run('plan.status.set', { planId: t.planId, status: 'archived' })

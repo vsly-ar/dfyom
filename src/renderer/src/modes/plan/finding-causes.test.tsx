@@ -390,6 +390,39 @@ describe('plan findings of one cause (DF300)', () => {
     expect(groupFix([a, undefined])).toBeUndefined()
   })
 
+  it('DF1236: travel low over an uneven raw top: both heights named, one press raises them', () => {
+    const w = (params: PlanWarning['params']): PlanWarning => ({
+      code: 'plan.rawTop',
+      severity: 'warning',
+      rule: 'heightLow',
+      field: 'setup.retractHeight',
+      message: '',
+      params: { setupId: 's1', margin: 1, ...params },
+    })
+    const one = w({ retractHeight: 1, clearanceHeight: 10, needed: 1.5, flatness: 0.5 })
+    expect(findingTitle(one)).toBe('Travel low over the raw top')
+    expect(findingText(one, 'mm')).toBe(
+      'Retract height 1.00 mm: the raw top may stand 0.50 mm higher than where Z0 is set. Use at least 1.50 mm to travel 1.00 mm above it.',
+    )
+    expect(findingFix(one, undefined, 'mm')).toEqual({
+      label: 'Raise to 1.5 mm',
+      kind: 'heights',
+      tip: 'Retract height 1.5 mm',
+      edits: [{ setupId: 's1', retractHeight: '1.5 mm' }],
+    })
+    // rounded up, and the clearance height kept above the retract height
+    const both = w({ retractHeight: 1, clearanceHeight: 1.2, needed: 1.5, flatness: 0.5, over: 1 })
+    expect(findingText(both, 'inch')).toBe(
+      'Retract height 0.039 in, clearance height 0.047 in: the raw top may stand more than 0.020 in higher than where Z0 is set. Use at least 0.059 in to travel 0.039 in above it.',
+    )
+    expect(findingFix(both, undefined, 'inch')).toEqual({
+      label: 'Raise to 0.06 in',
+      kind: 'heights',
+      tip: 'Retract height 0.06 in, clearance height 0.07 in',
+      edits: [{ setupId: 's1', retractHeight: '0.06 in', clearanceHeight: '0.07 in' }],
+    })
+  })
+
   it('DF1010: a rubbing finish in metal: the speed on the finishing pass only, or no fix', () => {
     const view = { id: 'op1', auto: 'on' } as unknown as PlanOperationView
     const w = rubs('op1', 'spindleSpeed', 0.005)

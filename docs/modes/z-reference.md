@@ -286,9 +286,33 @@ The user: "let's add a checkbox or dropdown to the stock to indicate that it's f
 
 **The checks follow the surface:** the reach of the touch-off spot, the pause's place and the Z shift read the run's reference, whichever rule found it. The faced floor is lower than the raw top, so a long tool needs no more room above it; the Z headroom estimate still counts from the stock top.
 
-**Not used for** (rows in [hardening.md](../plans/hardening.md)): a facing shallower than the unevenness and its first pass (DF1235), travel and retract heights over raw stock (DF1236), a drill's depth or a laser's focus on raw stock (DF1237). The exported pause text does not name the unevenness.
+**Not used for** (rows in [hardening.md](../plans/hardening.md)): a facing shallower than the unevenness and its first pass (DF1235), a drill's depth or a laser's focus on raw stock (DF1237), a move the travel check keeps 1 mm above the flat top (DF1331). The exported pause text does not name the unevenness.
 
 Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` default in `src/core/plan/z-reference.ts`, `raw` in `src/core/plan/touch-off.ts`, `TouchOffFact.tsx`, `topPlaceText` in `messages/run.ts`. Tests: `z-reference-flatness.test.ts`, `ZRef.test.tsx`, `RunMode.run.test.tsx`, `StockMemory.test.tsx`.
+
+### Findings on a raw uneven top (DF1235, DF1236)
+
+Status: DF1236 implemented (2026-12-23), DF1235 next.
+
+Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lower, by at most the stock's flatness. Plan says where that matters, with the code `plan.rawTop`, a warning. It changes no height and no depth by itself.
+
+| Rule        | Where     | When                                                                          |
+| ----------- | --------- | ----------------------------------------------------------------------------- |
+| `heightLow` | the setup | its retract height, or its clearance height, is less than the flatness + 1 mm |
+
+**When there is a finding.** What the setup says is the truth, so all of these must hold:
+
+- the stock says it is [uneven](#an-uneven-stock-df1132) (`0.2`, `0.5` or `uneven`). Not known and flatter stocks give none;
+- the setup is on the stock's top or bottom face, not on a side and not tilted;
+- an operation of the setup's program cuts into the raw face itself (a Line that starts on it included). What an earlier setup, an earlier operation or a run already cut there is not raw. So a facing that is cut already ends the finding.
+
+`uneven` means more than 0.5 mm, how much is not known: it counts as 0.5 mm and the text says "more than".
+
+**Travel height (`heightLow`).** The 1 mm is the travel check's own margin (`TRAVEL_MARGIN`, [safe-links.md § Material check](safe-links.md#material-check-df224)): that check takes the top as flat. The default heights (10 mm and 2 mm) are enough for every flatness. The finding names the height, the flatness and the height needed. **Raise to 1.5 mm** sets the retract height, rounded up to 0.1 mm or 0.01 in, and the clearance height one step above it where it would not stay higher: one `plan.setup.update`, one undo step. A tile's copies have the first tile's heights, so only that one says it.
+
+**With a surface map.** Whether a run follows [the map](run-surface.md#following-the-map) is chosen in **Start run?**, so Plan cannot know it and keeps its findings. Start run? leaves them out while **Follow the surface map** is ticked: every move below the clearance height then follows the measured top. A clearance height that is too low stays, because moves at it are not shifted.
+
+Code: `rawTopFindings` (`src/core/plan/raw-top.ts`), `heightsFix` in `finding-fixes.ts`, `surfaceMapCovers` in `PlanChecks.tsx`. Tests: `raw-top.test.ts`, `finding-causes.test.tsx`, `ToolChanges.test.tsx`, `SurfaceMapDialog.test.tsx`.
 
 ## Relations
 
