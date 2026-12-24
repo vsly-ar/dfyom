@@ -75,6 +75,7 @@ export async function launchApp(
     if (watched.has(page)) return
     watched.add(page)
     appOf.set(page, app)
+    pointAtRest(page)
     page.on('console', (m) => {
       if (m.type() === 'error') rendererErrors.push(`${page.url()}: ${m.text()}`)
     })
@@ -85,6 +86,69 @@ export async function launchApp(
   await stubMessageBoxes(app)
   if (TRACE) await app.context().tracing.start({ screenshots: true, snapshots: true })
   return { app, rendererErrors }
+}
+
+/**
+ * Resolves once nothing moves the element: no running animation or transition of its place or size,
+ * its own or an ancestor's. Runs in the renderer (this tsconfig has no DOM lib).
+ */
+async function atRest(el: unknown): Promise<void> {
+  type Animation = {
+    readonly playState: string
+    readonly finished: Promise<unknown>
+    readonly effect: {
+      getKeyframes(): object[]
+      getComputedTiming(): { endTime: number }
+    } | null
+  }
+  type Element = { readonly parentElement: Element | null; getAnimations(): Animation[] }
+  const MOVES =
+    /^(transform|translate|scale|rotate|top|left|right|bottom|inset|width|height|margin|gridTemplate)/
+  // a spinner or a countdown never comes to rest in time
+  const LONGEST_MS = 2000
+  for (;;) {
+    const moving: Promise<unknown>[] = []
+    for (let e = el as Element | null; e !== null; e = e.parentElement)
+      for (const a of e.getAnimations())
+        if (
+          a.playState === 'running' &&
+          a.effect !== null &&
+          a.effect.getComputedTiming().endTime <= LONGEST_MS &&
+          a.effect.getKeyframes().some((k) => Object.keys(k).some((p) => MOVES.test(p)))
+        )
+          moving.push(a.finished)
+    if (moving.length === 0) return
+    await Promise.allSettled(moving)
+  }
+}
+
+const POINTER_ACTIONS = ['click', 'dblclick', 'hover', 'check', 'uncheck'] as const
+const pointed = new WeakSet<object>()
+
+/**
+ * Pointer actions of every locator wait until their target stands still (hardening DF1391).
+ * Playwright calls a target stable when two frames show it at one place; on CI's slow frames an
+ * opening menu's animation has not begun by then, the pointer goes where the item starts, and the
+ * item then moves from under it. Doc: docs/conventions/testing.md#load-stable-tests
+ */
+function pointAtRest(page: Page): void {
+  type Action = (this: Locator, options?: { timeout?: number }) => Promise<void>
+  const proto = Object.getPrototypeOf(page.locator('html')) as Record<string, Action>
+  if (pointed.has(proto)) return
+  pointed.add(proto)
+  for (const name of POINTER_ACTIONS) {
+    const act = proto[name]!
+    proto[name] = async function (options) {
+      const started = Date.now()
+      const timeout = options?.timeout
+      // a target that is not there, or not one, is the action's own error to report
+      await this.evaluate(atRest, undefined, timeout ? { timeout } : {}).catch(() => undefined)
+      return act.call(
+        this,
+        timeout ? { ...options, timeout: Math.max(1, timeout - (Date.now() - started)) } : options,
+      )
+    }
+  }
 }
 
 /** The app each window belongs to (`elementShot` captures through it). */
