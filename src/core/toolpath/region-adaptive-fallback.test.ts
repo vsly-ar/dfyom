@@ -12,13 +12,13 @@ import { circle, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { CuttingParams, Move, Toolpath } from './model'
 import type { PlannerSettings } from './motion-time'
-import { EARLY_CORNER_DEG, MIN_CUTTING_RADIUS, sharpestCorner } from './region-adaptive'
+import { EARLY_CORNER_DEG, loadAngle, MIN_CUTTING_RADIUS, sharpestCorner } from './region-adaptive'
 import { generateRegionPocket, openedPiece, type RegionPocketInput } from './region-pocket'
 import { ringTree } from './region-rings'
 import { proveAdaptive } from './testing/adaptive-proof'
-import { measureEngagement, rasterMaterial } from './testing/engagement'
+import { meanForce, measureEngagement, rasterMaterial } from './testing/engagement'
 import { endMill, HEIGHTS } from './testing/fixtures'
-import { Heightmap } from './testing/oracles'
+import { Heightmap, steps } from './testing/oracles'
 import { regionCoverage } from './testing/region-coverage'
 import { replay } from './testing/stock-oracle'
 
@@ -50,6 +50,13 @@ const CUT: CuttingParams = {
   stepover: 0.389,
   finishFeedRate: 410,
   adaptive: SLOT,
+}
+/** A 1/8" at half that load. */
+const SMALL: CuttingParams = {
+  ...CUT,
+  stepdown: 1,
+  stepover: 0.19,
+  adaptive: { ...SLOT, slotStepdown: 0.25, slotStepover: 1.24 },
 }
 const DEPTH = 6
 const ALLOWANCE = 0.2
@@ -97,22 +104,33 @@ const cuts = (tp: Toolpath): Extract<Move, { kind: 'line' | 'arc' }>[] =>
   )
 
 /** The adaptive part proved from the material the offset part left; the whole by the stock oracle. */
-function proved(inp: RegionPocketInput, tp: Toolpath, size: Vec2) {
+function proved(inp: RegionPocketInput, tp: Toolpath, size: Vec2, cell = 0.025) {
   const { offset, adaptive } = parts(tp)
+  const T = inp.tool
+  const R = T.diameter / 2
+  const cut = inp.cutting
   const bounds = { min: [0, 0] as Vec2, max: size }
-  const model = rasterMaterial({ radius: R, bounds, cell: 0.025 })
+  const model = rasterMaterial({ radius: R, bounds, cell })
   measureEngagement(offset, model, { step: 0.1, angleStep: 2 })
   const pr = proveAdaptive(adaptive, {
     radius: R,
-    optimalLoad: CUT.stepover,
-    centre: port.offset(inp.operation.region, R + ALLOWANCE).unwrap(),
+    optimalLoad: cut.stepover,
+    centre: port.offset(inp.operation.region, R + inp.strategy.finishAllowance).unwrap(),
     bounds,
-    cell: 0.025,
+    cell,
     initial: model.heights(),
     sampling: { step: 0.1, angleStep: 2 },
   })
   expect(pr.rapidsInMaterial).toBe(0)
   expect(pr.passes.max, pr.explain(pr.passes)).toBeLessThanOrEqual(pr.limit + TOL)
+  // DF1090: the mean force of the load at each cut's feed, in the loop's corners too
+  const list = steps(adaptive)
+  for (const m of pr.result.moves) {
+    const { feed, engagement } = list[m.step]!.move as { feed: number; engagement?: number }
+    if (m.role !== 'cut' || engagement === undefined) continue
+    const force = meanForce(m.maxDeg - 4, feed, loadAngle(cut.stepover, R), cut.feedRate)
+    expect(force).toBeLessThanOrEqual(1.02)
+  }
   const stock = replay(new Heightmap(size[0], size[1], 0.05), [{ tool: T, tp }], {
     size: { length: size[0], width: size[1] },
   })
@@ -261,4 +279,37 @@ describe('DF1071: corner reliefs', () => {
         Math.min(...corners.map((c) => Math.hypot(c[0] - m.to[0], c[1] - m.to[1]))),
       ).toBeLessThan(2 * D)
   }, 180_000)
+
+  // DF1322: the smallest opening left the loop over its limit or cut nothing off
+  it.each([
+    ['1/4" 1F, reliefs of 1.1 R', 1.1, T, CUT, 0.2],
+    ['1/4" 1F, reliefs of 1.2 R', 1.2, T, CUT, 0.2],
+    ['1/4" 1F, reliefs of 1.3 R', 1.3, T, CUT, 0.2],
+    ['1/4" 1F, reliefs of 1.2 R, no allowance', 1.2, T, CUT, 0],
+    ['1/8" at half the load, reliefs of 1.3 R', 1.3, endMill(D / 2, 20), SMALL, 0.1],
+  ] as const)(
+    'a dogbone pocket stays adaptive: %s',
+    (_name, k, tool, cutting, allowance) => {
+      const size: Vec2 = [36, 31]
+      const base = input(dogbone(5, 5, 26, 21, (k * tool.diameter) / 2), size)
+      const strategy = {
+        ...base.strategy,
+        helixDiameter: 0.8 * tool.diameter,
+        finishAllowance: allowance,
+      }
+      const inp = { ...base, tool, cutting, strategy }
+      const tp = generateRegionPocket(inp, port).unwrap()
+      expect(tp.adaptiveUnused).toBeUndefined()
+      expect(tp.adaptiveFallbacks).toContain('boundary')
+      proved(inp, tp, size)
+    },
+    180_000,
+  )
+
+  it('a relief moved by a hair does not change what is adaptive', () => {
+    for (const dx of [0, 0.001, 0.003, 0.0033, 0.01]) {
+      const inp = input(dogbone(5 + dx, 5, 26, 21, 1.1 * R), [36, 31])
+      expect(generateRegionPocket(inp, port).unwrap().adaptiveUnused).toBeUndefined()
+    }
+  }, 60_000)
 })

@@ -84,8 +84,7 @@ function input(c: Case): RegionPocketInput {
 }
 
 /** A dogbone relief through a corner of a rectangle (`sx`, `sy`: into it). */
-const relief = (cx: number, cy: number, sx: number, sy: number): Region => {
-  const r = R + 0.01
+const relief = (cx: number, cy: number, sx: number, sy: number, r = R + 0.01): Region => {
   return norm(circle(cx + (sx * r) / Math.SQRT2, cy + (sy * r) / Math.SQRT2, r))
 }
 
@@ -132,6 +131,23 @@ const CASES: Record<string, Case> = {
     ),
     over: { entryFrom: { frame: slab([60, 50]), stock: slab([60, 50]) } },
   },
+}
+// DF1322: reliefs larger than the tool
+CASES['rest: a dogbone pocket of 1.2 R, half of it cleared'] = {
+  ...CASES['rest: a dogbone pocket, half of it cleared']!,
+  region: [
+    relief(5, 5, 1, 1, 1.2 * R),
+    relief(45, 5, -1, 1, 1.2 * R),
+    relief(45, 35, -1, -1, 1.2 * R),
+    relief(5, 35, 1, -1, 1.2 * R),
+  ].reduce(join, norm(rect(5, 5, 40, 30, 4))),
+}
+CASES['open: a pocket at the edge with corners relieved by 1.2 R'] = {
+  ...CASES['open: a pocket at the edge with relieved corners']!,
+  region: join(
+    join(norm(rect(-6, 10, 36, 28, 4)), relief(30, 10, -1, 1, 1.2 * R)),
+    relief(30, 38, -1, -1, 1.2 * R),
+  ),
 }
 CASES['partly: a pocket and a slot, part of the pocket cleared'] = {
   ...CASES['rest: a pocket and a slot the roughing did not fit']!,

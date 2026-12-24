@@ -671,8 +671,12 @@ function cutRegionPocket(
    * DF1071: of a piece whose boundary loop fails, the part where the tool turns stays adaptive.
    */
   const cutPieces = (
-    plansOf: (nodes: readonly RingNode[], cleared: Region | undefined) => AppResult<AdaptivePieces>,
-    openOf: (n: RingNode) => AppResult<Opened | undefined>,
+    plansOf: (
+      nodes: readonly RingNode[],
+      cleared: Region | undefined,
+      opened: boolean,
+    ) => AppResult<AdaptivePieces>,
+    openOf: (n: RingNode, share: number) => AppResult<Opened | undefined>,
   ): AppResult<{ readonly nodes: readonly RingNode[]; readonly rest: readonly RegionPiece[] }> => {
     // one plan per distinct seed: the levels of a straight-walled pocket share it
     const seeds = regionPocketLevels(input).map(
@@ -681,6 +685,7 @@ function cutRegionPocket(
     const keys = seeds.map((c) => (c === undefined ? '' : JSON.stringify(c)))
     const planned = (
       nodes: readonly RingNode[],
+      opened = false,
     ): AppResult<{
       byKey: Map<string, ReadonlyMap<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>
       failed: Map<RingNode, AdaptiveFallback>
@@ -693,7 +698,7 @@ function cutRegionPocket(
       for (const [k, key] of keys.entries()) {
         const left = nodes.filter((n) => !failed.has(n))
         if (byKey.has(key) || left.length === 0) continue
-        const got = plansOf(left, seeds[k])
+        const got = plansOf(left, seeds[k], opened)
         if (got.isErr()) return Err(got.unwrapErr())
         byKey.set(key, got.unwrap().plans)
         for (const x of got.unwrap().fallbacks) failed.set(x.node, x.reason)
@@ -714,24 +719,17 @@ function cutRegionPocket(
       }
       fallbacks.push(reason)
       if (reason === 'boundary') {
-        const opened = openOf(n)
-        if (opened.isErr()) return Err(opened.unwrapErr())
-        const o = opened.unwrap()
+        const split = splitPiece(
+          (share) => openOf(n, share),
+          (main) => planned(main, true),
+        )
+        if (split.isErr()) return Err(split.unwrapErr())
+        const o = split.unwrap()
         if (o !== undefined) {
-          const again = planned(o.main)
-          if (again.isErr()) return Err(again.unwrapErr())
-          // a relief's lobe the opening cut off is too narrow itself: to the offset run with it
-          const lost = again.unwrap().failed
-          if (lost.size < o.main.length) {
-            all.push(again.unwrap().byKey)
-            pushAll(
-              nodes,
-              o.main.filter((m) => !lost.has(m)),
-            )
-            pushAll(rest, o.rest)
-            for (const m of lost.keys()) rest.push(m.piece)
-            continue
-          }
+          all.push(o.planned.byKey)
+          pushAll(nodes, o.main)
+          pushAll(rest, o.rest)
+          continue
         }
       }
       rest.push(n.piece)
@@ -793,14 +791,15 @@ function cutRegionPocket(
   })
   if (seeded && op.entryFrom === undefined) {
     const got = cutPieces(
-      (nodes, cleared) =>
+      (nodes, cleared, opened) =>
         freeOf(cleared ?? { pieces: [] }).andThen((seed) =>
           adaptivePlans(port, nodes, {
             ...adaptiveOptions,
+            ...(opened ? { anyCorner: true } : {}),
             ...(seed.pieces.length === 0 ? {} : { seed }),
           }),
         ),
-      (n) => openedPiece(port, n, ADAPTIVE_OPENING * tool.diameter),
+      (n, share) => openedPiece(port, n, share * tool.diameter),
     )
     if (got.isErr()) return Err(got.unwrapErr())
     // the pieces adaptive cannot cut: the offset rest (P3); DF1161: of a partly cleared pocket an
@@ -899,10 +898,10 @@ function cutRegionPocket(
       },
       // the piece opened with its pad; cut off is only what lies in the piece itself, so the pad's
       // own corners in the waste, where the entry stands, stay
-      (n) => {
+      (n, share) => {
         const field = fieldOf.get(n)!
         const e = openings.get(n)
-        return openedPiece(port, field, ADAPTIVE_OPENING * tool.diameter).andThen(
+        return openedPiece(port, field, share * tool.diameter).andThen(
           (o): AppResult<Opened | undefined> => {
             if (o === undefined) return Ok(undefined)
             const off = port.intersect({ pieces: [...o.rest] }, n.region)
@@ -948,18 +947,21 @@ function cutRegionPocket(
     for (const x of got.unwrap().fallbacks) {
       fallbacks.push(x.reason)
       if (x.reason === 'boundary' && cutting.adaptive !== undefined) {
-        const opened = openedPiece(port, x.node, ADAPTIVE_OPENING * tool.diameter)
+        const opened = splitPiece(
+          (share) => openedPiece(port, x.node, share * tool.diameter),
+          (main) =>
+            adaptivePlans(port, main, { ...adaptiveOptions, anyCorner: true }).map((r) => ({
+              plans: r.plans,
+              failed: new Map(r.fallbacks.map((f) => [f.node, f.reason])),
+            })),
+        )
         if (opened.isErr()) return Err(opened.unwrapErr())
         const o = opened.unwrap()
         if (o !== undefined) {
-          const again = adaptivePlans(port, o.main, adaptiveOptions)
-          if (again.isErr()) return Err(again.unwrapErr())
-          if (again.unwrap().fallbacks.length === 0) {
-            for (const [n, plan] of again.unwrap().plans) adaptive.set(n, plan)
-            split.set(x.node, o.main)
-            pushAll(offsetPieces, o.rest)
-            continue
-          }
+          for (const n of o.main) adaptive.set(n, o.planned.plans.get(n)!)
+          split.set(x.node, o.main)
+          pushAll(offsetPieces, o.rest)
+          continue
         }
       }
       offsetPieces.push(x.node.piece)
@@ -2115,12 +2117,43 @@ function cutRegionPocket(
 }
 
 /**
- * DF1071: the radius (a share of D) of the disc an adaptive piece's part must hold everywhere when
- * its boundary loop fails (`openedPiece`): the passes' minimum cutting radius (ACQ6). A corner
- * relief's lobe, a sharp spike of the tool-centre region, is narrower and falls back alone.
- * Measured on a 40 × 30 dogbone pocket (Ø6.22, 6 mm): 0.1 D 1233 s, 0.25 D 1292 s, 0.5 D 1299 s.
+ * DF1071: the radii (shares of D) of the disc an adaptive piece's part must hold everywhere when
+ * its boundary loop fails (`openedPiece`), tried in order: the passes' minimum cutting radius
+ * (ACQ6), then larger ones. A corner relief's lobe is narrower and falls back alone. DF1322: in
+ * reliefs of 1.2–1.3 R the loop round the smallest opening still reads up to 118°, or that opening
+ * cuts nothing off; the next leaves lobes small enough for a quick entry, the last always did.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#reliefs-larger-than-the-tool-df1322
  */
-export const ADAPTIVE_OPENING = MIN_CUTTING_RADIUS
+export const ADAPTIVE_OPENINGS = [MIN_CUTTING_RADIUS, 0.15, 0.25] as const
+
+/**
+ * DF1322: the first opening (`ADAPTIVE_OPENINGS`) of a piece whose main parts adaptive cuts, as
+ * `plan` measures them (their loops' readings, not the sharpest corner: an opening's tips are arcs
+ * of just its radius). A relief's lobe the opening cut off and that is too narrow itself goes to
+ * the rest. Undefined: none, the piece falls back whole.
+ */
+function splitPiece<P extends { readonly failed: ReadonlyMap<RingNode, AdaptiveFallback> }>(
+  open: (share: number) => AppResult<Opened | undefined>,
+  plan: (main: readonly RingNode[]) => AppResult<P>,
+): AppResult<(Opened & { readonly planned: P }) | undefined> {
+  for (const share of ADAPTIVE_OPENINGS) {
+    const opened = open(share)
+    if (opened.isErr()) return Err(opened.unwrapErr())
+    const o = opened.unwrap()
+    if (o === undefined) continue
+    const got = plan(o.main)
+    if (got.isErr()) return Err(got.unwrapErr())
+    const planned = got.unwrap()
+    const { failed } = planned
+    if (failed.size === o.main.length || [...failed.values()].some((r) => r !== 'narrow')) continue
+    return Ok({
+      main: o.main.filter((n) => !failed.has(n)),
+      rest: [...o.rest, ...[...failed.keys()].map((n) => n.piece)],
+      planned,
+    })
+  }
+  return Ok(undefined)
+}
 
 /** DF1071: a root piece split into what adaptive may cut and the rest (`openedPiece`). */
 interface Opened {
