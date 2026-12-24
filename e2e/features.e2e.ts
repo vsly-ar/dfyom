@@ -240,6 +240,8 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await renderOpen(page, 'hole-on', 'df43')
   await page.keyboard.press('Escape')
   await expect(onList).toBeHidden()
+  // the closed list hands the focus back to its button a moment later: focusing before that is undone
+  await expect(on).toBeFocused()
   // the focused field's part of the section is amber with its value chip
   await inspector
     .getByLabel('Counterbore depth', { exact: true })
