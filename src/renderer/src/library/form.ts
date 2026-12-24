@@ -176,6 +176,7 @@ export function defaultToolValues(
     (kind === 'drilling' ? 'drill' : kind === 'chamfer' ? 'chamferMill' : 'flatEndMill')
   const drill = type === 'drill'
   const chamfer = type === 'chamferMill'
+  const brush = type === 'brush'
   const mm = units === 'mm'
   const [d, re, lcf, oal] = mm
     ? [chamfer ? '12' : '6', '1', drill ? '30' : '20', drill ? '66' : '50']
@@ -192,10 +193,10 @@ export function defaultToolValues(
       prefill?.fluteLength ??
       (chamfer ? slantLength(diameter, angle, units) : qdto('length', lcf, units)),
     overallLength: prefill?.overallLength ?? qdto('length', oal, units),
-    fluteCount: qdto('scalar', '2', units),
+    ...(brush ? {} : { fluteCount: qdto('scalar', '2', units) }),
     pointAngle: qdto('angle', '118', units),
     angle,
-    toolMaterial: 'carbide',
+    ...(brush ? {} : { toolMaterial: 'carbide' as const }),
     presets: [],
     ...(prefill?.tipDiameter === undefined ? {} : { tipDiameter: prefill.tipDiameter }),
   }
@@ -605,6 +606,8 @@ export function withToolType(v: ToolDraft, type: ToolType, units: UnitSystem): T
     cornerRadius: v.cornerRadius ?? qdto('length', units === 'mm' ? '1' : '1/32', units),
     pointAngle: v.pointAngle ?? qdto('angle', '118', units),
     angle,
+    // a brush has no flutes (dropped on save); a cutter that was one gets the usual two
+    ...(type === 'brush' ? {} : { fluteCount: v.fluteCount ?? qdto('scalar', '2', units) }),
   }
 }
 
@@ -626,7 +629,21 @@ export function cleanValues(
   const issues: Issue[] = []
   const notes = values.notes?.trim() === '' ? undefined : values.notes
   if (values.kind === 'tool') {
-    const { cornerRadius, pointAngle, angle, tipDiameter, taperAngle, coating, ...rest } = values
+    const {
+      cornerRadius,
+      pointAngle,
+      angle,
+      tipDiameter,
+      taperAngle,
+      coating,
+      fluteCount,
+      toolMaterial,
+      maxSpeed,
+      wire,
+      wireDiameter,
+      ...rest
+    } = values
+    const brush = values.type === 'brush'
     const name =
       autoName && values.name.trim() === '' ? toolName(values, taken) : values.name.trim()
     return {
@@ -639,7 +656,10 @@ export function cleanValues(
         ...(values.type === 'drill' ? { pointAngle } : {}),
         ...(values.type === 'chamferMill' ? { angle, tipDiameter } : {}),
         ...(values.type === 'taperedBallEndMill' ? { tipDiameter, taperAngle } : {}),
-        ...(coating?.trim() ? { coating: coating.trim() } : {}),
+        ...(!brush && coating?.trim() ? { coating: coating.trim() } : {}),
+        ...(brush
+          ? { presets: [], maxSpeed, wire, wireDiameter }
+          : { fluteCount, ...(toolMaterial === undefined ? {} : { toolMaterial }) }),
       } as ToolDraft,
       issues,
     }

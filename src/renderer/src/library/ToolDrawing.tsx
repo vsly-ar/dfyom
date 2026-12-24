@@ -11,6 +11,8 @@
 // dimension of the focused field is
 // drawn as an amber line, as in the field illustrations; the others stay grey. Decorative for the
 // form (the fields carry the values), so it is an image with a label naming the highlighted one.
+// A brush (DF1360) is a shank, a wider ferrule and its bristles: DC across the bristles, LCF their
+// free length.
 // A legend under it names each ISO symbol it shows ("DC Diameter", DF48).
 // Doc: docs/conventions/ui-library-window.md#layout
 import type { ToolType } from '../../../core/library/tool.dto'
@@ -108,7 +110,13 @@ const TA_R = 40
 /** From the min stickout's line to the max's. */
 const OUT = 34
 
+// brush: the ferrule (half-width CR) from FERRULE to BRISTLE, the bristles below it
+const FERRULE = 118
+const BRISTLE = 142
+
 function body(type: ToolType): string {
+  if (type === 'brush')
+    return `M${X0} ${TOP}H${X1}V${FERRULE}H${AX + CR}V${TIP}H${AX - CR}V${FERRULE}H${X0}Z`
   if (type === 'taperedBallEndMill') {
     const tx = round(TANGENT.x)
     const lx = round(2 * AX - TANGENT.x)
@@ -173,15 +181,24 @@ export function ToolDrawing({
   const tip = tipY(type)
   const chamfer = type === 'chamferMill'
   const tapered = type === 'taperedBallEndMill'
+  const brush = type === 'brush'
   const rounding = type === 'cornerRoundingMill'
+  /** The head is wider than the shank. */
+  const wide = chamfer || rounding || brush
   // the min stickout line (the max's is OUT further right): beside the shank, or beside a chamfer
   // mill's wider head (a tapered ball's clears the taper angle's label)
-  const sx = chamfer || rounding ? AX + CR + 30 : tapered ? X1 + 30 : X1 + 20
+  const sx = wide ? AX + CR + 30 : tapered ? X1 + 30 : X1 + 20
   // a tapered ball's flutes end where the cone meets the shank; a corner rounding end mill's
   // cut on its head
-  const lcfTop = tapered ? TCONE : rounding ? HEAD : FLUTE
+  const lcfTop = brush ? BRISTLE : tapered ? TCONE : rounding ? HEAD : FLUTE
   const legendName = (d: ToolDimension) =>
-    tapered ? (T.taperedLegend[d] ?? T[d]) : rounding ? (T.roundingLegend[d] ?? T[d]) : T[d]
+    brush && d === 'fluteLength'
+      ? T.bristleLength
+      : tapered
+        ? (T.taperedLegend[d] ?? T[d])
+        : rounding
+          ? (T.roundingLegend[d] ?? T[d])
+          : T[d]
   const name =
     focused === undefined ? undefined : (libraryMessages.tool.drawingNames[focused] ?? S[focused])
   const helix = [0, 20, 40, 60, 80]
@@ -204,6 +221,13 @@ export function ToolDrawing({
           <path className={styles['flutes']} d={`M${AX + 8} ${CONE}L${AX + 2} ${CTIP}`} />
         ) : rounding ? (
           <path className={styles['flutes']} d={`M${AX + 14} ${HEAD + 4}L${AX + 6} ${RY + 4}`} />
+        ) : brush ? (
+          <path
+            className={styles['flutes']}
+            d={`M${AX - CR} ${BRISTLE}H${AX + CR}${[-16, -10, -4, 4, 10, 16]
+              .map((x) => `M${AX + x} ${BRISTLE}V${TIP}`)
+              .join('')}`}
+          />
         ) : tapered ? (
           <path
             className={styles['flutes']}
@@ -256,7 +280,7 @@ export function ToolDrawing({
           anchor="start"
         >
           <path
-            d={`M${X1 + 4} ${COLLET_MIN}H${sx + 4}M${sx} ${COLLET_MIN}V${tip}M${sx - (chamfer || tapered || rounding ? 4 : 16)} ${tip}H${sx + 4}`}
+            d={`M${X1 + 4} ${COLLET_MIN}H${sx + 4}M${sx} ${COLLET_MIN}V${tip}M${sx - (wide || tapered ? 4 : 16)} ${tip}H${sx + 4}`}
           />
         </Dim>
         <Dim
@@ -274,7 +298,7 @@ export function ToolDrawing({
             d={`M${X0} ${TOP - 3}V${TOP - 12}M${X1} ${TOP - 3}V${TOP - 12}M${X0} ${TOP - 8}H${X1}`}
           />
         </Dim>
-        {chamfer || rounding ? (
+        {wide ? (
           // DC: the width at the top of the cone, dimensioned below the tool as for the other types
           <Dim id="diameter" focused={focused} label={S.diameter} lx={AX} ly={tip + 34}>
             <path

@@ -57,6 +57,15 @@ export const ballEndMill = (diameter: number): ToolpathTool => ({
 })
 
 /** EB6: a corner rounding end mill: DC, its concave radius, its pilot Ø. */
+/** An end brush (docs/architecture/library.md#brush): `bristles` mm free below the ferrule. */
+export const brush = (diameter: number, bristles = 20): ToolpathTool => ({
+  id: `br${diameter}`,
+  type: 'brush',
+  diameter,
+  cornerRadius: 0,
+  fluteLength: bristles,
+})
+
 export const cornerRoundingMill = (
   diameter: number,
   roundRadius: number,

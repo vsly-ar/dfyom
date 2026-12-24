@@ -33,6 +33,7 @@ const TYPE_NAMES: Readonly<Record<ToolpathTool['type'], string>> = {
   chamferMill: 'chamfer mill',
   taperedBallEndMill: 'tapered ball end mill',
   cornerRoundingMill: 'corner rounding end mill',
+  brush: 'brush',
 }
 
 export function programTool(t: ToolpathTool): ProgramTool {

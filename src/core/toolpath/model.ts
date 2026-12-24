@@ -223,6 +223,7 @@ export interface Toolpath {
   readonly planOperationId: string
   /** Tool snapshot id. */
   readonly tool: string
+  /** rpm; 0: off, which only a brush may be (docs/modes/surface-finish.md#the-spindle-stays-off). */
   readonly spindleSpeed: number
   readonly passes: readonly Pass[]
   readonly stats: ToolpathStats
@@ -311,6 +312,7 @@ export type ToolpathToolType =
   | 'chamferMill'
   | 'taperedBallEndMill'
   | 'cornerRoundingMill'
+  | 'brush'
 
 /** The plan's tool copy, reduced to float64 mm (and degrees for `pointAngle`). */
 export interface ToolpathTool {

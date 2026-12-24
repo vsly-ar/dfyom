@@ -15,7 +15,7 @@ import type {
   ProbeKind,
   Rigidity,
 } from '../../../core/library/machine.dto'
-import type { ToolMaterial, ToolType } from '../../../core/library/tool.dto'
+import type { BrushWire, ToolMaterial, ToolType } from '../../../core/library/tool.dto'
 import type { HelpTip } from '../ui/info/help-tip'
 import type { BaseType, SurfaceType, WorkholdingType } from '../../../core/library/workholding.dto'
 
@@ -364,6 +364,28 @@ const toolTips = {
     typical: '3.175 mm (1/8″) · 6 mm · 6.35 mm (1/4″)',
     unset: 'the cutting diameter',
     more: { article: 'shank-diameter' },
+  },
+  bristleLength: {
+    what: 'The free length of the bristles, from the ferrule to their tips: how far the brush may be pressed counts from it.',
+    typical: '10–25 mm on a 12 mm end brush',
+    more: { article: 'library-tool', anchor: 'brush' },
+  },
+  wire: {
+    what: 'What the bristles are: carbon steel leaves specks in aluminium and stainless that rust.',
+    typical: 'Stainless (aluminium) · brass (soft metal)',
+    unset: 'no material warning',
+    more: { article: 'library-tool', anchor: 'brush' },
+  },
+  wireDiameter: {
+    what: 'The thickness of one wire: twice as thick is sixteen times as stiff, so it sets the estimated force.',
+    typical: '0.1–0.3 mm',
+    unset: 'the force is estimated for 0.15 mm',
+    more: { article: 'library-tool', anchor: 'brush' },
+  },
+  maxSpeed: {
+    what: 'The fastest the maker lets it turn: past it wires fly off. A finish never turns it faster.',
+    unset: 'the brush runs with the spindle off only',
+    more: { article: 'library-tool', anchor: 'brush' },
   },
   fluteCount: {
     what: 'Number of cutting edges: feed = [[chip-load|chip load]] × flutes × rpm.',
@@ -1003,14 +1025,18 @@ export const libraryMessages = {
       chamferMill: 'Chamfer mill',
       taperedBallEndMill: 'Tapered ball end mill',
       cornerRoundingMill: 'Corner rounding end mill',
+      brush: 'Brush',
     } satisfies Record<ToolType, string>,
     /** The chamfer mill type's hint: one type for chamfer mills and V-bits (H-F, task U4). */
     chamferHint: 'Also V-bits: a 90° V-bit is a 90° chamfer mill.',
+    /** DF1360: what a brush is for. */
+    brushHint: 'For a brushed surface finish only: it cuts nothing.',
     /** Search aliases per type (the item list's search, task U4). */
     typeAliases: {
       chamferMill: ['v-bit', 'vbit', 'v bit', 'chamfer'],
       taperedBallEndMill: ['tapered', 'taper', 'carving'],
       cornerRoundingMill: ['round-over', 'roundover', 'fillet', 'corner rounding'],
+      brush: ['wire brush', 'end brush', 'bristle'],
     } as Partial<Record<ToolType, readonly string[]>>,
     tipPointed: '0: pointed',
     /** EB7: a corner rounding end mill's fields (proposal-edge-finishes.md § Toolpaths and tools). */
@@ -1026,6 +1052,7 @@ export const libraryMessages = {
       chamferMill: 'Chamfer',
       taperedBallEndMill: 'Tapered ball',
       cornerRoundingMill: 'Corner rounding',
+      brush: 'Brush',
     } satisfies Record<ToolType, string>,
     diameter: 'Diameter',
     cornerRadius: 'Corner radius',
@@ -1048,6 +1075,18 @@ export const libraryMessages = {
       /** The Details summary: "ER16 nut holder", "Measured holder". */
       summary: (label: string) => `${label} holder`,
     },
+    /** A brush's fields (docs/architecture/library.md#brush). */
+    bristleLength: 'Bristle length',
+    wire: 'Bristles',
+    wires: {
+      stainless: 'Stainless steel',
+      brass: 'Brass',
+      carbonSteel: 'Carbon steel',
+      nylon: 'Nylon',
+    } satisfies Record<BrushWire, string>,
+    wireDiameter: 'Wire diameter',
+    maxSpeed: 'Max speed',
+    maxSpeedNone: 'Unknown',
     fluteCount: 'Flutes',
     pointAngle: 'Point angle',
     angle: 'Included angle',

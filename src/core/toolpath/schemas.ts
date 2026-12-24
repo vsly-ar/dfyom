@@ -238,6 +238,7 @@ export const ToolpathToolSchema = exactSchema<ToolpathTool>()(
       'chamferMill',
       'taperedBallEndMill',
       'cornerRoundingMill',
+      'brush',
     ]),
     diameter: z.number(),
     cornerRadius: z.number(),

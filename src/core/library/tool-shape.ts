@@ -78,6 +78,8 @@ function arc(cr: number, cz: number, r: number, a0: number, a1: number): Profile
 /** The cutting end by type: from (0, 0) up to the point where it reaches the radius R. */
 function cuttingEnd(t: ToolShapeInput, R: number): ProfilePoint[] {
   switch (t.type) {
+    // a brush at rest: its bristles as one block, the ferrule and shank above
+    case 'brush':
     case 'flatEndMill':
       return [
         [0, 0],

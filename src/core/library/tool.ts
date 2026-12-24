@@ -5,8 +5,8 @@
  * Machine limits and the calculator (task 2.12) are not here: plan mode checks them.
  */
 import { construct, invariants } from '../../shared/model'
-import { collect, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
-import type { Quantity } from '../quantity/quantity'
+import { collect, fail, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
+import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import {
   checkKind,
@@ -28,6 +28,7 @@ import {
   COATING_MAX,
   PRESET_NAME_MAX,
   TAPER_ANGLE,
+  type BrushWire,
   type CuttingPresetDTO,
   type ToolMaterial,
   type ToolType,
@@ -138,6 +139,7 @@ export interface ToolProps {
   /** The farthest in it can go; None = computed (`stickoutRange`). */
   readonly minStickout: Option<Quantity>
   readonly shankDiameter: Option<Quantity>
+  /** 1 for a brush, which has none: neither given nor stored there. */
   readonly fluteCount: Quantity
   /** Drill only. */
   readonly pointAngle: Option<Quantity>
@@ -164,9 +166,33 @@ export interface ToolProps {
    */
   readonly maxFeedRate: Option<Quantity>
   readonly maxPlungeRate: Option<Quantity>
+  /** Brush only (docs/architecture/library.md#brush): the maker's speed limit, None = unknown. */
+  readonly maxSpeed: Option<Quantity>
+  readonly wire: Option<BrushWire>
+  readonly wireDiameter: Option<Quantity>
 }
 
+/** The props `Tool.create` takes as None when left out. */
+type LateProps =
+  'minStickout' | 'maxFeedRate' | 'maxPlungeRate' | 'maxSpeed' | 'wire' | 'wireDiameter'
+
 const TWO = Rational.int(2n)
+
+/** NOF: every type but a brush needs one; a brush has none and counts as 1 (library.md#brush). */
+function fluteCountFromDTO(dto: ToolValuesDTO): AppResult<Quantity> {
+  const { fluteCount, type } = dto
+  if (type !== 'brush' && fluteCount !== undefined) return quantityFromDTO(fluteCount, 'fluteCount')
+  if (type === 'brush' && fluteCount === undefined)
+    return Quantity.parse('1', { kind: 'scalar', defaultUnit: '1' })
+  return fail('model.invariant', 'Tool: invalid flute count', {
+    where: 'Tool',
+    issues: [
+      type === 'brush'
+        ? { path: ['fluteCount'], rule: 'notAllowed', message: 'a brush has no flutes' }
+        : { path: ['fluteCount'], rule: 'required', message: 'is required (a brush has none)' },
+    ],
+  })
+}
 
 /** A tapered ball end mill's cone, measured up from the tip (mm). */
 export interface TaperHeights {
@@ -246,6 +272,9 @@ export class Tool implements ToolProps {
     readonly presets: readonly CuttingPreset[],
     readonly maxFeedRate: Option<Quantity>,
     readonly maxPlungeRate: Option<Quantity>,
+    readonly maxSpeed: Option<Quantity>,
+    readonly wire: Option<BrushWire>,
+    readonly wireDiameter: Option<Quantity>,
   ) {
     invariants('Tool', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -423,6 +452,31 @@ export class Tool implements ToolProps {
       if (maxPlungeRate.isSome())
         checkPositive(c, ['maxPlungeRate'], maxPlungeRate.unwrap(), 'feedRate')
 
+      // docs/architecture/library.md#brush
+      if (type === 'brush') {
+        c.check(presets.length === 0, ['presets'], 'notAllowed', 'a brush has no cutting presets')
+        if (maxSpeed.isSome()) checkPositive(c, ['maxSpeed'], maxSpeed.unwrap(), 'spindleSpeed')
+        if (
+          wireDiameter.isSome() &&
+          checkKind(c, ['wireDiameter'], wireDiameter.unwrap(), 'length') &&
+          diameter.kind === 'length'
+        )
+          c.check(
+            wireDiameter.unwrap().exact.compare(Rational.ZERO) > 0 &&
+              lessThan(wireDiameter.unwrap(), diameter),
+            ['wireDiameter'],
+            'range',
+            'must be greater than 0 and less than the brush diameter',
+            { min: 0, max: diameter.canonical, actual: wireDiameter.unwrap().canonical },
+          )
+      } else
+        for (const [field, value] of [
+          ['maxSpeed', maxSpeed.isNone()],
+          ['wire', wire.isNone()],
+          ['wireDiameter', wireDiameter.isNone()],
+        ] as const)
+          c.check(value, [field], 'notAllowed', 'is only stored for a brush')
+
       // Cross-field rules (kinds compared only when both are lengths).
       const lengths = (...qs: Quantity[]) => qs.every((q) => q.kind === 'length')
       if (lengths(fluteLength, overallLength))
@@ -479,8 +533,7 @@ export class Tool implements ToolProps {
   }
 
   static create(
-    p: Omit<ToolProps, 'minStickout' | 'maxFeedRate' | 'maxPlungeRate'> &
-      Partial<Pick<ToolProps, 'minStickout' | 'maxFeedRate' | 'maxPlungeRate'>>,
+    p: Omit<ToolProps, LateProps> & Partial<Pick<ToolProps, LateProps>>,
   ): AppResult<Tool> {
     return construct(
       'Tool',
@@ -507,6 +560,9 @@ export class Tool implements ToolProps {
           [...p.presets],
           p.maxFeedRate ?? None,
           p.maxPlungeRate ?? None,
+          p.maxSpeed ?? None,
+          p.wire ?? None,
+          p.wireDiameter ?? None,
         ),
     )
   }
@@ -526,7 +582,7 @@ export class Tool implements ToolProps {
       stickout: optionalQuantityFromDTO(dto.stickout, 'maxStickout'),
       minStickout: optionalQuantityFromDTO(dto.minStickout, 'minStickout'),
       shankDiameter: optionalQuantityFromDTO(dto.shankDiameter, 'shankDiameter'),
-      fluteCount: quantityFromDTO(dto.fluteCount, 'fluteCount'),
+      fluteCount: fluteCountFromDTO(dto),
       pointAngle: optionalQuantityFromDTO(dto.pointAngle, 'pointAngle'),
       angle: optionalQuantityFromDTO(dto.angle, 'angle'),
       tipDiameter: optionalQuantityFromDTO(dto.tipDiameter, 'tipDiameter'),
@@ -538,6 +594,8 @@ export class Tool implements ToolProps {
       presets,
       maxFeedRate: optionalQuantityFromDTO(dto.maxFeedRate, 'maxFeedRate'),
       maxPlungeRate: optionalQuantityFromDTO(dto.maxPlungeRate, 'maxPlungeRate'),
+      maxSpeed: optionalQuantityFromDTO(dto.maxSpeed, 'maxSpeed'),
+      wireDiameter: optionalQuantityFromDTO(dto.wireDiameter, 'wireDiameter'),
     }).andThen((q) =>
       Tool.create({
         name: dto.name,
@@ -545,6 +603,7 @@ export class Tool implements ToolProps {
         type: dto.type,
         toolMaterial: toOption(dto.toolMaterial),
         coating: toOption(dto.coating),
+        wire: toOption(dto.wire),
         ...q,
       }),
     )
@@ -600,7 +659,7 @@ export class Tool implements ToolProps {
       ...optionalQuantityDTO('stickout', this.stickout),
       ...optionalQuantityDTO('minStickout', this.minStickout),
       ...optionalQuantityDTO('shankDiameter', this.shankDiameter),
-      fluteCount: this.fluteCount.toDTO(),
+      ...(this.type === 'brush' ? {} : { fluteCount: this.fluteCount.toDTO() }),
       ...optionalQuantityDTO('pointAngle', this.pointAngle),
       ...optionalQuantityDTO('angle', this.angle),
       ...optionalQuantityDTO('tipDiameter', this.tipDiameter),
@@ -611,6 +670,9 @@ export class Tool implements ToolProps {
       presets: this.presets.map((p) => p.toDTO()),
       ...optionalQuantityDTO('maxFeedRate', this.maxFeedRate),
       ...optionalQuantityDTO('maxPlungeRate', this.maxPlungeRate),
+      ...optionalQuantityDTO('maxSpeed', this.maxSpeed),
+      ...optionalField('wire', this.wire),
+      ...optionalQuantityDTO('wireDiameter', this.wireDiameter),
     } as ToolValuesDTO
   }
 

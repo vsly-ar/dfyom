@@ -17,6 +17,8 @@ export const TOOL_TYPES = [
   // EB6 (proposal-edge-finishes.md § Toolpaths and tools): a fillet's one-pass tool; library
   // tools only (sizes vary by maker, EBQ9)
   'cornerRoundingMill',
+  // docs/architecture/library.md#brush (DF1360): the brushed finish only, never a cutting tool
+  'brush',
 ] as const
 export type ToolType = (typeof TOOL_TYPES)[number]
 
@@ -43,6 +45,10 @@ export const CHAMFER_MILL_ANGLE = { min: 10, max: 150 } as const
 /** Taper angle per side of a tapered ball end mill (docs/modes/tapered-ball-nose.md#tool-model, Q150). */
 export const TAPER_ANGLE = { min: 0.5, max: 30 } as const
 
+/** A brush's bristles (docs/architecture/library.md#brush). */
+export const BRUSH_WIRES = ['stainless', 'brass', 'carbonSteel', 'nylon'] as const
+export type BrushWire = (typeof BRUSH_WIRES)[number]
+
 export const TOOL_MATERIALS = ['carbide', 'hss', 'other'] as const
 export type ToolMaterial = (typeof TOOL_MATERIALS)[number]
 
@@ -61,7 +67,7 @@ export const CuttingPresetDtoSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Speed, feed, plunge, stepdown follow calculator on each save (needs materialClass; false: your own); plans adapt them to their machine',
+      'Speed, feed, plunge, stepdown follow calculator on each save (needs materialClass; false: your own)',
     ),
 })
 export type CuttingPresetDTO = z.output<typeof CuttingPresetDtoSchema>
@@ -73,9 +79,7 @@ export const ToolValuesDtoSchema = z.object({
   diameter: quantityDto('length').describe('DC'),
   cornerRadius: quantityDto('length')
     .optional()
-    .describe(
-      'RE: bull nose (0 < RE < DC/2; flat 0, ball DC/2 derived); cornerRoundingMill its concave R',
-    ),
+    .describe('RE: bull nose (< DC/2); cornerRoundingMill its concave R'),
   fluteLength: quantityDto('length').describe('LCF'),
   overallLength: quantityDto('length').describe('OAL > LCF'),
   // the MAX stickout: the file keeps its old name (DF945 TSQ4), everything else says `maxStickout`
@@ -83,7 +87,7 @@ export const ToolValuesDtoSchema = z.object({
   stickout: quantityDto('length').optional().describe('Farthest out of collet'),
   minStickout: quantityDto('length').optional().describe('Farthest in'),
   shankDiameter: quantityDto('length').optional(),
-  fluteCount: quantityDto('scalar').describe('NOF: whole number ≥ 1'),
+  fluteCount: quantityDto('scalar').optional().describe('NOF; not a brush'),
   pointAngle: quantityDto('angle').optional().describe('SIG: drill only, 0° < SIG < 180°'),
   angle: quantityDto('angle').optional().describe('Included angle: chamferMill only, 10°–150°'),
   taperAngle: quantityDto('angle')
@@ -92,7 +96,7 @@ export const ToolValuesDtoSchema = z.object({
   tipDiameter: quantityDto('length')
     .optional()
     .describe(
-      'chamferMill (absent = pointed), taperedBallEndMill (ball Ø, required), cornerRoundingMill (pilot): 0 ≤ tip < DC',
+      'chamferMill (absent = pointed), taperedBallEndMill (ball Ø), cornerRoundingMill (pilot): < DC',
     ),
   toolMaterial: z.enum(TOOL_MATERIALS).optional(),
   coating: z.string().max(COATING_MAX).optional(),
@@ -101,6 +105,10 @@ export const ToolValuesDtoSchema = z.object({
   // DF860: hard caps (docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860)
   maxFeedRate: quantityDto('feedRate').optional().describe('Cap on every feed'),
   maxPlungeRate: quantityDto('feedRate').optional(),
+  // brush only (docs/architecture/library.md#brush)
+  maxSpeed: quantityDto('spindleSpeed').optional(),
+  wire: z.enum(BRUSH_WIRES).optional(),
+  wireDiameter: quantityDto('length').optional(),
   presets: z.array(CuttingPresetDtoSchema).default([]),
 })
 export type ToolValuesDTO = z.output<typeof ToolValuesDtoSchema>

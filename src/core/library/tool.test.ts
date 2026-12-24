@@ -186,6 +186,27 @@ describe('Tool', () => {
     ).toBe('taperedBallEndMill')
   })
 
+  it('a brush has no flutes and no presets; every other type needs its flutes', () => {
+    const { fluteCount, presets: _, ...rest } = flat()
+    const own = { ...rest, type: 'brush' as const, presets: [] }
+    expect(expectOk(load(own)).toDTO()).toEqual(own)
+    const full = {
+      ...own,
+      maxSpeed: rpm('4500'),
+      wire: 'stainless' as const,
+      wireDiameter: len('0.15'),
+    }
+    expect(expectOk(load(full)).toDTO()).toEqual(full)
+    expect(issues({ ...own, fluteCount })).toEqual([['fluteCount', 'notAllowed']])
+    expect(issues({ ...own, presets: [preset] })).toEqual([['presets', 'notAllowed']])
+    expect(issues({ ...own, wireDiameter: len('6') })).toEqual([['wireDiameter', 'range']])
+    expect(issues({ ...rest, presets: [] })).toEqual([['fluteCount', 'required']])
+    expect(issues({ ...flat(), maxSpeed: rpm('4500'), wire: 'brass' })).toEqual([
+      ['maxSpeed', 'notAllowed'],
+      ['wire', 'notAllowed'],
+    ])
+  })
+
   it('checks lengths and the flute count', () => {
     expect(
       issues({

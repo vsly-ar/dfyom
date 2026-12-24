@@ -36,6 +36,30 @@ A **surface finish** gives a flat face a look and leaves it where it is. It has 
 
 A plan that has the decorative pass keeps it and its values. **Add pass** no longer offers it, and `plan.operation.update` refuses to add one (rule `notForOperation`): add a surface finish.
 
+## Brushed
+
+Status of this section: the tool and the program with the spindle off are implemented (FP5, DF1360); the operation follows. Physics, sources and the force estimate: [proposal § Brushing](../plans/proposal-facing-patterns.md#brushing).
+
+A wire **brush** dragged over the face in straight strokes leaves a grain. It takes next to nothing off, so the surface's Z, and all that is worked out from it, stays.
+
+### The brush
+
+Tool type `brush`, an end brush: its fields are in [library.md](../architecture/library.md#brush). It is offered for a brushed finish and for nothing else.
+
+**Touching off:** Z0 is the free bristle tips just touching, by hand: lower the brush with the spindle off until a sheet of paper under it drags. Never on a tool setter or a touch plate: bristles bend before the plate moves, and steel wire closes the circuit early or late.
+
+### The spindle stays off
+
+The rule belongs to the **brush's stretch of the program** (its tool change up to the next), never to a setting:
+
+- A toolpath with `spindleSpeed: 0` means off, and only a `brush` may have it. `toMachiningProgram` refuses it for any other tool.
+- The stretch opens with `M5` and holds no `M3`. The next tool always gets its own `M3`, whatever ran before.
+- The post refuses a feed with the spindle off for every other tool, as before, and for a brush only if its tool change is what stopped it.
+- A hand-switched spindle: the program pauses with "Stop the spindle" before the brush moves, also when it is the first tool.
+- Resume, start at a line and feed-hold keep the spindle as the stretch has it ([recovery](run-recovery.md)): off.
+- The virtual machine reports a cutting tool in material with the spindle off, as before; bristles in contact are no cut and raise nothing.
+- A brush with a speed runs like any tool, up to its own **max speed**. A machine that cannot turn that slowly is an error: the speed is never raised to the spindle's minimum.
+
 ## Checks
 
 | Rule                   | Severity | When                                                                                                                                                                                |

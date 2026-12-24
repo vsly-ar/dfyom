@@ -38,6 +38,7 @@ export const TOOL_TYPE_LABEL: Record<ToolType, string> = {
   chamferMill: 'chamfer mill',
   taperedBallEndMill: 'tapered ball end mill',
   cornerRoundingMill: 'corner rounding end mill',
+  brush: 'brush',
 }
 
 /** Issues of a generalized tool's values (paths relative to the tool); none = valid. */

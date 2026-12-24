@@ -91,12 +91,7 @@ export type PassFeedsArgs = z.output<typeof PassFeedsArgSchema>
 
 export const PassArgSchema = z.object({
   id: z.string().min(1).max(200).optional().describe('Pass id (plan_get setups[].passes)'),
-  type: z
-    .enum(PASS_TYPES)
-    .optional()
-    .describe(
-      'Without id: its pass of this type (a removed walls returns); neither: its cutting pass',
-    ),
+  type: z.enum(PASS_TYPES).optional().describe('Names it without id; neither: its cutting pass'),
   enabled: z.boolean().optional(),
   params: Values.optional(),
   override: Values.nullable()
