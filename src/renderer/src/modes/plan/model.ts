@@ -1122,6 +1122,14 @@ export function shownStrategyKeys(
 ): StrategyKey[] {
   const entry = resolved['entry']
   const cycle = resolved['cycle']
+  /** FP1–FP3: a covering floor pattern's own params with that pattern alone. */
+  const coverKey = (key: StrategyKey): boolean => {
+    if (key === 'floorPattern') return resolved['floorAllowance'] !== undefined
+    if (key === 'angle' || key === 'angle2') return resolved['floorPattern'] === 'crosshatch'
+    if (key === 'centreX' || key === 'centreY') return resolved['floorPattern'] === 'rings'
+    if (key === 'morph') return resolved['floorPattern'] === 'outlineRings'
+    return true
+  }
   const applies = (key: StrategyKey): boolean => {
     switch (kind) {
       case 'pocket':
@@ -1139,7 +1147,7 @@ export function shownStrategyKeys(
         if (key === 'breakthrough') return through
         // AC4b: both ways with adaptive clearing only
         if (key === 'bothWays') return resolved['clearing'] === 'adaptive'
-        return true
+        return coverKey(key)
       case 'profile':
         if (key === 'breakthrough') return through
         // AC7: both ways with adaptive clearing only (as a pocket's)
@@ -1177,13 +1185,8 @@ export function shownStrategyKeys(
         // PW6, DF1002: the floor pass's allowance and pattern with the floor pass
         if (key === 'floorAllowance' || key === 'floorPattern')
           return resolved['floorAllowance'] !== undefined
-        // FP1: a covering floor pattern's alone
-        if (key === 'angle' || key === 'angle2' || key === 'bothWays')
-          return resolved['floorPattern'] === 'crosshatch'
-        // FP2
-        if (key === 'centreX' || key === 'centreY') return resolved['floorPattern'] === 'rings'
-        if (key === 'morph') return resolved['floorPattern'] === 'outlineRings'
-        return true
+        if (key === 'bothWays') return resolved['floorPattern'] === 'crosshatch'
+        return coverKey(key)
       case 'mark':
         // DF234 LZ7: only its laser pass's (shown with the pass)
         return false

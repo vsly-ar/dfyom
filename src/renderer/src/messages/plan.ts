@@ -2287,6 +2287,7 @@ export const planMessages = {
     finishPattern: 'Finish pattern',
     finishPatterns: {
       lines: 'Lines',
+      offset: 'Offset',
       crosshatch: 'Crosshatch',
       rings: 'Rings',
       outlineRings: 'Outline rings',
@@ -2414,9 +2415,9 @@ export const planMessages = {
         more: { article: 'onion-skin', anchor: 'skin-pass' },
       },
       finishPattern: {
-        what: 'The marks the face is finished with. Crosshatch needs the face open all around.',
+        what: 'The marks the face or floor is finished with. Along a wall one contour stays visible.',
         why: 'The look depends on tram, tool and material: cut a test piece.',
-        typical: 'Lines (default)',
+        typical: 'Lines, in a pocket Offset (default)',
         more: { article: 'pass-strategy', anchor: 'finish-pattern' },
       },
       floorTool: {

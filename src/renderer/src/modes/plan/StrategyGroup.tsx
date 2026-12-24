@@ -204,7 +204,10 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
-function isThrough(plan: PlanDTO, view: PlanOperationView): boolean {
+export function isThrough(
+  plan: PlanDTO,
+  view: Pick<PlanOperationView, 'designOperationIds'>,
+): boolean {
   const design = plan.design.part.operations.find((o) => o.id === view.designOperationIds[0])
   // a through profile has no depth (a blind `on` groove stops at its depth: no breakthrough)
   if (design?.kind === 'profile') return (design as { depth?: unknown }).depth === undefined

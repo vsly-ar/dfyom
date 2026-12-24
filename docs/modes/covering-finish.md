@@ -2,11 +2,11 @@
 
 Status: accepted (2026-12-24, slices FP1–FP3 and FP6, DF1356–DF1358, DF1361) · Proposal: [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md) · Code: [`passes/cover.ts`](../../src/core/plan/passes/cover.ts), [`cover-findings.ts`](../../src/core/plan/cover-findings.ts), [`requests/cover.ts`](../../src/core/toolpath/requests/cover.ts), [`toolpath/cover.ts`](../../src/core/toolpath/cover.ts)
 
-A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-levels-own-pattern-df1002) cuts the whole face down to its size in crosshatch or rings instead of rows. It is a value of the floor pass's own **`floorPattern`**, next to `zigzag` and `oneWay`: `crosshatch`, `rings`, `outlineRings`.
+A pattern as the finish of a facing or a [pocket's floor](#on-a-pockets-floor): its [floor pass](plan-v0.1.md#the-floor-levels-own-pattern-df1002) cuts the whole face down to its size in crosshatch or rings instead of rows. It is a value of the floor pass's own **`floorPattern`**, next to `zigzag` and `oneWay`: `crosshatch`, `rings`, `outlineRings`.
 
 ## Size
 
-- **Leave** (`floorAllowance`; with a covering pattern 0.05 mm by default, 0.02–0.3, less than the facing's depth): the facing's levels stop this far above the face and the pattern cuts at the face, as every floor pass does.
+- **Leave** (`floorAllowance`; with a covering pattern 0.05 mm by default, 0.02–0.3, less than the depth): the facing's levels stop this far above the face and the pattern cuts at the face, as every floor pass does.
 - The leave belongs to the floor pass. Switched off, deleted or set to rows, the facing cuts to the face by itself.
 - A pattern the plan refuses is an error on the facing: nothing of it is generated until the pattern is changed.
 - The leave never stays behind. What the pattern's tool cannot reach but the clearing's can, the clearing itself cuts to size ([beside walls](#beside-walls-and-clamps)).
@@ -75,6 +75,21 @@ What the clearing's tool cannot enter (inside corners, gaps) stands too, so a sm
 - **Under a clamp** nothing is cut: the stock stays there as high as the clearing leaves it. The check `plan.workholding.unmachined` names the clamp and the area. The clearing goes round it [as without a pattern](workholding.md#keep-out-in-toolpaths), with an overshoot of at least the reach.
 - **A larger floor tool** does not reach as far into corners and narrow places as the clearing's. The clearing cuts those places to size in a level of its own; the note `coverRest` gives their area.
 
+## On a pocket's floor
+
+FP6. The floor pass of a blind pocket takes the same `floorPattern`; without one its rows are the offset rings of a pocket.
+
+- **Order** as always: clearing, walls, floor. Clearing and walls stop the leave above the floor; the pattern and its contour are the pass **Floor**.
+- **Walls** stand all round: the pattern keeps off them as [above](#beside-walls-and-clamps), islands too, and one contour runs along the pocket's wall and round every island at the size of the wall. It takes the leave and, over that height, the walls' allowance.
+- **An open side** at the stock's edge is run past as on a facing, without a contour there. One that opens into the waste of a framed part gets the contour, since the waste stands.
+- **Corner radius**: the tool's own stays along the wall, as after every floor pass. A pocket with a floor radius takes a bull nose with that radius ([tools](plan-v0.1.md)); the contour forms the fillet and the pattern covers the flat floor inside it with the flat end.
+- **Clamps** in the pocket are gone round, as on a face.
+- **Down** to the floor: rapid to 2 mm above what the pocket's own levels have cleared, then as beside a wall.
+- Crosshatch rows run **both ways**: `bothWays` in a pocket is its adaptive clearing's.
+- **No tool of its own**: the floor pass of a pocket cuts with the pocket's tool (`floorTool`).
+- **Switched off, deleted or set to Offset**, the pocket comes to its depth as without a pattern.
+- A [surface finish](surface-finish.md) on the same floor comes after every cut and gives the look; the floor pattern still cuts to size below it. No finding.
+
 ## Feeds
 
 Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cutting values, with the leave as the stepdown and the stepover above, and the floor pass's own entries over them. The material, holder and engagement checks read it as the cutting pass it is.
@@ -89,29 +104,27 @@ Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cut
 
 ## In Plan
 
-- **Finish pattern** is in the facing's own parameters (its pass **Facing**) and in the group of its pass **Floor**: small pictures drawn by the pattern's own generator, the name under each. **Lines** is the facing's rows.
+- **Finish pattern** is in the facing's own parameters (its pass **Facing**; a pocket's: **Clearing**) and in the group of its pass **Floor**: small pictures drawn by the pattern's own generator, the name under each. **Lines** is the facing's rows, **Offset** a pocket's rings.
 - A pattern adds the floor pass, or switches it on, and is set in one command, so one undo takes it back. An entered floor allowance outside the pattern's range goes back to the default. Lines sets the rows of a new facing again: one way in metal, else as the clearing.
-- With a covering pattern the group **Floor** follows with all of its settings: Floor tool, Stepover, Floor allowance (the leave), then the pattern's own: Angle and Second angle, with Both ways under More, Centre X and Centre Y, or Morph. With a tool of its own also Stickout and Z from.
+- With a covering pattern the group **Floor** follows with all of its settings: Floor tool (a facing's only), Stepover, Floor allowance (the leave), then the pattern's own: Angle and Second angle, with Both ways under More, Centre X and Centre Y, or Morph. With a tool of its own also Stickout and Z from.
 - Speed and feeds of the floor pass are in its **Floor feeds** group; a pass with its own tool shows the values of its own run.
 - The drawing shows the pass with its own tool as a roughing pass is shown: its own toolpath.
 
 ## When it is refused
 
-Errors (`plan.check`) on the facing.
+Errors (`plan.check`) on the facing or pocket.
 
-| Rule            | When                                                                                            |
-| --------------- | ----------------------------------------------------------------------------------------------- |
-| `coverRoom`     | The tool fits nowhere on the face between what stands                                           |
-| `coverFace`     | The face is sloped, on a tilted plane or cut in tiles                                           |
-| `coverTool`     | The tool has no flat end                                                                        |
-| `coverLeave`    | The leave is outside 0.02–0.3 mm, or not less than the facing's depth                           |
-| `coverStepover` | The stepover is over 90 % of the flat Ø                                                         |
-| `coverAngles`   | The two angles are less than 15° apart                                                          |
-| `coverCentre`   | The rings' centre is moved more than 1000 mm (a larger radius loses accuracy in the controller) |
+| Rule            | When                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `coverRoom`     | The tool fits nowhere on the face between what stands, or a pocket has no room for the pattern inside its contour |
+| `coverFace`     | The face or floor is sloped, on a tilted plane or cut in tiles; a through pocket (`throughFloor` too)             |
+| `coverTool`     | The tool has no flat end                                                                                          |
+| `coverLeave`    | The leave is outside 0.02–0.3 mm, or not less than the facing's depth                                             |
+| `coverStepover` | The stepover is over 90 % of the flat Ø                                                                           |
+| `coverAngles`   | The two angles are less than 15° apart                                                                            |
+| `coverCentre`   | The rings' centre is moved more than 1000 mm (a larger radius loses accuracy in the controller)                   |
 
 Notes, not errors: `coverHull` ([outline rings](#outline-rings) follow the convex hull) and `coverRest` (the clearing cuts to size [what the floor tool does not reach](#beside-walls-and-clamps)).
-
-A pocket's floor takes no covering pattern yet (FP6, second part).
 
 ## Limits
 

@@ -1,6 +1,6 @@
-// The floor finish of a facing in the dock (Passes tab): the finish pattern in small pictures and,
-// with a floor pass, its tool (the operation's, or one of its own), stepover, leave and angles. The
-// one place for them: shown with the facing's floor pass and under its cutting pass's params.
+// The floor finish of a facing or a flat pocket in the dock (Passes tab): the finish pattern in small pictures and,
+// with a floor pass, its tool (a facing's: the operation's, or one of its own), stepover, leave and angles. The
+// one place for them: shown with the floor pass and under its cutting pass's params.
 // Doc: docs/modes/covering-finish.md#in-plan
 import type { ComponentProps, ReactNode } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
@@ -37,8 +37,9 @@ const ofGroup = (findings: readonly PlanWarning[]): PlanWarning[] =>
       : f,
   )
 
-/** The pattern choice of a facing; without a floor pass, or with it off, it is Lines. */
+/** The pattern choice; without a floor pass, or with it off, it is the operation's own floor. */
 export function FloorPattern({
+  kind,
   plan,
   pass,
   units,
@@ -46,6 +47,7 @@ export function FloorPattern({
   findings,
   onPasses,
 }: {
+  kind: 'facing' | 'pocket'
   plan: PlanDTO
   pass: PassDTO | undefined
   units: UnitSystem
@@ -58,7 +60,8 @@ export function FloorPattern({
   return (
     <Slot field="passes.floor.pattern">
       <FinishPattern
-        value={cover ? chosen : 'lines'}
+        kind={kind}
+        value={cover ? chosen : kind === 'pocket' ? 'offset' : 'lines'}
         readOnly={readOnly}
         messages={cover ? fieldMessages(ofGroup(findings), 'strategy.floorPattern', units) : []}
         onChoose={(c) => onPasses(finishPatternArgs(plan, pass, c))}
@@ -85,7 +88,7 @@ export function FloorPass({
   plan: PlanDTO
   op: FlatOperation
   view: PlanOperationView
-  /** The facing's floor pass. */
+  /** The floor pass. */
   pass: PassDTO
   units: UnitSystem
   readOnly: boolean
@@ -104,6 +107,8 @@ export function FloorPass({
   const tools = useLibraryItems('tool')
   const cover = isCoverPattern(pass.params.floorPattern)
   const about = ofGroup(findings)
+  // a pocket's floor cuts with the pocket's tool
+  const ownTool = view.kind === 'facing'
   const copy = plan.snapshots.find((s) => s.id === pass.tool)
   const current = copy?.kind === 'tool' ? copy.libraryItemId : undefined
   const options = [
@@ -121,22 +126,24 @@ export function FloorPass({
   const lead = (
     <>
       {pattern}
-      <Slot field="passes.floor.tool">
-        <Field
-          label={w.floorTool}
-          info={w.tips.floorTool}
-          messages={fieldMessages(about, 'strategy.tool', units)}
-        >
-          <Select
-            aria-label={w.floorTool}
-            options={options}
-            value={pass.tool === undefined ? OPERATION : (current ?? pass.tool)}
-            disabled={readOnly}
-            onValueChange={(v) => onPasses([{ id: pass.id, tool: v === OPERATION ? null : v }])}
-          />
-        </Field>
-      </Slot>
-      {pass.tool === undefined ? null : (
+      {!ownTool ? null : (
+        <Slot field="passes.floor.tool">
+          <Field
+            label={w.floorTool}
+            info={w.tips.floorTool}
+            messages={fieldMessages(about, 'strategy.tool', units)}
+          >
+            <Select
+              aria-label={w.floorTool}
+              options={options}
+              value={pass.tool === undefined ? OPERATION : (current ?? pass.tool)}
+              disabled={readOnly}
+              onValueChange={(v) => onPasses([{ id: pass.id, tool: v === OPERATION ? null : v }])}
+            />
+          </Field>
+        </Slot>
+      )}
+      {!ownTool || pass.tool === undefined ? null : (
         <>
           <Slot field="passes.floor.stickout">
             <StickoutField
@@ -190,7 +197,9 @@ export function FloorPass({
       readOnly={readOnly}
       findings={about}
       // the pictures choose a covering pattern; rows are zigzag or one way
-      passKeys={fieldsOf('floor', view.kind).filter((k) => !cover || k !== 'floorPattern')}
+      passKeys={fieldsOf('floor', view.kind).filter(
+        (k) => k !== 'floorPattern' || (!cover && ownTool),
+      )}
       title={w.passTypes.floor}
       onUpdate={onUpdate}
       onCancelGesture={onCancelGesture}

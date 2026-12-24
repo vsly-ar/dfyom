@@ -52,6 +52,7 @@ import {
   coverIssues,
   CROSS_ANGLE,
   isCoverPattern,
+  type CoverPattern,
 } from './passes/cover'
 import {
   DIRECTIONS,
@@ -141,6 +142,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     // FR1: the walls' size adjustment (docs/modes/fits.md)
     'sizeAdjustment',
     'floorAllowance',
+    // FP6: a covering floor pattern (docs/modes/covering-finish.md#on-a-pockets-floor)
+    'floorPattern',
+    'morph',
     'cornerRadius',
     'breakthrough',
     // PW8: the roughing pass's (passes/fields.ts)
@@ -321,7 +325,7 @@ export const StrategyArgSchema = z
       'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
     ),
     floorPattern: clear(z.enum(FLOOR_PATTERNS)).describe(
-      "Facing's floor pass: its level's pattern; default the clearing's pattern",
+      "Floor pass's pattern (pocket: not zigzag/oneWay); default the clearing's",
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     clearing: clear(z.enum(CLEARINGS)).describe(
@@ -616,6 +620,13 @@ export type ResolvedStrategy =
       readonly sizeAdjustment?: number
       /** PW6: with a floor pass, the stock the cut leaves on the floor (mm); absent without one. */
       readonly floorAllowance?: number
+      /** FP6: with a floor pass, its covering pattern and that pattern's own params. */
+      readonly floorPattern?: CoverPattern
+      readonly angle?: number
+      readonly angle2?: number
+      readonly centreX?: number
+      readonly centreY?: number
+      readonly morph?: number
       /** PW13: the entry helix's slope (°); absent: `rampAngle`. */
       readonly helixAngle?: number
       /** PW13: each separate region down to its floor before the next; absent: by depth. */
@@ -820,7 +831,8 @@ export function resolveStrategy(
   const cornerRadius = mm(s.cornerRadius).unwrapOr(defaultCornerRadius(D))
   // PW6: only with their pass (absent keys keep today's resolved strategy and requests)
   // FP1: a covering pattern has its own leave
-  const cover = kind === 'facing' && c.floor === true && isCoverPattern(s.floorPattern)
+  const cover =
+    (kind === 'facing' || kind === 'pocket') && c.floor === true && isCoverPattern(s.floorPattern)
   const floor =
     c.floor === true
       ? {
@@ -830,6 +842,15 @@ export function resolveStrategy(
         }
       : {}
   const angle = mm(s.angle).unwrapOr(CROSS_ANGLE)
+  const pattern = {
+    ...(cover && s.floorPattern === 'rings'
+      ? { centreX: mm(s.centreX).unwrapOr(0), centreY: mm(s.centreY).unwrapOr(0) }
+      : {}),
+    ...(cover && s.floorPattern === 'outlineRings' ? { morph: s.morph ?? COVER_MORPH } : {}),
+    ...(cover && s.floorPattern === 'crosshatch'
+      ? { angle, angle2: mm(s.angle2).unwrapOr(angle + 90) }
+      : {}),
+  }
   const spring = s.springPass === 'on' ? { springPass: 'on' as const } : {}
   // PW13: the walls pass's options, only when set (absent keys keep today's strategy and requests)
   const walls = {
@@ -858,16 +879,9 @@ export function resolveStrategy(
         ...(c.floor === true && s.floorPattern !== undefined
           ? { floorPattern: s.floorPattern }
           : {}),
-        ...(cover && s.floorPattern === 'rings'
-          ? { centreX: mm(s.centreX).unwrapOr(0), centreY: mm(s.centreY).unwrapOr(0) }
-          : {}),
-        ...(cover && s.floorPattern === 'outlineRings' ? { morph: s.morph ?? COVER_MORPH } : {}),
+        ...pattern,
         ...(cover && s.floorPattern === 'crosshatch'
-          ? {
-              angle,
-              angle2: mm(s.angle2).unwrapOr(angle + 90),
-              bothWays: s.bothWays ?? ('on' as const),
-            }
+          ? { bothWays: s.bothWays ?? ('on' as const) }
           : {}),
       }
     case 'pocket': {
@@ -904,6 +918,8 @@ export function resolveStrategy(
         ),
         ...walls,
         ...floor,
+        ...(cover && isCoverPattern(s.floorPattern) ? { floorPattern: s.floorPattern } : {}),
+        ...pattern,
         ...mm(s.helixAngle).mapOr<{ helixAngle?: number }>({}, (helixAngle) => ({ helixAngle })),
         ...(s.order === 'region' ? { order: 'region' as const } : {}),
         cornerRadius,
@@ -1467,7 +1483,13 @@ export function strategyIssues(
     bad('floorAllowance', 'positive', 'must be > 0')
   // FP1 (docs/modes/covering-finish.md#when-it-is-refused)
   const faced = c.ops[0]
-  if (r.kind === 'facing' && isCoverPattern(r.floorPattern) && faced?.kind === 'facing')
+  if (r.kind === 'pocket' && s.floorPattern !== undefined && !isCoverPattern(s.floorPattern))
+    bad('floorPattern', 'notForKind', 'a pocket floor takes crosshatch, rings or outlineRings')
+  if (
+    (r.kind === 'facing' || r.kind === 'pocket') &&
+    isCoverPattern(r.floorPattern) &&
+    (faced?.kind === 'facing' || faced?.kind === 'pocket')
+  )
     for (const x of coverIssues(
       {
         leave: r.floorAllowance ?? 0,

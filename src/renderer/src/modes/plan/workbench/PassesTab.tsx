@@ -46,7 +46,7 @@ import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
 import { passVariant, planOpLabel, type PassVariant } from '../../../../../core/plan/labels'
 import { lengthText, machinedIn, type PlanOperationView } from '../model'
 import { cutPassIds, cutPassItems } from '../cut-pass-menu'
-import { StrategyGroup } from '../StrategyGroup'
+import { isThrough, StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { FloorPass, FloorPattern } from './FloorPass'
 import { RoughPass } from './RoughPass'
@@ -324,14 +324,21 @@ export function PassesTab({
         <OperationMetrics plan={plan} planOperationId={machinedIn(plan, op).id} units={units} />
       </>
     )
-  // FP1: a facing's finish pattern, with its floor pass and under its own params
   const floorRow = rows.find((r) => r.type === 'floor')
+  // FP1: the finish pattern of a facing, FP6: and of a pocket with a flat floor: with its floor
+  // pass and under its own params
+  const flatPocket =
+    view?.kind === 'pocket' &&
+    !isThrough(plan, view) &&
+    (floorRow !== undefined || addable.includes('floor'))
+  const patterned = kind === 'facing' ? 'facing' : flatPocket ? 'pocket' : undefined
   const floorCut = [floorRow?.id, shown?.id].some((id) => id !== undefined && cut.has(id))
   const floorPass = floorRow === undefined ? undefined : passOf(plan, floorRow.id)
   const floorLocked = readOnly || floorCut
   const finishPattern =
-    kind !== 'facing' ? undefined : (
+    patterned === undefined ? undefined : (
       <FloorPattern
+        kind={patterned}
         plan={plan}
         pass={floorPass}
         units={units}
@@ -474,7 +481,7 @@ export function PassesTab({
               passInfo={learning.passInfo}
               paramViews={learning.paramViews}
             />
-          ) : shown.type === 'floor' && kind === 'facing' ? (
+          ) : shown.type === 'floor' && patterned !== undefined ? (
             floorFinish(true)
           ) : (
             <StrategyGroup
@@ -494,7 +501,7 @@ export function PassesTab({
             />
           )}
           {shown.type === 'clear' &&
-          kind === 'facing' &&
+          patterned !== undefined &&
           floorPass?.enabled === true &&
           isCoverPattern(floorPass.params.floorPattern)
             ? floorFinish(false)

@@ -118,7 +118,9 @@ A facing's last level is finished in **Lines** (its rows) or in a pattern over t
 
 At an open edge the tool runs past it. At a wall, a clamp or another part the pattern stops, and one contour along it cuts the rest to size: it stays visible as a frame, one tool wide. Under a clamp nothing is cut; a check says how much stays.
 
-**Floor tool** finishes with another end mill than the one that clears. Where a larger one does not reach, in corners and narrow places, the clearing cuts to size, without the pattern.
+The floor of a blind, flat pocket takes the same patterns; **Offset** is its own rings. The contour runs along the pocket's wall and round its islands. In a pocket Crosshatch always cuts both ways, with the pocket's own tool.
+
+On a facing, **Floor tool** finishes with another end mill than the one that clears. Where a larger one does not reach, in corners and narrow places, the clearing cuts to size, without the pattern.
 
 The sheen depends on the machine's tram, the tool's end grind and the material, and the simulation cannot show it. Cut a test piece.
 

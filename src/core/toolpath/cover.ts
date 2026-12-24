@@ -233,6 +233,14 @@ export function coverMoves(
             b.rapid(at(from, heights.clearanceHeight), 'traverse')
           } else b.rapid(at(here, over), 'retract')
         }
+        // in a pocket: down in what its own levels have cleared
+        let down = over
+        if (cover.walls?.cleared === true && over > low) {
+          if (here === undefined) b.rapid(at(from, heights.clearanceHeight), 'traverse')
+          else if (cover.walls.held !== true) b.rapid(at(from, over), 'traverse')
+          b.rapid(at(from, low), 'approach')
+          down = low
+        }
         // an arc over the face goes down on it: `enterRow` brings the tool to the top of the cut;
         // so does what is too short for its ramp, or runs along a wall
         const ramps =
@@ -248,7 +256,7 @@ export function coverMoves(
           top,
           beside !== undefined,
           cutting,
-          { ...heights, retractHeight: over },
+          { ...heights, retractHeight: down },
         )
         if (ramps && top - z > EPSILON) cut = rampAlong(b, stroke, top, z, cutting.feedRate)
         if (beside !== undefined) b.line(at(start, z), cutting.feedRate, 'cut')

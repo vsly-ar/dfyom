@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), FP6 on faces beside walls and clamps, and FP4 a, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), FP6, and FP4 a, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -92,12 +92,12 @@ Let c be the centre, ρ the distance from c to the nearest edge, and B(θ) the d
 - **Direction, entry, links:** as for concentric rings; the step to the next ring moves round by a few degrees each time, so the steps do not line up as a seam.
 - **Output:** polylines within the path tolerance. Corners slow the machine; the time model includes that.
 
-| Outline                                                    | What happens                                                                                                        |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Convex                                                     | Exact                                                                                                               |
-| Concave, but one point sees the whole outline (L, T, plus) | Exact, with c moved to such a point. Rings bunch up at the inner corner                                             |
-| No such point (U, C)                                       | Rings of the convex hull, clipped to the area, and one contour along the outline. A finding says so                 |
-| Holes and islands                                          | Rings of the outer outline, clipped. An open hole is crossed as if it were face; an island waits for [FP6](#slices) |
+| Outline                                                    | What happens                                                                                                                                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Convex                                                     | Exact                                                                                                                                                                        |
+| Concave, but one point sees the whole outline (L, T, plus) | Exact, with c moved to such a point. Rings bunch up at the inner corner                                                                                                      |
+| No such point (U, C)                                       | Rings of the convex hull, clipped to the area, and one contour along the outline. A finding says so                                                                          |
+| Holes and islands                                          | Rings of the outer outline, clipped. An open hole is crossed as if it were face; round an island runs a contour ([FP6](../modes/covering-finish.md#beside-walls-and-clamps)) |
 
 | Alternative                                                         | Why not                                                                                                    |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |

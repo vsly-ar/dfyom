@@ -78,9 +78,9 @@ interface Swept {
  * The program cut in a field of the block, its cells 0.25 mm. A tool set to Z0 on a surface the
  * program names stands on what is there: the height it states must be the stock's.
  */
-async function swept(s: SkinSheet, setupId?: string): Promise<Swept> {
+async function swept(s: SkinSheet, setupId?: string, size = SIZE): Promise<Swept> {
   const { lines } = await s.program(setupId === undefined ? {} : { setupId })
-  const field = new Field(0.25, SIZE)
+  const field = new Field(0.25, size)
   let [radius, zero] = [0, 0]
   const spots = new Map<number, [number, number]>()
   const at = lines.map((l, i) => {
@@ -505,6 +505,8 @@ const plunges = (cuts: readonly Motion[], radius = 3): boolean =>
     return Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3 && box(0, 0, 100, 60)(b[0], b[1]) < radius
   })
 
+const SIZED = { onSize: [-DEPTH, -DEPTH], lowest: -DEPTH, leave: 0, wall: [0, 0] }
+
 describe('a pattern beside what stands (FP6)', () => {
   const PATTERNS = [
     ['crosshatch', CROSS],
@@ -512,7 +514,6 @@ describe('a pattern beside what stands (FP6)', () => {
     ['rings', RINGS],
     ['outline rings', OUTLINE],
   ] as const
-  const SIZED = { onSize: [-DEPTH, -DEPTH], lowest: -DEPTH, leave: 0, wall: [0, 0] }
 
   describe.each(PATTERNS)('%s', (_name, PATTERN) => {
     it('one wall: on size up to it, the wall untouched', async () => {
@@ -622,6 +623,36 @@ describe('a pattern beside what stands (FP6)', () => {
       const other = box(43, 10, 73, 50)
       expect(besideWalls(field, box(10, 10, 40, 50), other)).toEqual(SIZED)
     })
+  })
+
+  it.each(PATTERNS)('%s in a turned setup, a clamp in it', async (_, PATTERN) => {
+    const s = await faced()
+    await s.run('plan.setup.update', {
+      planId: s.planId,
+      setupId: s.plan(s.planId).setups[0]!.id,
+      rotation: 90,
+    })
+    await hold(s, [clamp('30', '1')])
+    await edit(s, PATTERN)
+    expect(errors(s)).toEqual([])
+    expect(uncut(s)).toHaveLength(1)
+    const { field } = await swept(s, undefined, { ...SIZE, length: 60, width: 100 })
+    expect(besideWalls(field, box(0, 0, 60, 100), zonesOf(s))).toEqual(SIZED)
+  })
+
+  it.each([
+    ['off', { type: 'floor', enabled: false }],
+    ['deleted', { type: 'floor', remove: true }],
+  ])('%s beside a wall: the clearing goes to size', async (_, change) => {
+    for (const [, PATTERN] of PATTERNS) {
+      const s = await faced(rect([30, 20], 60, 40))
+      await edit(s, PATTERN)
+      await edit(s, change)
+      expect(errors(s)).toEqual([])
+      const { field } = await swept(s)
+      const stands = nearest(box(60, -99, 199, 199), box(-99, 40, 199, 199))
+      expect(besideWalls(field, box(0, 0, 60, 40), stands)).toEqual(SIZED)
+    }
   })
 
   it('a clamp beside the face, or below it, leaves nothing uncut', async () => {
@@ -811,14 +842,8 @@ describe('a floor pass with a tool of its own (FP1)', () => {
     expect(directions(cuts).has(45)).toBe(false)
   })
 
-  it('a pocket’s floor takes none', async () => {
-    const s = await skinSheet({ stock: BLOCK })
-    await s.run('design.pocket.add', {
-      partId: s.partId,
-      shape: rect([50, 30], 40, 30),
-      depth: '3',
-    })
-    await s.planIt()
+  it('a pocket’s floor takes no tool of its own', async () => {
+    const s = await pocketed()
     const tool = await add(s, { ...flat6(), ...FINER })
     const r = await s.d.dispatch(
       'plan.operation.update',
@@ -826,5 +851,275 @@ describe('a floor pass with a tool of its own (FP1)', () => {
       uiSource(),
     )
     expect(r.unwrapErr().issues.map((i) => i.rule)).toEqual(['notForPass'])
+  })
+})
+
+const POCKET = 3
+/** A pocket's rectangle, its corners the tool's. */
+const tray = (y = 30, width = 40, cornerRadius = '3 mm') => ({
+  ...rect([50, y], 60, width),
+  cornerRadius,
+})
+async function pocketed(shape: object = tray(), more: object = {}) {
+  const s = await skinSheet({ stock: BLOCK })
+  await s.run('design.pocket.add', { partId: s.partId, shape, depth: `${POCKET}`, ...more })
+  await s.planIt()
+  return s
+}
+
+describe('a pattern on a pocket’s floor (FP6)', () => {
+  const PATTERNS = [
+    ['crosshatch', CROSS],
+    ['rings', RINGS],
+    ['outline rings', OUTLINE],
+  ] as const
+  const IN = box(20, 10, 80, 50)
+  /** Everything but the pocket, and its island. */
+  const walls =
+    (inside: Standing, ...islands: Standing[]): Standing =>
+    (x, y) =>
+      Math.min(-inside(x, y), ...islands.map((d) => d(x, y)))
+  const FLOOR = { ...SIZED, onSize: [-POCKET, -POCKET], lowest: -POCKET }
+  const left = (field: Field, stands: Standing, radius = 3) =>
+    besideWalls(field, IN, stands, radius, -POCKET)
+  const ROUND: Standing = (x, y) => Math.hypot(x - 40, y - 30) - 6
+  /** The pocket with a round island. */
+  const ringed = async () => {
+    const s = await skinSheet({ stock: BLOCK })
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'Tray',
+      items: [
+        { ...tray(), op: 'add', center: ['0', '0'] },
+        { kind: 'circle', op: 'subtract', center: ['-10', '0'], diameter: '12' },
+      ],
+    })
+    const shapeId = s.d.doc.parts[s.partId]!.shapes![0]!.id
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId, center: ['50', '30'] },
+      depth: `${POCKET}`,
+    })
+    await s.planIt()
+    return s
+  }
+  const down = (cuts: readonly Motion[]) =>
+    cuts.some((m) => {
+      const [a, b] = [m.points[0]!, m.points.at(-1)!]
+      const still = Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3
+      return !m.rapid && still && b[2] < -POCKET + 1e-6 && a[2] > b[2] + 1e-6
+    })
+
+  it.each(PATTERNS)('%s: on size up to the walls', async (_, PATTERN) => {
+    const s = await pocketed()
+    await edit(s, PATTERN)
+    expect(errors(s)).toEqual([])
+    const { field, cuts } = await swept(s)
+    expect(left(field, walls(IN))).toEqual(FLOOR)
+    expect(down(cuts)).toBe(false)
+  })
+
+  it.each(PATTERNS)('%s round an island; off or deleted: on size too', async (_, PATTERN) => {
+    const s = await ringed()
+    for (const change of [
+      PATTERN,
+      { type: 'floor', enabled: false },
+      { type: 'floor', enabled: true },
+      { type: 'floor', params: { floorPattern: null } },
+      PATTERN,
+      { type: 'floor', remove: true },
+    ]) {
+      await edit(s, change)
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      expect(left(field, walls(IN, ROUND))).toEqual(FLOOR)
+      if (change === PATTERN) expect(down(cuts)).toBe(false)
+    }
+  })
+
+  it.each(PATTERNS)('%s: the widest stepover, adaptive clearing', async (_, PATTERN) => {
+    const s = await ringed()
+    await edit(
+      s,
+      { type: 'clear', params: { clearing: 'adaptive' } },
+      { ...PATTERN, feeds: { overrides: { stepover: '5.4 mm' } } },
+    )
+    expect(errors(s)).toEqual([])
+    expect(left((await swept(s)).field, walls(IN, ROUND))).toEqual(FLOOR)
+  })
+
+  it.each(PATTERNS)('%s: past an open side, no contour there', async (_, PATTERN) => {
+    const s = await pocketed(tray(45))
+    await edit(s, PATTERN)
+    expect(errors(s)).toEqual([])
+    const { field, cuts } = await swept(s)
+    const open = box(20, 25, 80, 99)
+    expect(besideWalls(field, box(20, 25, 80, 60), walls(open), 3, -POCKET)).toEqual(FLOOR)
+    // a feed at depth along the open edge would be the contour's (or the outline's own ring)
+    if (PATTERN === OUTLINE) return
+    const along = cuts.filter(
+      (m) =>
+        !m.rapid &&
+        m.points.every((q) => Math.abs(q[2] + POCKET) < 1e-6 && q[1] > 58) &&
+        Math.abs(m.points[0]![0] - m.points.at(-1)![0]) > 30,
+    )
+    expect(along).toEqual([])
+  })
+
+  it.each(PATTERNS)('%s: round a clamp in it', async (_, PATTERN) => {
+    const s = await pocketed()
+    await s.run('plan.workholding.set', {
+      planId: s.planId,
+      setupId: s.plan(s.planId).setups[0]!.id,
+      items: [{ kind: 'screw', center: ['50', '30'], top: '1' }],
+    })
+    await edit(s, PATTERN)
+    expect(errors(s)).toEqual([])
+    const { field } = await swept(s)
+    // an 8 mm head and its 2 mm margin
+    const screw: Standing = (x, y) => Math.hypot(x - 50, y - 30) - 6
+    expect(left(field, walls(IN, screw))).toEqual(FLOOR)
+  })
+
+  it('a bull nose, its radius the floor’s: on size inside its fillet', async () => {
+    const s = await pocketed(undefined, { floorRadius: '2' })
+    const { id: tool } = (await s.run('library.tool.add', {
+      values: libraryInput(bull6()),
+    })) as { id: string }
+    await s.run('plan.tool.assign', {
+      planId: s.planId,
+      planOperationId: ops(s)[0]!.id,
+      toolLibraryItemId: tool,
+    })
+    await edit(s, CROSS)
+    expect(errors(s)).toEqual([])
+    // the flat end (Ø 2) sizes the stepover; swept with it the flat floor inside the fillet (2 mm
+    // from the wall) is on size, and nothing cuts nearer the wall than the tool's radius
+    const { cuts } = await swept(s)
+    const flat = new Field(0.1, SIZE)
+    for (const m of cuts) flat.cut(m, 1)
+    expect(span(flat, (x, y) => IN(x, y) < -2.6)).toEqual([-POCKET, -POCKET])
+    const deep = cuts.flatMap((m) => m.points.filter((q) => q[2] < -1e-6))
+    expect(Math.max(...deep.map((q) => IN(q[0], q[1])))).toBeCloseTo(-3, 2)
+  })
+
+  it.each(PATTERNS)('%s: open into a framed part’s waste, a contour there', async (_, PATTERN) => {
+    const s = await skinSheet({ stock: BLOCK })
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['70', '40'], at: ['10', '10'] },
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { ...tray(), center: ['35', '35'], length: '40', width: '20' },
+      depth: `${POCKET}`,
+    })
+    await s.planIt()
+    await edit(s, PATTERN)
+    expect(errors(s)).toEqual([])
+    const { field } = await swept(s)
+    const inside = box(25, 35, 65, 50)
+    expect(besideWalls(field, inside, walls(box(25, 35, 65, 99)), 3, -POCKET)).toMatchObject({
+      onSize: [-POCKET, -POCKET],
+      leave: 0,
+      lowest: -POCKET,
+    })
+  })
+
+  it('its own settings change the pattern: angle, centre, morph', async () => {
+    const s = await pocketed()
+    const cut = async (params: object) => {
+      await edit(s, { type: 'floor', params })
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      expect(left(field, walls(IN))).toEqual(FLOOR)
+      return JSON.stringify(cuts.map((m) => m.points.at(-1)))
+    }
+    for (const [params, more] of [
+      [CROSS.params, { angle: '30°' }],
+      [RINGS.params, { centreX: '8 mm' }],
+      [OUTLINE.params, { morph: '3' }],
+    ] as const) {
+      const before = await cut(params)
+      expect(await cut({ ...params, ...more })).not.toBe(before)
+    }
+  })
+
+  it('a surface finish on the same floor: no finding, the floor still on size below it', async () => {
+    const s = await skinSheet({ stock: BLOCK })
+    await s.run('design.pocket.add', { partId: s.partId, shape: tray(), depth: `${POCKET}` })
+    await s.run('design.surfaceFinish.add', { partId: s.partId, on: 'pocket1.floor' })
+    await s.planIt()
+    const before = s.findings().map((w) => [w.code, w.rule])
+    await edit(s, CROSS)
+    expect(errors(s)).toEqual([])
+    expect(s.findings().map((w) => [w.code, w.rule])).toEqual(before)
+    const { cuts } = await swept(s)
+    // the spots, 0.05 mm deep, come after the pattern's last cut
+    // (each goes straight down through the floor's level)
+    const at = (z: number, down: boolean) =>
+      cuts.map((m) => {
+        const [a, b] = [m.points[0]!, m.points.at(-1)!]
+        const straight = Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3
+        return !m.rapid && straight === down && Math.abs(b[2] - z) < 1e-6
+      })
+    const [cut, spot] = [at(-POCKET, false), at(-POCKET - 0.05, true)]
+    expect(cut).toContain(true)
+    expect(spot.indexOf(true)).toBeGreaterThan(cut.lastIndexOf(true))
+    const field = new Field(0.25, SIZE)
+    for (const m of cuts.slice(0, spot.indexOf(true))) field.cut(m, 3)
+    expect(left(field, walls(IN))).toEqual(FLOOR)
+  })
+
+  it('refused in tiles, on a tilted plane', async () => {
+    const tiled = await skinSheet({ stock: { ...BLOCK, length: '1300 mm' } })
+    await tiled.run('design.pocket.add', {
+      partId: tiled.partId,
+      shape: { ...tray(), center: ['650', '30'], length: '1240' },
+      depth: `${POCKET}`,
+    })
+    await tiled.planIt()
+    await edit(tiled, CROSS)
+    await tiled.run('plan.setup.update', {
+      planId: tiled.planId,
+      setupId: (tiled.plan(tiled.planId).setups[0] as { id: string }).id,
+      tiling: {},
+    })
+    expect(errors(tiled).map((w) => w.rule)).toContain('coverFace')
+    const tilted = await skinSheet({ stock: BLOCK })
+    await tilted.run('design.plane.set', {
+      partId: tilted.partId,
+      face: '+z',
+      hinge: 'vMax',
+      angle: '5',
+    })
+    await tilted.run('design.pocket.add', {
+      partId: tilted.partId,
+      on: 'plane1',
+      shape: { ...tray(), length: '30', width: '20' },
+      depth: `${POCKET}`,
+    })
+    await tilted.planIt()
+    await edit(tilted, CROSS)
+    expect(errors(tilted).map((w) => w.rule)).toContain('coverFace')
+  })
+
+  it('refused: through, no room, a facing’s rows', async () => {
+    const floor = async (s: SkinSheet, params: object) =>
+      (
+        await s.d.dispatch(
+          'plan.operation.update',
+          { planId: s.planId, planOperationId: ops(s)[0]!.id, passes: [{ type: 'floor', params }] },
+          uiSource(),
+        )
+      )
+        .unwrapErr()
+        .issues.map((i) => i.rule)
+    const through = await pocketed(undefined, { through: true })
+    expect(await floor(through, CROSS.params)).toEqual(['throughFloor'])
+    const narrow = await pocketed(tray(30, 6.1))
+    await edit(narrow, CROSS)
+    expect(errors(narrow).map((w) => w.rule)).toContain('coverRoom')
+    expect(await floor(await pocketed(), { floorPattern: 'zigzag' })).toEqual(['notForKind'])
   })
 })

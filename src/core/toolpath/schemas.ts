@@ -325,6 +325,7 @@ const CoverAreaShape = {
       centres: RegionSchema,
       stands: RegionSchema.exactOptional(),
       held: z.literal(true).exactOptional(),
+      cleared: z.literal(true).exactOptional(),
     })
     .exactOptional(),
   rest: z.literal(true).exactOptional(),

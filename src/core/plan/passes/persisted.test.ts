@@ -428,7 +428,7 @@ describe('plan.pass.types', () => {
     ])
     expect(walls.params['lead']).toMatch(/arc \(default/)
     expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({
-      pocket: ['floorAllowance'],
+      pocket: ['floorPattern', 'floorAllowance', 'angle', 'angle2', 'centreX', 'centreY', 'morph'],
       facing: [
         'floorPattern',
         'floorAllowance',

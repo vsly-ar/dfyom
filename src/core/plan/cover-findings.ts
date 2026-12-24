@@ -7,7 +7,16 @@ import { type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { stackRegion } from '../geometry/region-stack'
 import { Ok, type AppResult } from '../../shared/result'
-import { clearingRoom, closedFor, coverRest, coverRoom } from '../toolpath/cover-walls'
+import { localStock } from '../geometry/face'
+import { openRegion, opensStock } from '../geometry/open-sides'
+import { pocketRegion } from '../geometry/outline'
+import {
+  clearingRoom,
+  closedFor,
+  coverRest,
+  coverRoom,
+  wallAllowance,
+} from '../toolpath/cover-walls'
 import { keepOutZones } from '../toolpath/keep-out'
 import { toolpathTool } from '../toolpath/inputs'
 import type { ToolpathTool } from '../toolpath/model'
@@ -18,8 +27,9 @@ import type { LoadedPlan } from './plan'
 import { ringsFollow } from '../toolpath/outline-rings'
 import { coverOverrun, type CoverPattern } from './passes/cover'
 import { flooredPlanOperation } from './passes/floor-tool'
-import { planFacingFace } from './pocket-opening'
-import { planClearings } from './through'
+import { planFacingFace, planPocketOpening } from './pocket-opening'
+import type { ResolvedStrategy } from './strategy'
+import { planClearings, planGeometry } from './through'
 import { setupWorkholding } from './workholding/setup'
 
 export type CoverFinding = Pick<PlanWarning, 'field' | 'rule' | 'message' | 'params'> & {
@@ -70,6 +80,98 @@ export interface CoverSpan {
   readonly stepover: number
 }
 
+const NOT_FLAT: CoverFinding = {
+  field: FIELD,
+  rule: 'coverFace',
+  message: 'the pattern needs a flat face that is cut whole: not sloped, tilted, tiled or through',
+  params: {},
+}
+const noRoom = (tool: Cutter): CoverFinding => ({
+  field: FIELD,
+  rule: 'coverRoom',
+  message: 'the tool does not fit on the face between what stands beside it',
+  params: { diameter: tool.diameter },
+})
+const HULL: CoverFinding = {
+  field: FIELD,
+  rule: 'coverHull',
+  message:
+    'no point sees the whole outline: the rings follow its convex hull, and one more runs along the outline',
+  params: {},
+  severity: 'info',
+}
+
+/** Where the setup's workholding stands at `z` (face frame), with its margin. */
+function heldAt(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  z: number,
+  port: Region2dPort,
+): AppResult<Region> {
+  const { prisms, margin } = setupWorkholding(setup, plan)
+  if (prisms.length === 0) return Ok({ pieces: [] })
+  const size = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  return keepOutZones(
+    port,
+    prisms,
+    margin,
+    z,
+    setupWcs(setup.direction ?? '+z', setup.rotation ?? 0, size),
+  )
+}
+
+/**
+ * FP6: the findings of a covering pattern on the floor of pocket `id`, whose open sides are run past
+ * as its toolpath does (`requests/cover.ts`, `pocketCoverOf`).
+ */
+export function pocketCoverFindings(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  id: string,
+  strategy: ResolvedStrategy,
+  { tool, pattern, stepover }: Omit<CoverSpan, 'clearing'>,
+  port: Region2dPort,
+): CoverFinding[] {
+  const g = planGeometry(plan, port).get(id)
+  if (
+    setup.tile !== undefined ||
+    setup.plane !== undefined ||
+    g?.kind !== 'pocket' ||
+    g.plane !== undefined ||
+    g.slope !== undefined ||
+    g.through === true
+  )
+    return [NOT_FLAT]
+  const { region, onZ, depth } = pocketRegion(g)
+  const stock = localStock(g.direction ?? '+z', {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  })
+  const sides = planPocketOpening(plan, id, strategy, port)?.sides ?? stock
+  const kept = tool.diameter / 2 + wallAllowance(tool)
+  const area = (
+    opensStock(port, region, sides)
+      ? openRegion(port, region, sides, coverOverrun(stepover) + kept)
+      : Ok(region)
+  )
+    .andThen((r) =>
+      heldAt(plan, setup, onZ - depth, port).andThen((h) =>
+        h.pieces.length === 0 ? Ok(r) : port.difference(r, h),
+      ),
+    )
+    .andThen((r) => port.offset(r, kept))
+  if (area.isErr() || area.unwrap().pieces.length === 0) return [noRoom(tool)]
+  const rings = port.intersect(region, area.unwrap())
+  return pattern === 'outlineRings' && rings.mapOr(false, (r) => !ringsFollow(r, stepover))
+    ? [HULL]
+    : []
+}
+
 /** The findings of a covering pattern on facing `id`. */
 export function coverFindings(
   plan: LoadedPlan,
@@ -81,32 +183,9 @@ export function coverFindings(
   const flat = setup.tile === undefined && setup.plane === undefined
   const face = flat ? planFacingFace(plan, id, port) : undefined
   const walls = flat ? coverWalls(plan, id, port) : undefined
-  if (face === undefined || walls === undefined)
-    return [
-      {
-        field: FIELD,
-        rule: 'coverFace',
-        message: 'the pattern needs a flat face that is cut whole: not sloped, tilted or tiled',
-        params: {},
-      },
-    ]
+  if (face === undefined || walls === undefined) return [NOT_FLAT]
   const { region, depth } = face
-  const { prisms, margin } = setupWorkholding(setup, plan)
-  const size = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
-  const held: AppResult<Region> =
-    prisms.length === 0
-      ? Ok({ pieces: [] })
-      : keepOutZones(
-          port,
-          prisms,
-          margin,
-          -depth,
-          setupWcs(setup.direction ?? '+z', setup.rotation ?? 0, size),
-        )
+  const held = heldAt(plan, setup, -depth, port)
   const over = coverOverrun(stepover)
   const got = walls
     .andThen((w) => held.andThen((h) => (h.pieces.length === 0 ? Ok(w) : port.union(w, h))))
@@ -138,15 +217,7 @@ export function coverFindings(
         ),
       ),
     )
-  if (got.isErr() || got.unwrap().centres.pieces.length === 0)
-    return [
-      {
-        field: FIELD,
-        rule: 'coverRoom',
-        message: 'the tool does not fit on the face between what stands beside it',
-        params: { diameter: tool.diameter },
-      },
-    ]
+  if (got.isErr() || got.unwrap().centres.pieces.length === 0) return [noRoom(tool)]
   const { left, rings } = got.unwrap()
   const out: CoverFinding[] = []
   if (left !== undefined)
@@ -157,14 +228,6 @@ export function coverFindings(
       params: { area: left.area },
       severity: 'info',
     })
-  if (pattern === 'outlineRings' && !ringsFollow(rings, stepover))
-    out.push({
-      field: FIELD,
-      rule: 'coverHull',
-      message:
-        'no point sees the whole outline: the rings follow its convex hull, and one more runs along the outline',
-      params: {},
-      severity: 'info',
-    })
+  if (pattern === 'outlineRings' && !ringsFollow(rings, stepover)) out.push(HULL)
   return out
 }

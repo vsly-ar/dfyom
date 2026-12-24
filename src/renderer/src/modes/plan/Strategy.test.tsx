@@ -382,6 +382,27 @@ describe('Plan dock: pass params', () => {
     await waitFor(() => expect(passes()).toEqual(before))
   })
 
+  it('FP6 pocket: Offset or a pattern from its picture; no floor tool, no Both ways', async () => {
+    const t = await renderPlan()
+    await t.open('Pocket 1')
+    const tab = await openDockTab('Passes')
+    const clearing = within(tab).getByRole('region', { name: 'Clearing' })
+    expect(radio(clearing, 'Finish pattern', 'Offset')).toBeChecked()
+    expect(clearing.querySelectorAll('svg[data-pattern="offset"] path').length).toBeGreaterThan(2)
+    expect(within(clearing).queryByRole('radio', { name: 'Lines' })).toBeNull()
+    await t.user.click(radio(clearing, 'Finish pattern', 'Crosshatch'))
+    await waitFor(() => expect(t.strategyOf('pocket1').floorPattern).toBe('crosshatch'))
+    const g = within(await within(tab).findByRole('region', { name: 'Floor' }))
+    expect(await g.findByLabelText('Angle', { selector: 'input' })).toHaveValue('45°')
+    expect(g.getByLabelText('Floor allowance', { selector: 'input' })).toHaveValue('0.05 mm')
+    expect(g.getByLabelText('Stepover', { selector: 'input' })).toBeVisible()
+    expect(g.queryByRole('combobox', { name: 'Floor tool' })).toBeNull()
+    expect(g.queryByRole('radiogroup', { name: 'Both ways' })).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(radio(clearing, 'Finish pattern', 'Offset'))
+    await waitFor(() => expect(t.strategyOf('pocket1').floorPattern).toBeUndefined())
+  })
+
   it('FP2 facing: Rings from its picture; the Floor group has the centre, not the angles', async () => {
     const t = await renderPlan()
     await t.open('Facing 1')

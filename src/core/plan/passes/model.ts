@@ -132,7 +132,7 @@ type CoverKeys = 'angle' | 'angle2' | 'bothWays' | 'centreX' | 'centreY' | 'morp
 /** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
 export type ClearParams =
   | Omit<Resolved<'facing'>, FinishKeys | CoverKeys>
-  | Omit<Resolved<'pocket'>, FinishKeys>
+  | Omit<Resolved<'pocket'>, FinishKeys | Exclude<CoverKeys, 'bothWays'>>
   | Omit<Resolved<'profile'>, FinishKeys>
 /**
  * Roughing (PW8): its own tool clears the bulk of each target, leaving the stock to leave; the

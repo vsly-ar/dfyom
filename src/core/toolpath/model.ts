@@ -465,6 +465,8 @@ export interface CoverWalls {
   readonly stands?: Region
   /** Workholding is among it: the tool crosses it at the clearance height. */
   readonly held?: true
+  /** A pocket's floor: its own levels cleared every place in `centres` down to the leave. */
+  readonly cleared?: true
 }
 
 export interface CrosshatchCover {
