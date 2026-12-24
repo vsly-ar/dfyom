@@ -4,9 +4,9 @@
 // part, and the program is replayed on a stock and compared with it.
 // Spec: docs/architecture/geometry.md#bevels-on-the-real-edges
 import { describe, expect, it } from 'vitest'
-import { chamferMill } from '../toolpath/testing/fixtures'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
-import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
+import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
+import { around, CELL, checked, cuts, partTops, SIZE, type Place } from './bevel-program.fixture'
 import { mill, vbitOnly } from './chamfer-recut.fixture'
 import {
   ball,
@@ -53,57 +53,6 @@ const fillet = (edgeOf: string): [string, object] => [
   'edgeBreak',
   { form: 'fillet', radius: '1', targets: [{ edgeOf }] },
 ]
-const SIZE = { length: 100, width: 60 }
-const CELL = 0.1
-
-/** The top of the evaluated part at every cell of the replay's heightmap (−∞: nothing there). */
-function partTops({
-  positions,
-  indices,
-}: {
-  positions: Float32Array
-  indices: Uint32Array
-}): Float64Array {
-  const [nx, ny] = [Math.round(SIZE.length / CELL), Math.round(SIZE.width / CELL)]
-  const tops = new Float64Array(nx * ny).fill(-Infinity)
-  const cell = (v: number) => v / CELL - 0.5
-  for (let t = 0; t < indices.length; t += 3) {
-    const corner = (k: number) => {
-      const i = indices[t + k]! * 3
-      return [positions[i]!, positions[i + 1]!, positions[i + 2]!] as const
-    }
-    const [a, b, c] = [corner(0), corner(1), corner(2)]
-    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    if (Math.abs(area) < 1e-7) continue
-    const range = (k: 0 | 1, n: number) => {
-      const v = [a[k], b[k], c[k]]
-      return [
-        Math.max(0, Math.ceil(cell(Math.min(...v)))),
-        Math.min(n - 1, Math.floor(cell(Math.max(...v)))),
-      ] as const
-    }
-    const [[i0, i1], [j0, j1]] = [range(0, nx), range(1, ny)]
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const [x, y] = [(i + 0.5) * CELL - a[0], (j + 0.5) * CELL - a[1]]
-        const u = (x * (c[1] - a[1]) - y * (c[0] - a[0])) / area
-        const v = ((b[0] - a[0]) * y - (b[1] - a[1]) * x) / area
-        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue
-        const z = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])
-        if (z > tops[j * nx + i]!) tops[j * nx + i] = z
-      }
-  }
-  return tops
-}
-
-const cone = { 'V-bit 4': chamferMill(4, 90, 0), 'V-bit 6': chamferMill(6, 90, 0) }
-const cuts = (text: string): Sweep[] =>
-  programCuts(text, {
-    ...cone,
-    'V-bit 12': chamferMill(12, 90, 0),
-    'Chamfer 12': chamferMill(12, 90, 0),
-  })
-
 /**
  * The exported program of `features` run on a stock: its rapids in material, how deep it goes into
  * the evaluated part (mm, beside steep places the grid cannot tell), and the area (mm²) that `last`
@@ -376,43 +325,6 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
   )
 })
 
-/** The stretches of an edge, every 0.1 mm: the place and the way into the material. */
-type Place = { readonly at: readonly [number, number]; readonly into: readonly [number, number] }
-const side = (
-  a: readonly [number, number],
-  b: readonly [number, number],
-  into: Place['into'],
-): Place[] => {
-  const n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1)
-  return Array.from({ length: n }, (_, i) => {
-    const u = (i + 0.5) / n
-    return { at: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], into }
-  })
-}
-/** A rounded corner; `out`: 1 into the material away from its centre, −1 towards it. */
-const corner = (c: readonly [number, number], r: number, from: number, out: 1 | -1): Place[] => {
-  const n = Math.round((r * Math.PI) / 2 / 0.1)
-  return Array.from({ length: n }, (_, i) => {
-    const w = from + (Math.PI / 2) * ((i + 0.5) / n)
-    const v = [Math.cos(w), Math.sin(w)] as const
-    return { at: [c[0] + r * v[0], c[1] + r * v[1]], into: [out * v[0], out * v[1]] }
-  })
-}
-/** The rectangle round (50, 30) with rounded corners. */
-const around = (length: number, width: number, r: number, out: 1 | -1): Place[] => {
-  const [x0, x1, y0, y1] = [50 - length / 2, 50 + length / 2, 30 - width / 2, 30 + width / 2]
-  return [
-    ...side([x0 + r, y0], [x1 - r, y0], [0, -out]),
-    ...side([x0 + r, y1], [x1 - r, y1], [0, out]),
-    ...side([x0, y0 + r], [x0, y1 - r], [-out, 0]),
-    ...side([x1, y0 + r], [x1, y1 - r], [out, 0]),
-    ...corner([x0 + r, y0 + r], r, Math.PI, out),
-    ...corner([x1 - r, y0 + r], r, 1.5 * Math.PI, out),
-    ...corner([x1 - r, y1 - r], r, 0, out),
-    ...corner([x0 + r, y1 - r], r, Math.PI / 2, out),
-  ]
-}
-
 // Before, the V-bit left all that lies beside the wall sharp
 describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)', () => {
   const W = 2.4
@@ -433,24 +345,7 @@ describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)
         sharp: number
         of: number
       }
-      const { text } = await r.p.program()
-      const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
-      const stock = sweptStock(cuts(text), o)
-      const tops = partTops(r.p.evaluations.planState!(r.p.d.doc, r.p.planId).evaluation!)
-      const zAt = (all: ArrayLike<number>, x: number, y: number) =>
-        all[Math.floor(y / CELL) * stock.nx + Math.floor(x / CELL)]!
-      // a place is bevelled when nothing is left on the part across it, but beside the wall itself
-      const sharp = places.filter(({ at, into }) => {
-        for (let d = 0.15; d < W - 0.15; d += 0.1) {
-          const [x, y] = [at[0] + into[0] * d, at[1] + into[1] * d]
-          const [px, py] = [x + into[0] * 0.15, y + into[1] * 0.15]
-          const top = zAt(tops, x, y)
-          if (zAt(tops, px, py) > top + 0.5) return false
-          if (zAt(stock.z, x, y) > top + 0.15) return true
-        }
-        return false
-      })
-      const length = sharp.length * 0.1
+      const length = (await checked(r.p, places, W)).sharp
       expect(said.of - said.sharp).toBeGreaterThan(gained)
       expect(length).toBeLessThan(said.sharp + 0.5)
       // at each of the four ends the V-bit's radius takes up to 1.5 mm of the corner, which is not counted

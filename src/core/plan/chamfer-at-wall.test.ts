@@ -90,7 +90,7 @@ describe('a bevel up to a wall needs room for the V-bit (DF1344)', () => {
   })
 
   // clamps are in no other part of the chamfer's hash: without this a stale toolpath would be served
-  it('a clamp takes room from the nut, and changes the hash; without such a wall nothing is asked', async () => {
+  it('a clamp changes the hash; without such a wall nothing is asked', async () => {
     const input = async (features: Features, clamped: boolean) => {
       const r = await cut(CHAMFER, vbit('6'), build(features), {}, async (s, planId) => {
         if (!clamped) return
@@ -116,12 +116,13 @@ describe('a bevel up to a wall needs room for the V-bit (DF1344)', () => {
       return all.find((i) => i.planOperationId === r.planOperationId)!
     }
     const [free, held] = [await input(part(), false), await input(part(), true)]
-    expect(held.dropRoom).toBeLessThan(free.dropRoom!)
+    expect(free.atWall).toEqual({ drop: free.atWall!.drop })
+    expect(held.atWall).toMatchObject({ keepOut: { margin: 1 } })
     expect(held.inputHash.slice(0, 32)).not.toBe(free.inputHash.slice(0, 32))
     const alone: Features = [
       ['pocket', { depth: '9', shape: rect([50, 30], '50', '30', { cornerRadius: '3' }) }],
       ['edgeBreak', { width: '2.4', targets: [{ edgeOf: 'pocket1' }] }],
     ]
-    expect(await input(alone, false)).not.toHaveProperty('dropRoom')
+    expect(await input(alone, false)).not.toHaveProperty('atWall')
   })
 })

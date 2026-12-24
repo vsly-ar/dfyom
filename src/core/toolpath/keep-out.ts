@@ -21,7 +21,7 @@ import {
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Shape, Vec2 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
-import type { Footprint } from '../plan/workholding/obstacles'
+import { pointDistance, type Footprint } from '../plan/workholding/obstacles'
 import { HOLDER_REACH } from './side-passes'
 import { fromWcs, type SetupWcs } from './wcs'
 
@@ -96,6 +96,43 @@ function footprintLoop(f: Footprint, wcs: SetupWcs | undefined, grow: number): L
   const rev = [...pts].reverse()
   return { elements: rev.map((a, i) => line(a, rev[(i + 1) % rev.length]!)) }
 }
+
+/** An item the tool keeps off, in the face frame. */
+export interface Held {
+  readonly footprint: Footprint
+  readonly zMax: number
+}
+
+/** The zones of `keepOut` in the face frame. */
+export const heldItems = (keepOut: KeepOut, wcs: SetupWcs | undefined): Held[] =>
+  keepOut.zones.map(({ footprint: f, zMax }) => {
+    if (wcs === undefined) return { footprint: f, zMax }
+    const p = (q: Vec2): Vec2 => fromWcs(q, { rotation: wcs.rotation, size: wcs.size })
+    return {
+      footprint:
+        f.kind === 'circle' ? { ...f, center: p(f.center) } : { ...f, points: f.points.map(p) },
+      zMax,
+    }
+  })
+
+/**
+ * Whether a tool of `parts` (each a cylinder from `zFrom` over the tip up) with its tip at `p`, `z`
+ * keeps `margin` from every item, by the collision check's own rule (`checkWorkholding`).
+ */
+export const clearOfItems = (
+  items: readonly Held[],
+  margin: number,
+  parts: readonly HolderPart[],
+  p: Vec2,
+  z: number,
+): boolean =>
+  items.every((i) =>
+    parts.every(
+      (part) =>
+        z + part.zFrom >= i.zMax + margin ||
+        pointDistance(i.footprint, p) - part.radius >= margin - 1e-6,
+    ),
+  )
 
 /** The zone of one item grown by the margin, as a region in the face frame. */
 function zoneRegion(

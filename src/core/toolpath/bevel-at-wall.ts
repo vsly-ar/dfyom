@@ -13,6 +13,7 @@ import type { FootSegment } from '../geometry/edge-walls'
 import type { Vec2 } from '../geometry/model'
 import { TipFloor } from '../geometry/tip-floor'
 import { LEAST_STRETCH, REACH_TOLERANCE, type ChamferEdges, type EdgeReach } from './edge-reach'
+import { clearOfItems, type Held, type HolderPart } from './keep-out'
 import type { Seg } from './path'
 
 /** What bounds the V-bit at a wall besides the part. */
@@ -21,6 +22,12 @@ export interface AtWall {
   readonly depth: number
   /** The shank's radius (mm), where it is wider than the cone. */
   readonly shank?: number
+  /** The workholding (face frame), its margin, and the tool with its holder as the check sees it. */
+  readonly held?: {
+    readonly items: readonly Held[]
+    readonly margin: number
+    readonly parts: readonly HolderPart[]
+  }
 }
 
 /** A stretch of the edge cut up to a wall. */
@@ -60,6 +67,7 @@ export function bevelsAtWalls(
   left: (p: Vec2) => boolean,
 ): WallStretch[] {
   const { beside } = edges
+  const { held } = room
   const t = Math.tan((op.angle * Math.PI) / 360)
   const tip = (tool.tipDiameter ?? 0) / 2
   const R = tool.diameter / 2
@@ -105,6 +113,7 @@ export function bevelsAtWalls(
           return (
             reach.floorAt(p) <= z + REACH_TOLERANCE &&
             reach.intoWaste(p, z) <= REACH_TOLERANCE &&
+            (held === undefined || clearOfItems(held.items, held.margin, held.parts, p, z)) &&
             (shank === undefined || shank.at(p) <= z + cone + flutes + REACH_TOLERANCE)
           )
         }

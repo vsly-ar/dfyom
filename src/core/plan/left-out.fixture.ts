@@ -20,6 +20,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
 import { flat6, planSetup } from './plan.fixture'
+import { addMachine } from './tiling-oracle.testing'
 
 export const ui = uiSource()
 export const CHAMFER = 'edgeBreak1_edge1'
@@ -51,6 +52,7 @@ export async function planOf(
     tools = [],
     thickness = '20',
     rigidity,
+    travel,
     solids = loadManifold,
   }: {
     evaluated?: boolean
@@ -59,6 +61,8 @@ export async function planOf(
     thickness?: string
     /** Another machine rigidity than the test machine's. */
     rigidity?: Rigidity
+    /** Another machine travel in X (mm): narrower than the stock, the plan can be tiled. */
+    travel?: string
     solids?: typeof loadManifold
   } = {},
 ) {
@@ -89,6 +93,7 @@ export async function planOf(
     })
     machineId = (added as { id: string }).id
   }
+  if (travel !== undefined) machineId = await addMachine(s, { x: travel, y: '300' })
   const planId = await s.create({ machineLibraryItemId: machineId })
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids })
   // DF1167: what the machine says of its last run (`ran`)

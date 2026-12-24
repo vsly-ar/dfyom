@@ -34,6 +34,7 @@ import type {
   Toolpath,
   ToolpathTool,
 } from './model'
+import type { Footprint } from '../plan/workholding/obstacles'
 import type { EdgeChamferInput } from './edge-chamfer'
 import type { MarkInput } from './mark'
 import type { LineInput } from './line'
@@ -656,6 +657,14 @@ const BevelRoughSchema = z.strictObject({
   floors: z.array(z.number()).readonly().exactOptional(),
 })
 
+/** An item's footprint (`plan/workholding/obstacles.ts`). */
+export const FootprintSchema = exactSchema<Footprint>()(
+  z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('polygon'), points: z.array(Vec2Schema) }),
+    z.strictObject({ kind: z.literal('circle'), center: Vec2Schema, radius: z.number() }),
+  ]),
+)
+
 /** An edge chamfer along a general edge (E1), placed in the face frame. */
 export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
   z.strictObject({
@@ -683,7 +692,19 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
         .exactOptional(),
       // DF1344: what bounds the V-bit beside a wall (edge-chamfers.md § Up to the wall)
       atWall: z
-        .strictObject({ depth: z.number(), shank: z.number().exactOptional() })
+        .strictObject({
+          depth: z.number(),
+          shank: z.number().exactOptional(),
+          held: z
+            .strictObject({
+              items: z
+                .array(z.strictObject({ footprint: FootprintSchema, zMax: z.number() }))
+                .readonly(),
+              margin: z.number(),
+              parts: z.array(z.strictObject({ radius: z.number(), zFrom: z.number() })).readonly(),
+            })
+            .exactOptional(),
+        })
         .exactOptional(),
     }),
     // DF1299: the groove whose side it bevels

@@ -60,8 +60,7 @@ import type { Box } from './beside-stock'
 import { trusting, type GeneratorRequest } from './request'
 import { holderReach } from './keep-out'
 import { resolveHolder } from '../library/holder'
-import { toolEnvelope } from '../plan/workholding/envelope'
-import { holderSizes } from '../plan/workholding/findings'
+import { envelopeOf } from './holder-envelope'
 import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
 import { contentKey, toolpathId } from './content-key'
@@ -526,17 +525,8 @@ const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean 
  */
 export function withHolder(input: PlanOperationInput, trusted: boolean): PlanOperationInput {
   if (!trusted || input.keepOut === undefined) return input
-  const sizes = resolveHolder(input.tool, input.machine).mapOr(undefined, holderSizes)
-  if (sizes === undefined) return input
-  const t = input.tool
-  const holder = toolEnvelope(
-    {
-      diameter: t.diameter.canonical,
-      ...(t.shankDiameter.isSome() ? { shankDiameter: t.shankDiameter.unwrap().canonical } : {}),
-    },
-    input.stickout,
-    sizes,
-  ).map(({ radius, zFrom }) => ({ radius, zFrom }))
+  if (resolveHolder(input.tool, input.machine).isNone()) return input
+  const holder = envelopeOf(input)
   return { ...input, keepOut: { ...input.keepOut, holder } }
 }
 
