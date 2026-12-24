@@ -27,6 +27,10 @@
  *    or arc over its vertices (or with a neighbour's), within the tolerance, leaving at most a
  *    small tangent break (`mergeSlivers`).
  *
+ * A **straight side** (a chord `LONG_CHORD` times longer than the chords round it) is held both
+ * ways as well: the elements over it stay within the tolerance of the chord, not only its two
+ * vertices (DF1381, `straightSides`).
+ *
  * A **path** (`PolylineFitOptions.path`, a toolpath's polyline: the chords are the path, not
  * samples of a curve) is held both ways (DF260): every element within the tolerance of the
  * polyline's chords, not only every vertex within the tolerance of the elements (a biarc from a
@@ -47,6 +51,11 @@ export interface PolylineFitOptions {
    * too (`pathDeviation`), and arcs whose sagitta is at most `flatSagitta` (mm) are lines.
    */
   readonly path?: { readonly flatSagitta: number }
+  /**
+   * `false`: straight sides are held by their vertices only, as before DF1381. For geometry fitted
+   * anew from a stored record (text), which must stay as it was.
+   */
+  readonly straightSides?: boolean
 }
 
 export interface PolylineFit {
@@ -334,8 +343,14 @@ function footOn({ e, arc }: Read, p: P): number {
  * chord between them. Exact: on a piece of an element the distance to the chord's segment is
  * largest at the piece's ends or where the arc's radius runs along the chord's normal or
  * direction or through one of the chord's ends. Past `tol` the first distance found past it.
+ * `only`: the chords (by their first vertex) the chain is measured from; the others are samples.
  */
-function pathDeviation(els: readonly Read[], q: readonly P[], tol: number): number {
+function pathDeviation(
+  els: readonly Read[],
+  q: readonly P[],
+  tol: number,
+  only?: (v: number) => boolean,
+): number {
   const n = els.length
   if (n === 0 || q.length < 2) return 0
   let worst = 0
@@ -358,6 +373,7 @@ function pathDeviation(els: readonly Read[], q: readonly P[], tol: number): numb
   }
   feet.push(n)
   for (let v = 0; v + 1 < q.length; v++) {
+    if (only?.(v) === false) continue
     const a = q[v]!
     const b = q[v + 1]!
     const t0 = feet[v]!
@@ -407,7 +423,35 @@ interface Measure {
   readonly kept: (els: readonly Element[]) => Element[]
 }
 
-function measurer(q: readonly P[], tol: number, path: PolylineFitOptions['path']): Measure {
+/**
+ * The chords of a run that are straight sides, by their first vertex (DF1381): `LONG_CHORD` times
+ * longer than both chords next to them, and at each end those go on short (a fillet's fan) or the
+ * run ends (a corner). A biarc from a fillet's last facet across a 150 mm side touched every
+ * vertex and ran 1.5 mm off the wall between them, where no vertex could tell.
+ */
+function straightSides(q: readonly P[], closed: boolean): boolean[] {
+  const m = q.length - 1
+  const chord = (k: number): number | undefined => {
+    if (!closed && (k < 0 || k >= m)) return undefined
+    const i = ((k % m) + m) % m
+    return dist(q[i]!, q[i + 1]!)
+  }
+  return Array.from({ length: m }, (_, k) => {
+    const l = chord(k)!
+    const near = [chord(k - 1), chord(k - 2), chord(k + 1), chord(k + 2)]
+    return (
+      near.some((c) => c !== undefined) && near.every((c) => c === undefined || c * LONG_CHORD < l)
+    )
+  })
+}
+
+function measurer(
+  q: readonly P[],
+  closed: boolean,
+  tol: number,
+  { path, straightSides: held = true }: Pick<PolylineFitOptions, 'path' | 'straightSides'>,
+): Measure {
+  const sides = path === undefined && held ? straightSides(q, closed) : []
   const kept = (els: readonly Element[]) =>
     path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
   const measure = (els: readonly Element[], i: number, j: number) => {
@@ -416,6 +460,11 @@ function measurer(q: readonly P[], tol: number, path: PolylineFitOptions['path']
     let dev = deviationMany(reads, q.slice(i + 1, j), tol)
     if (path !== undefined && dev <= tol)
       dev = Math.max(dev, pathDeviation(reads, q.slice(i, j + 1), tol))
+    else if (dev <= tol && sides.slice(i, j).includes(true) && use.some((e) => e.kind === 'arc'))
+      dev = Math.max(
+        dev,
+        pathDeviation(reads, q.slice(i, j + 1), tol, (v) => sides[i + v] === true),
+      )
     return dev <= tol ? { els: use, dev } : undefined
   }
   return Object.assign(measure, { kept })
@@ -523,10 +572,10 @@ function fitRun(
   tol: number,
   maxLeft: number,
   ends: RunEnds = {},
-  path?: PolylineFitOptions['path'],
+  how: Pick<PolylineFitOptions, 'path' | 'straightSides'> = {},
 ): RunFit {
   const m = q.length - 1
-  const measure = measurer(q, tol, path)
+  const measure = measurer(q, closed, tol, how)
   const tans = runTangents(q, closed)
   // given end tangents (an open run continuing a fixed element) come first, the circle's second
   if (!closed && ends.start !== undefined) {
@@ -866,7 +915,7 @@ export function fitClosedPolyline(points: readonly P[], o: PolylineFitOptions): 
       }
     }
     const q = Array.from({ length: n + 1 }, (_, k) => pts[(start + k) % n]!)
-    const r = fitRun(q, true, tol, o.cornerAngle / 2)
+    const r = fitRun(q, true, tol, o.cornerAngle / 2, {}, o)
     pushAll(elements, r.elements)
     maxDeviation = r.maxDeviation
   } else {
@@ -875,7 +924,7 @@ export function fitClosedPolyline(points: readonly P[], o: PolylineFitOptions): 
       const to = corners[(k + 1) % corners.length]!
       const count = (to - from + n) % n || n
       const q = Array.from({ length: count + 1 }, (_, s) => pts[(from + s) % n]!)
-      const r = fitRun(q, false, tol, o.cornerAngle / 2)
+      const r = fitRun(q, false, tol, o.cornerAngle / 2, {}, o)
       pushAll(elements, r.elements)
       maxDeviation = Math.max(maxDeviation, r.maxDeviation)
     }
@@ -956,7 +1005,7 @@ export function fitOpenPolyline(
         ...(k === 0 && ends.start !== undefined ? { start: ends.start } : {}),
         ...(k + 2 === cuts.length && ends.end !== undefined ? { end: ends.end } : {}),
       },
-      o.path,
+      o,
     )
     pushAll(elements, r.elements)
     maxDeviation = Math.max(maxDeviation, r.maxDeviation)

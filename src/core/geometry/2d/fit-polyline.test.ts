@@ -261,13 +261,33 @@ function lineArcLine(r: number, sweep: number, h: number): Vec2[] {
 describe('fitOpenPolyline as a path (DF260)', () => {
   const pathOpts = { tolerance: TOL, cornerAngle: 0.6, path: { flatSagitta: TOL / 2 } }
 
-  it('a vertex-only fit bulges off a long chord where a line meets a small arc', () => {
-    // the bug: every vertex within the tolerance, the biarc 0.07 mm off the straight chord
+  it('a sampled fit too keeps to a long chord where a line meets a small arc (DF1381)', () => {
+    // every vertex was within the tolerance and the biarc 0.07 mm off the straight chord
     const pts = lineArcLine(0.3, Math.PI / 4, 0.1)
     const f = fitOpenPolyline(pts, { tolerance: TOL, cornerAngle: 0.6 })
     expect(f.maxDeviation).toBeLessThanOrEqual(TOL)
-    expect(elementsOff(f.elements, pts)).toBeGreaterThan(0.05)
+    expect(elementsOff(f.elements, pts)).toBeLessThanOrEqual(TOL)
   })
+
+  it.each([0, 0.01, 0.03])(
+    'straight sides between fillets stay straight, facets leaning %f rad (DF1381)',
+    (lean) => {
+      // a narrow slot, 150 long, whose fillets' last facets do not end quite along the sides:
+      // the sides bulged by 1.5 mm and crossed each other
+      const pts: Vec2[] = []
+      const end = (cx: number, from: number) => {
+        for (let k = 0; k <= 26; k++) {
+          const a = from - lean + ((Math.PI + 2 * lean) * k) / 26
+          pts.push([cx + 2.5 * Math.cos(a), 2.5 * Math.sin(a)])
+        }
+      }
+      end(150, -Math.PI / 2)
+      end(0, Math.PI / 2)
+      const f = fitClosedPolyline(pts, opts)
+      expect(elementsOff(f.elements, [...pts, pts[0]!])).toBeLessThanOrEqual(2 * TOL)
+      expect(signedArea({ elements: f.elements })).toBeCloseTo(150 * 5 + Math.PI * 2.5 ** 2, -1)
+    },
+  )
 
   it.each(
     [0.3, 0.6, 1, 2].flatMap((r) =>
