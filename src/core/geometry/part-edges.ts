@@ -38,6 +38,12 @@ export interface PartEdge {
   /** Whether the material ends at its start and its end (else it goes on or rises there). */
   readonly open: readonly [boolean, boolean]
   /**
+   * DF1329: where the material rises at its start and its end, the foot of the walls there on the
+   * face, from the end of the edge on: the mesh's points in plan view (face frame), none for an
+   * open end. Only when one of the walls bends or meets another.
+   */
+  readonly foot?: readonly [readonly Vec2[], readonly Vec2[]]
+  /**
    * The edge in the face frame of `direction` (w along the normal, 0 at the stock's face), the air
    * on its left seen from the tool. A line has its two ends, an arc points within the chord
    * tolerance, all exactly on it; a closed run repeats its first point.
@@ -65,6 +71,8 @@ const EDGE_COS = Math.cos((20 * Math.PI) / 180)
 export const EDGE_GAP = 0.02
 /** A mesh point is this near its surface (mm): the chord tolerance and the float32 rounding. */
 const ON_SHAPE = 0.015
+/** At most so many points of a wall's foot are kept: an R3 corner has about 12. */
+const FOOT_POINTS = 100
 /** How far from an edge its free sight to the tool is looked for (mm). */
 const SIGHT_STEP = 0.05
 
@@ -132,6 +140,20 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
     if (known === undefined) meeting.set(v, new Map([[s, t]]))
     else if (!known.has(s)) known.set(s, t)
   }
+  // where another surface rises from a flat one: per surface, which vertices follow each other
+  const feet = new Map<number, Map<number, number[]>>()
+  const rises = (s: number, a: number, b: number) => {
+    const of = feet.get(s) ?? new Map<number, number[]>()
+    feet.set(s, of)
+    for (const [v, w] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const known = of.get(v)
+      if (known === undefined) of.set(v, [w])
+      else known.push(w)
+    }
+  }
   forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
     const t = Math.floor(h / 3)
     const u = Math.floor(twin / 3)
@@ -143,13 +165,18 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
       meets(v, s1, t)
       meets(v, s2, u)
     }
-    if (skip[s1]! || skip[s2]!) return
+    if (skip[s1]! && skip[s2]!) return
     const n1 = normalOf(t)
     const n2 = normalOf(u)
     if (n1 === undefined || n2 === undefined || dot(n1, n2) > EDGE_COS) return
     const [p, q] = [at(i), at(j)]
     const e: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
-    if (dot(cross(n1, n2), e) <= 0) return
+    const turn = dot(cross(n1, n2), e)
+    if (turn < 0) {
+      if (!skip[s1]! && planar[s1] !== undefined) rises(s1, vi, vj)
+      if (!skip[s2]! && planar[s2] !== undefined) rises(s2, vi, vj)
+    }
+    if (turn <= 0 || skip[s1]! || skip[s2]!) return
     DIRECTIONS.forEach((d, k) => {
       const axis = DIRECTION[d].n
       const [a1, a2] = [dot(n1, axis), dot(n2, axis)]
@@ -204,6 +231,20 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
           const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
           return dot(n, d) > 0.02 * Math.hypot(...d)
         }
+        const footAt = (v: number): Vec2[] =>
+          footFrom(feet.get(face), v).map((w): Vec2 => {
+            const [x, y] = unapplyPlacement(frame, at(w))
+            return [x, y]
+          })
+        const opens = closed
+          ? ([false, false] as const)
+          : ([
+              airAt(piece.from, ends[0], points[1]!, points[0]!),
+              airAt(piece.to, ends[1], points.at(-2)!, points.at(-1)!),
+            ] as const)
+        const foot = closed
+          ? undefined
+          : ([opens[0] ? [] : footAt(piece.from), opens[1] ? [] : footAt(piece.to)] as const)
         const element = elementOf(local, piece.shape, frame, closed)
         if (closed) local[local.length - 1] = local[0]!
         out.push({
@@ -211,17 +252,25 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
           wall: surfaces[wall]!,
           face: surfaces[face]!,
           ends: closed ? null : [surfaces[ends[0]]!, surfaces[ends[1]]!],
-          open: closed
-            ? [false, false]
-            : [
-                airAt(piece.from, ends[0], points[1]!, points[0]!),
-                airAt(piece.to, ends[1], points.at(-2)!, points.at(-1)!),
-              ],
+          open: opens,
+          ...(foot?.some((f) => f.length > 2) === true ? { foot } : {}),
           points: element?.kind === 'line' ? [local[0]!, local.at(-1)!] : local,
           element,
           length,
         })
       }
+  }
+  return out
+}
+
+/** The vertices along a wall's foot (`next`) from `v` on, up to a place where it forks. */
+function footFrom(next: ReadonlyMap<number, readonly number[]> | undefined, v: number): number[] {
+  if (next?.get(v)?.length !== 1) return []
+  const out = [v]
+  while (out.length < FOOT_POINTS) {
+    const on = next.get(out.at(-1)!)!.filter((w) => w !== out.at(-2))
+    if (on.length !== 1 || on[0] === v) break
+    out.push(on[0]!)
   }
   return out
 }

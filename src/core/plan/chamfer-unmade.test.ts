@@ -67,7 +67,7 @@ const line = (depth: string): [string, object] => [
   'line',
   { paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }], depth, on: 'stock.top' },
 ]
-/** A pocket 1 mm deep over the middle 30 mm of the Line: `width` leaves a strip beside the groove. */
+/** A pocket 1 mm deep over the middle 30 mm of the Line: `width` leaves a strip beside the groove, narrower than the bevel. */
 const over = (width: string): [string, object] => [
   'pocket',
   { depth: '1', shape: rect([50, 30], '30', width, { cornerRadius: '3' }), on: 'stock.top' },
@@ -79,22 +79,22 @@ const side = (edgeSide: string): [string, object] => [
 
 describe('a groove whose edge a pocket lowers to a narrow strip (DF1336)', () => {
   it.each([
-    ['through', '10.4', 'left'],
-    ['through', '10.4', 'right'],
-    ['5', '8.4', 'left'],
-    ['5', '12.2', 'right'],
+    ['through', '7', 'left'],
+    ['through', '7', 'right'],
+    ['5', '7', 'left'],
+    ['5', '7.4', 'right'],
   ])('depth %s, pocket %s wide, %s side: sharp in the pocket only', async (depth, width, s) => {
     const r = await cut(CHAMFER, vbit('4'), build([line(depth), over(width), side(s)]))
     const y = s === 'left' ? 33 : 27
     const sharp = agreed(r, 0.8, 3, (_, v) => Math.abs(v - y) < 0.01)
     expect(sharp).toHaveLength(1)
     expect(sharp[0]!.face).toBe('pocket1.floor')
-    // the two stretches beside the pocket are cut from end to end
-    expect(r.sharp).toBe(0)
+    // the two stretches beside the pocket are cut, but for what its wall keeps the cone from
+    expect(r.sharp).toBeLessThan(2)
   })
 
   it('the program: both ends bevelled, nothing in the pocket, no rapid in material', async () => {
-    const features = [line('through'), over('10.4')]
+    const features = [line('through'), over('7')]
     const text = async (more: Features) => {
       const p = await planOf([...features, ...more], { mill: false, tools: [mill('4')] })
       if (more.length > 0) await vbitOnly(p)
@@ -106,9 +106,9 @@ describe('a groove whose edge a pocket lowers to a narrow strip (DF1336)', () =>
     const size = { length: 100, width: 60 }
     const o = stockOracle([], cuts(with_), cuts(without), { size, cell: 0.1, tolerance: 0.03 })
     expect(o.rapidsInMaterial).toBe(0)
-    // 0.8 mm wide over the 70.2 mm that are bevelled; in the pocket it would be 24 mm² more
-    expect(o.gouge).toBeGreaterThan(70 * 0.65)
-    expect(o.gouge).toBeLessThan(70.3 * 0.85)
+    // 0.8 mm wide over the 72.7 mm that are bevelled; in the pocket it would be 14 mm² more
+    expect(o.gouge).toBeGreaterThan(71 * 0.65)
+    expect(o.gouge).toBeLessThan(72.8 * 0.85)
     expect(o.left).toBeLessThan(0.5)
   }, 60_000)
 })

@@ -61,6 +61,8 @@ const STEP = 0.25
 export const LEAST_STRETCH = 1
 /** An edge that is this far off a loop is not that loop's (mm). */
 const ON_EDGE = 0.05
+/** DF1341: a stretch is searched this far back for room for the shank (× what it has to stand off). */
+const BACK = 4
 /** A gap in the edge that is no longer than this is passed at depth in the air (mm). */
 const AIR_PASS = 30
 /** A place out of reach that is shorter than this is the mesh's (mm). */
@@ -100,6 +102,8 @@ export interface ReachTool extends TipProfile {
   readonly fluteLength: number
   /** DF1168: a fillet of `radius`, its tool, and what it leaves on the round (mm). */
   readonly fillet?: { readonly tool: FilletTool; readonly radius: number; readonly leave: number }
+  /** DF1341: a V-bit that cuts in levels: its shank passes where the levels above cut. */
+  readonly inLevels?: true
 }
 
 /** A stretch of a ring that is cut, with a ramp along the ring in before it and out after it. */
@@ -148,6 +152,12 @@ export class EdgeReach {
   /** The tool's parts over the finished part, and its shank over offcuts. */
   private readonly solid: readonly Floor[]
   private readonly shank: Floor
+  /**
+   * DF1341: over the finished part a cone as wide as the deepest ring's bevel, for the rings whose
+   * cone ends below the face (deeper than `cone`): what the levels above leave at the end of a stretch
+   * rises like the cone, and the shank may not stand in it.
+   */
+  private readonly whole: (Floor & { readonly cone: number; readonly off: number }) | undefined
   private readonly reached: (readonly Reached[])[]
   private readonly tolerance: number
   /** The edge's highest point. */
@@ -190,7 +200,18 @@ export class EdgeReach {
       (tool.fillet === undefined && [...this.heights.values()].some((h) => h.sloped)
         ? SLOPED * shape.width * shape.cot
         : 0)
-    const own = edges.runs.map((r, i) => this.stretchesOf(r, i, stands))
+    const deep = maxOf(stands.map((s) => s.depth))
+    const off = tool.tip + deep / tool.rise - tool.radius
+    this.whole =
+      tool.inLevels === true && off > 1e-6
+        ? {
+            floor: new TipFloor(edges.part, { ...tool, radius: tool.radius + off }),
+            lift: 0,
+            cone: (tool.radius - tool.tip) * tool.rise,
+            off,
+          }
+        : undefined
+    const own = this.withRoom(edges.runs.map((r, i) => this.stretchesOf(r, i, stands)))
     this.reached = withoutIslands(edges.runs, own)
     let [length, sharp, steep] = [0, 0, 0]
     edges.runs.forEach((r, i) => {
@@ -353,6 +374,92 @@ export class EdgeReach {
     return Math.max(lowest(this.solid, p), lowest([this.shank], p))
   }
 
+  /** DF1341: the lowest the tip of a ring `depth` deep may stand over `p` for its shank. */
+  private shankFloor(p: Vec2, depth: number): number {
+    return this.whole === undefined || depth <= this.whole.cone + 1e-6
+      ? -Infinity
+      : lowest([this.whole], p)
+  }
+
+  /**
+   * DF1341: `own` ended so far before a sharp stretch that the shank of the deep rings stands clear
+   * of what the levels above leave there.
+   */
+  private withRoom(own: readonly Reached[][]): Reached[][] {
+    const { whole } = this
+    if (whole === undefined) return [...own]
+    const { runs } = this.edges
+    const flats = runs.map((r) => lengthOf(r).flat)
+    const deep = this.stands.filter((s) => s.depth > whole.cone + 1e-6)
+    return own.map((all, i) => {
+      const blocked = (s: number): boolean => {
+        const at = this.placeOn(runs[i]!, s)
+        return deep.some((x) => {
+          const free = (p: Vec2) => this.shankFloor(p, x.depth) <= at.z - x.depth + this.tolerance
+          if (free([at.q[0] + at.air[0] * x.offset, at.q[1] + at.air[1] * x.offset])) return false
+          const near = nearestOf(x.rings, at.q)
+          return near === undefined || near.d > x.reach || !free(near.p)
+        })
+      }
+      const room = (from: number, way: 1 | -1, most: number): number => {
+        const last = Math.min(BACK * whole.off, most)
+        let back = 0
+        while (back < last && blocked(from + way * back)) back = Math.min(last, back + FADE_STEP)
+        return back
+      }
+      return all.flatMap(([a, b]): Reached[] => {
+        const first = a < 1e-6 && this.goesOn(own, i, 0) ? a : a + room(a, 1, b - a)
+        const last = b > flats[i]! - 1e-6 && this.goesOn(own, i, 1) ? b : b - room(b, -1, b - a)
+        return last - first > 1e-6 ? [[first, last]] : []
+      })
+    })
+  }
+
+  /** Whether a stretch that reaches the end `end` of run `i` goes on into another run there. */
+  private goesOn(own: readonly (readonly Reached[])[], i: number, end: 0 | 1): boolean {
+    const { runs } = this.edges
+    const p = runs[i]!.at(end === 0 ? 0 : -1)!
+    return runs.some((r, j) => {
+      const x = own[j]!
+      return end === 1
+        ? meet(p, r[0]!) && x[0] !== undefined && x[0][0] < 1e-6
+        : meet(r.at(-1)!, p) && x.length > 0 && x.at(-1)![1] > lengthOf(r).flat - 1e-6
+    })
+  }
+
+  /** DF1341: where the stretches end (plan view), when a shank needs the room the levels cut there. */
+  ends(): Vec2[] {
+    if (this.whole === undefined) return []
+    return this.edges.runs.flatMap((r, i) => {
+      const { flat } = lengthOf(r)
+      return this.reached[i]!.flatMap(([a, b]) => [
+        ...(a < 1e-6 && this.goesOn(this.reached, i, 0) ? [] : [this.placeOn(r, a).q]),
+        ...(b > flat - 1e-6 && this.goesOn(this.reached, i, 1) ? [] : [this.placeOn(r, b).q]),
+      ])
+    })
+  }
+
+  /** The place `s` along a run (plan view): on its loop, the way into the air, its height. */
+  private placeOn(run: readonly Vec3[], s: number): { q: Vec2; air: Vec2; z: number } {
+    let left = s
+    for (let i = 0; ; i++) {
+      const [a, b] = [run[i]!, run[i + 1]!]
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (i + 2 < run.length && (l < 1e-9 || left > l)) {
+        left -= l
+        continue
+      }
+      const u = l < 1e-9 ? 0 : Math.min(1, left / l)
+      const c: Vec2 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+      const on = closestOnChains(this.loops, c)
+      return {
+        q: on !== undefined && on.distance < ON_EDGE ? on.point : c,
+        air: l < 1e-9 ? [0, 0] : [-(b[1] - a[1]) / l, (b[0] - a[0]) / l],
+        z: a[2] + (b[2] - a[2]) * u,
+      }
+    }
+  }
+
   /** DF1167: per run the stretches the tool reaches; none beside a slope with `level`. */
   stretches(level = false): (readonly Along[])[] {
     return this.reached.map((r, i) => (level && this.sloped(this.lines[i]!) ? [] : r))
@@ -488,6 +595,14 @@ export class EdgeReach {
     }, [])
   }
 
+  /** Whether the loop is one of the edges (of line `line`) at the place nearest `p`. */
+  private besideEdge(p: Vec2, line?: number): boolean {
+    const on = closestOnChains(this.loops, p)
+    const there = on === undefined ? undefined : this.index.place(on.point)
+    if (there === undefined) return true
+    return there.d <= ON_EDGE && (line === undefined || this.lines[there.chain] === line)
+  }
+
   /** What a ring's tip does over `p`, `depth` below the edge: cut it, pass in the air, or keep off. */
   private stateAt(p: Vec2, depth: number): State {
     const place = this.index.place(p)
@@ -497,9 +612,7 @@ export class EdgeReach {
       !this.allowed(p, (this.sloped(line) ? this.heightAt(p, line) : place.z) - depth, line, depth)
     )
       return 'off'
-    const on = closestOnChains(this.loops, p)
-    const there = on === undefined ? undefined : this.index.place(on.point)
-    if (there !== undefined && there.d > ON_EDGE) return `air ${line}`
+    if (!this.besideEdge(p)) return `air ${line}`
     return this.reached[place.chain]!.some(([a, b]) => place.s >= a - 1e-6 && place.s <= b + 1e-6)
       ? `cut ${line}`
       : 'off'
@@ -672,9 +785,12 @@ export class EdgeReach {
       const n = Math.max(1, Math.ceil(l / FADE_STEP))
       for (let k = 1; k <= n; k++) {
         const p = segPoint(s, k / n)
-        const up = Math.max(z, this.floorAt(p) - this.heightAt(p, line) + onZ)
-        // past the end of the edge there is nothing to fade beside
-        if (out.length === 0 && up <= z) return out
+        const least = Math.max(this.floorAt(p), this.shankFloor(p, depth))
+        const up = Math.max(z, least - this.heightAt(p, line) + onZ)
+        // past the end of the edge there is nothing to fade beside. In levels the tool goes on at
+        // depth beside it as far as it may: a deeper ring's shank passes there next (DF1341)
+        if (z <= onZ - depth && up <= z && !(this.tool.inLevels && this.besideEdge(p, line)))
+          return out
         went += l / n
         // a wall over the cone: nothing more to cut beside it
         if (up > onZ || (up - z) * n > 2 * l || went > FADE_MOST * depth) return out

@@ -74,13 +74,13 @@ describe('the material check of a chamfer cut again (DF1314)', () => {
   )
 
   it.each([
-    // the ledge's narrow ends stay near the wall: a cell more or less decides
-    ['the stretches leave it open', ledge, ['pocket2', {}], {}],
-    ['the part is not evaluated: no edges known', [rim], RIM, { evaluated: false }],
-  ] as [string, Features, [string, object], object][])(
+    // the wall beside the ledge is nearer than the bevel's width (DF1342)
+    ['the stretches leave it open', ledge, ['pocket2', {}], ['1.5', '2.4'], {}],
+    ['the part is not evaluated: no edges known', [rim], RIM, ['1.5', '2.6'], { evaluated: false }],
+  ] as [string, Features, [string, object], [string, string], object][])(
     'warns and goes on when %s',
-    async (_, base, edge, more) => {
-      const { p } = await widened(base, edge, ['1.5', '2.6'], '4', more)
+    async (_, base, edge, w, more) => {
+      const { p } = await widened(base, edge, w, '4', more)
       expect(await exported(p)).toEqual({ warned: ['recutUnsure'] })
       expect(await found(p)).toEqual([['recutUnsure', 'warning', true]])
     },

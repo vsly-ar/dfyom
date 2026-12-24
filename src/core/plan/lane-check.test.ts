@@ -132,7 +132,7 @@ describe('the findings after Generate, from the lane', () => {
     ]
     for (const [base, edge, w, tool, rule] of [
       [step, 'profile1', ['2', '3.2'], '6', 'cutIntoMaterial'],
-      [ledge, 'pocket2', ['1.5', '2.6'], '4', 'recutUnsure'],
+      [ledge, 'pocket2', ['1.5', '2.4'], '4', 'recutUnsure'],
       [[rim], 'pocket1', ['2', '3.6'], '6', undefined],
     ] as [Features, string, [string, string], string, string | undefined][]) {
       const { p } = await widened(base, [edge, {}], w, tool)

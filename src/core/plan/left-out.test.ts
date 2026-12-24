@@ -47,7 +47,7 @@ const CASES: [rule: string, title: string, features: Features][] = [
           on: 'stock.top',
         },
       ],
-      pocket(1, rect(50, 30, 30, 8.4, 3)),
+      pocket(1, rect(50, 30, 30, 6.8, 3)),
       // one stretch only; of the whole edge just this one stays sharp (chamfer-unmade.test.ts)
       chamfer('line1', {
         edgeSide: 'left',
