@@ -423,6 +423,24 @@ describe('plan findings of one cause (DF300)', () => {
     })
   })
 
+  it('DF1406: a retract height under the travel margin: the value to set, one press sets it', () => {
+    const w: PlanWarning = {
+      code: 'plan.travel',
+      severity: 'error',
+      rule: 'retractLow',
+      field: 'setup.retractHeight',
+      planOperationId: 'op1',
+      message: 'core',
+      params: { setupId: 's1', z: 0.3, retractHeight: 0.3, clearanceHeight: 10, needed: 0.5 },
+    }
+    expect(findingTitle(w)).toBe('Retract height too low')
+    expect(findingText(w, 'mm')).toBe(
+      'The retract height is 0.30 mm, but travel stays at least 0.50 mm above the material. Set the retract height to 0.50 mm or more.',
+    )
+    expect(findingFix(w, [], 'mm')?.edits).toEqual([{ setupId: 's1', retractHeight: '0.5 mm' }])
+    expect(findingFix(w, [], 'inch')?.edits).toEqual([{ setupId: 's1', retractHeight: '0.02 in' }])
+  })
+
   it('DF1235: a facing of an uneven raw top: both numbers, no fix (the depth is the design’s)', () => {
     const w = (rule: string, params: PlanWarning['params']): PlanWarning => ({
       code: 'plan.rawTop',

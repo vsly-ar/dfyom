@@ -2861,6 +2861,10 @@ export function findingText(
     // DF1331: docs/modes/safe-links.md#an-uneven-raw-top-df1331
     case 'plan.travel': {
       const [z, flatness] = [p['z'], p['flatness']]
+      // DF1406: docs/modes/safe-links.md#a-retract-height-under-the-margin-df1406
+      const [retract, needed] = [p['retractHeight'], p['needed']]
+      if (w.rule === 'retractLow' && typeof retract === 'number' && typeof needed === 'number')
+        return `The retract height is ${lengthText(retract, units)}, but travel stays at least ${lengthText(needed, units)} above the material. Set the retract height to ${lengthText(needed, units)} or more.`
       if (w.rule !== 'travelOverRawTop' || typeof z !== 'number' || typeof flatness !== 'number')
         return sentence(message)
       const off = `${p['over'] === 1 ? 'more than ' : ''}${lengthText(flatness, units)}`
@@ -3464,6 +3468,7 @@ export const FINDING_TITLES: Readonly<
     rules: {
       travelBesideStock: 'Rapid beside the stock',
       travelOverRawTop: 'Travel low over the raw top',
+      retractLow: 'Retract height too low',
     },
   },
   'plan.travel.engagement': { default: 'Unplanned cut' },

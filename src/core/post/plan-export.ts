@@ -838,7 +838,7 @@ export async function exportPlan(
     const unknown = read.missing.length === 0 ? '' : ` (${earlierUnknownText(plan, read.missing)})`
     // DF1169: a chamfer beside a slope left in steps says so
     const messageOf = (h: MaterialHit) =>
-      materialMessage(h, chamferSteps(plan, all[h.index]!) !== undefined)
+      materialMessage(h, chamferSteps(plan, all[h.index]!) !== undefined, all[h.index]!.setup)
     return fail(
       first.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
       `${generated[first.index]!.label}: ${messageOf(first)}${whereUnfinished(names)}${unknown}`,
@@ -847,9 +847,9 @@ export async function exportPlan(
         data: { planId, setupId: setup.id },
         issues: blocked.map((h) => ({
           path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
-          rule: materialRule(h),
+          rule: materialRule(h, all[h.index]!.setup),
           message: `${generated[h.index]!.label}: ${messageOf(h)}`,
-          params: { ...materialParams(h), ...afterOf(names) },
+          params: { ...materialParams(h, all[h.index]!.setup), ...afterOf(names) },
         })),
       },
     )

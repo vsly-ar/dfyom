@@ -892,12 +892,35 @@ const mm = (v: number) => Math.round(v * 10) / 10
 const round = (v: number) => Math.round(v * 1000) / 1000
 const where = (at: readonly number[]) => `X ${round(at[0]!)} Y ${round(at[1]!)} Z ${round(at[2]!)}`
 
+/** A setup's heights a travel hit is read against (mm). */
+export type TravelHeights = Pick<
+  PlanOperationInput['setup'],
+  'id' | 'retractHeight' | 'clearanceHeight'
+>
+
+/**
+ * DF1406: the margin a travel hit broke when the setup's retract height is what broke it: the tool
+ * stops over the material, as far as the retract height says, and that is less than travel keeps.
+ * Undefined when a higher retract height would not help.
+ * Doc: docs/modes/safe-links.md#a-retract-height-under-the-margin-df1406
+ */
+export function retractLow(h: MaterialHit, heights?: TravelHeights): number | undefined {
+  if (heights === undefined || h.kind !== 'travel' || h.raw !== undefined || h.beside === true)
+    return undefined
+  const z = h.at[2]
+  const margin = z - h.limit
+  const { retractHeight } = heights
+  return retractHeight < margin - 1e-6 && z - h.material >= retractHeight - 1e-6
+    ? margin
+    : undefined
+}
+
 /**
  * A hit's message without the operation's name: "a rapid at X 244.4 Y 145 Z −12 passes material
  * up to Z 0; …" (travel) or "the tool cuts at … under material up to Z 0, above its cutting
  * height: …" (cutting). `steps`: a chamfer beside a slope left in steps (DF1169).
  */
-export function materialMessage(h: MaterialHit, steps = false): string {
+export function materialMessage(h: MaterialHit, steps = false, heights?: TravelHeights): string {
   if (h.deep !== undefined)
     return `the tool cuts ${mm(h.deep.depth)} mm deep at ${where(h.at)}, planned for ${mm(h.deep.planned)} mm: ${h.later} is cut later and its material still stands over this edge. Cut ${h.later} first`
   if (h.kind === 'cut' && h.later !== undefined && !steps)
@@ -913,6 +936,9 @@ export function materialMessage(h: MaterialHit, steps = false): string {
   }
   if (h.beside === true)
     return `${move} goes down at ${where(h.at)} closer than ${TRAVEL_MARGIN} mm to the side of the stock, which stands up to Z ${round(h.material)}: a stock a little oversize or askew is hit; regenerate`
+  const needed = retractLow(h, heights)
+  if (needed !== undefined)
+    return `${move} at ${where(h.at)} ends ${round(h.at[2] - h.material)} mm above the material, less than the ${round(needed)} mm it must keep: the retract height of the setup is ${round(heights!.retractHeight)} mm. Set it to at least ${round(needed)} mm`
   return `${move} at ${where(h.at)} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
 }
 
@@ -1001,7 +1027,8 @@ export function engagementMessage(e: MaterialEngagement): string {
 }
 
 /** The rule a hit breaks, the same in Plan's findings and the export's issues. */
-export function materialRule(h: MaterialHit): string {
+export function materialRule(h: MaterialHit, heights?: TravelHeights): string {
+  if (retractLow(h, heights) !== undefined) return 'retractLow'
   if (h.raw !== undefined) return 'travelOverRawTop'
   if (h.beside === true) return 'travelBesideStock'
   if (h.deep !== undefined) return 'cutTooDeep'
@@ -1009,7 +1036,11 @@ export function materialRule(h: MaterialHit): string {
 }
 
 /** The params of a hit (WCS, mm). */
-export function materialParams(h: MaterialHit): Record<string, number | string> {
+export function materialParams(
+  h: MaterialHit,
+  heights?: TravelHeights,
+): Record<string, number | string> {
+  const needed = retractLow(h, heights)
   return {
     x: round(h.at[0]),
     y: round(h.at[1]),
@@ -1019,6 +1050,13 @@ export function materialParams(h: MaterialHit): Record<string, number | string> 
     ...(h.raw === undefined
       ? {}
       : { flatness: h.raw.off, ...(h.raw.over === true ? { over: 1 } : {}) }),
+    ...(needed === undefined
+      ? {}
+      : {
+          retractHeight: round(heights!.retractHeight),
+          clearanceHeight: round(heights!.clearanceHeight),
+          needed: round(needed),
+        }),
     ...(h.later === undefined ? {} : { later: h.later }),
     ...(h.deep === undefined ? {} : { depth: mm(h.deep.depth), planned: mm(h.deep.planned) }),
   }
@@ -1089,15 +1127,17 @@ export function materialFindings(
     ...check.hits.map((h): PlanWarning => {
       if (h.unsure === true) return unsureFinding(setupId, id(h.index), h)
       const beside = h.kind === 'cut' ? steps?.(h.index) : undefined
+      const heights = own[h.index]!.setup
       return {
         code: h.kind === 'travel' ? 'plan.travel' : 'plan.check',
         severity: 'error',
-        message: materialMessage(h, beside !== undefined),
+        message: materialMessage(h, beside !== undefined, heights),
         planOperationId: id(h.index),
-        rule: materialRule(h),
+        ...(retractLow(h, heights) === undefined ? {} : { field: 'setup.retractHeight' }),
+        rule: materialRule(h, heights),
         params: {
           setupId,
-          ...materialParams(h),
+          ...materialParams(h, heights),
           ...fixParams(h, fixes),
           ...(beside === undefined ? {} : stepsParams(beside)),
         },
