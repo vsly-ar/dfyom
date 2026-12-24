@@ -42,6 +42,12 @@ export interface ToolpathCache {
    */
   view(key: string): string | undefined
   setView(key: string, inputHash: string): void
+  /**
+   * DF1335: whether the last generation for `inputHash` failed (not one that was aborted), so
+   * "cannot be generated" and "not generated yet" are told apart; `set` ends it.
+   */
+  failed(inputHash: string): boolean
+  setFailed(inputHash: string): void
   /** Estimated size of the cached toolpaths (bytes). */
   readonly bytes: number
   clear(): void
@@ -73,6 +79,7 @@ export function createToolpathCache(
   const lastHash = new Map<string, string>()
   const plans = new Set<string>()
   const views = new Map<string, string>()
+  const failures = new Set<string>()
   let bytes = 0
   // SM-13: one toolpath may be cached under two keys (a trimmable operation's generation and its
   // served toolpath when the trim changed nothing): its size counts once
@@ -121,6 +128,8 @@ export function createToolpathCache(
       // (the key is the hash of the whole request, its mode included)
       view: (key) => store.view(key),
       setView: (key, hash) => store.setView(key, hash),
+      failed: (hash) => store.failed(of(hash)),
+      setFailed: (hash) => store.setFailed(of(hash)),
       get bytes() {
         return store.bytes
       },
@@ -136,6 +145,7 @@ export function createToolpathCache(
       return e.toolpath
     },
     set(planId, planOperationId, inputHash, toolpath) {
+      failures.delete(inputHash)
       const old = entries.get(inputHash)
       if (old !== undefined) {
         entries.delete(inputHash)
@@ -171,6 +181,12 @@ export function createToolpathCache(
     setView(key, inputHash) {
       views.set(key, inputHash)
     },
+    failed(inputHash) {
+      return failures.has(inputHash)
+    },
+    setFailed(inputHash) {
+      failures.add(inputHash)
+    },
     get bytes() {
       return bytes
     },
@@ -179,6 +195,7 @@ export function createToolpathCache(
       lastHash.clear()
       plans.clear()
       views.clear()
+      failures.clear()
       refs.clear()
       bytes = 0
     },

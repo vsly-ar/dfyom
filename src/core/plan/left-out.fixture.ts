@@ -116,6 +116,7 @@ export async function planOf(
     planId,
     partId: s.partId,
     evaluations,
+    workers,
     query,
     run,
     /** The plan operation that has the chamfer. */

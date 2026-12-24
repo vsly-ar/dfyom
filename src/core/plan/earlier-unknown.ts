@@ -6,7 +6,8 @@
 import type { Region2dPort } from '../geometry/2d/port'
 import type { ProjectDoc } from '../project/document'
 import type { PlanWarning } from './checks'
-import { planOperationInputs, setupTilt } from './inputs'
+import type { ToolpathCache } from '../toolpath/cache'
+import { planOperationInputs, setupTilt, type PlanOperationInput } from './inputs'
 import { planOpLabel } from './labels'
 import { readsEarlier } from './material-check'
 import type { LoadedPlan } from './plan'
@@ -31,18 +32,32 @@ export const setupsRead = (plan: LoadedPlan, setup: SetupDTO): SetupDTO[] =>
     )
     .filter((s) => readsEarlier(placeOf(plan, setup), placeOf(plan, s)))
 
-/** The operations `setup` counts on whose values cannot be resolved: none of them can be generated. */
-export const unresolvedBefore = (
+/**
+ * The operations `setup` counts on that cannot be generated: their values do not resolve, or
+ * (DF1335) their last generation failed; one not generated yet is none of them. `inputs`: the
+ * whole plan's, when all of it resolves.
+ */
+export function unknownBefore(
   doc: ProjectDoc,
   plan: LoadedPlan,
   setup: SetupDTO,
+  inputs: readonly PlanOperationInput[] | undefined,
+  cache: ToolpathCache | undefined,
   port?: Region2dPort,
-): string[] =>
-  setupsRead(plan, setup).flatMap((s) =>
-    s.operations.flatMap((o) =>
-      planOperationInputs(doc, plan.dto.id, [o.id], port).isErr() ? [o.id] : [],
-    ),
+): string[] {
+  const failed = (i: PlanOperationInput) => cache?.failed(i.inputHash) === true
+  const all = new Map(inputs?.map((i) => [i.planOperationId, i]))
+  return setupsRead(plan, setup).flatMap((s) =>
+    s.operations.flatMap((o) => {
+      if (inputs !== undefined) {
+        const own = all.get(o.id)
+        return own !== undefined && failed(own) ? [o.id] : []
+      }
+      const own = planOperationInputs(doc, plan.dto.id, [o.id], port)
+      return own.mapOr(true, (is) => is.some(failed)) ? [o.id] : []
+    }),
   )
+}
 
 /** What the check does without the earlier operations `missing`, that cannot be generated. */
 export function earlierUnknownText(plan: LoadedPlan, missing: readonly string[]): string {

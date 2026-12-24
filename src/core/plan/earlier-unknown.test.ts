@@ -2,7 +2,8 @@
 // DF1317: a setup after one that cannot be generated: the export checks its moves with that metal
 // still there and says so; Plan says it too. It was left unchecked without a word.
 // Spec: docs/modes/safe-links.md#material-check-df224 (Earlier setup not known)
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { fail } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { pocket, rect } from '../design/edge-break.fixture'
 
@@ -57,7 +58,7 @@ async function planned(on: string, split = false) {
     ),
     plan: p.findings().filter((w) => w.rule === RULE),
   })
-  return { of, cutWith, said, export: (id: string) => p.exportedSetup(of(id).setup.id) }
+  return { p, of, cutWith, said, export: (id: string) => p.exportedSetup(of(id).setup.id) }
 }
 
 describe('a setup after one that cannot be generated (DF1317)', () => {
@@ -102,5 +103,31 @@ describe('a setup after one that cannot be generated (DF1317)', () => {
     const p = await planned('stock.side[0]')
     await p.cutWith('pocket1', '40')
     expect(await p.said('pocket2')).toEqual({ exported: [], plan: [] })
+  }, 60_000)
+
+  // DF1335: the values resolve, the generator gives up
+  it('one whose generation fails: Plan says it from then on, until it is generated', async () => {
+    const { p, of } = await planned('stock.bottom')
+    const said = () => p.findings().filter((w) => w.rule === RULE)
+    const { op } = of('pocket2')
+    const run = p.workers.run.bind(p.workers)
+    const broken = vi
+      .spyOn(p.workers, 'run')
+      .mockImplementation((task, input, ctl) =>
+        task.name === 'toolpath.generate' && JSON.stringify(input).includes('"pocket2"')
+          ? Promise.resolve(fail('geometry.evaluation', 'no rings'))
+          : run(task, input, ctl),
+      )
+    expect(said()).toEqual([])
+    const outcomes = await p.generate()
+    expect(outcomes.filter((x) => x.status === 'failed')).toMatchObject([
+      { planOperationId: op.id },
+    ])
+    expect(said()).toMatchObject([
+      { severity: 'warning', params: { setupId: of('pocket1').setup.id, operations: op.id } },
+    ])
+    broken.mockRestore()
+    await p.generate()
+    expect(said()).toEqual([])
   }, 60_000)
 })

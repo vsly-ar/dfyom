@@ -166,7 +166,7 @@ import {
 } from './plan.dto'
 import { planPendingApply } from './pending'
 import { mergeDrawing } from './drawing'
-import { earlierUnknownFinding, unresolvedBefore } from './earlier-unknown'
+import { earlierUnknownFinding, unknownBefore } from './earlier-unknown'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { planMetrics, PlanMetricsSchema } from './metrics'
 import {
@@ -3748,8 +3748,7 @@ const warningList = defineQuery({
       for (const s of plan.setups) {
         findings.push(...clampFindings(s, plan))
         // DF1317: an earlier setup that cannot be generated: the material check does not know its cut
-        const missing =
-          inputs !== undefined ? [] : unresolvedBefore(doc, plan, s, ctx.services.region2d)
+        const missing = unknownBefore(doc, plan, s, inputs, cache, ctx.services.region2d)
         if (missing.length > 0) findings.push(earlierUnknownFinding(plan, s, missing))
         const own =
           inputs === undefined || cache === undefined
