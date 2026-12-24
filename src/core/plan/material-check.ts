@@ -51,15 +51,18 @@ import { milledOperations, stockSizeOf } from './aids'
 import { asCutStamps, type AsCutClaim } from './in-process-stock'
 import { STEPS_MESSAGE, stepsParams, type ChamferSteps } from './chamfer-steps'
 import type { PlanWarning } from './checks'
-import { planOperationInputs, type PlanOperationInput } from './inputs'
+import { planOperationInputs, setupTilt, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { recutBevel, type OldCut } from './recut-bevel'
 import { grooveBefore, recutGroove } from './recut-groove'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
+import { setupDirection } from './setups'
 import { setupFloors, standingFinding } from './standing-material'
 
 type Frame = PlanOperationInput['setup']
+/** A setup's face, and its tilt. */
+type Place = { readonly direction: Frame['direction']; readonly tilt?: Frame['tilt'] | undefined }
 
 /** An earlier setup's toolpath, in its own WCS. */
 export interface Before {
@@ -71,10 +74,10 @@ export interface Before {
  * The setup's approach (SM-10c): its user plane, else its face. Setups of one approach share a
  * stock frame (up to their WCS), so one's cut carries into another's field.
  */
-const approachOf = (s: Frame): string => s.tilt?.plane.id ?? s.direction
+const approachOf = (s: Place): string => s.tilt?.plane.id ?? s.direction
 
 /** An earlier setup of the opposite face of an axis setup (its flip): it cut up from below. */
-const opposes = (first: Frame, earlier: Frame): boolean =>
+const opposes = (first: Place, earlier: Place): boolean =>
   first.tilt === undefined &&
   earlier.tilt === undefined &&
   earlier.direction === oppositeDirection(first.direction)
@@ -84,7 +87,7 @@ const opposes = (first: Frame, earlier: Frame): boolean =>
  * (the air it left below), or (SM-10h) any when `first` is tilted (the truth after every earlier
  * setup is its field's top).
  */
-const readsEarlier = (first: Frame, earlier: Frame): boolean =>
+export const readsEarlier = (first: Place, earlier: Place): boolean =>
   first.tilt !== undefined || approachOf(earlier) === approachOf(first) || opposes(first, earlier)
 
 /**
@@ -597,7 +600,8 @@ function setupField(
 /**
  * The earlier setups' toolpaths of `all`'s face and the opposite one (every earlier setup for a
  * tilted setup, SM-10h: its truth), generated where stale, for the export's travel pass, check
- * and holder check (`holderBefore`); undefined when one cannot be generated (its cut is unknown).
+ * and holder check (`holderBefore`); `missing`: the operations that cannot be generated (their cut
+ * is unknown, DF1317).
  */
 export async function earlierSetups(
   doc: ProjectDoc,
@@ -606,22 +610,28 @@ export async function earlierSetups(
   services: Pick<Services, 'workers'> & { readonly toolpaths: ToolpathCache },
   signal: AbortSignal,
   region2d?: Region2dPort,
-): Promise<readonly Before[] | undefined> {
+): Promise<{ readonly before: readonly Before[]; readonly missing: readonly string[] }> {
   const first = all[0]
-  if (first === undefined) return []
+  const missing: string[] = []
+  if (first === undefined) return { before: [], missing }
   const index = plan.setups.findIndex((s) => s.id === first.setup.id)
   const before: Before[] = []
   const upstream = planUpstream(doc, plan.dto.id, region2d)
   for (const s of plan.setups.slice(0, Math.max(0, index))) {
-    const ins = planOperationInputs(
-      doc,
-      plan.dto.id,
-      s.operations.map((o) => o.id),
-      region2d,
+    const place = { direction: setupDirection(s), tilt: setupTilt(s, plan) }
+    if (!readsEarlier(first.setup, place)) continue
+    const inputsOf = (ids: string[]) => planOperationInputs(doc, plan.dto.id, ids, region2d)
+    const ids = s.operations.map((o) => o.id)
+    // one that fails fails the setup's list: each alone then
+    const inputs = inputsOf(ids).unwrapOrElse(() =>
+      ids.flatMap((id) =>
+        inputsOf([id]).unwrapOrElse(() => {
+          missing.push(id)
+          return []
+        }),
+      ),
     )
-    if (ins.isErr()) return undefined
-    for (const input of ins.unwrap()) {
-      if (!readsEarlier(first.setup, input.setup)) continue
+    for (const input of inputs) {
       const tp = await ensureToolpath(
         services.toolpaths,
         services.workers,
@@ -630,11 +640,11 @@ export async function earlierSetups(
         region2d,
         upstream,
       )
-      if (tp.isErr()) return undefined
-      before.push({ input, toolpath: tp.unwrap().toolpath })
+      if (tp.isErr()) missing.push(input.planOperationId)
+      else before.push({ input, toolpath: tp.unwrap().toolpath })
     }
   }
-  return before
+  return { before, missing }
 }
 
 /**
@@ -651,8 +661,8 @@ export function exportTravel(
 }
 
 /**
- * The export's check of a setup's program (see `checkSetup`) over `earlierSetups`: when one cannot
- * be generated its cut is unknown, so nothing is checked.
+ * The export's check of a setup's program (see `checkSetup`) over `earlierSetups`. `before` absent
+ * (DF691's comparisons, when one cannot be generated): nothing is compared.
  */
 export function setupMaterialCheck(
   plan: LoadedPlan,
