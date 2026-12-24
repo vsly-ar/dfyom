@@ -4,14 +4,13 @@
  * refitted with lines and tangent arcs within the fit tolerance by the reference section fitter
  * (`fitOpenPolyline` between the run's fixed end vertices; `fitClosedPolyline` for a loop of
  * facets only), corners kept where the fitter's rule (a turn over 15°) says so. Arcs and lines of
- * 5 mm or more stay as drawn: the fitter holds only the vertices within the tolerance, so a long
- * chord would be free to bulge.
+ * 5 mm or more stay as drawn.
  * Doc: docs/modes/import.md#curves-chaining-and-arc-fitting
  */
 import type { Vec2 } from '../../geometry/model'
 import { fitClosedPolyline, fitOpenPolyline } from '../../geometry/2d/fit-polyline'
 import { arcSweep, elementLength, type ArcElement, type Element } from '../../geometry/2d/model'
-import { pushAll } from '../../../shared/long-arrays'
+import { maxOf, pushAll } from '../../../shared/long-arrays'
 
 /** A line shorter than this (mm) is a facet of a curve. */
 export const FACET_MAX_LENGTH = 5
@@ -84,8 +83,9 @@ export function fitChainPolylines(
       fit,
     )
     if (r.elements.length === 0) return elements
-    count(elements.length, r.elements, r.maxDeviation)
-    return mergeCollinear(mergeShortArcs(r.elements, true, o.tolerance), true)
+    const merged = mergeShortArcs(r.elements, true, o.tolerance - r.maxDeviation)
+    count(elements.length, merged.elements, r.maxDeviation + merged.moved)
+    return mergeCollinear(merged.elements, true)
   }
   // runs of facets between the elements that stay (arcs, long lines); a closed chain is
   // rotated to start at one that stays, so no run wraps around
@@ -96,6 +96,7 @@ export function fitChainPolylines(
   }
   const out: Element[] = []
   let changed = false
+  let worst = 0
   for (let i = 0; i < list.length;) {
     if (!facet(list[i]!)) {
       out.push(list[i]!)
@@ -130,10 +131,14 @@ export function fitChainPolylines(
       continue
     }
     count(run.length, r.elements, r.maxDeviation)
+    worst = Math.max(worst, r.maxDeviation)
     pushAll(out, r.elements)
     changed = true
   }
-  return mergeCollinear(changed ? mergeShortArcs(out, closed, o.tolerance) : elements, closed)
+  if (!changed) return mergeCollinear(elements, closed)
+  const merged = mergeShortArcs(out, closed, o.tolerance - worst)
+  stats.maxDeviation = Math.max(stats.maxDeviation, worst + merged.moved)
+  return mergeCollinear(merged.elements, closed)
 }
 
 /** Consecutive lines on one line (within 1 nm) become one (a polyline's start in mid-side). */
@@ -190,27 +195,38 @@ function arcPoints(e: ArcElement, n: number): Vec2[] {
 
 /**
  * Merges a short, flat arc into its neighbouring arc when one arc through both stays within the
- * tolerance of them: the section fitter can leave such a sliver where a long straight chord meets
+ * tolerance the fit left (`room`; `moved` is what it took, so the chain stays within the tolerance
+ * of the polyline, DF1392): the section fitter can leave such a sliver where a long straight chord meets
  * a fillet's fan (a 1.5° piece of half the fillet's radius), which would read as a smaller inside
  * radius than the drawing has.
  */
-function mergeShortArcs(elements: readonly Element[], closed: boolean, tol: number): Element[] {
+function mergeShortArcs(
+  elements: readonly Element[],
+  closed: boolean,
+  room: number,
+): { elements: Element[]; moved: number } {
   const list = [...elements]
+  let moved = 0
+  const movedBy = new Map<Element, number>()
   const short = (e: Element): e is ArcElement =>
     e.kind === 'arc' && elementLength(e) < SHORT_ARC && Math.abs(arcSweep(e)) < FLAT_ARC
-  const fits = (c: ArcElement, parts: readonly ArcElement[]) =>
-    Math.abs(arcSweep(c)) <= Math.PI &&
-    Math.sign(arcSweep(c)) === Math.sign(arcSweep(parts[0]!)) &&
-    parts.every((p) =>
-      arcPoints(p, 8).every(
-        (q) =>
-          Math.abs(
-            Math.hypot(q[0] - c.centre[0], q[1] - c.centre[1]) -
-              Math.hypot(c.a[0] - c.centre[0], c.a[1] - c.centre[1]),
-          ) <=
-          tol / 2,
-      ),
+  /** Takes `c` for `parts` when it stays close enough; one merge may follow another. */
+  const fits = (c: ArcElement, parts: readonly ArcElement[]) => {
+    if (
+      Math.abs(arcSweep(c)) > Math.PI ||
+      Math.sign(arcSweep(c)) !== Math.sign(arcSweep(parts[0]!))
     )
+      return false
+    const r = len(c.a, c.centre)
+    const off = maxOf(
+      parts.flatMap((p) => arcPoints(p, 8).map((q) => Math.abs(len(q, c.centre) - r))),
+    )
+    const all = off + maxOf(parts.map((p) => movedBy.get(p) ?? 0))
+    if (all > room) return false
+    movedBy.set(c, all)
+    moved = Math.max(moved, all)
+    return true
+  }
   for (let i = 0; i < list.length && list.length > 2;) {
     const e = list[i]!
     if (!short(e)) {
@@ -240,5 +256,5 @@ function mergeShortArcs(elements: readonly Element[], closed: boolean, tol: numb
     }
     if (!done) i++
   }
-  return list
+  return { elements: list, moved }
 }
