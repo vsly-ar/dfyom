@@ -118,6 +118,11 @@ export class MeshBvh {
     this.nodes = nodes
   }
 
+  /** The point of triangle `t` nearest to (x, y, z), into `out`. */
+  pointOn(t: number, x: number, y: number, z: number, out: Float64Array): void {
+    closestOnTriangle(this.corners, t, x, y, z, out)
+  }
+
   /**
    * The nearest point of the mesh to `p`: its distance and the triangle; `Infinity` for an empty
    * mesh. Stops early once a triangle is closer than `stopBelow` (a caller that only needs to
@@ -645,7 +650,8 @@ export function closestOnTriangle(
   const d4 = acx * bpx + acy * bpy + acz * bpz
   if (d3 >= 0 && d4 <= d3) return put(out, ax + abx, ay + aby, az + abz, 2)
   const vc = d1 * d4 - d3 * d2
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+  // d1 = d3 when a = b (a boolean leaves such triangles): the edge ac has the answer, not 0 / 0
+  if (vc <= 0 && d1 >= 0 && d3 <= 0 && d1 > d3) {
     const v = d1 / (d1 - d3)
     return put(out, ax + v * abx, ay + v * aby, az + v * abz, 4)
   }

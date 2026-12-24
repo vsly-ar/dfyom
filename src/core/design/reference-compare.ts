@@ -360,14 +360,12 @@ const inside = (b: Box, x: number, y: number, z: number, by: number) =>
   z >= b[0][2] - by &&
   z <= b[1][2] + by
 
-const contains = (outer: Box, inner: Box, by: number) =>
-  inside(outer, inner[0][0], inner[0][1], inner[0][2], by) &&
-  inside(outer, inner[1][0], inner[1][1], inner[1][2], by)
-
 /** Samples per triangle edge at most (a large face is sampled coarser; 1-Lipschitz error ≤ h). */
 const SAMPLES_MAX = 8
 /** The same for a piece too thick to be noise that showed no deviation (`regionsOf`). */
 const SAMPLES_FINE = 64
+/** On the other side: it only has to show that a wall is there. */
+const SAMPLES_WALL = 3
 
 /** Deviating samples of a piece: position, distance, and the triangle grid cell they came from. */
 interface Samples {
@@ -375,6 +373,10 @@ interface Samples {
   readonly dev: number[]
   /** Triangle, grid row and column per sample (grid neighbours are linked). */
   readonly cell: number[]
+  /** Grid cells along the triangle's edges, per sample. */
+  readonly grid: number[]
+  /** The longest step of that grid, per sample (mm). */
+  readonly step: number[]
 }
 
 /**
@@ -424,42 +426,147 @@ function deviatingSamples(
       out.xyz.push(x, y, z)
       out.dev.push(d)
       out.cell.push(t, i, j)
+      out.grid.push(n)
+      out.step.push(edge / n)
     }
 }
 
+/** The distance of a point to the surface it is measured from: exact when over the threshold. */
+type Deviation = (x: number, y: number, z: number) => number
+
 /**
- * Deviating samples joined into regions: grid neighbours on one triangle, and samples of any
- * triangles within `link` of each other (a spatial hash). A long triangle that spans a notch
- * and a rebate along a wall is not one region: its samples between them do not deviate.
+ * The two sides of a piece: its own surface, measured from the other one, and the other surface,
+ * measured from the whole surface the piece's own is part of.
  */
-function sampleClusters(s: Samples, link: number): number[][] {
-  const count = s.dev.length
-  const uf = unionFind(count)
-  // numeric keys (string keys were a third of the regions' time on the enclosure, P5)
+interface Sides {
+  /** Whether the triangle is of the own side. */
+  readonly own: (t: number) => boolean
+  readonly at: (own: boolean) => Deviation
+}
+
+/**
+ * Whether everything between two deviating points deviates too. A point that deviates by d has none
+ * within d − `threshold` that does not, so only what that leaves open is looked at.
+ */
+function deviatesBetween(
+  a: Vec3,
+  da: number,
+  b: Vec3,
+  db: number,
+  at: Deviation,
+  threshold: number,
+): boolean {
+  const gap = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  if (gap <= Math.max(threshold, da + db - 2 * threshold)) return true
+  const m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+  const dm = at(...m)
+  return (
+    dm > threshold &&
+    deviatesBetween(a, da, m, dm, at, threshold) &&
+    deviatesBetween(m, dm, b, db, at, threshold)
+  )
+}
+
+const sampleAt = (s: Samples, k: number): Vec3 => [
+  s.xyz[3 * k]!,
+  s.xyz[3 * k + 1]!,
+  s.xyz[3 * k + 2]!,
+]
+
+/** The steps to a sample's grid neighbours on its triangle (row, column), in turn round it. */
+const GRID_STEPS = [
+  [1, 0],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [0, -1],
+  [1, -1],
+] as const
+
+type FindSample = (t: number, i: number, j: number) => number | undefined
+
+/** Finds a sample by its triangle and grid place (numeric keys: string ones took a third, P5). */
+function sampleIndex(s: Samples): FindSample {
   const G = SAMPLES_FINE + 2
-  const cellKey = (t: number, i: number, j: number) => (t * G + i) * G + j
+  const key = (t: number, i: number, j: number) => (t * G + i) * G + j
   const byCell = new Map<number, number>()
-  for (let k = 0; k < count; k++)
-    byCell.set(cellKey(s.cell[3 * k]!, s.cell[3 * k + 1]!, s.cell[3 * k + 2]!), k)
-  for (let k = 0; k < count; k++) {
-    const t = s.cell[3 * k]!,
-      i = s.cell[3 * k + 1]!,
-      j = s.cell[3 * k + 2]!
-    const a = byCell.get(cellKey(t, i + 1, j))
-    if (a !== undefined) uf.join(k, a)
-    const b = byCell.get(cellKey(t, i, j + 1))
-    if (b !== undefined) uf.join(k, b)
-    if (j > 0) {
-      const c = byCell.get(cellKey(t, i + 1, j - 1))
-      if (c !== undefined) uf.join(k, c)
+  for (let k = 0; k < s.dev.length; k++)
+    byCell.set(key(s.cell[3 * k]!, s.cell[3 * k + 1]!, s.cell[3 * k + 2]!), k)
+  return (t, i, j) => (i < 0 || j < 0 ? undefined : byCell.get(key(t, i, j)))
+}
+
+/**
+ * Joins what the hash of `sampleClusters` is too short for: a wall and an own sample further apart
+ * whose balls meet do so within the piece's material, so they belong together at any distance.
+ */
+function joinFarWalls(s: Samples, uf: ReturnType<typeof unionFind>, sides: Sides): void {
+  const groups = new Map<number, { own: number[]; walls: number[]; box: Box; most: number }>()
+  for (let k = 0; k < s.dev.length; k++) {
+    const r = uf.find(k)
+    let g = groups.get(r)
+    if (g === undefined) groups.set(r, (g = { own: [], walls: [], box: emptyBox(), most: 0 }))
+    if (!sides.own(s.cell[3 * k]!)) g.walls.push(k)
+    else {
+      g.own.push(k)
+      g.most = Math.max(g.most, s.dev[k]!)
+      include(g.box, sampleAt(s, k))
     }
   }
+  const meets = (walls: readonly number[], g: { own: number[]; box: Box; most: number }): boolean =>
+    walls.some((k) => {
+      const [x, y, z] = sampleAt(s, k)
+      const d = s.dev[k]!
+      if (!inside(g.box, x, y, z, d + g.most)) return false
+      return g.own.some(
+        (o) =>
+          Math.hypot(x - s.xyz[3 * o]!, y - s.xyz[3 * o + 1]!, z - s.xyz[3 * o + 2]!) <
+          d + s.dev[o]!,
+      )
+    })
+  for (const [a, from] of groups)
+    for (const [b, to] of groups)
+      if (uf.find(a) !== uf.find(b) && to.own.length > 0 && meets(from.walls, to)) uf.join(a, b)
+}
+
+/**
+ * Deviating samples joined into regions (DF1398). Two belong together when
+ *
+ * - they are closer than the sum of their deviations: the surface a sample is measured from keeps
+ *   out of the ball of its deviation, and the balls meet (the two sides of a slab, the ends of a
+ *   hole left out and its wall); or
+ * - they are neighbours on one side of the piece (on one triangle's grid, or on two triangles that
+ *   meet, within a step of both grids and `link`), and all between them deviates.
+ *
+ * So a long triangle that spans a notch and a rebate does not join them, and spots that are only
+ * near each other, or hang together by a film, stay apart.
+ */
+function sampleClusters(
+  s: Samples,
+  find: FindSample,
+  ix: Uint32Array,
+  link: number,
+  sides: Sides,
+  threshold: number,
+): number[][] {
+  const count = s.dev.length
+  const uf = unionFind(count)
+  const meet = (t: number, u: number): boolean => {
+    for (let a = 3 * t; a < 3 * t + 3; a++)
+      for (let b = 3 * u; b < 3 * u + 3; b++) if (ix[a] === ix[b]) return true
+    return false
+  }
+  /** Neighbours whose way is to be looked at: pairs, and their distance. */
+  const pairs: { a: number; b: number; d: number }[] = []
+  for (let k = 0; k < count; k++)
+    for (const [di, dj] of GRID_STEPS.slice(0, 3)) {
+      const o = find(s.cell[3 * k]!, s.cell[3 * k + 1]! + di, s.cell[3 * k + 2]! + dj)
+      if (o !== undefined) pairs.push({ a: k, b: o, d: s.step[k]! })
+    }
   // a spatial hash on a `link` grid; cells wrap at 2^17 per axis, which only adds candidates
   // (every candidate's distance is checked)
   const M = 0x1ffff
   const key = (a: number, b: number, c: number) => (a & M) * 2 ** 34 + (b & M) * 2 ** 17 + (c & M)
   const hash = new Map<number, number[]>()
-  const link2 = link * link
   const xyz = s.xyz
   for (let k = 0; k < count; k++) {
     const x = xyz[3 * k]!,
@@ -477,7 +584,17 @@ function sampleClusters(s: Samples, link: number): number[][] {
             const ex = x - xyz[3 * o]!,
               ey = y - xyz[3 * o + 1]!,
               ez = z - xyz[3 * o + 2]!
-            if (ex * ex + ey * ey + ez * ez <= link2) uf.join(k, o)
+            const d2 = ex * ex + ey * ey + ez * ez
+            if (d2 > link * link) continue
+            if (d2 < (s.dev[k]! + s.dev[o]!) ** 2) uf.join(k, o)
+            else if (
+              s.cell[3 * k] !== s.cell[3 * o] &&
+              sides.own(s.cell[3 * k]!) === sides.own(s.cell[3 * o]!) &&
+              d2 <= (s.step[k]! + s.step[o]!) ** 2 &&
+              meet(s.cell[3 * k]!, s.cell[3 * o]!) &&
+              uf.find(k) !== uf.find(o)
+            )
+              pairs.push({ a: k, b: o, d: Math.sqrt(d2) })
           }
         }
     const own = key(gx, gy, gz)
@@ -485,6 +602,27 @@ function sampleClusters(s: Samples, link: number): number[][] {
     if (list === undefined) hash.set(own, [k])
     else list.push(k)
   }
+  // the short ways first: most of the long ones are then between samples already joined
+  pairs.sort((p, q) => p.d - q.d)
+  // every triangle at a corner has its sample: one look per pair of places
+  const places = new Map<string, number>()
+  const place = Array.from({ length: count }, (_, k) => {
+    const name = sampleAt(s, k).join()
+    const id = places.get(name) ?? places.size
+    places.set(name, id)
+    return id
+  })
+  const seen = new Set<number>()
+  for (const { a, b } of pairs) {
+    if (uf.find(a) === uf.find(b)) continue
+    const [i, j] = [Math.min(place[a]!, place[b]!), Math.max(place[a]!, place[b]!)]
+    if (seen.has(i * count + j)) continue
+    seen.add(i * count + j)
+    const at = sides.at(sides.own(s.cell[3 * a]!))
+    if (deviatesBetween(sampleAt(s, a), s.dev[a]!, sampleAt(s, b), s.dev[b]!, at, threshold))
+      uf.join(a, b)
+  }
+  joinFarWalls(s, uf, sides)
   const groups = new Map<number, number[]>()
   for (let k = 0; k < count; k++) {
     const r = uf.find(k)
@@ -493,6 +631,540 @@ function sampleClusters(s: Samples, link: number): number[][] {
     else g.push(k)
   }
   return [...groups.values()]
+}
+
+/** Deviating samples of a piece that belong together. */
+interface Cluster {
+  /** The farthest point of the own side. */
+  readonly worst: Farthest
+  /** What deviates; the own side grown by its largest deviation. */
+  readonly bounds: Box
+  /** Boxes that hold its material, but for a core. */
+  readonly cover: readonly Box[]
+}
+interface Farthest {
+  readonly dev: number
+  readonly at: Vec3
+}
+
+/** A box of a cover and the largest deviation in it, by which it is grown. */
+interface CoverBox {
+  box: Box
+  dev: number
+}
+
+/** From a sample towards a grid neighbour: as far as it surely deviates, and as far as it may. */
+interface Arm {
+  readonly sure: Vec3
+  readonly end: Vec3
+  /** The neighbour, when it is in the cluster and the way there deviates. */
+  readonly to: number | undefined
+}
+
+/** Boxes per cell of a cover, at most. */
+const COVER_MAX = 6
+
+/** Adds what holds `points` to the boxes of a cell: to one that hardly grows by it, else its own. */
+function addCover(cell: CoverBox[], points: readonly Vec3[], dev: number, threshold: number): void {
+  const size = (b: Box, by: number) =>
+    [0, 1, 2].reduce((x, c) => x * (b[1][c]! - b[0][c]! + 2 * (by + threshold)), 1)
+  const one = emptyBox()
+  for (const q of points) include(one, q)
+  const alone = size(one, dev)
+  let best: { readonly at: number; readonly to: CoverBox; readonly more: number } | undefined
+  for (const [at, c] of cell.entries()) {
+    const box: Box = [[...c.box[0]], [...c.box[1]]]
+    one.forEach((x) => include(box, x))
+    const to = { box, dev: Math.max(c.dev, dev) }
+    const more = size(box, to.dev) - size(c.box, c.dev)
+    if (best === undefined || more < best.more) best = { at, to, more }
+  }
+  if (best !== undefined && (best.more <= alone || cell.length >= COVER_MAX))
+    cell[best.at] = best.to
+  else cell.push({ box: one, dev })
+}
+
+/** Boxes of a cover, at most: a union of a thousand takes seconds. */
+const COVER_TOTAL = 100
+
+/** The boxes merged over larger and larger cells until there are few enough. */
+function fewer(boxes: CoverBox[], size: number, threshold: number): CoverBox[] {
+  if (boxes.length <= COVER_TOTAL) return boxes
+  const cells = new Map<string, CoverBox[]>()
+  for (const { box, dev } of boxes) {
+    const name = box[0].map((x) => Math.floor(x / (2 * size))).join()
+    const cell = cells.get(name) ?? []
+    cells.set(name, cell)
+    addCover(cell, box, dev, threshold)
+  }
+  return fewer([...cells.values()].flat(), 2 * size, threshold)
+}
+
+/**
+ * Where a cluster deviates: round each sample as far as its grid neighbours, or, towards one that
+ * does not deviate, up to where the deviation passes the threshold. The material lies within the
+ * deviation of the own side; `cover` holds it in boxes of `link` or more. The other side (the
+ * wall of a hole left out) bounds the material itself.
+ */
+function clusterOf(
+  s: Samples,
+  find: FindSample,
+  members: readonly number[],
+  worst: Farthest,
+  p: Float32Array,
+  ix: Uint32Array,
+  sides: Sides,
+  threshold: number,
+  link: number,
+): Cluster {
+  const mine = new Set(members)
+  const boxes = [emptyBox(), emptyBox()] as const
+  const cells = new Map<string, CoverBox[]>()
+  // boxes finer than they are grown by tell nothing more
+  const size = Math.max(link, worst.dev)
+  for (const k of members) {
+    const [t, i, j, n] = [s.cell[3 * k]!, s.cell[3 * k + 1]!, s.cell[3 * k + 2]!, s.grid[k]!]
+    const own = sides.own(t)
+    const at = sides.at(own)
+    const box = boxes[own ? 0 : 1]
+    const here = sampleAt(s, k)
+    /** Whether the middle of `points` deviates; for sure within a sample's own deviation `d`. */
+    const over = (points: readonly Vec3[], d: number): boolean => {
+      const m = [0, 1, 2].map((c) => points.reduce((x, q) => x + q[c]!, 0) / points.length) as [
+        number,
+        number,
+        number,
+      ]
+      return (
+        Math.hypot(m[0] - here[0], m[1] - here[1], m[2] - here[2]) < d - threshold ||
+        at(...m) > threshold
+      )
+    }
+    const name = [own ? 0 : 1, ...here.map((x) => Math.floor(x / size))].join()
+    let cell = cells.get(name)
+    if (cell === undefined) cells.set(name, (cell = []))
+    const dev = own ? s.dev[k]! : 0
+    include(box, here)
+    const arms = GRID_STEPS.map(([di, dj]): Arm | undefined => {
+      const [u, v] = [(i + di) / n, (j + dj) / n]
+      if (u < 0 || v < 0 || u + v > 1 + 1e-9) return undefined
+      const there = [0, 1, 2].map(
+        (c) =>
+          (1 - u - v) * p[3 * ix[3 * t]! + c]! +
+          u * p[3 * ix[3 * t + 1]! + c]! +
+          v * p[3 * ix[3 * t + 2]! + c]!,
+      ) as unknown as Vec3
+      const o = find(t, i + di, j + dj)
+      const to = o !== undefined && mine.has(o) ? o : undefined
+      if (to !== undefined && over([here, there], Math.max(s.dev[k]!, s.dev[to]!)))
+        return { sure: there, end: there, to }
+      let [near, far] = [here, there]
+      const close = own ? Math.max(threshold, s.dev[k]!) : threshold
+      while (Math.hypot(near[0] - far[0], near[1] - far[1], near[2] - far[2]) > close) {
+        const m: Vec3 = [(near[0] + far[0]) / 2, (near[1] + far[1]) / 2, (near[2] + far[2]) / 2]
+        if (at(...m) > threshold) near = m
+        else far = m
+      }
+      return { sure: near, end: far, to: undefined }
+    })
+    arms.forEach((a, e) => {
+      if (a === undefined) return
+      include(box, a.sure)
+      const b = arms[(e + 1) % arms.length]
+      // two arms along the edges of a face say nothing of the face between them
+      if (b === undefined || !over([here, a.end, b.end], s.dev[k]!))
+        addCover(cell, [here, a.end], dev, threshold)
+      // a triangle of the grid within the cluster once, not from each corner
+      else if (a.to === undefined || b.to === undefined || (k < a.to && k < b.to))
+        addCover(cell, [here, a.end, b.end], dev, threshold)
+    })
+  }
+  const bounds = grownBox(boxes[1], threshold)
+  if (Number.isFinite(boxes[0][0][0]))
+    grownBox(boxes[0], worst.dev + threshold).forEach((x) => include(bounds, x))
+  include(bounds, worst.at)
+  return {
+    worst,
+    bounds,
+    cover: fewer([...cells.values()].flat(), size, threshold).map(({ box: b, dev }) =>
+      grownBox(b, dev + threshold),
+    ),
+  }
+}
+
+/**
+ * The clusters with their farthest point on the own side. One that has samples of the other side
+ * only looks for it (`farthestNear`), and is noise when there is none. It goes to the cluster with
+ * a sample in the ball of that point's deviation (the mouth of the hole whose wall it is), or a
+ * grid step away with all between them deviating.
+ */
+function withFarthest(
+  s: Samples,
+  groups: readonly number[][],
+  sides: Sides,
+  own: MeshBvh | undefined,
+  threshold: number,
+): { members: number[]; worst: Farthest }[] {
+  const isOwn = (k: number): boolean => sides.own(s.cell[3 * k]!)
+  const out: { members: number[]; worst: Farthest }[] = []
+  const walls: { members: number[]; worst: Farthest }[] = []
+  for (const members of groups) {
+    const mine = members.filter(isOwn)
+    if (mine.length > 0) {
+      out.push({ members, worst: worstOf(s, mine) })
+      continue
+    }
+    const worst =
+      own === undefined ? undefined : farthestNear(s, members, own, sides.at(true), threshold)
+    if (worst !== undefined) walls.push({ members, worst })
+  }
+  const mouths = out.map(({ members }) => members.filter(isOwn))
+  for (const wall of walls) {
+    const { at, dev } = wall.worst
+    const gap = (x: Vec3): number => Math.hypot(x[0] - at[0], x[1] - at[1], x[2] - at[2])
+    const reached = (k: number): boolean => {
+      const [x, d] = [sampleAt(s, k), s.dev[k]!]
+      return (
+        gap(x) < Math.max(dev, d) ||
+        (gap(x) <= s.step[k]! && deviatesBetween(at, dev, x, d, sides.at(true), threshold))
+      )
+    }
+    const to = out.find(
+      (c, i) => gap(c.worst.at) < Math.max(dev, c.worst.dev) || mouths[i]?.some(reached) === true,
+    )
+    if (to === undefined) out.push(wall)
+    else {
+      to.members = [...to.members, ...wall.members]
+      if (dev > to.worst.dev) to.worst = wall.worst
+    }
+  }
+  return out
+}
+
+/** How much of a piece may be film without a look at where, as a fraction of its volume. */
+const FILM_IGNORED = 0.05
+
+/**
+ * Whether a piece deviates as it stands, as most do (a plug, a floor), from the samples of its own
+ * side: their box, grown by the deviation, holds the whole piece, and the own surface that does not
+ * deviate is too small for a film that matters. When it is one group too, a cover only costs time.
+ */
+function holdsNoFilm(
+  s: Samples,
+  p: Float32Array,
+  ix: Uint32Array,
+  tris: readonly number[],
+  v: number,
+  whole: Box,
+  threshold: number,
+): boolean {
+  if (s.dev.length === 0) return false
+  const b = emptyBox()
+  let most = 0
+  /** Per triangle the part of its grid that deviates. */
+  const part = new Map<number, number>()
+  for (let k = 0; k < s.dev.length; k++) {
+    include(b, sampleAt(s, k))
+    most = Math.max(most, s.dev[k]!)
+    const n = s.grid[k]!
+    const t = s.cell[3 * k]!
+    part.set(t, (part.get(t) ?? 0) + 2 / ((n + 1) * (n + 2)))
+  }
+  const bounds = grownBox(b, most + threshold)
+  if (!whole.every((x) => inside(bounds, ...x, 0))) return false
+  const idle = tris.reduce((a, t) => a + areaOf(p, ix, [t]) * (1 - (part.get(t) ?? 0)), 0)
+  return idle * threshold <= FILM_IGNORED * v
+}
+
+/** The farthest of the samples `members`. */
+function worstOf(s: Samples, members: readonly number[]): Farthest {
+  const k = members.reduce((a, b) => (s.dev[b]! > s.dev[a]! ? b : a))
+  return { dev: s.dev[k]!, at: sampleAt(s, k) }
+}
+
+/** Samples of a cluster that `farthestNear` starts from, at most. */
+const PROBES_MAX = 16
+
+/**
+ * The farthest point of the own surface near `members`, samples of the other side only: the own
+ * side's grid stepped over it (a small hole left out in a large face). The middle of a hole or
+ * slot lies between two points of its wall; from the best of those it climbs. None when nothing
+ * there is over the threshold.
+ */
+function farthestNear(
+  s: Samples,
+  members: readonly number[],
+  own: MeshBvh,
+  at: Deviation,
+  threshold: number,
+): Farthest | undefined {
+  const q = new Float64Array(3)
+  const on = (x: number, y: number, z: number): Farthest => {
+    own.pointOn(own.closest(x, y, z).triangle, x, y, z, q)
+    const here: Vec3 = [q[0]!, q[1]!, q[2]!]
+    return { dev: at(...here), at: here }
+  }
+  const every = Math.max(1, Math.ceil(members.length / PROBES_MAX))
+  const from = members.filter((_, i) => i % every === 0).map((k) => sampleAt(s, k))
+  let best = on(...from[0]!)
+  let step = threshold
+  from.forEach((a, i) => {
+    for (const b of from.slice(i)) {
+      const x = on((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+      if (x.dev > best.dev) best = x
+      step = Math.max(step, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 4)
+    }
+  })
+  while (step > threshold / 4) {
+    let next = best
+    for (let c = 0; c < 3; c++)
+      for (const by of [-step, step]) {
+        const to: [number, number, number] = [...best.at]
+        to[c] = to[c]! + by
+        const x = on(...to)
+        if (x.dev > next.dev + 1e-6) next = x
+      }
+    if (next === best) step /= 2
+    else best = next
+  }
+  return best.dev > threshold ? best : undefined
+}
+
+const include = (b: Box, q: Vec3): void => {
+  for (let c = 0; c < 3; c++) {
+    b[0][c] = Math.min(b[0][c]!, q[c]!)
+    b[1][c] = Math.max(b[1][c]!, q[c]!)
+  }
+}
+
+const grownBox = (b: Box, by: number): Box => [
+  [b[0][0] - by, b[0][1] - by, b[0][2] - by],
+  [b[1][0] + by, b[1][1] + by, b[1][2] + by],
+]
+
+const within = (b: Box, outer: Box): Box => [
+  [Math.max(b[0][0], outer[0][0]), Math.max(b[0][1], outer[0][1]), Math.max(b[0][2], outer[0][2])],
+  [Math.min(b[1][0], outer[1][0]), Math.min(b[1][1], outer[1][1]), Math.min(b[1][2], outer[1][2])],
+]
+
+/** The distance between two boxes (0 when they touch). */
+const boxGap = (a: Box, b: Box): number =>
+  Math.hypot(...[0, 1, 2].map((c) => Math.max(0, a[0][c]! - b[1][c]!, b[0][c]! - a[1][c]!)))
+
+/** The triangles `tris` as a mesh of their own, joined as they are. */
+function submesh(
+  p: Float32Array,
+  ix: Uint32Array,
+  tris: readonly number[],
+  label: (t: number) => number,
+): IndexedMesh {
+  const ids = new Map<number, number>()
+  const positions: number[] = []
+  const triangles = new Uint32Array(3 * tris.length)
+  tris.forEach((t, i) => {
+    for (let c = 0; c < 3; c++) {
+      const v = ix[3 * t + c]!
+      let id = ids.get(v)
+      if (id === undefined) {
+        ids.set(v, (id = ids.size))
+        positions.push(p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!)
+      }
+      triangles[3 * i + c] = id
+    }
+  })
+  return {
+    positions: Float64Array.from(positions),
+    triangles,
+    faces: Uint32Array.from(tris, label),
+  }
+}
+
+/** A piece as a solid, and which of its triangles are of the piece's own side. */
+interface PieceSolid {
+  readonly solid: Solid
+  readonly isOwn: (original: number, face: number) => boolean
+}
+
+/**
+ * The connected solids of a boolean result by their boxes. A piece is one of them unless it has a
+ * void: taken from its triangles instead, the library's clean-up of thin places can change it (a
+ * film of 2.5 mm³ became 17.5 mm³).
+ */
+function solidsByBox(s: SolidPort, solid: Solid): AppResult<Map<string, Solid>> {
+  const parts = s.decompose(solid)
+  if (parts.isErr()) return Err(parts.unwrapErr())
+  const out = new Map<string, Solid>()
+  const twice = new Set<string>()
+  for (const part of parts.unwrap()) {
+    const mesh = s.toMesh(part)
+    if (mesh.isErr()) return Err(mesh.unwrapErr())
+    const { positions, indices } = mesh.unwrap()
+    const b = emptyBox()
+    for (const v of indices) grow(b, positions, v)
+    const key = b.join()
+    if (out.has(key)) twice.add(key)
+    out.set(key, part)
+  }
+  for (const key of twice) out.delete(key)
+  return Ok(out)
+}
+
+/** A region of a piece: its farthest point, the box of its material and the volume of it. */
+interface Region {
+  readonly worst: Farthest
+  readonly bounds: Box
+  readonly volume: number
+}
+
+/**
+ * The regions of the piece of triangles `tris` (volume `v`, box `whole`), and the volume of the
+ * films that hang on them. Each cluster has the piece's material in its cover, none is counted
+ * twice. What is left is a film when it is no thicker than the threshold over its own surface
+ * (`PieceSolid.isOwn`); otherwise it is the core of what deviates (a hole left out deviates at its ends
+ * only) and makes one region of the clusters it touches.
+ */
+function pieceRegions(
+  s: SolidPort,
+  m: MeshOut,
+  tris: readonly number[],
+  solid: () => AppResult<PieceSolid>,
+  v: number,
+  whole: Box,
+  clusters: readonly Cluster[],
+  threshold: number,
+): AppResult<{ readonly regions: Region[]; readonly film: number }> {
+  const { positions: p, indices: ix } = m
+  const [only] = clusters
+  if (
+    clusters.length === 1 &&
+    tris.every((t) =>
+      [0, 1, 2].every((c) => {
+        const q = 3 * ix[3 * t + c]!
+        return only!.cover.some((b) => inside(b, p[q]!, p[q + 1]!, p[q + 2]!, 0))
+      }),
+    )
+  )
+    return Ok({
+      regions: [{ worst: only!.worst, bounds: within(only!.bounds, whole), volume: v }],
+      film: 0,
+    })
+  const piece = solid()
+  if (piece.isErr()) return Err(piece.unwrapErr())
+  const { isOwn } = piece.unwrap()
+  let rest = piece.unwrap().solid
+  const start = s.volume(rest)
+  if (start.isErr()) return Err(start.unwrapErr())
+  let before = start.unwrap()
+  const found = clusters.map((c) => ({
+    worst: c.worst,
+    bounds: within(c.bounds, whole),
+    volume: 0,
+  }))
+  // the small ones first: a spot in the middle of a wide region keeps its own material
+  const order = clusters
+    .map((_, i) => i)
+    .sort((a, b) => diagonal(clusters[a]!.bounds) - diagonal(clusters[b]!.bounds))
+  for (const i of order) {
+    const boxes: Solid[] = []
+    for (const b of clusters[i]!.cover) {
+      const one = s.reserveOriginalId().andThen((x) => s.fromMesh(boxMesh(b), x))
+      if (one.isErr()) return Err(one.unwrapErr())
+      boxes.push(one.unwrap())
+    }
+    const cover = boxes.length === 1 ? Ok(boxes[0]!) : s.union(boxes)
+    if (cover.isErr()) return Err(cover.unwrapErr())
+    const less = s.subtract(rest, cover.unwrap())
+    if (less.isErr()) return Err(less.unwrapErr())
+    rest = less.unwrap()
+    const after = s.volume(rest)
+    if (after.isErr()) return Err(after.unwrapErr())
+    found[i]!.volume = Math.max(0, before - after.unwrap())
+    before = after.unwrap()
+  }
+  const left = s.toMesh(rest)
+  if (left.isErr()) return Err(left.unwrapErr())
+  const { positions: q, indices: jx, triangleOriginal, triangleFace } = left.unwrap()
+  const { of, n } = solidPieces(q, jx)
+  const parts = Array.from({ length: n }, () => ({
+    tris: [] as number[],
+    own: [] as number[],
+    box: emptyBox(),
+  }))
+  of.forEach((k, t) => {
+    const part = parts[k]!
+    part.tris.push(t)
+    if (isOwn(triangleOriginal[t]!, triangleFace[t]!)) part.own.push(t)
+    for (let c = 0; c < 3; c++) grow(part.box, q, jx[3 * t + c]!)
+  })
+  const uf = unionFind(clusters.length)
+  const cores: { readonly of: number; readonly box: Box; readonly volume: number }[] = []
+  for (const part of parts) {
+    const w = Math.abs(volumeOf(q, jx, part.tris))
+    if (w <= threshold * areaOf(q, jx, part.own) + EPSILON_VOLUME) {
+      continue
+    }
+    // the cut left its corners on the boxes of the covers it touches
+    const touched = clusters.flatMap(({ cover }, i) => {
+      const near = cover.filter((b) => boxGap(b, part.box) <= CUT_TOLERANCE)
+      const meets = part.tris.some((t) =>
+        [0, 1, 2].some((c) => {
+          const o = 3 * jx[3 * t + c]!
+          return near.some((b) => inside(b, q[o]!, q[o + 1]!, q[o + 2]!, CUT_TOLERANCE))
+        }),
+      )
+      return meets ? [i] : []
+    })
+    // none only by rounding: then the nearest
+    const first =
+      touched[0] ??
+      clusters.reduce(
+        (a, c, i) => (boxGap(c.bounds, part.box) < boxGap(clusters[a]!.bounds, part.box) ? i : a),
+        0,
+      )
+    for (const i of touched) uf.join(first, i)
+    cores.push({ of: first, box: part.box, volume: w })
+  }
+  const regions = new Map<number, { worst: Farthest; bounds: Box; volume: number }>()
+  found.forEach((f, i) => {
+    const r = regions.get(uf.find(i))
+    if (r === undefined) regions.set(uf.find(i), f)
+    else {
+      if (f.worst.dev > r.worst.dev) r.worst = f.worst
+      f.bounds.forEach((x) => include(r.bounds, x))
+      r.volume += f.volume
+    }
+  })
+  for (const core of cores) {
+    const r = regions.get(uf.find(core.of))!
+    core.box.forEach((x) => include(r.bounds, x))
+    r.volume += core.volume
+  }
+  const core = cores.reduce((x, c) => x + c.volume, 0)
+  return Ok({ regions: [...regions.values()], film: Math.max(0, before - core) })
+}
+
+/** How far a corner of a cut may lie from the box that cut it (mm; meshes are single precision). */
+const CUT_TOLERANCE = 1e-3
+
+/**
+ * The signed volume within the triangles `tris` (divergence theorem), about one of their corners:
+ * shells that touch may share their closing triangles, which far from the origin would count.
+ */
+function volumeOf(p: Float32Array, ix: Uint32Array, tris: readonly number[]): number {
+  if (tris.length === 0) return 0
+  const o = 3 * ix[3 * tris[0]!]!
+  let v = 0
+  for (const t of tris) {
+    const [a, b, c] = [0, 1, 2].map((k) => {
+      const q = 3 * ix[3 * t + k]!
+      return [p[q]! - p[o]!, p[q + 1]! - p[o + 1]!, p[q + 2]! - p[o + 2]!] as const
+    }) as [Vec3, Vec3, Vec3]
+    v +=
+      a[0] * (b[1] * c[2] - b[2] * c[1]) -
+      a[1] * (b[0] * c[2] - b[2] * c[0]) +
+      a[2] * (b[0] * c[1] - b[1] * c[0])
+  }
+  return v / 6
 }
 
 /** The area of the triangles `tris` (mm²). */
@@ -525,8 +1197,8 @@ interface KindRegions {
  * (the reference's for missing, the part's for extra), `partId` the part's (its triangles carry
  * surface indices), `other` the surface distances are measured to. A piece is split into
  * regions where its deviating samples (over the threshold) are apart: a thin facet sliver
- * along a wall must not join a notch and a rebate into one region. `boxVolume` gives the
- * volume of this kind's material in a box (a region that is only part of its piece). `clipIds`:
+ * along a wall must not join a notch and a rebate into one region. Each region has the volume of
+ * its own material (`pieceRegions`); the films between them count as noise (DF1398). `clipIds`:
  * the faces where the sheet was cut apart (DF90): no contact with the other surface, measured as
  * the deviating side's. `beyond`: `m` is what lies past the slots, waste unless it meets the
  * reference; elsewhere only a piece loose on all sides is (DF1384: one that hangs on the cut-away
@@ -538,9 +1210,11 @@ function regionsOf(
   own: number,
   partId: number,
   other: MeshBvh,
+  mine: MeshBvh,
   threshold: number,
   steps: Steps,
-  boxVolume: (b: Box) => AppResult<number>,
+  s: SolidPort,
+  solid: Solid,
   clipIds?: ReadonlySet<number>,
   beyond = false,
 ): AppResult<KindRegions> {
@@ -552,6 +1226,7 @@ function regionsOf(
   const partTris: number[][] = []
   /** Per piece its triangles on the other surface (neither own nor, for extra, the part's). */
   const otherTris: number[][] = []
+  const pieceTris: number[][] = []
   const touchesOther = new Uint8Array(n)
   const touchesClip = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
@@ -559,9 +1234,11 @@ function regionsOf(
     ownTris.push([])
     partTris.push([])
     otherTris.push([])
+    pieceTris.push([])
   }
   for (let t = 0; t < of.length; t++) {
     const k = of[t]!
+    pieceTris[k]!.push(t)
     const i0 = ix[3 * t]!,
       i1 = ix[3 * t + 1]!,
       i2 = ix[3 * t + 2]!
@@ -601,6 +1278,7 @@ function regionsOf(
     shown: [] as number[],
   }
   let max = 0
+  let solids: AppResult<Map<string, Solid>> | undefined
   for (let k = 0; k < n; k++) {
     const v = Math.abs(volume[k]!)
     // extra material that never meets the reference: a loose piece of the part (a frame cut
@@ -624,10 +1302,13 @@ function regionsOf(
     const h = Math.max(diag / 32, threshold)
     const tris = ownTris[k]!
     const near = otherTris[k]!
-    const sub = new Uint32Array(near.length * 3)
-    near.forEach((t, i) => sub.set(ix.subarray(3 * t, 3 * t + 3), 3 * i))
-    const local = near.length === 0 ? undefined : new MeshBvh(p, sub)
-    const samples: Samples = { xyz: [], dev: [], cell: [] }
+    const bvhOf = (list: readonly number[]): MeshBvh | undefined => {
+      const sub = new Uint32Array(list.length * 3)
+      list.forEach((t, i) => sub.set(ix.subarray(3 * t, 3 * t + 3), 3 * i))
+      return list.length === 0 ? undefined : new MeshBvh(p, sub)
+    }
+    const local = bvhOf(near)
+    const samples: Samples = { xyz: [], dev: [], cell: [], grid: [], step: [] }
     const hints = { local: -1, other: -1 }
     for (const t of tris) deviatingSamples(p, ix, t, other, local, h, threshold, samples, hints)
     // DF1384: the coarse grid has only the rim of a thin deep hole's ends, where nothing deviates.
@@ -635,43 +1316,75 @@ function regionsOf(
     if (samples.dev.length === 0 && v > threshold * areaOf(p, ix, tris))
       for (const t of tris)
         deviatingSamples(p, ix, t, other, local, threshold, threshold, samples, hints, SAMPLES_FINE)
-    if (samples.dev.length === 0) {
+    const isOwn = new Set(tris)
+    const back = { local: -1, other: -1 }
+    const toOther: Deviation = (x, y, z) => {
+      const o = other.closest(x, y, z, threshold, hints.other)
+      hints.other = o.triangle
+      return o.distance
+    }
+    const toMine: Deviation = (x, y, z) => {
+      const o = mine.closest(x, y, z, threshold, back.other)
+      back.other = o.triangle
+      return o.distance
+    }
+    const sides: Sides = { own: (t) => isOwn.has(t), at: (o) => (o ? toOther : toMine) }
+    const groupsOf = (find: FindSample) => sampleClusters(samples, find, ix, h, sides, threshold)
+    let clusters: Cluster[] = []
+    if (holdsNoFilm(samples, p, ix, tris, v, box[k]!, threshold)) {
+      const groups = groupsOf(sampleIndex(samples))
+      if (groups.length === 1)
+        clusters = [{ worst: worstOf(samples, groups[0]!), bounds: box[k]!, cover: [box[k]!] }]
+    }
+    if (clusters.length === 0) {
+      // DF1398: the wall of a hole left out lies deep in the piece, also where the own side's grid
+      // steps over the hole or a film hides it from the rule above
+      const ownLocal = bvhOf(tris)
+      for (const t of near)
+        deviatingSamples(p, ix, t, mine, ownLocal, h, threshold, samples, back, SAMPLES_WALL)
+      const find = sampleIndex(samples)
+      clusters = withFarthest(samples, groupsOf(find), sides, ownLocal, threshold).map(
+        ({ members, worst }) =>
+          clusterOf(samples, find, members, worst, p, ix, sides, threshold, h),
+      )
+    }
+    if (clusters.length === 0) {
       out.below.count++
       out.below.volume += v
       continue
     }
-    // the stats count the pieces over the threshold; `below` the rest (DF90: a missing volume
+    // the stats count what is over the threshold; `below` the rest (DF90: a missing volume
     // of 17.5 mm³ beside a maxMissing of 0)
-    out.volume += v
     out.shown.push(k)
-    const clusters = sampleClusters(samples, h)
-    for (const members of clusters) {
-      const b = emptyBox()
-      let worst = members[0]!
-      for (const i of members) {
-        for (let c = 0; c < 3; c++) {
-          const x = samples.xyz[3 * i + c]!
-          if (x < b[0][c]!) b[0][c] = x
-          if (x > b[1][c]!) b[1][c] = x
-        }
-        if (samples.dev[i]! > samples.dev[worst]!) worst = i
-      }
-      const dev = samples.dev[worst]!
+    const pieceSolid = (): AppResult<PieceSolid> => {
+      solids ??= solidsByBox(s, solid)
+      if (solids.isErr()) return Err(solids.unwrapErr())
+      const one = solids.unwrap().get(box[k]!.join())
+      if (one !== undefined)
+        return Ok({
+          solid: one,
+          isOwn: (original) => original === own || clipIds?.has(original) === true,
+        })
+      return s.reserveOriginalId().andThen((id) =>
+        s
+          .fromMesh(
+            submesh(p, ix, pieceTris[k]!, (t) => (isOwn.has(t) ? 1 : 0)),
+            id,
+          )
+          .map((x) => ({ solid: x, isOwn: (original, face) => original === id && face === 1 })),
+      )
+    }
+    const found = pieceRegions(s, m, pieceTris[k]!, pieceSolid, v, box[k]!, clusters, threshold)
+    if (found.isErr()) return Err(found.unwrapErr())
+    const { regions, film } = found.unwrap()
+    for (const r of regions) out.volume += r.volume
+    if (film > EPSILON_VOLUME) {
+      out.below.count++
+      out.below.volume += film
+    }
+    for (const { worst, bounds: b, volume: regionVolume } of regions) {
+      const dev = worst.dev
       if (dev > max) max = dev
-      // the region's material lies within its deviation of its own surface: grow the box by it,
-      // inside the piece's box
-      const by = dev + threshold
-      const pb = box[k]!
-      for (let c = 0; c < 3; c++) {
-        b[0][c] = Math.max(pb[0][c]!, b[0][c]! - by)
-        b[1][c] = Math.min(pb[1][c]!, b[1][c]! + by)
-      }
-      let regionVolume = v
-      if (!contains(b, pb, 1e-9)) {
-        const bv = boxVolume(b)
-        if (bv.isErr()) return Err(bv.unwrapErr())
-        regionVolume = Math.min(v, bv.unwrap())
-      }
       // the part surfaces bounding the region
       const surfaces = new Map<number, number>()
       let partArea = 0
@@ -698,7 +1411,7 @@ function regionsOf(
         kind,
         volume: regionVolume,
         maxDev: dev,
-        at: [samples.xyz[3 * worst]!, samples.xyz[3 * worst + 1]!, samples.xyz[3 * worst + 2]!],
+        at: [...worst.at],
         bounds: b,
         surfaces: [...surfaces]
           .sort((x, y) => y[1] - x[1])
@@ -1049,12 +1762,6 @@ export function compareBoolean(
     if (whole.isErr()) return Err(whole.unwrapErr())
     const step = steps.step({ done: 1, total: 3, label: 'Comparing with the reference' })
     if (step.isErr()) return Err(step.unwrapErr())
-    const boxVolume = (solid: Solid) => (b: Box) =>
-      s
-        .reserveOriginalId()
-        .andThen((id) => s.fromMesh(boxMesh(b), id))
-        .andThen((x) => s.intersect(solid, x))
-        .andThen((x) => s.volume(x))
     // DF90, DF1384: the extra material apart into the part's own, the slots' (tabs), what lies
     // beyond them (waste, unless the reference reaches there) and other parts of the sheet
     let sheet: Sheet | undefined
@@ -1084,9 +1791,11 @@ export function compareBoolean(
             kind === 'missing' ? refId : partId.unwrap(),
             partId.unwrap(),
             kind === 'missing' ? partBvh : refBvh,
+            kind === 'missing' ? refBvh : partBvh,
             threshold,
             steps,
-            boxVolume(solid),
+            s,
+            solid,
             kind === 'extra' ? sheet?.ids : undefined,
             beyond,
           ).map((r) => ({ mesh, r })),
