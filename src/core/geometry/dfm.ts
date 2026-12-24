@@ -90,6 +90,8 @@ import {
   cutterEdgeHeight,
 } from './line'
 import { LINE_MERGE_WALL, lineMerges } from './line-merge'
+import type { RestPiece } from './2d/rest-material'
+import type { Uncut } from './2d/uncut'
 import { chamferFit, FLUTE_MARGIN, flutesFit, reachDepth, toolFit, wallDepth } from './tool-fit'
 import { holeRegion } from './through-depth'
 import { finishChecks } from './finish-checks'
@@ -1935,7 +1937,7 @@ function shapePocket(
     )
   }
   // every letter has sharp corners that take the tool's radius: no finding says so per corner
-  if (op.letters !== true) out.push(...shapeCorners(op, m, lib, sides, waste))
+  if (op.letters !== true && op.cells !== true) out.push(...shapeCorners(op, m, lib, sides, waste))
   out.push(...floorRadiusRule(op, lib))
   return out
 }
@@ -2060,6 +2062,7 @@ function restMaterial(
   if (op.kind !== 'pocket' && op.kind !== 'profile') return []
   const r = own.tool.diameter / 2 - FIT_SLACK
   const center = op.shape.center
+  if (op.kind === 'pocket' && op.cells === true) return cellsUncut(op, own, m.uncut(r), r, waste)
   const pieces = m
     .rest(r)
     .filter((p) => !(waste?.covers([p.at[0] + center[0], p.at[1] + center[1]], r) ?? false))
@@ -2080,6 +2083,69 @@ function restMaterial(
         points: pieces.flatMap((p) => atFace(p.at, op.shape.center)),
         tool: own.label,
       },
+    ),
+  ]
+}
+
+/** Markers kept of the places a tool leaves uncut, the largest (a drawing can have thousands). */
+const UNCUT_MARKERS_MAX = 200
+
+/**
+ * DF1365: what the tool cannot reach in a pattern's cells of a named shape, corners included: one
+ * `dfm.restMaterial` with the area and its share; a warning with a marker per place when whole
+ * parts of the shape stay, info when only corners keep the tool's radius.
+ * Doc: docs/modes/patterns.md#custom-shapes-df1365
+ */
+function cellsUncut(
+  op: Op<'pocket'>,
+  own: OperationTool,
+  u: Uncut,
+  r: number,
+  waste: FaceWaste | undefined,
+): DfmWarning[] {
+  if (u.unknown === true)
+    return [
+      warning(
+        'dfm.restMaterial',
+        op,
+        'tool',
+        `what the ${own.label} leaves uncut could not be measured: the cells are too detailed`,
+        { unknown: true, tool: own.label },
+      ),
+    ]
+  const center = op.shape.center
+  const inWaste = (p: RestPiece) =>
+    waste?.covers([p.at[0] + center[0], p.at[1] + center[1]], r) ?? false
+  const places = u.places.filter((p) => !inWaste(p))
+  const area = u.area - u.places.filter(inWaste).reduce((s, p) => s + p.area, 0)
+  if (area <= EPSILON) return []
+  const share = area / u.total
+  const what =
+    places.length === 0
+      ? 'in the corners'
+      : places.length === 1
+        ? 'at a part narrower than the tool'
+        : `at ${places.length} parts narrower than the tool`
+  return [
+    warning(
+      'dfm.restMaterial',
+      op,
+      'tool',
+      `the ${own.label} leaves ${Number(area.toFixed(area < 10 ? 2 : 1))} mm² of the cells ` +
+        `(${Number((share * 100).toFixed(1))} %) uncut ${what}`,
+      {
+        area,
+        share,
+        pieces: places.length,
+        ...(places.length === 0
+          ? {}
+          : {
+              at: atFace(places[0]!.at, center),
+              points: places.slice(0, UNCUT_MARKERS_MAX).flatMap((p) => atFace(p.at, center)),
+            }),
+        tool: own.label,
+      },
+      places.length === 0 ? { severity: 'info' } : {},
     ),
   ]
 }

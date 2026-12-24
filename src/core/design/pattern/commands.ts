@@ -45,6 +45,7 @@ const CellArg = z
     round: z.boolean().optional(),
     shapeId: ShapeIdSchema.optional(),
     rotation: Src.optional(),
+    outline: z.boolean().optional(),
   })
   .superRefine((c, ctx) => {
     for (const k of CELL_NEEDS[c.kind])
@@ -52,7 +53,7 @@ const CellArg = z
         ctx.addIssue({ code: 'custom', path: [k], message: `A ${c.kind} cell needs ${k}` })
   })
   .describe(
-    'circle: diameter; rectangle: length, width, cornerRadius? (or "round"), round?; obround: length, width; polygon: sides, diameter, across?, cornerRadius?; shape: shapeId (closed, box centred). On each node, turned by rotation. Default circle 8 mm / 5/16"',
+    'circle: diameter; rectangle: length, width, cornerRadius? (or "round"); obround: length, width; polygon: sides, diameter, across?, cornerRadius?; shape: shapeId (box centred). outline: groove along it (open too). Default circle 8 mm / 5/16"',
   )
 
 const params = {
@@ -71,7 +72,7 @@ const params = {
     ),
   alternate: z.enum(['none', 'flip']).describe('flip: every other cell turned 180°'),
   angle: Src.describe('Turns whole lattice about origin; default 0°'),
-  origin: PointArg.nullable().describe('A node; null = centre of area'),
+  origin: PointArg.nullable().describe('A node; null = area centre'),
   boundary: z
     .object({ shapeId: z.string(), center: PointArg, rotation: Src.optional() })
     .nullable()
@@ -129,6 +130,10 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
   build(a: Args, prev, { f, id, name, on }): Pattern {
     const units = f.units
     const cell = (c: CellArgs | undefined): PatternCell => {
+      const made = cellOf(c)
+      return c?.outline === true ? { ...made, outline: true } : made
+    }
+    const cellOf = (c: CellArgs | undefined): PatternCell => {
       if (c === undefined && prev !== undefined) return prev.cell
       const rot = f.q('cell.rotation', 'angle', c?.rotation ?? '0')
       // the sizes the kind needs are there (CellArg's refinement)

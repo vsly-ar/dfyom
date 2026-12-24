@@ -300,7 +300,8 @@ export function useDesignScene(active: boolean): SceneProps {
   const selectedOp = ops?.find(
     (o) =>
       o.id === shown ||
-      (pattern !== undefined && o.id === `${pattern.id}_pocket`) ||
+      (pattern !== undefined &&
+        (o.id === `${pattern.id}_pocket` || o.id === `${pattern.id}_line`)) ||
       (engraving !== undefined && o.id === `${engraving.id}_line`) ||
       (text !== undefined && (o.id === `${text.id}_line` || o.id === `${text.id}_pocket`)),
   )

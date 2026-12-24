@@ -40,10 +40,21 @@ import { applyRigid } from '../../geometry/fold'
 import { connectLines } from '../../geometry/line-connect'
 import { lineCrossings } from '../../geometry/line-crossings'
 import type { LinePathLevels, Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
-import { polarNodes, radialTurn, rowNodes, type LatticeNode } from '../pattern/layout'
-import type { Part } from '../operation'
-import type { EngravingRecord, FoldRecord, ShapeItem } from '../shape.dto'
-import { definitionOf, requirePort, resolveShape } from '../shape'
+import {
+  areaOf as patternArea,
+  clipToRect,
+  mapBack,
+  polarNodes,
+  radialTurn,
+  rowNodes,
+  type LatticeNode,
+  type PatternFacts,
+} from '../pattern/layout'
+import { patternDefinition } from '../pattern/definition'
+import { resolveOutlines } from '../pattern/outline'
+import { patternCells, type Part } from '../operation'
+import type { EngravingRecord, FoldRecord, PatternRecord, ShapeDTO, ShapeItem } from '../shape.dto'
+import { definitionOf, requirePort, resolveShape, shapeFromDTO } from '../shape'
 import { pathLevelProfile } from '../shape-items'
 import { engravingPreset, presetLines, type MotifLine } from './presets'
 import { maxOf, pushAll } from '../../../shared/long-arrays'
@@ -79,6 +90,8 @@ export interface EngravingFacts {
   readonly coincident: number
   /** DF274 Connect: joins made (each saves one entry and one lift); absent = Connect off. */
   readonly joined?: number | undefined
+  /** DF1365: what a pattern's outlines lay out (`rec.cells`). */
+  readonly pattern?: PatternFacts | undefined
 }
 
 export interface ResolvedEngraving {
@@ -150,6 +163,8 @@ function motifOf(
       frame: { min: [0, 0], max: [preset!.size[0], preset!.size[1]] },
     }))
   }
+  // a pattern's outlines are laid out from `cells` (`outlined`)
+  if ('item' in rec.motif) return invalid(['motif'], 'engravingEmpty', 'the motif has no line')
   const p = requirePort(port, 'resolveEngraving')
   if (p.isErr()) return p
   const lines: MotifLine[] = []
@@ -251,8 +266,11 @@ const cache = new Map<string, AppResult<ResolvedEngraving>>()
 /** The definitions the record reads besides itself (motif and boundary shapes), for the cache key. */
 function readsKey(rec: EngravingRecord, shapes: Shapes): string {
   const ids = [...('shapeIds' in rec.motif ? rec.motif.shapeIds : []), rec.area?.shapeId ?? '']
+  // DF1365: a pattern's cells, boundary and the pattern below, by their items
+  const cells = rec.cells && patternDefinition(rec.cells, shapes).unwrapOr(undefined as never)
   return JSON.stringify([
     rec,
+    ...(cells === undefined ? [] : [cells]),
     ids.map((id) => {
       const s = shapes?.get(id)
       return s === undefined ? null : definitionOf(s.items, shapes, id)
@@ -290,11 +308,34 @@ export function resolveEngraving(
   )
 }
 
+/**
+ * What an owned `<featureId>_lines` shape resolves to (cached), from the part's shape records with
+ * the shapes it reads; undefined when it is none or does not resolve.
+ */
+export function resolveOwnedLines(
+  id: string,
+  shapes: readonly ShapeDTO[],
+  port: Region2dPort | undefined,
+): ResolvedEngraving | undefined {
+  const own = shapes.find((s) => s.id === id)
+  if (own?.engraving === undefined) return undefined
+  const rec = own.engraving
+  return shapeFromDTO(own)
+    .andThen((s) => {
+      const read = new Map([[id, s]])
+      return patternCells(read, { shapes: [...shapes] }).andThen(() =>
+        resolveEngraving(rec, read, port),
+      )
+    })
+    .unwrapOr(undefined as never)
+}
+
 function resolveUncached(
   rec: EngravingRecord,
   shapes: Shapes,
   port: Region2dPort | undefined,
 ): AppResult<ResolvedEngraving> {
+  if (rec.cells !== undefined) return outlined(rec.cells, shapes, port)
   const motif = motifOf(rec, shapes, port)
   if (motif.isErr()) return motif
   const { lines: raw, frame } = motif.unwrap()
@@ -388,6 +429,62 @@ function resolveUncached(
   })
 }
 
+/** DF1365: the outlines of a pattern's cells (pattern/outline.ts) as engraving lines. */
+function outlined(
+  cells: PatternRecord,
+  shapes: Shapes,
+  port: Region2dPort | undefined,
+): AppResult<ResolvedEngraving> {
+  const p = requirePort(port, 'resolveEngraving')
+  if (p.isErr()) return p
+  const def = patternDefinition(cells, shapes)
+  if (def.isErr()) return def
+  return resolveOutlines(p.unwrap(), def.unwrap(), (d) => resolveShape(p.unwrap(), d)).map((o) => {
+    const lines = o.lines.map(engravingLine)
+    const box = chainBounds(regionLoops(o.facts.area).flatMap((l) => l.elements))
+    return {
+      lines,
+      facts: { ...factsOf(lines, 0, box, o.facts.cells, o.coincident), pattern: o.facts },
+    }
+  })
+}
+
+/** The boundary less the margin on the `on` face alone: its centre is a fold's default origin. */
+function homeBox(
+  rec: EngravingRecord,
+  fold: FoldRecord,
+  shapes: Shapes,
+  port: Region2dPort | undefined,
+): AppResult<Bounds2 | undefined> {
+  if (rec.cells === undefined)
+    return areaOf({ ...rec, fold: undefined, boundary: fold.home }, shapes, port).map((a) => a.box)
+  const p = requirePort(port, 'resolveEngraving')
+  if (p.isErr()) return p
+  return patternDefinition({ ...rec.cells, boundary: fold.home }, shapes)
+    .andThen((d) => patternArea(p.unwrap(), d, (x) => resolveShape(p.unwrap(), x)))
+    .map((a) => chainBounds(regionLoops(a.region).flatMap((l) => l.elements)))
+}
+
+/** DF1365: a fold portion's pattern facts, in its own plane's frame. */
+function foldedCells(
+  f: PatternFacts,
+  fold: FoldRecord,
+  lines: number,
+  port: Region2dPort,
+): AppResult<PatternFacts> {
+  const { min, max } = fold.portion
+  const cut = (r: Region) =>
+    clipToRect(port, r, min, max).map((x) => (fold.back === undefined ? x : mapBack(x, fold.back)))
+  return cut(f.area).andThen((area) =>
+    cut(f.ghosts ?? { pieces: [] }).map((g) => ({
+      ...f,
+      area,
+      ghosts: g.pieces.length === 0 ? undefined : g,
+      portion: lines,
+    })),
+  )
+}
+
 /** An engraving line back to a raw line with its level profile (`d` = level). */
 function rawOf(l: EngravingLine): RawLine {
   const c = l.shape.contour
@@ -436,15 +533,18 @@ function resolveFolded(
   shapes: Shapes,
   port: Region2dPort | undefined,
 ): AppResult<ResolvedEngraving> {
-  const home = areaOf({ ...rec, fold: undefined, boundary: fold.home }, shapes, port)
+  const home = homeBox(rec, fold, shapes, port)
   if (home.isErr()) return home
-  const hb = home.unwrap().box ?? fold.home
+  const hb = home.unwrap() ?? fold.home
   const mid: [number, number] = [(hb.min[0] + hb.max[0]) / 2, (hb.min[1] + hb.max[1]) / 2]
   const dev: EngravingRecord = {
     ...rec,
     fold: undefined,
     connect: undefined,
     boundary: fold.area,
+    ...(rec.cells === undefined
+      ? {}
+      : { cells: { ...rec.cells, boundary: fold.area, origin: rec.cells.origin ?? mid } }),
     ...(rec.layout === undefined
       ? rec.fit === 'boundary'
         ? {}
@@ -480,6 +580,12 @@ function resolveFolded(
           min: [Math.max(d.facts.area.min[0], min[0]), Math.max(d.facts.area.min[1], min[1])],
           max: [Math.min(d.facts.area.max[0], max[0]), Math.min(d.facts.area.max[1], max[1])],
         }
+  const cells: AppResult<PatternFacts | undefined> =
+    d.facts.pattern === undefined || port === undefined
+      ? Ok(undefined)
+      : foldedCells(d.facts.pattern, fold, lines.length, port)
+  if (cells.isErr()) return cells
+  const pattern = cells.unwrap() === undefined ? {} : { pattern: cells.unwrap()! }
   const portion = connected(rec, {
     lines,
     facts: factsOf(
@@ -491,7 +597,7 @@ function resolveFolded(
     ),
   })
   const back = fold.back
-  if (back === undefined) return Ok(portion)
+  if (back === undefined) return Ok({ ...portion, facts: { ...portion.facts, ...pattern } })
   const to = (p: Vec2): Vec2 => applyRigid(back, p)
   const moved = portion.lines.map((l): EngravingLine => ({ ...l, shape: mapShape(l.shape, to) }))
   const a = portion.facts.area
@@ -518,6 +624,7 @@ function resolveFolded(
         portion.facts.coincident,
       ),
       ...(portion.facts.joined === undefined ? {} : { joined: portion.facts.joined }),
+      ...pattern,
     },
   })
 }

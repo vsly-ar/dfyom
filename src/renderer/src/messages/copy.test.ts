@@ -303,6 +303,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.inspector.openNeedsOn':
     'the Side field’s error, or its (i) once the open path is cut On (RL10)',
   'designMessages.inspector.picker.importUsed': 'the drawing import’s report (a dialog)',
+  'designMessages.features.pattern.importCell': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.importDrawn': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.importNotUsed': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.sideSetOn':

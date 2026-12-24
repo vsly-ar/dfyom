@@ -243,6 +243,12 @@ export type OperationGeometry = FacePlacement &
          * fits by how much of the strokes it reaches (docs/modes/text.md#checks-dfm).
          */
         readonly letters?: true
+        /**
+         * DF1365: the region is a pattern's cells of a named shape, cut as far as the tool
+         * reaches: any tool that enters it fits, and one finding says what stays uncut.
+         * Doc: docs/modes/patterns.md#custom-shapes-df1365
+         */
+        readonly cells?: true
         /** DF108: a roughing pocket (no removal of its own, no finishing ring). */
         readonly roughing?: true
         /** DF122: a roughing pocket's owner pocket (`dfm.roughingNoGain` compares their tools). */

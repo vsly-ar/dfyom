@@ -6,9 +6,9 @@
 // Doc: docs/modes/z-reference.md#bridged-touch-off-df670, docs/conventions/ui.md#labels-not-sentences-df228
 import { useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
-import { lengthSource } from '../../messages/dfm'
+import { areaText, lengthSource } from '../../messages/dfm'
 import { PLAN_ARTICLES } from '../../messages/plan-help'
-import { areaText, planMessages, sentence } from '../../messages/plan'
+import { planMessages, sentence } from '../../messages/plan'
 import {
   Button,
   Dialog,

@@ -12,6 +12,7 @@
 import { isGeneralShape, type Operation, type Part } from '../design/operation'
 import { placeShape } from '../design/placement'
 import { relieved, relievesCorners } from '../design/relief-tools'
+import { ofShapeCells } from '../design/surfaces'
 import { Ok } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock, type Direction } from '../geometry/face'
@@ -145,6 +146,8 @@ export function shapeToolFindings(i: ShapeCheckInput, port: Region2dPort): Shape
       (op.shape.kind === 'named' || relievesCorners(op)) &&
       // a text's letters keep the tool's radius in every corner (docs/modes/text.md#checks-dfm)
       !(op.shape.kind === 'named' && i.part.shapes?.get(op.shape.shapeId)?.text !== undefined) &&
+      // DF1365: a pattern's drawing is cut as far as the tool goes (`plan.restMaterial` says what stays)
+      !ofShapeCells(op.shape, i.part.shapes) &&
       corner < R - CORNER_TOLERANCE
     ) {
       out.push({

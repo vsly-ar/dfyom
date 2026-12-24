@@ -156,6 +156,9 @@ export function cutsIntoWarnings(
     return list
   }
   for (const g of mine) {
+    // nothing else is cut on the face: a busy pattern's own bands take seconds
+    const list = others(faceOf(g))
+    if (list.length === 0) continue
     const own =
       g.kind === 'pocket' && g.roughing !== true
         ? pocketRegion(g).region
@@ -163,8 +166,6 @@ export function cutsIntoWarnings(
           ? lineBand(g, port)
           : undefined
     if (own === undefined) continue
-    const list = others(faceOf(g))
-    if (list.length === 0) continue
     for (const piece of pieces(own)) {
       let hit = false
       const area = regionArea(piece.region)

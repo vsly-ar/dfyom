@@ -205,6 +205,17 @@ describe('plan finding texts', () => {
         rule: 'restMaterial',
         params: { operation: 'pocket1', area: 12.34, u: 10, v: 5 },
       }),
+      // DF1365
+      finding({
+        code: 'plan.restMaterial',
+        rule: 'cellsUncut',
+        params: { operation: 'pocket1', area: 12.34, share: 0.0312, pieces: 4 },
+      }),
+      finding({
+        code: 'plan.restMaterial',
+        rule: 'cellsUncut',
+        params: { operation: 'pocket1', area: 2, share: 0.004, pieces: 0 },
+      }),
     ].map((w) => findingText(w, 'mm', names))
     expect(texts).toEqual([
       'This operation chamfers an edge of Hole 1, which comes later.',
@@ -213,6 +224,8 @@ describe('plan finding texts', () => {
       'Profile 1 cuts through in setup Top before setup Bottom: held only by its tabs while re-fixtured.',
       'Tool radius 3.00 mm is above the smallest inside corner of Pocket 1 (sharp): that corner keeps the tool radius.',
       '12.3 mm² of Pocket 1 near (10.00 mm, 5.00 mm) stays uncut: a neck is narrower than the tool.',
+      '12.3 mm² (3.1 %) of Pocket 1 stays uncut: parts of its cells are narrower than the tool.',
+      '2 mm² (0.4 %) of Pocket 1 stays uncut: only corners, which keep the tool radius.',
     ])
     for (const t of texts) expect(t).not.toMatch(/pocket1|profile1|op-2/)
   })

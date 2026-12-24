@@ -4,19 +4,27 @@ section: Design
 aliases: lattice pattern, cell pattern, vent pattern
 ---
 
-A pattern lays many copies of a cell on a lattice over a face and cuts them as one pocket.
+A pattern lays many copies of a cell on a lattice over a face and cuts them in one operation.
 
 ## In DFYOM
 
-Vents, grilles, honeycombs and lightening holes are patterns: you give one cell and how the cells are laid out, and DFYOM fills the area. The cells are cut by one owned [[pocket]], so the tool goes from cell to cell without a pass per hole. [[pattern-presets|Pattern presets]] fill the cell, lattice and gap in one step.
+Vents, grilles, honeycombs and lightening holes are patterns: you give one cell and how the cells are laid out, and DFYOM fills the area. The cells are cut by one owned [[pocket]] (or one [[line-operation|line]], for outlines), so the tool goes from cell to cell without a pass per hole. [[pattern-presets|Pattern presets]] fill the cell, lattice and gap in one step.
 
 ## Cell
 
-The [[cell]] is the outline every copy cuts: a circle, a rectangle (with a corner radius), an obround slot, a polygon, or one of your closed [[shapes]].
+The [[cell]] is the outline every copy cuts: a circle, a rectangle (with a corner radius), an obround slot, a polygon, or a **shape** of your own.
 
 - A polygon's size is measured across its corners or [[across-flats|across flats]]; a hexagon with 6 sides makes a honeycomb.
 - An end mill cannot cut an inside corner sharper than its own radius: a 1/8″ (3.175 mm) end mill leaves at least 1.6 mm. Give the corners that radius or more.
 - **Rotation** turns every cell about its own centre.
+- **Shape** repeats one of the part's [[shapes]]: pick one, draw one with **New shape…**, or bring in a logo with **Import drawing…**. Edits to the shape change every cell. A drawing with several separate shapes gives the cell its first closed one.
+
+## Fit to tool or Outline
+
+**Cut**, under the cell, says how each cell is cut:
+
+- **Fit to tool** clears the inside of the cell as far as the tool reaches. For a shape of your own any end mill that gets into it somewhere is accepted; **Material left uncut** then gives the area it cannot reach. If only corners stay, that is a note; if whole parts of the drawing are narrower than the tool, it is a warning, and a smaller tool reaches more.
+- **Outline** runs the centre of the tool along the outline, so you get a groove as wide as the tool. Open lines work too. Cells may touch: with a gap of 0 a shared edge is cut once. Closed outlines cannot be cut **through**, since every core would come loose. Invert, corner relief and chamfer belong to Fit to tool.
 
 ## Lattice
 

@@ -373,6 +373,43 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 - **UI:** the Fold select in the Area group lists only the planes that fold over `on` and is hidden when there are none; the read-out adds "48 on Plane 1".
 - **Names** (DF352): the plane portion's operation is named with the plane's name, "Pattern 1 · Plane 1 pocket", never the id ("plane1 pocket" before), and follows a renamed plane ([features.md § Persistence](features.md#persistence-high-level)).
 
+## Custom shapes (DF1365)
+
+Status: accepted by delegation, 2026-12-24. The user: "Normal 'Patterns' can later support custom shapes too, with an option to adjust it to the selected tool (cutting what is possible) or alternatively cutting just the outline (using the outline as the toolpath)".
+
+A named shape could be a cell since P1, but only one drawn elsewhere before, and a drawing's sharp corners left the pocket without a tool that fits. Two ways to cut a cell, `cell.outline`:
+
+|               | Fit to tool (absent)                                                 | Outline (`true`)                                                                                                    |
+| ------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Cut           | The owned pocket: the inside of the cell, as far as the tool reaches | The owned Line `<id>_line`, a [Cut](engraved-patterns.md#line-for-cutting-df1198): the tool's centre on the outline |
+| Width         | The shape's                                                          | The tool's                                                                                                          |
+| Shapes        | Closed, with holes and several pieces                                | Also a single open path                                                                                             |
+| Tool          | Any end mill that enters the shape somewhere                         | A flat end mill                                                                                                     |
+| Left uncut    | One finding with the area and its share, never silent                | None; grooves that leave a thin wall or run together are `dfm.lineMerge`                                            |
+| Cells         | Apart (`patternOverlap`)                                             | May touch (gap 0: a shared edge is cut once) or cross                                                               |
+| At the border | Clipped cells are closed along it                                    | Clipped outlines end there; pieces under 1 mm are dropped                                                           |
+
+### Rules
+
+- **Same places.** Both lay the cells out by the same lattice code, so switching moves nothing. Margin and boundary are measured to the outline: an Outline groove passes them by half the tool.
+- **Fit to tool, cell a named shape:** corners get no finding each and stop no tool, as [a text's letters](text.md#tool-for-letters). A tool fits when it enters the shape anywhere. The automatic choice takes the widest tool that leaves nothing but corners, else the one that leaves least.
+- **What stays uncut** is the cells' area less what the tool sweeps, corners and pieces it cannot enter included: `dfm.restMaterial` with `share` in Design, one `plan.restMaterial` (rule `cellsUncut`) per operation in Plan for the plan's tool. Info when only corners stay, warning when whole parts of the shape do.
+- **When the exact measure fails** (a drawing the 2D library cannot offset at that radius, also after the library's own retries), the finding says that the uncut area is not known, as a warning; the automatic choice takes such a tool last.
+- **Not with Outline:** Invert, Chamfer and Corner reliefs (`patternOutline`, at that field), since there is no pocket to have them. The inspector turns them off with the switch, in one undo step.
+- **Through with Outline** is refused for a closed outline (`patternThroughOutline`): every core would come loose. Tabs for it: DF1371.
+- **Automatic tool, equal:** tools whose uncut share is within one percentage point of the least count as equal; the widest is taken.
+- **Not cut or not seen:** where cells overlap only partly along an edge (staggered rows at gap 0) that stretch is cut twice; a shape's own depth levels are not used, the pattern has one depth.
+- **Limits:** 2 000 cells, and 20 000 lines and arcs over all cells for an Outline (the engraved pattern's), 50 000 for a pocket (`patternTooMany`).
+- **A shape in use** cannot be removed; edits to it carry through. A pattern whose shape is missing anyway is refused at Cell (`unknownShape`).
+
+### Record
+
+`cell.outline?: true`; absent = as before, so records and programs do not change. The feature owns `<id>_lines` in place of `<id>_cells`: an engraving record with `cells`, the pattern's own record, so the Line's geometry, split pieces, Clones, Fold and the viewport read it as they read an engraved pattern. `cell` is replaced whole by an update, as its rotation is: leaving `outline` out turns it off.
+
+### UI
+
+Under Cell: **Cut** Fit to tool | Outline. Cell shape and Boundary have the pocket picker's entries New shape…, Edit shape… and Import drawing…, as [the engraved pattern](engraved-patterns.md#motif-from-the-parts-shapes); an import uses the first closed shape (Outline: the first). Picking or importing an open shape for the cell sets Outline, the only way to cut it. Outline shows the owned Line's tool and reads out the cells and the length of outline.
+
 ## Add defaults (DF309)
 
 Hardening DF309 (UX audit 2026-12-08 #15), accepted by delegation, built on a branch 2026-12-08. **Add → Pattern** made 241 Ø 8 cells over the whole stock top of the lid: over its pockets, bolt holes and plane, with "Heavy shape" and "Heavy pattern" at once.

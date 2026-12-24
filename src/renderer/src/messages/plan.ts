@@ -1,6 +1,6 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
-import { edgeBreakUncut } from './dfm'
+import { areaText, edgeBreakUncut, shareText } from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
@@ -2650,12 +2650,6 @@ const NO_NAMES: FindingNames = {
   setup: () => 'one setup',
 }
 
-/** An area (mm²) in the project's units: "12.3 mm²", "0.0191 in²". */
-export const areaText = (mm2: number, units: UnitSystem): string =>
-  units === 'mm'
-    ? `${Math.round(mm2 * 10) / 10} mm²`
-    : `${Math.round((mm2 / 645.16) * 10000) / 10000} in²`
-
 /**
  * A plan finding's text: the design tool findings of E4 worded from their params; the findings
  * whose core message names operations or setups by id (order, loose piece, cut-out before a
@@ -2998,6 +2992,11 @@ export function findingText(
     case 'plan.restMaterial': {
       const op = str('operation')
       const [area, u, v] = [p['area'], p['u'], p['v']]
+      // DF1365: a pattern's drawing, cut as far as the tool goes
+      if (op !== undefined && p['unknown'] === 1)
+        return `What stays uncut of ${names.design(op)} could not be measured: its drawing is too detailed. Check it in Simulation.`
+      if (w.rule === 'cellsUncut' && op !== undefined && typeof area === 'number')
+        return `${areaText(area, units)} (${shareText(p['share'])}) of ${names.design(op)} stays uncut: ${p['pieces'] === 0 ? 'only corners, which keep the tool radius' : 'parts of its cells are narrower than the tool'}.`
       if (
         op === undefined ||
         typeof area !== 'number' ||

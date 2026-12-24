@@ -1873,6 +1873,8 @@ export function patternCells(
     if (e !== undefined) {
       if ('shapeIds' in e.motif) for (const id of e.motif.shapeIds) refs.push(['motif', id])
       if (e.area !== undefined) refs.push(['area', e.area.shapeId])
+      // DF1365: outlines on a pattern's floor
+      if (e.cells?.floor !== undefined) refs.push(['floor', e.cells.floor])
     }
     for (const [field, id] of refs) {
       if (out.has(id)) continue
