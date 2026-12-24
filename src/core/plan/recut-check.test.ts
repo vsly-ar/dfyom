@@ -74,8 +74,8 @@ describe('the material check of a chamfer cut again (DF1314)', () => {
   )
 
   it.each([
-    // the ledge's narrow ends stay near the wall: a cell more or less decides
-    ['the stretches leave it open', ledge, ['pocket2', {}], ['2', '3'], {}],
+    // the wall beside the ledge is nearer than the bevel's width (DF1342)
+    ['the stretches leave it open', ledge, ['pocket2', {}], ['1.5', '2.4'], {}],
     ['the part is not evaluated: no edges known', [rim], RIM, ['1.5', '2.6'], { evaluated: false }],
   ] as [string, Features, [string, object], [string, string], object][])(
     'warns and goes on when %s',

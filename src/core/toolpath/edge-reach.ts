@@ -391,16 +391,6 @@ export class EdgeReach {
     const { runs } = this.edges
     const flats = runs.map((r) => lengthOf(r).flat)
     const deep = this.stands.filter((s) => s.depth > whole.cone + 1e-6)
-    // a stretch that goes on into the next run does not end there
-    const goesOn = (i: number, end: 0 | 1): boolean => {
-      const p = runs[i]!.at(end === 0 ? 0 : -1)!
-      return runs.some((r, j) => {
-        const x = own[j]!
-        return end === 1
-          ? meet(p, r[0]!) && x[0] !== undefined && x[0][0] < 1e-6
-          : meet(r.at(-1)!, p) && x.length > 0 && x.at(-1)![1] > flats[j]! - 1e-6
-      })
-    }
     return own.map((all, i) => {
       const blocked = (s: number): boolean => {
         const at = this.placeOn(runs[i]!, s)
@@ -418,10 +408,34 @@ export class EdgeReach {
         return back
       }
       return all.flatMap(([a, b]): Reached[] => {
-        const first = a < 1e-6 && goesOn(i, 0) ? a : a + room(a, 1, b - a)
-        const last = b > flats[i]! - 1e-6 && goesOn(i, 1) ? b : b - room(b, -1, b - a)
+        const first = a < 1e-6 && this.goesOn(own, i, 0) ? a : a + room(a, 1, b - a)
+        const last = b > flats[i]! - 1e-6 && this.goesOn(own, i, 1) ? b : b - room(b, -1, b - a)
         return last - first > 1e-6 ? [[first, last]] : []
       })
+    })
+  }
+
+  /** Whether a stretch that reaches the end `end` of run `i` goes on into another run there. */
+  private goesOn(own: readonly (readonly Reached[])[], i: number, end: 0 | 1): boolean {
+    const { runs } = this.edges
+    const p = runs[i]!.at(end === 0 ? 0 : -1)!
+    return runs.some((r, j) => {
+      const x = own[j]!
+      return end === 1
+        ? meet(p, r[0]!) && x[0] !== undefined && x[0][0] < 1e-6
+        : meet(r.at(-1)!, p) && x.length > 0 && x.at(-1)![1] > lengthOf(r).flat - 1e-6
+    })
+  }
+
+  /** DF1341: where the stretches end (plan view), when a shank needs the room the levels cut there. */
+  ends(): Vec2[] {
+    if (this.whole === undefined) return []
+    return this.edges.runs.flatMap((r, i) => {
+      const { flat } = lengthOf(r)
+      return this.reached[i]!.flatMap(([a, b]) => [
+        ...(a < 1e-6 && this.goesOn(this.reached, i, 0) ? [] : [this.placeOn(r, a).q]),
+        ...(b > flat - 1e-6 && this.goesOn(this.reached, i, 1) ? [] : [this.placeOn(r, b).q]),
+      ])
     })
   }
 

@@ -1259,7 +1259,7 @@ function runsWhere(run: Run, near: (p: Vec2) => boolean): Run[] {
   const parts = run.closed
     ? runsOf(run.segs, undefined, undefined, (p) => !near(p))
     : openRuns(run.segs, (p) => !near(p))
-  const { segs: _all, closed: _closed, pre: _pre, post: _post, airIn, airOut, ...rest } = run
+  const { segs: _all, closed: _closed, pre, post, airIn, airOut, ...rest } = run
   const first = near(segPoint(run.segs[0]!, 0))
   const last = near(segPoint(run.segs.at(-1)!, 1))
   return parts.map((r, i) => ({
@@ -1267,6 +1267,9 @@ function runsWhere(run: Run, near: (p: Vec2) => boolean): Run[] {
     ...r,
     ...(airIn === true && first && i === 0 ? { airIn } : {}),
     ...(airOut === true && last && i === parts.length - 1 ? { airOut } : {}),
+    // DF1341: the shank of the level below passes where the run goes on
+    ...(pre !== undefined && first && i === 0 ? { pre } : {}),
+    ...(post !== undefined && last && i === parts.length - 1 ? { post } : {}),
   }))
 }
 
@@ -1388,7 +1391,12 @@ function reachingRings(
     const level = reach.stretches(true)
     return reach.stretches().map((r, i) => (level[i]!.length === 0 ? [...r] : overlap(r, open[i]!)))
   }
-  if (standing(best.unwrap().reach).every((r) => r.length === 0)) return best
+  // DF1341: at the end of a stretch the old bevel's levels stopped elsewhere, and the shank of the
+  // deeper ones needs their room
+  const roomAt = ({ levels, bySide, reach }: Rings & { readonly reach: EdgeReach }): Vec2[] =>
+    input.strategy.rough === undefined && !bySide && levels.length > 1 ? reach.ends() : []
+  const all = best.unwrap()
+  if (standing(all.reach).every((r) => r.length === 0) && roomAt(all).length === 0) return best
   const { operation: op, tool, strategy: st } = input
   return ringsOf(inFull, op, st.tipOffset ?? 0, st.roughed, port).andThen((all) =>
     ringsReaching(inFull, around, all, port, spots).map((full) => {
@@ -1401,11 +1409,14 @@ function reachingRings(
         chains: cutStretches(around.runs, standing(full.reach)).runs,
       })
       const far = tool.diameter / 2 + op.width
+      const ends = roomAt(full)
       return {
         ...full,
         partly: {
           rings: new Set(rings.filter((x) => !needed.has(x))),
-          near: (p: Vec2) => (metal.place(p)?.d ?? Infinity) <= far,
+          near: (p: Vec2) =>
+            (metal.place(p)?.d ?? Infinity) <= far ||
+            ends.some((q) => dist(p, q) <= op.width + LEAST_STRETCH),
         },
       }
     }),
