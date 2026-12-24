@@ -22,7 +22,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
-import { isCutType, ownsTool } from '../../../../../../core/plan/passes/fields'
+import { hasOwnTool, isCutType } from '../../../../../../core/plan/passes/fields'
 import { isDecorType, isLaserType } from '../../../../../../core/plan/passes/model'
 import { operationPasses } from '../../../../../../core/plan/passes/persisted'
 import type { PassArg } from '../../../../../../core/plan/passes/edit'
@@ -152,7 +152,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const passes = operationPasses(plan, op)
   const dto = passes.find((p) => p.id === pass?.id)
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]
-  const tps = useDrawingToolpaths(plan.id, data, op.id, pass?.type, targets)
+  const tps = useDrawingToolpaths(plan.id, data, op.id, dto ?? pass, targets)
   const loaded = loadedPlanOf(doc, plan)
   const toolD = (id: string | undefined) =>
     id === undefined ? 0 : (loaded?.tools.get(id)?.diameter.canonical ?? 0)
@@ -166,7 +166,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     return r.isOk() ? beamToolpaths(r.unwrap(), region2d) : undefined
   }, [plan, op, pass?.type, units, region2d])
   const lasered = pass !== undefined && isLaserType(pass.type)
-  const roughing = pass !== undefined && (ownsTool(pass.type) || lasered)
+  const roughing = pass !== undefined && (hasOwnTool(dto ?? pass) || lasered)
   const ownTool = dto?.tool ?? (pass?.type === 'skin' ? op.tool : undefined)
   const radius = lasered ? 0 : roughing ? toolD(ownTool) / 2 : opRadius
   const cuttingId = passes.find((p) => isCutType(p.type) && p.enabled)?.id

@@ -5,7 +5,7 @@
 // toolpath (the drawing's moves, a shared pass's other targets faint), and its article
 // (`reference`, the Help window). Views open on a click only; nothing shows by itself.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw16
-import { ownsTool } from '../../../../../core/plan/passes/fields'
+import { hasOwnTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { passVariant } from '../../../../../core/plan/labels'
@@ -284,10 +284,10 @@ export function usePassLearning({
   const links = useHelpLinks()
   const dto = operationPasses(plan, op).find((p) => p.id === shown?.id)
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]
-  const tps = useDrawingToolpaths(plan.id, data, op.id, shown?.type, targets)
+  const tps = useDrawingToolpaths(plan.id, data, op.id, dto ?? shown, targets)
   const type = shown?.type
   // a pass of its own machining operation: roughing, a decorative pass, a skin pass
-  const roughing = type !== undefined && ownsTool(type)
+  const roughing = shown !== undefined && hasOwnTool(dto ?? shown)
   const toolId = roughing ? (dto?.tool ?? (type === 'skin' ? op.tool : undefined)) : op.tool
   const tool = planTool(plan, units, toolId)
   const tp = roughing ? tps.rough?.toolpath : tps.own?.toolpath

@@ -6,7 +6,8 @@
 // Doc: docs/plans/proposal-plan-workbench.md#presets, #implementation-pw12
 import { useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
-import { isCutType, ownsTool } from '../../../../../core/plan/passes/fields'
+import { hasOwnTool, isCutType } from '../../../../../core/plan/passes/fields'
+import { floorPlanOperationId } from '../../../../../core/plan/passes/floor-tool'
 import { isDecorType, isLaserType } from '../../../../../core/plan/passes/model'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
@@ -61,11 +62,13 @@ function valuesInUse(
 ): Partial<Record<FeedField, number>> {
   const out: Partial<Record<FeedField, number>> = {}
   if (pass.type === 'walls' || pass.type === 'floor') {
-    for (const [f, v] of Object.entries(view?.finishFeeds?.[pass.type] ?? {}))
+    for (const [f, v] of Object.entries(
+      (hasOwnTool(pass) ? rough : view)?.finishFeeds?.[pass.type] ?? {},
+    ))
       if (v !== null) out[f as FeedField] = v.value
     return out
   }
-  const row = ownsTool(pass.type) ? rough : view
+  const row = hasOwnTool(pass) ? rough : view
   // DF959: a bevel roughing's terrace steps are its chamfer's, no ratio for another pass: a preset
   // neither gives them (`applyPreset`) nor keeps them
   const fields: readonly string[] = view === undefined ? [] : feedFields(view.kind)
@@ -126,10 +129,12 @@ export function PresetsTab({
           ? decorPlanOperationId(op.tileOf ?? op.id, pass.type)
           : pass.type === 'skin'
             ? skinPlanOperationId(op.tileOf ?? op.id)
-            : undefined
+            : hasOwnTool(pass)
+              ? floorPlanOperationId(op.tileOf ?? op.id)
+              : undefined
   const rough = ownOp === undefined ? undefined : data?.operations?.find((o) => o.id === ownOp)
   const toolSnapshot =
-    pass !== undefined && ownsTool(pass.type)
+    pass !== undefined && hasOwnTool(pass)
       ? (rough?.tool?.snapshotId ?? pass.tool ?? op.tool)
       : op.tool
   const ranked =

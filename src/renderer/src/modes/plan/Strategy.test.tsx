@@ -341,6 +341,74 @@ describe('Plan dock: pass params', () => {
     await expectNoAxeViolations()
   })
 
+  it('FP1 facing: Crosshatch from the finish pattern, its fields in the Floor group, one undo step', async () => {
+    const t = await renderPlan()
+    await t.open('Facing 1')
+    const tab = await openDockTab('Passes')
+    const floor = () => within(tab).getByRole('region', { name: 'Floor' })
+    const strategy = () => t.strategyOf('facing1')
+    const passes = () =>
+      t.s
+        .plan(t.planId)
+        .setups[0]!.passes.filter((p) => p.type === 'floor')
+        .map((p) => [p.enabled, p.params.floorPattern, p.tool])
+    // in the facing's own params, small pictures with their names
+    const facing = within(tab).getByRole('region', { name: 'Facing' })
+    expect(radio(facing, 'Finish pattern', 'Lines')).toBeChecked()
+    expect(facing.querySelectorAll('svg[data-pattern="crosshatch"] path')).toHaveLength(2)
+    expect(within(tab).queryByRole('region', { name: 'Floor' })).toBeNull()
+    const before = passes()
+    const updates = () => t.bridge.calls.filter((c) => c.name === 'plan.operation.update').length
+
+    // one command adds or switches on the floor pass and sets its pattern
+    await t.user.click(radio(facing, 'Finish pattern', 'Crosshatch'))
+    await waitFor(() => expect(strategy().floorPattern).toBe('crosshatch'))
+    expect(updates()).toBe(1)
+    expect(radio(facing, 'Finish pattern', 'Crosshatch')).toBeChecked()
+    await within(tab).findByRole('region', { name: 'Floor' })
+    const g = () => within(floor())
+    expect(await g().findByLabelText('Angle', { selector: 'input' })).toHaveValue('45°')
+    expect(g().getByLabelText('Second angle', { selector: 'input' })).toHaveValue('135°')
+    expect(g().getByLabelText('Floor allowance', { selector: 'input' })).toHaveValue('0.05 mm')
+    expect(g().getByLabelText('Stepover', { selector: 'input' })).toBeVisible()
+    expect(g().getByRole('combobox', { name: 'Floor tool' })).toHaveTextContent('Operation’s tool')
+    expect(g().queryByRole('radiogroup', { name: 'Pattern' })).toBeNull()
+    const tips = untipped(floor(), () => false, true)
+    expect(tips.missing).toEqual([])
+    await expectNoAxeViolations()
+
+    // one undo step brings the rows back
+    await t.s.undo()
+    await waitFor(() => expect(passes()).toEqual(before))
+  })
+
+  it('FP1 facing: the floor pass takes a tool of its own, its values from its own run', async () => {
+    const t = await renderPlan()
+    const facing = await t.open('Facing 1')
+    await t.user.click(radio(facing, 'Finish pattern', 'Crosshatch'))
+    await waitFor(() => expect(t.strategyOf('facing1').floorPattern).toBe('crosshatch'))
+    const group = await showPass(t.user, 'Floor')
+    const g = within(group)
+    const tool = () => g.getByRole('combobox', { name: 'Floor tool' })
+    await waitFor(() => expect(tool()).toBeEnabled())
+    tool().focus()
+    await t.user.keyboard('{Enter}')
+    const options = await screen.findAllByRole('option')
+    expect(options.length).toBeGreaterThan(1)
+    const name = options.at(-1)!.textContent!
+    await t.user.click(options.at(-1)!)
+    await waitFor(() =>
+      expect(
+        t.s.plan(t.planId).setups[0]!.passes.find((p) => p.type === 'floor')?.tool,
+      ).toBeDefined(),
+    )
+    await waitFor(() => expect(tool()).toHaveTextContent(name))
+    expect(await g.findByLabelText('Stickout', { selector: 'input' })).toBeVisible()
+    expect(await g.findByLabelText('Stepover', { selector: 'input' })).toBeVisible()
+    expect(g.getByLabelText('Angle', { selector: 'input' })).toHaveValue('45°')
+    await expectNoAxeViolations()
+  })
+
   it('facing in a finalized plan: choices disabled, lengths read-only', async () => {
     const t = await renderPlan((s, planId) => s.toStatus(planId, 'finalized'))
     const group = await t.open('Facing 1')

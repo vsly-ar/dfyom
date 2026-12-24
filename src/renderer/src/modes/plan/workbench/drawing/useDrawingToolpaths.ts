@@ -4,7 +4,7 @@
 // stored operations. Re-read with the plan data (a revision, a generation).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
 import { useEffect, useState } from 'react'
-import { ownsTool } from '../../../../../../core/plan/passes/fields'
+import { hasOwnTool } from '../../../../../../core/plan/passes/fields'
 import type { PassType } from '../../../../../../core/plan/passes/model'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { useShell } from '../../../../shell/ShellContext'
@@ -40,7 +40,8 @@ export function useDrawingToolpaths(
   planId: string,
   data: PlanData | undefined,
   opId: string,
-  type: string | undefined,
+  /** The shown pass (its own tool: a floor pass is an operation of its own only with one). */
+  pass: { readonly type: PassType; readonly tool?: string | undefined } | undefined,
   targets: readonly string[],
 ): DrawingToolpaths {
   const { bridge } = useShell()
@@ -48,7 +49,8 @@ export function useDrawingToolpaths(
   const own = drawn(data?.toolpaths[opId], pending)
   // PW14: a decorative pass (and a skin pass) is drawn as a roughing pass is: its targets'
   // `<op>_<type>` operations
-  const roughing = type !== undefined && ownsTool(type as PassType)
+  const type = pass?.type
+  const roughing = pass !== undefined && hasOwnTool(pass)
   const targetKey = targets.join('|')
   const [rough, setRough] = useState<{
     key: string

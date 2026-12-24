@@ -16,6 +16,7 @@ import {
   canvasViewsOf,
   dockSlotOfField,
   dockTabOfField,
+  finishPatternArgs,
   focusedToolpath,
   otherCanvasView,
   passOfField,
@@ -48,6 +49,48 @@ const lines: ToolpathLines = {
   segments: 3,
   starts: Uint32Array.from([0, 2]),
 }
+
+describe('FP1: the finish pattern of a facing', () => {
+  const plan = (cls: string) =>
+    ({
+      design: { part: { stock: 'stock1' } },
+      snapshots: [{ id: 'stock1', kind: 'stock', values: { material: { class: cls } } }],
+    }) as unknown as Parameters<typeof finishPatternArgs>[0]
+  const floor = (mm?: number) =>
+    ({
+      id: 'p1',
+      type: 'floor',
+      params: mm === undefined ? {} : { floorAllowance: { canonical: mm } },
+    }) as unknown as PassDTO
+
+  it('adds or switches on the floor pass; a leave out of the pattern’s range is dropped', () => {
+    expect(finishPatternArgs(plan('aluminum'), undefined, 'crosshatch')).toEqual([
+      { type: 'floor', enabled: true, params: { floorPattern: 'crosshatch' } },
+    ])
+    expect(finishPatternArgs(plan('aluminum'), floor(0.1), 'crosshatch')).toEqual([
+      { id: 'p1', enabled: true, params: { floorPattern: 'crosshatch' } },
+    ])
+    expect(finishPatternArgs(plan('aluminum'), floor(0.5), 'crosshatch')).toEqual([
+      { id: 'p1', enabled: true, params: { floorPattern: 'crosshatch', floorAllowance: null } },
+    ])
+  })
+
+  it('Lines: one way in metal, else the clearing’s rows', () => {
+    expect(finishPatternArgs(plan('aluminum'), floor(), 'lines')).toEqual([
+      { id: 'p1', params: { floorPattern: 'oneWay' } },
+    ])
+    expect(finishPatternArgs(plan('hardwood'), floor(), 'lines')).toEqual([
+      { id: 'p1', params: { floorPattern: null } },
+    ])
+  })
+
+  it('a finding of the floor pass is shown at its own slot', () => {
+    const feeds = new Set(['stepover'])
+    expect(dockSlotOfField('passes.floor.floorPattern', feeds)).toBe('passes.floor.pattern')
+    expect(dockSlotOfField('passes.floor.stepover', feeds)).toBe('passes.floor.stepover')
+    expect(dockSlotOfField('passes.floor.angle2', feeds)).toBe('strategy.angle2')
+  })
+})
 
 describe('canvas views', () => {
   it('defaults to the Drawing (PW9); W swaps; one key per size class', () => {

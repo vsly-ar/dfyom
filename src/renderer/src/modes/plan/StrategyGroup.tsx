@@ -226,6 +226,7 @@ export function StrategyGroup({
   paramViews,
   passInfo,
   lead,
+  tail,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -254,6 +255,8 @@ export function StrategyGroup({
    * or decorative pass's Tool), not above the title where they read as the operation's.
    */
   lead?: ReactNode
+  /** FP1: after its params, before the More row (a facing's finish pattern). */
+  tail?: ReactNode
   /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
   onUpdate: (args: object, gesture?: string) => void
   /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
@@ -402,7 +405,7 @@ export function StrategyGroup({
             label={label}
             kind="toggle"
             readOnly={readOnly}
-            info={s.tips[key]}
+            info={key === 'bothWays' && view.kind === 'facing' ? s.tips.coverBothWays : s.tips[key]}
             views={paramViews?.(key, view.strategy)}
             viewsId={`plan.param.${key}`}
             // DF256: the stock a clipped facing cannot reach
@@ -506,6 +509,7 @@ export function StrategyGroup({
     >
       {lead}
       {keys.filter((k) => !rareKeys.has(k)).map(field)}
+      {tail}
       {rare.length > 0 ? (
         <InspectorGroup.More
           fields={rare.map((k) => s.labels[k])}

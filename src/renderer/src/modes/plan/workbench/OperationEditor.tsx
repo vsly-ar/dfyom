@@ -17,7 +17,7 @@ import { planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
-import { ownsTool } from '../../../../../core/plan/passes/fields'
+import { hasOwnTool } from '../../../../../core/plan/passes/fields'
 import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import { cutPassIds } from '../cut-pass-menu'
@@ -103,7 +103,7 @@ export function OperationEditor({
     readOnly ||
     (decorPass !== undefined
       ? marked.has(decorPass.id)
-      : operationPasses(plan, op).some((p) => !ownsTool(p.type) && marked.has(p.id)))
+      : operationPasses(plan, op).some((p) => !hasOwnTool(p) && marked.has(p.id)))
   const hasTool = view?.tool != null
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
   const entries = usePlanData(plan.id)?.toolpaths
@@ -260,6 +260,7 @@ export function OperationEditor({
               view={view}
               units={units}
               readOnly={feedsReadOnly}
+              findings={findings}
               onPasses={passes}
               onCancelGesture={cancelGesture}
             />

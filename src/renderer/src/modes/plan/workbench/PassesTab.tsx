@@ -17,7 +17,8 @@
 import { useRequestedMenu } from '../../../shell/useRequestedMenu'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
-import { ownsTool } from '../../../../../core/plan/passes/fields'
+import { isCoverPattern } from '../../../../../core/plan/passes/cover'
+import { hasOwnTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType, isLaserType, type PassType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
@@ -47,6 +48,7 @@ import { lengthText, type PlanOperationView } from '../model'
 import { cutPassIds, cutPassItems } from '../cut-pass-menu'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
+import { FloorPass, FloorPattern } from './FloorPass'
 import { RoughPass } from './RoughPass'
 import { LaserPass } from './LaserPass'
 import { SkinPass } from './SkinPass'
@@ -154,7 +156,7 @@ export function PassesTab({
   findings: readonly PlanWarning[]
   onChoose: (passId: string) => void
   /** Explicit pass edits (enable, add). */
-  onPasses: (passes: readonly PassArg[]) => void
+  onPasses: (passes: readonly PassArg[], gesture?: string) => void
   /** A flat strategy edit (`useOperationUpdate`). */
   onUpdate: (args: object, gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
@@ -213,7 +215,7 @@ export function PassesTab({
           const selected = r.id === shown?.id
           // PW8: a roughing pass shows its own tool
           // PW14: so does a decorative pass
-          const tool = ownsTool(r.type)
+          const tool = rowOwnsTool(plan, r)
             ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
             : opTool
           const isCut = cut.has(r.id)
@@ -321,6 +323,39 @@ export function PassesTab({
         ) : null}
         <OperationMetrics plan={plan} planOperationId={op.id} units={units} />
       </>
+    )
+  // FP1: a facing's finish pattern, with its floor pass and under its own params
+  const floorRow = rows.find((r) => r.type === 'floor')
+  const floorCut = [floorRow?.id, shown?.id].some((id) => id !== undefined && cut.has(id))
+  const floorPass = floorRow === undefined ? undefined : passOf(plan, floorRow.id)
+  const floorLocked = readOnly || floorCut
+  const finishPattern =
+    kind !== 'facing' ? undefined : (
+      <FloorPattern
+        plan={plan}
+        pass={floorPass}
+        units={units}
+        readOnly={floorLocked}
+        findings={findings}
+        onPasses={onPasses}
+      />
+    )
+  const floorFinish = (own: boolean) =>
+    view === undefined || floorPass === undefined ? null : (
+      <FloorPass
+        plan={plan}
+        op={op}
+        view={view}
+        pass={floorPass}
+        units={units}
+        readOnly={floorLocked || !floorPass.enabled}
+        pattern={own ? finishPattern : undefined}
+        findings={findings}
+        onPasses={onPasses}
+        onUpdate={onUpdate}
+        onCancelGesture={onCancelGesture}
+        {...(own ? { passInfo: learning.passInfo, paramViews: learning.paramViews } : {})}
+      />
     )
   const paramsBody = (
     <>
@@ -439,6 +474,8 @@ export function PassesTab({
               passInfo={learning.passInfo}
               paramViews={learning.paramViews}
             />
+          ) : shown.type === 'floor' && kind === 'facing' ? (
+            floorFinish(true)
           ) : (
             <StrategyGroup
               plan={plan}
@@ -448,6 +485,7 @@ export function PassesTab({
               readOnly={locked}
               findings={findings}
               passKeys={keys}
+              tail={shown.type === 'clear' ? finishPattern : undefined}
               title={passName(shown.type, kind, variant)}
               onUpdate={onUpdate}
               onCancelGesture={onCancelGesture}
@@ -455,6 +493,12 @@ export function PassesTab({
               paramViews={learning.paramViews}
             />
           )}
+          {shown.type === 'clear' &&
+          kind === 'facing' &&
+          floorPass?.enabled === true &&
+          isCoverPattern(floorPass.params.floorPattern)
+            ? floorFinish(false)
+            : null}
           {stacked ? null : stats}
         </>
       )}
@@ -510,6 +554,10 @@ function roughToolName(plan: PlanDTO, id: string): string | undefined {
   const name = (copy?.values as { name?: unknown } | undefined)?.name
   return typeof name === 'string' ? name : undefined
 }
+
+/** Whether a listed pass is a tool run of its own (FP1: a floor pass with a tool too). */
+const rowOwnsTool = (plan: PlanDTO, r: PassRow): boolean =>
+  hasOwnTool({ type: r.type, tool: passOf(plan, r.id)?.tool })
 
 /** The setup pass `id` of the plan. */
 const passOf = (plan: PlanDTO, id: string) =>

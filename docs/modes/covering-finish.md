@@ -36,6 +36,14 @@ Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cut
 - The run touches off on the facing's floor as it stands then: the leave above the face.
 - Not on a pocket's floor or in a tiled setup (`floorTool`); the leave must be less than the facing's depth (`floorLeave`).
 
+## In Plan
+
+- **Finish pattern** is in the facing's own parameters (its pass **Facing**) and in the group of its pass **Floor**: small pictures drawn by the pattern's own generator, the name under each. **Lines** is the facing's rows.
+- Crosshatch adds the floor pass, or switches it on, and sets the pattern in one command, so one undo takes it back. An entered floor allowance outside the pattern's range goes back to the default. Lines sets the rows of a new facing again: one way in metal, else as the clearing.
+- With a covering pattern the group **Floor** follows with all of its settings: Floor tool, Stepover, Floor allowance (the leave), Angle, Second angle; Both ways under More. With a tool of its own also Stickout and Z from.
+- Speed and feeds of the floor pass are in its **Floor feeds** group; a pass with its own tool shows the values of its own run.
+- The drawing shows the pass with its own tool as a roughing pass is shown: its own toolpath.
+
 ## When it is refused
 
 Errors (`plan.check`) on the facing.

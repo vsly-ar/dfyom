@@ -1173,6 +1173,9 @@ export function shownStrategyKeys(
         // PW6, DF1002: the floor pass's allowance and pattern with the floor pass
         if (key === 'floorAllowance' || key === 'floorPattern')
           return resolved['floorAllowance'] !== undefined
+        // FP1: a covering floor pattern's alone
+        if (key === 'angle' || key === 'angle2' || key === 'bothWays')
+          return resolved['floorPattern'] === 'crosshatch'
         return true
       case 'mark':
         // DF234 LZ7: only its laser pass's (shown with the pass)

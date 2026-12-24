@@ -486,7 +486,11 @@ export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
         planOperationId: floored,
         ...(f.field === undefined
           ? {}
-          : { field: f.field.startsWith('passes.') ? f.field : `passes.floor.${f.field}` }),
+          : {
+              field: f.field.startsWith('passes.')
+                ? f.field
+                : `passes.floor.${f.field.replace(/^strategy\./, '')}`,
+            }),
       }
     const drawn = id === undefined ? undefined : laseredPlanOperation(id)
     if (drawn !== undefined)
