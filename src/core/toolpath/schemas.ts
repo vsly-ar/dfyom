@@ -19,6 +19,7 @@ import {
   LoopSchema,
   RegionSchema,
   StockGeometrySchema,
+  ChamferWallSchema,
   ElementSchema,
   Vec2Schema,
   Vec3Schema,
@@ -631,6 +632,14 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
       // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
       tipOffset: z.number().exactOptional(),
     }),
+    // DF1299: the groove whose side it bevels
+    groove: z
+      .strictObject({
+        wall: ChamferWallSchema,
+        face: z.strictObject({ length: z.number(), width: z.number() }),
+        rampAngle: z.number(),
+      })
+      .exactOptional(),
     // RE7: its real edges and the part around them
     edges: z
       .strictObject({

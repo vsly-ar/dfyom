@@ -341,7 +341,32 @@ export function planGeometryInput(
   // a Line's groove takes its tool's shape from the plan's copies (engraved-patterns.md E1)
   const snapshots = Object.fromEntries(plan.snapshots.map((s) => [s.id, s]))
   const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
-  return toGeometryInput(relieved, values, region2d, snapshots)
+  return toGeometryInput(withPlanSlots(plan, relieved), values, region2d, snapshots)
+}
+
+/**
+ * DF1299: `part` with the plan's tool on each Line that a one-sided chamfer bevels: its groove, and
+ * so the edge the chamfer follows, is as wide as the plan cuts it (`wallSlot`).
+ */
+function withPlanSlots(plan: PlanDTO, part: Part): Part {
+  const bevelled = new Set(
+    part.operations.flatMap((o) => (o.kind === 'chamfer' && o.edgeSide.isSome() ? [o.edgeOf] : [])),
+  )
+  const toolOf = (id: string) =>
+    bevelled.has(id)
+      ? plan.setups.flatMap((s) => s.operations).find((p) => p.designOperationIds.includes(id))
+          ?.tool
+      : undefined
+  if (![...bevelled].some((id) => toolOf(id) !== undefined)) return part
+  return {
+    ...part,
+    operations: part.operations.map((o) => {
+      const snapshotId = o.kind === 'line' ? toolOf(o.id) : undefined
+      return snapshotId === undefined
+        ? o
+        : { ...o, tool: Some({ kind: 'specific' as const, snapshotId }) }
+    }),
+  }
 }
 
 /** `plan` with the part of its machining view where the laser draws instead of a cut (LZ6). */

@@ -372,6 +372,16 @@ export const LoopChamferGeometrySchema = z.strictObject({
   tipLimit: z.number().exactOptional(),
 })
 
+/** The groove a one-sided chamfer bevels. */
+export const ChamferWallSchema = z.strictObject({
+  elements: z.array(ElementSchema).min(1).readonly(),
+  closed: z.literal(true).exactOptional(),
+  halfWidth: z.number(),
+  side: z.enum(['left', 'right']),
+  capped: z.literal(true).exactOptional(),
+  floor: z.number().exactOptional(),
+})
+
 /** DF147 SL4: a one-sided chamfer along a through Line (engraved-patterns.md § Simple Line). */
 export const WallChamferGeometrySchema = z.strictObject({
   kind: z.literal('chamfer'),
@@ -380,14 +390,7 @@ export const WallChamferGeometrySchema = z.strictObject({
   plane,
   onZ: z.number(),
   edgeOf: z.string(),
-  wall: z.strictObject({
-    elements: z.array(ElementSchema).min(1).readonly(),
-    closed: z.literal(true).exactOptional(),
-    halfWidth: z.number(),
-    side: z.enum(['left', 'right']),
-    capped: z.literal(true).exactOptional(),
-    floor: z.number().exactOptional(),
-  }),
+  wall: ChamferWallSchema,
   width: z.number(),
   angle: z.number(),
   recess: ChamferRecessSchema.exactOptional(),

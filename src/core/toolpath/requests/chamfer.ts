@@ -5,7 +5,12 @@
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { flankPositions, roundAsLoop, terraceFloors } from '../../geometry/chamfer-recess'
-import { isLoopChamfer, isWallChamfer, type OperationGeometry } from '../../geometry/model'
+import {
+  isLoopChamfer,
+  isWallChamfer,
+  type OperationGeometry,
+  type WallChamferGeometry,
+} from '../../geometry/model'
 import type { Tool } from '../../library/tool'
 import type { PassOfType } from '../../plan/passes/model'
 import {
@@ -17,6 +22,7 @@ import {
   type StockKeepOut,
 } from '../edge-chamfer'
 import type { ChamferEdges } from '../edge-reach'
+import { grooveEdge } from '../groove-runs'
 import { chamferEdges } from './chamfer-edges'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
@@ -35,6 +41,17 @@ import {
   type RequestContext,
 } from './context'
 
+/** DF1299: a groove's chamfer as a general edge: its kept wall (the generator has the groove). */
+function grooveAsLoop(op: WallChamferGeometry): EdgeChamferOperation {
+  const { wall, edge: _e, stepdown: _s, ...rest } = op
+  const contour = { kind: 'path' as const, path: { elements: grooveEdge(wall) } }
+  return { ...rest, edge: { shape: { center: [0, 0], contour }, side: 'inside' } }
+}
+
+/** `op` with its slot as wide as the plan's tool on the Line. */
+const slotOf = ({ input }: RequestContext, op: WallChamferGeometry): WallChamferGeometry =>
+  input.edgeSlot === undefined ? op : { ...op, wall: { ...op.wall, halfWidth: input.edgeSlot / 2 } }
+
 /** The loop chamfer a plan operation machines alone (edge-chamfers.md E1). */
 function loopChamferOf(
   op: OperationGeometry,
@@ -42,7 +59,7 @@ function loopChamferOf(
 ): AppResult<EdgeChamferOperation> {
   if (op.kind === 'chamfer' && isLoopChamfer(op)) return Ok(op)
   // DF1168: a round mouth along its real edges
-  if (op.kind === 'chamfer' && !isWallChamfer(op)) return Ok(roundAsLoop(op))
+  if (op.kind === 'chamfer') return Ok(isWallChamfer(op) ? grooveAsLoop(op) : roundAsLoop(op))
   return fail('internal.unexpected', 'a loop chamfer is planned alone', {
     where: WHERE,
     data: { planOperationId },
@@ -168,17 +185,12 @@ export function chamferRequest(
   const s = pass.params
   // DF147 SL4: a one-sided chamfer along a through Line: never grouped; its rings cut as Lines
   // along the wall (one pass each, entered from outside the stock at open ends)
-  if (targets.some((o) => o.kind === 'chamfer' && isWallChamfer(o)))
+  // a general edge (edge-chamfers.md E1): never grouped, its own generator in the face frame
+  const along = input.strategy.kind === 'chamfer' ? (input.strategy.alongEdges ?? []) : []
+  if (targets.some((o) => o.kind === 'chamfer' && isWallChamfer(o) && !along.includes(o.id)))
     return single(ctx, 'chamfer').andThen((op) =>
       (isWallChamfer(op)
-        ? wallChamferRings(
-            // the slot as wide as the plan's tool on the Line
-            input.edgeSlot === undefined
-              ? op
-              : { ...op, wall: { ...op.wall, halfWidth: input.edgeSlot / 2 } },
-            tool,
-            stock,
-          )
+        ? wallChamferRings(slotOf(ctx, op), tool, stock)
         : fail('internal.unexpected', 'not a wall chamfer', { where: WHERE })
       ).andThen((rings) =>
         rings.length === 0
@@ -204,55 +216,67 @@ export function chamferRequest(
             })),
       ),
     )
-  // a general edge (edge-chamfers.md E1): never grouped, its own generator in the face frame
-  const along = input.strategy.kind === 'chamfer' ? (input.strategy.alongEdges ?? []) : []
   if (targets.some((o) => o.kind === 'chamfer' && (isLoopChamfer(o) || along.includes(o.id))))
     return single(ctx, 'chamfer').andThen((op) =>
-      loopChamferOf(op, id).andThen((operation: EdgeChamferOperation) => {
-        const tipOffset =
-          input.bevelRough?.role === 'rough'
-            ? 0
-            : tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset)
-        const edges = edgesOf(ctx, operation)
-        const known = input.cutBefore?.get(op.id)
-        // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
-        return stockKeepOut(ctx, operation, tipOffset).andThen((keepOut) =>
-          cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
-            kind: 'edgeChamfer',
-            ...turned,
-            ...(keepOut === undefined || keepOut.held.length === 0 ? {} : { held: keepOut.held }),
-            inputs: [
-              {
-                ...base,
-                // a recut chamfer's bevel already cut (DF135 C4 follow-up)
-                ...(known !== undefined && edges === undefined
-                  ? {}
-                  : holeBand(input.materials?.get(op.id))),
-                // DF1167: where along its edges it stands
-                ...(known === undefined || edges === undefined ? {} : { cutBefore: known }),
-                cutting: {
-                  spindleSpeed: c.spindleSpeed,
-                  feedRate: c.feedRate,
-                  plungeRate: c.plungeRate,
+      loopChamferOf(op.kind === 'chamfer' && isWallChamfer(op) ? slotOf(ctx, op) : op, id).andThen(
+        (operation: EdgeChamferOperation) => {
+          const tipOffset =
+            input.bevelRough?.role === 'rough'
+              ? 0
+              : isWallChamfer(op)
+                ? 0
+                : tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset)
+          const edges = edgesOf(ctx, operation)
+          const known = input.cutBefore?.get(op.id)
+          // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
+          return stockKeepOut(ctx, operation, tipOffset).andThen((keepOut) =>
+            cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
+              kind: 'edgeChamfer',
+              ...turned,
+              ...(keepOut === undefined || keepOut.held.length === 0 ? {} : { held: keepOut.held }),
+              inputs: [
+                {
+                  ...base,
+                  // a recut chamfer's bevel already cut (DF135 C4 follow-up)
+                  ...(known !== undefined && edges === undefined
+                    ? {}
+                    : holeBand(input.materials?.get(op.id))),
+                  // DF1167: where along its edges it stands
+                  ...(known === undefined || edges === undefined ? {} : { cutBefore: known }),
+                  cutting: {
+                    spindleSpeed: c.spindleSpeed,
+                    feedRate: c.feedRate,
+                    plungeRate: c.plungeRate,
+                  },
+                  operation,
+                  ...(edges === undefined ? {} : { edges }),
+                  // DF1299: the slot as wide as the plan's tool on the Line
+                  ...(isWallChamfer(op)
+                    ? {
+                        groove: {
+                          wall: slotOf(ctx, op).wall,
+                          face: { length: stock.length, width: stock.width },
+                          rampAngle: s.rampAngle,
+                        },
+                      }
+                    : {}),
+                  // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
+                  // a bevel roughing's terraces, or the V-bit after them
+                  strategy: {
+                    direction: 'climb',
+                    ...bevelStrategy(ctx, operation, input.bevelRough),
+                    ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
+                    // EB7: a fillet's ball end mill rings, stepped by the pass's scallop
+                    ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
+                    // DF886: the V-bit's point below the bevel, in air already cut
+                    ...(tipOffset > 0 ? { tipOffset } : {}),
+                  },
                 },
-                operation,
-                ...(edges === undefined ? {} : { edges }),
-                // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
-                // a bevel roughing's terraces, or the V-bit after them
-                strategy: {
-                  direction: 'climb',
-                  ...bevelStrategy(ctx, operation, input.bevelRough),
-                  ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
-                  // EB7: a fillet's ball end mill rings, stepped by the pass's scallop
-                  ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
-                  // DF886: the V-bit's point below the bevel, in air already cut
-                  ...(tipOffset > 0 ? { tipOffset } : {}),
-                },
-              },
-            ],
-          })),
-        )
-      }),
+              ],
+            })),
+          )
+        },
+      ),
     )
   const chamfers = targets.filter(
     (o): o is ChamferOperation => o.kind === 'chamfer' && !isLoopChamfer(o) && !isWallChamfer(o),
