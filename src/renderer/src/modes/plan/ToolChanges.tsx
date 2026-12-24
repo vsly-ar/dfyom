@@ -141,7 +141,6 @@ export function runTotals(
   // RE4: chamfers that are not cut are in no program, and no link counts them
   const cut = (o: { readonly id: string }) => !notCut(toolpaths[o.id])
   const ops = all.filter(cut)
-  const machined = setup.operations.filter(cut)
   let sum = 0
   const stats: ClassStats[] = []
   for (const op of ops) {
@@ -155,7 +154,7 @@ export function runTotals(
     sum += own.estimatedSeconds
     stats.push(own.byClass)
   }
-  const indices = ops.map((o) => machined.findIndex((x) => x.id === o.id))
+  const ids = ops.map((o) => o.id)
   const lowered = links?.lowered ?? NO_LINKS
   const raised = links?.raisedRuns ?? NO_RAISED
   const rows =
@@ -166,9 +165,8 @@ export function runTotals(
           raisedRuns: raised,
         }
   return {
-    seconds:
-      Math.max(0, sum - runLinkSavings(lowered, indices)) + runRaisedSeconds(raised, indices),
-    classes: runClassStats(stats, rows, indices),
+    seconds: Math.max(0, sum - runLinkSavings(lowered, ids)) + runRaisedSeconds(raised, ids),
+    classes: runClassStats(stats, rows, ids),
   }
 }
 

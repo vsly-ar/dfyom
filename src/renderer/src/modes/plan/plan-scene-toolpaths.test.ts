@@ -136,7 +136,7 @@ describe('sceneToolpaths: raised travel (hardening DF225)', () => {
     expect(program.summary.low).toBe(1)
     // as `plan.warning.list` returns it (over IPC)
     const view = JSON.parse(
-      JSON.stringify(linksSummaryDTO(program, true)),
+      JSON.stringify(linksSummaryDTO(program, true, ['a', 'b'])),
     ) as SetupLinksView['links']
     const two = {
       id: 's1',

@@ -132,6 +132,7 @@ import {
   stepdownOf,
 } from '../plan/standing-material'
 import type { MaterialStanding } from '../toolpath/standing-material'
+import { entryHits } from '../toolpath/entry-guard'
 import { deeperThanPlanned, type CutDepths, type MaterialHit } from '../toolpath/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
@@ -628,6 +629,8 @@ export async function exportPlan(
       setups,
       services.region2d,
     )
+  // (an operation the program leaves out is never linked into or out of, DF1397)
+  const inProgramAt = new Set(program)
   const linksOver = (
     k: readonly number[],
     start: number,
@@ -639,7 +642,8 @@ export async function exportPlan(
       cachedSetupLinks(
         k.map((i) => {
           const x = all[i]!
-          return i < start && x.cut !== true ? { ...x, cut: true } : x
+          const out = i < start || !inProgramAt.has(i)
+          return out && x.cut !== true ? { ...x, cut: true } : x
         }),
         k.map((i) => generated[i]!.toolpath),
         settings,
@@ -969,6 +973,30 @@ export async function exportPlan(
   // from here on the exported operations only (DF135: cut ones left out)
   const inProgram = program.map((i) => all[i]!)
   const finalPath = (k: number) => linkedPath(program[k]!)
+  // DF1397: the program read as one path, whatever made its links
+  const slanted = entryHits(
+    program.flatMap((i) =>
+      i < from ? [] : [{ toolpath: linkedPath(i), generated: generated[i]!.toolpath }],
+    ),
+  )
+  if (slanted.length > 0) {
+    const own = program.filter((i) => i >= from)
+    const mm = (v: number) => Math.round(v * 10) / 10
+    const issues = slanted.map((h) => {
+      const [x, y, z] = h.to.map(mm) as [number, number, number]
+      return {
+        path: [all[own[h.index]!]!.planOperationId, 'link'],
+        rule: 'slantedEntry',
+        message: `${generated[own[h.index]!]!.label}: the tool would come down sideways to X ${x} Y ${y} Z ${z}, over what stands between: set Retraction to Full and export again`,
+        params: { x, y, z },
+      }
+    })
+    return fail('plan.links.collision', issues[0]!.message, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues,
+    })
+  }
   // the items are in the setup frame, the moves in the WCS: a moved work zero is added back
   // (docs/modes/alignment.md S12, as workholdingFindings does)
   const zero = all[0]!.setup.zero ?? [0, 0]

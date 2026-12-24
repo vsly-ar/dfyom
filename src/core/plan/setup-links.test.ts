@@ -11,7 +11,7 @@ import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan, withoutAppVersion } from '../post/plan-export'
 import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
-import { linkedToolpaths } from '../toolpath/links'
+import { namedProgram } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
 import { planOperationInputs } from './inputs'
 import { loadPlan } from './plan'
@@ -271,27 +271,37 @@ describe('lowered links for the scenes', () => {
     const { s, planId, setupId, toolpaths } = await onePlan()
     await s.run('plan.setup.update', { planId, setupId, clampHeight: '0' })
     const row = list(s, planId).links[0]!.links!
-    expect(row.lowered.map((l) => l.index)).toEqual([1, 2])
-    const generated = s.plan(planId).setups[0]!.operations.map(
-      (o) =>
-        (
-          s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as {
-            toolpath: Toolpath
-          }
-        ).toolpath,
-    )
+    const ids = s.plan(planId).setups[0]!.operations.map((o) => o.id)
+    expect(row.lowered.map((l) => [l.from, l.into])).toEqual([
+      [ids[0], ids[1]],
+      [ids[1], ids[2]],
+    ])
+    const generated = s.plan(planId).setups[0]!.operations.map((o) => ({
+      id: o.id,
+      toolpath: (
+        s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as {
+          toolpath: Toolpath
+        }
+      ).toolpath,
+    }))
     const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
     const inputs = expectOk(planOperationInputs(s.d.doc, planId, undefined, region2d))
     const links = currentSetupLinks(inputs, toolpaths, plan.setups[0]!, plan.stock, plan.machine)!
     // the same moves the export writes, from the generated toolpaths and the lowered links
-    expect(linkedToolpaths(generated, row.lowered)).toEqual(links.toolpaths)
-    expect(linkedToolpaths(generated, [])).toEqual(generated)
+    expect(namedProgram(generated, row.lowered, [])).toEqual(links.toolpaths)
+    expect(namedProgram(generated, [], [])).toEqual(generated.map((g) => g.toolpath))
+    // DF1397: without one of the two a link joins, neither is rewritten
+    const [first, , last] = generated
+    expect(namedProgram([first!, last!], row.lowered, [])).toEqual([
+      first!.toolpath,
+      last!.toolpath,
+    ])
     const saved = row.lowered.reduce((t, l) => t + l.savedSeconds, 0)
     expect(saved).toBeCloseTo(row.savedSeconds!, 1)
     // one tool run: it saves what the setup saves; a run of one operation saves nothing
-    expect(runLinkSavings(row.lowered, [0, 1, 2])).toBeCloseTo(saved, 9)
-    expect(runLinkSavings(row.lowered, [2])).toBe(0)
-    expect(runLinkSavings(row.lowered, [1, 2])).toBeCloseTo(row.lowered[1]!.savedSeconds, 9)
+    expect(runLinkSavings(row.lowered, ids)).toBeCloseTo(saved, 9)
+    expect(runLinkSavings(row.lowered, [ids[2]!])).toBe(0)
+    expect(runLinkSavings(row.lowered, ids.slice(1))).toBeCloseTo(row.lowered[1]!.savedSeconds, 9)
     // DF225 U2: each lowered link's length saved, and the travel pass's rows (none raised here)
     for (const l of row.lowered) expect(l.savedLength).toBeGreaterThan(0)
     expect(row).toMatchObject({ raised: 0, raisedSeconds: 0, raisedRuns: [] })

@@ -593,7 +593,6 @@ export class ResultShaper {
       if (setupSeconds === null) planSeconds = null
       else if (planSeconds !== null) planSeconds += setupSeconds
       // DF66: the tool runs and the tool changes the operator makes (setup start included)
-      const indexOf = new Map(machined.map((o, i) => [o.id, i]))
       const linkRows = rowsOf.get(s['id'] as string)
       const lowered = linkRows?.lowered ?? []
       let setupClasses: ClassStats | null = NO_CLASS_STATS
@@ -605,16 +604,14 @@ export class ResultShaper {
         }
         // DF64: as the setup's time, minus what its links save (safe-links.md#where-it-runs),
         // plus what its raised runs add (DF225 U2)
-        const indices = r.operations.map((o) => indexOf.get(o.id) ?? -1)
+        const ids = r.operations.map((o) => o.id)
         if (seconds !== null)
           seconds =
-            Math.max(0, seconds - runLinkSavings(lowered, indices)) +
-            runRaisedSeconds(linkRows?.raisedRuns ?? [], indices)
+            Math.max(0, seconds - runLinkSavings(lowered, ids)) +
+            runRaisedSeconds(linkRows?.raisedRuns ?? [], ids)
         // DF225 U2: the same per role class (null while a toolpath is missing or outdated)
         const own = r.operations.map((o) => classesOfOp.get(o.id))
-        const classes = own.every((c) => c !== undefined)
-          ? runClassStats(own, linkRows, indices)
-          : null
+        const classes = own.every((c) => c !== undefined) ? runClassStats(own, linkRows, ids) : null
         setupClasses =
           classes === null || setupClasses === null ? null : addClassStats(setupClasses, classes)
         const z = zRefOf.get(r.operations[0]!.id)

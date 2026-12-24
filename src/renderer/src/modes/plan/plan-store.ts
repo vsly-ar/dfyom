@@ -12,7 +12,7 @@ import type { AlignmentSourceDTO } from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlacementDTO } from '../../../../core/plan/plan.dto'
 import type { TouchOffPlace } from '../../../../core/plan/touch-off'
-import type { LinkEdit } from '../../../../core/toolpath/links'
+import type { NamedLink } from '../../../../core/toolpath/links'
 import type { TravelEdit } from '../../../../core/toolpath/travel'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply, PreloadApi } from '../../../../shared/preload-api'
@@ -113,19 +113,18 @@ export interface SetupLinksView {
     /** DF225 T2: runs of rapids the travel pass raised and the time they add (null untimed). */
     readonly raised?: number
     readonly raisedSeconds?: number | null
-    /** DF64 L3: the lowered links as moves (`linkedToolpaths`) and what each saves (s). */
+    /** DF64 L3: the lowered links as moves (`namedProgram`) and what each saves (s). */
     readonly lowered?: readonly LoweredLinkView[]
     /**
      * DF225 U2: the raised runs per operation (core `RaisedRunDTO`), for the class totals; DF225:
-     * their edits, for the scenes (`programToolpaths`).
+     * their edits, for the scenes (`namedProgram`).
      */
     readonly raisedRuns?: readonly RaisedRunView[]
   } | null
 }
 
 /** A lowered link of `plan.warning.list` (core `LoweredLinkDTO`): safe-links.md#where-it-runs. */
-export interface LoweredLinkView extends LinkEdit {
-  readonly index: number
+export interface LoweredLinkView extends NamedLink {
   readonly savedSeconds: number
   /** DF225 U2: the rapid length it saves (mm). */
   readonly savedLength?: number
@@ -133,7 +132,7 @@ export interface LoweredLinkView extends LinkEdit {
 
 /** A raised run of `plan.warning.list` (core `RaisedRunDTO`, DF225 U2). */
 export interface RaisedRunView {
-  readonly index: number
+  readonly planOperationId: string
   readonly seconds: number
   readonly length: number
   /** Its edit of the linked toolpath: the scenes draw the raised moves (DF225). */

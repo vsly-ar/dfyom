@@ -326,6 +326,7 @@ const LinksResult = z.strictObject({
   links: z.array(
     z.strictObject({
       index: z.number(),
+      from: z.number(),
       exit: Vec3Schema,
       entry: Vec3Schema,
       level: Bound,

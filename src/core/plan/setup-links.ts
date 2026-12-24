@@ -312,10 +312,12 @@ export function currentSetupLinks(
 /**
  * A lowered link as `plan.warning.list` returns it for the scenes (DF64 L3): its edit of the
  * generated toolpaths (`linkedToolpaths`) and the time it saves (s; 0 without a machine).
- * `index`: the later operation's position in the setup.
+ * `from` and `into`: the operations it joins, by id: whoever applies it may hold another list than
+ * the links were planned over (DF1397).
  */
 export interface LoweredLinkDTO {
-  index: number
+  from: string
+  into: string
   trim: LinkEdit['trim']
   tail: [number, number, number][]
   head: [number, number, number][]
@@ -326,21 +328,25 @@ export interface LoweredLinkDTO {
 
 /**
  * A run of rapids the travel pass raised (DF225 T2) as `plan.warning.list` returns it for the
- * class totals (DF225 U2): its operation's position in the setup, the time (s; 0 without a
+ * class totals (DF225 U2): its operation, the time (s; 0 without a
  * machine) and the length (mm) it adds; and for the scenes its edit of the linked toolpath
  * (`programToolpaths`, DF225: they draw the raised moves the post gets).
  */
 export interface RaisedRunDTO {
-  index: number
+  planOperationId: string
   seconds: number
   length: number
   edit: { start: number; count: number; moves: (RapidMove | LineMove)[] }
 }
 
-/** The summary as `plan.warning.list` returns it; times null without a machine. */
+/**
+ * The summary as `plan.warning.list` returns it; times null without a machine. `ids`: the plan
+ * operations the links were planned over, in that order.
+ */
 export function linksSummaryDTO(
   links: SetupLinks,
   timed: boolean,
+  ids: readonly string[],
 ): {
   count: number
   low: number
@@ -368,7 +374,8 @@ export function linksSummaryDTO(
         ? []
         : [
             {
-              index: l.index,
+              from: ids[l.from]!,
+              into: ids[l.index]!,
               trim: l.edit.trim,
               tail: l.edit.tail.map(p),
               head: l.edit.head.map(p),
@@ -378,7 +385,7 @@ export function linksSummaryDTO(
           ],
     ),
     raisedRuns: links.raised.map((t) => ({
-      index: t.index,
+      planOperationId: ids[t.index]!,
       seconds: timed ? t.seconds : 0,
       length: t.length,
       edit: {

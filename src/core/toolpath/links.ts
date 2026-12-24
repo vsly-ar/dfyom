@@ -294,9 +294,11 @@ export interface LinkSettings {
   readonly envelope?: boolean
 }
 
-/** One link from operation `index − 1` into operation `index`. */
+/** One link from operation `from` into operation `index`. */
 export interface Link {
   readonly index: number
+  /** The program's operation before it: not `index − 1` when already-cut ones lie between (DF1397). */
+  readonly from: number
   /** The last point of the earlier toolpath below the clearance height. */
   readonly exit: Vec3
   /** Where the later toolpath's first run of vertical rapids ends. */
@@ -331,6 +333,12 @@ export interface LinkEdit {
   readonly trim: number
   readonly tail: readonly Vec3[]
   readonly head: readonly Vec3[]
+}
+
+/** An edit with the positions of the two toolpaths it rewrites (`Link.from`, `Link.index`). */
+export interface LinkAt extends LinkEdit {
+  readonly index: number
+  readonly from: number
 }
 
 /**
@@ -597,6 +605,7 @@ export function* planningLinks(
   const through = -s.stock[2]
   // the program's operation before (cut ones are not in it, DF135)
   let prev: LinkOperation | undefined
+  let from = -1
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i]!
     if (op.cut === true) {
@@ -621,6 +630,7 @@ export function* planningLinks(
         const fullLength = polylineLength(fullPath)
         const full: Link = {
           index: i,
+          from,
           exit,
           entry,
           level: clearance,
@@ -691,11 +701,14 @@ export function* planningLinks(
     }
     if (field !== undefined) yield* field.cutting(op.tool, undefined, flat(op.toolpath), through)
     prev = op
+    from = i
   }
   const low = links.filter((l) => l.low).length
   const linked = linkedToolpaths(
     out,
-    links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
+    links.flatMap((l) =>
+      l.edit === undefined ? [] : [{ index: l.index, from: l.from, ...l.edit }],
+    ),
   )
   const travel = yield* travelPass(ops, linked, s, seed, claims, below)
   for (const b of travel.blocked)
@@ -784,19 +797,22 @@ function* travelPass(
 }
 
 /**
- * The toolpaths with their lowered links applied, in link order (the exported moves; the plan and
- * run scenes draw these, DF64 L3). An edit whose toolpaths are missing is skipped.
+ * The toolpaths with their lowered links applied, in link order (the exported moves). `edits` name
+ * the two toolpaths they join by their positions in this very list. A link rewrites both or
+ * neither (DF1397): without one of them both stay as generated, which leave and enter at the
+ * clearance height.
  */
 export function linkedToolpaths(
   toolpaths: readonly Toolpath[],
-  edits: readonly ({ readonly index: number } & LinkEdit)[],
+  edits: readonly LinkAt[],
 ): Toolpath[] {
   const out = [...toolpaths]
   for (const e of edits) {
-    const before = out[e.index - 1]
+    const before = out[e.from]
     const after = out[e.index]
-    if (before === undefined || after === undefined) continue
-    out[e.index - 1] = withTail(before, 1, tailMoves(flat(before).at(-2), e.tail))
+    if (before === undefined || after === undefined || !(e.from < e.index)) continue
+    if (flat(before).length === 0 || flat(after).length < e.trim) continue
+    out[e.from] = withTail(before, 1, tailMoves(flat(before).at(-2), e.tail))
     out[e.index] = withHead(
       after,
       e.trim,
@@ -808,16 +824,52 @@ export function linkedToolpaths(
 
 /**
  * The moves the machine makes for a setup's generated toolpaths (in setup order): the lowered
- * links' edits (`linkedToolpaths`), then the travel pass's raised runs (`raisedToolpaths`), the
- * edits `planLinks` made, as `plan.warning.list` returns them (hardening DF225: the plan and run
- * scenes draw exactly `SetupLinks.toolpaths`, the post's input, without running the passes).
+ * links' edits (`linkedToolpaths`), then the travel pass's raised runs (`raisedToolpaths`), all by
+ * their positions in this list, as `planLinks` numbers them.
  */
 export function programToolpaths(
   toolpaths: readonly Toolpath[],
-  lowered: readonly ({ readonly index: number } & LinkEdit)[],
+  lowered: readonly LinkAt[],
   raised: readonly { readonly index: number; readonly edit: TravelEdit }[],
 ): Toolpath[] {
   return raisedToolpaths(linkedToolpaths(toolpaths, lowered), raised)
+}
+
+/** A lowered link's edit with the operations it joins, by id (`plan.warning.list`). */
+export interface NamedLink extends LinkEdit {
+  readonly from: string
+  readonly into: string
+}
+
+/**
+ * `programToolpaths` for a list that need not be the one the links were planned over (hardening
+ * DF225, DF1397: the plan and run scenes draw exactly `SetupLinks.toolpaths`, the post's input,
+ * without running the passes): the edits as `plan.warning.list` returns them, by operation id. An
+ * operation some of whose links cannot be applied (the other one is not in the list) keeps its
+ * raised runs out too: they count the moves of the linked toolpath.
+ */
+export function namedProgram(
+  ops: readonly { readonly id: string; readonly toolpath: Toolpath }[],
+  lowered: readonly NamedLink[],
+  raised: readonly { readonly planOperationId: string; readonly edit: TravelEdit }[],
+): Toolpath[] {
+  const at = new Map(ops.map((o, i) => [o.id, i]))
+  const left = new Set<string>()
+  const edits = lowered.flatMap((l): LinkAt[] => {
+    const from = at.get(l.from)
+    const index = at.get(l.into)
+    if (from !== undefined && index !== undefined && from < index) return [{ ...l, from, index }]
+    left.add(l.from).add(l.into)
+    return []
+  })
+  return programToolpaths(
+    ops.map((o) => o.toolpath),
+    edits,
+    raised.flatMap((r) => {
+      const index = at.get(r.planOperationId)
+      return index === undefined || left.has(r.planOperationId) ? [] : [{ index, edit: r.edit }]
+    }),
+  )
 }
 
 /**

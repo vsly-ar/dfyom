@@ -752,7 +752,8 @@ describe('Setup panel', () => {
     // the link into the second operation: up and across low instead of its approach from 5 mm
     const lowered = [
       {
-        index: 1,
+        from: top.operations[0]!.id,
+        into: top.operations[1]!.id,
         trim: 1,
         tail: [
           [10, 0, 2],

@@ -3605,7 +3605,8 @@ const SetupLinksSchema = z.object({
       lowered: z
         .array(
           z.object({
-            index: z.number().int(),
+            from: z.string(),
+            into: z.string(),
             trim: z.number().int(),
             tail: z.array(z.tuple([z.number(), z.number(), z.number()])),
             head: z.array(z.tuple([z.number(), z.number(), z.number()])),
@@ -3617,7 +3618,7 @@ const SetupLinksSchema = z.object({
       raisedRuns: z
         .array(
           z.object({
-            index: z.number().int(),
+            planOperationId: z.string(),
             seconds: z.number(),
             length: z.number(),
             edit: z.object({
@@ -3862,7 +3863,13 @@ const warningList = defineQuery({
         }
         // DF832: the laser module beside the spindle (docs/modes/module-clearance.md)
         findings.push(...moduleFindings(plan, s, holder?.module ?? [], holder?.program ?? []))
-        links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
+        const planned = (inputs ?? []).flatMap((i) =>
+          i.setup.id === s.id ? [i.planOperationId] : [],
+        )
+        links.push({
+          setupId: s.id,
+          links: own === undefined ? null : linksSummaryDTO(own, timed, planned),
+        })
       }
       // FR3: a roughing pass suggested by the time of its generated trial
       // (docs/modes/rough-suggestion.md#when-it-is-shown)
