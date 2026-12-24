@@ -52,6 +52,7 @@ import { asCutStamps, type AsCutClaim } from './in-process-stock'
 import { STEPS_MESSAGE, stepsParams, type ChamferSteps } from './chamfer-steps'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, setupTilt, type PlanOperationInput } from './inputs'
+import { laterEdges } from './later-edges'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { recutBevel, type OldCut } from './recut-bevel'
@@ -547,6 +548,8 @@ function setupField(
           return old === undefined ? [] : [[i, old] as const]
         }),
   )
+  // DF1337: DF691's comparisons judge depth themselves
+  const uncut = measure ? undefined : laterEdges(plan, all, wcs)
   const ops: MaterialOperation[] = all.map((input, i) => {
     const path = paths[i]
     const old = olds.get(i)
@@ -556,6 +559,7 @@ function setupField(
       ...(path === undefined || (recut[i] === true && old === undefined) ? { skip: true } : {}),
       ...(old === undefined || old === 'unknown' ? {} : { before: old.sure }),
       ...(measure ? { measure: true } : {}),
+      ...(uncut?.has(i) === true ? { uncut: uncut.get(i) } : {}),
     }
   })
   // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box; SM-10h: no
@@ -796,6 +800,12 @@ function currentSetup(
     own.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     before.map((b) => b.input.inputHash),
     claims === undefined ? null : claims.key,
+    // DF1337: what a later setup cuts, by its names
+    [...laterEdges(plan, own, wcsOf(plan, own[0]!.setup))].map(([i, e]) => [
+      i,
+      e.planned,
+      [...new Set(e.places.map((p) => p.later))],
+    ]),
   ])
   return { own, generated, paths, before, claims, key, objects }
 }
@@ -850,6 +860,7 @@ const isSlopeFinish = (
   index: number,
 ): boolean => inputs.filter((i) => i.setup.id === setup.id)[index]?.decor?.type === 'slope'
 
+const mm = (v: number) => Math.round(v * 10) / 10
 const round = (v: number) => Math.round(v * 1000) / 1000
 const where = (at: readonly number[]) => `X ${round(at[0]!)} Y ${round(at[1]!)} Z ${round(at[2]!)}`
 
@@ -859,6 +870,10 @@ const where = (at: readonly number[]) => `X ${round(at[0]!)} Y ${round(at[1]!)} 
  * height: …" (cutting). `steps`: a chamfer beside a slope left in steps (DF1169).
  */
 export function materialMessage(h: MaterialHit, steps = false): string {
+  if (h.deep !== undefined)
+    return `the tool cuts ${mm(h.deep.depth)} mm deep at ${where(h.at)}, planned for ${mm(h.deep.planned)} mm: ${h.later} is cut later and its material still stands over this edge. Cut ${h.later} first`
+  if (h.kind === 'cut' && h.later !== undefined && !steps)
+    return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${h.later} is cut later and lowers this edge. Cut ${h.later} first`
   if (h.kind === 'cut')
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
@@ -877,9 +892,11 @@ export function unsureFinding(
   h: MaterialHit,
 ): PlanWarning {
   const what =
-    h.kind === 'cut'
-      ? `the tool may cut at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height`
-      : `${h.rapid ? 'a rapid' : `a fed ${h.role}`} at ${where(h.at)} may pass closer than ${TRAVEL_MARGIN} mm to material up to Z ${round(h.material)}`
+    h.deep !== undefined
+      ? `the tool may cut ${mm(h.deep.depth)} mm deep at ${where(h.at)}, planned for ${mm(h.deep.planned)} mm, before ${h.later}`
+      : h.kind === 'cut'
+        ? `the tool may cut at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height`
+        : `${h.rapid ? 'a rapid' : `a fed ${h.role}`} at ${where(h.at)} may pass closer than ${TRAVEL_MARGIN} mm to material up to Z ${round(h.material)}`
   return {
     code: 'plan.check',
     severity: 'warning',
@@ -899,6 +916,7 @@ export function engagementMessage(e: MaterialEngagement): string {
 /** The rule a hit breaks, the same in Plan's findings and the export's issues. */
 export function materialRule(h: MaterialHit): string {
   if (h.beside === true) return 'travelBesideStock'
+  if (h.deep !== undefined) return 'cutTooDeep'
   return h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial'
 }
 
@@ -910,6 +928,8 @@ export function materialParams(h: MaterialHit): Record<string, number | string> 
     z: round(h.at[2]),
     material: round(h.material),
     role: h.role,
+    ...(h.later === undefined ? {} : { later: h.later }),
+    ...(h.deep === undefined ? {} : { depth: mm(h.deep.depth), planned: mm(h.deep.planned) }),
   }
 }
 
