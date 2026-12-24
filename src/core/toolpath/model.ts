@@ -230,8 +230,9 @@ export interface Toolpath {
    */
   readonly adaptiveFallbacks?: readonly AdaptiveFallback[]
   /**
-   * DF1161: with `adaptiveFallbacks`, no piece of the pocket (of one of a clone group's) was cut
-   * adaptively. Doc: docs/plans/proposal-adaptive-clearing.md#partly-cleared-pockets-df1161
+   * DF1161: with `adaptiveFallbacks`, no piece of the pocket or profile (of one of a clone
+   * group's) was cut adaptively.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#partly-cleared-pockets-df1161
    */
   readonly adaptiveUnused?: true
   /**

@@ -1,7 +1,7 @@
 // An adaptive roughing much slower than the plain passes, in the real app
 // (docs/plans/proposal-adaptive-clearing.md#slower-than-the-plain-passes-df1279, DF1279): the
 // profile's Checks carry the note with both times; Use offset clearing sets the pass back and the
-// note goes. With DFYOM_SHOTS=<dir>: <dir>/slow-adaptive-note-{light,dark}.png. Windows stay hidden
+// note goes. A slot too narrow for adaptive has its own note, with the same way back (DF1325). With DFYOM_SHOTS=<dir>: <dir>/slow-adaptive-{note,narrow}-{light,dark}.png. Windows stay hidden
 // (fixture).
 // Doc: docs/conventions/testing.md#end-to-end
 import type { Page } from '@playwright/test'
@@ -42,7 +42,7 @@ async function shots(page: Page, name: string): Promise<void> {
 }
 
 /** An aluminium block with a 24 × 18 part cut out of it, the 3020 router and a Ø 6 end mill. */
-async function block(page: Page): Promise<string> {
+async function block(page: Page, slotWidth = '7'): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -93,7 +93,7 @@ async function block(page: Page): Promise<string> {
       cornerRadius: '4',
     },
     side: 'outside',
-    slotWidth: '7',
+    slotWidth,
   })
   await call('project.apply')
   const { planId } = await call<{ planId: string }>('plan.create', {
@@ -153,6 +153,49 @@ test('slow adaptive: the note with both times goes back to the offset passes @pl
       return rough === undefined ? 'no roughing' : (rough.params.clearing ?? 'offset')
     })
     .toBe('offset')
+  await expect(note).toBeHidden()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('narrow slot: the note says why adaptive is not used and goes back to offset @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await block(page, '9')
+  const { operations } = await bridgeCall<{ operations: { id: string }[] }>(
+    page,
+    'plan.operation.list',
+    { planId },
+  )
+  await bridgeCall(page, 'plan.operation.update', {
+    planId,
+    planOperationId: operations[0]!.id,
+    passes: [{ type: 'profile', params: { clearing: 'adaptive' } }],
+  })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await page.keyboard.press('ControlOrMeta+2')
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  await navigator
+    .getByRole('button', { name: /^Profile 1/ })
+    .first()
+    .click()
+
+  const note = inspector.getByText('Too narrow for adaptive').first()
+  await expect(note).toBeVisible()
+  await expect(inspector.getByText(/^Adaptive: .+, offset .+/)).toHaveCount(0)
+  const plain = inspector.getByRole('button', { name: 'Use offset clearing' })
+  await expect(plain).toBeVisible()
+  await note.scrollIntoViewIfNeeded()
+  await shots(page, 'narrow')
+  // after a capture a hidden window may not paint again: no wait for a stable box
+  if (SHOTS === undefined) await plain.click()
+  else await plain.dispatchEvent('click')
   await expect(note).toBeHidden()
   expect(dfyom.rendererErrors).toEqual([])
 })
