@@ -10,7 +10,7 @@ Its depth is measured to where the hole still has its full diameter. Below that,
 
 ## In DFYOM
 
-A [[bolt-hole|bolt hole]] or a [[drilling]] has a **Bottom**: **Flat** or **Drill point** make it blind, and **Depth** is how deep it goes below its face; **Through** makes it a through hole.
+A [[bolt-hole|bolt hole]] or a [[drilling]] has a **Bottom**: **Flat** or **Drill point** make it blind (a drilling also has **Spot**, a V-bit's shallow cone), and **Depth** is how deep it goes below its face; **Through** makes it a through hole.
 
 ## Pitfall
 

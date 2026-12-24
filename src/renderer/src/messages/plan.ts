@@ -2642,6 +2642,12 @@ const CHECK: Readonly<Record<string, string>> = {
   angle: 'does not match the chamfer angle',
   tip: 'has a tip too wide for the edge',
   slant: 'has too short a cutting edge for the chamfer',
+  // DF1294
+  spotAngle: 'does not match the spot’s angle',
+  spotDiameter: 'is narrower than the spot',
+  spotTip: 'has a flat tip as wide as the spot',
+  spotFlutes: 'has flutes shorter than the spot’s cone',
+  spotRecess: 'would cut into the wall beside the spot',
   // DF429
   recess: 'would cut into the wall around the chamfer',
   // DF678
@@ -3237,6 +3243,12 @@ export const FINDING_TITLES: Readonly<
       drillPoint: 'No drill point with an end mill',
       slotWidth: 'Tool wider than the slot',
       reach: 'Deeper than the tool reaches',
+      // DF1294: a spot's V-bit
+      spotAngle: 'Spot angle mismatch',
+      spotDiameter: 'V-bit narrower than the spot',
+      spotTip: 'Flat tip as wide as the spot',
+      spotFlutes: 'Flutes shorter than the spot’s cone',
+      spotRecess: 'V-bit hits the wall beside the spot',
       angle: 'Chamfer angle mismatch',
       tip: 'Tip too wide for the edge',
       slant: 'Cutting edge too short',
