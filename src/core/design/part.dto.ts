@@ -576,6 +576,12 @@ export const CutMarkDtoSchema = z.object({
    */
   cutters: z.record(z.string(), LineCutterSchema).optional(),
   /**
+   * DF1334 (docs/modes/z-reference.md#the-floor-a-run-left-df1334): the operations of `asCut` whose
+   * floor the run cut to the end with a flat end mill: a surface to touch off on once the unit is
+   * cut again. One not listed: not known.
+   */
+  flatFloors: z.array(z.string()).optional(),
+  /**
    * DF249 (docs/modes/cut-state.md#run-marks-remember-every-run-df249): the as-cut operations of
    * the earlier runs that cut this unit on this stock (each recut's run pushes the mark's `asCut`
    * here), newest first, at most `RUN_HISTORY` (design/already-cut.ts). Plans count every run's

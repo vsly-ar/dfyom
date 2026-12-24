@@ -148,6 +148,7 @@ import { plannedCutter } from '../plan/line-tools'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
+import { finishedFlat } from '../run/finished-floors'
 import { runPlanHash } from '../run/plan-hash'
 import type { CutStretches } from '../geometry/cut-stretches'
 import { idsByPart, partPlanView, planPartIds, plansPart } from '../plan/plan-parts'
@@ -2617,6 +2618,10 @@ function setCutList(
       ) === true
         ? tool(runPlan, id)
         : undefined
+  // DF1334: the floors the run finished flat
+  const left = ranWith((plan, id) =>
+    finishedFlat(plan, ctx.services.machine?.status(), baseOf(draft.plans[args.cutByRun!]!), id),
+  )
   // C4: recut units the run cut again take a new run mark (cut-state.md#cutting-only-the-difference-c4)
   const marks = cutMarksFor(
     baseOf(target),
@@ -2628,6 +2633,7 @@ function setCutList(
     ranWith(plannedDiameter),
     args.cutByRun === undefined ? {} : runCutEdges(draft, args.cutByRun, partId, ctx),
     ranWith(plannedCutter),
+    (id) => left(id) === true,
   )
   if (list.length === 0) delete target.alreadyCut
   else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list

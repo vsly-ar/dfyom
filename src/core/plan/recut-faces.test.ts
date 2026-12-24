@@ -55,9 +55,9 @@ const CASES: readonly Case[] = [
   [
     'a deeper facing',
     'facing1',
-    (on) => [facing(on, '1'), pocket(8, box(), { on })],
+    (on) => [facing(on, '1')],
     ['facing.update', { operationId: 'facing1', depth: '3' }],
-    (on) => [facing(on, '3'), pocket(8, box(), { on })],
+    (on) => [facing(on, '3')],
   ],
   [
     'a deeper facing of a region',
@@ -124,15 +124,14 @@ describe.each([
 ] as [string, string, Features][])('cut again on %s (DF1316)', (_, on, before) => {
   it.each(CASES.filter(([name]) => on !== 'plane1' || !name.includes('region')))(
     '%s',
-    async (title, id, features, [name, args], edited) => {
+    async (_title, id, features, [name, args], edited) => {
       const opts = { mill: false, tools: TOOLS, thickness: '30' }
       const p = await planOf([...before, ...features(on)], opts)
       const first = await programs(p)
       await p.program(true)
       await run(p, 'design.part.update', {
         partId: p.partId,
-        // the pocket in a faced side: what the tool touches off on
-        alreadyCut: id === 'facing1' && title === 'a deeper facing' ? [id, 'pocket1'] : [id],
+        alreadyCut: [id],
         cutByRun: p.planId,
       })
       await run(p, `design.${name}`, { partId: p.partId, ...args })

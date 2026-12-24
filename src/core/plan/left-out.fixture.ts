@@ -13,9 +13,10 @@ import { loadManifold } from '../geometry/manifold'
 import { deg, len, libraryInput } from '../library/library.fixture'
 import { exportPlan, type ExportFiles } from '../post/plan-export'
 import { runPlanHash } from '../run/plan-hash'
-import type { LastCutEdges, MachineService } from '../run/service'
+import type { LastCutEdges, LastRun, MachineService } from '../run/service'
 import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
+import { cutTest } from './cut'
 import { flat6, planSetup } from './plan.fixture'
 
 export const ui = uiSource()
@@ -76,7 +77,7 @@ export async function planOf(
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
   // DF1167: what the machine says of its last run (`ran`)
-  let last: LastCutEdges | undefined
+  let last: (LastCutEdges & Partial<LastRun>) | undefined
   const machine = {
     lastCutEdges: () => last,
     status: () => ({ lastRun: last }),
@@ -136,17 +137,25 @@ export async function planOf(
         await run('plan.export', { setupId: x.id, target: `/out/${written.length}.nc` })
       return written.splice(0)
     },
-    /** One setup's program (of several, the chamfer's); `ran`: as the machine's last run has it. */
-    async program(ran = false) {
+    /**
+     * One setup's program (of several, the chamfer's, else the first); `ran`: as the machine's last run has it,
+     * run to the end, or as `end` says.
+     */
+    async program(ran = false, end: Partial<LastRun> = {}) {
       const { setups } = d.doc.plans[planId]!
       const own = setups.find((x) =>
         x.operations.some((o) => o.designOperationIds.includes(CHAMFER)),
       )
-      const of = setups.length > 1 && own !== undefined ? { setupId: own.id } : {}
+      const of = setups.length > 1 ? { setupId: (own ?? setups[0]!).id } : {}
       const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
       const e = expectOk(await exportPlan(d.doc, planId, services, of))
       const planHash = runPlanHash(d.doc.plans[planId]!, e.setupId)
-      if (ran) last = { planId, setupId: e.setupId, planHash, edges: e.cutEdges }
+      const finished = setups
+        .find((x) => x.id === e.setupId)!
+        .operations.filter((o) => !cutTest(d.doc.plans[planId]!.design.part)(o))
+        .map((o) => o.id)
+      const about = { planId, setupId: e.setupId, planHash, edges: e.cutEdges }
+      if (ran) last = { ...about, outcome: 'done', real: true, finished, ...end }
       return e
     },
     /** One setup's program, or why there is none. */
