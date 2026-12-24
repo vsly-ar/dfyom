@@ -241,3 +241,70 @@ describe('a bevel wider than the cutting edge ends at a sharp side (DF1341)', ()
     expect(r.area).toBeGreaterThan(0.7 * 7 * 76.6)
   })
 })
+
+const groove = (depth: string): [string, object] => [
+  'line',
+  { paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }], depth, on: 'stock.top' },
+]
+const oneSide = (edgeSide: string, width = '0.8'): [string, object] => [
+  'edgeBreak',
+  { width, targets: [{ edgeOf: 'line1', edgeSide }] },
+]
+
+// Before, the bevel ended at the one surface its edge ends on, and went into the arc beside it
+describe('an edge ends at a rounded corner beside a narrow strip (DF1329)', () => {
+  it.each<[string, Features, number, object, number]>([
+    [
+      'a groove, on the arc',
+      [groove('through'), shallow(30, '10.4'), oneSide('left')],
+      0.8,
+      vbit('4'),
+      5,
+    ],
+    [
+      'a groove, on the wall beside the arc',
+      [groove('5'), shallow(30, '12.2'), oneSide('right')],
+      0.8,
+      vbit('4'),
+      5,
+    ],
+    [
+      'a wider bevel',
+      [groove('through'), shallow(30, '12.2'), oneSide('left', '1.5')],
+      1.5,
+      vbit('8'),
+      8,
+    ],
+    ['an outline', [outline('4'), shallow(7, '10.4'), chamfer('profile1')], 0.8, vbit('4'), 6],
+    ['a rim', [rim('4'), shallow(18, '12.2'), chamfer('pocket1')], 0.8, vbit('4'), 6],
+    [
+      'a fillet, outline',
+      [outline('4'), shallow(7, '12.2'), fillet('profile1')],
+      1,
+      roundingMill(6, 1, 2),
+      12,
+    ],
+    ['a fillet, rim', [rim('8'), shallow(18, '10.4'), fillet('pocket1')], 1, ball('6'), 12],
+  ])('%s: bevelled up to the walls', async (_name, features, width, tool, sharp) => {
+    const r = await cut(CHAMFER, tool, build(features))
+    expect(r.errors).toEqual([])
+    const made = r.evaluations!.planState!(r.setup!.d.doc, r.planId!).evaluation!.breaks[0]!
+    expect(made).toMatchObject({ bevel: 'runs' })
+    expect(made).not.toHaveProperty('failed')
+    expect(made.runs!.some((x) => x.face.endsWith('.floor') && x.length > 29)).toBe(true)
+    // the tool ends before the walls
+    expect(r.sharp).toBeLessThan(sharp)
+    const surface = overPart(r, CHAMFER, width, 4)
+    expect(surface.below).toBeLessThan(0.03)
+    expect(surface.left).toBeLessThan(width === 1 ? 0.06 : 0.03)
+  })
+
+  it('the program cuts the bevel of the part in the pocket too', async () => {
+    const r = await replayed([groove('through'), shallow(30, '10.4')], oneSide('left'), '4')
+    expect(r.rapidsInMaterial).toBe(0)
+    expect(r.deepest).toBeLessThan(0.05)
+    // 70.2 mm beside the pocket and 29.8 mm in it
+    expect(r.area).toBeGreaterThan(0.8 * 0.85 * 100)
+    expect(r.area).toBeLessThan(0.8 * 1.02 * 100)
+  }, 60_000)
+})

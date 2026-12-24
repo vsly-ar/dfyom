@@ -502,6 +502,10 @@ const PartEdgeSchema = exactSchema<PartEdge>()(
     face: z.string(),
     ends: z.tuple([z.string(), z.string()]).readonly().nullable(),
     open: z.tuple([z.boolean(), z.boolean()]).readonly(),
+    foot: z
+      .tuple([z.array(Vec2Schema).readonly(), z.array(Vec2Schema).readonly()])
+      .readonly()
+      .exactOptional(),
     points: z.array(Vec3Schema).readonly(),
     element: ElementSchema.nullable(),
     length: z.number(),

@@ -3,8 +3,8 @@
  * run (`part-edges.ts`), its section square to the edge, so every edge is bevelled at its own height
  * and a run on a slope gets the plane a cone moving along it leaves. Runs that meet at a corner join
  * as the V-bit turns there: a mitre where the material points out, the cone (or, with a corner lift,
- * the mitre) where it goes round the corner. Where a run ends beside material the bevel stops square
- * at that surface; where the material ends it runs out into the air.
+ * the mitre) where it goes round the corner. Where a run ends beside material the bevel stops
+ * at the walls there; where the material ends it runs out into the air.
  * Doc: docs/architecture/geometry.md#bevels-on-the-real-edges,
  * docs/plans/proposal-real-edges.md#heights-and-slopes
  *
@@ -41,6 +41,8 @@ const SAME = 0.021
 const STRAIGHT = (2 * Math.PI) / 180
 /** An end surface nearly along the run does not end the bevel at a line of its own. */
 const ALONG = 0.1
+/** Places across a bevel are at least this far apart (mm). */
+const BEND = 1e-4
 
 /** The bevel of a chamfer in plan view; a fillet's bounding one. */
 export function bevelOf(op: ChamferGeometry): {
@@ -201,6 +203,64 @@ interface Tube {
 /** How a tube's end section leaves the square one: how far along the run at `d` into the material. */
 type EndShift = (d: number) => number
 
+/** An end section that follows walls, with the places where they turn (`d`, ascending). */
+interface WallEnd {
+  readonly shift: EndShift
+  readonly bends: readonly number[]
+}
+
+/**
+ * DF1329: the end of a bevel along the walls whose foot starts at the end of its run (`foot`, the
+ * mesh's points): a wall may turn within the bevel's width, and an arc's chords lie inside it.
+ * `out`: the way along the run into the wall. Undefined where the foot does not reach the width
+ * `limit` going into the material all the way: no section follows it.
+ */
+export function endAtWalls(
+  foot: readonly Vec2[],
+  s: Pick<Station, 'p' | 't' | 'm'>,
+  out: 1 | -1,
+  limit: number,
+): WallEnd | undefined {
+  const at: { d: number; a: number }[] = []
+  for (const q of foot) {
+    const f = add(q, s.p, -1)
+    const [d, a] = [dot2(f, s.m), dot2(f, s.t) * out]
+    const last = at.at(-1)
+    if (last !== undefined && d < last.d - 1e-9) return undefined
+    // a wall along the run ends no section but at its corner
+    if (last !== undefined && d < last.d + BEND) {
+      if (Math.abs(a - last.a) > BEND) return undefined
+      continue
+    }
+    at.push({ d, a })
+    if (d >= limit) break
+  }
+  if (at.length < 2 || Math.abs(at[0]!.d) > SAME || at.at(-1)!.d < limit) return undefined
+  const slopes = at.slice(1).map((x, i) => (x.a - at[i]!.a) / (x.d - at[i]!.d))
+  // the clearance is square to the wall
+  const clear = (slope: number) => FLOOR_CLEARANCE * Math.hypot(1, slope)
+  const places = at.map(({ d, a }, i) => ({
+    d,
+    a: a - Math.max(...slopes.slice(Math.max(0, i - 1), i + 1).map(clear)),
+  }))
+  return {
+    shift: (d) => {
+      const i = Math.max(
+        0,
+        Math.min(
+          places.length - 2,
+          places.findLastIndex((x) => x.d <= d),
+        ),
+      )
+      const [x, y] = [places[i]!, places[i + 1]!]
+      return out * (x.a + ((y.a - x.a) * (d - x.d)) / (y.d - x.d))
+    },
+    bends: places.slice(1, -1).map((x) => x.d),
+  }
+}
+
+type Quad = [number, number, number, number]
+
 /** A section point: `d` into the material and its height. */
 type Corner = readonly [d: number, z: number]
 
@@ -313,8 +373,14 @@ export function runBevelSolids(
     ]
   }
 
-  const section = (tube: Tube, s: Station, shift: EndShift): Vec3[] => {
-    const bottom = profile(tube, s)
+  /** `bends`: where the walls at the tube's ends turn; its sections then have a roof over each place. */
+  const section = (
+    tube: Tube,
+    s: Station,
+    shift: EndShift,
+    bends: readonly number[] = [],
+  ): Vec3[] => {
+    const bottom = withPlaces(profile(tube, s), bends)
     // along the run the bevel climbs with the face
     const climb = dot2(tube.face.gradient, s.t)
     const place = (d: number): { q: Vec2; along: number } => {
@@ -330,12 +396,20 @@ export function runBevelSolids(
       const { q } = place(d)
       return [q[0], q[1], step ? OVERSHOOT : Math.max(rim, heightAt(tube.face, q)) + ABOVE]
     }
+    if (bends.length > 0) return [...out, ...bottom.map(([d]) => roof(d)).reverse()]
     return [...out, roof(bottom.at(-1)![0]), roof(-LOOP_CHAMFER_RUN)]
   }
 
   const ends = tubes.flatMap((tube) =>
     tube.closed ? [] : ([0, 1] as const).map((k) => ({ tube, k })),
   )
+  const wallsAt = (tube: Tube, k: 0 | 1): WallEnd | undefined => {
+    const foot = tube.run.foot?.[k]
+    if (foot === undefined || foot.length < 3 || !tube.whole[k] || tube.run.open[k])
+      return undefined
+    const limit = Math.min(width + PAST, tube.inner)
+    return endAtWalls(foot, tube.at.at(k === 0 ? 0 : -1)!, k === 0 ? -1 : 1, limit)
+  }
   /** What the tube's end at `k` does, and the cone it needs. */
   const endOf = (tube: Tube, k: 0 | 1): EndShift => {
     const s = tube.at.at(k === 0 ? 0 : -1)!
@@ -364,6 +438,8 @@ export function runBevelSolids(
           ? 0
           : out * OVERLAP
     }
+    const walls = wallsAt(tube, k)
+    if (walls !== undefined) return walls.shift
     const e = shapes.end(tube.run, k)
     const open = tube.run.open[k]
     const beyond = open ? out * ABOVE : -out * FLOOR_CLEARANCE
@@ -422,10 +498,22 @@ export function runBevelSolids(
     const first = endOf(tube, 0)
     const last = endOf(tube, 1)
     const n = tube.at.length
+    const profiles = tube.at.flatMap((s) => profile(tube, s).map(([d]) => d))
+    const bends = ([0, 1] as const)
+      .flatMap((k) => wallsAt(tube, k)?.bends ?? [])
+      .sort((a, b) => a - b)
+      .filter((d) => d < Math.max(...profiles) && !profiles.some((x) => Math.abs(x - d) < BEND))
+      .filter((d, i, all) => i === 0 || d - all[i - 1]! >= BEND)
     const rings = tube.at.map((s, i) =>
-      section(tube, s, tube.closed ? () => 0 : i === 0 ? first : i === n - 1 ? last : () => 0),
+      section(
+        tube,
+        s,
+        tube.closed ? () => 0 : i === 0 ? first : i === n - 1 ? last : () => 0,
+        bends,
+      ),
     )
-    const mesh = tubeMesh(rings, tube, label, step ? label : tube.air, triangulate)
+    const roofed = bends.length > 0
+    const mesh = tubeMesh(rings, tube, roofed, label, step ? label : tube.air, triangulate)
     if (mesh.isErr()) return mesh.map(() => undefined as never)
     meshes.push(mesh.unwrap())
   }
@@ -450,6 +538,17 @@ export function runBevelSolids(
       cut: masks.map((mesh): LocalMesh => ({ mesh, at: [u, v, 0] })),
     }),
   )
+}
+
+/** A section's bottom with more places on it. */
+function withPlaces(bottom: readonly Corner[], more: readonly number[]): readonly Corner[] {
+  if (more.length === 0) return bottom
+  const on = more.map((d): Corner => {
+    const i = bottom.findIndex(([x]) => x > d)
+    const [[d0, z0], [d1, z1]] = [bottom[i - 1]!, bottom[i]!]
+    return [d, z0 + ((z1 - z0) * (d - d0)) / (d1 - d0)]
+  })
+  return [...bottom, ...on].sort((a, b) => a[0] - b[0])
 }
 
 /** Where the bevel meets the wall: w · g below the face at the bevel's width. */
@@ -550,10 +649,14 @@ function tubesOf(
   return out
 }
 
-/** The closed mesh through sections of one point count (the bevel's below, the last two above). */
+/**
+ * The closed mesh through sections of one point count: the bevel's below, the last two above, or
+ * (`roofed`) one above each place of the bevel, in reverse.
+ */
 function tubeMesh(
   rings: readonly (readonly Vec3[])[],
   { closed, at, air }: Pick<Tube, 'closed' | 'at' | 'air'>,
+  roofed: boolean,
   label: number,
   /** Of what is over the edge. */
   over: number,
@@ -561,6 +664,8 @@ function tubeMesh(
 ): AppResult<LabelledMesh> {
   const n = rings.length
   const k = rings[0]!.length
+  /** The last place of the bevel. */
+  const rim = (roofed ? k / 2 : k - 2) - 1
   const positions = Float64Array.from(rings.flat(2))
   const tris: number[] = []
   const faces: number[] = []
@@ -571,12 +676,22 @@ function tubeMesh(
       const l = (j + 1) % k
       tris.push(a + j, b + l, a + l, a + j, b + j, b + l)
       // the side over the wall may end in the material
-      const face = j === k - 2 ? air : j === k - 3 ? over : label
+      const face = j > rim && j < k - 1 ? air : j === rim ? over : label
       faces.push(face, face)
     }
   }
   if (!closed)
     for (const i of [0, n - 1]) {
+      if (roofed) {
+        // from place to place, so that no point on a straight line is left out
+        for (let j = 0; j < rim; j++) {
+          const [a, b, c, d] = [j, j + 1, k - 2 - j, k - 1 - j].map((x) => x + i * k) as Quad
+          if (i === 0) tris.push(a, b, c, a, c, d)
+          else tris.push(a, c, b, a, d, c)
+          faces.push(label, label)
+        }
+        continue
+      }
       const s = at[i]!
       const flat = rings[i]!.map((q): Vec2 => [dot2([q[0] - s.p[0], q[1] - s.p[1]], s.m), q[2]])
       const cap = triangulate([flat])
