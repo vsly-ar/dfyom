@@ -55,6 +55,10 @@ const besideWalls = (off: number): Features => [
     },
   ],
 ]
+const pocket = (depth: number, shape: ReturnType<typeof rect>, on: string): Feature => [
+  'pocket',
+  { depth: String(depth), shape, on },
+]
 const chamfer = (edgeOf: string, width: number, more: object = {}): Feature => [
   'edgeBreak',
   { width: String(width), targets: [{ edgeOf, ...more }] },
@@ -313,6 +317,49 @@ describe("an exported bevel whose body meets stock at the V-bit's rim (DF1412)",
           expect(r.sharp).toBeGreaterThan(said.sharp - 8)
         }
       }
+    },
+    60_000,
+  )
+
+  // Five bevels of a random comparison with the generator before DF1396 and DF1412, a whole edge each.
+  // Both export them with flutes above the cone. Both refuse them with flutes that end at it: the
+  // last level's cone does not reach up to what the level above left (DF1417, not the body's room)
+  it.each([
+    [2.42, 2.74, [31.67, 19.55, 7], 6, 3, '2.123'],
+    [1.91, 2.46, [39.03, 25, 5], 6, 10, '2.421'],
+    [2.32, 2.9, [45.68, 21.35, 5], 4.5, 3, '2.123'],
+    [2.22, 2.27, [33.79, 27.95, 3.5], 3.1, 10, '2.123'],
+    [2.48, 2.66, [38.3, 26.44, 3], 4.5, 3, '2.921'],
+  ] as const)(
+    '%s mm wide, the wall %s mm off, a Ø3, a whole edge: exported with flutes, else refused',
+    async (width, off, [length, across, r], cornerRadius, side, short) => {
+      const features = [
+        pocket(
+          3,
+          rect([50, 30], `${length + 2 * side}`, `${across + 2 * off}`, {
+            cornerRadius: `${cornerRadius}`,
+          }),
+          'stock.top',
+        ),
+        pocket(
+          9,
+          rect([50, 30], `${length}`, `${across}`, { cornerRadius: `${r}` }),
+          'pocket1.floor',
+        ),
+        chamfer('pocket2', width),
+      ]
+      const make = async (flutes: string) => {
+        const p = await planOf(features, { mill: false, tools: [mill('3', flutes)] })
+        await vbitOnly(p)
+        await p.generate()
+        return { p, errors: p.findings().filter((w) => w.severity === 'error') }
+      }
+      const long = await make('8')
+      expect(long.errors).toEqual([])
+      const c = await checked(long.p, around(length, across, r, 1), width)
+      expect(c).toMatchObject({ rapidsInMaterial: 0, sharp: 0 })
+      expect(c.deepest).toBeLessThan(0.05)
+      expect((await make(short)).errors.map((w) => w.code)).toEqual(['plan.check'])
     },
     60_000,
   )

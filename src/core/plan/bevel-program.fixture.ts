@@ -56,6 +56,7 @@ export function partTops({
 const cone = {
   'V-bit 3': chamferMill(3, 90, 0),
   'V-bit 4': chamferMill(4, 90, 0),
+  'V-bit 5': chamferMill(5, 90, 0),
   'V-bit 6': chamferMill(6, 90, 0),
 }
 export const cuts = (text: string): Sweep[] =>
