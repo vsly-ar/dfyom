@@ -8,14 +8,12 @@
  * Doc: docs/modes/alignment.md#alignment-aids, docs/modes/alignment.md#implementation-slice-2
  */
 import { operationFromDTO, type Operation } from '../design/operation'
-import { toGeometryInput } from '../design/geometry-input'
 import type { Region2dPort } from '../geometry/2d/port'
 import { faceFrame, localStock, STOCK_FACE, type StockSize } from '../geometry/face'
 import {
   applyPlacement,
   outlinesPart,
   unapplyPlacement,
-  type PartGeometryInput,
   type Vec2,
   type Vec3,
 } from '../geometry/model'
@@ -26,8 +24,8 @@ import type { Tool } from '../library/tool'
 import { setupFrame } from '../toolpath/wcs'
 import { AID, type AidDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
+import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
-import { portMemo } from '../geometry/2d/traps'
 import type { LengthDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 
@@ -452,15 +450,6 @@ export function nextAidName(plan: PlanDTO, kind: AidDTO['kind'], skip = 0): stri
 
 // ── part outline and findings (S17) ───────────────────────────────────────────────────────────
 
-// per plan and port; DF631: never a value made through a 2D-library trap
-const geometryMemo = portMemo<LoadedPlan, PartGeometryInput | undefined>()
-
-const geometry = (plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined =>
-  geometryMemo(plan, port, () => {
-    const g = toGeometryInput(plan.part, plan.stock, port)
-    return g.isOk() ? g.unwrap() : undefined
-  })
-
 /**
  * The part's outline seen in `setup` (setup frame X/Y polygons): the loops of the closed through
  * `outside` profiles cut from the setup's face or the opposite one; `undefined` when the design
@@ -485,7 +474,7 @@ export function partOutlineLoops(
   setup: SetupDTO,
   port?: Region2dPort,
 ): { readonly operationId: string; readonly points: Vec2[] }[] {
-  const input = geometry(plan, port)
+  const input = partGeometry(plan, port)
   if (input === undefined) return []
   const stock = stockSizeOf(plan)
   const frame = cornerFrame(setup, stock)
@@ -514,10 +503,7 @@ export function partOutlineLoops(
 }
 
 /** The part's operations (memoized geometry input); `undefined` when it does not map. */
-export const partGeometry = (
-  plan: LoadedPlan,
-  port?: Region2dPort,
-): PartGeometryInput | undefined => geometry(plan, port)
+export { partGeometry }
 
 /**
  * A face-frame point of an operation on the setup's own face in the setup frame; `undefined` when
@@ -567,7 +553,7 @@ export function clearedAt(
   depth: number,
   port?: Region2dPort,
 ): boolean {
-  const input = geometry(plan, port)
+  const input = partGeometry(plan, port)
   if (input === undefined) return false
   const dir = setupDirection(setup)
   const f = setupToFace(setup, stockSizeOf(plan), p)

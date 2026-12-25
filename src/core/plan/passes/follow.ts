@@ -4,9 +4,10 @@
  * its passes along, a new one gets its default passes, a parked one keeps them for its return.
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
-import { current, isDraft, original, type Draft } from 'immer'
+import { isDraft, original, type Draft } from 'immer'
 import { Ok } from '../../../shared/result'
 import type { DocumentHook } from '../../commands/define'
+import { baseOf } from '../../design/frozen-memo'
 import { deepEqual } from '../../library/snapshot'
 import type { ProjectDoc } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
@@ -20,8 +21,9 @@ export const passesFollowHook: DocumentHook = {
       const plan = draft.plans[id]!
       const before = isDraft(plan) ? (original(plan) as PlanDTO | undefined) : undefined
       // an unchanged plan is left alone (and is in step: every change went through here)
-      if (before !== undefined && current(plan) === before) continue
-      const work = JSON.parse(JSON.stringify(plan)) as PlanDTO
+      const now = baseOf(plan) as PlanDTO
+      if (before !== undefined && now === before) continue
+      const work = JSON.parse(JSON.stringify(now)) as PlanDTO
       syncPasses(work, before)
       orderSkins(work, ctx.services.region2d)
       work.setups.forEach((s, i) => {

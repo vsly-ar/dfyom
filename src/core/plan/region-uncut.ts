@@ -38,6 +38,7 @@ import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { planPocketOpening } from './pocket-opening'
 import { movesNear, someMove } from './swept-moves'
 import { planGeometry } from './through'
+import { withoutHolding } from './unheld'
 import { pointDistance } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 
@@ -60,14 +61,15 @@ interface Cutter {
   readonly wcs: SetupWcs | undefined
 }
 
-/** `setupId`: only the findings of that setup's operations. */
+/** `setupId`: only the findings of that setup's operations; `only`: of that operation. */
 export function regionFindings(
   plan: LoadedPlan,
   port: Region2dPort,
   pathOf: PathOf,
   setupId?: string,
+  only?: string,
 ): PlanWarning[] {
-  return readRegions(plan, port, pathOf, { setupId }).flatMap(({ c, id, places }) =>
+  return readRegions(plan, port, pathOf, { setupId, only }).flatMap(({ c, id, places }) =>
     (['regionUncut', 'regionNoCut'] as const).flatMap((rule) =>
       finding(
         c,
@@ -144,10 +146,12 @@ function readRegions(
   pathOf: PathOf,
   {
     setupId,
+    only,
     inStep = () => true,
     several = false,
   }: {
     readonly setupId?: string | undefined
+    readonly only?: string | undefined
     readonly inStep?: (op: PlanOperationDTO) => boolean
     readonly several?: boolean
   },
@@ -187,6 +191,7 @@ function readRegions(
       // a pass with a tool of its own cuts for the operation it belongs to
       if (c.setup.operations.some((o) => c.op.id.startsWith(`${o.id}_`))) continue
       if ((setupId !== undefined && c.setup.id !== setupId) || isCut(c.op)) continue
+      if (only !== undefined && c.op.id !== only) continue
       for (const id of c.ids) {
         const g = geometry.get(id)!
         if ((g.kind !== 'pocket' && g.kind !== 'facing') || told.has(id)) continue
@@ -199,6 +204,10 @@ function readRegions(
   }
   return out
 }
+
+/** The operation of `view` that is `op`. */
+const ownOf = (view: LoadedPlan, op: PlanOperationDTO): PlanOperationDTO =>
+  view.setups.flatMap((s) => s.operations).find((o) => o.id === op.id) ?? op
 
 interface Opened {
   /** The regions as the tool finds them, open sides run past. */
@@ -257,15 +266,18 @@ function uncutRegions(
   cutters: readonly Cutter[],
   elsewhere: Elsewhere,
 ): Place[] {
+  // DF1260: kept while only clamps move; what of the regions they cover is asked below
+  const view = withoutHolding(plan)
   const o = regionsMemo(
-    plan,
+    view,
     port,
     () => {
-      const { strategy } = evaluateOperation(plan, c.op, undefined, undefined, undefined, port)
+      const op = ownOf(view, c.op)
+      const { strategy } = evaluateOperation(view, op, undefined, undefined, undefined, port)
       // a facing clipped to the work area leaves stock on purpose, and says so
       if (strategy.kind === 'facing' && strategy.workAreaClip !== undefined) return Ok(undefined)
       const allowance = 'finishAllowance' in strategy ? strategy.finishAllowance : 0
-      return opened(plan, port, g, c.radius, allowance, strategy, face)
+      return opened(view, port, g, c.radius, allowance, strategy, face)
     },
     `${c.op.id}|${g.id}`,
   ).unwrapOr(undefined)
@@ -280,7 +292,7 @@ function uncutRegions(
   const inside = (p: Vec2) =>
     p[0] >= x0 && p[0] <= x0 + o.sides.length && p[1] >= y0 && p[1] <= y0 + o.sides.width
   const missed = new Set(o.room.missed)
-  const blocked = keptOut(plan, c)
+  const { blocked, held } = keptOut(plan, c)
   // the operation's own moves mostly answer; so do those of its other passes and copies
   const own = [c, ...cutters.filter((x) => x !== c && x.ids.includes(g.id))]
   const first = own.filter((x) => x.path !== undefined)
@@ -289,7 +301,8 @@ function uncutRegions(
   for (const piece of o.region.pieces) {
     const tooNarrow = missed.has(piece)
     // most regions are settled by the operation's own moves, without all their points
-    if (!tooNarrow && swept(o, c, piece, () => sweeps(c, piece, o.sides, depth, blocked))) continue
+    if (!tooNarrow && swept(o, c, piece, held, () => sweeps(c, piece, o.sides, depth, blocked)))
+      continue
     const all = samples(piece, o.sides)
     const points = all.flatMap((p, i) => (tooNarrow || !blocked(p) ? [i] : []))
     if (points.length === 0) continue
@@ -381,16 +394,23 @@ function finding(
   ]
 }
 
-/** Whether workholding keeps the tool of `c` away from a point (face frame). */
-function keptOut(plan: LoadedPlan, c: Cutter): (p: Vec2) => boolean {
+/** Where workholding keeps a tool away (face frame), and the text of all that says so. */
+interface KeptOut {
+  readonly blocked: (p: Vec2) => boolean
+  readonly held: string
+}
+
+function keptOut(plan: LoadedPlan, c: Cutter): KeptOut {
   const { prisms, margin } = setupWorkholding(c.setup, plan)
-  if (prisms.length === 0) return () => false
+  if (prisms.length === 0) return { blocked: () => false, held: '' }
   const { wcs } = c
-  return (p) => {
+  const held = JSON.stringify([prisms.map((x) => x.footprint), margin])
+  const blocked = (p: Vec2) => {
     // footprints are in the setup frame: turned, not shifted by the work zero
     const q = wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
     return prisms.some((x) => pointDistance(x.footprint, q) < margin + 2 * c.radius)
   }
+  return { blocked, held }
 }
 
 const sameRect = (a: FaceRect, b: FaceRect): boolean =>
@@ -468,8 +488,8 @@ function middle(piece: RegionPiece, points: readonly Vec2[]): Vec2 {
 /** What is known of the moves of one operation over one region. */
 interface Over {
   readonly path: Toolpath
-  /** `sweeps`; undefined: not asked yet. */
-  swept?: boolean
+  /** `sweeps` beside the workholding `held` (`KeptOut`); undefined: not asked yet. */
+  swept?: { readonly held: string; readonly enough: boolean }
   /** Per point of `samples`: 0 not asked yet, 1 gone over, 2 not. */
   points?: Uint8Array
 }
@@ -485,9 +505,18 @@ function overOf(o: Opened, x: Cutter, path: Toolpath, piece: RegionPiece): Over 
   return made
 }
 
-function swept(o: Opened, c: Cutter, piece: RegionPiece, sweep: () => boolean): boolean {
+function swept(
+  o: Opened,
+  c: Cutter,
+  piece: RegionPiece,
+  held: string,
+  sweep: () => boolean,
+): boolean {
   if (c.path === undefined) return false
-  return (overOf(o, c, c.path, piece).swept ??= sweep())
+  const over = overOf(o, c, c.path, piece)
+  // the regions outlive a moved clamp, this answer does not
+  if (over.swept?.held !== held) over.swept = { held, enough: sweep() }
+  return over.swept.enough
 }
 
 /** `goesOver` at the points of a region, each worked out once. */

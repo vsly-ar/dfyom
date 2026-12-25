@@ -8,12 +8,10 @@
  * Pure. Positions: the items are in the setup frame, the profiles' loops in the face frame of
  * their direction; the setup's turn (never its moved work zero) maps one onto the other.
  */
-import { toGeometryInput } from '../../design/geometry-input'
 import { localStock } from '../../geometry/face'
 import { chainBounds, reverseLoop, signedArea, type Bounds2 } from '../../geometry/2d/model'
 import { regionContains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
-import { portMemo } from '../../geometry/2d/traps'
 import type { OperationGeometry, PartGeometryInput, Vec2 } from '../../geometry/model'
 import { profileChain, profileOutlines, tabCentres } from '../../geometry/outline'
 import { cutOffPieces, polygonContains, type CutOffSide } from '../../geometry/cut-off'
@@ -23,6 +21,7 @@ import { faceWaste } from '../../geometry/waste'
 import { fromWcs, toWcs, type SetupWcs } from '../../toolpath/wcs'
 import type { PlanWarning } from '../checks'
 import { planOpLabel } from '../labels'
+import { partGeometry } from '../part-geometry'
 import type { LoadedPlan } from '../plan'
 import type { SetupDTO } from '../plan.dto'
 import { setupDirection, setupRotation } from '../setups'
@@ -34,17 +33,11 @@ type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 /** Slack for "the loop reaches the stock edge" (mm). */
 const EDGE = 1e-6
 
-const memo = portMemo<LoadedPlan, PartGeometryInput | null>()
-
-/**
- * The plan's part as geometry input (memoised per plan and port, never through a 2D-library trap:
- * DF631; null when it does not map).
- */
+/** The plan's part as geometry input; null when it does not map. */
 export const geometry = (
   plan: LoadedPlan,
   port: Region2dPort | undefined,
-): PartGeometryInput | null =>
-  memo(plan, port, () => toGeometryInput(plan.part, plan.stock, port).mapOr(null, (g) => g))
+): PartGeometryInput | null => partGeometry(plan, port) ?? null
 
 /** The setup's turn of its face frame (no zero: items are entered in the setup frame). */
 export function turnOf(setup: SetupDTO, input: PartGeometryInput): SetupWcs {

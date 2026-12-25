@@ -26,7 +26,8 @@ import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { movesNear, someMove } from './swept-moves'
 import { planGeometry } from './through'
-import { pointDistance } from './workholding/obstacles'
+import { withoutHolding } from './unheld'
+import { footprintBounds, pointDistance } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 
 /** The toolpath of a machining-view operation, when it is current. */
@@ -49,6 +50,12 @@ export interface Elsewhere {
    * clear all of it.
    */
   left(place: Place, g: Floored, by: { op: string; radius: number }): Left | undefined
+  /**
+   * What `left` reads for a place of `g` in `box` that is not in the plan without its workholding
+   * (unheld.ts): per operation its toolpath, or without one the workholding close enough to keep
+   * its tool from the place. The same list: the same answer.
+   */
+  reads(box: Bounds2, g: Floored): readonly unknown[]
 }
 
 /** Slack in Z and at the tool's edge (mm): rounding, and an arc's chords. */
@@ -108,6 +115,25 @@ export function clearedElsewhere(
     }))
 
   return {
+    reads: (box, g) => {
+      const from = g.direction ?? '+z'
+      const over = frameMap(from, oppositeDirection(from), size)
+      return cutters().map((c) => {
+        if (c.path !== undefined) return c.path
+        const at = c.direction === from ? (p: Vec2) => p : over.at
+        const [a, b] = [turnedTo(c, at(box.min)), turnedTo(c, at(box.max))]
+        const { prisms, margin } = setupWorkholding(c.setup, plan)
+        const reach = margin + 2 * c.profile.radius
+        const close = prisms.filter(({ footprint }) => {
+          const [lo, hi] = footprintBounds(footprint)
+          return [0, 1].every(
+            (i) =>
+              Math.max(a[i]!, b[i]!) + reach >= lo[i]! && Math.min(a[i]!, b[i]!) - reach <= hi[i]!,
+          )
+        })
+        return close.length === 0 ? '' : JSON.stringify([close.map((x) => x.footprint), margin])
+      })
+    },
     left(place, g, { op, radius }) {
       const from = g.direction ?? '+z'
       const back = oppositeDirection(from)
@@ -146,6 +172,10 @@ function needOf(g: Floored, R: number): (p: Vec2) => number {
 const floorOf = (g: Floored): number =>
   g.kind === 'pocket' ? -(g.throughDepth ?? g.depth - g.onZ) : -g.depth
 
+/** A point in the frame of the footprints: the setup's, turned, not shifted by the work zero. */
+const turnedTo = ({ wcs }: Cutter, p: Vec2): Vec2 =>
+  wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
+
 /** Whether `c` clears a point; undefined when it is nowhere near the box. */
 function clearing(
   plan: LoadedPlan,
@@ -174,7 +204,8 @@ function clearing(
   }
   const lo: Vec2 = [Math.min(a[0], b[0]), Math.min(a[1], b[1])]
   const hi: Vec2 = [Math.max(a[0], b[0]), Math.max(a[1], b[1])]
-  const covers = coversMemo(plan, port, () => coversOf(plan, port, c, size), c.op.id).filter(
+  const view = withoutHolding(plan)
+  const covers = coversMemo(view, port, () => coversOf(view, port, c, size), c.op.id).filter(
     ({ hole }) =>
       hole === undefined ||
       (hole.centre[0] + hole.radius > lo[0] &&
@@ -184,9 +215,6 @@ function clearing(
   )
   if (covers.length === 0) return undefined
   const { prisms, margin } = setupWorkholding(c.setup, plan)
-  // footprints are in the setup frame: turned, not shifted by the work zero
-  const turned = (p: Vec2) =>
-    wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
   return (p) => {
     const q = at(p)
     const z = need(p) + Z_SLACK
@@ -198,7 +226,7 @@ function clearing(
           Math.hypot(q[0] - x.hole.centre[0], q[1] - x.hole.centre[1]) <= x.hole.radius),
     )
     if (!cleared || prisms.length === 0) return cleared
-    const t = turned(q)
+    const t = turnedTo(c, q)
     return prisms.every((x) => pointDistance(x.footprint, t) >= margin + 2 * profile.radius)
   }
 }
@@ -263,17 +291,29 @@ function coversOf(
   })
 }
 
+const insides = new WeakMap<Place, { nx: number; ny: number; points: Uint8Array }>()
+
+/** The points of a grid over `place` that lie in it: the same ones however often it is asked. */
+function pointsInside(place: Place, nx: number, ny: number, at: (k: number) => Vec2): Uint8Array {
+  const known = insides.get(place)
+  if (known?.nx === nx && known.ny === ny) return known.points
+  const points = Uint8Array.from({ length: nx * ny }, (_, k) => (place.holds(at(k)) ? 1 : 0))
+  insides.set(place, { nx, ny, points })
+  return points
+}
+
 /**
  * The part of `place` that none of `cutters` clears, in pieces over a grid. A piece counts from the
  * area on that one tool's rest does (0.5 × R², rest-material.ts), of the smallest tool at work here,
  * and in any case from a tenth of the place on.
  */
 function rest(
-  { box, holds }: Place,
+  place: Place,
   smallest: number,
   radius: number,
   cutters: readonly { cut: (p: Vec2) => boolean; radius: number }[],
 ): Left | undefined {
+  const { box } = place
   const [w, h] = [box.max[0] - box.min[0], box.max[1] - box.min[1]]
   if (!(w > 0 && h > 0)) return WHOLE
   const wanted = Math.sqrt(0.5) * (smallest / 3)
@@ -285,12 +325,13 @@ function rest(
     box.min[1] + ((Math.floor(k / nx) + 0.5) * h) / ny,
   ]
   const open = new Uint8Array(nx * ny)
+  const inside = pointsInside(place, nx, ny, at)
   let total = 0
   let cleared = 0
   let least = radius
   for (let k = 0; k < open.length; k++) {
+    if (inside[k] !== 1) continue
     const p = at(k)
-    if (!holds(p)) continue
     total++
     const by = cutters.find((c) => c.cut(p))
     if (by === undefined) open[k] = 1

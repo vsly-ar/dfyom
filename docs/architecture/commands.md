@@ -289,6 +289,16 @@ An edit makes a new plan record, so what is kept per record is computed again, a
 - **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
 - **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
 
+### Kept without the workholding
+
+Moving a clamp makes another plan record, so nothing kept per record was found again, though through depths, Z references, regions, necks and tool depths do not depend on what holds the stock (hardening DF1430).
+
+- **`withoutHolding(plan)`** ([unheld.ts](../../src/core/plan/unheld.ts)) answers the same object for every plan that differs only in workholding, found by the text of all the rest. Memos by loaded plan take this view as their key **and as their input**: the view has no workholding, so a computation given only the view cannot read a clamp, and its value is never stale. What does read the workholding gets the plan itself.
+- **The view's operations are equal to the plan's, not the same objects:** match them by id.
+- **Only a committed plan makes a view.** A command's plan may find one; a plan spread from a loaded one is its own view.
+- **Clamps matter only where they are.** Uncut regions and necks are kept by the clamps close enough to change them.
+- **Tests:** `unheld.test.ts`; the clamp moves of `kept-answers.test.ts` compare every answer with a fresh one.
+
 ### The pending set
 
 `project.pending.get`, `plan.operation.list` and each `plan.toolpath.get` read the pending changes ([apply.md](apply.md#what-is-pending)). The dispatcher keeps the last set while nothing it was derived from has changed (hardening DF1259): the document, the baseline, the marks of the open scan, and what the sources read besides.

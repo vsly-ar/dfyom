@@ -60,6 +60,7 @@ import { coneOf } from './strategy'
 import { planGeometry, planThroughDepths, wholePlan } from './through'
 import { framedWallCorner, planPocketOpening } from './pocket-opening'
 import { setStickoutOf } from './set-stickout'
+import { withoutHolding } from './unheld'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 import { maxOf, minOf } from '../../shared/long-arrays'
@@ -442,6 +443,29 @@ function clampNeed(
 
 // ── one tool's stickout ──────────────────────────────────────────────────────────────────────
 
+const depths = portMemo<LoadedPlan, number>()
+
+/** `tipDepth`, kept while only clamps move (DF1260): they are no part of it. */
+function depthOf(...of: Parameters<typeof tipDepth>): number {
+  const [plan, op, setup, , , tool, port] = of
+  const view = withoutHolding(plan)
+  const own = view.setups.flatMap((s) => s.operations).find((o) => o.id === op.id)
+  // an operation with settings of its own, or another tool, is not the plan's
+  if (view === plan || own === undefined || !plan.operations.includes(op)) return tipDepth(...of)
+  if (tool !== plan.tools.get(op.tool ?? '')) return tipDepth(...of)
+  return depths(
+    view,
+    port,
+    () => {
+      const base = operationBase(view, own)
+      const cut = operationCut(view, own, base, Some(tool), port)
+      const at = view.setups.find((s) => s.id === setup?.id)
+      return tipDepth(view, own, at, base, cut, tool, port)
+    },
+    `${op.id}|${setup?.id ?? ''}`,
+  )
+}
+
 /** What `op` needs with `tool` in `setup` (a tile copy machines `op` in its own setup). */
 function needIn(
   plan: LoadedPlan,
@@ -452,7 +476,7 @@ function needIn(
 ): OperationNeed {
   const base = operationBase(plan, op)
   const cut = operationCut(plan, op, base, Some(tool), port)
-  const depth = tipDepth(plan, op, setup, base, cut, tool, port)
+  const depth = depthOf(plan, op, setup, base, cut, tool, port)
   const own: OperationNeed = {
     needed: depth + STICKOUT_CLEARANCE,
     cause: { kind: 'cut', planOperationId: op.id },

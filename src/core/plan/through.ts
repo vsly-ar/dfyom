@@ -41,6 +41,7 @@ import { asCutRemovals, asCutTops, asCutUnplaced } from './as-cut'
 import { plannedCutter } from './line-tools'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
+import { withoutHolding } from './unheld'
 import type { ChamferRecesses } from './strategy'
 import type { EarlierCuts } from '../toolpath/requests/waste'
 import { tipRoomsOf, type TipRooms } from './tip-room'
@@ -103,7 +104,9 @@ export const wholePlan = (plan: LoadedPlan): LoadedPlan => whole.get(plan) ?? pl
 
 const notCut = new WeakMap<LoadedPlan, ReadonlySet<string>>()
 
-function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
+function derived(held: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
+  // DF1260: nothing here depends on the workholding; a view without cuts is its own
+  const plan = truth === undefined && !notCut.has(held) ? withoutHolding(held) : held
   let byPort = memo.get(plan)
   if (byPort === undefined) memo.set(plan, (byPort = new Map()))
   let out = truth === undefined ? byPort.get(port) : undefined
