@@ -230,6 +230,13 @@ export function unfitWhy(
 ): string {
   const w = t.unfitWhy
   const L = (mm: number | undefined) => (mm === undefined ? undefined : lengthSource(mm, units))
+  // DF1294: a spot's V-bit
+  if (op.kind === 'drilling' && op.bottom === 'spot') {
+    if (rule === 'diameter') return w.spotDiameter(lengthAt(op, 'diameter', units))
+    if (rule === 'tip') return w.spotTip
+    if (rule === 'recess') return w.spotWall
+    if (rule === 'flutes') return w.spotFlutes
+  }
   switch (rule) {
     case 'width':
       return op.kind === 'profile' ? w.slot(lengthAt(op, 'slotWidth', units)) : w.pocket

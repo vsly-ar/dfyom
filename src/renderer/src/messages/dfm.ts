@@ -636,6 +636,9 @@ const NEEDS: Readonly<Record<string, string>> = {
   flatEndMill: 'a flat end mill',
   endMill: 'a flat or bull-nose end mill',
   drillOrFlat: 'a drill or a flat end mill',
+  // DF1294
+  spotVBit: 'a V-bit (the hole is a spot)',
+  drillOrSpot: 'a drill or a flat end mill, or the bottom Spot for a V-bit',
   // DF1198: a Line that is cut
   lineCutTool: 'a flat end mill (a cut Line is a slot with straight walls)',
 }
@@ -665,6 +668,8 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
           : `The ${tool} leaves a ${L(p['toolCornerRadius'])} fillet on the floor; the floor radius is 0.`
       break
     case 'diameter':
+      if (has('spotDiameter'))
+        return `The ${tool} (Ø ${L(p['toolDiameter'])}) is narrower than the Ø ${L(p['spotDiameter'])} spot. Use a wider V-bit or a smaller spot.`
       if (has('holeDiameter'))
         return p['boring'] === true
           ? `Helical boring of the Ø ${L(p['holeDiameter'])} hole needs an end mill between Ø ${L(num(p['holeDiameter']) / 2)} and Ø ${L(p['holeDiameter'])}; the ${tool} is not.`
@@ -686,15 +691,19 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
       break
     // DF89: the walls are deeper than the flutes and the shank is not narrower than the cutter
     case 'flutes':
+      if (has('fluteLength') && p['margin'] === 0)
+        return `The ${tool} has ${L(p['fluteLength'])} flutes; the spot is ${L(p['depth'])} deep. Use a smaller spot.`
       if (has('fluteLength'))
         return `The ${tool} has ${L(p['fluteLength'])} flutes; the walls are ${L(p['depth'])} deep (${L(p['margin'])} kept spare) and its shank ${has('shankDiameter') ? `(Ø ${L(p['shankDiameter'])}) is not narrower than the cutter` : 'Ø is not in the library'}, so the shank would rub the wall. Use a tool with longer flutes.`
       break
     // chamfers (design-v0.4.md § Chamfer operation, Fit; DF142 levels)
     case 'angle':
       if (has('toolAngle'))
-        return `The ${tool} is ${num(p['toolAngle'])}°; the chamfer is ${num(p['angle'])}°.`
+        return `The ${tool} is ${num(p['toolAngle'])}°; the ${p['spot'] === undefined ? 'chamfer' : 'spot'} is ${num(p['angle'])}°.`
       break
     case 'tip':
+      if (has('spotDiameter'))
+        return `The flat tip of the ${tool} (Ø ${L(p['tipDiameter'])}) is not smaller than the Ø ${L(p['spotDiameter'])} spot. Use a more pointed V-bit or a larger spot.`
       if (has('tipDiameter'))
         return `The tip of the ${tool} (Ø ${L(p['tipDiameter'])}) is not smaller than the Ø ${L(p['edgeDiameter'])} edge.`
       break
@@ -708,6 +717,8 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
       return `The ${tool} is smaller than the Ø ${L(p['diameter'])} chamfer, and cutting it in levels needs the hole's core removed first: the edge leaves it, so the shank would enter it.`
     // DF429, DF679: the chamfer's tool and a wall around it
     case 'recess':
+      if (p['spot'] !== undefined)
+        return `The ${tool} would cut into the wall beside the spot: it is ${L(p['coneReach'])} wide from its axis, and the wall is ${L(p['clearance'])} away. Use a narrower V-bit or make the spot before the pocket.`
       if (has('coneReach'))
         return `The ${tool} would cut into the wall around the chamfer: it reaches ${L(p['coneReach'])} past the chamfer's edge, and the wall is ${L(p['clearance'])} away. Use a smaller tool or widen the recess.`
       break

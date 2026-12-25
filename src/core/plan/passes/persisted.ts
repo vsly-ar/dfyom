@@ -242,7 +242,8 @@ export function boredByEndMill(
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   if (d?.kind !== 'drilling') return false
   const tool = plan.snapshots.find((x) => x.id === op.tool)
-  return tool?.kind === 'tool' && tool.values.type !== 'drill'
+  // DF1294: nor is a V-bit's spot
+  return tool?.kind === 'tool' && tool.values.type !== 'drill' && tool.values.type !== 'chamferMill'
 }
 
 /**

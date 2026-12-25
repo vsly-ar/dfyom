@@ -125,7 +125,14 @@ import { derivedPartError } from './split/derived'
 import { splitWarnings } from './split/findings'
 import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './tool-args'
 import { designToolToDTO, type DesignTool } from './tool'
-import { defaultSlotWidth, lengthSourceUp, lineCutter, resolveDesignTool } from './tool-choice'
+import { SPOT_ANGLE, spotDiameter } from './spot'
+import {
+  defaultSlotWidth,
+  dfmTool,
+  lengthSourceUp,
+  lineCutter,
+  resolveDesignTool,
+} from './tool-choice'
 import { cutEdgeLoops, toGeometryInput } from './geometry-input'
 import { parameterChecks, tabWidths } from '../geometry/dfm'
 import { localStock } from '../geometry/face'
@@ -350,8 +357,8 @@ const drillingParams = {
   center: PointArg,
   diameter: Src,
   bottom: z.enum(DRILL_BOTTOMS).optional().describe('Default through'),
-  depth: Src.optional().describe('To full diameter; required unless through'),
-  pointAngle: Src.optional().describe('drillPoint only; default 118°'),
+  depth: Src.optional().describe('To full diameter; spot: or diameter'),
+  pointAngle: Src.optional().describe('Default 118°'),
 }
 const profileParams = {
   on: StockFaceArg.optional(),
@@ -563,6 +570,17 @@ export class Fields {
     prev: Quantity | undefined,
   ): Quantity {
     return source !== undefined ? this.q(path, kind, source) : prev!
+  }
+
+  /** `val` of a parameter an add may leave out only where another one gives it. */
+  required(
+    path: string,
+    kind: FieldKind,
+    source: string | undefined,
+    prev: Quantity | undefined,
+  ): Quantity {
+    if (source === undefined && prev === undefined) this.refuse(path, 'required', 'is required')
+    return this.val(path, kind, source, prev)
   }
 
   /** `source` if given, else `prev`, else the design.md default. */
@@ -1222,6 +1240,39 @@ const OWNED_EDITABLE: ReadonlySet<string> = new Set([
   'generalTolerance',
 ])
 
+/** What a spot's sizes need of its V-bit: the included angle (°) and the flat tip's Ø (mm). */
+interface VBit {
+  readonly angle: number
+  readonly tip: number
+}
+
+/**
+ * DF1294: the operation's own V-bit, else the library's of the angle nearest `angle` (default 90°;
+ * the widest of them), else a pointed one of that angle.
+ */
+function vBitFor(
+  tool: Option<DesignTool>,
+  snapshots: ProjectDoc['snapshots'] | undefined,
+  library: CommandContext['services']['library'],
+): BuildContext['vBit'] {
+  return (angle = SPOT_ANGLE) => {
+    const own = tool.andThen((t) => resolveDesignTool(t, snapshots ?? {}))
+    const tools = own.mapOr(false, (t) => t.type === 'chamferMill')
+      ? [own.unwrap()]
+      : (library?.list('tool').items ?? [])
+          .flatMap((i) => (i.values instanceof Tool ? [dfmTool(i.values)] : []))
+          .filter((t) => t.type === 'chamferMill' && t.angle !== undefined)
+          .sort(
+            (a, b) =>
+              Math.abs(a.angle! - angle) - Math.abs(b.angle! - angle) || b.diameter - a.diameter,
+          )
+    const t = tools[0]
+    return t === undefined
+      ? { angle, tip: 0 }
+      : { angle: t.angle ?? angle, tip: t.tipDiameter ?? 0 }
+  }
+}
+
 interface BuildContext {
   readonly f: Fields
   readonly id: string
@@ -1231,6 +1282,8 @@ interface BuildContext {
   readonly stock?: Stock
   /** The document's snapshots (DF155: a Line's design cutter for a one-sided chamfer's `on`). */
   readonly snapshots?: ProjectDoc['snapshots']
+  /** DF1294: the V-bit a spot follows, `vBitFor`. */
+  readonly vBit: (angle?: number) => VBit
 }
 
 /** One operation kind: its parameter args and how args (plus the previous version) build it. */
@@ -1346,24 +1399,31 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
 const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: 'drilling' }>> = {
   kind: 'drilling',
   params: drillingParams,
-  required: ['center', 'diameter'],
-  build: (a, prev, { f, id, name, ops, stock }) => {
+  required: ['center'],
+  build: (a, prev, { f, id, name, ops, stock, vBit }) => {
     const bottom = a.bottom ?? prev?.bottom ?? 'through'
+    const spot = bottom === 'spot'
     // a bottom that does not use depth / pointAngle drops them; drillPoint defaults to 118°
     const depth: Option<Quantity> =
       a.depth !== undefined
-        ? Some(f.q('depth', 'length', a.depth))
-        : bottom === 'through'
+        ? spot
+          ? None
+          : Some(f.q('depth', 'length', a.depth))
+        : bottom === 'through' || spot
           ? None
           : (prev?.depth ?? None)
     const pointAngle: Option<Quantity> =
       a.pointAngle !== undefined
         ? Some(f.q('pointAngle', 'angle', a.pointAngle))
-        : bottom !== 'drillPoint'
-          ? None
-          : prev !== undefined && prev.pointAngle.isSome()
+        : spot
+          ? prev?.bottom === 'spot'
             ? prev.pointAngle
-            : Some(f.q('pointAngle', 'angle', DEFAULTS.pointAngle[f.units]))
+            : Some(f.q('pointAngle', 'angle', `${vBit().angle}°`))
+          : bottom !== 'drillPoint'
+            ? None
+            : prev !== undefined && prev.bottom === 'drillPoint' && prev.pointAngle.isSome()
+              ? prev.pointAngle
+              : Some(f.q('pointAngle', 'angle', DEFAULTS.pointAngle[f.units]))
     const center: Point =
       a.center !== undefined
         ? [f.q('center.0', 'length', a.center[0]), f.q('center.1', 'length', a.center[1])]
@@ -1376,12 +1436,49 @@ const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: '
       // DF154: on a region facing's floor when it lies under the hole
       on: a.on ?? prev?.on ?? defaultOn(ops, centreAt(stock, center)),
       center,
-      diameter: f.val('diameter', 'length', a.diameter, prev?.diameter),
+      diameter: spot
+        ? spotSize(a, prev?.diameter, f, pointAngle, vBit)
+        : f.required('diameter', 'length', a.diameter, prev?.diameter),
       bottom,
       depth,
       pointAngle,
     }
   },
+}
+
+/**
+ * DF1294: a spot's diameter at the surface: as given, or from the `depth` its tip goes to, which is
+ * converted once with the operation's V-bit. Doc: docs/modes/design.md#spot-df1294
+ */
+function spotSize(
+  a: { readonly diameter?: string | undefined; readonly depth?: string | undefined },
+  prev: Quantity | undefined,
+  f: Fields,
+  pointAngle: Option<Quantity>,
+  vBit: BuildContext['vBit'],
+): Quantity {
+  if (a.depth === undefined) return f.required('diameter', 'length', a.diameter, prev)
+  const refuse = (rule: string, message: string) => {
+    f.refuse('depth', rule, message)
+    return prev as Quantity
+  }
+  if (a.diameter !== undefined) return refuse('oneOf', 'give the diameter or the depth, not both')
+  if (Quantity.parse(a.depth, fieldContext('length', f.units)).isErr()) {
+    // an expression that does not parse at all says so itself
+    f.q('depth', 'length', a.depth)
+    return refuse('spotDepthFormula', 'write the formula in the diameter: a spot stores that one')
+  }
+  const depth = f.q('depth', 'length', a.depth)
+  // an angle that did not parse is reported instead
+  if (pointAngle.mapOr(true, (q) => q === undefined)) return prev as Quantity
+  if (!(depth.canonical > 0)) return refuse('positive', 'must be > 0')
+  const angle = pointAngle.unwrap().canonical
+  const d = spotDiameter(depth.canonical, angle, vBit(angle).tip)
+  return f.q(
+    'diameter',
+    'length',
+    f.units === 'inch' ? `${+(d / 25.4).toFixed(5)}"` : `${+d.toFixed(4)} mm`,
+  )
 }
 
 /** A profile's onion skin from its arg (null: tabs again; absent: `prev`). */
@@ -1882,8 +1979,14 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       )
       const n = nextNumber(part, spec.kind)
       const id = `${ID_PREFIX[spec.kind]}${n}`
+      // a given tool is a user choice, so it is locked (design-v0.2.md § Tool lock)
+      const tool: AppResult<Option<DesignTool>> =
+        args.tool === undefined
+          ? Ok(None)
+          : toolFromArg(args.tool, draft, units, ctx, where).map((t) => Some(t))
       const built = spec.build(args, undefined, {
         f,
+        vBit: vBitFor(tool.unwrapOr(None), draft.snapshots, ctx.services.library),
         id,
         name: args.name ?? `${label} ${n}`,
         ops,
@@ -1895,11 +1998,6 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       const generalTolerance = f.tolerance(args.generalTolerance, NO_TOLERANCE)
       const parsed = f.done()
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
-      // a given tool is a user choice, so it is locked (design-v0.2.md § Tool lock)
-      const tool: AppResult<Option<DesignTool>> =
-        args.tool === undefined
-          ? Ok(None)
-          : toolFromArg(args.tool, draft, units, ctx, where).map((t) => Some(t))
       if (tool.isErr()) return tool
       const op = {
         ...built,
@@ -2035,6 +2133,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
         where,
         ctx.services.region2d,
         adjusted,
+        ctx.services.library,
       )
       if (settled.isErr())
         return Err(mapFeatureIssues(settled.unwrapErr(), l.part.operations, l.features))
@@ -2099,6 +2198,8 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
   port?: Region2dPort,
   /** Receives what the DF120 apply rule changed (`adjusted`). */
   adjusted?: Adjusted[],
+  /** A new spot's V-bit (`vBitFor`). */
+  library?: CommandContext['services']['library'],
 ): AppResult<readonly Operation[]> {
   const { part, stock, units } = loaded
   const env = shapeEnv(loaded, port)
@@ -2110,6 +2211,7 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
   const f = new Fields(units, SurfaceTable.build(ops, stock).resolver(i, env.variables), env)
   const built = spec.build(args, prev, {
     f,
+    vBit: vBitFor(prev.tool, loaded.snapshots, library),
     id: prev.id,
     name: args.name ?? prev.name,
     ops,
@@ -2118,10 +2220,14 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
   })
   // DF1198: Engrave ↔ Cut: an automatic tool is chosen afresh (a flat end mill also fits an
   // engraved Line, so it would be kept); one picked by hand stays
+  const now = built as unknown as Operation
   const rechoose =
-    prev.kind === 'line' &&
     !prev.toolLocked &&
-    isCutLine(prev) !== isCutLine(built as unknown as Operation)
+    ((prev.kind === 'line' && isCutLine(prev) !== isCutLine(now)) ||
+      // DF1294: a hole's drill cuts no spot, a spot's V-bit no hole
+      (prev.kind === 'drilling' &&
+        now.kind === 'drilling' &&
+        (prev.bottom === 'spot') !== (now.bottom === 'spot')))
   const op = {
     ...built,
     generalTolerance: f.tolerance(args.generalTolerance, prev.generalTolerance),

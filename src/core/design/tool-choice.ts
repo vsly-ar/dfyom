@@ -48,6 +48,7 @@ import { isEndMillType, type ToolType } from '../library/tool.dto'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { isCutLine, type Operation, leavesSolid } from './operation'
+import { drillingSpotFit, isSpot, spotAtWall } from './spot'
 import {
   CHAMFER_MILL_STANDARD,
   designToolLabel,
@@ -156,6 +157,8 @@ export interface ChoiceInput {
    * do not count for fit and ranking; absent = nothing is waste.
    */
   readonly waste?: FaceWaste
+  /** DF1294: the operations before a spot, for the walls beside it; absent = none. */
+  readonly before?: readonly OperationGeometry[]
   /**
    * DF911: the part frame's rectangle when the pocket's sides and corners open on it into the
    * waste (`pocketSides`, open-faces.ts); absent = the stock face.
@@ -178,6 +181,13 @@ export function partWaste(
     return cache.get(d)
   }
 }
+
+/** `ChoiceInput.before` of operation `index`, which only a spot reads. */
+export const beforeSpot = (
+  operations: readonly OperationGeometry[],
+  index: number,
+): Pick<ChoiceInput, 'before'> =>
+  isSpot(operations[index]!) ? { before: operations.slice(0, index) } : {}
 
 /** One fitting library tool, in auto-choice order. */
 export interface LibraryCandidate {
@@ -219,6 +229,10 @@ export function measureOf(input: ChoiceInput): ShapeMeasure | undefined {
 
 /** The failed fit rule of a tool for the operation, or undefined when it fits. */
 export function fitOf(tool: DfmTool, input: ChoiceInput): ToolUnfit | undefined {
+  // DF1294: a spot takes a V-bit, every other hole tells one what does work
+  const spot = drillingSpotFit(tool, input.geometry)
+  if (spot !== null)
+    return spot ?? spotAtWall(input.geometry, tool, input.before ?? [], input.stock)
   const own = toolFit(
     tool,
     input.geometry,
@@ -489,6 +503,16 @@ export function nearLibraryTool(g: GeneralizedTool, input: ChoiceInput): Option<
   return kin.length === 0 ? None : Some(kin[0]!.item)
 }
 
+/** An angle as a tool's: its value alone, without the field's formula and tolerance. */
+const plainAngle = (q: Quantity): Quantity =>
+  Quantity.create({
+    kind: 'angle',
+    source: `${Number(q.canonical.toFixed(4))}°`,
+    defaultUnit: 'deg',
+    exact: q.exact,
+    tolerance: None,
+  }).unwrap()
+
 /**
  * The generalized tools the auto choice tries, in its order: a chamfer's standard chamfer mills
  * at its angle (largest first: it plunges), a Line's at 60°; a pointed hole's drill of its diameter; then end mills
@@ -520,19 +544,15 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
     }
     return out
   }
-  if (op.kind === 'chamfer' || (op.kind === 'line' && !straightWalls)) {
+  const spot: Option<Quantity> =
+    op.kind === 'drilling' && op.bottom === 'spot' ? op.pointAngle : None
+  if (op.kind === 'chamfer' || (op.kind === 'line' && !straightWalls) || spot.isSome()) {
     // a Line's generalized tool is a 60° V-bit (engraved-patterns.md § Tools); a layer joint's
     // groove a V-bit of its angle (DF185)
     const angle =
       op.kind === 'line'
         ? (op.angle ?? Quantity.parse('60°', { kind: 'angle', defaultUnit: 'deg' }).unwrap())
-        : Quantity.create({
-            kind: 'angle',
-            source: `${Number(op.angle.canonical.toFixed(4))}°`,
-            defaultUnit: 'deg',
-            exact: op.angle.exact,
-            tolerance: None,
-          }).unwrap()
+        : plainAngle(op.kind === 'chamfer' ? op.angle : spot.unwrap())
     for (const size of [...CHAMFER_MILL_STANDARD.sizes[units]].reverse()) {
       const diameter = Quantity.parse(size, { kind: 'length', defaultUnit: 'mm' }).unwrap()
       out.push({

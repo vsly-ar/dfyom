@@ -154,6 +154,33 @@ export function restDependencies(op: Operation): string[] {
   return id === undefined ? [] : [id]
 }
 
+type DrillingOperation = Extract<Operation, { kind: 'drilling' }>
+const isSpotOperation = (o: Operation): o is DrillingOperation =>
+  o.kind === 'drilling' && o.bottom === 'spot'
+
+/** Centres nearer than this (mm) are one. */
+const SAME_CENTRE = 0.01
+
+/**
+ * DF1294: the spots on a hole's centre, from the same face or plane: they guide its drill, so they
+ * come first by default. Doc: docs/modes/plan-v0.1.md#a-spot-with-a-v-bit-df1294
+ */
+function spotDependencies(
+  op: Operation,
+  spots: readonly DrillingOperation[],
+  part: Part,
+): string[] {
+  if (op.kind !== 'drilling' || op.bottom === 'spot' || spots.length === 0) return []
+  const at = (o: DrillingOperation) => [o.center[0].canonical, o.center[1].canonical] as const
+  const [x, y] = at(op)
+  const near = spots.filter((s) => Math.hypot(at(s)[0] - x, at(s)[1] - y) <= SAME_CENTRE)
+  if (near.length === 0) return []
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const approach = (o: DrillingOperation) =>
+    surfacePlane(o.on, byId, part.planes) ?? surfaceDirection(o.on, byId, part.planes)
+  return near.filter((s) => approach(s) === approach(op)).map((s) => s.id)
+}
+
 interface Info {
   readonly op: PlanOperationDTO
   readonly rank: number
@@ -163,8 +190,9 @@ interface Info {
   /** Of them, the plan operations cutting a chamfer's edge. */
   readonly edgeDeps: ReadonlySet<string>
   /**
-   * The roughing plan operation a pattern's pocket follows (DF108): ordered first by the default
-   * and repaired order, never an order finding (the pocket then clears every cell itself).
+   * The roughing plan operation a pattern's pocket follows (DF108) and the spots under a hole
+   * (DF1294): ordered first by the default and repaired order, never an order finding (the pocket
+   * then clears every cell itself).
    */
   readonly rest: ReadonlySet<string>
   /**
@@ -179,6 +207,7 @@ function infos(planOps: readonly PlanOperationDTO[], part: Part): Info[] {
   const owner = new Map<string, string>()
   for (const p of planOps) for (const d of p.designOperationIds) owner.set(d, p.id)
   const toolOf = new Map(planOps.map((p) => [p.id, p.tool]))
+  const spots = part.operations.filter(isSpotOperation)
   return planOps.map((p) => {
     const ops = p.designOperationIds.flatMap((d) => {
       const o = part.operations[index.get(d) ?? -1]
@@ -191,6 +220,11 @@ function infos(planOps: readonly PlanOperationDTO[], part: Part): Info[] {
       for (const d of onDependencies(o)) {
         const q = owner.get(d)
         if (q !== undefined && q !== p.id) deps.add(q)
+      }
+      // DF1294: a hole after the spot on its centre, not an order error
+      for (const d of spotDependencies(o, spots, part)) {
+        const q = owner.get(d)
+        if (q !== undefined && q !== p.id) rest.add(q)
       }
       // DF108: a pattern's pocket after its roughing (rest machining), not an order error
       for (const d of restDependencies(o)) {

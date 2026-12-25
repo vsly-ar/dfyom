@@ -19,6 +19,7 @@ import {
   type Part,
 } from '../design/operation'
 import type { OperationKind } from '../design/part.dto'
+import { SPOT_ANGLE, spotDepth } from '../design/spot'
 import { chamferEdge } from '../design/geometry-input'
 import { chamferTipLimit } from '../design/chamfer-tip-limit'
 import {
@@ -812,6 +813,12 @@ export function holeDepth(
   planes?: Part['planes'],
 ): number {
   if (op.bottom !== 'through' && op.depth.isSome()) return op.depth.unwrap().canonical
+  // DF1294: a spot goes as deep as its cone
+  if (op.bottom === 'spot')
+    return spotDepth(
+      op.diameter.canonical,
+      op.pointAngle.mapOr(SPOT_ANGLE, (q) => q.canonical),
+    )
   const [x, y] = [op.center[0].canonical, op.center[1].canonical]
   const r = op.diameter.canonical / 2
   return materialBelow(op.on, allOps, stock, planes, [
@@ -969,11 +976,14 @@ export function resolveStrategy(
       const op = c.ops[0]
       const depth = op?.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock, c.planes) : 0
       const isDrill = c.tool.mapOr(true, (t) => t.type === 'drill')
+      // DF1294: a V-bit spots, one plunge
+      const spots = c.tool.mapOr(false, (t) => t.type === 'chamferMill')
       const presetStepdown = c.preset.andThen((p) => p.stepdown).map((q) => q.canonical)
       const decrement = mm(s.peckDecrement).unwrapOr(0)
       return {
         kind,
-        cycle: s.cycle ?? (!isDrill ? 'helix' : depth > 3 * D ? 'peck' : 'simple'),
+        cycle:
+          s.cycle ?? (spots ? 'simple' : !isDrill ? 'helix' : depth > 3 * D ? 'peck' : 'simple'),
         peckDepth: mm(s.peckDepth).unwrapOr(D),
         ...(decrement !== 0
           ? { peckDecrement: decrement, minPeck: mm(s.minPeck).unwrapOr(0.25 * D) }
@@ -1594,6 +1604,11 @@ export function strategyIssues(
           bad('finishStepdown', 'fluteLength', 'must be at most the flute length', {
             max: t.fluteLength.canonical,
           })
+      if (t.type === 'chamferMill') {
+        if (r.cycle !== 'simple')
+          bad('cycle', 'toolType', 'a V-bit spots with the simple cycle, one plunge')
+        return
+      }
       const drillCycle = r.cycle !== 'helix'
       if (drillCycle !== (t.type === 'drill'))
         bad(

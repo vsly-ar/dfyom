@@ -645,6 +645,13 @@ function engagementOf(
       }
       return { kind: 'slot' }
     case 'drilling':
+      // DF1294: a spot's V-bit plunges into solid (F10, F12)
+      if (i.tool.type === 'chamferMill')
+        return {
+          kind: 'chamfer',
+          depth: i.chamferDepth ?? 0,
+          plunge: i.chamferPlunge ?? { edgeDiameter: 0 },
+        }
       return i.tool.type === 'drill'
         ? { kind: 'drill' }
         : { kind: 'helix', ap: i.helixPitch ?? 0.25 * D }

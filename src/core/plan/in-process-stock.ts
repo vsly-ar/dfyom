@@ -14,6 +14,7 @@ import type { StockGeometry, Vec2 } from '../geometry/model'
 import { pocketRegion, regionPocket } from '../geometry/outline'
 import { holeRegion, isOpening, openingRegion, slotRegion } from '../geometry/through-depth'
 import { recutUnits } from '../design/already-cut'
+import { isSpot } from '../design/spot'
 import type { Toolpath } from '../toolpath/model'
 import { toolpathTool } from '../toolpath/inputs'
 import {
@@ -224,7 +225,8 @@ export function asCutStamps(
       add(slotRegion(g, stock, port), -g.depth)
     else if (isOpening(g))
       add(openingRegion(g, stock, port), -localStock(direction, stock).thickness)
-    else if (g.kind === 'drilling' && g.bottom.kind !== 'through')
+    // a spot clears no width down to a level (DF1294)
+    else if (g.kind === 'drilling' && g.bottom.kind !== 'through' && !isSpot(g))
       add(holeRegion(g, stock, port), g.onZ - g.bottom.depth, g.onZ)
   }
   return out

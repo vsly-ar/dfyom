@@ -11,6 +11,7 @@ import { chamferEdge } from '../design/geometry-input'
 import { flatDepth, roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
+import { SPOT_ANGLE, spotDepth } from '../design/spot'
 import { edgeRunsOf } from './edge-runs'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
@@ -475,7 +476,9 @@ function evaluated(
           .filter((t) =>
             ops.some(
               (o) =>
-                o.kind === 'drilling' && !helixPlunges(o.diameter.canonical, t.diameter.canonical),
+                t.type !== 'chamferMill' &&
+                o.kind === 'drilling' &&
+                !helixPlunges(o.diameter.canonical, t.diameter.canonical),
             ),
           )
           .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
@@ -737,8 +740,21 @@ function evaluated(
         }
       : {}),
     // DF166 R1: the helix circles' inside-arc feed (F13) at the smallest hole
-    ...(strategy.kind === 'drilling' && holes.length > 0
+    ...(strategy.kind === 'drilling' && holes.length > 0 && t.type !== 'chamferMill'
       ? { boreDiameter: Math.min(...holes) }
+      : {}),
+    // DF1294: F10 at a spot's tip, as deep as the widest one
+    ...(strategy.kind === 'drilling' && holes.length > 0 && t.type === 'chamferMill'
+      ? {
+          chamferDepth: Math.max(
+            0,
+            spotDepth(
+              Math.max(...holes),
+              t.angle.mapOr(SPOT_ANGLE, (q) => q.canonical),
+              t.tipDiameterMm,
+            ),
+          ),
+        }
       : {}),
     // F10 at the deepest point of the cut (plan-v0.4.md P-D)
     ...(strategy.kind === 'chamfer' || strategy.kind === 'line'
