@@ -490,6 +490,17 @@ export function pickPreset(
   return byClass.isSome() ? byClass : find((p) => p.materialClass.isNone())
 }
 
+/**
+ * DF1426: the default stepover of offset rings (mm): half the tool, the widest that clears any
+ * outline (`clearingStep`), so the fewest rings; with a corner radius the flat part, 0.4 D at least.
+ * Doc: docs/plans/proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426
+ */
+export function offsetStepover(tool: Pick<Tool, 'diameter' | 'cornerRadius'>): number {
+  const D = tool.diameter.canonical
+  const flat = D / 2 - tool.cornerRadius.mapOr(0, (r) => r.canonical)
+  return Math.max(0.4 * D, flat)
+}
+
 /** Strategy fallback (stepdown/stepover only), docs/modes/plan-v0.1.md#pass-strategies-v01. */
 function fallback(
   field: 'stepdown' | 'stepover',
@@ -502,7 +513,11 @@ function fallback(
   // AC3: adaptive's optimal load without calculator data: the hobby metal default
   if (field === 'stepover')
     return Some(
-      (i.kind === 'facing' ? 0.75 : i.clearing === 'adaptive' ? ADAPTIVE_FALLBACK_LOAD : 0.4) * D,
+      i.kind === 'facing'
+        ? 0.75 * D
+        : i.clearing === 'adaptive'
+          ? ADAPTIVE_FALLBACK_LOAD * D
+          : offsetStepover(i.tool),
     )
   if (i.kind === 'facing') return i.facingDepth === undefined ? None : Some(i.facingDepth)
   return Some(0.25 * D)
@@ -1049,11 +1064,14 @@ function resolveAtLevel(
   const apScale = Math.min(1, factors.ap)
   const scaleAe = (v: number): number =>
     aeScale === 1 ? v : Math.min(v * aeScale, Math.max(v, LEVEL_STEPOVER_CAP * D))
+  /** DF1426: the rings' default is the widest that clears any outline: never raised. */
+  const ringAe = (v: number): number => Math.min(v, scaleAe(v))
   const plain = engagementOf(i)
   const engagement: Engagement =
     plain.kind === 'stepover' ? { kind: 'stepover', ae: scaleAe(plain.ae) } : plain
   // AC3: an adaptive pass's optimal load comes from the calculator, which scales it itself
   const adaptive = engagement.kind === 'adaptive'
+  const rings = (i.kind === 'pocket' || i.kind === 'profile') && !adaptive
   const base: CuttingInput = {
     tool: i.tool,
     materialClass: i.materialClass,
@@ -1076,7 +1094,7 @@ function resolveAtLevel(
   /** A preset's or the strategy's stepdown or stepover at the level. */
   const leveled = (f: FeedField, r: ResolvedFeed): ResolvedFeed =>
     f === 'stepover'
-      ? { ...r, value: scaleAe(r.value) }
+      ? { ...r, value: (rings && r.source === 'strategy' ? ringAe : scaleAe)(r.value) }
       : // a facing's default stepdown is its depth: one level, kept
         f === 'stepdown' && !(i.kind === 'facing' && r.source === 'strategy')
         ? { ...r, value: r.value * apScale }
@@ -1259,13 +1277,7 @@ function resolveAtLevel(
       source: i.levelSource ?? 'default',
       ...(scale.load === undefined ? {} : { load: scale.load }),
     },
-    ...(adaptive
-      ? adaptiveFeedsOf(
-          fields,
-          i.machine,
-          scaleAe(fallback('stepover', { kind: i.kind, tool: i.tool }).unwrapOr(0.4 * D)),
-        )
-      : {}),
+    ...(adaptive ? adaptiveFeedsOf(fields, i.machine, ringAe(offsetStepover(i.tool))) : {}),
   }
 }
 

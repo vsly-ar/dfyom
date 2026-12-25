@@ -334,17 +334,17 @@ Hardening DF256 (user report 2026-12-07: overshoots of 10, 50 and 999 mm ran a 3
 
 Concentric offset rings from the center outwards; the last ring follows the pocket wall. Adaptive clearing is later.
 
-| Parameter         | Kind   | Default             | Constraints                                                                 |
-| ----------------- | ------ | ------------------- | --------------------------------------------------------------------------- |
-| `stepover`        | length | preset, else 0.4 D  | 0 < s ≤ 0.9 D                                                               |
-| `stepdown`        | length | preset, else 0.25 D | 0 < s ≤ `fluteLength`                                                       |
-| `entry`           | –      | `helix`             | `helix`, `ramp` or `plunge`; falls back in this order when it does not fit  |
-| `helixDiameter`   | length | 0.8 D               | 0 < h; used as min(h, D); that + D + 2 × `finishAllowance` ≤ narrowest size |
-| `rampAngle`       | angle  | 3°                  | 0.5°–30°; also the helix pitch angle                                        |
-| `finishAllowance` | length | 0.2 mm / 0.008″¹    | ≥ 0; 0 = no finishing pass; radial, walls only                              |
-| `finishStepdown`  | length | pocket depth²       | 0 < s ≤ `fluteLength`                                                       |
-| `breakthrough`    | length | 0.5 mm / 0.02″      | ≥ 0; a through pocket only ([patterns P4](patterns.md#implementation-p4))   |
-| `cornerRadius`    | length | 0.25 D (0.5 R)      | ≥ 0; 0 = sharp; corner radius of the roughing rings (DF220 A1, below)       |
+| Parameter         | Kind   | Default                                                                                                   | Constraints                                                                 |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `stepover`        | length | preset, else 0.5 D ([DF1426](../plans/proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426)) | 0 < s ≤ 0.9 D                                                               |
+| `stepdown`        | length | preset, else 0.25 D                                                                                       | 0 < s ≤ `fluteLength`                                                       |
+| `entry`           | –      | `helix`                                                                                                   | `helix`, `ramp` or `plunge`; falls back in this order when it does not fit  |
+| `helixDiameter`   | length | 0.8 D                                                                                                     | 0 < h; used as min(h, D); that + D + 2 × `finishAllowance` ≤ narrowest size |
+| `rampAngle`       | angle  | 3°                                                                                                        | 0.5°–30°; also the helix pitch angle                                        |
+| `finishAllowance` | length | 0.2 mm / 0.008″¹                                                                                          | ≥ 0; 0 = no finishing pass; radial, walls only                              |
+| `finishStepdown`  | length | pocket depth²                                                                                             | 0 < s ≤ `fluteLength`                                                       |
+| `breakthrough`    | length | 0.5 mm / 0.02″                                                                                            | ≥ 0; a through pocket only ([patterns P4](patterns.md#implementation-p4))   |
+| `cornerRadius`    | length | 0.25 D (0.5 R)                                                                                            | ≥ 0; 0 = sharp; corner radius of the roughing rings (DF220 A1, below)       |
 
 ¹ 0.5 mm / 0.02″ on softwood and hardwood stock; ² at most the flute length (and 2 × D on softwood and hardwood stock); both [Finishing defaults](#finishing-defaults-hardening-df75-df76).
 
@@ -380,16 +380,16 @@ What a spot is and its limits: [design.md](design.md#spot-df1294).
 
 ### Profile with tabs
 
-| Parameter         | Kind   | Default             | Constraints                            |
-| ----------------- | ------ | ------------------- | -------------------------------------- |
-| `stepdown`        | length | preset, else 0.25 D | 0 < s ≤ `fluteLength`                  |
-| `stepover`        | length | preset, else 0.4 D  | 0 < s ≤ D; only when `slotWidth` > D   |
-| `entry`           | –      | `ramp`              | `ramp` (along the contour) or `plunge` |
-| `rampAngle`       | angle  | 3°                  | 0.5°–30°                               |
-| `breakthrough`    | length | 0.5 mm / 0.02″      | ≥ 0; below `stock.bottom`              |
-| `finishAllowance` | length | 0.2 mm / 0.008″¹    | ≥ 0; 0 = no finishing pass             |
-| `finishStepdown`  | length | cut depth²          | 0 < s ≤ `fluteLength` (DF76)           |
-| `cornerRadius`    | length | 0.25 D (0.5 R)      | ≥ 0; 0 = sharp; rough passes (DF220)   |
+| Parameter         | Kind   | Default                                                                                                   | Constraints                            |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `stepdown`        | length | preset, else 0.25 D                                                                                       | 0 < s ≤ `fluteLength`                  |
+| `stepover`        | length | preset, else 0.5 D ([DF1426](../plans/proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426)) | 0 < s ≤ D; only when `slotWidth` > D   |
+| `entry`           | –      | `ramp`                                                                                                    | `ramp` (along the contour) or `plunge` |
+| `rampAngle`       | angle  | 3°                                                                                                        | 0.5°–30°                               |
+| `breakthrough`    | length | 0.5 mm / 0.02″                                                                                            | ≥ 0; below `stock.bottom`              |
+| `finishAllowance` | length | 0.2 mm / 0.008″¹                                                                                          | ≥ 0; 0 = no finishing pass             |
+| `finishStepdown`  | length | cut depth²                                                                                                | 0 < s ≤ `fluteLength` (DF76)           |
+| `cornerRadius`    | length | 0.25 D (0.5 R)                                                                                            | ≥ 0; 0 = sharp; rough passes (DF220)   |
 
 Tabs so close that the tool stays up between them: `plan.tabsMerge` ([design.md](design.md#tabs-that-merge-df811)).
 

@@ -121,14 +121,16 @@ describe('the user’s aluminium pocket (DF241)', () => {
     // DF272: the walls entry −5.0 s; DF165: 2256.4 → 2237.1 s (the rings' laps over cleared
     // material and the light last ring feed by their engagement); M11: 2237.1 → 2248.9 s (the
     // machine without acceleration timed at ASSUMED_ACCELERATION)
-    expect(tp.stats.estimatedSeconds).toBeCloseTo(2248.9, 0)
+    // DF1426: → 1919.3 s (rings 0.5 D apart)
+    expect(tp.stats.estimatedSeconds).toBeCloseTo(1919.3, 0)
     expect(tp.stats.estimatedSeconds).toBeLessThan(0.9 * 2572.8)
   }) // plans and streams a 27-level pocket
   it('the region: lifts only where an island blocks the way, 5 % faster', async () => {
     const { tp, lines } = await aluPocket('region')
     expect(lines.filter((l) => l === 'G0 Z2')).toHaveLength(31)
     // DF165: 2549.7 → 2491.4 s (feed by engagement); M11: → 2525.9 s (ASSUMED_ACCELERATION)
-    expect(tp.stats.estimatedSeconds).toBeCloseTo(2525.9, 0)
+    // DF1426: → 2059.5 s
+    expect(tp.stats.estimatedSeconds).toBeCloseTo(2059.5, 0)
     expect(tp.stats.estimatedSeconds).toBeLessThan(0.96 * 2672.4)
   })
 })

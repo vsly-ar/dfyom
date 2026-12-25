@@ -1,10 +1,10 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP1 to OP4 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP1 to OP4 built, OP6 without its UI 2026-12-25, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
-**In short.** For the measured slope the best plan is the user's first one: whole layers from the top, entered from the open low side, staying down. What was missing is the choice of layer depth and width by time, counting the V-bit finish with the roughing. That choice at the machine's proven load takes the case from about 4.7 to 2.9 minutes (estimate); staying down at the level adds a few seconds. Starting at the bottom at full height is slower there at equal cutting force, and overloads the tool 2.5 times where it is faster; in softer materials it pays ([OP4](#the-other-two-orders-op4)). An exhaustive search over a quick estimate finds the choice in under half a second; Bayesian optimisation is kept for the optional longer search, where each trial is a generated toolpath.
+**In short.** For the measured slope the best plan is the user's first one: whole layers from the top, entered from the open low side, staying down. What was missing is the choice of layer depth and width by time, counting the V-bit finish with the roughing. That choice at the machine's proven load takes the case from about 4.7 to 2.9 minutes (estimate); staying down at the level adds a few seconds. Starting at the bottom at full height is slower there at equal cutting force, and overloads the tool 2.5 times where it is faster; in softer materials it pays ([OP4](#the-other-two-orders-op4)). An exhaustive search over a quick estimate finds the choice in under half a second; The optional longer search generates each trial; there a plain search did as well as Bayesian optimisation, which is not built ([OP6](#optimize-op6)).
 
 ## The measured case
 
@@ -180,7 +180,7 @@ A candidate that breaks one is dropped, whatever its time. Cheap tests first:
 **Recommended:**
 
 1. **Always on: enumerate on the estimate, generate the winner.** The estimate counts passes from each level's region (area, farthest distance from what stands), so it works for any outline. If the toolpath breaks a limit, the next one is taken, at most 3, then today's pair. It never gives a slower path than today's pair by the same estimate.
-2. **On request: the longer search.** It generates real toolpaths and times them. It starts with the estimate's best eight, then Bayesian optimisation proposes the next trials for depth, width and split, and 2-opt handles orders. It ships with that part only if it beats "the estimate's next best" on the reference parts at the same number of trials; the user's idea is sound, and this is where it can earn its place.
+2. **On request: the longer search** (as planned; what was measured and built is in [Optimize](#optimize-op6)). It generates real toolpaths and times them. It starts with the estimate's best eight, then Bayesian optimisation proposes the next trials for depth, width and split, and 2-opt handles orders. It ships with that part only if it beats "the estimate's next best" on the reference parts at the same number of trials; the user's idea is sound, and this is where it can earn its place.
 
 **Behaviour**
 
@@ -190,7 +190,7 @@ A candidate that breaks one is dropped, whatever its time. Cheap tests first:
 - **Cache.** Trials go through the [toolpath cache](../architecture/workers.md#toolpath-cache) by input hash, under a trial plan's key as [roughing suggestions](../modes/rough-suggestion.md#generating-the-best-one) do.
 - **Entered values win.** A stepdown, stepover or order the user entered is fixed; only the rest is searched. [DF1143](../modes/plan-v0.1.md#a-slow-stepdown-df1143)'s hint tells the user what an entered stepdown costs.
 - **Start and gain.** Automatic values say why in their (i): "Fastest of 1347 within the load". **Optimize** on an operation starts the longer search as a job with progress and Cancel. The result reads **2 min 54 s → 2 min 31 s** with **Apply** and the reasons (passes, lifts, load) behind (i). Apply stores the chosen values on the pass, one undo step, so later generations need no search.
-- **Agents:** an option on `plan.toolpath.generate`, no new tool.
+- **Agents:** [a job of its own](#optimize-op6), not listed in `tools/list`.
 
 ## Depth and width by time (OP1)
 
@@ -309,6 +309,81 @@ Looked at 2026-12-22 for OP5, no code:
 - **A helical bore with a small tool** (Ø1.55 mm in aluminium). The centre's feed is already the full planned chip at the wall ([F13](../architecture/feeds-speeds.md#small-tool-bores-hardening-df166)), and the pitch (about 0.15 mm per turn) is above the depth the same tool is rated for in a slot (about 0.1 mm). Faster or steeper is over the rating.
 - **A profile in a full-width slot.** Its 28 equal levels of 0.364 mm use the rated slot depth of 0.373 mm, with no thin extra level. Time comes only from air ([DF1179](../architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179)), a higher proven rating, or a wider slot cut from the side, which is parked under [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).
 
+## Offset rings half the tool apart (DF1426)
+
+Measured for OP6: the default stepover of offset rings was 0.4 D without a reason. Half the tool is the widest step that clears any outline ([plan-v0.3.md](../modes/plan-v0.3.md)), and the rings are rated as a full slot whatever their stepover, so a wider step costs no load, only fewer rings.
+
+**Rule** (`offsetStepover` in `core/plan/feeds.ts`): the default stepover of offset rings, in pockets and widened slots, is 0.5 D; with a corner radius the flat part of the tool, 0.4 D at least. A raised feed level never widens it. Presets, entered values, facings and adaptive clearing stay.
+
+| 14 flat pockets, Ø 6 | Median | Best  | Worst |
+| -------------------- | ------ | ----- | ----- |
+| Aluminium            | −14 %  | −24 % | +1 %  |
+| Hardwood             | −11 %  | −19 % | +1 %  |
+
+In the tests of real cases: the user's aluminium pocket 2249 → 1919 s, with a lobe and an island 2526 → 2059 s, and the cavity of [rough-suggestion.md](../modes/rough-suggestion.md) with its Ø 1/8" tool alone 4550 → 3627 s.
+
+A 60 × 40 and a 40 × 23 mm pocket leave the same surface as at 0.4 D on a 0.1 mm height field, and no rapid meets material. Tests: `optimize-job.test.ts`, `feeds.test.ts`.
+
+## Optimize (OP6)
+
+### Measured first
+
+50 cases on the 3000/3000/800 mm/min machine, end mill Ø 6 (rests Ø 4 after Ø 6), auto mode: 28 flat pockets (closed, round, open, L, island, dumbbell), 6 rests, 16 slopes with their V-bit finish, half in aluminium and half in hardwood. Times are generated toolpaths by the planner model: roughing, clearing, walls and slope finish. A grid of 72 to 178 toolpaths per case stands for the best there is. Gains are against the automatic choice **after** [DF1426](#offset-rings-half-the-tool-apart-df1426).
+
+| Gain of the built search, median / best    | Aluminium   | Hardwood    |
+| ------------------------------------------ | ----------- | ----------- |
+| Flat pockets (28)                          | 19 % / 42 % | 13 % / 37 % |
+| Rests, roughing included (6)               | 13 % / 20 % | 0 % / 0 %   |
+| Slopes open at a side (10), from the rings | 32 % / 42 % | 23 % / 36 % |
+| Slopes closed all round, rings (6)         | 8 % / 9 %   | 3 % / 16 %  |
+| **All 50**                                 | 14 % / 42 % | (both)      |
+
+Open slopes gain most because the default clearing is rings; the note [`slopeAdaptive`](#checked-by-generated-time-df1159) already offers adaptive there. With adaptive entered, the search still finds 0–12 %.
+
+Over the 28 flat pockets at equal trials, median and best gain:
+
+| Trials | Plain search (built)   | Shortlist by an estimate | Bayesian optimisation | Best of the grid |
+| ------ | ---------------------- | ------------------------ | --------------------- | ---------------- |
+| 8      | –                      | 0 % / 38 %               | 12 % / 41 %           |                  |
+| 16     | 15 % / 42 % (up to 20) | 12 % / 38 %              | 16 % / 42 %           | 16 % / 42 %      |
+| 24     | the same               | 13 % / 39 %              | 16 % / 42 %           |                  |
+
+The search ends by itself after 14 trials (median). On 14 slopes it reaches what Bayesian optimisation and the grid reach (sides 28 %, rings 8 % against 7 %). The other methods were run on the grid's values, without the checks.
+
+- **It pays**, far beyond the guess of 5 %, but not everywhere: 11 of 50 cases gain nothing.
+- **Bayesian optimisation is not built.** It finds no more than the plain search, which is simpler. Most gains come from switches (the other clearing, a ramp), which a model of smooth curves does not help with. The estimate's shortlist is the weakest: it does not see those switches.
+- **What gains:** rings wider than half the tool in plain rectangles (0.65 D) and circles (0.8 D and more), where they still clear all; a ramp in place of the helix in pockets with several parts; adaptive clearing in narrow pockets and rests. Order by region gave nothing, the helix diameter 3 % at most.
+- **CPU:** 1.0 s per trial (median; up to 14 s), checks included.
+- Three gains are too regular to need a button and are planned as automatic choices: DF1427 (wider rings), DF1428 (ramp), DF1429 (clearing) in [hardening](hardening.md#intake-user-feedback-goes-here).
+
+### The search
+
+`searchCut` (`core/plan/cut-search.ts`), pure: one value at a time from the best so far, coarse steps before fine ones. No random numbers and no clock, so the same pocket gives the same result.
+
+1. The other clearing at its automatic values.
+2. For each clearing, the quicker first: the ramp; the stepover (rings 0.65, 0.8, 0.9 D, until a wider one changes nothing; adaptive 0.39 D, then steps of 0.08, 0.04, 0.02 D between 0.05 and 0.5 D); on a slope, levels at 0.75, 0.54 and 0.36 of the depth; the entry once more.
+
+At most 24 trials unless asked otherwise.
+
+- **Entered values stay**, and the pair of a preset ([OQ1](#questions-for-the-user)): then only the entry is tried. An entered feed fixes the pair too. The calculator rates stepdown and feed at every stepover tried, with every limit; the search never goes deeper than that.
+- **Every trial is the plan with the update applied**, by `plan.operation.update` itself, on a copy. One that would become the best also passes the plan's checks: links, material, holder, workholding, what stays uncut. One new error, warning or uncut place refuses it. So the best kept is always a checked one.
+- **Only a pocket with a clearing pass of its own**, not marked as cut. A pass shared with other operations is refused: its values would change them too.
+- **Not searched:** order of the pieces and entry side (measured without gain, or no plan value for it), tools.
+
+### The job
+
+`plan.operation.optimize` (`core/plan/optimize-job.ts`): a job with progress and pause that changes no document. The result has the seconds before and after, the trials, how many quicker ones a check refused, and `apply`: the arguments for `plan.operation.update`, one undo step, or null under 1 % of gain. Abort keeps the best so far ([ready](../architecture/commands.md#ready-before-finished)); an edit of the plan ends it without `apply`.
+
+It is a job of its own and not an option of `plan.toolpath.generate`, as first planned: its result is another one, and generating also runs by itself.
+
+Tests: `cut-search.test.ts`, `optimize-job.test.ts`.
+
+### In the app (next slice, not built)
+
+- **Optimize** in the operation's card, next to its time; off with the reason in its tooltip where the job refuses. Running it shows progress, the best time so far and **Cancel** (keeps the best).
+- The result: **2 min 54 s → 2 min 31 s** with **Apply** and **Discard**; behind (i) what changes (clearing, entry, stepover, stepdown) and how many trials were refused. No gain: "Already the quickest of 14".
+- Apply runs the job's `apply` and generates; an edit of the plan takes the result away.
+
 ## Patents
 
 No legal conclusions here; the owner decides, as in [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).
@@ -330,7 +405,7 @@ Case times are roughing + finish of one pocket. **Estimates:** the model × 1.26
 | OP3   | DF1152 | The walls pass only on vertical walls                                                                                                                                                | No walls section on the case; a closed slope keeps its three walls; the surface after the finish within the scallop                                                         | 155 s (63 s less for the program that ran)          |
 | OP4   | DF1153 | **Done 2026-12-23** ([notes](#the-other-two-orders-op4)). Orders B and C as candidates                                                                                               | A shallow slope takes B, the case A; reach and holder limits; B refused with a closed low side                                                                              | 155 s (C or B not better here)                      |
 | OP5   | DF1154 | The same chooser for flat pockets ([adaptive ones built](#flat-pockets-by-time-df1177), DF1177), facings and rests: pair, entry side, order of pieces; DF1065's choice moves into it | Reference parts: none slower, oracles clean                                                                                                                                 | 3555 → 2549 s on four flat pockets                  |
-| OP6   | DF1155 | The longer search with **Optimize**                                                                                                                                                  | Same result twice; cancel keeps the best; better than the shortlist at equal trials, else shipped without Bayesian optimisation                                             | up to 5 % (a guess)                                 |
+| OP6   | DF1155 | The longer search with **Optimize**                                                                                                                                                  | Same result twice; cancel keeps the best; better than the shortlist at equal trials, else shipped without Bayesian optimisation                                             | [Measured](#optimize-op6); UI left                  |
 | OP7   | DF1156 | Both ways for side passes, after DF1044                                                                                                                                              | Conventional width ≤ the proven one; no link between passes                                                                                                                 | about 150 s at half width, 135 s at full            |
 
 From 34 min for the roughing that ran to about 2 min for the roughing after OP2: some 17 times faster, not 100. The limit is the proven removal rate (48 s of cutting) and the machine's 3000 mm/min on the way back.
