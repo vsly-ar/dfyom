@@ -1,8 +1,10 @@
 # What comes next
 
-Status: accepted (order set by the user 2026-12-13) · Last updated: 2026-12-24
+Status: accepted (order set by the user 2026-12-13) · Last updated: 2026-12-25
 
 The one page to read for the order of work. It holds stages and order only; details and status of single items live in the linked plans. Update it when a stage starts, finishes or changes place.
+
+**Now: [alpha 0.7](alpha.md)** (accepted 2026-12-25). Its stages come before those below, which wait until it is released, unless the alpha plan names their items.
 
 ## Where we are
 
