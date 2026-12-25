@@ -63,6 +63,7 @@ import { resolveHolder } from '../library/holder'
 import { envelopeOf } from './holder-envelope'
 import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
+import { keepGeneratedPath } from './cut-path'
 import { contentKey, toolpathId } from './content-key'
 import { toGeneratorInputs } from './inputs'
 import { capToolFeeds } from './tool-cap'
@@ -515,7 +516,10 @@ function toolCapped(
  * DF1157: whether an operation's setup is trusted: the app's mode, not tilted, no unmodelled clamp
  * stated. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
  */
-const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean =>
+export const trustedInput = (
+  cache: Pick<ToolpathCache, 'trustSetup'>,
+  input: PlanOperationInput,
+): boolean =>
   cache.trustSetup && input.setup.tilt === undefined && !input.inputHash.endsWith(CLAMPS_STATED)
 
 /**
@@ -611,6 +615,7 @@ async function cachedOrGenerated(
     )
     if (trimmed.isErr()) return trimmed
     const capped = toolCapped(cache, input, request.unwrap(), trimmed.unwrap())
+    keepGeneratedPath(capped, generated)
     cache.set(input.planId, input.planOperationId, input.inputHash, capped)
     return Ok({ toolpath: capped, status: 'generated' })
   }
@@ -651,6 +656,7 @@ async function cachedOrGenerated(
     toolpath = tagPasses(tp.unwrap(), passes, input.strategy.kind)
     cache.keepContent(key, toolpath)
   }
+  const made = toolpath
   // SM-13: the air the truth before it proves re-linked (not a pass cut from its seed: that one
   // knows it)
   if (!seededPass) {
@@ -663,6 +669,7 @@ async function cachedOrGenerated(
   }
   // DF860: last, so nothing scaled after the feeds' resolution runs above the tool's caps
   toolpath = toolCapped(cache, input, req, toolpath)
+  keepGeneratedPath(toolpath, made)
   cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
   return Ok({ toolpath, status: known === undefined ? 'generated' : 'cached' })
 }

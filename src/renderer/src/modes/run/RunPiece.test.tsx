@@ -88,6 +88,23 @@ describe('the same piece or a new one (DF694)', () => {
     await waitFor(() => expect(d.queryByText('Work zero differs from the run')).toBeNull())
   })
 
+  it('cut by an earlier version (DF1121): said, and the operator can say it is cut', async () => {
+    const t = await renderRun()
+    t.machine.cutChanged = 'Facing 1'
+    const { d, second } = await resume(t)
+    await piece(d)
+    const said = 'Facing 1 counts as not cut: its toolpath changed with the app'
+    expect(await d.findByText(said)).toBeVisible()
+    expect(d.getByRole('button', { name: 'Resume run' })).toBeEnabled()
+    await expectNoAxeViolations()
+    const box = d.getByRole('checkbox', { name: 'Everything before this start is cut' })
+    expect(box).not.toBeChecked()
+    await t.user.click(box)
+    await waitFor(() => expect(d.queryByText(said)).toBeNull())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: second, piece: 'cut' })
+    expect(box).toBeChecked()
+  })
+
   it('New piece: the advice, Start stays disabled; it stays chosen at another start', async () => {
     const t = await renderRun()
     const { d, first, second, setup } = await resume(t)

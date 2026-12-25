@@ -33,7 +33,8 @@ export function PieceChoice(): React.JSX.Element {
 
 /**
  * DF1186: "Everything before this start is cut": the operator's word where the record cannot tell
- * (shown when the start is refused for it, never ticked at first, for this start only).
+ * (shown when the start is refused for it, never ticked at first, for this start only). DF1121:
+ * also where the start is allowed, but counts an operation of an earlier app version as not cut.
  * Doc: docs/modes/run-operations.md#start-anyway-hardening-df1186
  */
 function EarlierCut(): React.JSX.Element | null {
@@ -47,11 +48,20 @@ function EarlierCut(): React.JSX.Element | null {
         (i) => i.rule === 'earlierUnfinished' || typeof i.params?.['after'] === 'string',
       ),
   )
+  const changed = useRun((s) =>
+    s.preflightCheck.state === 'done' ? s.preflightCheck.cutChanged : undefined,
+  )
   const said = piece === 'cut'
+  const names = changed === undefined || changed.length === 0 ? undefined : changed.join(', ')
   // a new piece has nothing cut in it
-  if (piece === 'new' || (!said && !refused)) return null
+  if (piece === 'new' || (!said && !refused && names === undefined)) return null
   return (
     <div data-earlier-cut="">
+      {names === undefined ? null : (
+        <p className={styles['hint']}>
+          <TruncatedText>{m.cutChanged(names)}</TruncatedText>
+        </p>
+      )}
       <LabelInfo label={runMessages.about(m.allCut)} info={runTip('piece', m.allCutHint)}>
         <Checkbox
           label={m.allCut}

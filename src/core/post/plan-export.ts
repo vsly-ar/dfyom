@@ -94,6 +94,8 @@ import type { PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
 import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
+import { ranMoves } from '../run/moves-now'
+import type { RanMoves } from '../run/ran-moves'
 import { travelBox } from '../run/grbl/envelope'
 import { holdsTool, spindleToolKey, type ToolInSpindle } from '../run/spindle-tool'
 import { cachedSetupLinks, linkSettings } from '../plan/setup-links'
@@ -294,6 +296,11 @@ export interface PlanExport extends ProgramExport {
    * section of it is left, and its passes.
    */
   cutBeforeStart(line?: number): { readonly operationId: string; readonly ids: readonly string[] }[]
+  /**
+   * DF1121: the plan's own toolpath of each operation of the setup, as the run record keeps it (not
+   * the one made without an unproven operation: the plan's says which version of the app cut).
+   */
+  ranMoves(): Readonly<Record<string, RanMoves>>
 }
 
 const neverAborted = new AbortController().signal
@@ -699,8 +706,12 @@ export async function exportPlan(
       .map((b) => label(b.input.planOperationId))
     return [...new Set(named.length > 0 ? named : any)]
   }
+  // DF1121: finished, but by a toolpath of an earlier version of the app
+  const changed = new Set([...(opts.earlier?.changed ?? [])].map(label))
   const whereUnfinished = (names: readonly string[]): string =>
-    names.length === 0 ? '' : ` where ${unfinishedAdvice(names)}`
+    names.length === 0
+      ? ''
+      : ` where ${unfinishedAdvice(names)}${changedToolpath(names.filter((n) => changed.has(n)))}`
   // the same for a client's own words (the pre-flight's "Earlier operation not finished")
   const afterOf = (names: readonly string[]) =>
     names.length === 0 ? {} : { after: names.join(', ') }
@@ -1301,7 +1312,7 @@ export async function exportPlan(
         const refuse = (i: number, on: string) =>
           fail(
             'plan.check',
-            `${generated[i]!.label} counts on ${on}, which is not known to be finished: start at the operation ${generated[at]!.label} instead of a line`,
+            `${generated[i]!.label} counts on ${on}, which is not known to be finished: start at the operation ${generated[at]!.label} instead of a line${changedToolpath(changed.has(on) ? [on] : [])}`,
             {
               where,
               data: { planId, setupId: setup.id, line },
@@ -1348,6 +1359,13 @@ export async function exportPlan(
         if (i !== undefined) return refuse(i, missing([i], stands, cuts)[0] ?? UNKNOWN_OPERATION)
         return inStandingStock(among, stands, cuts, over)
       },
+      ranMoves: () =>
+        Object.fromEntries(
+          planned.ops.map((x, i) => [
+            x.planOperationId,
+            ranMoves(cache.unwrap(), x, planned.generated[i]!.toolpath),
+          ]),
+        ),
       cutBeforeStart: (line?: number) => {
         // as `startAtLine`: a line of no operation is the next one's
         const at =
@@ -1582,6 +1600,7 @@ function exportDrawnOnly(
     cutEdges: [],
     // a line inside the laser's part is refused by Run's head change check (headOrder)
     startAtLine: () => Ok(undefined),
+    ranMoves: () => ({}),
     cutBeforeStart: () =>
       plan.setups
         .slice(0, setupIndex)
@@ -1731,6 +1750,12 @@ function unfinishedAdvice(labels: readonly string[]): string {
   const one = names.length === 1
   return `${names.join(', ')} ${one ? 'is' : 'are'} not known to be finished: start at ${names[0]}, or mark ${one ? 'it' : 'them'} as already cut`
 }
+
+/** DF1121: why what a run finished does not count. */
+export const changedToolpath = (labels: readonly string[]): string =>
+  labels.length === 0
+    ? ''
+    : `. The last run cut ${[...new Set(labels)].join(', ')} by the toolpath of an earlier version of the app; it is another one now`
 
 /** The sections of a setup in its machining order, and what is cut before each (DF691). */
 class SectionOrder {

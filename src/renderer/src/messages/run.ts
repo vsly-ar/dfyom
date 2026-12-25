@@ -2717,6 +2717,8 @@ export const runMessages = {
     new: 'New piece',
     /** DF1186: the operator's word instead of the record ("start anyway"). */
     allCut: 'Everything before this start is cut',
+    /** DF1121: what the last run finished by a toolpath the plan no longer has. */
+    cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
     allCutHint:
       'DFYOM does not know that the earlier operations are finished. Tick this when you know they are cut in the clamped piece: the run then starts here as planned. If they are not cut, the tool goes into material too deep or at rapid speed. For this start only.',
     info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',

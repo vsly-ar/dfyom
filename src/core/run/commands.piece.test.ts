@@ -535,6 +535,82 @@ describe('starting past operations after a restart (DF1186)', () => {
     expect(statuses(t)).toEqual(['done', 'done'])
   })
 
+  // docs/modes/run-operations.md#the-toolpath-that-ran-hardening-df1121
+  it('restarted: as another version of the app cut it, refused until said to be cut; as it was before the record knew, proven (DF1121)', async () => {
+    const t = await facedPocket()
+    const [facing, pocket] = t.s
+      .plan(t.planId)
+      .setups.at(-1)!
+      .operations.map((o) => o.id)
+    await connect(t, 'virtual')
+    await start(t, {}, pocket)
+    const launched = relaunch(t)!
+    const { operations } = launched.operations!
+    expect(operations.every((e) => e.moves !== undefined)).toBe(true)
+    type Entries = typeof operations
+    const restore = (entries: Entries) => {
+      forget(t)
+      t.client.restoreLaunch({
+        ...launched,
+        operations: { ...launched.operations!, operations: entries },
+      })
+    }
+    const at = { from: pocket, piece: 'same' }
+    restore(operations)
+    expectOk(await check(t, at))
+    restore(operations.map(({ moves: _, ...e }) => e))
+    expectOk(await check(t, at))
+
+    restore(
+      operations.map((e) =>
+        e.id === facing ? { ...e, moves: { ...e.moves!, path: 'another', served: 'another' } } : e,
+      ),
+    )
+    const e = expectErrCode(await check(t, at), 'plan.check')
+    expect(e.message).toContain('start at Facing 1')
+    expect(e.message).toContain('The last run cut Facing 1 by the toolpath of an earlier version')
+    expect(e.issues[0]).toMatchObject({ rule: 'earlierUnfinished', params: { after: 'Facing 1' } })
+    expectErrCode(await start(t, at), 'plan.check')
+    // the record is as it was, and the operator can say it is cut: kept without a toolpath
+    expect(statuses(t)).toEqual(['done', 'stopped'])
+    expectOk(await check(t, { ...at, piece: 'cut' }))
+    await start(t, { ...at, piece: 'cut' }, pocket)
+    const { stands } = t.status().operationRecord!
+    expect(stands?.map((s) => [s.operationId, s.moves])).toEqual([[facing, undefined]])
+    expectOk(await check(t, at))
+  })
+
+  it('an allowed start past one another version cut says so (DF1121)', async () => {
+    const t = await twoPockets()
+    const [first, second] = t.s
+      .plan(t.planId)
+      .setups.at(-1)!
+      .operations.map((o) => o.id)
+    await connect(t, 'virtual')
+    await start(t, {}, second)
+    const launched = relaunch(t)!
+    t.client.restoreLaunch({
+      ...launched,
+      operations: {
+        ...launched.operations!,
+        operations: launched.operations!.operations.map((e) => ({
+          ...e,
+          moves: { ...e.moves!, path: 'another' },
+        })),
+      },
+    })
+    const said = async (args: object) =>
+      (
+        expectOk(await check(t, args)) as { warnings?: { rule: string; planOperationId: string }[] }
+      ).warnings
+        ?.filter((w) => w.rule === 'cutChanged')
+        .map((w) => w.planOperationId) ?? []
+    expect(await said({ from: second })).toEqual([first])
+    expect(await said({ from: second, piece: 'cut' })).toEqual([])
+    // it cuts them all again
+    expect(await said({})).toEqual([])
+  })
+
   it('“cut” starts where nothing is known, at a line and at the operation, as planned', async () => {
     const t = await facedPocket()
     const [facing, pocket] = t.s.plan(t.planId).setups.at(-1)!.operations

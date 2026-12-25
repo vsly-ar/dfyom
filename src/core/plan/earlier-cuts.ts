@@ -11,6 +11,11 @@ export interface EarlierCuts {
   readonly proven: ReadonlySet<string>
   /** DF1186: the operator says everything before the start is cut (`piece: 'cut'`). */
   readonly all?: true | undefined
+  /**
+   * DF1121: operations finished by another toolpath than the plan's now, with the same inputs (an
+   * earlier version of the app): not in `proven`; the refusal says so.
+   */
+  readonly changed?: ReadonlySet<string>
 }
 
 /** Whether a plan operation of an earlier setup is proven finished, or said to be. */

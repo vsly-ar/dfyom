@@ -399,6 +399,8 @@ export type PreflightCheck =
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
       /** DF1234: the X/Y work zero moved since the last run cut this piece. */
       readonly zeroMoved?: ZeroMoved | undefined
+      /** DF1121: operations before the start that an earlier version of the app cut by another path. */
+      readonly cutChanged?: readonly string[] | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
@@ -3135,6 +3137,7 @@ export function createRunStore(
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
           zeroMoved?: ZeroMoved
+          warnings?: { rule?: string; params?: Record<string, unknown> }[]
           laserFile?: true
           laser?: LaserFactsView
         }
@@ -3150,6 +3153,9 @@ export function createRunStore(
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
             zeroMoved: value.zeroMoved,
+            cutChanged: value.warnings?.flatMap((w) =>
+              w.rule === 'cutChanged' ? [String(w.params?.['label'] ?? '')] : [],
+            ),
             laserFile: value.laserFile,
             laser: value.laser,
           },
