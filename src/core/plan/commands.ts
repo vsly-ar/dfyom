@@ -1774,7 +1774,7 @@ function updatePassZRef(
   return Ok(undefined)
 }
 
-const operationUpdate = defineCommand({
+export const operationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.operation.update',
   summary:
@@ -3636,7 +3636,7 @@ const SetupLinksSchema = z.object({
     .nullable(),
 })
 
-const warningList = defineQuery({
+export const warningList = defineQuery({
   name: 'plan.warning.list',
   summary:
     'List the checks of a plan: tool, feeds and order errors (they block toolpaths), machine and calculator warnings.',

@@ -59,6 +59,7 @@ import { projectSave, projectSettingsUpdate } from '../project/commands'
 import { VARIABLE_COMMANDS, VARIABLE_QUERIES } from '../design/variable-commands'
 import { toolpathApplyJob } from '../toolpath/apply-job'
 import { toolpathGenerateJob, toolpathGet } from '../toolpath/generate'
+import { operationOptimize } from '../plan/optimize-job'
 import { planExport } from '../post/plan-export'
 import { MANUAL_RUN_COMMANDS, PLAN_RUN_QUERIES, RUN_COMMANDS, RUN_QUERIES } from '../run/commands'
 import { LIFECYCLE_COMMANDS, LIFECYCLE_QUERIES } from '../project/lifecycle'
@@ -115,6 +116,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...SOURCE_COMMANDS,
   ...PLAN_COMMANDS,
   toolpathGenerateJob,
+  operationOptimize,
   planExport,
   ...RUN_COMMANDS,
 ]
