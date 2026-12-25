@@ -10,7 +10,7 @@
  * Doc: docs/modes/reference-tools.md#3-compare
  */
 import { z } from 'zod'
-import { Err, Ok, type AppResult } from '../../shared/result'
+import { collect, Err, Ok, type AppResult } from '../../shared/result'
 import type { Steps } from '../workers/steps'
 import { DIRECTIONS, faceFrame, localStock, type Direction, type StockSize } from '../geometry/face'
 import {
@@ -23,6 +23,7 @@ import {
 } from '../geometry/model'
 import type { Solid, SolidKernel, SolidPort } from '../geometry/solid-port'
 import { arcRadius, regionLoops } from '../geometry/2d/model'
+import { volumesInBoxes } from './mesh-boxes'
 import { MeshBvh } from './mesh-distance'
 
 /** Default threshold: pieces whose `maxDev` is under it are noise (facet chords, rounding), mm. */
@@ -1355,6 +1356,7 @@ const CUT_VOLUME = 0.02
  * (a film of 2.5 mm³ became 17.5 mm³). Then it is cut out of the result and taken from the
  * connected solids there: to take all of them apart costs their number times the size of the
  * whole mesh, so only those in its box. One with a void is not among them, and stays as it was.
+ * `other`: the way that is not the first choice comes first (`leftOf`).
  */
 function pieceSolidOf(
   s: SolidPort,
@@ -1365,6 +1367,7 @@ function pieceSolidOf(
   whole: Box,
   isOwnTriangle: (t: number) => boolean,
   isOwnOriginal: (original: number) => boolean,
+  other: boolean,
 ): AppResult<PieceSolid> {
   const { positions: p, indices: ix } = m
   const build = (): AppResult<PieceSolid> =>
@@ -1393,7 +1396,7 @@ function pieceSolidOf(
     return x.isOk() && fits(x.unwrap(), SAME_VOLUME * v)
   }
   // most of the result is as soon cut out of it as built
-  const most = 2 * tris.length > ix.length / 3
+  const most = 2 * tris.length > ix.length / 3 !== other
   if (!most && built()) return Ok(nearest!.piece)
   const cut = s
     .reserveOriginalId()
@@ -1446,7 +1449,7 @@ function pieceRegions(
   s: SolidPort,
   m: MeshOut,
   tris: readonly number[],
-  solid: () => AppResult<PieceSolid>,
+  solid: (other: boolean) => AppResult<PieceSolid>,
   v: number,
   whole: Box,
   clusters: readonly Cluster[],
@@ -1467,11 +1470,6 @@ function pieceRegions(
       regions: [{ worst: only!.worst, bounds: within(only!.bounds, whole), volume: v }],
       film: 0,
     })
-  const piece = solid()
-  if (piece.isErr()) return Err(piece.unwrapErr())
-  const { isOwn } = piece.unwrap()
-  let rest = piece.unwrap().solid
-  let before = v
   const found = clusters.map((c) => ({
     worst: c.worst,
     bounds: within(c.bounds, whole),
@@ -1481,26 +1479,18 @@ function pieceRegions(
   const order = clusters
     .map((_, i) => i)
     .sort((a, b) => diagonal(clusters[a]!.bounds) - diagonal(clusters[b]!.bounds))
-  for (const i of order) {
-    const boxes: Solid[] = []
-    for (const b of outermost(clusters[i]!.cover)) {
-      const one = s.reserveOriginalId().andThen((x) => s.fromMesh(boxMesh(b), x))
-      if (one.isErr()) return Err(one.unwrapErr())
-      boxes.push(one.unwrap())
-    }
-    const cover = boxes.length === 1 ? Ok(boxes[0]!) : s.union(boxes)
-    if (cover.isErr()) return Err(cover.unwrapErr())
-    const less = s.subtract(rest, cover.unwrap())
-    if (less.isErr()) return Err(less.unwrapErr())
-    rest = less.unwrap()
-    const after = s.volume(rest)
-    if (after.isErr()) return Err(after.unwrapErr())
-    found[i]!.volume = Math.max(0, before - after.unwrap())
-    before = after.unwrap()
-  }
-  const left = s.toMesh(rest)
+  const covers = order.map((i) => outermost(clusters[i]!.cover))
+  // from the triangles, not by booleans: the kernel's were off by up to a quarter of a region
+  let before = v
+  volumesInBoxes(p, ix, tris, covers).forEach((x, k) => {
+    found[order[k]!]!.volume = Math.max(0, x)
+    before -= Math.max(0, x)
+  })
+  if (before <= EPSILON_VOLUME) return Ok({ regions: found, film: Math.max(0, before) })
+  const left = leftOf(s, solid, covers.flat(), v - before)
   if (left.isErr()) return Err(left.unwrapErr())
-  const { positions: q, indices: jx, triangleOriginal, triangleFace } = left.unwrap()
+  const { mesh, isOwn } = left.unwrap()
+  const { positions: q, indices: jx, triangleOriginal, triangleFace } = mesh
   const { of, n } = solidPieces(q, jx)
   const parts = Array.from({ length: n }, () => ({
     tris: [] as number[],
@@ -1558,6 +1548,45 @@ function pieceRegions(
   }
   const core = cores.reduce((x, c) => x + c.volume, 0)
   return Ok({ regions: [...regions.values()], film: Math.max(0, before - core) })
+}
+
+/** How far the volume that a cut takes may be off (mm³, and as a part of what is left). */
+const LEFT_VOLUME = [0.02, 1e-4] as const
+
+/**
+ * What the boxes leave of a piece, as a mesh. They hold the volume `held` of it, and the kernel does not
+ * always take that much: some solids lose or keep a part of a cut, whichever way they are turned
+ * and however the boxes are changed. The same piece made the other way (`pieceSolidOf`) is cut
+ * right then; when none fits, the nearer one is taken.
+ */
+function leftOf(
+  s: SolidPort,
+  solid: (other: boolean) => AppResult<PieceSolid>,
+  boxes: readonly Box[],
+  held: number,
+): AppResult<Pick<PieceSolid, 'isOwn'> & { readonly mesh: MeshOut }> {
+  const cover = collect(
+    boxes.map((b) => s.reserveOriginalId().andThen((id) => s.fromMesh(boxMesh(b), id))),
+  ).andThen((x) => s.union(x))
+  if (cover.isErr()) return Err(cover.unwrapErr())
+  const cut = (other: boolean) =>
+    solid(other).andThen(({ solid: piece, isOwn }) =>
+      s.volume(piece).andThen((whole) =>
+        s.subtract(piece, cover.unwrap()).andThen((rest) =>
+          s.volume(rest).map((v) => ({
+            rest,
+            isOwn,
+            off: Math.abs(whole - v - held),
+            fits: Math.abs(whole - v - held) <= LEFT_VOLUME[0] + LEFT_VOLUME[1] * v,
+          })),
+        ),
+      ),
+    )
+  const first = cut(false)
+  const second = first.isOk() && first.unwrap().fits ? first : cut(true)
+  const best =
+    first.isErr() || (second.isOk() && second.unwrap().off < first.unwrap().off) ? second : first
+  return best.andThen(({ rest, isOwn }) => s.toMesh(rest).map((mesh) => ({ mesh, isOwn })))
 }
 
 /** The boxes that no other holds. */
@@ -1837,7 +1866,7 @@ function regionsOf(
     // the stats count what is over the threshold; `below` the rest (DF90: a missing volume
     // of 17.5 mm³ beside a maxMissing of 0)
     out.shown.push(k)
-    const pieceSolid = (s: SolidPort) => () =>
+    const pieceSolid = (s: SolidPort) => (other: boolean) =>
       pieceSolidOf(
         s,
         m,
@@ -1847,6 +1876,7 @@ function regionsOf(
         box[k]!,
         (t) => side[t] === 1,
         (original) => original === own || clipIds?.has(original) === true,
+        other,
       )
     const found = s.scope((x) =>
       pieceRegions(x, m, pieceTris[k]!, pieceSolid(x), v, box[k]!, clusters, threshold),
@@ -2471,7 +2501,14 @@ export function compareBoolean(
         otherParts.volume += v.unwrap()
       }
       if (slots !== undefined) {
-        const v = s.scope((k) => k.intersect(all, slots).andThen((x) => k.volume(x)))
+        // mostly the design has nothing there: that is soon seen, while the extra material has ten
+        // times its triangles
+        const v = s.scope((k) => {
+          const held = k.intersect(whole.unwrap(), slots).andThen((x) => k.volume(x))
+          return held.isOk() && held.unwrap() <= EPSILON_VOLUME
+            ? Ok(0)
+            : k.intersect(all, slots).andThen((x) => k.volume(x))
+        })
         if (v.isErr()) return Err(v.unwrapErr())
         tabs = v.unwrap()
       }

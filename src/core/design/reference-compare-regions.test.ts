@@ -4,7 +4,9 @@
 // Doc: docs/modes/reference-tools.md#one-region-per-deviation-df1398
 import Module, { type Manifold, type ManifoldToplevel } from 'manifold-3d/manifold.js'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { Ok, type AppResult } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
+import type { Solid, SolidKernel, SolidPort } from '../geometry/solid-port'
 import { nodeManifoldSource } from '../geometry/testing/node-wasm'
 import { noSteps } from '../workers/steps'
 import { compareBoolean, prepareReference, type ComparePiece } from './reference-compare'
@@ -26,11 +28,11 @@ const box = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: num
 const pin = (x: number, y: number, d: number, z0: number, z1: number): Manifold =>
   wasm.Manifold.cylinder(z1 - z0, d / 2, d / 2, 64).translate([x, y, z0])
 
-const compare = async (part: Manifold, reference: Manifold) => {
+const compare = async (part: Manifold, reference: Manifold, kernel?: SolidKernel) => {
   const [p, r] = [part.getMesh(), reference.getMesh()]
   return expectOk(
     compareBoolean(
-      await testKernel(),
+      kernel ?? (await testKernel()),
       prepareReference(
         Float32Array.from(soupOf(r.vertProperties, r.triVerts)),
         [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -44,6 +46,25 @@ const compare = async (part: Manifold, reference: Manifold) => {
       noSteps,
     ),
   )
+}
+/** A kernel whose first cut with a union of boxes takes nothing away, and how many of them it made. */
+const faulty = (kernel: SolidKernel) => {
+  const cuts = { n: 0 }
+  const port = (s: SolidPort): SolidPort => {
+    let cover: Solid | undefined
+    return {
+      ...s,
+      scope: (fn) => s.scope((k) => fn(port(k))),
+      union: (x) => s.union(x).map((u) => (cover = u)),
+      subtract: (a, b) => (b === cover && cuts.n++ === 0 ? Ok(a) : s.subtract(a, b)),
+    }
+  }
+  const wrong: SolidKernel = Object.create(kernel, {
+    withSolids: {
+      value: <R>(fn: (s: SolidPort) => AppResult<R>) => kernel.withSolids((s) => fn(port(s))),
+    },
+  }) as SolidKernel
+  return { wrong, cuts }
 }
 /** Regions, films and noise are together what the solids differ by: nothing twice, nothing lost. */
 const complete = (c: Awaited<ReturnType<typeof compare>>) => {
@@ -163,5 +184,36 @@ describe('regions have the size of what deviates (DF1398)', () => {
     near(hole!.volume, area(1.2) * T, 0.15)
     expect(size(hole!)[0]).toBeLessThan(3.5)
     near(c.below.volume, L * W * film, 0.1)
+  })
+
+  it('regions that mirror each other have the same volume, whatever the kernel makes of a cut (DF1409)', async () => {
+    // a slot with holes on it and bores across it, moved a little: the kernel's cuts were off by
+    // 0.11 mm³ on one side (2 to 36 mm³ in real parts)
+    const [W, D, H] = [60, 30, 8]
+    let part = box(0, 0, W, D, -H, 0).subtract(box(8, 10, 52, 15, -H - 1, 1))
+    for (const x of [12, 24, 36, 48]) {
+      const bore = wasm.Manifold.cylinder(D + 2, 2.5, 2.5, 32).rotate([-90, 0, 0])
+      const hole = wasm.Manifold.cylinder(H + 2, 3, 3, 32)
+      part = part.subtract(bore.translate([x, -1, 3 - H]))
+      part = part.subtract(hole.translate([x, 10, -H - 1]))
+    }
+    const c = await compare(part, part.translate([0, 0.15, 0]))
+    const [a, b] = c.pieces.map((g) => g.volume).sort((x, y) => y - x)
+    expect(a).toBeCloseTo(b!, 2)
+  })
+
+  it('a cut that the kernel gets wrong is made again from the piece made the other way (DF1409)', async () => {
+    const [part, reference] = [
+      box(0, 0, 60, 40, -T, 0.05),
+      box(0, 0, 60, 40, -T, 0).subtract(pin(30, 20, 2, -T - 1, 1)),
+    ]
+    const right = await compare(part, reference)
+    const { wrong, cuts } = faulty(await testKernel())
+    const again = await compare(part, reference, wrong)
+    expect(cuts.n).toBe(2)
+    expect(right.pieces).toHaveLength(1)
+    expect({ ...again.pieces[0], volume: 0 }).toEqual({ ...right.pieces[0], volume: 0 })
+    expect(again.pieces[0]!.volume).toBeCloseTo(right.pieces[0]!.volume, 9)
+    expect(again.below.volume).toBeCloseTo(right.below.volume, 3)
   })
 })
