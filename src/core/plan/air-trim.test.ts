@@ -460,13 +460,6 @@ describe('air-cut trimming (SM-13)', () => {
     const b = await twoPockets(true, [{ kind: 'screw', center: ['5', '5'], top: '0' }])
     const s = b.s!
     const inputs = () => expectOk(planOperationInputs(b.doc(), b.planId))
-    // rings of 0.4 D: at the default (DF1426) nothing is left to trim once the first is deepened
-    for (const { planOperationId } of inputs())
-      await s.run('plan.operation.update', {
-        planId: b.planId,
-        planOperationId,
-        passes: [{ type: 'clear', feeds: { overrides: { stepover: '2.4 mm' } } }],
-      })
     await b.generate()
     const [narrowIn, wideIn] = inputs()
     expect(wideIn!.generationHash).not.toBe(wideIn!.inputHash)

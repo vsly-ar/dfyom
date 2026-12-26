@@ -139,8 +139,7 @@ describe('hex recess DF180 exit', () => {
     // ring of Ø ≈ 2), so the corner tool is measured against what it would cut alone and against
     // the removed material: the corner rest is 6 × 0.0538 (R² − r²) ≈ 3.0 mm² of the hexagon's
     // 61.3 mm² (5 %); per level the 1/16" traces the six corners and the links between them
-    // DF1426: the tool alone takes fewer rings, so the share went from under 0.3 to 0.305
-    expect(ofAlone).toBeLessThan(0.32)
+    expect(ofAlone).toBeLessThan(0.3)
     // M11: 0.44 with the assumed acceleration (the corner tool's short moves cost more), < 0.4
     // before, without acceleration
     expect(cornerTp.stats.estimatedSeconds).toBeLessThan(0.5 * aloneTp.stats.estimatedSeconds)

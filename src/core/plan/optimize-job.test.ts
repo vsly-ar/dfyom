@@ -173,14 +173,13 @@ describe('plan.operation.optimize', () => {
   })
 })
 
-describe('the default stepover of offset rings (DF1426)', () => {
-  it('is half the tool, and clears what 0.4 D clears, sooner', async () => {
+describe('offset rings half the tool apart (DF1426, waits for the OK)', () => {
+  it('clear what the default 0.4 D clears, sooner', async () => {
     const t = await pocketPlan(['60', '40'])
     const now = await t.generated()
-    await t.clear({ auto: true, overrides: { stepover: '2.4 mm' } })
-    const old = await t.generated()
-    expect(now.stats.estimatedSeconds).toBeLessThan(0.95 * old.stats.estimatedSeconds)
-    const [a, b] = [fieldOf(now), fieldOf(old)]
-    expect(apart(a, b)).toBeLessThanOrEqual(0.01)
+    await t.clear({ auto: true, overrides: { stepover: '3 mm' } })
+    const half = await t.generated()
+    expect(half.stats.estimatedSeconds).toBeLessThan(0.95 * now.stats.estimatedSeconds)
+    expect(apart(fieldOf(half), fieldOf(now))).toBeLessThanOrEqual(0.01)
   })
 })

@@ -491,14 +491,20 @@ export function pickPreset(
 }
 
 /**
- * DF1426: the default stepover of offset rings (mm): half the tool, the widest that clears any
- * outline (`clearingStep`), so the fewest rings; with a corner radius the flat part, 0.4 D at least.
+ * DF1426: the default stepover of offset rings (× D). 0.5, the widest that clears any outline
+ * (`clearingStep`), is measured and waits for the user's OK: change this number, then the goldens.
  * Doc: docs/plans/proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426
  */
-export function offsetStepover(tool: Pick<Tool, 'diameter' | 'cornerRadius'>): number {
+export const RING_STEPOVER: number = 0.4
+
+/** The default stepover of offset rings (mm): with a corner radius at most the flat part, 0.4 D at least. */
+export function offsetStepover(
+  tool: Pick<Tool, 'diameter' | 'cornerRadius'>,
+  share = RING_STEPOVER,
+): number {
   const D = tool.diameter.canonical
   const flat = D / 2 - tool.cornerRadius.mapOr(0, (r) => r.canonical)
-  return Math.max(0.4 * D, flat)
+  return Math.max(0.4 * D, Math.min(share * D, flat))
 }
 
 /** Strategy fallback (stepdown/stepover only), docs/modes/plan-v0.1.md#pass-strategies-v01. */
@@ -1064,8 +1070,8 @@ function resolveAtLevel(
   const apScale = Math.min(1, factors.ap)
   const scaleAe = (v: number): number =>
     aeScale === 1 ? v : Math.min(v * aeScale, Math.max(v, LEVEL_STEPOVER_CAP * D))
-  /** DF1426: the rings' default is the widest that clears any outline: never raised. */
-  const ringAe = (v: number): number => Math.min(v, scaleAe(v))
+  /** DF1426: a level never raises the rings' default over half the tool (`clearingStep`). */
+  const ringAe = (v: number): number => Math.min(scaleAe(v), Math.max(v, D / 2))
   const plain = engagementOf(i)
   const engagement: Engagement =
     plain.kind === 'stepover' ? { kind: 'stepover', ae: scaleAe(plain.ae) } : plain

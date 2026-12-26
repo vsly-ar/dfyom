@@ -54,15 +54,21 @@ const VF6 = N6 * 2 * 0.0127
 
 describe('offsetStepover (DF1426)', () => {
   const MM = { kind: 'length', defaultUnit: 'mm' } as const
-  it('half the tool; with a corner radius the flat part, 0.4 D at least', () => {
-    const at = (D: string, r?: string) =>
-      offsetStepover({
+  const at = (D: string, r?: string, share?: number) =>
+    offsetStepover(
+      {
         diameter: Quantity.parse(D, MM).unwrap(),
         cornerRadius: r === undefined ? None : Some(Quantity.parse(r, MM).unwrap()),
-      })
-    expect(at('6')).toBe(3)
-    expect(at('6', '0.5')).toBeCloseTo(2.5, 9)
-    expect(at('6', '3')).toBeCloseTo(2.4, 9)
+      },
+      share,
+    )
+  it('0.4 D by default, whatever the corner radius', () => {
+    for (const r of [undefined, '0.5', '3']) expect(at('6', r)).toBeCloseTo(2.4, 9)
+  })
+  it('at 0.5 D (waits for the OK): the flat part with a corner radius, 0.4 D at least', () => {
+    expect(at('6', undefined, 0.5)).toBe(3)
+    expect(at('6', '0.5', 0.5)).toBeCloseTo(2.5, 9)
+    expect(at('6', '3', 0.5)).toBeCloseTo(2.4, 9)
   })
 })
 
@@ -73,7 +79,7 @@ describe('resolveFeeds: resolution order and source', () => {
     expect(val(r.fields.feedRate)).toBeCloseTo(VF6, 6)
     expect(val(r.fields.plungeRate)).toBeCloseTo(0.25 * VF6, 6)
     expect(val(r.fields.stepdown)).toBeCloseTo(0.5 * 6 * 0.1, 9)
-    expect(val(r.fields.stepover)).toBeCloseTo(0.5 * 6, 9) // pocket fallback: half the tool (DF1426)
+    expect(val(r.fields.stepover)).toBeCloseTo(0.4 * 6, 9) // pocket fallback 0.4 D
     expect(Object.fromEntries(Object.entries(r.fields).map(([k, v]) => [k, src(v)]))).toEqual({
       spindleSpeed: 'calculator',
       feedRate: 'calculator',

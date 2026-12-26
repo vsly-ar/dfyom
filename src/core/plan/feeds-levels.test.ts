@@ -63,13 +63,13 @@ describe('resolveFeeds at a level (PW11)', () => {
     expect(today.level).toEqual({ value: 'normal', source: 'default' })
   })
 
-  it('auto: conservative cuts shallower and narrower, aggressive deeper, its rings never wider than half the tool (DF1426)', () => {
+  it('auto: conservative cuts shallower and narrower, aggressive deeper and wider', () => {
     const normal = resolveFeeds(input())
     const cons = resolveFeeds(input({ level: 'conservative', levelSource: 'pass' }))
     const aggr = resolveFeeds(input({ level: 'slightlyAggressive', levelSource: 'machine' }))
     expect(v(cons, 'stepdown')).toBeLessThan(v(normal, 'stepdown'))
     expect(v(cons, 'stepover')).toBeCloseTo(v(normal, 'stepover') * 0.75, 9)
-    expect(v(aggr, 'stepover')).toBeCloseTo(v(normal, 'stepover'), 9)
+    expect(v(aggr, 'stepover')).toBeCloseTo(v(normal, 'stepover') * 1.1, 9)
     expect(v(aggr, 'stepdown')).toBeGreaterThanOrEqual(v(normal, 'stepdown'))
     expect(cons.level).toEqual({ value: 'conservative', source: 'pass' })
     expect(aggr.level.source).toBe('machine')

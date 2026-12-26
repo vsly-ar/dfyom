@@ -311,9 +311,9 @@ Looked at 2026-12-22 for OP5, no code:
 
 ## Offset rings half the tool apart (DF1426)
 
-Measured for OP6: the default stepover of offset rings was 0.4 D without a reason. Half the tool is the widest step that clears any outline ([plan-v0.3.md](../modes/plan-v0.3.md)), and the rings are rated as a full slot whatever their stepover, so a wider step costs no load, only fewer rings.
+**Waits for the user's OK; the default is 0.4 D.** Measured for OP6: 0.4 D has no reason. Half the tool is the widest step that clears any outline ([plan-v0.3.md](../modes/plan-v0.3.md)), and the rings are rated as a full slot whatever their stepover, so a wider step costs no rated load, only fewer rings. It has not been cut: the user has proven only some aluminium parameters.
 
-**Rule** (`offsetStepover` in `core/plan/feeds.ts`): the default stepover of offset rings, in pockets and widened slots, is 0.5 D; with a corner radius the flat part of the tool, 0.4 D at least. A raised feed level never widens it. Presets, entered values, facings and adaptive clearing stay.
+**The switch:** `RING_STEPOVER` in `core/plan/feeds.ts`, 0.4 today. At 0.5 the default stepover of offset rings, in pockets and widened slots, is half the tool; with a corner radius the flat part, 0.4 D at least (`offsetStepover`). A feed level never raises it over half the tool. Presets, entered values, facings and adaptive clearing are not touched. With the switch go the goldens of default pockets and the default in [plan-v0.1.md](../modes/plan-v0.1.md#pocket-offset-clearing).
 
 | 14 flat pockets, Ø 6 | Median | Best  | Worst |
 | -------------------- | ------ | ----- | ----- |
