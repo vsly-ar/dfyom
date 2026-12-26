@@ -843,6 +843,80 @@ Per **plan** (the program: every operation not already cut):
 - Not yet: the leftover per operation and by cause; ordering scored on them. Truth metrics on tilted setups: [SM-10h](#sm-10h-implemented). The optimiser's first step: [air-cut trimming (SM-13)](#air-cut-trimming-sm-13).
 - Proof: `toolpath/metrics.test.ts` (turns, arcs, continuity, engagement), `stock/plan-metrics.test.ts` (cell, slot volume and load, the same slot again all air, an already-cut operation, key), `plan/metrics.test.ts` (waiting → pending → ready, one sweep, leftover); `e2e/plan-metrics.e2e.ts` (the summary's group, the Passes tab's, `plan_get`; captures with `DFYOM_SM11_SHOTS`).
 
+## Overcut check
+
+Status: accepted (user decision, [alpha.md stage 1](../plans/alpha.md)) · Term: [Overcut](../glossary.md) · With a reference model there is also the [deviation check](../modes/deviation.md), which measures more and blocks nothing.
+
+**A program may not cut into the designed part.** After a generation every setup's program is swept and compared with the plan's own design, reference model or not. Material removed that the design keeps, above the limit, is an error: `plan.export` and the start of a run refuse the program, with **Continue anyway** where the program exists.
+
+### What is compared
+
+Everything is measured in the setup's own frame, so a face, a side and a [tilted plane](#setup-frames-and-32-sm-10) are one case (`measureOvercut`, `src/core/stock/overcut.ts`):
+
+1. **The cut:** the program's toolpaths as exported (links included) sweep one height field (`CutGrid`, exact at the cell centres) that remembers which toolpath cut each cell last. It starts from the stock, less what earlier runs cut (already-cut operations and as-cut stamps, `simulateStock`).
+2. **The design:** the highest surface of the plan's evaluated part over the same cells, read only where the program cut.
+3. **The overcut:** cells the program lowered below that surface by more than the limit, joined into places. Each place belongs to the operation that cut it.
+
+The [setup check's](workers.md#the-checks-of-new-toolpaths-ke5) own stock cannot answer this: it is an upper bound of the material (nothing hits what is not there), so it hides an overcut by design.
+
+### The limit
+
+Two numbers, because the noise has two sources:
+
+- **Across a wall, `OVERCUT_SIDE`:** the swept tool is that much smaller all round. A height field shows a wall moved by a hair as a cell cut at full depth; with the smaller tool a cell counts only when the wall is cut by more than that.
+- **In depth, `OVERCUT_DEPTH`:** under it a cell does not count.
+
+Both start at 0.05 mm; the measured noise they come from follows with the check over the repo's projects.
+
+### Cut on purpose, not an overcut
+
+| What                                                                | How it is told                                                                                                                                                   |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The slot beside the part, the offcut, a slug                        | Not the design's: outside a part's through profiles (`faceWaste`), or without one outside its frame. Part by part: the outline of one says nothing about another |
+| Corner reliefs, chamfers, engraving, a through cut below the bottom | In the evaluated part already, or below all of it                                                                                                                |
+| The finishing allowance                                             | Leaves material, never takes it                                                                                                                                  |
+| [Fits](../modes/fits.md): limits and size adjustment                | The operation's walls may go that much further (`fitGive`)                                                                                                       |
+| A decorative pass                                                   | Its floor may go its Max depth further                                                                                                                           |
+| Air passes, laser marks, brushing                                   | Cut nothing                                                                                                                                                      |
+
+**Tabs** are kept although they lie beside the part: a tab cut away by a quarter or more (`OVERCUT_TAB_SHARE`) counts. At a bend the slot's round tool takes the corner of a tab, which holds as before. **A part left out of the plan** on the same stock is guarded by its frame: nothing may be cut in there.
+
+### What it cannot see
+
+- An overcut below the limit, or across a wall one narrower than about the limit plus one cell.
+- Anything the simulation does not know: a wrong work zero, a tool of another size than entered, deflection, runout, lost steps, a clamped part that moves.
+- Undercuts seen from the setup (a height field has one surface per cell), a tab cut from the side its profile does not come from, and the design of a part left out of the plan (only its frame is known).
+- What the design itself has wrong, and what is **left** standing: that is the material check's and [Metrics'](#optimisation-metrics-sm-11).
+- A plan whose part [cannot be evaluated](workers.md#a-failed-evaluation-is-said-df1293): its finding says so.
+
+### The finding
+
+`plan.overcut`, one per operation with its deepest place: how deep, or how far into a wall when the place is narrower than deep, and where in X, Y, Z of the setup's work coordinates. `params`: `depth`, `width`, `area`, `x`, `y`, `z`, `count` (places), `setupId`. Rules:
+
+| Rule        | Severity | Meaning                                |
+| ----------- | -------- | -------------------------------------- |
+| `part`      | error    | Cuts into the part                     |
+| `tab`       | error    | Cuts a tab away                        |
+| `otherPart` | error    | Cuts into the frame of a part left out |
+| `pending`   | info     | Being compared: never read as clean    |
+| `failed`    | warning  | Could not be compared, with the cause  |
+
+It blocks no generation: the toolpaths exist and are shown. It cannot be dismissed (DF893 dismisses no errors).
+
+### Where it runs
+
+- **Task `plan.overcut`** on the `toolpath` lane, in steps, so it can be cancelled. The host keeps the last answers by exactly their inputs (`Services.overcut`, `src/core/plan/overcut-service.ts`), as it does the metrics.
+- **`plan.toolpath.generate`** ends with it, after the setup checks, and returns the findings in `warnings`.
+- **`plan.warning.list` and `plan.get`** never wait: an answer not there yet is started and said as `pending`. The window asks again while it is.
+- **`plan.export` and the run** wait for it over the program they write, a resume's too (operations before the start are not in it).
+
+### Continue anyway
+
+- **Export:** the failure `plan.overcut` offers **Continue anyway** in the export dialog, which exports again with `acceptOvercut: true`. The findings then come back in `warnings`.
+- **Run:** `run.job.check` does not fail on it but returns the findings; `run.job.start` refuses with `plan.overcut` unless `acceptOvercut: true`. Start run? shows the findings, and its primary button says **Continue anyway**.
+- **It is an answer to one program, never a setting:** nothing is stored, so the next export or start asks again.
+- **Agents:** `acceptOvercut` on a real connection is refused from every source but the app window (`permission.denied`, rule `acceptOvercut`), on top of the [permission policy](../modes/run.md#2-who-may-command-a-real-connection-q50); a script cannot pass it at all, as `confirm: true` ([llm-api.md](llm-api.md#refusals-in-scripts)).
+
 ## Air-cut trimming (SM-13)
 
 Status: implemented 2026-12-09 ([§ SM-13 implemented](#sm-13-implemented); design by the agent, from the 2026-12-09 feature research, item 2; [proposal § 5](proposal-stock-model.md#5-optimisation-engine-vision)'s "air-cut trimming", accepted with the proposal). The optimiser's first step: **fed moves the truth proves are air become links**, checked again on the truth. Rows DF413–DF419 in [hardening.md](../plans/hardening.md). Before it, only seeded adaptive passes trimmed their air, inside their generator ([DF261](../plans/proposal-adaptive-clearing.md#air-cut-trimming-df261)); SM-11 measured the rest and changed nothing.
