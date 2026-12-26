@@ -1244,7 +1244,7 @@ function findingsOf(
         const e = evaluated.get(o.id)
         if (e !== undefined) out.push(...facingClipFindings(e, s, whole, m))
       }
-      // DF68: the top only (the lowest Z needs the toolpath: export checks it); SM-10d: a tilted
+      // DF68: the top only (the lowest Z needs the toolpath: `programFindings`); SM-10d: a tilted
       // setup's stack from the table (its fixture) to the stock's highest point
       out.push(
         ...zHeadroomFindings(m, {

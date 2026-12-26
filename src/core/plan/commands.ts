@@ -221,6 +221,7 @@ import { reresolveCopy } from './workholding/devices'
 import { followBedHoles } from './workholding/bed-bolts'
 import { stickoutReason, workholdingFindings } from './workholding/findings'
 import { setupPosedSize } from './posed-size'
+import { programFindings } from './program-checks'
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
@@ -3834,7 +3835,11 @@ export const warningList = defineQuery({
             ? undefined
             : currentSetup(plan, inputs, cache, s, own, ctx.services.region2d)
         if (program !== undefined)
-          findings.push(...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services))
+          findings.push(
+            ...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services),
+            // UXP2: the depth and the feeds against the machine, before the export
+            ...programFindings(plan, s, program, findings),
+          )
         // DF225 T1: the export's material check, once the toolpaths it needs are current
         const material =
           inputs === undefined || cache === undefined

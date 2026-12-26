@@ -223,6 +223,37 @@ describe('plan.export', () => {
     expect(rules((expectOk(await ok.exportCmd()) as Result).warnings)).toEqual([])
   })
 
+  it('Plan says a depth past the Z travel and a move above an axis’ rate before the export (UXP2)', async () => {
+    const t = await setup({
+      machineExtra: {
+        // the tip never comes near the stock
+        noseToTable: '300',
+        spoilboardThickness: '5',
+        maxFeedRate: { x: '5000', y: '5000', z: '100' },
+      },
+    })
+    const RULES = ['zReach', 'maxFeedRate']
+    const seen = (ws: readonly { rule: string; params: object }[]) =>
+      ws.filter((w) => RULES.includes(w.rule) && !('plungeRate' in w.params))
+    const listed = () =>
+      seen(
+        (
+          expectOk(t.d.query('plan.warning.list', { planId: t.planId }, ui)).value as {
+            warnings: { rule: string; params: object }[]
+          }
+        ).warnings,
+      )
+    expect(listed()).toEqual([])
+    await t.generate()
+    const before = listed()
+    expect(before.filter((w) => w.rule === 'zReach')).toMatchObject([
+      { rule: 'zReach', params: { setupId: t.s.plan(t.planId).setups[0]!.id } },
+    ])
+    const exported = seen((expectOk(await t.exportCmd()) as Result).warnings)
+    const reach = (ws: typeof before) => ws.filter((w) => w.rule === 'zReach').map((w) => w.params)
+    expect(reach(before)).toEqual(reach(exported))
+  })
+
   it('uses cached toolpaths and regenerates only stale ones', async () => {
     const t = await setup()
     await t.generate()
