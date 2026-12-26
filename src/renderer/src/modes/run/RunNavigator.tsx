@@ -62,10 +62,10 @@ import {
   actionText,
   actionTitle,
   activeJob,
+  canResetUnlock,
   formatLength,
   goToGate,
   goToOpenGate,
-  doorPinOpen,
   homeBlockedBySwitch,
   isConnected,
   isCriticalAlarm,
@@ -360,6 +360,16 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const pinJog = usePinnedJog()
   const store = useRunStore()
   const status = useRun((s) => s.status)
+  // alpha UXR6: the alarm badge leads here: the section in view, its button with the focus
+  const homingFocus = useRun((s) => s.homingFocus)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!homingFocus) return
+    const section = panelRef.current?.querySelector('[data-run-homing]')
+    section?.scrollIntoView?.({ block: 'nearest' })
+    section?.querySelector<HTMLElement>('[data-run-target] button:enabled')?.focus()
+    store.getState().showHoming(false)
+  }, [homingFocus, store])
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
   const timeScale = useRun((s) => s.timeScale)
@@ -504,7 +514,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }
 
   return (
-    <div className={styles['panel']} ref={pinJog}>
+    <div
+      className={styles['panel']}
+      ref={(el) => {
+        panelRef.current = el
+        pinJog(el)
+      }}
+    >
       {doc === undefined ? (
         // no project (DF80): nothing to run, only the machine to control
         <Section
@@ -868,11 +884,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {isCriticalAlarm(status) ? (
             <Tooltip content={m.resetUnlock} line={runMessages.controlTips.resetUnlock} side="top">
               <Button
-                disabled={
-                  activeJob(status) !== undefined ||
-                  doorPinOpen(status) ||
-                  busy('run.machine.resetUnlock')
-                }
+                disabled={!canResetUnlock(status) || busy('run.machine.resetUnlock')}
                 onClick={() => void a.resetUnlock()}
               >
                 {m.resetUnlock}

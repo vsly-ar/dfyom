@@ -47,6 +47,13 @@ export const isCriticalAlarm = (s: RunStatus): boolean =>
   s.alarm !== undefined && CRITICAL_ALARMS.has(s.alarm.code) && s.alarm.reset !== true
 
 /**
+ * DF173 G2: "Reset and unlock" can go out: a hard or soft limit waits for its reset, no run owns
+ * the machine and the door is closed.
+ */
+export const canResetUnlock = (s: RunStatus): boolean =>
+  isCriticalAlarm(s) && activeJob(s) === undefined && !doorPinOpen(s)
+
+/**
  * DF134: a critical alarm the controller was reset from: GRBL waits locked for `$H` (recommended:
  * a hard limit stops the motors at once) or `$X` (docs/modes/run-machine.md#after-a-hard-limit-df134).
  */

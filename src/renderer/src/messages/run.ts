@@ -397,6 +397,9 @@ export const runMessages = {
   controls: {
     /** DF210: the badge of a waiting tool or setup change opens its dialog again. */
     showChange: 'Show the instructions',
+    /** Alpha UXR6: the alarm badge leads to the Homing section. */
+    showAlarm: 'Show the way out',
+    showAlarmLabel: (state: string) => `${state}: show the way out`,
     showChangeLabel: (state: string) => `${state}: show the instructions`,
     stop: 'Stop',
     stopHint: 'Controlled stop: feed hold, then reset. Never asks for confirmation.',
@@ -3727,6 +3730,8 @@ export const runMessages = {
       code === undefined ? 'Machine alarm' : `Machine alarm ${code}`,
     line: (line: number) => `At line ${line}.`,
     didHold: 'DFYOM held the feed and reset the controller, so no later line ran.',
+    /** Alpha UXR6: after a hard or soft limit, until the reset (what happened: `alarm.codes`). */
+    mustReset: 'The controller takes no command until it is reset. The reset moves nothing.',
     nextHome: 'Home the machine again and check the work zero before the next run.',
     /** DF1230: after a laser session. */
     nextLaser: 'Switch the laser’s supply off before you go on.',

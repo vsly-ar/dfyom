@@ -43,8 +43,11 @@ import {
   actionText,
   actionTitle,
   activeJob,
+  canResetUnlock,
   connectionLost,
   formatLength,
+  isConnected,
+  isCriticalAlarm,
   runGates,
   spotText,
   surfaceName,
@@ -1475,6 +1478,7 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
+  const resetting = useRun((s) => s.pending.includes('run.machine.resetUnlock'))
   if (ended?.kind !== 'failed') return null
   // DF129 RC5: an interrupted run gets the short sheet pointing to the recovery panel
   const interruption =
@@ -1500,7 +1504,11 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   const alarm = error.code === 'machine.alarm'
   // a real connection lost mid-run: the machine may still move (run-machine.md#lost-connection-m2)
   const lost = error.code === 'machine.connection' && status.connection.lost?.target === 'serial'
-  const lostPosition = alarm || !status.homed
+  // alpha UXR6: the controller stopped by itself; a limit alarm then waits for a reset
+  const stopped = alarm ? (runMessages.alarm.codes[data.code ?? 0]?.what ?? '') : ''
+  const critical = alarm && isConnected(status) && isCriticalAlarm(status)
+  // a soft limit keeps the position (docs/modes/run-machine.md#after-a-hard-limit-df134)
+  const lostPosition = (alarm && data.code !== 2) || !status.homed
   // DF550 (UX audit 3 H5): refused for a plan error: nothing moved, the setup's errors named
   const planError = error.code.startsWith('plan.') && plan !== undefined && doc !== undefined
   const failedSetup = setupId ?? plan?.setups[0]?.id
@@ -1536,7 +1544,17 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
           {planError && failedSetup !== undefined ? (
             <ShowInPlanButton planId={plan.id} id={failedSetup} />
           ) : null}
-          {resumable ? (
+          {/* alpha UXR6: after a limit alarm the controller takes nothing before its reset */}
+          {critical ? (
+            <Button
+              variant="primary"
+              icon={<Icon name="refresh" />}
+              disabled={!canResetUnlock(status) || resetting}
+              onClick={() => void store.getState().resetUnlock()}
+            >
+              {runMessages.navigator.resetUnlock}
+            </Button>
+          ) : resumable ? (
             <Button
               onClick={() => {
                 store.getState().closeFailure()
@@ -1578,7 +1596,9 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
           />
         )}
         {data.line === undefined ? null : <p>{m.line(data.line)}</p>}
-        {error.code === 'machine.error' || alarm ? <p>{m.didHold}</p> : null}
+        {error.code === 'machine.error' ? <p>{m.didHold}</p> : null}
+        {stopped === '' ? null : <p>{stopped}</p>}
+        {critical ? <p>{m.mustReset}</p> : null}
         <p>
           {lost
             ? m.lostNext

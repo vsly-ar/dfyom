@@ -859,6 +859,54 @@ describe('Run mode', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  // alpha UXR6
+  it('a hard limit in a run: what the controller did, and Reset and unlock in the dialog', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: {
+        code: 'machine.alarm',
+        message: 'ALARM:1',
+        issues: [],
+        frames: [{ where: 'run', data: { code: 1, line: 42 } }],
+      },
+    }
+    t.machine.push({
+      state: 'Alarm',
+      ...t.machine.job('failed'),
+      alarm: { code: 1, text: 'Hard limit' },
+    })
+    const dialog = within(await screen.findByRole('dialog', { name: 'Machine alarm 1' }))
+    expect(dialog.queryByText(/DFYOM held the feed/)).toBeNull()
+    expect(dialog.getByText(/^A limit switch tripped; the controller stopped/)).toBeVisible()
+    expect(dialog.getByText(/^The controller takes no command until it is reset\./)).toBeVisible()
+    await expectNoAxeViolations()
+    await t.user.click(dialog.getByRole('button', { name: 'Reset and unlock' }))
+    expect(t.callsOf('run.machine.resetUnlock')).toHaveLength(1)
+    const { alarm: _, ...cleared } = t.machine.status
+    t.machine.status = cleared
+    t.machine.push({ state: 'Idle', positionUnverified: true })
+    await waitFor(() =>
+      expect(dialog.queryByRole('button', { name: 'Reset and unlock' })).toBeNull(),
+    )
+    expect(dialog.queryByText(/takes no command/)).toBeNull()
+    expect(dialog.getByText(/^Home the machine again/)).toBeVisible()
+  })
+
+  it('the alarm badge leads to Reset and unlock, from another mode too (alpha UXR6)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } })
+    await t.user.click(screen.getByRole('radio', { name: 'Plan' }))
+    await t.user.click(
+      screen.getByRole('button', { name: 'Alarm 1: hard limit: show the way out' }),
+    )
+    const out = await within(t.nav()).findByRole('button', { name: 'Reset and unlock' })
+    await waitFor(() => expect(out).toHaveFocus())
+  })
+
   it('every run dialog carries its own Stop, reachable by keyboard while the dialog is modal', async () => {
     const t = await renderRun()
     await connectAndHome(t)

@@ -9,6 +9,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, GO_ON, test } from './app.fixture'
+import { shot } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -178,5 +179,67 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await expect(home).toBeEnabled()
   await home.click()
   await expect(navigator.getByText('Homed', { exact: true })).toBeVisible({ timeout: 30_000 })
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+// alpha UXR6, docs/modes/run-machine.md#after-a-hard-limit-df134
+test('a hard limit in a run: the dialog says the controller stopped, Reset and unlock is in it (UXR6) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const added = await call(page, 'library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '600', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    },
+  })
+  expect(added.ok, JSON.stringify(added)).toBe(true)
+  await page.evaluate((path) => (globalThis as unknown as Dfyom).dfyom.run.openFile(path), FIXTURE)
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: 'Max' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  expect((await call(page, 'run.machine.jog', { by: [-400, -300, -60], feed: 5000 })).ok).toBe(true)
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
+  expect((await call(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })).ok).toBe(true)
+  expect((await call(page, 'run.timeScale.set', { scale: 1 })).ok).toBe(true)
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await page
+    .getByRole('dialog', { name: 'Start run?' })
+    .getByRole('button', { name: 'Start simulation' })
+    .click()
+  const wait = page.getByRole('dialog', { name: 'Tool change 1' })
+  await wait.getByRole('button', { name: GO_ON }).click()
+  await expect(machine.getByRole('button', { name: 'Feed hold' })).toBeVisible()
+  await press(page, 'x', true)
+  const failed = page.getByRole('dialog', { name: 'Machine alarm 1' })
+  await expect(failed.getByText(/^The controller takes no command until/)).toBeVisible()
+  await expect(failed.getByText(/DFYOM held/)).toHaveCount(0)
+  await shot(page, 'hard-limit')
+  await press(page, 'x', false)
+  // closed: the badge leads to the same button
+  await failed.getByRole('button', { name: 'Close' }).click()
+  await machine.getByRole('button', { name: /^Alarm 1: hard limit: show the way out$/ }).click()
+  const out = navigator.getByRole('button', { name: 'Reset and unlock' })
+  await expect(out).toBeFocused()
+  await expect(out).toBeInViewport({ ratio: 1 })
+  await shot(page, 'hard-limit-badge')
+  await out.click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
   expect(dfyom.rendererErrors).toEqual([])
 })

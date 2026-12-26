@@ -120,8 +120,11 @@ export function MachineToolbar(): React.JSX.Element {
   useProbeBeep()
   const toneMuted = useSettings((s) => s.settings.probeToneMuted)
   // DF210: the badge of a waiting tool or setup change brings its dialog back
-  const reopen =
-    view.state !== 'action'
+  // alpha UXR6: an alarm's badge leads to the Homing section, where the way out is
+  const alarm = view.state === 'alarm' && !lost
+  const reopen = alarm
+    ? () => store.getState().showHoming(true)
+    : view.state !== 'action'
       ? undefined
       : (job?.phase === 'toolChange' || job?.phase === 'headChange') &&
           waitKey(status) !== undefined
@@ -138,11 +141,11 @@ export function MachineToolbar(): React.JSX.Element {
             {reopen === undefined ? (
               badge
             ) : (
-              <Tooltip content={m.showChange}>
+              <Tooltip content={alarm ? m.showAlarm : m.showChange}>
                 <button
                   type="button"
                   className={styles['badgeButton']}
-                  aria-label={m.showChangeLabel(view.label)}
+                  aria-label={(alarm ? m.showAlarmLabel : m.showChangeLabel)(view.label)}
                   onClick={() => {
                     ui.getState().setMode('run')
                     reopen()

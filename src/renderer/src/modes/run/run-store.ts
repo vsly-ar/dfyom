@@ -808,6 +808,8 @@ export interface RunState {
    * panel, which then takes the focus.
    */
   readonly alignFocus: number
+  /** Alpha UXR6: the alarm badge asked for the Homing section; the navigator clears it. */
+  readonly homingFocus: boolean
   /** Time scale chosen before connecting; while connected the status has the live one. */
   readonly timeScale: TimeScale
   /**
@@ -1272,6 +1274,8 @@ export interface RunState {
   /** `force`: DF173 G4's "Home anyway" with a pressed switch of unknown end (advanced user). */
   home(opts?: { readonly force?: boolean; readonly axis?: 'X' | 'Y' | 'Z' }): Promise<void>
   unlock(): Promise<void>
+  /** Alpha UXR6: brings the navigator's Homing section into view, with the focus on its button. */
+  showHoming(on: boolean): void
   /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
   resetUnlock(): Promise<void>
   /** DF1205: clears a leftover `G92` or tool length offset (`run.workOffset.clear`). */
@@ -1881,6 +1885,7 @@ export function createRunStore(
       ...NO_AIR_PASS,
       airPassJob: undefined,
       alignFocus: 0,
+      homingFocus: false,
       timeScale: 1,
       connectTo: 'serial',
       portPath: undefined,
@@ -2107,6 +2112,7 @@ export function createRunStore(
             : { zeroSinceChange: [], zeroKept: false, scratched: undefined, ...FIRST_TOOL }),
         }))
       },
+      showHoming: (homingFocus) => set({ homingFocus }),
       showAlignPanel: () => set((s) => ({ setupChangeOpen: false, alignFocus: s.alignFocus + 1 })),
       setTimeScale: (timeScale) => {
         set({ timeScale })
