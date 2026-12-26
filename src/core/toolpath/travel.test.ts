@@ -245,4 +245,48 @@ describe('travel pass (DF225 T2)', () => {
       'approach',
     ])
   })
+
+  // DF1418: metal that an operation left stands 0.5 mm inside the radius of the next one's tool,
+  // where the field (read 1 mm inside) does not see it
+  const first = toolpath(
+    [rapid([50, 10, 10]), line([50, 10, -3], 'plunge'), line([50, 50, -3])],
+    'first',
+  )
+  const beside = toolpath([
+    rapid([49.5, 15, 10]),
+    rapid([49.5, 15, -2], 'approach'),
+    line([49.5, 15, -3], 'plunge'),
+    line([49.5, 20, -3]),
+    rapid([49.5, 20, -2], 'retract'),
+    rapid([49.5, 45, -2]),
+    line([49.5, 45, -3], 'plunge'),
+    rapid([49.5, 45, 10], 'retract'),
+  ])
+  const run = (s: LinkSettings) =>
+    planLinks([op(first, { cut: true }), op(beside)], s).toolpaths[1]!.passes.flatMap((p) =>
+      p.moves.map((m) => [m.kind, ...(m.kind === 'drill' || m.kind === 'dwell' ? [] : m.to)]),
+    )
+
+  it('a rapid into stock at the edge of the tool stops over it and is fed (DF1418)', () => {
+    const raised = run({ ...SETTINGS, rims: true })
+    expect(raised.slice(0, 4)).toEqual([
+      ['rapid', 49.5, 15, 10],
+      ['rapid', 49.5, 15, 0.5],
+      ['line', 49.5, 15, -2],
+      ['line', 49.5, 15, -3],
+    ])
+    // across it goes over the stock, not through it
+    const low = raised.filter(([kind, , y, z]) => kind === 'rapid' && y === 45 && Number(z) < 0.5)
+    expect(low).toEqual([])
+    expect(raised).toContainEqual(['line', 49.5, 45, -2])
+  })
+
+  it('where the stock is not known from moves the field alone tells', () => {
+    expect(run(SETTINGS)).toEqual(
+      beside.passes[0]!.moves.map((m) => [
+        m.kind,
+        ...(m.kind === 'line' || m.kind === 'rapid' ? m.to : []),
+      ]),
+    )
+  })
 })

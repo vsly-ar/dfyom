@@ -6,7 +6,8 @@
  * level would pass the clearance height) and a fed non-cutting move that breaks TV-1 are blocked
  * (the export stops with the move). It only raises; the check (`materialCheck`) verifies the
  * result with the same TV-1 definition (`travelBreak`). A descent that is too low only over an uneven
- * raw top (DF1331) stops above it and feeds the rest. Pure, headless, float64.
+ * raw top (DF1331), or whose end meets stock at the tool's edge that the field does not show
+ * (DF1418), stops above it and feeds the rest. Pure, headless, float64.
  * Doc: docs/modes/safe-links.md#travel-pass-df225-t2
  */
 import type { RawOff } from '../library/stock'
@@ -23,6 +24,7 @@ import {
   type EntryHeights,
   type TravelProbe,
 } from './material-check'
+import { rimDepth, type StockHistory } from './rim-check'
 import type { Stepped } from '../workers/steps'
 import type { LineMove, Move, MoveRole, RapidMove, Toolpath, ToolpathTool, Vec3 } from './model'
 import { MOVES_PER_STEP, type StockHeights } from './stock-heights'
@@ -53,7 +55,8 @@ export interface TravelOperation {
 /**
  * A raised run as an edit of its operation's toolpath as the pass got it (the linked one): the
  * `count` moves from `start` (an index into its moves, the passes flattened) become `moves`, in
- * the pass of the first one; a fed one only to end a descent over an uneven raw top (DF1331). `raisedToolpaths` applies it: the pass's own output and the scenes'
+ * the pass of the first one; a fed one only to end a descent over an uneven raw top (DF1331) or
+ * into stock at the tool's edge (DF1418). `raisedToolpaths` applies it: the pass's own output and the scenes'
  * (DF225, docs/modes/safe-links.md#travel-pass-df225-t2), one function.
  */
 export interface TravelEdit {
@@ -100,6 +103,11 @@ export interface TravelOptions extends EntryHeights {
   readonly rates?: Vec3
   /** The machine's planner settings (DF220 A7): the added time with acceleration. */
   readonly planner?: PlannerSettings
+  /**
+   * DF1418: the moves that made the field, to raise rapids into stock at the tool's edge too; the
+   * pass adds the program's. Absent: not known, only the field is read.
+   */
+  readonly history?: StockHistory
 }
 
 export interface TravelPass {
@@ -156,6 +164,29 @@ function rawLanding(
   return b?.raw === undefined ? undefined : roundUp(b.material + APPROACH_MARGIN, step)
 }
 
+/** DF1418: how deep a rapid's edge goes into stock (mm), as the check at the tool's edge asks it. */
+type EdgeIn = (from: Vec3 | undefined, to: Vec3) => number
+
+/**
+ * Where a rapid descent to `end` stops to feed the rest: over an uneven raw top (`rawLanding`), or
+ * `APPROACH_MARGIN` over stock at the tool's edge. Undefined when it may go on to its end, and where
+ * the field itself stands in its way (the descent is wrong).
+ */
+function landing(
+  f: StockHeights,
+  probe: TravelProbe,
+  end: Vec3,
+  step: number,
+  edgeIn: EdgeIn,
+): number | undefined {
+  const raw = f.raw === undefined ? undefined : rawLanding(f, probe, end, step)
+  const deep = edgeIn(undefined, end)
+  if (deep === 0) return raw
+  const b = entryBreak(f, probe, { kind: 'rapid', to: end, role: 'approach' })
+  if (b !== undefined && b.raw === undefined) return undefined
+  return Math.max(raw ?? -Infinity, roundUp(end[2] + deep + APPROACH_MARGIN, step))
+}
+
 const roundUp = (z: number, step: number): number => Math.ceil(z / step - 1e-6) * step
 
 const sameXY = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS
@@ -175,6 +206,12 @@ export function* raiseTravel(
   const blocked: TravelBlocked[] = []
   let came: CameFrom | undefined
   for (const [index, op] of ops.entries()) {
+    if (op.skip === true)
+      o.history?.cuts.add(
+        op.tool,
+        undefined,
+        op.toolpath.passes.flatMap((p) => p.moves),
+      )
     const end =
       op.skip === true
         ? yield* f.cutting(
@@ -245,7 +282,10 @@ function* raiseOperation(
   blocked: TravelBlocked[],
 ): Stepped<Vec3 | undefined> {
   const probe = travelProbe(op.tool)
-  const feed = f.raw === undefined ? undefined : lowestFeed(op.toolpath)
+  const { history } = o
+  const feed = f.raw === undefined && history === undefined ? undefined : lowestFeed(op.toolpath)
+  const edgeIn: EdgeIn = (from, to) =>
+    history === undefined ? 0 : rimDepth(f, history, op.tool, from, to)
   let stopped = false
   let at: Vec3 | undefined
   // the rapids since the last fed move, with each one's index among the operation's moves
@@ -264,13 +304,16 @@ function* raiseOperation(
     if (at === undefined) {
       const entry = run[0]!.move
       const b = entryBreak(f, probe, entry)
-      const land = feed === undefined ? undefined : rawLanding(f, probe, entry.to, o.step)
+      const land = feed === undefined ? undefined : landing(f, probe, entry.to, o.step, edgeIn)
       const lands = land !== undefined && feed !== undefined && land <= o.clearance + EPS
-      const way = b === undefined || lands ? wayBreak(f, probe, came, entry, o) : undefined
-      if (way !== undefined && Math.min(entry.to[2], came?.[2] ?? Infinity) < o.clearance - EPS)
+      const over: Vec3 = [entry.to[0], entry.to[1], lands ? land : entry.to[2]]
+      const inWay =
+        (b === undefined || lands) &&
+        (wayBreak(f, probe, came, entry, o) !== undefined ||
+          (came !== undefined && edgeIn(came, over) > 0))
+      if (inWay && Math.min(entry.to[2], came?.[2] ?? Infinity) < o.clearance - EPS)
         raised.push(byClearance(index, run[0]!.at, came, entry, lands ? land : undefined, feed, o))
       else if (lands) {
-        const over: Vec3 = [entry.to[0], entry.to[1], land]
         raised.push({
           index,
           from: over,
@@ -308,6 +351,7 @@ function* raiseOperation(
     const start: Vec3 = at
     let p = start
     let first: TravelBlocked | undefined
+    let atEdge = false
     for (const { move } of legs) {
       const b = travelBreak(f, probe, p, move)
       if (b !== undefined && first === undefined)
@@ -321,14 +365,16 @@ function* raiseOperation(
           needed: b.material + (b.at[2] - b.limit),
           ...(b.raw === undefined ? {} : { raw: b.raw }),
         }
+      atEdge ||= edgeIn(p, move.to) > 0
       p = move.to
     }
     at = p
-    if (first === undefined) return
+    if (first === undefined && !atEdge) return
     const moves = legs.map((l) => l.move)
-    const up = raiseRun(f, probe, start, moves, o, feed)
+    const up = raiseRun(f, probe, start, moves, o, feed, edgeIn)
     if (up === undefined) {
-      block(first)
+      // one that is only at the tool's edge is the check's to judge: it knows an earlier run's cuts
+      if (first !== undefined) block(first)
       return
     }
     const ends = (ms: readonly (RapidMove | LineMove)[]) => [start, ...ms.map((m) => m.to)]
@@ -378,6 +424,7 @@ function* raiseOperation(
             ...(b.raw === undefined ? {} : { raw: b.raw }),
           })
       }
+      history?.cuts.add(op.tool, at, [m])
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
   flush()
@@ -436,8 +483,8 @@ function byClearance(
  * crosses), straight down to its end. The level is the lowest at which the across keeps TV-1's
  * margin, at least the run's highest point (it only raises), rounded up to the level step.
  * Undefined when that is above the clearance height or a move of it still breaks TV-1 (the
- * descent ends in material). Over an uneven raw top the descent stops above it and goes on at `feed`
- * (DF1331, `rawLanding`).
+ * descent ends in material). Over an uneven raw top, or stock at the tool's edge, the descent stops
+ * above it and goes on at `feed` (`landing`); nor does the across meet stock at the edge.
  */
 function raiseRun(
   f: StockHeights,
@@ -446,6 +493,7 @@ function raiseRun(
   moves: readonly RapidMove[],
   o: TravelOptions,
   feed: number | undefined,
+  edgeIn: EdgeIn,
 ): { moves: (RapidMove | LineMove)[]; level: number } | undefined {
   const end = moves.at(-1)!.to
   const corners: Vec3[] = [start]
@@ -458,8 +506,15 @@ function raiseRun(
     start[2],
   )
   const need = top === -Infinity ? -Infinity : roundUp(top + TRAVEL_MARGIN, o.step)
-  const land = feed === undefined ? undefined : rawLanding(f, probe, end, o.step)
-  const level = Math.max(highest, need, land ?? -Infinity)
+  const land = feed === undefined ? undefined : landing(f, probe, end, o.step, edgeIn)
+  let level = Math.max(highest, need, land ?? -Infinity)
+  const over = (c: Vec3): Vec3 => [c[0], c[1], level]
+  for (let i = 1; i < corners.length && level <= o.clearance + EPS;) {
+    const deep = edgeIn(over(corners[i - 1]!), over(corners[i]!))
+    if (deep === 0) i++
+    // nothing the corners before it crossed stands higher over a higher way
+    else level = roundUp(level + deep + TRAVEL_MARGIN, o.step)
+  }
   if (level > o.clearance + EPS) return undefined
   const out: (RapidMove | LineMove)[] = []
   if (level > start[2] + EPS)
@@ -478,6 +533,7 @@ function raiseRun(
   let at = start
   for (const m of out) {
     if (travelBreak(f, probe, at, m) !== undefined) return undefined
+    if (m.kind === 'rapid' && edgeIn(at, m.to) > 0) return undefined
     at = m.to
   }
   return { moves: out, level }

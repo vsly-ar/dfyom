@@ -124,7 +124,7 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
         {
           hits: [],
           engagements: [],
-          rims: { contacts: [], unknown: [] },
+          rims: { unknown: [] },
           standing: [],
         },
       )

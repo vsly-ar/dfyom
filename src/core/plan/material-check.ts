@@ -33,7 +33,6 @@ import {
   type MaterialCheck,
   type MaterialEngagement,
   type MaterialHit,
-  type MaterialRim,
 } from '../toolpath/material-check'
 import type { Move, Toolpath, Vec2 } from '../toolpath/model'
 import type { ToolpathCache } from '../toolpath/cache'
@@ -422,6 +421,8 @@ export interface SetupTravel {
    * box); absent for an axis setup or without earlier setups.
    */
   readonly truth?: TiltTruth
+  /** DF1418: the stock is known from moves (`edgesKnown`): rapids are raised at the tool's edge too. */
+  readonly rims?: true
 }
 
 function setupTravel(
@@ -451,6 +452,7 @@ function setupTravel(
     sources: read.map((b) => b.toolpath),
     ...(claims === undefined ? {} : { claims }),
     unchecked: recutOps(plan, all, claims, port),
+    ...(first !== undefined && edgesKnown(plan, all, claims, port) ? { rims: true as const } : {}),
     ...(truth === undefined ? {} : { truth }),
   }
 }
@@ -577,16 +579,29 @@ export function materialRequest(
         }),
     ops,
     olds,
-    // DF1388: a tilted stock's top, what other faces' setups took and a cut of an earlier run that
-    // is nowhere marked are not known from moves
-    ...(measure ||
-    tilt !== undefined ||
-    cutsUnread(plan, first.setup) ||
-    [...olds.values()].includes('unknown') ||
-    (recut.includes(true) && (claims === undefined || port === undefined))
+    ...(measure || !edgesKnown(plan, all, claims, port) || [...olds.values()].includes('unknown')
       ? {}
       : { rims: true }),
   }
+}
+
+/**
+ * DF1388: whether moves tell a setup's stock, so that the tool's edge can be asked: not a tilted
+ * stock's top, nor what other faces' setups took or a cut of an earlier run that is nowhere marked.
+ */
+function edgesKnown(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  claims: SetupClaims | undefined,
+  port: Region2dPort | undefined,
+): boolean {
+  const { setup } = all[0]!
+  return (
+    setup.tilt === undefined &&
+    !cutsUnread(plan, setup) &&
+    ((claims !== undefined && port !== undefined) ||
+      !recutOps(plan, all, claims, port).includes(true))
+  )
 }
 
 /**
@@ -907,6 +922,7 @@ export type TravelHeights = Pick<
 export function retractLow(h: MaterialHit, heights?: TravelHeights): number | undefined {
   if (heights === undefined || h.kind !== 'travel' || h.raw !== undefined || h.beside === true)
     return undefined
+  if (h.rim !== undefined) return undefined
   const z = h.at[2]
   const margin = z - h.limit
   const { retractHeight } = heights
@@ -927,6 +943,7 @@ export function materialMessage(h: MaterialHit, steps = false, heights?: TravelH
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${h.later} is cut later and lowers this edge. Cut ${h.later} first`
   if (h.kind === 'cut')
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
+  if (h.rim !== undefined) return rimMessage(h, h.rim)
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
   if (h.raw !== undefined) {
     const stands = `the raw top may stand ${h.raw.over === true ? 'more than ' : ''}${h.raw.off} mm higher than where Z0 is set`
@@ -967,28 +984,10 @@ export function unsureFinding(
   }
 }
 
-/**
- * DF1388: a rapid whose edge goes into stock the field cannot show. A warning in Plan and in the
- * export, which goes on. Doc: docs/modes/safe-links.md#rapids-at-the-tools-edge-df1388
- */
-export function rimFinding(setupId: string, planOperationId: string, r: MaterialRim): PlanWarning {
-  const more = r.moves > 1 ? ` (and ${r.moves - 1} more rapid${r.moves === 2 ? '' : 's'})` : ''
-  return {
-    code: 'plan.check',
-    severity: 'warning',
-    message: `a rapid at ${where(r.at)} runs the edge of the tool ${round(r.depth)} mm deep into stock that is still there, at X ${round(r.place[0])} Y ${round(r.place[1])}${more}: look at this place in Simulation before you run the program`,
-    planOperationId,
-    rule: 'rapidIntoRim',
-    params: {
-      setupId,
-      x: round(r.at[0]),
-      y: round(r.at[1]),
-      z: round(r.at[2]),
-      material: round(r.material),
-      depth: round(r.depth),
-      moves: r.moves,
-    },
-  }
+/** DF1388: a rapid whose edge goes into stock the field cannot show, and nothing raised it. */
+function rimMessage(h: MaterialHit, { depth, moves }: NonNullable<MaterialHit['rim']>): string {
+  const more = moves > 1 ? ` (and ${moves - 1} more rapid${moves === 2 ? '' : 's'})` : ''
+  return `a rapid at ${where(h.at)} runs the edge of the tool ${round(depth)} mm deep into stock that is still there${more}: regenerate, or cut that stock first`
 }
 
 /** Why rapids at the tool's edge were not all checked (DF1388), for the export's result. */
@@ -1031,6 +1030,7 @@ export function materialRule(h: MaterialHit, heights?: TravelHeights): string {
   if (retractLow(h, heights) !== undefined) return 'retractLow'
   if (h.raw !== undefined) return 'travelOverRawTop'
   if (h.beside === true) return 'travelBesideStock'
+  if (h.rim !== undefined) return 'rapidIntoRim'
   if (h.deep !== undefined) return 'cutTooDeep'
   return h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial'
 }
@@ -1057,6 +1057,7 @@ export function materialParams(
           clearanceHeight: round(heights!.clearanceHeight),
           needed: round(needed),
         }),
+    ...(h.rim === undefined ? {} : { depth: round(h.rim.depth), moves: h.rim.moves }),
     ...(h.later === undefined ? {} : { later: h.later }),
     ...(h.deep === undefined ? {} : { depth: mm(h.deep.depth), planned: mm(h.deep.planned) }),
   }
@@ -1145,7 +1146,6 @@ export function materialFindings(
     }),
     ...check.standing.map((s) => standingFinding(setupId, own[s.index]!, s, setupName)),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
-    ...(check.rims?.contacts ?? []).map((r) => rimFinding(setupId, id(r.index), r)),
   ]
 }
 

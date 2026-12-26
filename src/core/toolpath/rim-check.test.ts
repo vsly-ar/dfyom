@@ -163,11 +163,10 @@ describe('rapids at the edge of the tool (DF1388)', () => {
         ),
       ),
     )
-    expect(r.hits).toEqual([])
-    expect(r.rims).toMatchObject({
-      contacts: [{ index: 1, at: [50, 30.2, -3], depth: 3, moves: 2 }],
-      unknown: [],
-    })
+    expect(r.hits).toMatchObject([
+      { index: 1, kind: 'travel', rapid: true, at: [50, 30.2, -3], rim: { depth: 3, moves: 2 } },
+    ])
+    expect(r.rims).toEqual({ unknown: [] })
   })
 
   it('a drilling cycle’s own rapids run in its hole', () => {
@@ -185,6 +184,7 @@ describe('rapids at the edge of the tool (DF1388)', () => {
     } as Move
     const op = { tool: mill, toolpath: path([rapid(50, 30, 5), drill]) }
     const r = expectOk(finish(checkingMaterial(field, [op], { history })))
-    expect(r.rims).toEqual({ contacts: [], unknown: [] })
+    expect(r.hits).toEqual([])
+    expect(r.rims).toEqual({ unknown: [] })
   })
 })

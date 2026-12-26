@@ -180,6 +180,7 @@ function prepareLinks(
   const tilt = inputs[0]?.setup.tilt
   if (tilt !== undefined)
     settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt, travel?.truth, machine)
+  if (travel?.rims === true) settings = { ...settings, rims: true }
   // an already-cut operation (DF135) changes the links but not its hash
   const key = JSON.stringify([
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),

@@ -123,7 +123,6 @@ import {
   materialMessage,
   materialRule,
   materialParams,
-  rimFinding,
   rimGap,
   type RimGap,
   setupMaterialCheck,
@@ -1000,9 +999,6 @@ export async function exportPlan(
   const engagements = material.engagements.map((g) =>
     engagementFinding(setup.id, all[g.index]!.planOperationId, g),
   )
-  const rims = (found.rims?.contacts ?? []).map((r) =>
-    rimFinding(setup.id, all[there[r.index]!]!.planOperationId, r),
-  )
   // DF1115: what does not block (`blocks`), after TV-2's
   const leftStanding = material.standing.flatMap((s) =>
     s.blocks ? [] : [standingFinding(setup.id, all[s.index]!, s, setup.name)],
@@ -1274,7 +1270,6 @@ export async function exportPlan(
               : [earlierUnknownFinding(plan, setup, read.missing)]),
             ...e.warnings,
             ...engagements,
-            ...rims,
             ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
             // as Plan's own list says them: at the operation they belong to (PW8)
             ...ownerFindings(leftStanding),

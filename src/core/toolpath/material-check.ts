@@ -40,13 +40,7 @@ import {
 } from './model'
 import type { RawOff } from '../library/stock'
 import { finish, type Stepped } from '../workers/steps'
-import {
-  rimContact,
-  wayIsClear,
-  type RimContact,
-  type StockHistory,
-  type TravelWay,
-} from './rim-check'
+import { rimContact, wayIsClear, type StockHistory, type TravelWay } from './rim-check'
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
 import {
@@ -143,6 +137,8 @@ export interface MaterialHit {
   readonly later?: string
   /** DF1337: a chamfer that goes this deep (mm) under the metal of `later`, instead of `planned`. */
   readonly deep?: { readonly depth: number; readonly planned: number }
+  /** DF1388: a rapid into stock at the tool's edge, so deep (mm), and how many rapids do so. */
+  readonly rim?: { readonly depth: number; readonly moves: number }
   /** DF1314: only there when the run before left more than its mark says for certain. */
   readonly unsure?: true
 }
@@ -160,14 +156,6 @@ export interface MaterialEngagement {
   readonly moves: number
 }
 
-/** DF1388: the deepest rapid of an operation into stock at the tool's edge. */
-export interface MaterialRim extends RimContact {
-  /** Index into the checked operations. */
-  readonly index: number
-  /** How many rapids of the operation do so. */
-  readonly moves: number
-}
-
 export interface MaterialCheck {
   /** TV-1 and cutting-height hits: one travel and one cutting hit per operation at most. */
   readonly hits: readonly MaterialHit[]
@@ -176,11 +164,10 @@ export interface MaterialCheck {
   /** DF1115: what operations with `floors` leave standing, one per floor at most. */
   readonly standing: readonly MaterialStanding[]
   /**
-   * DF1388: rapids into stock at the tool's edge, one per operation at most and none for one with a
-   * travel hit; `unknown`: the operations with a rapid where the stock is not known from moves.
-   * Absent: not checked (`checkingMaterial` without the history).
+   * DF1388: the operations with a rapid where the stock is not known from moves, so that its edge
+   * was not checked. Absent: none was (`checkingMaterial` without the history).
    */
-  readonly rims?: { readonly contacts: readonly MaterialRim[]; readonly unknown: readonly number[] }
+  readonly rims?: { readonly unknown: readonly number[] }
   /**
    * DF691: per operation measured, the most material over the tip on its fed moves (mm), read
    * `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the field as it was a little
@@ -702,7 +689,6 @@ export function* checkingMaterial(
   o: MaterialOptions = {},
 ): Stepped<AppResult<MaterialCheck>> {
   const { history } = o
-  const contacts: MaterialRim[] = []
   const unknown: number[] = []
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
@@ -768,18 +754,29 @@ export function* checkingMaterial(
     let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     const start = startOf(came, op.tool)
-    let rim: MaterialRim | undefined
+    let rim: (MaterialHit & Required<Pick<MaterialHit, 'rim'>>) | undefined
     let vague = false
-    const rimOf = (from: Vec3 | undefined, to: Vec3) => {
+    const rimOf = (role: MoveRole, from: Vec3 | undefined, to: Vec3) => {
       if (history === undefined) return
       const c = rimContact(f, history, op.tool, from, to)
       if (c === 'unknown') vague = true
-      else if (c !== undefined)
-        rim = {
-          index,
-          ...(rim === undefined || c.depth > rim.depth ? c : rim),
-          moves: (rim?.moves ?? 0) + 1,
-        }
+      else if (c !== undefined) {
+        const { at, material, depth } = c
+        const moves = (rim?.rim.moves ?? 0) + 1
+        rim =
+          rim === undefined || depth > rim.rim.depth
+            ? {
+                index,
+                kind: 'travel',
+                role,
+                rapid: true,
+                at,
+                material,
+                limit: material - depth,
+                rim: { depth, moves },
+              }
+            : { ...rim, rim: { ...rim.rim, moves } }
+      }
     }
     let at: Vec3 | undefined
     const deep =
@@ -810,12 +807,12 @@ export function* checkingMaterial(
       }
       if (history !== undefined) {
         const from = at ?? start
-        if (rapid) rimOf(from, m.to)
+        if (rapid) rimOf(role, from, m.to)
         else if (m.kind === 'drill') {
           let p: Vec3 = [m.at[0], m.at[1], m.retract]
-          rimOf(from, p)
+          rimOf(role, from, p)
           for (const x of expandDrill(m)) {
-            if (x.kind === 'rapid') rimOf(p, x.to)
+            if (x.kind === 'rapid') rimOf(role, p, x.to)
             else history.cuts.add(op.tool, p, [x])
             p = x.to
           }
@@ -902,8 +899,7 @@ export function* checkingMaterial(
     }
     if (at !== undefined) came = { at, tool: op.tool.id }
     const moved = (travel?.raw === undefined ? travel : undefined) ?? beside ?? travel
-    if (moved !== undefined) hits.push(moved)
-    else if (rim !== undefined) contacts.push(rim)
+    if (moved !== undefined || rim !== undefined) hits.push((moved ?? rim)!)
     if (vague) unknown.push(index)
     const later = deep?.later ?? op.uncut?.places[0]?.later
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
@@ -915,7 +911,7 @@ export function* checkingMaterial(
     hits,
     engagements,
     standing,
-    ...(history === undefined ? {} : { rims: { contacts, unknown } }),
+    ...(history === undefined ? {} : { rims: { unknown } }),
     ...(deepest.size === 0 ? {} : { deepest }),
   })
 }
