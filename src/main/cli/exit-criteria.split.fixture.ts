@@ -218,7 +218,7 @@ export async function exitCriteriaSplitFlow(
     ['panel-puzzle', { lines: [PANEL_LINE], joint: 'puzzle' }, panelId],
     // split parts 4b-3: the panel's Test fit coupon, its own two-piece part
     ['panel-coupon', {}, panelId],
-    // split parts 4c: the enclosure split to fit a 200 × 100.1 × 40 library board by the
+    // split parts 4c: the enclosure split to fit a 208 × 108.1 × 40 library board by the
     // suggestion, every piece on that board
     ['fit', {}],
     // split parts 4d: the shelf in two pieces joined by fingers, each within the travel
@@ -262,9 +262,9 @@ export async function exitCriteriaSplitFlow(
         await ok<{ id: string }>('library.stock.add', {
           values: {
             ...ENCLOSURE_STOCK,
-            name: 'Block 200 × 100.1 × 40',
-            length: '200',
-            width: '100.1',
+            name: 'Block 208 × 108.1 × 40',
+            length: '208',
+            width: '108.1',
             thickness: '40',
           },
         })
@@ -291,7 +291,7 @@ export async function exitCriteriaSplitFlow(
         })
       ).value
       // every piece on the library board
-      expect(r.pieces.map((p) => p.blank)).toEqual(Array(8).fill([200, 100.1, 40]))
+      expect(r.pieces.map((p) => p.blank)).toEqual(Array(8).fill([208, 108.1, 40]))
     } else {
       // SP4: another split gives the numbers to other pieces, so their plans and own names go first
       if (label === 'level-lines' || label === 'level-dowels') {

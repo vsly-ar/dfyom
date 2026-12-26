@@ -11,6 +11,7 @@
 (Tool 1: Drill 5.5, dia 5.5 mm, stickout 31 mm)
 (Tool 2: Flat 1/4, dia 6.35 mm, stickout 26 mm)
 (Tool 3: Flat 1/16, dia 1.588 mm, stickout 10 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

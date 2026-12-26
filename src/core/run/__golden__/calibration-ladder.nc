@@ -2,6 +2,7 @@
 (Setup: Calibration: feed ladder)
 (Units: mm)
 (Tool 1: 6 mm flat end mill, dia 6 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM test)
 G90 G94 G17 G21
 G54

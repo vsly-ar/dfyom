@@ -144,6 +144,45 @@ describe('part frame PF1', () => {
     expect(JSON.stringify(e)).toContain('frameCut')
   })
 
+  // Doc: docs/plans/proposal-stock-and-part.md#an-outline-off-the-border-uxd-05
+  it('an outline that does not match the part: a rectangle only, and only the one that frees it', async () => {
+    const s = await framed()
+    const outline = (extra: object, name = 'design.profile.update') =>
+      warnings(s, name, {
+        partId: s.partId,
+        ...(name.endsWith('add') ? {} : { operationId: 'profile1' }),
+        ...extra,
+      })
+    const rect = (length: string, width: string, center = ['30', '20']) => ({
+      shape: { kind: 'rectangle', center, length, width },
+    })
+    const off = (w: DfmWarning[]) => w.filter((x) => x.code === 'dfm.outlineMismatch')
+    const add = { ...rect('60', '40'), side: 'outside' }
+    expect(off(await outline(add, 'design.profile.add'))).toEqual([])
+    // smaller, within a tenth, and beside: also where it leaves the frame, said once
+    expect(off(await outline(rect('50', '40')))).toMatchObject([
+      {
+        severity: 'warning',
+        operation: 'profile1',
+        params: { length: 60, width: 40, outlineLength: 50, outlineWidth: 40, off: 5 },
+      },
+    ])
+    expect(off(await outline(rect('60.1', '40')))).toEqual([])
+    const beside = await outline(rect('60', '40', ['32', '20']))
+    expect(off(beside)).toMatchObject([{ params: { off: 2 } }])
+    expect(beside.map((w) => w.code)).not.toContain('dfm.outsidePart')
+    // the part is resized under it
+    await outline(rect('60', '40'))
+    const args = { partId: s.partId, frame: { size: ['70', '40'] } }
+    expect(off(await warnings(s, 'design.part.update', args))).toHaveLength(1)
+    // a round part, or a second outline: no one border
+    const round = { shape: { kind: 'circle', center: ['30', '20'], diameter: '30' } }
+    expect(off(await outline(round))).toEqual([])
+    await outline(rect('20', '20', ['15', '20']))
+    const second = { ...rect('20', '20', ['45', '20']), side: 'outside' }
+    expect(off(await outline(second, 'design.profile.add'))).toEqual([])
+  })
+
   it('findings: outside the stock, a cut partly outside the part, not cut free', async () => {
     const s = await framed()
     const w0 = await warnings(s, 'design.part.update', { partId: s.partId, name: 'Bracket' })

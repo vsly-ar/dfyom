@@ -2,17 +2,14 @@
 // (a reference-first start, the model dialog's "Size to model", the Reference panel's "Size
 // stock to model", a STEP body's new part). Length and width are the model's box plus a margin
 // on each side, rounded up to 0.1 mm; the thickness is the model's height unless the real board
-// is given. The margin leaves room for an outline profile: the smallest flat end mill of the
-// library plus 4 mm, or 10 mm without one. Pure; the library lookup takes the command context.
+// is given. The margin leaves room for an outline profile and a frame, as a new part's does
+// (outline-margin.ts). Pure; the library lookup takes the command context.
 // Doc: docs/modes/reference-model.md#stock-to-model
 import { Tool } from '../library/tool'
 import type { QueryContext } from '../commands/context'
+import type { UnitSystem } from '../project/document'
+import { outlineMargin } from './outline-margin'
 import type { StockSize } from './reference'
-
-/** The margin (mm per side, X and Y) when the library has no flat end mill. */
-export const MODEL_MARGIN_NO_TOOL_MM = 10
-/** Kept beside the outline's slot (mm): the margin is the end mill Ø plus this. */
-export const MODEL_MARGIN_TOOL_EXTRA_MM = 4
 
 /** A margin below this (mm) reads as 0: the model touches the stock's side. */
 export const MARGIN_EPS_MM = 1e-3
@@ -23,11 +20,9 @@ export interface Extent {
   readonly z: number
 }
 
-/** The default margin per side (mm): the end mill Ø + 4 mm rounded up to 1 mm, else 10 mm. */
-export function modelStockMargin(smallestEndMill: number | undefined): number {
-  if (smallestEndMill === undefined || !(smallestEndMill > 0)) return MODEL_MARGIN_NO_TOOL_MM
-  return Math.ceil(smallestEndMill + MODEL_MARGIN_TOOL_EXTRA_MM - 1e-6)
-}
+/** The default margin per side (mm); wider when the library's smallest flat end mill needs it. */
+export const modelStockMargin = (smallestEndMill: number | undefined, units: UnitSystem): number =>
+  outlineMargin(units, smallestEndMill)
 
 /** The smallest flat end mill of the library (mm), if any. */
 export function smallestFlatEndMill(ctx: Pick<QueryContext, 'services'>): number | undefined {

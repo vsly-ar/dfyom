@@ -344,7 +344,11 @@ function ReferenceBody({
       ? undefined
       : () =>
           void (async () => {
-            const to = stockToPlaced(box, modelStockMargin(mills[0]?.diameter), stock.thickness)
+            const to = stockToPlaced(
+              box,
+              modelStockMargin(mills[0]?.diameter, part.units),
+              stock.thickness,
+            )
             const len = (mm: number) => displayLength(mm, part.units, 'up')
             const gesture = newGestureId()
             const r = await call(

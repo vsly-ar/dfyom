@@ -1,7 +1,7 @@
 (Program: Plan 1)
 (Piece 1 of 2 of Enclosure)
 (Setup 1 of 2: Bottom)
-(Stock X 259.5 Y 187 Z 40 mm on the machine)
+(Stock X 267.5 Y 195 Z 40 mm on the machine)
 (Faces: bottom up, back towards you, right on the right)
 (Work zero G54 X0 Y0: back-left corner of the bottom face)
 (That corner sits front left on the machine)

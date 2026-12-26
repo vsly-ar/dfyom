@@ -4,6 +4,7 @@
  * machine travel; the stoutest grid among equals. A query: the user or agent applies the result
  * with `design.split.set`. Doc: docs/modes/split-parts.md#implementation-4c
  */
+import { outlineMargin } from '../outline-margin'
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { defineQuery, type AnyQueryDef } from '../../commands/define'
@@ -85,7 +86,7 @@ export function suggestSplit(
   const prev = loaded.dto.split
   const mm = (q: { exact: { num: string; den: string } }) =>
     Number(BigInt(q.exact.num)) / Number(BigInt(q.exact.den))
-  const margin = prev === undefined ? (units === 'inch' ? 5.08 : 5) : mm(prev.margin)
+  const margin = prev === undefined ? outlineMargin(units) : mm(prev.margin)
   const keyed = prev !== undefined && isKeyKind(prev.joint.kind)
   const noFit = () =>
     malformed(

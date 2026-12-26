@@ -2,21 +2,29 @@
  * Held pieces and screws in the part (v0.4-llm-first W5): `plan.workholding.partLoose` (warning)
  * for a through profile that cuts a piece free in a setup whose items do not hold it, and
  * `plan.workholding.inPart` (warning) for a screw whose head meets the finished part. Static: no
- * toolpath needed. A setup without items keeps today's behaviour (`plan.workholding.none` only).
+ * toolpath needed. A setup without items holds nothing: what is cut free there is loose (UXP3).
  * Doc: docs/modes/workholding.md#held-pieces-and-screws-in-the-part-w5
  *
  * Pure. Positions: the items are in the setup frame, the profiles' loops in the face frame of
  * their direction; the setup's turn (never its moved work zero) maps one onto the other.
  */
 import { localStock } from '../../geometry/face'
-import { chainBounds, reverseLoop, signedArea, type Bounds2 } from '../../geometry/2d/model'
-import { regionContains } from '../../geometry/2d/measure'
+import {
+  chainBounds,
+  regionArea,
+  reverseLoop,
+  signedArea,
+  type Bounds2,
+  type Region,
+} from '../../geometry/2d/model'
+import { chainSampler, regionContains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, PartGeometryInput, Vec2 } from '../../geometry/model'
 import { profileChain, profileOutlines, tabCentres } from '../../geometry/outline'
 import { cutOffPieces, polygonContains, type CutOffSide } from '../../geometry/cut-off'
 import { lineProfile } from '../../geometry/line-profile'
-import { isThroughGeometry } from '../../geometry/through-depth'
+import { resolveProfileTabs, slotReach } from '../../geometry/tab-hold'
+import { isThroughGeometry, rectangle } from '../../geometry/through-depth'
 import { faceWaste } from '../../geometry/waste'
 import { fromWcs, toWcs, type SetupWcs } from '../../toolpath/wcs'
 import type { PlanWarning } from '../checks'
@@ -125,58 +133,173 @@ function holds(
 
 const PIECE_WORD = { outside: 'the part', inside: 'the slug', on: 'the piece inside it' } as const
 
+/** An offcut or a slug below this area (mm²) is a crumb of the cut, not a piece. */
+const CRUMB = 1
+
+/** The tabs tried where a profile has none: whether its slot leaves stock for any to hold on to. */
+const TRIAL_TABS = 4
+
+type Face = { readonly length: number; readonly width: number }
+
+/** The profile's tabs do not join its piece to anything, and whether tabs could. */
+function tabHold(p: Profile, face: Face): { none: boolean; frame: boolean } {
+  const { positions: _, ...tabs } = p.tabs
+  const frame = resolveProfileTabs({ ...p, tabs: { ...tabs, count: TRIAL_TABS } }, face).anyHeld
+  if (noTabs(p)) return { none: true, frame }
+  const at = resolveProfileTabs(p, face)
+  return { none: at.unheld.length === at.centres.length, frame }
+}
+
+const unwrapOr = <T>(r: { mapOr<U>(d: U, f: (v: T) => U): U }): T | undefined =>
+  r.mapOr<T | undefined>(undefined, (v) => v)
+
+/** The piece inside the loop survives the cut: the slot does not take all of it. */
+function hasPiece(region: Region, p: Profile, port: Region2dPort | undefined): boolean {
+  if (p.side === 'outside' || port === undefined) return true
+  const left = unwrapOr(port.offset(region, -slotReach(p)[0]))
+  return left === undefined || regionArea(left) > CRUMB
+}
+
 /**
- * `plan.workholding.partLoose`: per setup with items but no `surface` hold, every through profile
- * of a closed loop without tabs whose piece (the part inside an outside profile, the slug inside
- * an inside one, the inside of a closed `on` cut or through Line) no screw, toe clamp or vise holds. A skin pass
- * with a pause is left to `plan.skinLoose`: the pause is when its parts are held.
+ * The pieces an outside profile's slot cuts off the stock around the part that nothing holds: no
+ * item, no tab. A piece that reaches all four stock sides is the frame, not an offcut.
+ */
+function looseOffcuts(
+  views: readonly Profile[],
+  region: Region,
+  face: Face,
+  port: Region2dPort | undefined,
+  held: (piece: Region, box: Bounds2) => boolean,
+): number {
+  const first = views[0]
+  if (first === undefined || first.side !== 'outside' || port === undefined) return 0
+  const rest = unwrapOr(
+    port
+      .normalise(region.pieces.map((x) => x.outer))
+      .andThen((part) => port.offset(part, -first.slotWidth))
+      .andThen((cut) => port.difference(rectangle(face.length, face.width), cut)),
+  )
+  if (rest === undefined) return 0
+  // just past the slot at each tab: the piece there is joined to the part
+  const joints = views.flatMap((v) => {
+    if (noTabs(v)) return []
+    const { chain } = profileChain(v)
+    const at = chainSampler(chain, true)
+    const sign = signedArea(chain) >= 0 ? 1 : -1
+    const tabs = resolveProfileTabs(v, face)
+    return tabs.centres.flatMap((c, i): Vec2[] => {
+      const r = tabs.unheld.includes(i) ? undefined : unwrapOr(at(c))
+      if (r === undefined) return []
+      const d = sign * (v.slotWidth + 0.05)
+      return [[r.point[0] + d * r.tangent[1], r.point[1] - d * r.tangent[0]]]
+    })
+  })
+  return rest.pieces.filter((x) => {
+    const piece: Region = { pieces: [x] }
+    const box = chainBounds(x.outer.elements)
+    if (box === undefined || regionArea(piece) <= CRUMB) return false
+    const slack = 1e-3
+    const frame =
+      box.min[0] <= slack &&
+      box.min[1] <= slack &&
+      box.max[0] >= face.length - slack &&
+      box.max[1] >= face.width - slack
+    return !frame && !joints.some((q) => regionContains(piece, q)) && !held(piece, box)
+  }).length
+}
+
+/**
+ * `plan.workholding.partLoose`: per setup without a `surface` hold, every through profile of a
+ * closed loop whose piece (the part inside an outside profile, the slug inside an inside one, the
+ * inside of a closed `on` cut or through Line) no tab, screw, toe clamp or vise holds; rule
+ * `offcutsLoose` when only pieces of the stock around the part are not held. A setup without items
+ * holds nothing (alpha UXP3). A skin pass with a pause is left to `plan.skinLoose`: the pause is
+ * when its parts are held.
  */
 function partLoose(
   plan: LoadedPlan,
   setup: SetupDTO,
   h: SetupWorkholding,
   input: PartGeometryInput,
+  port: Region2dPort | undefined,
 ): PlanWarning[] {
   if (h.items.some((i) => i.kind === 'surface')) return []
   const out: PlanWarning[] = []
   const byId = new Map(input.operations.map((o) => [o.id, o]))
   const dto = (id: string) => plan.dto.design.part.operations.find((o) => o.id === id)
   const wcs = turnOf(setup, input)
+  const face = { length: wcs.size[0], width: wcs.size[1] }
+  const byItem = (region: Region, bounds: Bounds2): boolean => {
+    const piece = {
+      contains: (p: Vec2) => regionContains(region, p),
+      box: turnedBounds(bounds, wcs),
+    }
+    return h.items.some((i) => holds(i, piece, h, wcs))
+  }
   for (const op of setup.operations)
     for (const id of op.designOperationIds) {
       const own = byId.get(id)
       // DF1198: a through Line along closed paths cuts out pieces as an "on" profile does
       const g = own?.kind === 'line' ? lineProfile(own) : own
-      if (g === undefined || !isThroughGeometry(g) || !noTabs(g)) continue
+      if (g === undefined || g.kind !== 'profile' || !isThroughGeometry(g)) continue
       const skinned = (dto(id) as { skinOf?: string } | undefined)?.skinOf
       const skinOwner = skinned === undefined ? undefined : dto(skinned)
       if (skinOwner?.kind === 'profile' && skinOwner.skin?.pause === true) continue
       if ((g.direction ?? '+z') !== setupDirection(setup)) continue
       // FR6: every outline is a piece of its own; one loose is enough to say so
-      const loose = profileOutlines(g).some((view) => {
+      const views = profileOutlines(g).flatMap((view) => {
         const { chain, closed } = profileChain(view)
         const bounds = chainBounds(chain.elements)
-        if (!closed || bounds === undefined) return false
+        if (!closed || bounds === undefined) return []
         // counter-clockwise, as an outer loop (`faceWaste` does the same)
-        const region = {
-          pieces: [{ outer: signedArea(chain) < 0 ? reverseLoop(chain) : chain, holes: [] }],
-        }
-        const piece = {
-          contains: (p: Vec2) => regionContains(region, p),
-          box: turnedBounds(bounds, wcs),
-        }
-        return !h.items.some((i) => holds(i, piece, h, wcs))
+        const outer = signedArea(chain) < 0 ? reverseLoop(chain) : chain
+        return [{ view, bounds, piece: { outer, holes: [] } }]
       })
-      if (!loose) continue
+      if (views.length === 0) continue
+      const loose = views.flatMap(({ view, bounds, piece }) => {
+        const region = { pieces: [piece] }
+        const tabs = tabHold(view, face)
+        return tabs.none && hasPiece(region, view, port) && !byItem(region, bounds) ? [tabs] : []
+      })
+      const offcuts = looseOffcuts(
+        views.map((v) => v.view),
+        { pieces: views.map((v) => v.piece) },
+        face,
+        port,
+        byItem,
+      )
+      if (loose.length === 0 && offcuts === 0) continue
       const name = planOpLabel(plan.dto.design.part, op)
-      const what = PIECE_WORD[g.side]
+      const scraps = offcuts === 1 ? 'an offcut' : `${offcuts} offcuts`
+      const params = {
+        setupId: setup.id,
+        profile: id,
+        side: g.side,
+        ...(offcuts === 0 ? {} : { offcuts }),
+      }
+      if (loose.length === 0) {
+        out.push({
+          code: 'plan.workholding.partLoose',
+          severity: 'warning',
+          message: `${name} cuts ${scraps} free in ${setup.name} and nothing holds ${offcuts === 1 ? 'it' : 'them'}: clamp or screw the offcuts down, or use a tape, vacuum or glue hold`,
+          planOperationId: op.id,
+          rule: 'offcutsLoose',
+          params,
+        })
+        continue
+      }
+      const noFrame = !loose.some((t) => t.frame)
+      const what = `${PIECE_WORD[g.side]}${offcuts === 0 ? '' : ` and ${scraps}`}`
+      const it = offcuts === 0 ? 'it' : 'them'
       out.push({
         code: 'plan.workholding.partLoose',
         severity: 'warning',
-        message: `${name} cuts ${what} free in ${setup.name} without tabs and nothing in the workholding holds it: add tabs, a screw inside it, or a tape, vacuum or glue hold`,
+        message: noFrame
+          ? `${name} cuts ${what} free in ${setup.name} and nothing holds ${it}: the slot leaves no frame for tabs, so use a tape, vacuum or glue hold, or a larger stock`
+          : `${name} cuts ${what} free in ${setup.name} without tabs that hold, and nothing in the workholding holds ${it}: add tabs, a screw inside it, or a tape, vacuum or glue hold`,
         planOperationId: op.id,
         rule: 'partLoose',
-        params: { setupId: setup.id, profile: id, side: g.side },
+        params: { ...params, ...(noFrame ? { noFrame: 1 } : {}) },
       })
     }
   return out
@@ -286,8 +409,9 @@ function inPart(setup: SetupDTO, h: SetupWorkholding, input: PartGeometryInput):
 }
 
 /**
- * The held-piece findings of the plan (or one setup): `inPart` and `partLoose`. Without the 2D
- * port, a part with general shapes may not map; it then has none.
+ * The held-piece findings of the plan (or one setup): `inPart`, `partLoose` and `cutOffLoose`.
+ * Without the 2D port, a part with general shapes may not map; it then has none, and offcuts are
+ * not looked for.
  */
 export function heldFindings(
   plan: LoadedPlan,
@@ -295,28 +419,24 @@ export function heldFindings(
   port?: Region2dPort,
 ): PlanWarning[] {
   const all = plan.setups.filter((s) => setupId === undefined || s.id === setupId)
-  // DF147 SL3: a cut-off is checked with or without items
-  const cutting = all.filter((s) =>
+  const cutsFree = (s: SetupDTO) =>
     s.operations.some((o) =>
       o.designOperationIds.some((d) => {
-        const op = plan.part.operations.find((x) => x.id === d)
-        return op?.kind === 'line' && op.depth.kind === 'through'
+        const kind = plan.part.operations.find((x) => x.id === d)?.kind
+        return kind === 'profile' || kind === 'line'
       }),
-    ),
-  )
-  const setups = all.filter((s) => (s.workholding ?? []).length > 0)
-  if (setups.length === 0 && cutting.length === 0) return []
+    )
+  const setups = all.filter((s) => (s.workholding ?? []).length > 0 || cutsFree(s))
+  if (setups.length === 0) return []
   const input = geometry(plan, port)
   if (input === null) return []
-  return all.flatMap((s) => {
-    const own =
-      (s.workholding ?? []).length > 0
-        ? (() => {
-            const h = setupWorkholding(s, plan)
-            return [...inPart(s, h, input), ...partLoose(plan, s, h, input)]
-          })()
-        : []
-    return [...own, ...(cutting.includes(s) ? cutOffLoose(plan, s, input) : [])]
+  return setups.flatMap((s) => {
+    const h = setupWorkholding(s, plan)
+    return [
+      ...inPart(s, h, input),
+      ...partLoose(plan, s, h, input, port),
+      ...cutOffLoose(plan, s, input),
+    ]
   })
 }
 

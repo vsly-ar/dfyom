@@ -197,7 +197,7 @@ describe('one warning per pair of V-bits (DF1411)', () => {
     expect(w!.message).toContain(`and 2 more operations with these V-bits: ${ids[1]}, ${ids[2]}`)
     const back = unfoldVBitPairs([w!])
     expect(back.map((x) => x.planOperationId)).toEqual(each.map((x) => x.planOperationId))
-    expect(back.map((x) => x.params)).toEqual(each.map((x) => x.params))
+    expect(back.map(findingKey)).toEqual(each.map(findingKey))
     // a dismissed one is not counted
     await s.run('plan.update', { planId: s.planId, dismissed: [findingKey(each[0]!)] })
     expect((await exported()).map((x) => x.params['operations'])).toEqual([ids.slice(1).join(',')])

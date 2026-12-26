@@ -1,5 +1,5 @@
 // Stock and part PF2 in the built app, hidden like every window: a new part in the Stock dialog
-// starts 5 mm in from each side of its stock (PFQ4); shrunk there to 60 × 40 at a corner; a hole
+// starts 9 mm in from each side of its stock (UXD-10); shrunk there to 60 × 40 at a corner; a hole
 // drilled at (10, 10) from part zero. In the Top view, with the part itself selected, its move
 // grip drags the frame across the stock: one undo step, the hole follows it in stock coordinates
 // (`design.measure`), its stored centre stays (10, 10). The navigator names the part's size.
@@ -68,9 +68,9 @@ test('part frame: shrink the part in the Stock dialog, drag it in the Top view, 
   await created.getByRole('button', { name: 'Create project' }).click()
   const stock = page.getByRole('dialog', { name: 'Stock' })
   const part = stock.getByRole('region', { name: 'Part' })
-  // PFQ4: the stock (100 × 60 × 20) less 5 mm per side, centred
-  await expect(part.getByLabel('Part length (X)', { exact: true })).toHaveValue('90')
-  await expect(part.getByLabel('Part width (Y)', { exact: true })).toHaveValue('50')
+  // UXD-10: the stock (100 × 60 × 20) less 9 mm per side, centred
+  await expect(part.getByLabel('Part length (X)', { exact: true })).toHaveValue('82')
+  await expect(part.getByLabel('Part width (Y)', { exact: true })).toHaveValue('42')
   await expect(part.getByRole('radio', { name: 'Centred' })).toBeChecked()
   // shrunk, at a corner of its own
   await setField(part, 'Part length (X)', '60')
