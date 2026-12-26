@@ -182,25 +182,36 @@ pass rough
   line approach
   line ramp
   line ramp
-  line cut
-  line link
-  line link
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  arc cut
+  line ramp
   line cut
   arc link
+  line link
   arc link
   line cut
-  line cut
   arc cut
   line cut
   arc cut
   line cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+pass rough
+  line link
+  line ramp
+  line ramp
+  line ramp
+  line cut
+  arc link
+  line link
+  arc link
+  line cut
+  arc cut
+  line cut
+  line cut
+  arc cut
   line cut
   arc cut
   line cut
@@ -211,56 +222,18 @@ pass rough
   line link
   line ramp
   line ramp
-  line cut
-  line link
-  line link
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  line cut
-  arc link
-  arc link
-  line cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  line cut
-pass rough
-  line link
-  line ramp
   line ramp
   line cut
-  line link
-  line link
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  line cut
   arc link
+  line link
   arc link
   line cut
-  line cut
   arc cut
   line cut
   arc cut
   line cut
-  line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut

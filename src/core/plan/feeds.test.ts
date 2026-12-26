@@ -9,6 +9,7 @@ import { Tool } from '../library/tool'
 import { ToolValuesDtoSchema } from '../library/tool.dto'
 import { Quantity } from '../quantity/quantity'
 import {
+  offsetStepover,
   feedModeIssues,
   lockableFields,
   pickPreset,
@@ -50,6 +51,26 @@ const src = (f: Option<ResolvedFeed>) => f.map((v) => v.source).unwrapOr(null as
 // apSlot 0.5, kPlunge 0.25; lowest rigidity (no machine): fz 0.0127, machining apFactor 0.1.
 const N6 = (304.8 * 1000) / (Math.PI * 6)
 const VF6 = N6 * 2 * 0.0127
+
+describe('offsetStepover (DF1426)', () => {
+  const MM = { kind: 'length', defaultUnit: 'mm' } as const
+  const at = (D: string, r?: string, share?: number) =>
+    offsetStepover(
+      {
+        diameter: Quantity.parse(D, MM).unwrap(),
+        cornerRadius: r === undefined ? None : Some(Quantity.parse(r, MM).unwrap()),
+      },
+      share,
+    )
+  it('0.4 D by default, whatever the corner radius', () => {
+    for (const r of [undefined, '0.5', '3']) expect(at('6', r)).toBeCloseTo(2.4, 9)
+  })
+  it('at 0.5 D (waits for the OK): the flat part with a corner radius, 0.4 D at least', () => {
+    expect(at('6', undefined, 0.5)).toBe(3)
+    expect(at('6', '0.5', 0.5)).toBeCloseTo(2.5, 9)
+    expect(at('6', '3', 0.5)).toBeCloseTo(2.4, 9)
+  })
+})
 
 describe('resolveFeeds: resolution order and source', () => {
   it('without preset or override: calculator speeds and stepdown, strategy stepover', () => {

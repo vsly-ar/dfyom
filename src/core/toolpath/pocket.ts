@@ -17,7 +17,17 @@ import {
 } from './common'
 import { rowPositions } from './facing'
 import type { PocketInput, Toolpath } from './model'
-import { flat, MoveBuilder, ringSegs, segPoint, slope, stayDownRamp, type Seg } from './path'
+import {
+  flat,
+  MoveBuilder,
+  ringSegs,
+  segPoint,
+  segsLength,
+  slope,
+  stayDownRamp,
+  walkRing,
+  type Seg,
+} from './path'
 import { contourDistance, offsetContour } from '../geometry/contour'
 import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
 import {
@@ -64,6 +74,16 @@ export function coverSpacing(c: Contour, stepover: number, flatRadius: number): 
  */
 export function ringOffsets(outermost: number, m: number, spacing: number): number[] {
   return rowPositions(outermost, Math.max(outermost, m - spacing / 2), spacing).reverse()
+}
+
+/**
+ * AD3: the clearing rings of a pocket whose middle one straight pass has slotted: that pass
+ * widens to both sides, so the innermost ring stands up to a whole `spacing` from it (without it
+ * the ring closes on itself across the middle: half). None where the pass reaches the walls.
+ */
+export function ringsBesideSlot(outermost: number, m: number, spacing: number): number[] {
+  if (m - outermost <= EPSILON) return []
+  return rowPositions(outermost, Math.max(outermost, m - spacing), spacing).reverse()
 }
 
 /** `steps.step()` before every roughing level and every finishing level. */
@@ -128,8 +148,40 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
 
   const wall = Math.min(R, m)
   const outermost = Math.min(R + st.finishAllowance, m)
-  const offsets = ringOffsets(outermost, m, coverSpacing(contour, cutting.stepover, flatRadius))
   const s0 = wallMiddle(contour)
+  const longX = contour.kind === 'circle' || contour.length >= contour.width
+  const longSize =
+    contour.kind === 'circle' ? 2 * contour.radius : Math.max(contour.length, contour.width)
+  // Entry: helix → ramp → plunge, whichever fits first (from the requested one on), keeping the
+  // finishing allowance. The helix is at most D wide, so its bore leaves no post at the center.
+  const helixRadius = Math.min(st.helixDiameter, tool.diameter) / 2
+  const helixFits = 2 * helixRadius + 2 * outermost <= 2 * m + EPSILON
+  const rampLength = longSize - 2 * outermost
+  const rampFits = rampLength >= tool.diameter - EPSILON
+  const order = ['helix', 'ramp', 'plunge'] as const
+  const entry = order
+    .slice(order.indexOf(st.entry))
+    .find((e) => (e === 'helix' ? helixFits : e === 'ramp' ? rampFits : true))!
+  // AD3: a rectangle entered by a ramp is slotted once along its middle where that saves a ring
+  // (`slot`: the middle line's ends), else ramped into along its innermost ring; never both
+  const spacing = coverSpacing(contour, cutting.stepover, flatRadius)
+  const closing = ringOffsets(outermost, m, spacing)
+  const beside = ringsBesideSlot(outermost, m, spacing)
+  const half = (longSize - 2 * m) / 2
+  const along = entry === 'ramp' && contour.kind === 'rectangle'
+  const slot: readonly [Vec2, Vec2] | undefined =
+    along && 2 * half >= tool.diameter - EPSILON && beside.length < closing.length
+      ? longX
+        ? [
+            [c[0] - half, c[1]],
+            [c[0] + half, c[1]],
+          ]
+        : [
+            [c[0], c[1] - half],
+            [c[0], c[1] + half],
+          ]
+      : undefined
+  const offsets = slot === undefined ? closing : beside
   const cw = st.direction === 'conventional'
   // DF220 A1: the roughing rings' corner radii (rectangles); the wall ring keeps the shape's
   const corners = roughCorners(
@@ -164,9 +216,6 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const helixTan = Math.tan(((st.helixAngle ?? st.rampAngle) * Math.PI) / 180)
   const feed = cutting.feedRate
 
-  // Entry: helix → ramp → plunge, whichever fits first (from the requested one on), keeping the
-  // finishing allowance. The helix is at most D wide, so its bore leaves no post at the center.
-  const helixRadius = Math.min(st.helixDiameter, tool.diameter) / 2
   // DF166: the entry helix bores a hole of 2·helixRadius + D; its centre feed keeps the planned
   // chip at that wall (F13)
   const helixFeed = insideArcFeed(
@@ -175,25 +224,53 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     2 * helixRadius + tool.diameter,
     tool.diameter,
   )
-  const helixFits = 2 * helixRadius + 2 * outermost <= 2 * m + EPSILON
-  const longX = contour.kind === 'circle' || contour.length >= contour.width
-  const longSize =
-    contour.kind === 'circle' ? 2 * contour.radius : Math.max(contour.length, contour.width)
-  const rampLength = longSize - 2 * outermost
-  const rampFits = rampLength >= tool.diameter - EPSILON
-  const order = ['helix', 'ramp', 'plunge'] as const
-  const entry = order
-    .slice(order.indexOf(st.entry))
-    .find((e) => (e === 'helix' ? helixFits : e === 'ramp' ? rampFits : true))!
   const dir: Vec2 = longX ? [1, 0] : [0, 1]
   const rampA: Vec2 = [c[0] - (dir[0] * rampLength) / 2, c[1] - (dir[1] * rampLength) / 2]
   const rampB: Vec2 = [c[0] + (dir[0] * rampLength) / 2, c[1] + (dir[1] * rampLength) / 2]
   const helixStart: Vec2 = [c[0], c[1] - helixRadius]
-  const entryStart = entry === 'helix' ? helixStart : entry === 'ramp' ? rampA : c
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   // DF241 stay-down between levels: where the next level's first ring starts
   const firstRing = offsets.map((o) => ring(o)).find((r) => r.length > 0)
   const firstRingStart = firstRing === undefined ? undefined : segPoint(firstRing[0]!, 0)
+  // AD3: the ring a rectangle's ramp goes along (long enough whenever `rampFits`)
+  const rampRing =
+    along && firstRing !== undefined && segsLength(firstRing) >= tool.diameter - EPSILON
+      ? firstRing
+      : undefined
+  /** Where the entry of a level starts, `here` being where the last level ended. */
+  const entryFrom = (here: Vec2 | undefined): Vec2 => {
+    if (entry === 'helix') return helixStart
+    if (entry === 'plunge') return c
+    if (rampRing === undefined) return rampA
+    return here === undefined ? firstRingStart! : ringClosest(rampRing, here)!.point
+  }
+  /**
+   * AD3: how a level enters the middle slot: down over a stretch at the end nearer to `here`, an odd
+   * number of legs of at least D, so that the last one ends at `near`, and from there the slot to
+   * `far` cleans the wedge. Starting off the end, a level never turns back on the spot into what
+   * the last one has just cut: the export's depth check reads the stock a little behind the tool.
+   */
+  const slotEntry = (
+    [a, b]: readonly [Vec2, Vec2],
+    here: Vec2 | undefined,
+    drop: number,
+  ): { readonly start: Vec2; readonly legs: Seg[]; readonly near: Vec2; readonly far: Vec2 } => {
+    const away = (p: Vec2) => (here === undefined ? 0 : Math.hypot(p[0] - here[0], p[1] - here[1]))
+    const [near, far] = away(b) < away(a) ? [b, a] : [a, b]
+    const length = drop / Math.tan((st.rampAngle * Math.PI) / 180)
+    const most = Math.floor(length / tool.diameter + 1e-9)
+    let n = Math.max(1, most % 2 === 0 ? most - 1 : most)
+    if (length / n > 2 * half + 1e-9) n += 2
+    const leg = Math.min(2 * half, Math.max(tool.diameter, length / n))
+    const share = leg / (2 * half)
+    const start: Vec2 = [near[0] + (far[0] - near[0]) * share, near[1] + (far[1] - near[1]) * share]
+    const legs = Array.from({ length: n }, (_, i): Seg =>
+      i % 2 === 0
+        ? { kind: 'line', from: start, to: near }
+        : { kind: 'line', from: near, to: start },
+    )
+    return { start, legs, near, far }
+  }
   const rampAllowed = order.slice(order.indexOf(st.entry)).includes('ramp')
   /**
    * DF241: how the level at z is entered from `here` on the level above (`top`): `ramped` when
@@ -231,7 +308,14 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     // DF241 stay-down: the tool stands on the level above (on its outermost ring); the rings'
     // region is convex (a rounded rectangle or a circle), so any straight move between two of its
     // points at that level stays in what the level cut
-    const stay = first ? undefined : stayDown(xyOf(b.position!), previous, z)
+    const here = first ? undefined : xyOf(b.position!)
+    // (AD3: a middle slot is cut at every level, so its own entry is taken)
+    const stay = here === undefined ? undefined : slot ? 'link' : stayDown(here, previous, z)
+    const into = slot === undefined ? undefined : slotEntry(slot, here, previous - z)
+    const entryStart = into?.start ?? entryFrom(here)
+    // the first ring where the entry went along it, and the pose the middle slot ends in
+    let entered: Seg[] | undefined
+    let from: { o: number; pose: Pose } | undefined
     if (stay === 'ramped') {
       // entered by the ramp along the way to the first ring: no helix, no lift
     } else if (stay === 'link') b.line(at(entryStart, previous), feed, 'link')
@@ -258,6 +342,22 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       for (const s of slope(Array<Seg>(turns).fill(circle), previous, z))
         b.seg(s, helixFeed, 'ramp')
       for (const s of flat([circle], z)) b.seg(s, helixFeed, 'cut') // flatten the helix floor
+    } else if (into !== undefined) {
+      b.line(at(entryStart, previous), cutting.plungeRate, 'approach')
+      for (const x of slope(into.legs, previous, z)) b.seg(x, feed, 'ramp')
+      b.line(at(into.far, z), feed, 'cut')
+      const u: Vec2 = [
+        (into.far[0] - into.near[0]) / (2 * half),
+        (into.far[1] - into.near[1]) / (2 * half),
+      ]
+      from = { o: m, pose: { at: into.far, t: u } }
+    } else if (rampRing !== undefined) {
+      // AD3: down along the innermost ring, whose whole lap from there cleans the ramp's wedge
+      const p = ringClosest(rampRing, entryStart)!
+      b.line(at(entryStart, previous), cutting.plungeRate, 'approach')
+      const { walked, lap } = walkRing(ringFrom(rampRing, p.index, p.u), (previous - z) / tan)
+      for (const s of slope(walked, previous, z)) b.seg(s, feed, 'ramp', materialLeft)
+      entered = lap
     } else if (entry === 'ramp') {
       const legs = Math.max(1, Math.ceil((previous - z) / (rampLength * tan) - 1e-9))
       const leg = (i: number): Seg =>
@@ -272,9 +372,9 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     } else b.line(at(c, z), cutting.plungeRate, 'plunge')
     // DF220 A2: from ring to ring an arc–line–arc blend between the two rings where it fits,
     // else straight to the next ring's nearest point (the first ring: straight from the entry)
-    let from: { o: number; pose: Pose } | undefined
     for (const o of offsets) {
-      let segs = ring(o)
+      let segs = entered ?? ring(o)
+      entered = undefined
       if (segs.length === 0) continue
       if (from === undefined) b.line(at(segPoint(segs[0]!, 0), z), feed, 'link')
       else {

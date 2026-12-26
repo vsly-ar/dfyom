@@ -320,7 +320,7 @@ Moving a clamp makes another plan record, so nothing kept per record was found a
 
 ### Ready before finished
 
-A job whose result is usable before its last work calls `ctx.ready(value)` once (hardening DF1352; today `plan.toolpath.generate`, [workers.md](workers.md#the-trials-after-the-toolpaths-df1352)):
+A job whose result is usable before its last work calls `ctx.ready(value)` once (hardening DF1352; today `plan.toolpath.generate`, [workers.md](workers.md#the-trials-after-the-toolpaths-df1352), and `plan.operation.optimize`, [OP6](../plans/proposal-optimal-paths.md#optimize-op6)):
 
 - The value has the shape of the job's result, and the rest of the run may only add to it. The result itself must say whether the rest is in.
 - `job.get`/`job.list` carry it as `ready` while the job runs; the action log gets a `job` event with state `ready`. `finished` and `job.wait` are unchanged.

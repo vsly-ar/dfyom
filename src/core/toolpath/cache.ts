@@ -76,6 +76,43 @@ export function toolpathBytes(tp: Toolpath): number {
   return Math.max(1, moves) * MOVE_BYTES
 }
 
+/**
+ * A cache for toolpaths nobody may ask for again (the trials of **Optimize**, DF1155): it reads
+ * what `shared` has and keeps what is made to itself, so many trials neither push the plan's own
+ * toolpaths out nor leave anything behind. In `shared`'s mode.
+ */
+export function asideCache(shared: ToolpathCache, maxBytes?: number): ToolpathCache {
+  const own = createToolpathCache(maxBytes, () => shared.trustSetup)
+  const view: ToolpathCache = {
+    get trustSetup() {
+      return own.trustSetup
+    },
+    pinned: () => view,
+    get: (hash) => own.get(hash) ?? shared.get(hash),
+    set: (planId, id, hash, toolpath) => own.set(planId, id, hash, toolpath),
+    remember(planId, id, hash) {
+      // held here too: what the trials read stays while they run
+      const toolpath = own.get(hash) ?? shared.get(hash)
+      if (toolpath !== undefined) own.set(planId, id, hash, toolpath)
+    },
+    last: (planId, id) => own.last(planId, id) ?? shared.last(planId, id),
+    has: (hash) => own.has(hash) || shared.has(hash),
+    generated: (planId) => own.generated(planId) || shared.generated(planId),
+    content: (key) => own.content(key) ?? shared.content(key),
+    keepContent: (key, toolpath) => own.keepContent(key, toolpath),
+    failed: (hash) => own.failed(hash) || shared.failed(hash),
+    setFailed: (hash) => own.setFailed(hash),
+    get bytes() {
+      return own.bytes
+    },
+    get version() {
+      return own.version + shared.version
+    },
+    clear: () => own.clear(),
+  }
+  return view
+}
+
 /** `trustSetup`: the app setting, read at every call; absent (tests, the CLI): off. */
 export function createToolpathCache(
   maxBytes = TOOLPATH_CACHE_MAX_BYTES,

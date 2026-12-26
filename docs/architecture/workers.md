@@ -285,7 +285,7 @@ Toolpaths are generated from the design's values (outline, slot, tab positions),
 - **`plan.toolpath.get`:** computes the current `inputHash`; returns the entry for it with `stale: false`, else the last generated one with `stale: true`, else `{ toolpath: null, stale: true }`.
 - **Failures** (DF1335): the cache also remembers which `inputHash` failed to generate (not an aborted one) until it is generated, so Plan can tell "cannot be generated" from "not generated yet" ([safe-links.md § Material check, Earlier setup not known](../modes/safe-links.md#material-check-df224)).
 - **Invalidation:** none needed – any changed input is a different hash. Library edits do not reach plans until `plan.libraryItem.update` changes the plan's copy (a document change).
-- **Eviction:** LRU by estimated size (moves × 64 B), cap 128 MB per project; closing the project drops it. Eviction only costs a regeneration; export (`exportPlan`) regenerates missing or stale entries. Not persisted: [what it would take](#a-cache-on-disk-not-built).
+- **Eviction:** LRU by estimated size (moves × 64 B), cap 128 MB per project; closing the project drops it. The trials of [Optimize](../plans/proposal-optimal-paths.md#the-job) read it but keep theirs in one of their own (`asideCache`), so a search evicts nothing of the plan. Eviction only costs a regeneration; export (`exportPlan`) regenerates missing or stale entries. Not persisted: [what it would take](#a-cache-on-disk-not-built).
 
 ### Where the time goes (DF1348)
 

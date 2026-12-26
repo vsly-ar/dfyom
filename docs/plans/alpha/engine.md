@@ -177,11 +177,6 @@ A smaller ball or bull nose could cut the fillet in steps, but the app refuses i
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 The rule finds the fastest wider tool, then times a different tool in that slot, counts an extra lap and gives up. Compare each tool in a slot of its own width and leave out tools the plan would warn about. `src/core/design/slot-time.ts:101` · 07
 
-### AD3 · Narrow pockets take up to 2.5 times longer than needed with the default clearing
-
-sev 4 · gate: alpha · effort S · breaks no · tracked DF1429 (seen there as a gain of adaptive) · checked in part (the ring rule, not the cause)
-The default cuts extra passes down the middle that the first lap already covered. Correct the ring count, then measure DF1429 again. `src/core/toolpath/pocket.ts:65` · 05
-
 ### TP5 · Separate cells and letters are cut level by level, and the faster order is not mentioned
 
 sev 4 · gate: alpha · effort S–M · breaks no · tracked no · checked no
