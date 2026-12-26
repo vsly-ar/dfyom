@@ -164,6 +164,26 @@ describe('an edge where the design is lower stays open', () => {
         expect(Math.abs(f.at(u, v) - -tan(10) * (u - 10))).toBeLessThan(0.1)
   })
 
+  it('and the clearing takes that waste first, a stepdown at a time (DF1455)', async () => {
+    for (const angle of ['10', '20']) {
+      const p = await facings(
+        [{ at: [25, 15, 50, 30], depth: '0', slope: ['uMin', angle] }],
+        async (s) => {
+          await s.run('design.part.update', { partId: s.partId, frame: FRAME })
+          await outline(s)
+        },
+      )
+      expect(await p.overcuts()).toEqual([])
+      const f = new Field(0.2, [80, 50])
+      for (const c of p.chain(true)) {
+        let deepest = 0
+        f.sweep(c.tp, c.cutter, (_at, _m, _pass, deep) => (deepest = Math.max(deepest, deep)))
+        // the calculator's stepdown is 1.8 mm; the slope pass met 6.3 mm at 10°, 11.9 at 20°
+        expect(deepest, `${c.id} at ${angle}°`).toBeLessThan(2.4)
+      }
+    }
+  })
+
   it('but not through the tabs that hold it there, nor into a neighbour', async () => {
     let lid = ''
     const p = await facings(

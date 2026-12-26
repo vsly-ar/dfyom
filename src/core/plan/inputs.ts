@@ -302,6 +302,11 @@ export interface PlanOperationInput {
   readonly roughingFloor?: number
   /** DF280: the stock a sloped floor's clearing leaves on the slope (normal, mm). */
   readonly slopeLeave?: number
+  /**
+   * DF1455: the radius (mm) of the slope pass's tool, on a sloped facing of a framed part: how far
+   * past the frame that tool cuts, so its clearing takes the waste there.
+   */
+  readonly slopeReach?: number
   /** FP1: what a facing leaves for its floor pass of another tool (floor-finish.ts). */
   readonly floorFinish?: FloorFinish
   /** FP1: that pass's own operation (`<op>_floor`): the floor level alone. */
@@ -446,6 +451,17 @@ export interface RoughingReach {
 }
 
 type PlanFinding = ReturnType<typeof planFindings>[number]
+
+/** DF1455: `slopeReach` of a sloped facing's clearing; nothing for any other operation. */
+function slopeReachOf(plan: LoadedPlan, op: PlanOperationDTO): { readonly slopeReach?: number } {
+  if (settingsOf(plan.dto, op).slopeLeave === undefined) return {}
+  const id = op.designOperationIds[0] ?? ''
+  const design = plan.part.operations.find((o) => o.id === id)
+  if (design?.kind !== 'facing' || operationFrames(plan, id).frame === undefined) return {}
+  const finish = plan.operations.find((o) => o.id === `${op.id}_slope`)
+  const tool = finish?.tool === undefined ? undefined : plan.tools.get(finish.tool)
+  return tool === undefined ? {} : { slopeReach: tool.diameter.canonical / 2 }
+}
 
 /**
  * Whether an error finding refuses the `wanted` operations: its own operation, else every
@@ -1015,6 +1031,7 @@ function computeInputs(
       ...(settingsOf(plan.dto, op).slopeLeave === undefined
         ? {}
         : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
+      ...slopeReachOf(plan, op),
       ...(floorFinish === undefined ? {} : { floorFinish }),
       ...(flooredPlanOperation(op.id) === undefined ? {} : { floorOnly: true as const }),
       ...(stands === undefined ? {} : { coverWalls: stands }),

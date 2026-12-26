@@ -11,7 +11,7 @@ import { chainBounds, line, regionArea, regionLoops, type Region } from '../../g
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { faceRectangle, ON_EDGE, openRegion, opensStock } from '../../geometry/open-sides'
-import { pocketRegion } from '../../geometry/outline'
+import { pocketRegion, shapeOutline } from '../../geometry/outline'
 import {
   regionRange,
   SLOPE_BREAKOUT,
@@ -53,6 +53,7 @@ import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 import { below, closedCentres, FAR } from './slope-closed'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
+import { facingOpening, keptFromOthers, wasteBand } from './waste'
 
 /** DF904: a layer depth below this (mm) cannot take a step: no layers. */
 const LEAST_LAYER = 0.05
@@ -96,6 +97,32 @@ function slopeRegion(
       ? Ok(facingRegion(ctx.stock.length, ctx.stock.width, overshoot))
       : regionFacingArea(port, op.region, ctx.stock, overshoot)
   return area.map((region) => ({ region, onZ: 0 }))
+}
+
+/**
+ * DF1455: a sloped facing's region with the waste past the part frame its slope pass's tool reaches
+ * into (`slopeReach`), as a flat facing's overshoot (`facingOpening`: not where tabs or a skin hold
+ * the part, nor another part stands). Undefined: its region ends at the frame.
+ */
+function intoWaste(
+  ctx: RequestContext,
+  port: Region2dPort,
+  op: Sloped,
+  lowest: number,
+  overshoot: number,
+): AppResult<Region | undefined> {
+  const { waste, stock, input, band } = ctx
+  if (op.kind !== 'facing' || op.region === undefined || waste === undefined) return Ok(undefined)
+  const outline = shapeOutline(op.region)
+  if (outline.kind !== 'region') return Ok(undefined)
+  const { region } = outline
+  const at = facingOpening(port, region, waste, stock, lowest, band, input.cutAfter ?? [])
+  if (!at.waste || at.face.at === undefined) return Ok(undefined)
+  const part = { at: at.face.at, length: at.face.length, width: at.face.width }
+  const past = Math.max(overshoot, input.slopeReach ?? 0)
+  return regionFacingArea(port, op.region, stock, past, part).andThen((r) =>
+    keptFromOthers(port, r, waste),
+  )
 }
 
 /** DF891: the box of a region (face frame: min u, min v, max u, max v). */
@@ -283,7 +310,7 @@ export function slopeRoughRequest(
   passes: readonly DerivedPass[],
   op: Sloped,
 ): AppResult<GeneratorRequest> {
-  const { region2d: port, tool, base, band, turned } = ctx
+  const { region2d: port, tool, base, turned } = ctx
   if (port === undefined)
     return fail('internal.unexpected', 'a sloped floor needs the 2D port', {
       where: WHERE,
@@ -298,12 +325,12 @@ export function slopeRoughRequest(
   const R = tool.diameter / 2
   const where = slopeRegion(ctx, port, op, R + allowance, s.overshoot ?? 0)
   if (where.isErr()) return Err(where.unwrapErr())
-  const { region, open } = where.unwrap()
+  const { region: own, open } = where.unwrap()
   // DF1196 (ND4): a floor that runs out in its surface also cuts what stands higher in its outline
   // (an earlier floor's step) down to the plane: the levels start at its top
   const step =
     op.slope.runsOut === true && ctx.input.slopeTruth !== undefined
-      ? stepTop(ctx.input.slopeTruth, region, where.unwrap().onZ)
+      ? stepTop(ctx.input.slopeTruth, own, where.unwrap().onZ)
       : undefined
   const onZ = step ?? where.unwrap().onZ
   // DF903: the region opened far enough for a narrow level on an open side (made when needed)
@@ -319,12 +346,17 @@ export function slopeRoughRequest(
     (ctx.input.slopeLeave ?? 0) * Math.sqrt(1 + g * g) +
     (roughing ? (ctx.input.roughingFloor ?? 0) : 0)
   // the slope's shallowest and deepest z over the region (its uphill and downhill extremes)
-  const [lo, hi] = regionRange(region, up)
+  const [lo, hi] = regionRange(own, up)
   const zAt = (d: number) => op.slope.z0 + g * d
   const shallow = Math.min(onZ, zAt(hi) + leave)
   // DF572 (SF8, breakout): where the plane runs out through the stock bottom the levels stop
   // `SLOPE_BREAKOUT` below it (the last level cuts through there)
   const deep = Math.max(zAt(lo) + leave, breakoutZ(ctx))
+  // the waste past the frame stands at the stock face, and is cut no deeper than the region
+  const opened = intoWaste(ctx, port, op, deep, s.overshoot ?? 0)
+  if (opened.isErr()) return Err(opened.unwrapErr())
+  const region = opened.unwrap() ?? own
+  const band = opened.unwrap() === undefined ? ctx.band : wasteBand(ctx.band)
   return milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
     const pocket = op.kind === 'pocket' ? paramsOf(pass, 'pocket', ctx.id) : undefined
     if (pocket?.isErr()) return Err(pocket.unwrapErr())
@@ -557,7 +589,8 @@ export function slopeRoughRequest(
       }
       if (truth === undefined) {
         // slice 1: the first input over the band, each level from the level above
-        const material = first ? ctx.material : { material: { ...band, top: from } }
+        const material =
+          first && band === ctx.band ? ctx.material : { material: { ...band, top: from } }
         return sideOf(r, z, undefined, false, own?.ring).map((side) =>
           whole(material, operation, side, alone),
         )
