@@ -177,6 +177,7 @@ const Links = z.strictObject({
     cell: z.number().exactOptional(),
     ground: Ground.exactOptional(),
     envelope: z.boolean().exactOptional(),
+    rims: z.literal(true).exactOptional(),
   }),
   obstacles: z.strictObject({ prisms: z.array(PrismSchema), margin: z.number() }).exactOptional(),
   seed: z.array(Seed),
@@ -408,6 +409,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         later: z.string().exactOptional(),
         deep: z.strictObject({ depth: z.number(), planned: z.number() }).exactOptional(),
         unsure: z.literal(true).exactOptional(),
+        rim: z.strictObject({ depth: z.number(), moves: z.number() }).exactOptional(),
       }),
     ),
     engagements: z.array(
@@ -434,16 +436,6 @@ const MaterialResult = exactSchema<MaterialCheck>()(
     ),
     rims: z
       .strictObject({
-        contacts: z.array(
-          z.strictObject({
-            index: z.number(),
-            at: Vec3Schema,
-            place: Vec2Schema,
-            material: z.number(),
-            depth: z.number(),
-            moves: z.number(),
-          }),
-        ),
         unknown: z.array(z.number()),
       })
       .exactOptional(),

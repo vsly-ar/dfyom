@@ -12,7 +12,7 @@
  */
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
-import type { JobContext, Services } from '../commands/context'
+import type { JobContext, Services, Source } from '../commands/context'
 import { defineCommand } from '../commands/define'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import {
@@ -281,6 +281,8 @@ interface StartAt {
   readonly airPass?: AirPassArg
   /** DF234 LZ4: the laser safety list was ticked for this run. */
   readonly laserSafety?: boolean | undefined
+  /** Continue anyway: the program cuts into the designed part (`acceptOvercutGate`). */
+  readonly acceptOvercut?: boolean | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -821,6 +823,26 @@ function headChangesOf(
     )
   const stretches = laserStretches(lines, where)
   return stretches.isErr() ? Err(stretches.unwrapErr()) : heads
+}
+
+/**
+ * Continue anyway on a real machine is the operator's answer in the app window: refused from an
+ * agent, the CLI or a script, whatever the permission policy lets through.
+ * Doc: docs/architecture/stock-model.md#continue-anyway
+ */
+export function acceptOvercutGate(
+  m: Pick<MachineService, 'target'> | undefined,
+  at: Pick<StartAt, 'acceptOvercut'>,
+  source: Source,
+  where: string,
+): AppResult<undefined> {
+  if (at.acceptOvercut !== true || m?.target !== 'serial' || source.kind === 'ui')
+    return Ok(undefined)
+  const message = 'only the user can answer Continue anyway on a real machine, in the app window'
+  return fail('permission.denied', message, {
+    where,
+    issues: [{ path: ['acceptOvercut'], rule: 'acceptOvercut', message }],
+  })
 }
 
 /**
@@ -1766,6 +1788,7 @@ async function checkAndStart(
       : { inSpindle: toolInSpindle }),
     ...(run.at.airPass === undefined ? {} : airPassOptions(m, run.at.airPass)),
     ...(run.at.keepTool === true ? { keepTool: true } : {}),
+    ...(run.at.acceptOvercut === true ? { acceptOvercut: true } : {}),
     signal: ctx.signal,
     progress: (p) => ctx.progress({ done: 0, label: `Export: ${p.label ?? ''}`.trim() }),
   })
@@ -2008,7 +2031,7 @@ export const runJobStart = defineCommand({
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
     planId: PlanIdSchema.optional().describe('Or give file'),
-    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
+    setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
     from: ResumeFromSchema.optional().describe(
       'Resume at this operation or pass (waits at its tool)',
     ),
@@ -2038,6 +2061,9 @@ export const runJobStart = defineCommand({
     // DF234 LZ4: the window's laser safety list, ticked; only a real laser run needs it, and an
     // agent cannot start one. Undescribed: docs/modes/run-laser.md#laser-safety
     laserSafety: z.boolean().optional(),
+    // Continue anyway after plan.overcut; on a real machine the window's alone. Undescribed
+    // (tools/list budget): docs/architecture/stock-model.md#continue-anyway
+    acceptOvercut: z.boolean().optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -2058,7 +2084,10 @@ export const runJobStart = defineCommand({
       markedCut: args.markedCut,
       airPass: args.airPass,
       laserSafety: args.laserSafety,
+      acceptOvercut: args.acceptOvercut,
     }
+    const answered = acceptOvercutGate(ctx.services.machine, at, ctx.source, 'run.job.start')
+    if (answered.isErr()) return Promise.resolve(Err(answered.unwrapErr()))
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
       if (plain.isErr()) return Promise.resolve(Err(plain.unwrapErr()))
@@ -2084,7 +2113,7 @@ export const runJobCheck = defineCommand({
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
     planId: PlanIdSchema.optional(),
-    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
+    setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
     // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
     // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
     from: ResumeFromSchema.optional(),
@@ -2127,7 +2156,7 @@ export const runJobCheck = defineCommand({
       .array(PlanWarningSchema)
       .optional()
       .describe(
-        "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has): they never block; say them before starting",
+        "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has); only plan.overcut blocks: say them first",
       ),
     // SF6, output only: docs/modes/run-operations.md#a-start-in-uncut-stock-sf6
     uncut: UncutStartSchema.optional().describe(
@@ -2248,6 +2277,8 @@ export const runJobCheck = defineCommand({
       ...(toolInSpindle === undefined ? {} : { inSpindle: toolInSpindle }),
       // a low lift is the start's to confirm: the check says `low`
       ...(args.airPass === undefined ? {} : airPassOptions(m, { ...args.airPass, lowLift: true })),
+      // an overcut is the start's to refuse: the check says it
+      acceptOvercut: true,
     }
     const numbered = (fromLine: number | undefined) =>
       lineProgram(doc, planId, setup.id, m, { fromLine })(ctx.services, options)
@@ -2264,7 +2295,9 @@ export const runJobCheck = defineCommand({
         : {}
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
     const others = [
-      ...e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w)),
+      ...e.warnings.filter(
+        (w) => (w.severity === 'warning' || w.code === 'plan.overcut') && !blocksRun(w),
+      ),
       ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]

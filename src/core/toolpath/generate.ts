@@ -50,6 +50,7 @@ import { checkOnLane } from '../plan/lane-check'
 import { laserError, laserMarks } from '../plan/laser-marks'
 import { PlanWarningSchema } from '../plan/checks'
 import { awaitMachinedDoc, awaitPartFailed, isLeftOut, machinedDoc } from '../plan/left-out'
+import { overcutsOfPlan } from '../plan/overcut'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
@@ -941,6 +942,18 @@ export const toolpathGenerateJob = defineCommand({
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
     // DF1293: the toolpaths come from the design's values, whether or not its part can be made
     const warnings = await awaitPartFailed(stored, args.planId, ctx.services, ctx.signal)
+    // docs/architecture/stock-model.md#overcut-check
+    const overcuts = await overcutsOfPlan(
+      stored,
+      doc,
+      args.planId,
+      cache.unwrap(),
+      ctx.services,
+      ctx.signal,
+      (label) => ctx.progress({ done: total, total, label }),
+    )
+    if (overcuts === 'aborted') return abortedJob()
+    warnings.push(...overcuts)
     const made = { operations, ...(warnings.length === 0 ? {} : { warnings }) }
     // DF1352: the toolpaths and their checks are in, nobody waits for the rest
     ctx.ready({ ...made, trials: 'running' })

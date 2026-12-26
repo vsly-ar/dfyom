@@ -69,7 +69,10 @@ import {
   type EarlierCuts,
 } from '../plan/earlier-cuts'
 import type { Vec3 } from '../toolpath/model'
-import { facingRows } from '../toolpath/inputs'
+import { facingRows, toolpathTool } from '../toolpath/inputs'
+import type { ToolpathCache } from '../toolpath/cache'
+import { cutTest } from '../plan/cut'
+import { failedFinding, overcutAsk, overcutFindings } from '../plan/overcut'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
   idleSection,
@@ -123,7 +126,6 @@ import {
   materialMessage,
   materialRule,
   materialParams,
-  rimFinding,
   rimGap,
   type RimGap,
   setupMaterialCheck,
@@ -245,6 +247,11 @@ export interface PlanExportOptions {
   readonly split?: boolean
   /** An air pass (`ExportInput.airPass`, docs/modes/run-air-pass.md); a run's, never a saved file's. */
   readonly airPass?: ExportInput['airPass']
+  /**
+   * Continue anyway: a program that cuts into the designed part is written, its overcuts among the
+   * warnings (docs/architecture/stock-model.md#continue-anyway). Absent = `plan.overcut` fails it.
+   */
+  readonly acceptOvercut?: boolean
 }
 
 export interface PlanExport extends ProgramExport {
@@ -1000,9 +1007,6 @@ export async function exportPlan(
   const engagements = material.engagements.map((g) =>
     engagementFinding(setup.id, all[g.index]!.planOperationId, g),
   )
-  const rims = (found.rims?.contacts ?? []).map((r) =>
-    rimFinding(setup.id, all[there[r.index]!]!.planOperationId, r),
-  )
   // DF1115: what does not block (`blocks`), after TV-2's
   const leftStanding = material.standing.flatMap((s) =>
     s.blocks ? [] : [standingFinding(setup.id, all[s.index]!, s, setup.name)],
@@ -1231,6 +1235,32 @@ export async function exportPlan(
         params: f.params,
       })),
     })
+  // an air pass cuts nothing
+  const overcut =
+    exported.isErr() || opts.airPass !== undefined
+      ? Ok([])
+      : await programOvercuts({
+          stored,
+          plan,
+          setup,
+          program: inProgram.flatMap((x, i) =>
+            i < (exportedFrom ?? 0)
+              ? []
+              : [
+                  {
+                    input: x,
+                    tool: toolpathTool(x.tool, x.toolSnapshotId),
+                    toolpath: finalPath(i),
+                  },
+                ],
+          ),
+          alreadyCut: () => cutAlready(doc, plan, cache.unwrap(), services, upstream, quiet),
+          label,
+          services,
+          signal: opts.signal ?? neverAborted,
+          accept: opts.acceptOvercut === true,
+        })
+  if (overcut.isErr()) return Err(overcut.unwrapErr().withContext(where, { planId }))
   // LZ6: a saved file never holds the head change; a run's program does
   const split =
     opts.split === true && exported.isOk() && plan.machine.isSome()
@@ -1268,13 +1298,13 @@ export async function exportPlan(
           [
             ...stockChangedFindings(plan.dto, doc, services.region2d),
             ...partFailed,
+            ...overcut.unwrap(),
             ...ownerFindings(uncut),
             ...(read.missing.length === 0
               ? []
               : [earlierUnknownFinding(plan, setup, read.missing)]),
             ...e.warnings,
             ...engagements,
-            ...rims,
             ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
             // as Plan's own list says them: at the operation they belong to (PW8)
             ...ownerFindings(leftStanding),
@@ -1404,6 +1434,83 @@ export async function exportPlan(
       ),
     }))
     .mapErr((e) => e.withContext(where, { planId }))
+}
+
+/**
+ * The overcut check of the program (docs/architecture/stock-model.md#overcut-check): what it
+ * removes that the design keeps fails it with `plan.overcut`, unless accepted (Continue anyway):
+ * then its findings. Nothing without the service (core tests) or an evaluated part, which has its
+ * own finding.
+ */
+async function programOvercuts(o: {
+  readonly stored: ProjectDoc
+  readonly plan: LoadedPlan
+  readonly setup: SetupDTO
+  readonly program: Parameters<typeof overcutAsk>[2]
+  readonly alreadyCut: () => AsyncAppResult<Parameters<typeof overcutAsk>[3]>
+  readonly label: (planOperationId: string) => string
+  readonly services: Pick<Services, 'evaluations' | 'overcut' | 'region2d'>
+  readonly signal: AbortSignal
+  readonly accept: boolean
+}): AsyncAppResult<PlanWarning[]> {
+  const { stored, plan, setup, program, services } = o
+  const planId = plan.dto.id
+  const state = services.evaluations?.planState?.(stored, planId)
+  if (services.overcut === undefined || program.length === 0) return Ok([])
+  if (state?.status !== 'done' || state.evaluation === undefined)
+    // `awaitPartFailed` has waited: an edit since then, whose program this is not any more
+    return state?.status === 'pending'
+      ? fail('op.aborted', 'the part changed while its program was compared with it', {
+          where: 'plan.overcut',
+        })
+      : Ok([])
+  const cut = await o.alreadyCut()
+  if (cut.isErr()) return cut
+  const ask = overcutAsk(stored, plan, program, cut.unwrap(), state.evaluation, services.region2d)
+  const r = await services.overcut.wait(ask, o.signal)
+  if (r.isErr())
+    return r.unwrapErr().code === 'op.aborted' ? r : Ok([failedFinding(setup, r.unwrapErr())])
+  const findings = overcutFindings(
+    setup,
+    program.map((x) => x.input),
+    r.unwrap(),
+  ).map((f) => ({ ...f, message: `${o.label(f.planOperationId!)} ${f.message}` }))
+  const first = findings[0]
+  if (first === undefined || o.accept) return Ok(findings)
+  return fail('plan.overcut', first.message, {
+    where: 'plan.overcut',
+    data: { planId, setupId: setup.id },
+    issues: findings.map((f) => ({
+      path: [f.planOperationId!, 'overcut'],
+      rule: f.rule,
+      message: f.message,
+      params: f.params,
+    })),
+  })
+}
+
+/** The plan's already-cut operations with their toolpaths. */
+async function cutAlready(
+  doc: ProjectDoc,
+  plan: LoadedPlan,
+  cache: ToolpathCache,
+  services: Pick<Services, 'workers' | 'region2d'>,
+  upstream: ReturnType<typeof planUpstream>,
+  control: Parameters<typeof ensureToolpath>[3],
+): AsyncAppResult<{ input: PlanOperationInput; toolpath: Toolpath }[]> {
+  const isCut = cutTest(plan.dto.design.part)
+  const ids = plan.setups.flatMap((s) => s.operations.filter(isCut).map((o) => o.id))
+  if (ids.length === 0) return Ok([])
+  const { region2d, workers } = services
+  const inputs = planOperationInputs(doc, plan.dto.id, ids, region2d)
+  if (inputs.isErr()) return inputs
+  const out: { input: PlanOperationInput; toolpath: Toolpath }[] = []
+  for (const input of inputs.unwrap()) {
+    const tp = await ensureToolpath(cache, workers, input, control, region2d, upstream)
+    if (tp.isErr()) return tp
+    out.push({ input, toolpath: tp.unwrap().toolpath })
+  }
+  return Ok(out)
 }
 
 /**
@@ -2114,7 +2221,7 @@ export const planExport = defineCommand({
   kind: 'effect',
   name: 'plan.export',
   summary:
-    "Export a plan's GRBL gCode, a program per setup: regenerates stale toolpaths, writes the file, returns stats and machine-check warnings.",
+    "Export a setup's GRBL gCode: regenerates stale toolpaths, writes it, returns stats and warnings.",
   title: () => 'Export gCode',
   machine: false,
   // apply first: docs/architecture/apply.md#implicit-apply
@@ -2128,13 +2235,10 @@ export const planExport = defineCommand({
         (t) => isGcodeFileName(t) || isFolderTarget(t),
         `must be a ${GCODE_EXTENSIONS.join(', ')} file or a folder ending in /`,
       )
-      .describe(
-        'Absolute gCode file path, or a folder ending in / for suggested name (project-s1.nc)',
-      ),
-    setupId: PlanRecordIdSchema.optional().describe(
-      'Setup to export; required if plan has several',
-    ),
-    confirm: z.boolean().default(false).describe('Must be true to replace an existing file'),
+      .describe('Absolute path, or folder ending in / (project-s1.nc)'),
+    setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
+    confirm: z.boolean().default(false).describe('Replace an existing file'),
+    acceptOvercut: z.boolean().optional().describe('Despite plan.overcut, if the user agreed'),
   }),
   result: z.object({
     filePath: z.string(),
@@ -2204,6 +2308,7 @@ export const planExport = defineCommand({
     const box = workZero === undefined ? undefined : connectedTravelBox(ctx.services)
     const exported = await exportPlan(doc, args.planId, ctx.services, {
       split: true,
+      ...(args.acceptOvercut === true ? { acceptOvercut: true } : {}),
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
       ...(workZero === undefined ? {} : { workZero }),
       ...(box === undefined ? {} : { travelBox: box }),

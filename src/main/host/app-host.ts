@@ -68,6 +68,7 @@ import {
   stlMesh,
   stockInProcessTask,
   planMetricsTask,
+  planOvercutTask,
   type CompareViewOutput,
   type SectionOutput,
   type StlMesh,
@@ -86,6 +87,7 @@ import {
   planMetricsWait,
   type PlanMetrics,
 } from '../../core/plan/metrics'
+import { createOvercutService } from '../../core/plan/overcut-service'
 import { ghostMatrix } from '../../core/design/reference'
 import type { ReferenceDTO } from '../../core/design/reference.dto'
 import type { ErrorReporter } from '../../shared/boundary'
@@ -668,6 +670,9 @@ class Host implements AppHost {
           signal: new AbortController().signal,
           progress: () => undefined,
         }),
+      ),
+      overcut: createOvercutService((input, signal) =>
+        this.o.workers.run(planOvercutTask, input, { signal, progress: () => undefined }),
       ),
       library: this.library,
       project: session,

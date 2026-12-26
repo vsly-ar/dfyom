@@ -1216,6 +1216,9 @@ export const planMessages = {
     /** DF48: reveals the file; "Show in folder" off macOS. */
     showInFolder: (mac: boolean) => (mac ? 'Show in Finder' : 'Show in folder'),
     failedTitle: 'The gCode could not be exported',
+    overcut: 'Cuts into the part',
+    /** `plan.overcut`: writes the program as it is. */
+    continueAnyway: 'Continue anyway',
     lines: (n: number) => `${n} lines`,
     time: (seconds: number) => `About ${formatDuration(seconds)} without tool changes`,
     toolChanges: (n: number) => plural(n, 'tool change', 'tool changes'),
@@ -3042,6 +3045,29 @@ export function findingText(
       return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
     }
     // FR5 (features.md § Outlines side by side)
+    case 'plan.overcut': {
+      if (w.rule === 'pending') return 'The program is still being compared with the design.'
+      if (w.rule === 'failed')
+        return 'The program could not be compared with the design: an overcut would not be seen. Check it in Simulation.'
+      const n = (k: string) => Number(p[k])
+      if (typeof p['into'] !== 'number') return sentence(message)
+      const what =
+        w.rule === 'tab'
+          ? 'a tab'
+          : w.rule === 'otherPart'
+            ? 'another part on this stock'
+            : 'the part'
+      const how =
+        p['wall'] === 1
+          ? `About ${lengthText(n('into'), units)} into a wall of ${what}, over ${lengthText(n('depth'), units)} of its height`
+          : `${lengthText(n('depth'), units)} too deep into ${what}`
+      const more = n('count') > 1 ? ` (worst of ${n('count')} places)` : ''
+      const next =
+        p['aid'] === 1
+          ? 'Move it into the waste.'
+          : 'Change its tool or passes, then generate again.'
+      return `${how} at X ${lengthText(n('x'), units)}, Y ${lengthText(n('y'), units)}, Z ${lengthText(n('z'), units)}${more}. ${next}`
+    }
     case 'plan.neighbourSlot': {
       const [op, other] = [str('operation'), str('other')]
       if (op === undefined || other === undefined) return sentence(message)
@@ -3272,7 +3298,6 @@ export const FINDING_TITLES: Readonly<
       slotLoad: 'Too much per pass in a solid groove',
       recutUnsure: 'Material from the last run not certain',
       earlierUnknown: 'An earlier setup cannot be generated',
-      rapidIntoRim: 'Rapid into stock at the tool’s edge',
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',
@@ -3432,6 +3457,16 @@ export const FINDING_TITLES: Readonly<
     },
   },
   'plan.tabsMerge': { default: 'Tabs merge' },
+  'plan.overcut': {
+    default: 'Cuts into the part',
+    rules: {
+      part: 'Cuts into the part',
+      tab: 'Cuts a tab away',
+      otherPart: 'Cuts into another part',
+      pending: 'Comparing with the design…',
+      failed: 'Not compared with the design',
+    },
+  },
   // FR5
   'plan.neighbourSlot': {
     default: 'Slot too close to another part',
@@ -3499,6 +3534,7 @@ export const FINDING_TITLES: Readonly<
     rules: {
       travelBesideStock: 'Rapid beside the stock',
       travelOverRawTop: 'Travel low over the raw top',
+      rapidIntoRim: 'Rapid into stock at the tool’s edge',
       retractLow: 'Retract height too low',
     },
   },

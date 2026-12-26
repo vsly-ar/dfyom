@@ -79,7 +79,7 @@ describe('a tiled program’s rapids beside its seams (DF1346)', () => {
     const programs = await tiledPrograms(c)
     expect(programs.length).toBeGreaterThan(1)
     expect(rapidsIn(programs)).toEqual([])
-    // DF1388: nor does the export's own check say so, and it looked everywhere
-    expect(programs.map((p) => [p.rims, p.gap])).toEqual(programs.map(() => [[], undefined]))
+    // DF1388: the export's own check would refuse one, and it looked everywhere
+    expect(programs.map((p) => p.gap)).toEqual(programs.map(() => undefined))
   })
 })

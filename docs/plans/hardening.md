@@ -157,6 +157,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1401](backlog/plan.md#df1401) · S? · Plan · later · "In process" draws necks, corners and tilted tiles as cut
 
+- [DF1440](backlog/plan.md#df1440) · S2 · Plan · alpha 1 · Tile marks on the part now stop the export
+
+- [DF1441](backlog/plan.md#df1441) · S3 · Plan · later · A plan draws every V groove at 60°
+
+- [DF1443](backlog/plan.md#df1443) · S3 · Plan · later · `optimize-job` does not compare its programs with the design
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -237,8 +243,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1417](backlog/toolpaths.md#df1417) · S3 · Toolpaths · later · A whole edge a little wider than the V-bit's radius is refused with short flutes
 
-- [DF1418](backlog/toolpaths.md#df1418) · S2 · Toolpaths · alpha 1 · Exported bevels with the V-bit's body and rapids in stock
-
 - [DF1426](backlog/toolpaths.md#df1426) · S? · Toolpaths · stage 2a, waits on the user's OK · Offset rings half the tool apart by default (0.5 D in place of 0.4 D)
 
 - [DF1427](backlog/toolpaths.md#df1427) · S? · Toolpaths · stage 2a · Rings wider than half the tool clear rectangles and circles sooner; the default does not know the outline
@@ -248,6 +252,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1429](backlog/toolpaths.md#df1429) · S? · Toolpaths · stage 2a · The automatic clearing stays offset where adaptive is quicker
 
 - [DF1434](backlog/toolpaths.md#df1434) · S3 · Toolpaths · alpha 5, if there is room · An adaptive pocket over an earlier, smaller one gets no toolpath
+
+- [DF1436](backlog/toolpaths.md#df1436) · S2 · Toolpaths · alpha 1, measure first · An end mill's shank above its flutes is read 1 mm inside its radius only
+
+- [DF1437](backlog/toolpaths.md#df1437) · S3 · Toolpaths · open · Bevels beside stock an earlier operation left are refused, not planned around
+
+- [DF1438](backlog/toolpaths.md#df1438) · S3 · Toolpaths · open · A refusal beside a slope no tool fits says that a later operation cuts it
+
+- [DF1439](backlog/toolpaths.md#df1439) · S2 · Toolpaths · alpha 1 · A V-bit Line on a tilted plane that is not faced first cuts wider than designed
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
@@ -275,8 +287,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF693](backlog/run.md#df693) · S? · Run · alpha 4 · "Stop and start next" is off and hidden: its code is to be removed
 
-- [DF695](backlog/run.md#df695) · S? · Run · alpha 1 · Start dialog does not say when an earlier operation is not known to be finished
-
 - [DF711](backlog/run.md#df711) · S? · Run · any · No air pass is offered for the second setup at a setup change
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
@@ -289,11 +299,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF994](backlog/run.md#df994) · S3 · Run · alpha 1 · The outline trace does not count a pass's own larger tool
 
-- [DF1217](backlog/run.md#df1217) · S? · Run · alpha 1 · A tool's Z zero that differs from what its stickout predicts is not noted
-
-- [DF1242](backlog/run.md#df1242) · S2 · Run · alpha 1 · A start with New piece leaves out marks left from the last piece
-
 - [DF1252](backlog/run.md#df1252) · S? · Run · stage 6 · After Stop in a pocket, Resume run once never offered the near point
+
+- [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -358,6 +366,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1432](backlog/app.md#df1432) · S3 · App · open, with DF1263 · Findings asked for while toolpaths generate block the main thread
 
 - [DF1435](backlog/app.md#df1435) · S3 · App · alpha 5, with PF3 · The export blocks the main process in one piece
+
+- [DF1442](backlog/app.md#df1442) · S3 · App · open · The tools/list budget has 23 characters left
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

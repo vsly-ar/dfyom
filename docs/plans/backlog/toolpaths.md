@@ -176,12 +176,6 @@ Found with DF1412 (2026-12-24), older: a whole edge a little wider than the V-bi
 
 Doc: [edge-chamfers.md](../../modes/edge-chamfers.md#room-in-levels)
 
-### DF1418
-
-Found in the review of DF1396 and DF1412 (2026-12-26), older: some exported bevels have the V-bit's body in stock above its listed flutes, at the rim, and the material check, which reads 1 mm inside the radius, passes them. Single-level bevels on a ledge: up to 2.58 mm high, 0.08 mm thick (60°, Ø 8, 3.76 mm wide, ledge 3 mm). Beside a 60° sloped wall: 2.13 mm high, 0.41 mm thick, with 5 rapids in stock (120°, Ø 3, 3.5 mm wide). On sloped floors: up to 1.2 mm high, 0.1 mm thick. A bevel cut again (60°, Ø 3, 3.5 mm wide, tip offset 1 mm): 0.15 mm high, 0.04 mm thick, where the first bevel left more. The question of DF1412 is not asked of bevels of one level or cut by the cone's side alone. Recommended: the rapids first, then ask it there too.
-
-Doc: [edge-chamfers.md](../../modes/edge-chamfers.md#room-in-levels)
-
 ### DF1426
 
 Found with DF1155 (2026-12-25): the default stepover of offset rings is 0.4 D without a reason; 0.5 D clears any outline too and the rings are rated as a full slot either way. Built and measured alone, with AD3 fixed, over 28 flat pockets: median −14 % in aluminium (−26 to +1 %), −11 % in hardwood (−19 to +1 %), six rests −16 to 0 % by their roughing pass; it leaves the same surface. Times of the planner's model, not of a machine. Then taken back to 0.4 D (2026-12-26): **waits for the user's OK**, who has proven only some aluminium parameters. The switch is `RING_STEPOVER` in `core/plan/feeds.ts` and the goldens. An entered stepover and **Optimize** may use it today
@@ -209,6 +203,30 @@ Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#optimize-op6)
 ### DF1434
 
 Found in the review of DF1121 (2026-12-26), on main too: an adaptive pocket that overlaps an earlier, smaller one gets no toolpath: `region2d.offset` refuses an arc whose ends are 0.0004 mm apart in radius ("an arc does not lie on one circle around its centre"). 40 × 30 at (35, 30), then 50 × 36 at (60, 30), corner radius 4, 8 mm deep (the second also at 4 mm), block 120 × 60 × 12; the other order generates. It fails safe, with the hint to change a size by 0.01 mm. Recommended: rebuild such arcs of the seed region from their ends before the offset.
+
+### DF1436
+
+The check at the tool's edge (DF1418) asks about the shank of V-bits only. Beside a wall deeper than the listed flutes an end mill's shank can rub at its rim without a finding. Not measured yet. Recommended: replay deep pockets and profiles with short flutes first, then ask the same question for end mills where it finds contact.
+
+Doc: [safe-links.md](../../modes/safe-links.md#the-shank-at-the-tools-edge-df1418)
+
+### DF1437
+
+The generator knows the finished part only, not what an earlier operation left (a slope too narrow for its tool, a floor left in steps). 33 of 544 made-up bevels beside slopes are refused by the material check for it, and so are bevels cut by the cone's side alone. It fails safe. Recommended: give the generator the stock the operations before it leave, so that it ends the ring sooner or adds a level.
+
+Doc: [edge-chamfers.md](../../modes/edge-chamfers.md#room-for-the-shank-beside-steps-and-slopes)
+
+### DF1438
+
+The refusal of a rapid or a shank in stock beside a region that no tool fits (`regionNoCut`) says "another tile or a later operation cuts it", which is wrong there. Recommended: name the region that stays uncut and what helps (a smaller tool, a slope finish).
+
+Doc: [safe-links.md](../../modes/safe-links.md#rapids-at-the-tools-edge-df1388)
+
+### DF1439
+
+The V-bit's cone also widens the stock that still stands above the plane: up to 5.1 mm deep and 2.3 mm wide beside the groove (`recut-faces.test.ts`, "a deeper Line"). With the plane faced first there is no hit. Found by the overcut check, which now stops the export. Recommended: name the missing facing as the next step in the finding, and offer to add it.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
 
 ### KI1
 

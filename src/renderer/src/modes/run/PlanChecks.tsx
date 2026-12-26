@@ -12,6 +12,7 @@
 // sentence visible (`StockChangedCheck`); the setup change too.
 // Hardening DF622: the findings are read again after a toolpath job too (the toolpath checks).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
+import { overcutPending, OVERCUT_REREAD_MS } from '../plan/plan-store'
 import { useEffect, useState } from 'react'
 import type { ZRefRunView } from '../plan/plan-store'
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -126,19 +127,24 @@ export function usePlanCheck(
       }),
     [events],
   )
-  const key = `${planId ?? ''}|${revision}|${generated}`
+  const [again, setAgain] = useState(0)
+  const key = `${planId ?? ''}|${revision}|${generated}|${again}`
   useEffect(() => {
     if (!open || planId === undefined) return
     let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
     void bridge.call('plan.warning.list', { planId }).then((r) => {
       if (!live) return
       const v = r.ok
         ? (r.value as { warnings: PlanWarning[]; zRefs?: ZRefRunView[] })
         : { warnings: [] }
+      if (overcutPending(v.warnings))
+        timer = setTimeout(() => setAgain((n) => n + 1), OVERCUT_REREAD_MS)
       setRead({ key, warnings: v.warnings, zRefs: v.zRefs ?? [] })
     })
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [bridge, open, planId, key])
   return read?.key === key ? read : undefined

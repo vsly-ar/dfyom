@@ -4,6 +4,7 @@
 // machine warnings – or the error. Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/architecture/grbl.md#plan-export-command
 import type { PlanWarning } from '../../../../core/plan/checks'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { isUncut, uncutPlaces } from '../../../../core/plan/uncut-places'
 import { unfoldVBitPairs } from '../../../../core/plan/vbit-angle'
@@ -102,16 +103,35 @@ function ExportOutcome(): React.JSX.Element | null {
         initialFocus="dialog"
         onOpenChange={onOpenChange}
         title={m.failedTitle}
-        footer={close}
+        footer={
+          exported.overcut === undefined ? (
+            close
+          ) : (
+            <>
+              <Button onClick={() => void store.getState().continueExport()}>
+                {m.continueAnyway}
+              </Button>
+              {close}
+            </>
+          )
+        }
       >
-        {/* DF1374: a pass missing in a tile: which one, and what to do (the code's own sentence is
-            about a refused tiling) */}
-        <ErrorMessage
-          error={exported.error}
-          {...(exported.error.issues[0]?.rule === 'tileGap'
-            ? { message: sentence(exported.error.message) }
-            : {})}
-        />
+        {exported.overcut !== undefined ? (
+          <Overcuts
+            error={exported.error}
+            plan={doc?.plans[exported.overcut.planId]}
+            units={units}
+          />
+        ) : (
+          /* DF1374: a pass missing in a tile: which one, and what to do (the code's own sentence is
+            about a refused tiling) */
+          <ErrorMessage
+            error={exported.error}
+            {...(exported.error.issues[0]?.rule === 'tileGap'
+              ? { message: sentence(exported.error.message) }
+              : {})}
+          />
+        )}
       </Dialog>
     )
   const r = exported.result
@@ -255,6 +275,36 @@ function ExportOutcome(): React.JSX.Element | null {
         />
       </section>
     </Dialog>
+  )
+}
+
+/** The places where the program cuts into the part, an operation each (`plan.overcut`). */
+function Overcuts({
+  error,
+  plan,
+  units,
+}: {
+  error: AppErrorData
+  plan: PlanDTO | undefined
+  units: UnitSystem
+}): React.JSX.Element {
+  const found = error.issues.map((i): PlanWarning => ({
+    code: 'plan.overcut',
+    severity: 'error',
+    message: i.message,
+    planOperationId: String(i.path[0]),
+    rule: i.rule,
+    params: (i.params ?? {}) as PlanWarning['params'],
+  }))
+  return (
+    <section className={styles['exportUncut']} role="alert" aria-label={m.overcut}>
+      <WarningList
+        labels={{ ...planWarningLabels, list: m.overcut }}
+        sentence="visible"
+        items={exportWarningViews(found, plan, units)}
+        empty=""
+      />
+    </section>
   )
 }
 

@@ -27,6 +27,8 @@
 // and, in a simulation, Zero at stock corner stays enabled until X, Y and Z were zeroed here (the
 // last setup's G54 may lie on the turned stock's corner already); DF635: the jog pad's hint is its
 // description only (labels, not sentences).
+import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
+import { isOvercut } from '../../../../core/plan/checks'
 import { useEffect, useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -140,7 +142,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const errors =
     allFindings === undefined || plan === undefined || setupId === undefined
       ? []
-      : setupErrors(allFindings, plan, setupId)
+      : setupErrors(allFindings, plan, setupId).filter((w) => !isOvercut(w))
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
   const points = plan?.setups.find((s) => s.id === setupId)?.alignment?.length ?? 0
   const aligned =
@@ -165,6 +167,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // UXR2: as the pre-flight's
   const marked = useMarkedCut(plan, setupId, true)
   const zeroKept = useRun((s) => s.zeroKept)
+  const overcut = useOvercutAnswer(checked, open)
   const firstTool = useFirstTool(doc, plan, setupId)
   // DF978: where the setup's first tool run touches off Z, as the plan knows it
   const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
@@ -237,7 +240,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     (x) => !zeroSince.includes(x) && !(x === 'z' && toolChange),
   )
   const askedGate =
-    (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ?? marked.gate ?? safety.gate
+    (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ??
+    marked.gate ??
+    overcut.gate ??
+    safety.gate
   const startCard =
     info.legZero === true
       ? m.legStartCard(n)
@@ -548,6 +554,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               )}
               <PieceChoice units={units} />
               <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
+              <OvercutCheck answer={overcut} plan={plan} units={units} />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
               {startGate === null && askedGate === null ? null : (

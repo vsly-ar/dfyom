@@ -47,6 +47,10 @@ describe('refusals in scripts', () => {
 
   it('confirm: true anywhere is confirmInScript; execute_read refuses writes', () => {
     expect(refused('design.part.remove', { partId: 'p', confirm: true })).toBe('confirmInScript')
+    // Continue anyway is the user's answer (docs/architecture/stock-model.md#continue-anyway)
+    expect(refused('plan.export', { planId: 'p', target: '/a.nc', acceptOvercut: true })).toBe(
+      'confirmInScript',
+    )
     expect(refused('design.pocket.add', {}, true)).toBe('readOnlyScript')
     expect(refused('plan.export', {}, true)).toBe('readOnlyScript')
     for (const name of [

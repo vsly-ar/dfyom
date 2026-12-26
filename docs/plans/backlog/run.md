@@ -34,10 +34,6 @@ Before: [log](../archive/log-2026-12.md#df232-part).
 
 "Stop and start next" (DF226 RO4) is off and hidden since 2026-12-13 (user: "not that useful in practice"): bring it back or remove the code ([design](../../modes/run-operations.md#stop-this-operation-and-start-the-next))
 
-### DF695
-
-Start dialog: say when an allowed start lies where an earlier operation is not known to be finished ("may cut more material than planned"); today only the export and run warnings say it (found with DF691)
-
 ### DF711
 
 Found with the [air pass](../../modes/run-air-pass.md): a setup change starts the next setup's cut directly, so no air pass is offered for the second setup there (Cancel, then Start run? on the setup offers it)
@@ -62,17 +58,19 @@ User (TG #1129): run only one operation or pass: a mode beside Air pass when a r
 
 Found with DF968 (2026-12-20): the outline trace's largest tool (`setupLargestToolDiameter` in `plan-info.ts`) reads the stored operations, so a pass's own larger tool (a Flat 6 roughing a Flat 4 pocket) does not count and the trace runs closer to the part than that tool needs; read in the code, not reproduced. Recommended: read the machined plan as `resumePoints` does.
 
-### DF1217
-
-Follow-up of DF1216 (2026-12-22): a tool's Z zero that differs clearly from what its stickout predicts, against the tools touched off before it in the run, could be noted at the tool change (a tool set too short, a touch on the wrong surface). Not built: the program's stickout is the recommended one, not the measured one, so the note would often be wrong. Recommended: only once the operator can enter or measure the stickout. Doc: [The travel after a tool change](../../modes/run.md#the-travel-after-a-tool-change-df1216)
-
-### DF1242
-
-Found with DF1238: a start with New piece goes on while operations are marked as already cut in the design, and leaves them out; only when all of a setup is marked does the pre-flight offer Clear marks. Meant for a blank that arrives prepared, but marks left from the last piece look the same. Recommended: name them beside New piece with the same Clear marks, without refusing; the user decides.
-
 ### DF1252
 
-Seen once in an e2e run at load ~50 (`run-piece.e2e.ts:149`, 2026-12-23; passed in 3 reruns): after Stop in a pocket, Resume run offered "Pocket 1 · tool 1 (stopped here)" and never "Near where it stopped · line N" within 60 s. The start offered is the earlier one, so nothing is skipped. Recommended: find when the near point is left out for good
+Seen once in an e2e run at load ~50 (`run-piece.e2e.ts:149`, 2026-12-23; passed in 3 reruns): after Stop in a pocket, Resume run offered "Pocket 1 · tool 1 (stopped here)" and never "Near where it stopped · line N" within 60 s. The start offered is the earlier one, so nothing is skipped. Seen again in a full run at load ~35 (2026-12-26), then 3 passes alone.
+
+Cause: the test, not the app. Within 3 s and 10 mm of the start of a depth level there is no near point on purpose, and the pass start is offered. In a 30 × 20 mm pocket that is 68 % of the time, and at 10× a pause that comes late lands there. Recommended: the test stops where a level is long (a larger pocket, or 1× before the pause).
+
+Doc: [run-recovery.md](../../modes/run-recovery.md#near-where-it-stopped-hardening-df1222)
+
+### DF1444
+
+Found in alpha 1c (SF6, 2026-12-26): it shows both "The line starts in the material at Z -1.500", the level at the line, and "Not known to be cut … Z −2.000", the level the tool goes on to. Recommended: one notice. The older one and the lead-in steps also write a hyphen for the minus sign.
+
+Doc: [run-operations.md](../../modes/run-operations.md#a-start-in-uncut-stock-sf6)
 
 ### X1
 

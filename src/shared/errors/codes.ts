@@ -364,6 +364,13 @@ export const ERROR_CODES = {
       'A move between cuts would pass through or too close to material that is still there. Regenerate, or check the setups before this one.',
     retryable: false,
   },
+  // docs/architecture/stock-model.md#overcut-check
+  'plan.overcut': {
+    severity: 'warn',
+    title: 'Cuts into the part',
+    userMessage: 'This program cuts away material the design keeps.',
+    retryable: false,
+  },
   // Post-processor (task 2.11): docs/architecture/grbl.md#export-checks
   'post.noMachine': {
     severity: 'warn',

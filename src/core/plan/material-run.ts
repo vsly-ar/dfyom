@@ -18,7 +18,7 @@ import {
   type MaterialOperation,
 } from '../toolpath/material-check'
 import type { RawOff } from '../library/stock'
-import { CutHistory, markUnknown, type StockHistory } from '../toolpath/rim-check'
+import { historyBefore, type StockHistory } from '../toolpath/rim-check'
 import type { Vec2 } from '../toolpath/model'
 import type { StockHeights } from '../toolpath/stock-heights'
 import type { TiltGround } from '../toolpath/tilt'
@@ -88,29 +88,19 @@ export function* fieldOf(r: MaterialRequest): Stepped<StockHeights> {
 /** The moves that made `field` (`fieldOf`), for the check at the tool's edge (DF1388). */
 function historyOf(r: MaterialRequest, field: StockHeights): StockHistory | undefined {
   if (r.rims === undefined) return undefined
-  const read = (seeds: readonly TravelSeed[]) => {
-    const cuts = new CutHistory()
-    for (const s of seeds)
-      cuts.add(
-        s.tool,
-        undefined,
-        s.toolpath.passes.flatMap((p) => p.moves),
-      )
-    return cuts
-  }
-  const { stock, origin, below } = r
-  const history: StockHistory = {
-    stock: { from: origin, to: [origin[0] + stock[0], origin[1] + stock[1]] },
-    cuts: read(r.earlier),
-    ...(below === undefined
-      ? {}
-      : { below: { cuts: read(below.cuts), thickness: below.thickness } }),
-  }
-  for (const c of r.claims?.claims ?? []) markUnknown(field, history, c.cells)
-  for (const old of r.olds.values())
-    if (old !== 'unknown')
-      for (const c of [old.sure, old.perhaps]) markUnknown(field, history, c.cells)
-  return history
+  const { stock, origin } = r
+  return historyBefore(
+    field,
+    { from: origin, to: [origin[0] + stock[0], origin[1] + stock[1]] },
+    r.earlier,
+    r.below,
+    [
+      ...(r.claims?.claims ?? []).map((c) => c.cells),
+      ...[...r.olds.values()].flatMap((o) =>
+        o === 'unknown' ? [] : [o.sure.cells, o.perhaps.cells],
+      ),
+    ],
+  )
 }
 
 /** The operations as `materialCheck` takes them. */

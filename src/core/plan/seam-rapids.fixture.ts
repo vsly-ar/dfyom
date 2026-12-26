@@ -90,23 +90,16 @@ export async function tiledPrograms(c: SeamCase) {
   const programs: {
     zero: readonly [number, number]
     text: string
-    /** The export's own warnings of rapids into stock at the tool's edge (DF1388). */
-    rims: { readonly depth: number; readonly moves: number }[]
     gap: string | undefined
   }[] = []
   for (const setup of plan.setups) {
     const program = await exportPlan(s.d.doc, planId, svc as never, { setupId: setup.id })
     // a tile with nothing to cut
     if (program.isErr() && /nothing to export/.test(program.unwrapErr().message)) continue
-    const { text, warnings, rimGap } = expectOk(program)
+    const { text, rimGap } = expectOk(program)
     programs.push({
       zero: zeroOf(plan, setup),
       text,
-      rims: warnings.flatMap((w) =>
-        w.rule === 'rapidIntoRim'
-          ? [{ depth: Number(w.params?.['depth']), moves: Number(w.params?.['moves']) }]
-          : [],
-      ),
       gap: rimGap,
     })
   }
