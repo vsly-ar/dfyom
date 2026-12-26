@@ -5,7 +5,7 @@
 // right of a frame, else behind it, else the corner, the margin apart). "Create part" sends
 // `design.part.add { onStockOf, frame }` (one undo step) and shows the new part.
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf5, docs/conventions/ui.md#part-menu-split-parts-s0
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { outlineMargin } from '../../../../core/design/outline-margin'
 import { freeSpot, frameRectOf } from '../../../../core/design/shared-stock'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -24,6 +24,7 @@ import {
   Field,
   FieldIcon,
   FieldInput,
+  focusUnread,
   Icon,
   InspectorGroup,
   QuantityInput,
@@ -102,7 +103,14 @@ export function SharedStockDialog({
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const fitLabels = useFieldLabelWidth()
-  const sectionRef = useCallback((el: HTMLElement | null) => fitLabels(el), [fitLabels])
+  const section = useRef<HTMLElement>(null)
+  const sectionRef = useCallback(
+    (el: HTMLElement | null) => {
+      section.current = el
+      fitLabels(el)
+    },
+    [fitLabels],
+  )
 
   const create = async () => {
     setBusy(true)
@@ -168,7 +176,9 @@ export function SharedStockDialog({
         variant="primary"
         icon={<Icon name="stock" />}
         disabled={busy}
-        onClick={() => void create()}
+        onClick={() => {
+          if (!focusUnread(section.current)) void create()
+        }}
       >
         {m.create}
       </Button>

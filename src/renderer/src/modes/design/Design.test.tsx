@@ -522,6 +522,30 @@ describe('design mode', () => {
     expect(d.doc.snapshots[part().stock]!.libraryItemId).toBeDefined()
   })
 
+  it('keeps the Stock dialog open at a value that does not read (UXD-06)', async () => {
+    const { user, d, part } = await renderDesign()
+    const before = structuredClone(d.doc.snapshots[part().stock])
+    await user.click(await within(navigator()).findByRole('button', { name: /^Stock: 100/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    const form = within(dialog).getByRole('region', { name: 'Change the stock' })
+    const length = within(form).getByRole('combobox', { name: 'Length (X)' })
+    await retype(user, within(form).getByRole('combobox', { name: 'Width (Y)' }), '70{Enter}')
+    // straight from the field to the button: its error is not shown yet
+    await retype(user, length, '12q')
+    await user.click(within(dialog).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() => expect(length).toHaveAttribute('aria-invalid', 'true'))
+    expect(length).toHaveFocus()
+    expect(dialog).toBeInTheDocument()
+    expect(d.doc.snapshots[part().stock]).toEqual(before)
+    await retype(user, length, '120')
+    await user.click(within(dialog).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(d.doc.snapshots[part().stock]!.values).toMatchObject({
+      length: { source: '120' },
+      width: { source: '70' },
+    })
+  })
+
   it('offers common general tolerances, each one command (DF97)', async () => {
     const { user, d } = await renderDesign()
     const tol = () => Object.values(d.doc.parts)[0]!.generalTolerance?.length?.source

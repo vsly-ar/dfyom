@@ -49,6 +49,7 @@ import { usePortalContainer } from '../UiProvider/UiProvider'
 import { UNITS } from '../../../../core/quantity/units'
 import { useStepMemory, useStepScale } from './StepContext'
 import { stepLabel, stepsFor, unitSystemOf, type StepKind } from './steps'
+import { UNREAD } from './unread'
 import {
   defaultPrecision,
   describeInherited,
@@ -875,8 +876,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   }
 
   // DF354: an invalid typed value the form must count (reported on change, withdrawn on unmount)
-  const invalidDraft =
-    draft !== null && draft !== stored && errorsShown && reading.isErr() && !isUnset(draft)
+  const unread = draft !== null && draft !== stored && reading.isErr() && !isUnset(draft)
+  const invalidDraft = unread && errorsShown
   const invalidReport = useRef(onInvalidChange)
   invalidReport.current = onInvalidChange
   useEffect(() => {
@@ -1182,6 +1183,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
                   {...combobox}
                   ref={inputRef}
                   value={text}
+                  {...(unread ? { [UNREAD]: '' } : {})}
                   {...(placeholder !== undefined ? { placeholder } : {})}
                   {...(suffix !== undefined && !dense ? { unit: suffix } : {})}
                   overlay={overlay}

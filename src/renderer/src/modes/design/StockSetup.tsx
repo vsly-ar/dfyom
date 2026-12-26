@@ -51,6 +51,7 @@ import {
   Field,
   FieldIcon,
   FieldInput,
+  focusUnread,
   InspectorGroup,
   QuantityInput,
   SegmentedControl,
@@ -545,7 +546,11 @@ export function StockSetup({
       </DialogClose>
       <Button
         variant="primary"
-        onClick={() => void (edit !== undefined ? update(edit) : create())}
+        onClick={() => {
+          // UXD-06: never the last valid value in place of what was typed
+          if (focusUnread(section.current)) return
+          void (edit !== undefined ? update(edit) : create())
+        }}
         icon={<Icon name="stock" />}
         disabled={busy}
       >
@@ -665,7 +670,7 @@ export function StockSetup({
                 disabled={busy}
                 aria-disabled={unchanged || undefined}
                 onClick={() => {
-                  if (unchanged) return
+                  if (unchanged || focusUnread(section.current)) return
                   if (item !== undefined) setAsking(true)
                   else void save('add')
                 }}
