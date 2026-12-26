@@ -23,7 +23,14 @@ import { createToolpathCache } from '../../../../core/toolpath/cache'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { Ok } from '../../../../shared/result'
 import { expectOk } from '../../../../shared/testing/result'
-import { planRunInfo, pointAt, resumeChanges, resumePoints, withoutIdle } from './plan-info'
+import {
+  planRunInfo,
+  pointAt,
+  resumeChanges,
+  resumePoints,
+  setupLargestToolDiameter,
+  withoutIdle,
+} from './plan-info'
 
 const region2d = loadRegion2dSync(
   readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
@@ -140,6 +147,12 @@ describe('resumePoints with a pass of its own tool (DF968)', () => {
     // the scene reads their toolpaths, so a row can show its own
     const info = planRunInfo(p.plan(), p.setupId)
     expect(info.operations).toEqual(expect.arrayContaining(points.map((x) => x.planOperationId)))
+  })
+
+  it('the outline trace counts the roughing’s own larger tool (DF994)', async () => {
+    const p = await ownTools()
+    // both pockets have the Flat 4, the second is roughed by the Flat 6
+    expect(setupLargestToolDiameter(p.plan(), p.setupId)).toBe(6)
   })
 
   it('a resume at each point starts at its pass and waits at its tool', async () => {
