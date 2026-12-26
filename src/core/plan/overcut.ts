@@ -149,10 +149,14 @@ function grooveGive(
   return { side, depth }
 }
 
-/** The tapers of a bottom bevel's ends at the tabs: from the cone's rim to where the design ends it. */
+/**
+ * The tapers of a bottom bevel's ends at the tabs: from the cone's rim to where the design ends it.
+ * A tip run lower (`tipOffset`, DF886) lies `low` further into the air and is that much wider at the
+ * face, so its rim reaches √((width + low)² − low²) along the edge.
+ */
 function tabTapers(
   plan: LoadedPlan,
-  id: string,
+  { planOperationId: id, strategy }: PlanOperationInput,
   operations: readonly OperationGeometry[],
 ): NonNullable<OvercutInput['give'][number]['rings']> {
   const { length, width, thickness } = plan.stock
@@ -166,12 +170,15 @@ function tabTapers(
     if (!own.includes(op.id)) return []
     if (op.kind !== 'chamfer' || !isLoopChamfer(op) || op.edge.tabs === undefined) return []
     const f = faceFrame(op.direction ?? '+z', stock)
+    const tip = strategy.kind === 'chamfer' ? (strategy.tipOffsetUsed ?? 0) : 0
+    const low = tip * Math.tan((op.angle * Math.PI) / 360)
+    const rim = Math.sqrt(op.width * (op.width + 2 * low))
     return op.edge.tabs.map((t) => {
       const gap = loopChamferTabGap(t, op.width)
       const [u, v] = t.at
       return {
         at: [0, 1, 2].map((k) => f.origin[k]! + u * f.u[k]! + v * f.v[k]!) as unknown as Vec3,
-        from: gap - op.width - OVERCUT_SIDE,
+        from: gap - rim - OVERCUT_SIDE,
         to: gap - op.width / 2 + OVERCUT_SIDE,
       }
     })
@@ -199,7 +206,7 @@ export function overcutInput(
     ),
     give: program.map(({ input, tool }) => ({
       ...grooveGive(plan, input.planOperationId, tool, operations, giveOf(plan, input)),
-      rings: tabTapers(plan, input.planOperationId, operations),
+      rings: tabTapers(plan, input, operations),
     })),
     ...(before.setups.length === 0 && before.stamps.length === 0 ? {} : { before }),
     part: { positions: part.positions, indices: part.indices, tab: tabTriangles(part) },

@@ -5,7 +5,7 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { fail } from '../../shared/result'
+import { fail, Ok } from '../../shared/result'
 import { acceptOvercutGate } from '../run/job'
 import { testStock } from '../design/design.fixture'
 import { rect, region2d } from '../design/edge-break.fixture'
@@ -46,14 +46,15 @@ async function planned(
   features: readonly Feature[],
   before: (s: PlanSetup) => Promise<unknown> = () => Promise.resolve(),
   args: object = {},
+  chamferMill = '12',
 ) {
   const s = await planSetup({ part: false, stock: testStock('20'), services: { region2d } })
   await s.run('library.tool.add', {
     values: libraryInput({
       ...flat6(),
-      name: 'Chamfer 12',
+      name: `Chamfer ${chamferMill}`,
       type: 'chamferMill',
-      diameter: len('12'),
+      diameter: len(chamferMill),
       angle: deg('90'),
       fluteLength: len('8'),
     }),
@@ -376,12 +377,33 @@ describe('cut on purpose, or before', () => {
   })
 
   it('a bottom bevel ends in the cone’s taper at each tab, and must lift over it', async () => {
-    const p = await planned([
-      outline({ tabs: { count: '4', width: '6', thickness: '2' } }),
-      ['chamfer', { edgeOf: 'profile1', width: '1', on: 'stock.bottom' }],
-    ])
-    expect(await p.app().generate()).toEqual({ failed: [], overcuts: [] })
-    const aside = p.app({ wrong: shifted([2, 0, 0]), only: 'chamferMill' })
+    const p = await planned(
+      [
+        outline({ tabs: { count: '4', width: '6', thickness: '2' } }),
+        // cut from the top first: the tip runs in the slot
+        ['chamfer', { edgeOf: 'profile1', width: '1' }],
+        ['chamfer', { edgeOf: 'profile1', width: '1', on: 'stock.bottom' }],
+      ],
+      undefined,
+      {},
+      // fits the slot with its tip lower
+      '6',
+    )
+    const app = (o?: OvercutAppOptions) => overcutApp(p.s.d.doc, p.s.library, p.planId, o)
+    expect(await app().generate()).toEqual({ failed: [], overcuts: [] })
+    // DF886: a tip 0.5 mm lower is wider at the face: its rim reaches √2 mm from the lift, 5 mm off
+    const rings: number[] = []
+    const seen = app({
+      measure: (input) => {
+        rings.push(...input.give.flatMap((g) => (g.rings ?? []).map((r) => r.from)))
+        return Promise.resolve(Ok({ cell: 0.1, overcuts: [] }))
+      },
+    })
+    await seen.generate()
+    expect(rings).toHaveLength(4)
+    for (const from of rings) expect(from).toBeCloseTo(5 - Math.SQRT2 - OVERCUT_SIDE, 6)
+    // it must lift over the tab
+    const aside = app({ wrong: shifted([2, 0, 0]), only: 'chamferMill' })
     expect((await aside.generate()).overcuts.length).toBeGreaterThan(0)
   })
 

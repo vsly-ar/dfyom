@@ -155,10 +155,20 @@ test('V-bits of another angle are one card in Plan and in the export @plan', asy
   await expect(page.getByText('V-bit angle differs from the design')).toHaveCount(1)
   await shoot(page, 'plan')
   await navigator.getByRole('button', { name: /^Export .*gCode…$/ }).click()
+  // the wider grooves are cut into the part too (docs/architecture/stock-model.md#continue-anyway)
+  await page
+    .getByRole('dialog', { name: 'The gCode could not be exported' })
+    .getByRole('button', { name: 'Continue anyway' })
+    .click({ timeout: 60_000 })
   const done = page.getByRole('dialog', { name: 'gCode exported' })
   await expect(done).toBeVisible({ timeout: 60_000 })
   await page.waitForTimeout(700)
   await expect(done.getByText('V-bit angle differs from the design')).toHaveCount(1)
-  await expect(done.getByRole('button', { name: '4 operations' })).toBeVisible()
+  await expect(
+    done
+      .getByRole('listitem')
+      .filter({ hasText: 'V-bit angle differs from the design' })
+      .getByRole('button', { name: '4 operations' }),
+  ).toBeVisible()
   await shoot(page, 'export')
 })
