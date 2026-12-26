@@ -50,8 +50,8 @@ const map = {
   lineOps: e.lineOps,
   toolChanges: programToolChanges(e),
   operations: [
-    { planOperationId: 'p-facing', fromLine: 13 },
-    { planOperationId: 'p-pocket', fromLine: 37 },
+    { planOperationId: 'p-facing', fromLine: 14 },
+    { planOperationId: 'p-pocket', fromLine: 38 },
   ],
 }
 const ops = programOperations(e.lines, map, timeline)
@@ -132,40 +132,40 @@ describe('programOperations', () => {
         id: 'p-facing',
         label: 'op-facing',
         tool: { n: 1, name: expect.any(String) },
-        first: 13,
-        last: 36,
+        first: 14,
+        last: 37,
       },
       {
         index: 1,
         id: 'p-pocket',
         label: 'op-pocket1',
         tool: { n: 2, name: expect.any(String) },
-        first: 37,
-        last: 708,
+        first: 38,
+        last: 709,
       },
       {
         index: 2,
         id: undefined,
         label: 'op-drill1',
         tool: { n: 3, name: expect.any(String) },
-        first: 709,
-        last: 724,
+        first: 710,
+        last: 725,
       },
       {
         index: 3,
         id: undefined,
         label: 'op-drill2',
         tool: { n: 4, name: expect.any(String) },
-        first: 725,
-        last: 816,
+        first: 726,
+        last: 817,
       },
       {
         index: 4,
         id: undefined,
         label: 'op-drill3',
         tool: { n: 3, name: expect.any(String) },
-        first: 817,
-        last: 838,
+        first: 818,
+        last: 839,
       },
       // no tool change: the drill still in the spindle
       {
@@ -173,23 +173,23 @@ describe('programOperations', () => {
         id: undefined,
         label: 'op-drill4',
         tool: { n: 3, name: expect.any(String) },
-        first: 839,
-        last: 850,
+        first: 840,
+        last: 851,
       },
       {
         index: 6,
         id: undefined,
         label: 'op-profile1',
         tool: { n: 5, name: expect.any(String) },
-        first: 851,
-        last: 1102,
+        first: 852,
+        last: 1103,
       },
     ])
     expect(ops[1]!.tool!.name).toMatch(/^6 mm bull nose/)
     // the operations' times add up to the program's but for the header and footer (no operation)
     const sum = ops.reduce((s, o) => s + o.seconds, 0)
     expect(sum).toBeCloseTo(
-      total - secondsOf(timeline, 1, 12) - secondsOf(timeline, 1114, e.lines.length),
+      total - secondsOf(timeline, 1, 13) - secondsOf(timeline, 1115, e.lines.length),
       6,
     )
     expect(ops[1]!.seconds).toBeGreaterThan(ops[0]!.seconds)

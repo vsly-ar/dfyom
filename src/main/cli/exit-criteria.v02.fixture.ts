@@ -9,6 +9,7 @@ import {
   agentSession,
   type Call,
   FIRST_TOOL_WAIT_LINES,
+  HOMING_LINE,
   programEnd,
   type RunJobStatus,
 } from './exit-criteria.fixture'
@@ -430,7 +431,7 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     expect(ended.ok, JSON.stringify(ended)).toBe(true)
     expect(ended.value).toMatchObject({
       setupId,
-      lines: exported.lines + extra * FIRST_TOOL_WAIT_LINES,
+      lines: exported.lines + extra * (FIRST_TOOL_WAIT_LINES + HOMING_LINE),
       toolChanges: exported.stats.toolChanges + extra,
       warnings: [],
     })

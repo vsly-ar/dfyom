@@ -1247,6 +1247,8 @@ export const planMessages = {
       zHeadroomNoSpoilboard: 'Z headroom without spoilboard',
       lowLinks: 'Low links',
       airCutFirst: 'Air cut first',
+      homing: 'Homing',
+      homeFirst: 'Home the machine first',
     },
     softLimitChecked: 'Soft limits checked at the connected machine’s work zero.',
     softLimitNotChecked:
@@ -1260,6 +1262,9 @@ export const planMessages = {
     /** DF64 (safe-links.md): links run low; the first real cut gets an air pass. */
     linksNote:
       'Links between operations run low over the stock. Before the first real cut with this program, run it once in the air with Z0 set 30 mm above the stock.',
+    /** Alpha SF1: the stops lift with `G53`. */
+    homingNote:
+      'The program lifts in machine coordinates (G53) at each stop. Run mode homes first. In another sender, home the machine before the run: unhomed, the lift can go down into the stock.',
     warnings: 'Export warnings',
     /** DF1399: first in the dialog, with what stays and where. */
     uncut: (n: number) =>

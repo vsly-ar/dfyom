@@ -27,6 +27,7 @@ import {
   type Call,
   type CallResult,
   FIRST_TOOL_WAIT_LINES,
+  HOMING_LINE,
 } from './exit-criteria.fixture'
 import { ENCLOSURE_STL } from './exit-criteria.v02.fixture'
 
@@ -622,7 +623,7 @@ export async function exitCriteriaLlmFirstFlow(
   expect(runs.map((r) => [r.setupId, r.lines, r.toolChanges, r.warnings])).toEqual(
     plan.setups.map((s, i) => [
       s.id,
-      exports[i]!.lines + waits[i]! * FIRST_TOOL_WAIT_LINES,
+      exports[i]!.lines + waits[i]! * (FIRST_TOOL_WAIT_LINES + HOMING_LINE),
       exports[i]!.stats.toolChanges + waits[i]!,
       exports[i]!.warnings,
     ]),
