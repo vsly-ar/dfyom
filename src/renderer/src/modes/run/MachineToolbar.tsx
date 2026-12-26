@@ -85,15 +85,16 @@ export function MachineToolbar(): React.JSX.Element {
   useHoldSpindleAuto(status, store)
 
   // Escape = feed hold while streaming (decision 11); it also closes the top overlay, so no
-  // preventDefault. Capture phase: a focused control cannot swallow it.
+  // preventDefault. The window's capture phase, listening from the start (alpha UXR9): neither a
+  // focused control nor a key recorder or menu opened later can swallow it.
   useEffect(() => {
-    if (!streaming) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') void store.getState().hold()
+      const s = store.getState()
+      if (e.key === 'Escape' && activeJob(s.status)?.phase === 'streaming') void s.hold()
     }
-    document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
-  }, [streaming, store])
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [store])
 
   // DF234 LZ4: a test fire is a feed move: a jog cancel would not end it, Esc stops the run
   const firing = job?.headChange?.steps?.running === 'testFire'
@@ -167,6 +168,9 @@ export function MachineToolbar(): React.JSX.Element {
             <Tooltip content={m.feedHold} shortcut={m.feedHoldShortcut}>
               <Button
                 size="lg"
+                // alpha UXR9: above every overlay like Stop; Resume is not (it starts motion)
+                className={styles['aboveOverlays']}
+                data-safety=""
                 icon={<Icon name="pause" />}
                 aria-keyshortcuts="Escape"
                 onClick={() => void store.getState().hold()}

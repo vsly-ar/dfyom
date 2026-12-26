@@ -27,7 +27,7 @@ import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
 import { InDialogContext } from './in-dialog'
-import { DIALOG_FOOTER_ATTR, inJogOverlay, useModalStack } from './modal-stack'
+import { DIALOG_FOOTER_ATTR, inJogOverlay, onSafetyControl, useModalStack } from './modal-stack'
 import {
   DIALOG_PRIMARY_KEY_SHORTCUTS,
   DialogFooterKeyContext,
@@ -245,9 +245,10 @@ export function Dialog({
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
           onOpenAutoFocus={initialFocus === 'dialog' ? focusDialog : skipInfoOnOpen}
-          // DF677: the jog overlay opened on top: using it never closes this dialog
+          // DF677: the jog overlay opened on top: using it never closes this dialog; alpha UXR9:
+          // nor does Feed hold or Stop
           onInteractOutside={(e) => {
-            if (inJogOverlay(e.target)) e.preventDefault()
+            if (inJogOverlay(e.target) || onSafetyControl(e.target)) e.preventDefault()
           }}
           onKeyDown={(e) => {
             movable.onKeyDown(e)

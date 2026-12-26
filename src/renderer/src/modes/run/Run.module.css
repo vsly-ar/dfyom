@@ -1222,6 +1222,14 @@ p.endNote {
   display: inline-flex;
 }
 
+/* Alpha UXR9: Feed hold takes the first click with a dialog or a menu open, as Stop does
+   (ui/StopControl); a modal sets pointer-events: none on the body */
+.aboveOverlays {
+  position: relative;
+  z-index: var(--z-safety);
+  pointer-events: auto;
+}
+
 /* DF243: "Spindle off" in a feed hold, a toggle: pressed while the hold stopped the spindle */
 .holdSpindle[aria-pressed='true'] {
   background: var(--bg-active);

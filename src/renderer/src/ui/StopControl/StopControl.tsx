@@ -40,6 +40,7 @@ export function StopControl({
       type="button"
       // hardening DF612: a focused Stop keeps Space, never a jog key (modes/run/jog-keys.ts)
       data-stop=""
+      data-safety=""
       className={[styles['stop'], className].filter(Boolean).join(' ')}
       aria-disabled={disabled || undefined}
       aria-describedby={disabled ? reasonId : undefined}

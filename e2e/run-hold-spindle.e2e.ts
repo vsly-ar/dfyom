@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, GO_ON, homeAndWait, selectDockTab, test } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -168,7 +168,25 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   expect((await status()).job?.phase).toBe('streaming')
 
   // Feed hold: Resume and Spindle off; the spindle still turns
-  await machine.getByRole('button', { name: 'Feed hold', exact: true }).click()
+  // alpha UXR9: with a dialog open the first click holds, and the dialog stays
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const openSettings = async () => {
+    await page.keyboard.press('ControlOrMeta+,')
+    await expect(settings).toBeVisible()
+  }
+  // one press of the mouse at the control's middle: whatever lies there takes it
+  const pressOnce = async (name: string) => {
+    const box = await page.locator('[data-safety]', { hasText: name }).boundingBox()
+    if (box === null) throw new Error(`${name} is not shown`)
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  await openSettings()
+  await shot(page, 'feed-hold-over-dialog')
+  await pressOnce('Feed hold')
+  await expect.poll(async () => (await status()).job?.phase).toBe('held')
+  await expect(settings).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
   await expect(machine.getByRole('button', { name: 'Resume' })).toBeEnabled({ timeout: 15_000 })
   await expect(spindleOff).toHaveAttribute('aria-pressed', 'false')
   expect((await status()).spindle).toBeGreaterThan(0)
@@ -210,6 +228,18 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   await expect(spindleOff).toHaveCount(0)
   await expect(dock.getByRole('status', { name: /^Spindle: \d+ rpm/ })).toBeVisible()
 
-  await machine.getByRole('button', { name: 'Stop' }).click()
+  // Escape holds with a dialog open (it closes it too), and Stop stops at the first click
+  await openSettings()
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await status()).job?.phase).toBe('held')
+  await expect(settings).toBeHidden()
+  await expect(machine.getByRole('button', { name: 'Resume' })).toBeEnabled({ timeout: 15_000 })
+  await machine.getByRole('button', { name: 'Resume' }).click()
+  await expect.poll(async () => (await status()).job?.phase).toBe('streaming')
+  await openSettings()
+  await pressOnce('Stop')
+  await expect.poll(async () => (await status()).job?.phase).not.toBe('streaming')
+  await expect(settings).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
 })

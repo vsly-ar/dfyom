@@ -15,6 +15,17 @@ export function inJogOverlay(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(`[${JOG_OVERLAY_ATTR}]`) !== null
 }
 
+/**
+ * Alpha UXR9: marks the controls that stop motion (Feed hold, Stop): they sit above every overlay,
+ * and pressing one does only that; the dialog under it stays (docs/conventions/ui.md#run-mode-safety-ui).
+ */
+export const SAFETY_ATTR = 'data-safety'
+
+/** Whether an outside event of a modal dialog is the press of a safety control. */
+export function onSafetyControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`[${SAFETY_ATTR}]`) !== null
+}
+
 /** Marks a modal dialog's footer: a context menu opened in the dialog never covers it (R21). */
 export const DIALOG_FOOTER_ATTR = 'data-dialog-footer'
 

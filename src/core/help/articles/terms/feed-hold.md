@@ -8,7 +8,7 @@ Feed hold pauses the program with a controlled deceleration, so no steps are los
 
 ## In DFYOM
 
-**Feed hold** sits in the toolbar's machine group, and `Esc` triggers it while a program runs, from anywhere in the window. **Resume** continues; it is never on a single key, so a stray key press cannot start motion.
+**Feed hold** sits in the toolbar's machine group, and `Esc` triggers it while a program runs, from anywhere in the window. Both work with a dialog open: the dialog stays open under the button, `Esc` closes it as well. **Resume** continues; it is never on a single key, so a stray key press cannot start motion.
 
 ## Spindle off while held
 
