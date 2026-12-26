@@ -1,6 +1,6 @@
 // Preload bridge. Contract: src/shared/preload-api.ts
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { version } from '../../package.json'
+import { APP_VERSION } from '../shared/app-version'
 import { flagValue, isLogLevel, LOG_IPC_CHANNEL, RENDERER_LOG_LEVEL_ARG } from '../shared/logging'
 import {
   IPC,
@@ -100,8 +100,7 @@ function windowKind(raw: string | undefined): WindowKind {
 const api: PreloadApi = {
   windowKind: windowKind(flagValue(process.argv, WINDOW_KIND_ARG)),
   versions: {
-    // built in, as main's APP_VERSION (src/main/version.ts)
-    app: version,
+    app: APP_VERSION,
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
     node: process.versions.node,

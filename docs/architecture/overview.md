@@ -11,7 +11,7 @@ Status: draft
 | `src/main/`     | Electron main process                          | Windows, app lifecycle, filesystem, devices/serial, IPC handlers, agent API server.                      |
 | `src/preload/`  | Preload (sandboxed)                            | Typed bridge exposing `window.dfyom`; contract in `src/shared/preload-api.ts`.                           |
 | `src/renderer/` | Renderer (React)                               | UI only; calls core directly for pure logic, and the bridge for privileged work.                         |
-| `scripts/`      | Node (dev tooling)                             | Repo tooling, e.g. [version bump](../conventions/versioning.md).                                         |
+| `scripts/`      | Node (dev tooling)                             | Repo tooling, e.g. the [build's version](../conventions/versioning.md).                                  |
 | `e2e/`          | Node (Playwright)                              | End-to-end tests of the built app ([testing.md](../conventions/testing.md#app-playwright-for-electron)). |
 | `docs/`         | –                                              | Source of truth ([README](../README.md)).                                                                |
 

@@ -767,4 +767,8 @@ export async function sideAtRest(side: Locator): Promise<void> {
   await expect(side).not.toHaveAttribute('data-phase')
 }
 
+/** The whole text of a shown version: `version`, or with its commit (docs/conventions/versioning.md). */
+export const builtVersion = (version: string, prefix = ''): RegExp =>
+  new RegExp(`^${prefix}${version.replaceAll('.', '\\.')}(\\+[0-9a-z.]+)?$`)
+
 export { expect } from '@playwright/test'

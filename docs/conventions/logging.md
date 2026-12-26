@@ -35,7 +35,7 @@ pino's own fields (`level`, `time`, `msg`, `pid`) plus:
 | ---------- | --------------------------- | ------------------------------------------------------------------------------------------ |
 | `proc`     | Root logger of each process | `main`, `utility`, `renderer`, `worker`, `cli`                                             |
 | `instance` | Root logger                 | Instance id (same as in the [lock](../architecture/persistence.md#lock))                   |
-| `app`      | Root logger                 | App version                                                                                |
+| `app`      | Root logger                 | App version, [commit included](versioning.md)                                              |
 | `scope`    | `child({ scope })`          | `persist.save`, `commands.dispatcher`                                                      |
 | `win`      | Renderer root               | Window id                                                                                  |
 | `source`   | Dispatcher child            | `{ kind: 'agent', id: 'mcp-3' }` ([commands.md](../architecture/commands.md#stale-writes)) |

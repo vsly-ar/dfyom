@@ -61,7 +61,7 @@ const IN_CHECK = ['format:check', 'docs-lint', 'lint']
 const TIERS = ['t1', 't2', 't3']
 const TIERS_E2E = [...TIERS, 'e2e']
 
-/** Scripts the build or packaging runs (`package`, `install:local`, `wasm:cavalier`): full T4. */
+/** Scripts the build or packaging runs (`build`, `package`, `install:local`, `wasm:cavalier`): full T4. */
 const BUILD_SCRIPTS = [
   'scripts/third-party-notices.mjs',
   'scripts/install-local.mjs',
@@ -69,6 +69,7 @@ const BUILD_SCRIPTS = [
   'scripts/smoke-packaged.mjs',
   'scripts/app-icon.mjs',
   'scripts/build-cavalier-wasm.mjs',
+  'scripts/build-version.ts',
 ]
 
 /** Repo-wide inputs: every tier and e2e. */
@@ -94,7 +95,7 @@ const isTest = (p) => /\.test\.[cm]?[jt]sx?$/.test(p)
 export const CATEGORIES = [
   {
     id: 'version',
-    label: 'version bump only',
+    label: 'version only',
     match: () => false, // assigned by `classify` from `versionOnly`
     steps: [],
   },
@@ -437,8 +438,8 @@ export function plan(paths, opts = {}) {
 }
 
 /**
- * Whether a package.json or package-lock.json changed only in its own version (the automatic
- * patch bump, docs/conventions/versioning.md), so it does not ask for every tier.
+ * Whether a package.json or package-lock.json changed only in its own version (a
+ * release, docs/conventions/versioning.md), so it does not ask for every tier.
  * @param {string} path
  * @param {string | null} before text at the base, null if new
  * @param {string | null} after text now, null if deleted

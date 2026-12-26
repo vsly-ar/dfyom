@@ -111,7 +111,7 @@ Issues and pull requests are welcome: bug reports, machine reports (which contro
 - **Docs before code:** every feature is documented before it is built, and the doc changes in the same commit as the code ([documentation conventions](docs/conventions/documentation.md)).
 - Run `npm run check` (typecheck, lint, format check, tests) before you commit. CI runs it too ([testing](docs/conventions/testing.md)).
 - Fallible code follows the [error-handling conventions](docs/conventions/error-handling/README.md). Use [industry-standard CNC terms](docs/glossary.md).
-- Commits that change app code bump the version automatically ([versioning](docs/conventions/versioning.md)).
+- Leave the version alone: it changes only at a release, and other builds show their commit ([versioning](docs/conventions/versioning.md)).
 
 ## License
 

@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 import { version } from '../package.json'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { builtVersion, expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_HL7_SHOTS']
 
@@ -204,14 +204,14 @@ test('DF960: Help → About DFYOM shows the version, selectable, and the licence
   const dialog = page.getByRole('dialog', { name: 'About DFYOM' })
   await expect(dialog).toBeVisible()
   const value = dialog.locator('[data-about-version]')
-  await expect(value).toHaveText(version)
+  await expect(value).toHaveText(builtVersion(version))
   await value.click({ clickCount: 3 })
   // a triple click selects the line, ready to copy
   expect(
     await page.evaluate(() =>
       (globalThis as unknown as { getSelection(): object }).getSelection().toString().trim(),
     ),
-  ).toBe(version)
+  ).toMatch(builtVersion(version))
   await shoot(page, 'df960-about', () => expect(dialog).toBeVisible())
   const opened = dfyom.app.waitForEvent('window')
   await dialog.getByRole('button', { name: 'Open-source licences' }).click()

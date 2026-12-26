@@ -82,6 +82,12 @@ describe('dfyom CLI', () => {
     expect(unknown.stderr).toBe('command.unknown: no API function nope.x\n')
   })
 
+  it('--version prints the version alone (DU11)', async () => {
+    const r = await cli(['--version'])
+    expect(r).toMatchObject({ code: 0, stderr: '' })
+    expect(r.stdout).toMatch(/^\d+\.\d+\.\d+\n$/)
+  })
+
   it('help lists the help articles; help <id or alias> prints one as Markdown (DF229)', async () => {
     const index = await cli(['help'])
     expect(index.code, index.stderr).toBe(0)
