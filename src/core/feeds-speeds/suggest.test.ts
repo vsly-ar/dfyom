@@ -16,7 +16,7 @@ import {
 } from '../library/library.fixture'
 import { Machine } from '../library/machine'
 import { MachineValuesDtoSchema, type Rigidity } from '../library/machine.dto'
-import { Tool } from '../library/tool'
+import { taperedGrooveWidth, Tool } from '../library/tool'
 import { ToolValuesDtoSchema } from '../library/tool.dto'
 import { MATERIAL_DATA } from './data'
 import { TEST_DATA } from './data.fixture'
@@ -927,6 +927,90 @@ describe('suggestCutting: engagement and chip thinning', () => {
             if (De > 0.7) expect(fz, `${angle}° ${depth}`).toBeCloseTo(was, 9)
             expect(codes(shipped(i))).not.toContain('feeds.rubbing')
           }
+      },
+    )
+  })
+
+  describe('DF955: the least chip of a tapered ball', () => {
+    const taper = (tip: string, angle: string, large = '3.175') =>
+      tool({
+        type: 'taperedBallEndMill',
+        diameter: len(large),
+        tipDiameter: len(tip),
+        taperAngle: deg(angle),
+        fluteCount: num('2'),
+        toolMaterial: 'carbide',
+      })
+    const input = (
+      t: Tool,
+      depth: number,
+      materialClass: CuttingInput['materialClass'] = 'aluminum',
+    ): CuttingInput => ({
+      tool: t,
+      materialClass,
+      engagement: { kind: 'taper', depth },
+      machine: limits({ maxSpeed: 29_300, rigidity: 'hobby' }),
+    })
+    const found = (i: CuttingInput, vf: number) =>
+      checkCutting(i, { n: 29_300, vf }).map((w) => w.code)
+    const thin = taper('0.5', '3.6')
+
+    it('the scaled feed of a shallow Line in aluminium rubs: raised, and warned when entered', () => {
+      const i = input(thin, 0.1)
+      const s = suggestCutting(i)
+      // Ø 0.4 at 0.1 mm: scaled 0.0127–0.0254 × 0.4 / 3.175, at the hobby position 0.1
+      const was = ((0.0127 + 0.1 * 0.0127) * 0.4) / 3.175
+      const fz = s.display.unwrap().fz
+      expect(was).toBeLessThan(0.002)
+      expect(fz).toBeGreaterThanOrEqual(RUBBING_CHIP)
+      expect(codes(s)).not.toContain('feeds.rubbing')
+      expect(found(i, 29_300 * 2 * was)).toEqual(['feeds.rubbing'])
+      expect(found(i, Math.round(value(s.feedRate)))).toEqual([])
+      expect(steps(s.feedRate)).toContain('chipFloor')
+    })
+
+    it('a point too thin for a proper chip says so on its own feed', () => {
+      const s = suggestCutting(input(taper('0.5', '1'), 2))
+      expect(s.display.unwrap().fz).toBeLessThan(RUBBING_CHIP)
+      expect(codes(s)).toContain('feeds.rubbing')
+    })
+
+    it('the raised chip never bends any section past the limit, up to the large end', () => {
+      let raised = 0
+      for (const [tip, angle] of [
+        ['0.5', '3.6'],
+        ['1', '5'],
+        ['0.5', '15'],
+        ['0.5', '1'],
+      ] as const)
+        for (const depth of [0.05, 0.1, 0.2, 0.5, 1, 2]) {
+          const s = suggestCutting(input(taper(tip, angle), depth))
+          if (!steps(s.feedRate).includes('chipFloor')) continue
+          raised++
+          const fz = s.display.unwrap().fz
+          const kc = 682.5 * (0.3048 / CHIP_FLOOR) ** 0.19
+          for (let x = depth; x < 30; x += 0.01) {
+            const d = taperedGrooveWidth(Number(tip), Number(angle), 3.175, x)
+            const stress = (kc * fz * depth * (x - depth / 2)) / ((Math.PI * d ** 3) / 32)
+            if (d < 3.175) expect(stress, `${tip} ${angle}° ${depth} at ${x}`).toBeLessThan(2500)
+          }
+        }
+      expect(raised).toBeGreaterThan(5)
+    })
+
+    it.each(['softwood', 'hardwood', 'sheetGood', 'plastic'] as const)(
+      '%s: a feed never falls, and gets no rubbing of its own',
+      (materialClass) => {
+        const band = MATERIAL_DATA.find((r) => r.materialClass === materialClass)!.bands.find(
+          (b) => b.maxDiameter === 6,
+        )!.fz!
+        for (const depth of [0.05, 0.1, 0.5, 1, 2]) {
+          const i = input(thin, depth, materialClass)
+          const De = taperedGrooveWidth(0.5, 3.6, 3.175, depth)
+          const was = ((band.min + 0.25 * (band.max - band.min)) * De) / 3.175
+          expect(suggestCutting(i).display.unwrap().fz).toBeGreaterThanOrEqual(was * (1 - 1e-9))
+          expect(codes(suggestCutting(i))).not.toContain('feeds.rubbing')
+        }
       },
     )
   })

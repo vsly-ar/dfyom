@@ -9,7 +9,7 @@ import { None, Option, Some } from '../../shared/result'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { Machine } from '../library/machine'
 import type { Rigidity } from '../library/machine.dto'
-import { taperedGrooveWidth, type Tool } from '../library/tool'
+import { taperedGrooveWidth, taperHeights, type Tool } from '../library/tool'
 import { TOOL_TYPE_LABEL } from '../design/tool'
 import {
   ADAPTIVE_MIN_LOAD,
@@ -587,15 +587,23 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
   const fzScale = scaled ? { chart, factor, chartDiameter: chartD } : undefined
   const byDiameter =
     fzScale === undefined ? chart : { min: chart.min * factor, max: chart.max * factor }
-  // DF951: a chamfer mill's chip has a least thickness its edge can cut, whatever De is
+  // DF951, DF955: a cone's chip has a least thickness its edge can cut, whatever De is
   const floored =
-    isChamfer && engagement.kind === 'chamfer'
-      ? flooredRange(row, chart, byDiameter, D, engagement.depth)
-      : undefined
+    engagement.kind === 'chamfer'
+      ? flooredRange(row, chart, byDiameter, engagement.depth, (2 * D ** 3) / engagement.depth ** 2)
+      : engagement.kind === 'taper'
+        ? flooredRange(
+            row,
+            chart,
+            byDiameter,
+            engagement.depth,
+            taperSection(tool, engagement.depth),
+          )
+        : undefined
   const range = floored?.range ?? byDiameter
   // under it the edge only ploughs; router rows (wood, plastic) have no limit of their own
   const rubbing =
-    isChamfer && row.chart === 'machining'
+    (isChamfer || isTaper) && row.chart === 'machining'
       ? Math.max(range.min, Math.min(chart.min, RUBBING_CHIP))
       : range.min
   const rigidity = input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity)
@@ -605,7 +613,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
     row.chart === 'machining' && !isDrill && plungedEdge(engagement) === undefined
       ? isChamfer
         ? Math.min(chart.min, CHIP_FLOOR)
-        : Math.min(range.min, bandOf(row, CHART_MIN_DIAMETER)?.fz?.min ?? range.min)
+        : Math.min(rubbing, bandOf(row, CHART_MIN_DIAMETER)?.fz?.min ?? rubbing)
       : undefined
   return {
     ctx: {
@@ -627,8 +635,8 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
 }
 
 /**
- * The least chip load (mm/tooth) suggested for a chamfer mill (DF951): the edge's minimum chip with
- * a margin. Doc: docs/architecture/feeds-speeds.md#chamfer-mills-v04, "Least chip".
+ * The least chip load (mm/tooth) suggested for a chamfer mill (DF951) or tapered ball (DF955): the
+ * edge's minimum chip with a margin. Doc: docs/architecture/feeds-speeds.md#chamfer-mills-v04, "Least chip".
  */
 export const CHIP_FLOOR = 0.01
 /** Chip load (mm/tooth) below which a worn edge only ploughs metal (DF951). */
@@ -654,30 +662,58 @@ export const torqueSpeed = (c: {
   readonly k: number
   readonly least: number
 }): number => Math.min(c.n0, c.maxSpeed * TORQUE_SPEED_SHARE, c.vf / (c.z * c.k * c.least))
-/** Bending stress (N/mm²) allowed in a V-bit's point at the range's bottom and top (DF951). */
+/** Bending stress (N/mm²) allowed in a cone's point at the range's bottom and top (DF951). */
 const POINT_STRESS: Range = { min: 2000, max: 2500 }
 
 /**
- * DF951: a chamfer's chip load range raised to the least chip its edge cuts, as far as the point
- * holds it: the tooth's force at half the depth bends the cone's section at the face,
- * fz ≤ 2·σ·W / (kc·depth²), W = π·De³/32. Undefined where the range scaled by De is not raised.
+ * DF951, DF955: a cone's chip load range raised to the least chip its edge cuts, as far as the
+ * point holds it: the tooth's force kc·fz·depth, at half the depth, bends the weakest section, of
+ * Ø d at the lever l: fz ≤ σ·W / (kc·depth·l), W = π·d³/32; `section` is d³ / (depth·l). A
+ * chamfer mill's is at the face (l = depth/2). Undefined where the range scaled by De is not raised.
  */
 function flooredRange(
   row: MaterialRow,
   chart: Range,
   scaled: Range,
-  De: number,
   depth: number,
+  section: number,
 ): { readonly range: Range; readonly ceiling: number } | undefined {
-  const W = (Math.PI * De ** 3) / 32
+  if (!(depth > 0)) return undefined
   // u in W·s/mm³ is kc in kN/mm²
   const kc = 1000 * row.u * feedFactor(CHIP_FLOOR)
-  const holds = (stress: number) => (2 * stress * W) / (kc * depth ** 2)
+  const holds = (stress: number) => (stress * Math.PI * section) / (32 * kc)
   const ceiling = holds(POINT_STRESS.min)
   const min = Math.min(CHIP_FLOOR, chart.min, ceiling)
   if (!(min > scaled.min)) return undefined
   const max = Math.min((chart.max * min) / chart.min, holds(POINT_STRESS.max))
   return { range: { min, max: Math.max(scaled.max, max) }, ceiling }
+}
+
+/**
+ * DF955: a tapered ball's weakest section `depth` mm deep: the least d³ / (depth·l) from the face up
+ * to the cone's large end, d the groove width at that height (the ball, then the slim cone) and l
+ * its distance from the middle of the depth. A slim cone is weakest above the face: it widens
+ * slower than the lever grows. The least is at the face, at the tangent, at the large end, or where
+ * its derivative is 0 on the ball or the cone.
+ */
+function taperSection(tool: Tool, depth: number): number {
+  const DC = tool.diameter.canonical
+  const dt = tool.tipDiameterMm
+  const angle = tool.taperAngle.mapOr(0, (q) => q.canonical)
+  const { tangent, largeEnd } = taperHeights(dt, angle, DC)
+  const tan = Math.tan((angle * Math.PI) / 180)
+  const r = dt / 2
+  const b = r + 1.5 * depth
+  const ball = (b - Math.sqrt(Math.max(0, b ** 2 - 12 * r * depth))) / 4
+  // the cone's width is w0 + 2·tan·x at height x above the tip
+  const w0 = dt / Math.cos((angle * Math.PI) / 180) - 2 * r * tan
+  const cone = (w0 + 3 * tan * depth) / (4 * tan)
+  const at = [depth, tangent, largeEnd, ...(ball < tangent ? [ball] : []), cone]
+  return Math.min(
+    ...at
+      .filter((x) => x >= depth && x <= Math.max(depth, largeEnd))
+      .map((x) => taperedGrooveWidth(dt, angle, DC, x) ** 3 / (depth * (x - depth / 2))),
+  )
 }
 
 /**
@@ -1252,7 +1288,9 @@ function millAt(
       : [
           {
             step: 'chipFloor' as const,
-            formula: 'fz ≥ least chip the edge cuts, ≤ 2·σ·W / (kc·depth²) the point holds',
+            formula: `fz ≥ least chip the edge cuts, ≤ ${
+              engagement.kind === 'taper' ? 'σ·W / (kc·depth·l)' : '2·σ·W / (kc·depth²)'
+            } the point holds`,
             inputs: {
               fz: pick(c.chipFloor.scaled, pos),
               floor: CHIP_FLOOR,
