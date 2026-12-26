@@ -2,6 +2,7 @@
 import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import {
+  asideCache,
   CLAMPS_STATED,
   createToolpathCache,
   MOVE_BYTES,
@@ -25,6 +26,27 @@ const tp = (id: string, moves: number): Toolpath => ({
     },
   ],
   stats: { cutLength: 0, rapidLength: moves, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
+})
+
+describe('asideCache (DF1155)', () => {
+  it('reads the shared cache, and neither evicts from it nor leaves anything in it', () => {
+    const shared = createToolpathCache(10 * MOVE_BYTES)
+    const mine = tp('op', 10)
+    shared.set('plan', 'op', 'a', mine)
+    const { version, bytes } = shared
+    const aside = asideCache(shared.pinned(), 20 * MOVE_BYTES)
+    expect(aside.get('a')).toBe(mine)
+    for (let i = 0; i < 5; i++) aside.set('trial', 'op', `t${i}`, tp('op', 10))
+    aside.setFailed('f')
+    aside.keepContent('c', tp('op', 1))
+    expect(aside.has('t4')).toBe(true)
+    expect(aside.failed('f')).toBe(true)
+    expect(aside.bytes).toBeLessThanOrEqual(20 * MOVE_BYTES)
+    expect(shared.get('a')).toBe(mine)
+    expect([shared.version, shared.bytes]).toEqual([version, bytes])
+    expect(shared.generated('trial') || shared.has('t4') || shared.failed('f')).toBe(false)
+    expect(shared.content('c')).toBeUndefined()
+  })
 })
 
 describe('ToolpathCache', () => {

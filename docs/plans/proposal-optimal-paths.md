@@ -315,10 +315,14 @@ Looked at 2026-12-22 for OP5, no code:
 
 **The switch:** `RING_STEPOVER` in `core/plan/feeds.ts`, 0.4 today. At 0.5 the default stepover of offset rings, in pockets and widened slots, is half the tool; with a corner radius the flat part, 0.4 D at least (`offsetStepover`). A feed level never raises it over half the tool. Presets, entered values, facings and adaptive clearing are not touched. With the switch go the goldens of default pockets and the default in [plan-v0.1.md](../modes/plan-v0.1.md#pocket-offset-clearing).
 
-| 14 flat pockets, Ø 6 | Median | Best  | Worst |
-| -------------------- | ------ | ----- | ----- |
-| Aluminium            | −14 %  | −24 % | +1 %  |
-| Hardwood             | −11 %  | −19 % | +1 %  |
+| 14 flat pockets a stock, Ø 6 | Median | Best  | Worst |
+| ---------------------------- | ------ | ----- | ----- |
+| Aluminium                    | −14 %  | −26 % | +1 %  |
+| Hardwood                     | −11 %  | −19 % | +1 %  |
+| Aluminium rests (3)          | −14 %  | −16 % | 0 %   |
+| Hardwood rests (3)           | −8 %   | −11 % | 0 %   |
+
+Times of the planner's model, not of a machine; with [AD3](#narrow-pockets-ad3) fixed, which only moves the 50 × 9 pocket (−24 % before). A rest gains by its roughing pass with the larger tool, which has the same default.
 
 In the tests of real cases: the user's aluminium pocket 2249 → 1919 s, with a lobe and an island 2526 → 2059 s, and the cavity of [rough-suggestion.md](../modes/rough-suggestion.md) with its Ø 1/8" tool alone 4550 → 3627 s.
 
@@ -331,19 +335,20 @@ A rectangle pocket too narrow for the helix cut its middle two and a half times 
 | Pocket (mm) | 0.4 D before | 0.4 D now | 0.5 D before | 0.5 D now | Adaptive |
 | ----------- | ------------ | --------- | ------------ | --------- | -------- |
 | Aluminium   |              |           |              |           |          |
-| 50 × 9      | 598          | 312       | 453          | 232       | 269\*    |
+| 50 × 9      | 598          | 313       | 453          | 232       | 269\*    |
 | 70 × 7      | 547          | 250       | 547          | 250       | 329\*    |
 | 70 × 8      | 597          | 293       | 597          | 293       | 361\*    |
-| 70 × 9      | 825          | 419       | 633          | 309       | 366\*    |
-| 70 × 10     | 856          | 445       | 853          | 445       | 371\*    |
-| 70 × 11     | 888          | 449       | 885          | 449       | 376\*    |
-| 70 × 12     | 694          | 694       | 687          | 687       | 381\*    |
+| 70 × 9      | 825          | 421       | 633          | 309       | 366\*    |
+| 70 × 10     | 856          | 446       | 853          | 446       | 371\*    |
+| 70 × 11     | 888          | 450       | 885          | 450       | 376\*    |
+| 70 × 12     | 694          | 694       | 687          | 687       | 618\*    |
 | 70 × 14     | 948          | 948       | 711          | 711       | 1210     |
 | Hardwood    |              |           |              |           |          |
 | 50 × 9      | 31           | 20        | 31           | 20        | 28\*     |
-| 70 × 7      | 23           | 15        | 23           | 15        | 11\*     |
+| 70 × 7      | 23           | 18        | 23           | 18        | 11\*     |
 | 70 × 9      | 25           | 18        | 25           | 18        | 23\*     |
-| 70 × 11     | 32           | 22        | 32           | 22        | 22\*     |
+| 70 × 10     | 32           | 25        | 25           | 18        | 23\*     |
+| 70 × 11     | 32           | 25        | 32           | 25        | 22\*     |
 
 What the region generator's rings still gain at 9–12 mm comes from the return half of their innermost lap, which cuts wider than the stepover (up to about 5 mm where 2.4 is asked for), not from adaptive clearing. That is open in DF1429.
 
@@ -351,19 +356,31 @@ What the region generator's rings still gain at 9–12 mm comes from the return 
 
 ### Measured first
 
-50 cases on the 3000/3000/800 mm/min machine, end mill Ø 6 (rests Ø 4 after Ø 6), auto mode: 28 flat pockets (closed, round, open, L, island, dumbbell), 6 rests, 16 slopes with their V-bit finish, half in aluminium and half in hardwood. Times are generated toolpaths by the planner model: roughing, clearing, walls and slope finish. A grid of 72 to 178 toolpaths per case stands for the best there is. Gains are against the automatic choice **after** [DF1426](#offset-rings-half-the-tool-apart-df1426).
+50 cases on the 3000/3000/800 mm/min machine, end mill Ø 6 (rests Ø 4 after Ø 6), auto mode: 28 flat pockets (closed, round, open, L, island, dumbbell), 6 rests, 16 slopes with their V-bit finish, half in aluminium and half in hardwood. Times are generated toolpaths by the planner model: roughing, clearing, walls and slope finish. A grid of 72 to 178 toolpaths per case stands for the best there is. No case was cut. Measured again 2026-12-26 against the automatic choice as it is: rings 0.4 D apart, with [AD3](#narrow-pockets-ad3).
 
-| Gain of the built search, median / best    | Aluminium   | Hardwood    |
-| ------------------------------------------ | ----------- | ----------- |
-| Flat pockets (28)                          | 19 % / 42 % | 13 % / 37 % |
-| Rests, roughing included (6)               | 13 % / 20 % | 0 % / 0 %   |
-| Slopes open at a side (10), from the rings | 32 % / 42 % | 23 % / 36 % |
-| Slopes closed all round, rings (6)         | 8 % / 9 %   | 3 % / 16 %  |
-| **All 50**                                 | 14 % / 42 % | (both)      |
+| Gain of the built search, median / best                                   | Aluminium   | Hardwood    |
+| ------------------------------------------------------------------------- | ----------- | ----------- |
+| Flat pockets (28)                                                         | 29 % / 45 % | 26 % / 33 % |
+| of it beyond [0.5 D](#offset-rings-half-the-tool-apart-df1426) by default | 16 % / 38 % | 18 % / 24 % |
+| Rests, roughing included (6)                                              | 13 % / 17 % | 0 % / 0 %   |
+| Slopes open at a side (10), from the rings                                | 38 % / 42 % | 25 % / 38 % |
+| Slopes closed all round, rings (6)                                        | 13 % / 16 % | 4 % / 16 %  |
+| **All 50**                                                                | 21 % / 45 % | (both)      |
 
-Open slopes gain most because the default clearing is rings; the note [`slopeAdaptive`](#checked-by-generated-time-df1159) already offers adaptive there. With adaptive entered, the search still finds 0–12 %.
+Each cause alone, over the 14 + 14 flat pockets (median; best to worst):
 
-Over the 28 flat pockets at equal trials, median and best gain:
+| Alone                             | Aluminium            | Hardwood              |
+| --------------------------------- | -------------------- | --------------------- |
+| AD3, at 0.4 D                     | only 50 × 9: −48 %   | only 50 × 9: −36 %    |
+| AD3, at 0.5 D                     | only 50 × 9: −49 %   | only 50 × 9: −36 %    |
+| Rings at 0.5 D (DF1426), with AD3 | −14 % (−26 to +1 %)  | −11 % (−19 to +1 %)   |
+| Adaptive (DF1429), with AD3       | +3 % (−32 to +103 %) | +29 % (−13 to +104 %) |
+
+"Adaptive" is at its automatic values. In aluminium it is quicker in 14 × 14 (−32 %), 50 × 9 (−14 %, but there it is the region generator's rings, and 16 % slower than rings at 0.5 D), Ø 25 (−6 %), 60 × 40 (−4 %) and the three rests (−11, −17, −9 %); in hardwood in 60 × 40 (−13 %) and a dumbbell (−4 %).
+
+Open slopes gain most because the default clearing is rings; the note [`slopeAdaptive`](#checked-by-generated-time-df1159) already offers adaptive there. With adaptive entered, the search still found 0–12 % (2026-12-25).
+
+Over the 28 flat pockets at equal trials, median and best gain (measured 2026-12-25 from rings at 0.5 D and before AD3; it compares the methods, its gains are not those above):
 
 | Trials | Plain search (built)   | Shortlist by an estimate | Bayesian optimisation | Best of the grid |
 | ------ | ---------------------- | ------------------------ | --------------------- | ---------------- |
@@ -371,12 +388,12 @@ Over the 28 flat pockets at equal trials, median and best gain:
 | 16     | 15 % / 42 % (up to 20) | 12 % / 38 %              | 16 % / 42 %           | 16 % / 42 %      |
 | 24     | the same               | 13 % / 39 %              | 16 % / 42 %           |                  |
 
-The search ends by itself after 14 trials (median). On 14 slopes it reaches what Bayesian optimisation and the grid reach (sides 28 %, rings 8 % against 7 %). The other methods were run on the grid's values, without the checks.
+The search ends by itself after 15 trials (median, at most 22). On 14 slopes it reached (2026-12-25) what Bayesian optimisation and the grid reach (sides 28 %, rings 8 % against 7 %). The other methods were run on the grid's values, without the checks.
 
-- **It pays**, far beyond the guess of 5 %, but not everywhere: 11 of 50 cases gain nothing.
+- **It pays**, far beyond the guess of 5 %, but not everywhere: 4 of 50 cases gain nothing. In every case **Apply** gave the time offered.
 - **Bayesian optimisation is not built.** It finds no more than the plain search, which is simpler. Most gains come from switches (the other clearing, a ramp), which a model of smooth curves does not help with. The estimate's shortlist is the weakest: it does not see those switches.
-- **What gains:** rings wider than half the tool in plain rectangles (0.65 D) and circles (0.8 D and more), where they still clear all; a ramp in place of the helix in pockets with several parts; adaptive clearing in narrow pockets and rests. Order by region gave nothing, the helix diameter 3 % at most.
-- **CPU:** 1.0 s per trial (median; up to 14 s), checks included.
+- **What gains:** rings wider than half the tool in plain rectangles (0.65 D) and circles (0.8 D and more), where they still clear all; a ramp in place of the helix in most pockets; adaptive clearing in aluminium rests. The narrow pocket's gain was [AD3](#narrow-pockets-ad3)'s. Order by region gave nothing, the helix diameter 3 % at most.
+- **CPU:** 1.0 s per trial (median; up to 15 s, on a loaded machine), checks included.
 - Three gains are too regular to need a button and are planned as automatic choices: DF1427 (wider rings), DF1428 (ramp), DF1429 (clearing) in [hardening](hardening.md#intake-user-feedback-goes-here).
 
 ### The search
@@ -384,18 +401,18 @@ The search ends by itself after 14 trials (median). On 14 slopes it reaches what
 `searchCut` (`core/plan/cut-search.ts`), pure: one value at a time from the best so far, coarse steps before fine ones. No random numbers and no clock, so the same pocket gives the same result.
 
 1. The other clearing at its automatic values.
-2. For each clearing, the quicker first: the ramp; the stepover (rings 0.65, 0.8, 0.9 D, until a wider one changes nothing; adaptive 0.39 D, then steps of 0.08, 0.04, 0.02 D between 0.05 and 0.5 D); on a slope, levels at 0.75, 0.54 and 0.36 of the depth; the entry once more.
+2. For each clearing, the quicker first: the ramp; the stepover (rings 0.5, 0.65, 0.8, 0.9 D where wider than the ones in use, until a wider one changes nothing twice; adaptive 0.39 D, then steps of 0.08, 0.04, 0.02 D between 0.05 and 0.5 D); on a slope, levels at 0.75, 0.54 and 0.36 of the depth; the entry once more.
 
 At most 24 trials unless asked otherwise.
 
 - **Entered values stay**, and the pair of a preset ([OQ1](#questions-for-the-user)): then only the entry is tried. An entered feed fixes the pair too. The calculator rates stepdown and feed at every stepover tried, with every limit; the search never goes deeper than that.
-- **Every trial is the plan with the update applied**, by `plan.operation.update` itself, on a copy. One that would become the best also passes the plan's checks: links, material, holder, workholding, what stays uncut. One new error, warning or uncut place refuses it. So the best kept is always a checked one.
+- **Every trial is the plan with the update applied**, by `plan.operation.update` itself, on a copy. One that would become the best also passes the plan's checks: links, material, holder, workholding, what stays uncut. One new error, warning, uncut place or operation that no longer generates refuses it. Last, the programs of its setup and of the later ones are exported: what only the export judges (travel, slanted entries, the laser module) may refuse nothing new either. So the best kept is always one that exports as the plan does now.
 - **Only a pocket with a clearing pass of its own**, not marked as cut. A pass shared with other operations is refused: its values would change them too.
 - **Not searched:** order of the pieces and entry side (measured without gain, or no plan value for it), tools.
 
 ### The job
 
-`plan.operation.optimize` (`core/plan/optimize-job.ts`): a job with progress and pause that changes no document. The result has the seconds before and after, the trials, how many quicker ones a check refused, and `apply`: the arguments for `plan.operation.update`, one undo step, or null under 1 % of gain. Abort keeps the best so far ([ready](../architecture/commands.md#ready-before-finished)); an edit of the plan ends it without `apply`.
+`plan.operation.optimize` (`core/plan/optimize-job.ts`): a job with progress and pause that changes no document. The result has the seconds before and after, the trials, how many quicker ones a check refused, and `apply`: the arguments for `plan.operation.update`, one undo step, or null under 1 % of gain. Abort keeps the best so far ([ready](../architecture/commands.md#ready-before-finished)); an edit of the plan ends it without `apply`. The trials' toolpaths stay in a cache of their own ([workers.md](../architecture/workers.md#toolpath-cache)).
 
 It is a job of its own and not an option of `plan.toolpath.generate`, as first planned: its result is another one, and generating also runs by itself.
 

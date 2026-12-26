@@ -3,7 +3,8 @@
  * pocket: its clearing, entry, stepover and, on a slope, stepdown, each trial timed with its slope
  * finish. A trial is a copy of the plan changed by `plan.operation.update` itself, so what is
  * offered is what Apply gives; one that would become the best also passes the plan's checks (links,
- * material, holder, workholding, what stays uncut) without a finding the values in use do not have.
+ * material, holder, workholding, what stays uncut) without a finding the values in use do not have,
+ * and its programs are exported: none may be refused that is not refused now.
  * Changes no document: the result carries the update to run.
  * Doc: docs/plans/proposal-optimal-paths.md#optimize-op6
  */
@@ -14,7 +15,8 @@ import type { JobContext } from '../commands/context'
 import { defineCommand } from '../commands/define'
 import type { WorkerControl } from '../commands/jobs'
 import type { ProjectDoc } from '../project/document'
-import type { ToolpathCache } from '../toolpath/cache'
+import { exportPlan } from '../post/plan-export'
+import { asideCache, type ToolpathCache } from '../toolpath/cache'
 import { cacheOf, ensureToolpath, planUpstream } from '../toolpath/generate'
 import type { PlanWarning } from './checks'
 import { operationUpdate, warningList } from './commands'
@@ -233,17 +235,19 @@ class Trials {
     const { region2d, workers } = this.ctx.services
     const inputs = planOperationInputs(doc, this.id, undefined, region2d)
     const upstream = planUpstream(doc, this.id, region2d)
-    // the checks go over a setup whose toolpaths are all there; one that fails is a finding's cause
+    const out = new Map<string, number>()
+    const add = (k: string) => out.set(k, (out.get(k) ?? 0) + 1)
+    // the checks go over a setup whose toolpaths are all there: one that fails leaves them silent
     for (const i of inputs.unwrapOr([])) {
-      await ensureToolpath(this.cache, workers, i, this.quiet(), region2d, upstream)
+      const tp = await ensureToolpath(this.cache, workers, i, this.quiet(), region2d, upstream)
       if (this.signal.aborted) return undefined
+      if (tp.isErr()) add(`failed|${i.planOperationId}|${tp.unwrapErr().code}`)
     }
     // (the copy is as machined already, and no part of the project's evaluations)
     const { evaluations: _, ...services } = this.ctx.services
     const ctx = { ...this.ctx, services, signal: this.signal }
     const checked = await checkOnLane(doc, this.id, this.cache, ctx, () => undefined)
     if (checked === 'aborted') return undefined
-    const out = new Map<string, number>()
     const said = warningList.run(
       doc,
       { planId: this.id },
@@ -253,11 +257,36 @@ class Trials {
       },
     )
     // a plan whose findings cannot be read is not better than one whose can
-    if (said.isErr()) return new Map([['unread', 1]])
+    if (said.isErr()) return out.set('unread', 1)
     const { warnings, dismissed } = said.unwrap()
     for (const w of [...warnings, ...dismissed].filter(counts)) {
-      const k = `${w.severity}|${findingKey(w as PlanWarning)}`
-      out.set(k, (out.get(k) ?? 0) + 1)
+      add(`${w.severity}|${findingKey(w as PlanWarning)}`)
+    }
+    return out
+  }
+
+  /**
+   * What the export refuses in the operation's setup and those after it, which cut what it leaves:
+   * the program as a whole (its travel, a slanted entry, the laser module) is judged only there.
+   * undefined: aborted.
+   */
+  async refusals(doc: ProjectDoc): Promise<ReadonlySet<string> | undefined> {
+    const { evaluations: _, ...services } = this.ctx.services
+    const { setups } = doc.plans[this.id]!
+    const own = setups.findIndex((s) => s.operations.some((o) => o.id === this.op))
+    const out = new Set<string>()
+    for (const { id: setupId } of setups.slice(Math.max(0, own))) {
+      const r = await exportPlan(
+        doc,
+        this.id,
+        { ...services, toolpaths: this.cache },
+        { setupId, signal: this.signal },
+      )
+      if (this.signal.aborted) return undefined
+      if (r.isOk()) continue
+      const { code, issues = [] } = r.unwrapErr()
+      if (issues.length === 0) out.add(`${setupId}|${code}`)
+      for (const i of issues) out.add(`${setupId}|${code}|${i.rule}|${String(i.path[0])}`)
     }
     return out
   }
@@ -296,13 +325,8 @@ export const operationOptimize = defineCommand({
       })
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
-    const machined = await awaitMachinedDoc(stored, planId, ctx.services, ctx.signal)
-    if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
-    const found = spaceOf(machined.unwrap(), planId, planOperationId)
-    if (found.isErr()) return found
-    const { space, pass } = found.unwrap()
-
     // an abort or an edit of the plan ends the search; the best so far counts after an abort only
+    // (listening before the first wait: an edit during it counts too)
     const own = new AbortController()
     let edited = false
     if (ctx.signal.aborted) own.abort()
@@ -312,12 +336,18 @@ export const operationOptimize = defineCommand({
       edited = true
       own.abort()
     })
+    const machined = await awaitMachinedDoc(stored, planId, ctx.services, ctx.signal)
+    if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
+    const found = spaceOf(machined.unwrap(), planId, planOperationId)
+    if (found.isErr()) return found
+    const { space, pass } = found.unwrap()
+
     const trials = new Trials(
       machined.unwrap(),
       planId,
       planOperationId,
       pass.id,
-      cache.unwrap(),
+      asideCache(cache.unwrap()),
       ctx,
       own.signal,
     )
@@ -327,7 +357,7 @@ export const operationOptimize = defineCommand({
     if (first.isErr()) return Err(first.unwrapErr().withContext(where, { planOperationId }))
     const now = first.unwrap()
     const before = await trials.findings(now.doc)
-    if (before === undefined) return fail('op.aborted', `${where} was aborted`, { where })
+    const refusedNow = before === undefined ? undefined : await trials.refusals(now.doc)
 
     let used = 0
     let refused = 0
@@ -343,6 +373,10 @@ export const operationOptimize = defineCommand({
         apply: gains ? applyOf(planId, planOperationId, pass.id, choice) : null,
       }
     }
+    if (before === undefined || refusedNow === undefined)
+      return edited
+        ? Ok(result('edited', now.seconds, {}))
+        : fail('op.aborted', `${where} was aborted`, { where })
     // from here an abort ends it with the best so far (commands.md#ready-before-finished)
     ctx.ready(result('running', now.seconds, {}))
     const { best } = await searchCut(
@@ -367,6 +401,12 @@ export const operationOptimize = defineCommand({
         const after = await trials.findings(doc)
         if (after === undefined) return undefined
         if ([...after].some(([k, n]) => n > (before.get(k) ?? 0))) {
+          refused++
+          return undefined
+        }
+        const denied = await trials.refusals(doc)
+        if (denied === undefined) return undefined
+        if ([...denied].some((k) => !refusedNow.has(k))) {
           refused++
           return undefined
         }

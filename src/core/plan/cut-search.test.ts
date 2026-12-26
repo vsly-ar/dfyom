@@ -62,6 +62,28 @@ describe('searchCut', () => {
     expect(stopped.best.measure.seconds).toBe(best)
   })
 
+  it('tries every wider ring: one that gives as many rings does not end it, two do', async () => {
+    const rings = { otherClearing: false, entry: false, stepdown: false }
+    const from: CutMeasure = { seconds: 100, stepover: 2.4, stepdown: 1 }
+    const tried = async (seconds: (stepover: number) => number) => {
+      const steps: number[] = []
+      const r = await searchCut(
+        { ...SPACE, ...rings },
+        from,
+        40,
+        (c) => {
+          steps.push(c.stepover!)
+          return Promise.resolve({ ...from, seconds: seconds(c.stepover!), stepover: c.stepover! })
+        },
+        () => false,
+      )
+      return { steps, best: r.best.choice.stepover }
+    }
+    // 0.5 D gives as many rings as 0.4 D, 0.65 D one less
+    expect(await tried((s) => (s < 3.5 ? 100 : 80))).toMatchObject({ best: 3.9 })
+    expect(await tried(() => 100)).toEqual({ steps: [3, 3.9], best: undefined })
+  })
+
   it('never moves what is not free', async () => {
     const { tried } = await run({ otherClearing: false, stepover: false, stepdown: false })
     expect(tried).toEqual([{ entry: 'ramp' }])

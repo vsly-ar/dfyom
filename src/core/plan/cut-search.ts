@@ -47,8 +47,8 @@ export interface CutBest {
   readonly measure: CutMeasure
 }
 
-/** Offset rings (× D) wider than their default of half the tool: only where the outline allows. */
-const WIDER_RINGS = [0.65, 0.8, 0.9] as const
+/** Offset rings (× D), those wider than the ones in use; over half the tool only some outlines allow. */
+const WIDER_RINGS = [0.5, 0.65, 0.8, 0.9] as const
 /** Adaptive clearing's stepover (× D): its bounds, and the steps from coarse to fine. */
 const ADAPTIVE_LEAST = 0.05
 const ADAPTIVE_MOST = 0.5
@@ -102,12 +102,20 @@ export async function searchCut(
     if (space.entry) await step({ ...own.choice, entry: 'ramp' })
     if (space.stepover) {
       if (clearing === 'offset') {
+        // the outline may clamp its rings to half the tool: when a wider step changes nothing twice
+        // (once, it may only have given as many rings), a wider one does not either
+        let same = 0
+        const from = own.measure.stepover
         for (const wide of WIDER_RINGS) {
+          const stepover = round(wide * D)
+          if (stepover <= from + 1e-6) continue
           const before = own.measure.seconds
-          await step({ ...own.choice, stepover: round(wide * D) })
-          // the outline clamps its rings to half the tool: a wider one changes nothing either
-          const last = known.get(key({ ...own.choice, stepover: round(wide * D) }))
-          if (last !== undefined && Math.abs(last.seconds - before) < SAME * before) break
+          const choice = { ...own.choice, stepover }
+          await step(choice)
+          const last = known.get(key(choice))
+          same =
+            last !== undefined && Math.abs(last.seconds - before) < SAME * before ? same + 1 : 0
+          if (same === 2) break
         }
       } else {
         await step({ ...own.choice, stepover: round(ADAPTIVE_WIDE * D) })

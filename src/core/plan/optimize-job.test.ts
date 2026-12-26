@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { Ok } from '../../shared/result'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fail, Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { createToolpathCache } from '../toolpath/cache'
+import * as planExportModule from '../post/plan-export'
+import type { ProjectDoc } from '../project/document'
 import type { Toolpath } from '../toolpath/model'
 import { planOperationInputs } from './inputs'
 import { opsOf, planSetup } from './plan.fixture'
@@ -12,12 +14,32 @@ import { Field } from './passes/slope.fixture'
 
 // OP6 (DF1155), DF1426: docs/plans/proposal-optimal-paths.md#optimize-op6
 
+/** What the export refuses beside its own reasons (none: undefined). */
+const refuse = vi.hoisted(() => ({
+  when: undefined as ((doc: ProjectDoc, planId: string) => boolean) | undefined,
+}))
+vi.mock('../post/plan-export', async (original) => {
+  const real = await original<typeof planExportModule>()
+  const exportPlan: typeof real.exportPlan = (doc, planId, ...rest) =>
+    refuse.when?.(doc, planId) === true
+      ? Promise.resolve(
+          fail('plan.check', 'past the travel', {
+            where: 'plan.export',
+            issues: [{ path: [planId], rule: 'travel', message: 'past the travel' }],
+          }),
+        )
+      : real.exportPlan(doc, planId, ...rest)
+  return { ...real, exportPlan }
+})
+beforeEach(() => (refuse.when = undefined))
+
 const port = nodeRegion2d()
 const ui = uiSource()
 type Result = {
   before: number
   seconds: number
   trials: number
+  refused: number
   state: string
   apply: { passes: object[] } | null
 }
@@ -92,7 +114,7 @@ async function pocketPlan(size = ['40', '23'], depth = '1') {
     const input = expectOk(planOperationInputs(s.d.doc, planId, [op], port))[0]!
     return cache.get(input.inputHash)!
   }
-  return { s, planId, op, clear, optimize, generated }
+  return { s, planId, op, cache, clear, optimize, generated }
 }
 
 const FLAT6 = {
@@ -161,6 +183,38 @@ describe('plan.operation.optimize', () => {
       state: 'edited',
       apply: null,
     })
+  })
+
+  it('says edited, not aborted, when the plan is edited while the values in use are checked', async () => {
+    const t = await pocketPlan()
+    let edited: Promise<unknown> | undefined
+    refuse.when = () => {
+      edited ??= t.clear({ auto: true, overrides: { stepover: '2 mm' } })
+      return false
+    }
+    expect(expectOk(await t.optimize())).toMatchObject({ state: 'edited', trials: 0, apply: null })
+    await edited
+  })
+
+  it('never offers what the export refuses, unless it refuses the values in use too', async () => {
+    const t = await pocketPlan()
+    await t.clear({ auto: true }, { clearing: 'offset', entry: 'helix' })
+    // refused by the export alone: no finding of the plan says it
+    refuse.when = (doc, planId) => JSON.stringify(doc.plans[planId]!.setups).includes('"stepover"')
+    const none = expectOk(await t.optimize()) as Result
+    expect(none).toMatchObject({ state: 'done', apply: null })
+    expect(none.refused).toBeGreaterThan(0)
+    refuse.when = () => true
+    expect((expectOk(await t.optimize()) as Result).apply).not.toBeNull()
+  })
+
+  it("leaves the project's toolpaths as they were", async () => {
+    const t = await pocketPlan()
+    await t.clear({ auto: true }, { clearing: 'offset' })
+    await t.generated()
+    const { bytes, version } = t.cache
+    expect((expectOk(await t.optimize()) as Result).trials).toBeGreaterThan(1)
+    expect([t.cache.bytes, t.cache.version]).toEqual([bytes, version])
   })
 
   it('refuses what has no clearing to search', async () => {
