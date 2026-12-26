@@ -4,7 +4,7 @@
  * edit), the `design.splitFollow` document and apply hooks, and the read-only rule for pieces.
  * Doc: docs/modes/split-parts.md#model, docs/modes/split-parts.md#agent-api
  */
-import type { Draft } from 'immer'
+import { isDraft, original, type Draft } from 'immer'
 import { z } from 'zod'
 import type { Issue } from '../../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
@@ -30,6 +30,7 @@ import { dropUnusedToolSnapshot } from '../tool-args'
 import { DfmWarningSchema } from '../warnings'
 import { lengthDTO, pieceName, pieceRecord, planPieces, type PiecePlan } from './pieces'
 import { splitWarnings } from './findings'
+import { splitRefusal } from './refusals'
 import { derivedPartError } from './derived'
 import { completeDowels } from './dowels'
 import { blankValues, libraryStockOptions, resolveBlank, type ResolvedBlank } from './blanks'
@@ -332,6 +333,8 @@ const splitSet = defineCommand({
     const target = draft.parts[args.partId]!
     if (args.split === null) delete target.split
     else {
+      const refused = splitRefusal(l)
+      if (refused !== undefined) return invalid([refused], where)
       const parsed = parseSplit(args.split, l, baseOf(target).split)
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
       const port = requirePort(ctx.services.region2d, where)
@@ -629,6 +632,33 @@ function checkChosenBlank(
 }
 
 /**
+ * An edit may not make a split part one that cannot be split (refusals.ts). One that already was
+ * so (a project from before the refusal) keeps its pieces and stays editable; `splitWarnings`
+ * says it.
+ */
+function newlyRefused(draft: Draft<ProjectDoc>, id: string, where: string): AppResult<void> {
+  const now = loadPart(draft as ProjectDoc, id, where)
+  if (now.isErr()) return now
+  const refused = splitRefusal(now.unwrap())
+  if (refused === undefined) return Ok(undefined)
+  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
+  if (doc !== undefined && Object.hasOwn(doc.parts, id) && doc.parts[id]!.split !== undefined) {
+    const before = loadPart(doc, id, where)
+    if (before.isOk() && splitRefusal(before.unwrap())?.rule === refused.rule) return Ok(undefined)
+  }
+  return invalid(
+    [
+      {
+        ...refused,
+        message: `${refused.message}, or remove its split`,
+        params: { ...refused.params, split: true },
+      },
+    ],
+    where,
+  )
+}
+
+/**
  * Regenerates the pieces of every split source whose record or stock this command changed (an
  * unchanged source is a committed document's frozen record); removes orphan pieces. `refuse`:
  * a design command on a piece fails (`derivedPart`).
@@ -677,6 +707,8 @@ export function followSplits(
       ? baseOf(draft.snapshots[part.stock])
       : undefined
     if (isFrozenRecord(record) && isFrozenRecord(stock) && !touched.has(id)) continue
+    const blocked = newlyRefused(draft, id, where)
+    if (blocked.isErr()) return blocked
     const r = regeneratePieces(draft, id, ctx, false, where)
     if (r.isErr()) return r
   }

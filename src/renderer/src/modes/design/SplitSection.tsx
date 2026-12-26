@@ -83,6 +83,8 @@ import {
 } from '../../../../core/design/split/keys'
 import type { Lap } from '../../../../core/design/split/laps'
 import { lengthDTO, splitKeys } from '../../../../core/design/split/pieces'
+import { splitRefusal } from '../../../../core/design/split/refusals'
+import { refusalWords } from './split-refusal'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 
 const m = designMessages
@@ -163,6 +165,7 @@ export function useSplitEntry(part: DesignPart): MenuEntry {
   const [, select] = useDesignSelection()
   const from = part.dto.derivedFrom
   const stock = part.loaded?.stock
+  const refused = part.loaded === undefined ? undefined : splitRefusal(part.loaded)
   const show = () => {
     if (from !== undefined) setPart(from.partId)
     select(null)
@@ -174,7 +177,11 @@ export function useSplitEntry(part: DesignPart): MenuEntry {
     label: t.action,
     description: t.actionDescription,
     icon: <Icon name="split" />,
-    ...(stock === undefined ? { disabledReason: m.split.noStock } : {}),
+    ...(stock === undefined
+      ? { disabledReason: m.split.noStock }
+      : refused === undefined
+        ? {}
+        : { disabledReason: t.refused[refused.rule].description }),
     onSelect: () => {
       show()
       void send(firstSplit(stock?.thickness.canonical ?? 0, part.units))
@@ -245,7 +252,7 @@ export function SplitSection({
         {stock === undefined ? null : (
           <SplitToFit part={part} stocks={stocks} send={(a) => void send(a)} />
         )}
-        {error ? <ErrorMessage error={error} /> : null}
+        {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
         {confirmDialog}
       </InspectorGroup>
     )
@@ -527,7 +534,7 @@ export function SplitSection({
             )}
           </div>
         </div>
-        {error ? <ErrorMessage error={error} /> : null}
+        {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
         {confirmDialog}
       </InspectorGroup>
       {split.lines.length > 0 || split.levels.length > 0 ? (
@@ -827,7 +834,7 @@ function BlankMenu({
     <>
       {/* named by its chip (Radix labels the menu by the trigger) */}
       <Menu items={items}>{children}</Menu>
-      {error ? <ErrorMessage error={error} /> : null}
+      {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
     </>
   )
 }
@@ -887,7 +894,7 @@ function SplitToFit({
           </TooltipSlot>
         </Menu>
       </div>
-      {error ? <ErrorMessage error={error} /> : null}
+      {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
     </>
   )
 }
@@ -936,7 +943,7 @@ function TestFit({ part }: { part: DesignPart }): React.JSX.Element {
           </TooltipSlot>
         </Menu>
       </div>
-      {error ? <ErrorMessage error={error} /> : null}
+      {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
     </>
   )
 }
@@ -1404,7 +1411,7 @@ export function PieceInspector({
             {t.detachDescription}
           </span>
         </div>
-        {error ? <ErrorMessage error={error} /> : null}
+        {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
         <InspectorGroup title={dfmMessages.listTitle}>
           <WarningList
             labels={labels}

@@ -143,6 +143,16 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut   | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear    | 4b-2  |
 
+| `splitFramed` | The part is smaller than its stock and was split before that was refused: its pieces are wrong | SP1 |
+
+### What cannot be split yet
+
+`design.split.set` refuses these parts (`model.invariant`), and so does an edit that would make a split part one of them, with its reason and the way out. `splitRefusal` (`src/core/design/split/refusals.ts`) decides; the Split menu entry is off with the same reason. Removing a split (`split: null`) always works. A project from before the refusal opens, keeps its pieces and can be edited; the finding of the same name says that they are wrong.
+
+| Rule          | The part                                         | Why                                                                                                                     | Way out                                                                                    |
+| ------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `splitFramed` | Its part frame is not the whole stock (SP1, SP3) | The mapping places a piece's outline from the stock's corner and its other operations from the part's: they do not meet | Set the part length and width to the stock's; positions then count from the stock's corner |
+
 ## Nesting
 
 S4, slice 4c: each piece onto one blank, chosen from the library stocks that hold the piece plus margins (smallest volume first; rotation 0° or 90° about Z), or its own block as in 4a. The choice is per piece and kept across regeneration; a source edit that makes the chosen stock too small turns into `noStock` and falls back to the own block. Several pieces on one sheet needs a plan holding several parts, which plans cannot today; it is a later milestone, not this doc. "Split to fit" (4c): given a library stock and the machine travel, suggest the fewest levels, then lines, that make every piece fit; the user accepts or edits them.

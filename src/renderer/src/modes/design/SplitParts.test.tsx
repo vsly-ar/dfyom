@@ -689,4 +689,18 @@ describe('split part (split parts 4a)', () => {
     await waitFor(() => expect(screen.queryByText('Piece 2 of 2 of Bracket')).toBeNull())
     await expectNoAxeViolations()
   })
+
+  it('a part smaller than its stock is not split: the reason at the button and in the menu (SP1)', async () => {
+    const t = await renderSplit(async (s) => {
+      await s.run('design.part.update', { partId: s.partId, frame: { size: ['90', '50'] } })
+    })
+    await t.user.click(within(t.split()).getByRole('button', { name: 'Split part…' }))
+    const alert = await within(t.split()).findByRole('alert')
+    expect(within(alert).getByText('Part smaller than its stock')).toBeVisible()
+    expect(alert).toHaveTextContent('In Stock, set the part length and width to the stock’s.')
+    expect(t.pieces()).toHaveLength(0)
+    const item = within(await t.openMenu()).getByRole('menuitem', { name: /^Split part…/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    await expectNoAxeViolations()
+  })
 })

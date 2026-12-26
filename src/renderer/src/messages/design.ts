@@ -1717,6 +1717,17 @@ export const designMessages = {
   /** Split parts 4a (ui.md § Split part): the split editor, its preview and read-only pieces. */
   split: {
     title: 'Split',
+    /** Why a part cannot be split (core split/refusals.ts), by rule: title, sentence, menu reason. */
+    refused: {
+      splitFramed: {
+        title: 'Part smaller than its stock',
+        description:
+          'A part smaller than its stock cannot be split yet. In Stock, set the part length and width to the stock’s.',
+        /** The part was split already: the edit is refused. */
+        editDescription:
+          'This part is split, so it has to be as large as its stock. Keep its size, or remove the split first.',
+      },
+    },
     action: 'Split part…',
     actionDescription: 'Cut this part from several blanks: pieces follow the part.',
     lines: 'Lines',

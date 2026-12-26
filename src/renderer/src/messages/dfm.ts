@@ -568,6 +568,8 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
         ? `The glue face at ${where} is ${L(p['width'])} wide at its narrowest, less than ${L(p['limit'])}: Ø${L(p['dowel'])} dowels fit only where it is wider.`
         : `The glue face at ${where} is ${L(p['width'])} wide at its narrowest, less than ${L(p['limit'])}: a weak butt joint. Move the split.`
     }
+    case 'splitFramed':
+      return 'The part is smaller than its stock, so its pieces are cut in the wrong place: do not cut them. Remove the split, or set the part length and width to the stock’s.'
     // design review U9: these three fell back to "A split finding on this part."
     case 'keyFit': {
       const ab = Array.isArray(p['pieces']) ? (p['pieces'] as number[]).map(num) : []
@@ -862,6 +864,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   dowelFit: 'Too few dowels',
   dowelNear: 'Dowel near an edge',
   sliver: 'Sliver piece',
+  splitFramed: 'Pieces in the wrong place',
   noStock: 'No stock fits the piece',
   outsideTravel: 'Piece exceeds the travel',
   fitsWhole: 'Split may be unnecessary',

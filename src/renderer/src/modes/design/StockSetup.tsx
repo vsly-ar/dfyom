@@ -62,6 +62,7 @@ import {
 import styles from './Design.module.css'
 import { defaultUnit } from './model'
 import { bareLength, newPartSize } from './part-frame'
+import { refusalWords } from './split-refusal'
 import { useCommand } from './useDesign'
 
 const m = designMessages.stock
@@ -681,7 +682,7 @@ export function StockSetup({
               {designMessages.parts.sharedNote(edit.sharedWith.join(', '))}
             </p>
           ) : null}
-          {rest !== undefined ? <ErrorMessage error={rest} /> : null}
+          {rest !== undefined ? <ErrorMessage error={rest} {...refusalWords(rest)} /> : null}
         </section>
         {item !== undefined ? (
           <Dialog
