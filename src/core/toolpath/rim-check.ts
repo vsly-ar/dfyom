@@ -18,6 +18,11 @@ import { reachSurface, toolProfile } from './tool-profile'
 /** The tool's edge is read this far inside its radius (mm), and stock counts this much over it. */
 export const RIM_INSET = 0.05
 const RIM_DEPTH = 0.05
+/**
+ * DF1418: stock beside the shank counts from this high on (mm). The generator keeps the shank clear by
+ * a field of 0.1 mm cells (`LevelRoom`), which on a bevel tells no less.
+ */
+const SHANK_DEPTH = 0.1
 /** How far in from the radius is asked (mm): from there on the field itself is read (TV-1). */
 const RIM_WIDTH = 2
 /** Places are asked this far apart (mm). */
@@ -340,6 +345,33 @@ export function rimDepth(
   return c === undefined || c === 'unknown' ? 0 : c.depth
 }
 
+/**
+ * DF1418: the deepest contact, on a fed move from `from`, of stock with the shank: what stands at
+ * the tool's edge over its flutes, `flutes` above the tip. `h` holds the moves before this one. A
+ * place meets the shank where the tool's front comes to it: from then on the flutes keep it low.
+ */
+export function shankContact(
+  f: StockHeights,
+  h: StockHistory,
+  tool: ToolpathTool,
+  from: Vec3,
+  m: Move,
+  flutes: number,
+): RimContact | 'unknown' | undefined {
+  if (Math.min(moveEnd(m)[2], from[2]) + flutes >= 0) return undefined
+  const edge = new EdgeRead(f, h, tool.diameter / 2, () => flutes, SHANK_DEPTH)
+  const pieces = chords(from, m)
+  if (pieces.length > 0) edge.disc(from)
+  for (const [a, b] of pieces) {
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) continue
+    if (Math.abs(b[2] - a[2]) < EPS) {
+      edge.sides(a, b)
+      edge.front(b, a, b)
+    } else for (const tip of [...placesOn(a, b), b]) edge.front(tip, a, b)
+  }
+  return edge.found()
+}
+
 /** Places `RIM_STEP` apart on the way a–b, without b. */
 function placesOn(a: Vec3, b: Vec3): Vec3[] {
   const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / RIM_STEP)
@@ -352,7 +384,6 @@ function placesOn(a: Vec3, b: Vec3): Vec3[] {
 /** Reads stock at a tool's edge: the deepest place where it stands over `surface` (above the tip). */
 class EdgeRead {
   private worst: RimContact | undefined
-  private deepest = RIM_DEPTH
   private unknown = false
   private readonly outer: number
   private readonly inner: number
@@ -361,6 +392,8 @@ class EdgeRead {
     private readonly h: StockHistory,
     radius: number,
     private readonly surface: (rho: number) => number,
+    /** Stock is a contact from this much over the surface on (mm); then the deepest found. */
+    private deepest = RIM_DEPTH,
   ) {
     this.outer = radius - RIM_INSET
     this.inner = Math.max(0, radius - RIM_WIDTH)
@@ -403,6 +436,18 @@ class EdgeRead {
         const w = (2 * Math.PI * i) / n
         this.ask(tip, tip[0] + r * Math.cos(w), tip[1] + r * Math.sin(w), r)
       }
+    }
+  }
+
+  /** The foremost line of the edge at a place on the way a–b: what it comes to there. */
+  front(tip: Vec3, a: Vec3, b: Vec3): void {
+    const r = this.outer
+    if (r <= 0) return
+    const ahead = Math.atan2(b[1] - a[1], b[0] - a[0])
+    const n = Math.max(1, Math.ceil((Math.PI * r) / RIM_STEP))
+    for (let i = 0; i <= n; i++) {
+      const w = ahead + Math.PI * (i / n - 0.5)
+      this.ask(tip, tip[0] + r * Math.cos(w), tip[1] + r * Math.sin(w), r)
     }
   }
 

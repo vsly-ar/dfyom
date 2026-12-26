@@ -27,6 +27,7 @@
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
 import { StockSides } from './beside-stock'
+import { fluteAboveCone } from '../geometry/chamfer-recess'
 import { groundingField, type TiltGround } from './tilt'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
@@ -40,7 +41,14 @@ import {
 } from './model'
 import type { RawOff } from '../library/stock'
 import { finish, type Stepped } from '../workers/steps'
-import { rimContact, wayIsClear, type StockHistory, type TravelWay } from './rim-check'
+import {
+  rimContact,
+  shankContact,
+  type RimContact,
+  wayIsClear,
+  type StockHistory,
+  type TravelWay,
+} from './rim-check'
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
 import {
@@ -237,6 +245,37 @@ export function cuttingHeight(tool: ToolpathTool): number {
     return tool.fluteLength > 0 ? Math.min(cone, tool.fluteLength) : cone
   }
   return tool.fluteLength > 0 ? tool.fluteLength : Infinity
+}
+
+/**
+ * How high above its tip a V-bit cuts with all its listed flutes (mm): its cone and what they go on
+ * above it (`fluteAboveCone`); from there on it is the shank.
+ */
+export function fluteHeight(tool: ToolpathTool): number {
+  const { diameter, tipDiameter = 0, angle, fluteLength } = tool
+  if (angle === undefined) return cuttingHeight(tool)
+  return cuttingHeight(tool) + fluteAboveCone({ diameter, tipDiameter, angle, fluteLength }, angle)
+}
+
+/** DF1418: where the shank meets stock at its edge on a fed move; the field's word first. */
+function shankIn(
+  f: StockHeights,
+  h: StockHistory,
+  tool: ToolpathTool,
+  from: Vec3,
+  m: Move,
+  flutes: number,
+): RimContact | undefined {
+  const pieces: Parameters<typeof feedPieces>[2] = []
+  feedPieces(from, m, pieces)
+  const stands = pieces.some(
+    (p) =>
+      highest(f, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], tool.diameter / 2 + f.cell) >
+      p.zMin + flutes + SLACK,
+  )
+  if (!stands) return undefined
+  const c = shankContact(f, h, tool, from, m, flutes)
+  return c === 'unknown' ? undefined : c
 }
 
 /** Every move of a toolpath in order. */
@@ -743,6 +782,8 @@ export function* checkingMaterial(
             clear: (way) => wayIsClear(f, history, op.tool, { ...way, inner: R, slack: SLACK }),
           }
     const height = cuttingHeight(op.tool)
+    const flutes = op.tool.type === 'chamferMill' ? fluteHeight(op.tool) : undefined
+    let shank: MaterialHit | undefined
     let region: StockHeights | undefined
     if (moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))) {
       const r = yield* removalRegion(f, op.tool, moves, index)
@@ -816,7 +857,24 @@ export function* checkingMaterial(
             else history.cuts.add(op.tool, p, [x])
             p = x.to
           }
-        } else history.cuts.add(op.tool, at, [m])
+        } else {
+          // DF1418: the shank at its edge, which the field does not show, before the move cuts
+          const c =
+            cutting === undefined && flutes !== undefined && at !== undefined
+              ? shankIn(f, history, op.tool, at, m, flutes)
+              : undefined
+          if (c !== undefined)
+            shank ??= {
+              index,
+              kind: 'cut',
+              role,
+              rapid,
+              at: c.at,
+              material: c.material,
+              limit: c.material - c.depth,
+            }
+          history.cuts.add(op.tool, at, [m])
+        }
       }
       if (rapid) {
         if (
@@ -902,6 +960,7 @@ export function* checkingMaterial(
     if (moved !== undefined || rim !== undefined) hits.push((moved ?? rim)!)
     if (vague) unknown.push(index)
     const later = deep?.later ?? op.uncut?.places[0]?.later
+    cutting ??= shank
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
     else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
