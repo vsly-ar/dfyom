@@ -7,6 +7,8 @@
 // its jogs with (the incoming tool, Q189) and, until Z is set, the Z note (Q190).
 // Doc: docs/conventions/ui.md#confirmations, #run-mode-safety-ui,
 // docs/modes/run-workholding.md#recovery-and-the-tool-change-dialog
+import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
+import { isOvercut } from '../../../../core/plan/checks'
 import { sanitizeComment } from '../../../../core/post/grbl/format'
 import { useEffect, useId, useMemo, useRef } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -284,8 +286,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           (w) => !(following && surfaceMapCovers(w)),
         )
   // DF702: counted with the others, listed apart
-  const listed = findings?.filter((w) => !isStockChanged(w))
-  const hardFindings = findings?.some((w) => w.severity === 'error') === true
+  // the overcuts are the check's, with Continue anyway (`OvercutCheck`)
+  const listed = findings?.filter((w) => !isStockChanged(w) && !isOvercut(w))
+  const hardFindings = listed?.some((w) => w.severity === 'error') === true
   // DF550 (UX audit 3 H5): the later setups' errors, known before this setup is cut
   const later =
     allFindings === undefined || plan === undefined || info === undefined
@@ -406,6 +409,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   )
   const { current } = start
   const safety = useLaserSafety(current, open)
+  const overcut = useOvercutAnswer(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
@@ -413,6 +417,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
+    overcut.gate ??
     safety.gate
   const startable =
     gate === null &&
@@ -702,6 +707,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
       ) : null}
+      {plan === undefined ? null : <OvercutCheck answer={overcut} plan={plan} units={units} />}
       {/* DF1187: what the program leaves out on the user's word, at every start */}
       {plan !== undefined && info !== undefined ? (
         <CutPassCheck plan={plan} setupId={info.setup.id} units={units} />

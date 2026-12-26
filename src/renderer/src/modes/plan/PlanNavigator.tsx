@@ -7,6 +7,7 @@
 // machining order); toolpath generation and the gCode export (of the window's setup when the plan
 // has several). Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/modes/plan-v0.1.md#commands-and-queries-v01
+import { isOvercut } from '../../../../core/plan/checks'
 import type { PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -668,7 +669,7 @@ function ToolpathSection({
   const cut = (o: PlanOperationDTO) => !notCut(entryOf(o))
   const ops = allPlanOperations(plan).filter(cut)
   const ready = ops.filter((o) => toolpathState(entryOf(o), failureOf(o)) === 'ready').length
-  const blocked = (data?.warnings ?? []).some(isError)
+  const blocked = (data?.warnings ?? []).some((w) => isError(w) && !isOvercut(w))
   // DF305: Generate skips the operations with errors; blocked only when nothing is left
   const errored = erroredOperations(data?.warnings ?? [], plan)
   const skipping = ops.filter((o) => errored.has(o.id)).length

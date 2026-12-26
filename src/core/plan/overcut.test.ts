@@ -274,6 +274,38 @@ describe('cut on purpose, or before', () => {
     expect(overcuts).toHaveLength(1)
   })
 
+  it('cutting again where an earlier run went too deep is not this program’s', async () => {
+    const both = [pocket(5, rect(40, 30, 40, 30, 4)), pocket(8, rect(40, 30, 20, 16, 4))]
+    /** The overcut of pocket2, 0.3 mm deep, where pocket1 went 5 mm too deep. */
+    const inPocket2 = async (alreadyCut: string[]) => {
+      const p = await planned(both, (s) =>
+        s.run('design.part.update', { partId: s.partId, alreadyCut }),
+      )
+      const of = (id: string) =>
+        p
+          .app()
+          .setups()[0]!
+          .operations.find((o) => o.designOperationIds.includes(id))!.id
+      const wrong: Wrong = {
+        toolpath: (t) =>
+          shifted([0, 0, t.planOperationId === of('pocket1') ? -5 : -0.3]).toolpath!(t),
+      }
+      const { overcuts } = await p.app({ wrong }).generate()
+      return overcuts.filter((o) => o.planOperationId === of('pocket2'))
+    }
+    expect(await inPocket2(['pocket1'])).toEqual([])
+    // with the earlier run right, it is this program's
+    const p = await planned(both, (s) =>
+      s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] }),
+    )
+    expect((await p.app({ wrong: DEEP }).generate()).overcuts).toHaveLength(1)
+  })
+
+  it('the offcut beyond the outline is waste, however deep it is cut', async () => {
+    const p = await planned([pocket(5, rect(95, 30, 10, 40, 3)), outline({ tabs: { count: '0' } })])
+    expect(await p.app({ wrong: DEEP }).generate()).toMatchObject({ overcuts: [] })
+  })
+
   it('a wall size adjustment is allowed, and no more than it', async () => {
     const p = await planned([pocket(5, RIM)], undefined)
     const [op] = p.app().setups()[0]!.operations
@@ -334,48 +366,58 @@ describe('cut on purpose, or before', () => {
     expect((await aside.generate()).overcuts.length).toBeGreaterThan(0)
   })
 
-  it('a Line without a design tool is as wide as the plan’s cutter makes it', async () => {
-    const line = { paths: [{ segment: { start: ['20', '30'], end: ['80', '30'] } }], depth: '2' }
-    const p = await planned([['line', line]])
-    // the only V-bit is a 90° one; the model draws a 60° groove
-    expect(await p.app().generate()).toEqual({ failed: [], overcuts: [] })
-    expect((await p.app({ wrong: shifted([0, 0, -0.5]) }).generate()).overcuts).toHaveLength(1)
-    expect((await p.app({ wrong: ASIDE }).generate()).overcuts).toHaveLength(1)
-  })
-
-  it('a Line with a 60° design tool is cut too wide by a 90° one', async () => {
-    const line = { paths: [{ segment: { start: ['20', '30'], end: ['80', '30'] } }], depth: '2' }
-    let wide = ''
-    const p = await planned([], async (s) => {
-      const add = async (name: string, angle: string) =>
-        (
-          (await s.run('library.tool.add', {
-            values: libraryInput({
-              ...flat6(),
-              name,
-              type: 'chamferMill',
-              angle: deg(angle),
-              fluteLength: len('5'),
-            }),
-          })) as { id: string }
-        ).id
-      const narrow = await add('V-bit 60', '60')
-      wide = await add('V-bit 90', '90')
-      await s.run('design.line.add', { partId: s.partId, ...line })
-      await s.run('design.operation.tool.set', {
-        partId: s.partId,
-        operationId: 'line1',
-        tool: { kind: 'specific', toolLibraryItemId: narrow },
+  describe('a Line cut by a 90° V-bit', () => {
+    const LINE = { paths: [{ segment: { start: ['20', '30'], end: ['80', '30'] } }], depth: '2' }
+    /** `own`: the angle of the design's own tool. */
+    const lined = async (own?: '60' | '90') => {
+      let wide = ''
+      const p = await planned([['line', LINE]], async (s) => {
+        const add = async (name: string, angle: string) =>
+          (
+            (await s.run('library.tool.add', {
+              values: libraryInput({
+                ...flat6(),
+                name,
+                type: 'chamferMill',
+                angle: deg(angle),
+                fluteLength: len('5'),
+              }),
+            })) as { id: string }
+          ).id
+        const narrow = await add('V-bit 60', '60')
+        wide = await add('V-bit 90 wide', '90')
+        await s.run('design.operation.tool.set', {
+          partId: s.partId,
+          operationId: 'line1',
+          tool: { kind: 'specific', toolLibraryItemId: own === '90' ? wide : narrow },
+        })
       })
+      if (own === '60') expect((await p.app().generate()).overcuts).toEqual([])
+      await p.s.run('plan.tool.assign', {
+        planId: p.planId,
+        planOperationId: p.app().setups()[0]!.operations[0]!.id,
+        toolLibraryItemId: wide,
+      })
+      const doc = structuredClone(p.s.d.doc) as typeof p.s.d.doc
+      // a Line made with no V-bit in the library has none
+      if (own === undefined) delete doc.plans[p.planId]!.design.part.operations[0]!.tool
+      return (o?: OvercutAppOptions) => overcutApp(doc, p.s.library, p.planId, o).generate()
+    }
+
+    // the model draws a 60° groove whatever the design's tool is
+    it.each([
+      ['without a design tool: as wide as the plan’s cutter makes it', undefined],
+      ['with a 90° design tool: as wide as that one', '90'],
+    ] as const)('%s', async (_, own) => {
+      const generate = await lined(own)
+      expect(await generate()).toEqual({ failed: [], overcuts: [] })
+      expect((await generate({ wrong: shifted([0, 0, -0.5]) })).overcuts).toHaveLength(1)
+      expect((await generate({ wrong: ASIDE })).overcuts).toHaveLength(1)
     })
-    expect((await p.app().generate()).overcuts).toEqual([])
-    await p.s.run('plan.tool.assign', {
-      planId: p.planId,
-      planOperationId: p.app().setups()[0]!.operations[0]!.id,
-      toolLibraryItemId: wide,
+
+    it('with a 60° design tool is cut too wide', async () => {
+      expect((await (await lined('60'))()).overcuts).toMatchObject([{ rule: 'part' }])
     })
-    const app = overcutApp(p.s.d.doc, p.s.library, p.planId)
-    expect((await app.generate()).overcuts).toMatchObject([{ rule: 'part' }])
   })
 
   it('an air pass cuts nothing', async () => {

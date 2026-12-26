@@ -236,7 +236,7 @@ function designTop(
   return Ok({ h, tabAt, tabs })
 }
 
-const MOVES_PER_STEP = 2000
+const MOVES_PER_STEP = 200
 
 /** What the program removes that the design keeps (see the module doc). */
 export function measureOvercut(

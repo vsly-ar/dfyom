@@ -171,6 +171,12 @@ export interface AlignmentSourceView {
   readonly at: readonly [number, number]
 }
 
+/** How soon the findings are read again while a program is still compared with the design (ms). */
+export const OVERCUT_REREAD_MS = 1000
+
+export const overcutPending = (warnings: readonly PlanWarning[]): boolean =>
+  warnings.some((w) => w.code === 'plan.overcut' && w.rule === 'pending')
+
 /** The plan queries of one revision. */
 export interface PlanData {
   readonly planId: string
@@ -236,6 +242,8 @@ interface ExportAllWrite {
   readonly planId: string
   readonly setups: readonly ExportSetup[]
   readonly targets: readonly string[]
+  /** The setups whose overcuts the user continues with. */
+  readonly acceptOvercut?: readonly string[]
 }
 
 /** One program to write (`exportPlan`). */
@@ -244,6 +252,7 @@ interface ExportOneWrite {
   readonly target: string
   readonly setup?: ExportSetup | undefined
   readonly all?: ExportAllRequest | undefined
+  readonly acceptOvercut?: true
 }
 
 /** A region of the plan's simulated cut (`design.reference.compare`, source plan; V3). */
@@ -448,7 +457,12 @@ export interface PlanState {
         /** DF303: one setup of several was exported: the dialog offers them all. */
         readonly all?: ExportAllRequest
       }
-    | { readonly ok: false; readonly error: AppErrorData }
+    | {
+        readonly ok: false
+        readonly error: AppErrorData
+        /** `plan.overcut`: what was asked, for Continue anyway. */
+        readonly overcut?: ExportOneWrite | ExportAllWrite
+      }
     | undefined
   choose(planId: string | undefined): void
   remember(selection: string): void
@@ -516,6 +530,8 @@ export interface PlanState {
   confirmExportReplace(): Promise<void>
   /** DF303: keeps the existing files; nothing is exported. */
   cancelExportReplace(): void
+  /** Continue anyway: writes the export that `plan.overcut` stopped. */
+  continueExport(): Promise<void>
   closeExport(): void
   /**
    * Compares the plan's simulated cut with the part's reference (U4): a job, followed with
@@ -791,6 +807,13 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     },
     cancelExportReplace: () => set({ exportReplace: undefined }),
     closeExport: () => set({ exported: undefined }),
+    async continueExport() {
+      const { exported, exporting } = get()
+      if (exporting || exported?.ok !== false || exported.overcut === undefined) return
+      const w = exported.overcut
+      set({ exported: undefined })
+      await ('targets' in w ? writeAll(w) : writeOne({ ...w, acceptOvercut: true }))
+    },
     async compareDeviation({ planId, partId, referenceId, threshold, basis }) {
       const was = get().deviation
       if (was?.running !== undefined) return
@@ -901,6 +924,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     store.getState().want(base, data.planId)
   }
 
+  const overcut = (e: AppErrorData): boolean => e.code === 'plan.overcut'
+
   /** Exports one program (`confirm`: the OS dialog, or the window, asked about its files). */
   async function writeOne(w: ExportOneWrite): Promise<void> {
     store.setState({ exporting: true })
@@ -909,6 +934,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       ...(w.setup === undefined ? {} : { setupId: w.setup.id }),
       target: w.target,
       confirm: true,
+      ...(w.acceptOvercut === true ? { acceptOvercut: true } : {}),
     })
     round++
     store.setState({
@@ -921,7 +947,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
             ...(w.setup === undefined ? {} : { setup: w.setup.label }),
             ...(w.all === undefined ? {} : { all: w.all }),
           }
-        : { ok: false, error: r.error },
+        : { ok: false, error: r.error, ...(overcut(r.error) ? { overcut: w } : {}) },
     })
     refresh()
   }
@@ -934,6 +960,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     store.setState({ exporting: true, exported: undefined })
     const files: { setup: string; result: PlanExportResult }[] = []
     let failed: AppErrorData | undefined
+    let failedAt = ''
     for (const [i, setup] of w.setups.entries()) {
       const target = w.targets[i]
       if (target === undefined) break
@@ -942,9 +969,11 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         setupId: setup.id,
         target,
         confirm: true,
+        ...(w.acceptOvercut?.includes(setup.id) === true ? { acceptOvercut: true } : {}),
       })
       if (!r.ok) {
         failed = r.error
+        failedAt = setup.id
         break
       }
       files.push({ setup: setup.label, result: r.value as PlanExportResult })
@@ -955,7 +984,14 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       exported:
         // exportAll never starts without a setup: the first file is there unless one failed
         failed !== undefined
-          ? { ok: false, error: failed }
+          ? {
+              ok: false,
+              error: failed,
+              // Continue anyway answers for the setup that was shown, not for a later one
+              ...(overcut(failed)
+                ? { overcut: { ...w, acceptOvercut: [...(w.acceptOvercut ?? []), failedAt] } }
+                : {}),
+            }
           : { ok: true, result: files[0]!.result, files, planId: w.planId },
     })
     refresh()
@@ -1004,11 +1040,17 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       bridge.call('plan.stale.list', { planId }),
     ])
     if (!wanted()) return undefined
+    const found = value<{ warnings: PlanWarning[] }>(warnings)?.warnings ?? []
+    // the comparison with the design goes on: read again until it is said
+    if (overcutPending(found))
+      setTimeout(() => {
+        if (wanted()) store.getState().reread()
+      }, OVERCUT_REREAD_MS)
     return {
       planId,
       operations,
       error: ops.ok ? undefined : ops.error,
-      warnings: value<{ warnings: PlanWarning[] }>(warnings)?.warnings ?? [],
+      warnings: found,
       dismissed: value<{ dismissed?: PlanWarning[] }>(warnings)?.dismissed ?? [],
       zRefs: value<{ zRefs?: ZRefRunView[] }>(warnings)?.zRefs ?? [],
       links: value<{ links?: SetupLinksView[] }>(warnings)?.links ?? [],

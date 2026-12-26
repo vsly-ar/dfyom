@@ -723,6 +723,43 @@ describe('Plan mode', () => {
     const refused = await screen.findByRole('dialog')
     expect(within(refused).getAllByText(`${missing}.`)[0]).toBeVisible()
     expect(refused).not.toHaveTextContent('cannot be tiled like this')
+    await t.user.keyboard('{Escape}')
+
+    // an overcut: its place, and Continue anyway writes the same file
+    const op = t.s.d.doc.plans[t.planId()]!.setups[0]!.operations[0]!.id
+    const params = { setupId: 's', into: 0.3, depth: 5, width: 0.3, area: 9, x: 12, y: 8, z: -5 }
+    const issue = {
+      path: [op, 'overcut'],
+      rule: 'part',
+      message: 'cuts',
+      params: { ...params, count: 1, wall: 1 },
+    }
+    t.bridge.handle('plan.export', (a) =>
+      (a as { acceptOvercut?: true }).acceptOvercut === true
+        ? ok({
+            filePath: '/out/Plan 1.nc',
+            lines: 10,
+            stats: { estimatedSeconds: 7, toolChanges: 0 },
+            warnings: [],
+            regenerated: [],
+            softLimitChecked: false,
+          })
+        : {
+            ok: false,
+            error: { code: 'plan.overcut', message: 'cuts', issues: [issue], frames: [] },
+            retryable: false,
+          },
+    )
+    await t.user.click(exportButton)
+    const overcut = await screen.findByRole('dialog', { name: 'The gCode could not be exported' })
+    expect(within(overcut).getByRole('alert')).toHaveTextContent(
+      'About 0.30 mm into a wall of the part, over 5.00 mm of its height at X 12.00 mm, Y 8.00 mm, Z -5.00 mm. Change its tool or passes, then generate again.',
+    )
+    await expectNoAxeViolations(overcut)
+    await t.user.click(within(overcut).getByRole('button', { name: 'Continue anyway' }))
+    await screen.findByRole('dialog', { name: 'gCode exported' })
+    const sent = { planId: t.planId(), target: '/out/Plan 1.nc', confirm: true }
+    expect(t.callsOf('plan.export').slice(-2)).toEqual([sent, { ...sent, acceptOvercut: true }])
   })
 
   it('offers a rebuild when a settled plan’s design changed', async () => {
