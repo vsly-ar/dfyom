@@ -3,7 +3,7 @@
 // Clones of a group: the Ø 22 cutout, its chamfer and its bolt circle (an arc Clones of a
 // counterbored M3 hole) cloned to the other side of the board in one `design.clones.add`, then
 // planned, exported and run on the virtual machine through `dfyom batch`, the agent's tools only.
-// Spec: docs/modes/features.md#clones-v2-groups-df40, docs/plans/hardening.md (DF40)
+// Spec: docs/modes/features.md#clones-v2-groups-df40, docs/plans/archive/log-2026-12.md (DF40)
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'

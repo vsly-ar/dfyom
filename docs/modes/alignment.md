@@ -134,7 +134,7 @@ Findings `plan.laser`. Errors leave the mark without a toolpath and refuse the e
 | `noZero`                                        | Nothing takes Z0: the setup's milled operations are all already cut, or it mills nothing and the plan has no laser ([DF831](laser-passes.md#a-setup-that-mills-nothing-df831)) |
 | `noParams`, `unknownPreset`                     | No power or speed; a preset name the laser does not have                                                                                                                       |
 | `laserRange`, `laserSpeed`, `laserStep`         | `S` outside the laser's `minS..maxS`; a speed of 0; a `zStepPerPass` below 0 (the way checks stand at the last run, the lowest; the library refuses it in a preset too)        |
-| `offStock`, `tiled`, `tilted`                   | Beside the stock; a tiled or a tilted setup ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)): use a V-bit there                                                 |
+| `offStock`, `tiled`, `tilted`                   | Beside the stock; a tiled or a tilted setup ([DF790](../plans/hardening.md#open-items)): use a V-bit there                                                                     |
 | `toolInTheWay`, `headInTheWay`, `clampInTheWay` | [The way checks](#the-way-checks)                                                                                                                                              |
 | `uneven` (warning)                              | The mark crosses a step of more than 0.05 mm: in focus on the upper surface only                                                                                               |
 | `nozzleUnchecked` (warning)                     | Workholding in the setup and no `focusDistance`: the module is not checked against it                                                                                          |
@@ -153,7 +153,7 @@ While the laser is at its lowest focus, with 2 mm kept:
 
 The **milled** operations are checked against the mounted module in [module-clearance.md](module-clearance.md). These checks here always count it as mounted.
 
-The Ø 60 mm and 40 mm are assumptions: the library has no size of the spindle body or the module ([DF791](../plans/hardening.md#intake-user-feedback-goes-here)).
+The Ø 60 mm and 40 mm are assumptions: the library has no size of the spindle body or the module ([DF791](../plans/hardening.md#open-items)).
 
 ## V-bit sequencing
 
@@ -197,7 +197,7 @@ A docked **alignment panel** in the Run inspector below the DRO (Q107, user yes 
 
 ## Check alignment (RV6)
 
-Status: implemented (2026-11-28; v0.5 [RV6](../plans/v0.5-run.md#8-checking-the-stocks-alignment-in-xy), Q226 accepted by delegation D88; the choices marked "decided here" were made in the slice, the user asked for reasonable decisions) · Base: [§ Run: the alignment step](#run-the-alignment-step), [run-goto.md § The move: safe order](run-goto.md#the-move-safe-order), [run-workholding.md § Go to and the touch-off spot](run-workholding.md#go-to-and-the-touch-off-spot), [run-probing.md § X/Y probing](run-probing.md#xy-probing-rv4).
+Status: implemented (2026-11-28; v0.5 [RV6](../plans/archive/v0.5-run.md#8-checking-the-stocks-alignment-in-xy), Q226 accepted by delegation D88; the choices marked "decided here" were made in the slice, the user asked for reasonable decisions) · Base: [§ Run: the alignment step](#run-the-alignment-step), [run-goto.md § The move: safe order](run-goto.md#the-move-safe-order), [run-workholding.md § Go to and the touch-off spot](run-workholding.md#go-to-and-the-touch-off-spot), [run-probing.md § X/Y probing](run-probing.md#xy-probing-rv4).
 
 A plain stock has no alignment points, so the [alignment step](#run-the-alignment-step) has nothing to point at; checking that the stock is square to the axes meant jogging along its edges by hand. **Check alignment** does it from the setup's stock outline, after the X/Y zero ([run-probing.md § Set X/Y zero](run-probing.md#set-xy-zero-rv5)). Like the alignment step it **measures at most and never compensates**: no program rotation, no coordinate rotation (the user's Q65); the operator moves the stock, then sets the X/Y zero again.
 

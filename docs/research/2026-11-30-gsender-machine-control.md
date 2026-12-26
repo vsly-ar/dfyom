@@ -1,6 +1,6 @@
 # gSender's machine control vs DFYOM's Run: homing, jog, limit alarms, stop
 
-Status: draft (research for the developer's request of 2026-11-30: "please take a look how working with homing/jog/stop switch alarms is implemented in gSender, because I like it, so far it's more reliable and less restrictive, which I prefer.") · Intake: [hardening DF173](../plans/hardening.md#intake-user-feedback-goes-here) · Companion: [2026-11-30-gsender-reuse.md](2026-11-30-gsender-reuse.md) (DF172; licence and architecture map)
+Status: draft (research for the developer's request of 2026-11-30: "please take a look how working with homing/jog/stop switch alarms is implemented in gSender, because I like it, so far it's more reliable and less restrictive, which I prefer.") · Intake: [hardening DF173](../plans/archive/log-2026-11.md#df173) · Companion: [2026-11-30-gsender-reuse.md](2026-11-30-gsender-reuse.md) (DF172; licence and architecture map)
 
 **Source read:** `Sienci-Labs/gsender` v1.6.5 (head `e73082a`), read as data only (nothing installed or run). Paths are relative to its `src/`; `Ctrl` = `server/controllers/Grbl/GrblController.js`. Only the GRBL 1.1 controller is described; grblHAL differences are noted where they matter.
 

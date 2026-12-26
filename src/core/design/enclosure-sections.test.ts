@@ -1,4 +1,4 @@
-// The v0.3 exit-criteria SVG fixture (docs/plans/v0.3.md#exit-criteria, Q27;
+// The v0.3 exit-criteria SVG fixture (docs/plans/archive/v0.3.md#exit-criteria, Q27;
 // docs/conventions/testing.md#fixtures): committed file = generator output, and its paths lie
 // within the exit criteria's 0.2 mm of the STL's section at mid-wall height.
 import { describe, expect, it } from 'vitest'

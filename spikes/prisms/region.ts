@@ -1,5 +1,5 @@
 /**
- * Spike S3 (docs/plans/v0.3.md § Spikes; report: spikes/prisms/results.md): regions of lines and
+ * Spike S3 (docs/plans/archive/v0.3.md § Spikes; report: spikes/prisms/results.md): regions of lines and
  * arcs in the 2D model of docs/architecture/shapes.md § 2D model, flattened at the chord tolerance,
  * plus the generators the measurements use. Throwaway code, not part of the app.
  */

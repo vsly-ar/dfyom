@@ -14,7 +14,7 @@
 // setup-change dialog ("Start setup n"); save, close the app, reopen: reference, anchor, the tool
 // lock, tools and setups unchanged.
 // Windows stay hidden (app.fixture.ts sets DFYOM_HIDE_WINDOWS=1).
-// Docs: docs/plans/v0.2.md#exit-criteria, docs/conventions/testing.md#end-to-end
+// Docs: docs/plans/archive/v0.2.md#exit-criteria, docs/conventions/testing.md#end-to-end
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'

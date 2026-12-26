@@ -5,7 +5,7 @@
 // chamfers see the wall between them: `dfm.chamferMeets` on each once their widths together pass
 // the wall (DF183's open part).
 // Doc: docs/modes/edge-chamfers.md#removal-solid, docs/modes/edge-chamfers.md#dfm-findings,
-// docs/plans/hardening.md (DF183)
+// docs/plans/archive/log-2026-12.md (DF183)
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'

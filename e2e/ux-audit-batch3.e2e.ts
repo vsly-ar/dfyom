@@ -6,7 +6,7 @@
 // plane (DF352), an undo in Plan of a Design edit says so with Show (DF356), the Feeds Time line
 // shows the offset time beside adaptive's (DF357). With DFYOM_UX_SHOTS=<dir> it writes the review
 // captures (light and dark).
-// Doc: docs/plans/hardening.md (DF350–DF358)
+// Doc: docs/plans/archive/log-2026-12.md (DF350–DF358)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'

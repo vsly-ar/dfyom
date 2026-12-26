@@ -4,7 +4,7 @@ Status: implemented (v0.1 sections, design UI task 3.6) · Library: [library.md]
 
 **Goal:** design parts that can be manufactured on the user's existing machines (DFM-first).
 
-Sections marked **v0.1** define the operations of [roadmap v0.1](../roadmap.md#v01--25d-basics-to-the-virtual-machine) (task 1.8 of the [plan](../plans/v0.1.md)); the rest is direction for later milestones. v0.2 (accepted: face targets on any ±X/±Y/±Z face, placement anchors and the operation tool field) is specified in [design-v0.2.md](design-v0.2.md); the reference model of workflow step 4 in [reference-model.md](reference-model.md).
+Sections marked **v0.1** define the operations of [roadmap v0.1](../roadmap.md#v01--25d-basics-to-the-virtual-machine) (task 1.8 of the [plan](../plans/archive/v0.1.md)); the rest is direction for later milestones. v0.2 (accepted: face targets on any ±X/±Y/±Z face, placement anchors and the operation tool field) is specified in [design-v0.2.md](design-v0.2.md); the reference model of workflow step 4 in [reference-model.md](reference-model.md).
 
 ## Workflow
 
@@ -73,7 +73,7 @@ With a reference model, the depth that faces down to the reference's closest poi
 
 #### Facing region (hardening DF145)
 
-Status: **accepted** (2026-11-28, from the user's TG #492; Q230 and Q231 taken as recommended by delegation D89; FR1–FR3 built, see [Implementation](#implementation-fr1fr3)) · Intake: [hardening.md DF145](../plans/hardening.md#intake-user-feedback-goes-here)
+Status: **accepted** (2026-11-28, from the user's TG #492; Q230 and Q231 taken as recommended by delegation D89; FR1–FR3 built, see [Implementation](#implementation-fr1fr3)) · Intake: [hardening.md DF145](../plans/archive/log-2026-11.md#df145)
 
 The user: "There's no way to limit facing operation to a region. Even if I add a dummy pocket 0.1mm deep to select the surface it creates, there's no way to put facing operation there as well. But I wanted to face only 22mm of the surface. So I used Pocket 2 as some kind of workaround." Today a facing always covers its whole stock face ([design-v0.2.md § Face targets](design-v0.2.md#face-targets-generalised-on)).
 

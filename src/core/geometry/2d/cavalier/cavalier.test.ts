@@ -164,7 +164,7 @@ describe('offset (spike S1 fixtures)', () => {
 
   it('grows an eroded dumbbell by more than its concave arcs radius (they collapse)', () => {
     // the eroded neck ends have concave arcs of radius 3 round the dumbbell's reflex corners;
-    // growing by more used to return nothing (plans/v0.3.md, found in T1)
+    // growing by more used to return nothing (plans/archive/v0.3.md, found in T1)
     const eroded = port.offset(norm(dumbbell(2)), 3).unwrap()
     expect(eroded.pieces).toHaveLength(2)
     const exact = offsetCase(eroded, -3, 2)

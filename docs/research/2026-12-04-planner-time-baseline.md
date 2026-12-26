@@ -1,6 +1,6 @@
 # Planner time of the committed goldens: baseline before arcs (A0)
 
-Status: draft (measurement report, 2026-12-04; A7 and its follow-up 2026-12-05) · Task: slice A0 of [proposal-arcs.md](../plans/proposal-arcs.md#slices-priority-order) (hardening [DF220](../plans/hardening.md)) · Model: [grbl.md § Motion timing](../architecture/grbl.md#motion-timing) · Estimate: [plan-v0.1.md § Toolpath data model](../modes/plan-v0.1.md#toolpath-data-model), F14 in [v0.4-llm-first.md](../plans/v0.4-llm-first.md)
+Status: draft (measurement report, 2026-12-04; A7 and its follow-up 2026-12-05) · Task: slice A0 of [proposal-arcs.md](../plans/proposal-arcs.md#slices-priority-order) (hardening [DF220](../plans/archive/log-2026-12.md#df220)) · Model: [grbl.md § Motion timing](../architecture/grbl.md#motion-timing) · Estimate: [plan-v0.1.md § Toolpath data model](../modes/plan-v0.1.md#toolpath-data-model), F14 in [v0.4-llm-first.md](../plans/v0.4-llm-first.md)
 
 ## Result
 

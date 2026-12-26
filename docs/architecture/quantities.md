@@ -1,6 +1,6 @@
 # Quantities: units, tolerances and expressions
 
-Status: implemented (tasks 2.1 and 2.2) · Terms: [glossary.md](../glossary.md) · Models: [error-handling/models.md](../conventions/error-handling/models.md) · Tasks: [v0.1 plan](../plans/v0.1.md) 2.1 (literals), 2.2 (expressions)
+Status: implemented (tasks 2.1 and 2.2) · Terms: [glossary.md](../glossary.md) · Models: [error-handling/models.md](../conventions/error-handling/models.md) · Tasks: [v0.1 plan](../plans/archive/v0.1.md) 2.1 (literals), 2.2 (expressions)
 
 Every dimensional input (lengths, angles, feeds, speeds, …) is a **quantity**: an immutable invariant model, not a bare `number`. Sections up to [Tolerance](#tolerance) are task 2.1; [Expressions](#expressions-and-references) are task 2.2 and do not block 2.1.
 

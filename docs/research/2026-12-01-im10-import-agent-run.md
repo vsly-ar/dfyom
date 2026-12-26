@@ -1,6 +1,6 @@
 # IM10: the example job imported and cut over MCP by an agent
 
-Status: draft (exit run of [v0.6-import.md § IM10](../plans/v0.6-import.md#slices), 2026-12-01) · Example: [2026-11-30-dxf-step-import.md § 1](2026-11-30-dxf-step-import.md#1-the-example-job) · Design: [modes/import.md](../modes/import.md), [layer-joints.md](../modes/layer-joints.md), [tiling.md](../modes/tiling.md) · API: [llm-api.md](../architecture/llm-api.md)
+Status: draft (exit run of [v0.6-import.md § IM10](../plans/archive/v0.6-import.md#slices), 2026-12-01) · Example: [2026-11-30-dxf-step-import.md § 1](2026-11-30-dxf-step-import.md#1-the-example-job) · Design: [modes/import.md](../modes/import.md), [layer-joints.md](../modes/layer-joints.md), [tiling.md](../modes/tiling.md) · API: [llm-api.md](../architecture/llm-api.md)
 
 **What was run.** An agent with no tools beyond the shipped ones, headless through `dfyom mcp` (the built `out/main/cli.js` of the worktree, rebuilt after each fix, last 0.5.47) with a scratch `--data-dir` and a scratch project file; no window opened, the running app was not touched. The example's files (the example job folder, its `dxf_v3/` and `step/`) were only read; one DXF was copied into the scratch folder for the update check. Nothing of the example is committed: the regression tests below use our own fixtures; this page gives sizes only (as the research page already does).
 

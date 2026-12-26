@@ -9,8 +9,8 @@
 // split parts 4a exit-criteria.split.fixture.ts (DF91), v0.4-llm-first
 // exit-criteria.llm-first.fixture.ts) run once, in code mode: exit-criteria.code-mode*.test.ts
 // (exit-criteria.mcp.fixture.ts, hardening DF434). Also checks the CI criterion.
-// Spec: docs/plans/v0.1.md#exit-criteria, docs/plans/v0.2.md#exit-criteria,
-// docs/plans/v0.3.md#exit-criteria, docs/plans/v0.4.md#exit-criteria,
+// Spec: docs/plans/archive/v0.1.md#exit-criteria, docs/plans/archive/v0.2.md#exit-criteria,
+// docs/plans/archive/v0.3.md#exit-criteria, docs/plans/archive/v0.4.md#exit-criteria,
 // docs/plans/v0.4-llm-first.md#exit-criteria, docs/architecture/llm-api.md#testing,
 // docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'

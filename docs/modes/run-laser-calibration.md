@@ -1,6 +1,6 @@
 # Run: laser calibration
 
-Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slice LZ5 of [proposal-laser.md](../plans/proposal-laser.md#54-calibration-offset-and-a-test-grid)) · Head switch, steps, safety list: [run-laser.md](run-laser.md) · The values: [library.md § Laser head](../architecture/library.md#laser-head) · Code: `src/core/run/laser-tests.ts`, `src/core/run/laser-test-job.ts`, `src/renderer/src/modes/run/LaserTestDialog.tsx`
+Status: implemented (hardening [DF234](../plans/hardening.md#open-items), slice LZ5 of [proposal-laser.md](../plans/proposal-laser.md#54-calibration-offset-and-a-test-grid)) · Head switch, steps, safety list: [run-laser.md](run-laser.md) · The values: [library.md § Laser head](../architecture/library.md#laser-head) · Code: `src/core/run/laser-tests.ts`, `src/core/run/laser-test-job.ts`, `src/renderer/src/modes/run/LaserTestDialog.tsx`
 
 Three tests measure what a laser head needs before it marks: where the beam is (**Offset**), how high it must stand (**Focus**) and what power and speed suit a material (**Grid**). Each is a run job with head changes, so the switch, the power ticks, the stop, the restore and the safety list are those of [run-laser.md](run-laser.md), unchanged. Opened with **Calibrate…** in Run's [Laser tab](run-laser.md#the-laser-tab).
 

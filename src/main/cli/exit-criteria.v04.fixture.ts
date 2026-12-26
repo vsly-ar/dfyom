@@ -5,7 +5,7 @@
 // cutout with a standalone chamfer on its edge (X2) and an arc of counterbored holes (then edited M3 → M4), an offset row of vent slots with
 // one skipped. Every step goes through the public tools; only the geometry check at the end
 // evaluates the part in-process (test-only, as the criteria say). Not app code.
-// Docs: docs/plans/v0.4.md#exit-criteria, docs/conventions/testing.md#end-to-end
+// Docs: docs/plans/archive/v0.4.md#exit-criteria, docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect } from 'vitest'

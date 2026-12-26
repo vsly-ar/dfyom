@@ -1,6 +1,6 @@
 # Construction surfaces: references to surfaces a later cut removes
 
-Status: draft (research and reproduction, 2026-11-26; hardening [DF118](../plans/hardening.md#intake-user-feedback-goes-here), user TG #369) · Design: [construction-surfaces.md](../modes/construction-surfaces.md) · Builds on: [design-v0.2.md § Surface table](../modes/design-v0.2.md#surface-table-per-direction), [geometry.md § Evaluation checks](../architecture/geometry.md#evaluation-checks)
+Status: draft (research and reproduction, 2026-11-26; hardening [DF118](../plans/archive/log-2026-11.md#df118), user TG #369) · Design: [construction-surfaces.md](../modes/construction-surfaces.md) · Builds on: [design-v0.2.md § Surface table](../modes/design-v0.2.md#surface-table-per-direction), [geometry.md § Evaluation checks](../architecture/geometry.md#evaluation-checks)
 
 Question: why does a reference to a pocket floor break when a later chamfer removes all of that floor, and how should a reference keep resolving? The user (TG #369, project clamps_40): "if I wouldn't leave a small rim inside the 'Pocket for M5', it would show an error that this reference surface for 'M5 long hole' and 'Chamfer 1' no longer exists (because it was later removed by the chamfer). I guess a virtual surface should remain to be referenced against. Probably as a product of just the operation 'Pocket for M5' against the surface it references. And up the dependency tree to the stock face."
 

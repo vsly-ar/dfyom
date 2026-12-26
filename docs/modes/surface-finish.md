@@ -201,7 +201,7 @@ About 1.1 s and 5 lines a spot, 0.3 s of it the dwell. The Ø 6 plunges at a pre
 - **Touch spots are not tried on a machine.** The ring and its depth hang on the tool's grind and a Z true to about 0.02 mm; a tool that does not cut at its centre rubs there. A slower plunge and a lower speed help against chatter on the way down.
 - A run started from a line in the middle of a brushed row goes straight down onto the face at full press. Start at the pass instead.
 - The run-out past the edge may leave the machine's travel; the usual travel check says so.
-- Only an end brush: a tapered or a cup brush and wire wheels are not modelled ([DF1368](../plans/hardening.md#intake-user-feedback-goes-here)).
+- Only an end brush: a tapered or a cup brush and wire wheels are not modelled ([DF1368](../plans/hardening.md#open-items)).
 - A finish on a user plane or a side face is not tried on a machine.
 - The order is the default's; a cut the user moves after the finish raises no finding.
-- Soft polishing points (rubber, felt) are planned, not built ([DF1367](../plans/hardening.md#intake-user-feedback-goes-here)).
+- Soft polishing points (rubber, felt) are planned, not built ([DF1367](../plans/hardening.md#open-items)).

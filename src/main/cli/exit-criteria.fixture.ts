@@ -1,7 +1,7 @@
 // Test-only: the v0.1 exit-criteria script, run headless through the bundled CLI by both agent
 // transports (exit-criteria.mcp.test.ts: an MCP SDK client over `dfyom mcp`;
 // exit-criteria.batch.test.ts: `dfyom batch` JSON lines). Each step asserts the exit criterion
-// it covers. Not app code. Docs: docs/plans/v0.1.md#exit-criteria,
+// it covers. Not app code. Docs: docs/plans/archive/v0.1.md#exit-criteria,
 // docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

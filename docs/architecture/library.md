@@ -1,6 +1,6 @@
 # Library: stock, tools and machines
 
-Status: implemented · Storage rule: [persistence.md](persistence.md#library-references) · Values: [quantities.md](quantities.md) · Models: [error-handling/models.md](../conventions/error-handling/models.md) · Terms: [glossary.md](../glossary.md) · UI: [ui-library-window.md](../conventions/ui-library-window.md) · Task: [v0.1 plan](../plans/v0.1.md) 1.7 (models: 2.4)
+Status: implemented · Storage rule: [persistence.md](persistence.md#library-references) · Values: [quantities.md](quantities.md) · Models: [error-handling/models.md](../conventions/error-handling/models.md) · Terms: [glossary.md](../glossary.md) · UI: [ui-library-window.md](../conventions/ui-library-window.md) · Task: [v0.1 plan](../plans/archive/v0.1.md) 1.7 (models: 2.4)
 
 The library holds the user's **stock**, **tools**, **machines** and **workholding** devices. It is global app data shared by all projects; a project uses an item only through a **snapshot** ([persistence.md](persistence.md#library-references)). Workholding devices (clamps, vises, screws, …) have their own model, read-only built-ins and a default per type: [workholding-library.md](../modes/workholding-library.md) (slice WL1 implemented: library kind and agent tools; plan copies, Library window tab and setup inspector follow in WL2–WL4). Every dimensional field is a [quantity](quantities.md) of the kind given below; "v0.1 = yes" means required (an optional field is `Option`).
 
@@ -122,7 +122,7 @@ Status: implemented (stages TS1 and TS2 of the [tool stickout proposal](../plans
 
 ### Feeds-and-speeds presets
 
-Feeds and speeds are stored as optional presets on the tool, per material class, like the Fusion tool library's presets ([Autodesk blog](https://www.autodesk.com/products/fusion-360/blog/new-manufacturing-tool-library/)). How plan mode picks or fills a preset (manual entry, calculator) is task 1.9 ([plan](../plans/v0.1.md)):
+Feeds and speeds are stored as optional presets on the tool, per material class, like the Fusion tool library's presets ([Autodesk blog](https://www.autodesk.com/products/fusion-360/blog/new-manufacturing-tool-library/)). How plan mode picks or fills a preset (manual entry, calculator) is task 1.9 ([plan](../plans/archive/v0.1.md)):
 
 | `CuttingPreset` field | Kind / type     | Invariants                                                     |
 | --------------------- | --------------- | -------------------------------------------------------------- |
@@ -312,7 +312,7 @@ The user's request (Telegram 2026-12-06): "btw do we save $$ dump for a machine?
 
 ## Controller build (DF1051)
 
-Status: implemented · Request: [hardening log](../plans/hardening-log.md) DF1051
+Status: implemented · Request: [hardening log](../plans/hardening.md#the-log) DF1051
 
 The time estimate plans with GRBL's 15 planner blocks and times the serial wait with its 128-byte RX buffer; the user's controller reports `[OPT:VMZHL,35,254]` ([grbl.md § Build options](grbl.md#build-options-df174)).
 

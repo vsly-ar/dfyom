@@ -1,4 +1,4 @@
-// The vendored CavalierContours module matches its recorded SHA-256 (plans/v0.3.md Q26): CI checks
+// The vendored CavalierContours module matches its recorded SHA-256 (plans/archive/v0.3.md Q26): CI checks
 // the checksum instead of rebuilding, so it needs no Rust toolchain. Doc: docs/architecture/shapes.md#2d-port
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'

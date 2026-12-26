@@ -36,7 +36,7 @@ The archive holds no undo history and no action log in v0.1.
 | Run program    | `<appData>/run-program.nc`                           | The last real run's original program, for the suggestion after a crash ([run-recovery.md](../modes/run-recovery.md#implementation-rc6)). |
 
 - Documents are **JSON**, pretty-printed with stable key order, so they diff cleanly. They are the `ProjectDoc` DTOs ([commands.md](commands.md#project-state)).
-- The stock/tool/machine **library is global app data**, not part of a project: sketched as `<appData>/library/`; format and location are defined in task 1.7 (library models doc, [plan](../plans/v0.1.md)).
+- The stock/tool/machine **library is global app data**, not part of a project: sketched as `<appData>/library/`; format and location are defined in task 1.7 (library models doc, [plan](../plans/archive/v0.1.md)).
 - `manifest.json`: `{ format: 'dfyom-project', schemaVersion, projectId, appVersion, savedAt, revision, files: [{ path, size, sha256 }] }`. It is the archive's single `schemaVersion` for all its documents.
 - Zip entries: JSON is deflated; files that are already compressed (images, recordings) are stored.
 - Zip library: **fflate** (MIT, so GPL-3.0-or-later compatible; pure JS, no native build), streaming API: archives are written and read in 1 MB chunks, never held in memory (zip-bomb guards counted while inflating: 512 MB for the documents, and for [assets](#assets-and-references-v02) 512 MB each and 2 GB together, since task R2).
@@ -66,7 +66,7 @@ Decided pending task 1.7 (it may refine fields, not the rule):
 
 ### Assets and references (v0.2)
 
-Accepted with [reference-model.md](../modes/reference-model.md#storage) (D18, 2026-11-22), implemented by v0.2 task [R1](../plans/v0.2.md#5-reference-model). An **asset** is a binary file the project stores as given (v0.2: the STL of a reference model); records point to it, documents never embed it.
+Accepted with [reference-model.md](../modes/reference-model.md#storage) (D18, 2026-11-22), implemented by v0.2 task [R1](../plans/archive/v0.2.md#5-reference-model). An **asset** is a binary file the project stores as given (v0.2: the STL of a reference model); records point to it, documents never embed it.
 
 - **Layout:** `work/assets/<sha256>.<ext>` (lower-case hex of the file bytes; v0.2: `.stl`; v0.6: `.step`, the STEP file a reference's meshes were made from, [import.md](../modes/import.md#conversion); `.ttf`, `.otf`: the font of a text, [text.md](../modes/text.md#reading-font-files)), content-addressed, so the same file imported twice is stored once and two records may share it. A record names its asset by that path and hash. Asset names must match `^[0-9a-f]{64}\.(stl|step|ttf|otf)$`; any other file in `assets/` is `input.malformed`.
 - **Records:** `references` is a record collection in `layout.ts` (`references/<id>.json`), like `parts`.

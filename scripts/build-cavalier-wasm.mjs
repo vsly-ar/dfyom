@@ -1,6 +1,6 @@
 // Rebuilds the vendored CavalierContours WASM module (vendor/cavalier-contours/) and its SHA-256
 // file. CI never runs this: it only checks the checksum (build-cavalier-wasm.test.mjs), so no Rust
-// toolchain is needed there (plans/v0.3.md Q26, ADR 0019). Run it after changing the crate pin,
+// toolchain is needed there (plans/archive/v0.3.md Q26, ADR 0019). Run it after changing the crate pin,
 // Cargo.lock or src/lib.rs, and commit the three outputs together.
 //
 //   npm run wasm:cavalier            rebuild and overwrite the vendored module and checksum

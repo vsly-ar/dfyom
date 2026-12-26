@@ -1,6 +1,6 @@
 # Workers
 
-Status: implemented ([below](#implementation-task-29)) · Task: 2.9 of the [v0.1 plan](../plans/v0.1.md#2-core-srccore-headless) · Decision: [ADR 0016](../decisions/0016-compute-workers-in-dispatcher-process.md) · Jobs: [commands.md](commands.md#long-running-commands-jobs) · Errors: [boundaries.md](../conventions/error-handling/boundaries.md#async-workers-cancellation)
+Status: implemented ([below](#implementation-task-29)) · Task: 2.9 of the [v0.1 plan](../plans/archive/v0.1.md#2-core-srccore-headless) · Decision: [ADR 0016](../decisions/0016-compute-workers-in-dispatcher-process.md) · Jobs: [commands.md](commands.md#long-running-commands-jobs) · Errors: [boundaries.md](../conventions/error-handling/boundaries.md#async-workers-cancellation)
 
 How heavy, pure computation (part evaluation, toolpath generation) leaves the thread that owns the project: which process hosts the workers, the message protocol, WASM lifetime, abort and pause, automatic evaluation after design edits, the plan-to-generator mapping, the toolpath cache, failure handling, agent visibility, logging, testing and budgets. Machine I/O is out of scope (utility process, [run.md](../modes/run.md)).
 

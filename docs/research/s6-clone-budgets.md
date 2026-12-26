@@ -1,6 +1,6 @@
 # Spike S6: clone instances at scale
 
-Status: draft (spike report, 2026-11-22) · Task: S6 in [plans/v0.4.md § Spikes](../plans/v0.4.md#2-spikes) · Specs it informs: [features.md § Clones](../modes/features.md#clones) (draft limits), [design-v0.4.md § Clones in v0.4](../modes/design-v0.4.md#clones-in-v04), [shapes.md § Evaluation perf](../architecture/shapes.md#evaluation-perf-g1-follow-up) and [§ Performance](../architecture/shapes.md#performance) · Code: [`spikes/clones/`](../../spikes/clones/evaluate.ts) · Terms: [glossary.md](../glossary.md)
+Status: draft (spike report, 2026-11-22) · Task: S6 in [plans/v0.4.md § Spikes](../plans/archive/v0.4.md#2-spikes) · Specs it informs: [features.md § Clones](../modes/features.md#clones) (draft limits), [design-v0.4.md § Clones in v0.4](../modes/design-v0.4.md#clones-in-v04), [shapes.md § Evaluation perf](../architecture/shapes.md#evaluation-perf-g1-follow-up) and [§ Performance](../architecture/shapes.md#performance) · Code: [`spikes/clones/`](../../spikes/clones/evaluate.ts) · Terms: [glossary.md](../glossary.md)
 
 ## Question
 
@@ -99,13 +99,13 @@ Subtraction order does not change the solid ([geometry.md § Building the solids
 
 For [features.md § Clones](../modes/features.md#clones), [design-v0.4.md § Clones in v0.4](../modes/design-v0.4.md#clones-in-v04) and [shapes.md § Evaluation perf](../architecture/shapes.md#evaluation-perf-g1-follow-up) when they are next edited (not folded in by the spike):
 
-1. Draft limit "1000 instances in all" → 100 per Clones feature in v0.4, with the evaluation note above; [plans/v0.4.md § Risks](../plans/v0.4.md#risks-and-spikes) "the 1000-instance limit stays" no longer holds.
+1. Draft limit "1000 instances in all" → 100 per Clones feature in v0.4, with the evaluation note above; [plans/v0.4.md § Risks](../plans/archive/v0.4.md#risks-and-spikes) "the 1000-instance limit stays" no longer holds.
 2. Subtraction layers: clone groups in their own layers beyond `UNION_CHUNK`, and the kept clone prefix, as F5 tasks.
 3. Known issues for the plan: quadratic `plan.create` / export inputs; linear design commands far past 3 ms at hundreds of operations.
 
 ## Follow-up: clone layers
 
-Done after F5 (2026-11-22; the known issue "Clones get no subtraction layers of their own" in [plans/v0.4.md](../plans/v0.4.md#known-issues-found-in-v04)), recommendation 3 as specified, documented in [geometry.md § Clone layers](../architecture/geometry.md#clone-layers):
+Done after F5 (2026-11-22; the known issue "Clones get no subtraction layers of their own" in [plans/v0.4.md](../plans/archive/v0.4.md#known-issues-found-in-v04)), recommendation 3 as specified, documented in [geometry.md § Clone layers](../architecture/geometry.md#clone-layers):
 
 - `toGeometryInput` writes `cloneGroups` (per repeated source operation: its id and its instances' ids, from the owned roles `<n>_<source id>`); absent without Clones, so other inputs stay byte-identical.
 - `evaluatePart` subtracts the groups' tools first, in layers of at most `CLONE_LAYER` = 100 (first fit by bounds, so overlapping instances still separate), then the other operations in layers of `UNION_CHUNK` = 25.

@@ -1,7 +1,7 @@
 // The surface map's oracle (v0.5 RV10): map a tilted stock top on the virtual machine, export an
 // engraving that follows the map, stream it, and check along the traced tool path that the tip
 // stays at the programmed depth below the real surface within 0.02 mm (without the map it does
-// not). Spec: docs/modes/run-surface.md#following-the-map, docs/plans/v0.5-run.md (RV10)
+// not). Spec: docs/modes/run-surface.md#following-the-map, docs/plans/archive/v0.5-run.md (RV10)
 import { NO_CLASS_STATS } from '../toolpath/stats'
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'

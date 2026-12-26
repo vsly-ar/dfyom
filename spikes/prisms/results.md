@@ -1,6 +1,6 @@
 # Spike S3 results: labelled prisms of regions
 
-Status: draft (spike report, 2026-11-22; Apple M1 Pro, Node v26.7.0, manifold-3d 3.5.4) · Task: [plans/v0.3.md § Spikes](../../docs/plans/v0.3.md#2-spikes) (S3) · Design: [shapes.md § Geometry for shape operations](../../docs/architecture/shapes.md#geometry-for-shape-operations) · Base: [geometry.md § Non-top faces](../../docs/architecture/geometry.md#non-top-faces-v02)
+Status: draft (spike report, 2026-11-22; Apple M1 Pro, Node v26.7.0, manifold-3d 3.5.4) · Task: [plans/v0.3.md § Spikes](../../docs/plans/archive/v0.3.md#2-spikes) (S3) · Design: [shapes.md § Geometry for shape operations](../../docs/architecture/shapes.md#geometry-for-shape-operations) · Base: [geometry.md § Non-top faces](../../docs/architecture/geometry.md#non-top-faces-v02)
 
 Question: can pockets of general regions (outer loop plus islands, lines and arcs) be built as labelled Manifold prisms – caps with holes by Manifold's `triangulate`, a wall per element – and subtracted from the stock on any face within the 50 ms evaluation budget, without slivers where cuts from two directions meet?
 
@@ -49,7 +49,7 @@ Times in ms. Flattening (≤ 0.25), mesh build (≤ 1), `toMesh` + labels (≤ 3
 
 ## Slivers where two directions meet
 
-The v0.2 backlog issue ([plans/v0.2.md § Known issues](../../docs/plans/v0.2.md#known-issues-and-risks): walls of two directions differ by float32 rounding). A top pocket and a side pocket abut on a shared plane, with the same floor level and the same inner bound, over 60 seeded cases (sides `±x`, `±y`, non-dyadic stock and positions):
+The v0.2 backlog issue ([plans/v0.2.md § Known issues](../../docs/plans/archive/v0.2.md#known-issues-and-risks): walls of two directions differ by float32 rounding). A top pocket and a side pocket abut on a shared plane, with the same floor level and the same inner bound, over 60 seeded cases (sides `±x`, `±y`, non-dyadic stock and positions):
 
 | Placement                                                     | Cases with triangles in the shared plane | Cases with triangles thinner than 0.1 µm | Tiny pieces | Pieces ≠ 1 |
 | ------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ----------- | ---------- |

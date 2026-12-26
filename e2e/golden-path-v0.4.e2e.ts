@@ -17,7 +17,7 @@
 // the app closed and relaunched, the project opened: features, clone rows, skips and instance
 // numbers unchanged, the program exported again equal. Windows stay hidden (app.fixture.ts sets
 // DFYOM_HIDE_WINDOWS=1).
-// Docs: docs/plans/v0.4.md#exit-criteria, docs/conventions/testing.md#end-to-end
+// Docs: docs/plans/archive/v0.4.md#exit-criteria, docs/conventions/testing.md#end-to-end
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'

@@ -87,7 +87,7 @@ Server time for all 64 calls was 44 s. The largest parts were Top's export (11.8
 
 ## Findings
 
-Severity follows [hardening.md Q54](../plans/hardening.md#questions-for-the-user): **S1** blocks the golden path or risks the machine or data, **S2** gives a wrong result or confuses but has a workaround, **S3** is polish. None blocked the run.
+Severity follows [hardening.md Q54](../plans/hardening.md#severity): **S1** blocks the golden path or risks the machine or data, **S2** gives a wrong result or confuses but has a workaround, **S3** is polish. None blocked the run.
 
 ### F1 (S2, workholding): `auto: "toeClamps"` ignores the tool holder
 

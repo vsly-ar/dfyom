@@ -1,6 +1,6 @@
 # Proposal: app hotkeys and their settings
 
-Status: implemented (2026-12-17, [§ Implementation](#implementation)); accepted 2026-12-13 (user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user)) · Tracked as hardening [DF677](hardening.md#intake-user-feedback-goes-here) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
+Status: implemented (2026-12-17, [§ Implementation](#implementation)); accepted 2026-12-13 (user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user)) · Tracked as hardening [DF677](archive/log-2026-12.md#df677) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
 
 The user's request: a key that opens or focuses the jog controls from anywhere in Run, also while a dialog is open (tool change, setup change), maybe from the other modes too; keys for Z probing, go to work zero, start, pause and stop; hotkeys configurable in the app settings; Enter confirms dialogs.
 

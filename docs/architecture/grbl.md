@@ -1,6 +1,6 @@
 # GRBL post-processor and virtual machine
 
-Status: implemented (post 2.11, virtual machine 3.8, sender 3.9) · Decision: [ADR 0013](../decisions/0013-grbl-first-controller.md) · Processes: [ADR 0008](../decisions/0008-threading-split-by-job.md) · Machine model: [library.md](library.md#machine) · Terms: [glossary.md](../glossary.md) · Tasks: [v0.1 plan](../plans/v0.1.md) 1.10 (post: 2.11, virtual machine: 3.8, streaming: 3.9)
+Status: implemented (post 2.11, virtual machine 3.8, sender 3.9) · Decision: [ADR 0013](../decisions/0013-grbl-first-controller.md) · Processes: [ADR 0008](../decisions/0008-threading-split-by-job.md) · Machine model: [library.md](library.md#machine) · Terms: [glossary.md](../glossary.md) · Tasks: [v0.1 plan](../plans/archive/v0.1.md) 1.10 (post: 2.11, virtual machine: 3.8, streaming: 3.9)
 
 Primary sources (GRBL 1.1, gnea/grbl): [Interface](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface) · [Commands](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Commands) · [Configuration](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration) · [Jogging](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Jogging) · [error codes](https://github.com/gnea/grbl/blob/master/doc/csv/error_codes_en_US.csv) · [alarm codes](https://github.com/gnea/grbl/blob/master/doc/csv/alarm_codes_en_US.csv) · [config.h](https://github.com/gnea/grbl/blob/master/grbl/config.h) (buffer sizes). Facts below come from these; DFYOM rules are marked as such.
 
@@ -540,7 +540,7 @@ A probe port offers `travelMs`, so every routine uses it. In `$J=` a full planne
 
 ### Probe scene (RV3)
 
-What closes the probe input on the virtual machine ([v0.5-run.md item 4](../plans/v0.5-run.md#4-xy-probing); `src/core/run/grbl/emulator/probe-scene.ts`). Every target is optional and in machine coordinates (mm); all of them close the input (a conductive surface with the clip on the bit, or anything for a 3D probe; a wooden stock probed with the bit is left out of the scene):
+What closes the probe input on the virtual machine ([v0.5-run.md item 4](../plans/archive/v0.5-run.md#4-xy-probing); `src/core/run/grbl/emulator/probe-scene.ts`). Every target is optional and in machine coordinates (mm); all of them close the input (a conductive surface with the clip on the bit, or anything for a 3D probe; a wooden stock probed with the bit is left out of the scene):
 
 | Target        | Shape                                                                                                                                                                                                                                                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

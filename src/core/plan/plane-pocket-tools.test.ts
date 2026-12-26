@@ -1,5 +1,5 @@
 // @module-tag heavy
-// A design command never writes a snapshot over an existing one under a repeated id (hardening.md's
+// A design command never writes a snapshot over an existing one under a repeated id (plans/archive/hardening-plan.md,
 // "stock copy is missing" row, found with SM-10h's fixture): the tool auto choice of a 12 × 8 r2
 // pocket takes a Ø4 library tool snapshot; a deterministic id generator restarted over a loaded
 // document (the tilted fixture's second dispatcher) handed it the stock snapshot's id, so the tool

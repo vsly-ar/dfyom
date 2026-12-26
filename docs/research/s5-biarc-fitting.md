@@ -1,6 +1,6 @@
 # Spike S5: biarc fitting of Béziers and elliptical arcs
 
-Status: draft (spike report, 2026-11-22) · Task: S5 in [plans/v0.3.md § Spikes](../plans/v0.3.md#2-spikes) · Spec it informs: [shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting), [design-v0.3.md § SVG import](../modes/design-v0.3.md#svg-import) · Harness and tests: [`spikes/biarc/`](../../spikes/biarc/harness.ts) · Raw output: [`spikes/biarc/results.md`](../../spikes/biarc/results.md) · Terms: [glossary.md](../glossary.md) (biarc, chord tolerance)
+Status: draft (spike report, 2026-11-22) · Task: S5 in [plans/v0.3.md § Spikes](../plans/archive/v0.3.md#2-spikes) · Spec it informs: [shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting), [design-v0.3.md § SVG import](../modes/design-v0.3.md#svg-import) · Harness and tests: [`spikes/biarc/`](../../spikes/biarc/harness.ts) · Raw output: [`spikes/biarc/results.md`](../../spikes/biarc/results.md) · Terms: [glossary.md](../glossary.md) (biarc, chord tolerance)
 
 ## Question
 

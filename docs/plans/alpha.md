@@ -8,7 +8,7 @@ Status: accepted (direction and decisions 2026-12-25) · Last updated: 2026-12-2
 
 **Not in 0.7:** curved 3D surfaces, V-carving, automatic nesting, copies arranged in Plan, other controllers, machines without homing, Windows. **Experimental:** laser, adaptive clearing, splitting, tiling.
 
-Ids point to the review of 2026-12-25: [use](alpha/use.md) (UXR, UXD, UXP, QL, UI, AI, DU), [engine](alpha/engine.md) (SL, SP, DIR, SF, TP, FT, AD, EX, DP), [formats](alpha/formats.md) (A1–G9), [performance](alpha/performance.md) (PF). `OV` items are explained where they stand. `DF` ids are in [hardening](hardening.md). A review item gets its `DF` id when its stage starts.
+Ids point to the review of 2026-12-25: [use](alpha/use.md) (UXR, UXD, UXP, QL, UI, AI, DU), [engine](alpha/engine.md) (SL, SP, DIR, SF, TP, FT, AD, EX, DP), [formats](alpha/formats.md) (A1–G9), [performance](alpha/performance.md) (PF). `OV` items are explained where they stand. `DF` ids are in [hardening](hardening.md), closed ones in its [log](hardening.md#the-log). A review item gets its `DF` id when its stage starts.
 
 ## Decisions
 
@@ -28,7 +28,7 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; 0.5 waits for the developer's OK (DF1426).
 2. Rewrite the history, once, after these merges and with no other branch in work: scope agreed first, full backup, then the rewrite. Commit ids in the docs are mapped to the new ones.
 3. Process: no version bump per commit, builds show their commit (DP3, DU11), one queue for full suites that waits and reruns failed files (DP1, DP4), nine quick speed tests in the normal checks (PF8): **done 2026-12-26** ([versioning](../conventions/versioning.md), [testing](../conventions/testing.md)). Open: full suites in CI on the branch before the merge (DP2: prepared, not yet run on GitHub); old worktrees removed with `npm run worktrees` after a look at untracked files (DP10); DF1176, its cause known.
-4. Plans: short next.md, one-line backlog, machine checks, monthly log, archive; size limits in the docs lint; the closed "v0.7 plan workbench" loses the 0.7 name.
+4. Plans: short next.md, one-line [backlog](hardening.md), machine checks and size limits in the docs lint, monthly log, archive; the closed Plan workbench plan has lost the 0.7 name: **done 2026-12-26**.
 5. Safety is [principle 1](../principles.md#1-safety): **done 2026-12-26**.
 
 **Done when:** the four branches are on main, the history is rewritten, a merge no longer touches a version file, next.md is under 6 KB.

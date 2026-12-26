@@ -1,6 +1,6 @@
 # Spike S4: offset clearing of regions
 
-Status: draft (spike report, 2026-11-22) · Task: S4 in [plans/v0.3.md § Spikes](../plans/v0.3.md#2-spikes) · Spec it informs: [plan-v0.3.md § Pocket](../modes/plan-v0.3.md#pocket-offset-clearing-of-a-region), [shapes.md § 2D port](../architecture/shapes.md#2d-port) · Code and tests: [`spikes/clearing/`](../../spikes/clearing/clearing.test.ts) · Raw output: [`spikes/clearing/results.md`](../../spikes/clearing/results.md) · Offset engine: S1's CavalierContours WASM build ([ADR 0019](../decisions/0019-2d-geometry-library.md)) · Terms: [glossary.md](../glossary.md) (stepover, rest material)
+Status: draft (spike report, 2026-11-22) · Task: S4 in [plans/v0.3.md § Spikes](../plans/archive/v0.3.md#2-spikes) · Spec it informs: [plan-v0.3.md § Pocket](../modes/plan-v0.3.md#pocket-offset-clearing-of-a-region), [shapes.md § 2D port](../architecture/shapes.md#2d-port) · Code and tests: [`spikes/clearing/`](../../spikes/clearing/clearing.test.ts) · Raw output: [`spikes/clearing/results.md`](../../spikes/clearing/results.md) · Offset engine: S1's CavalierContours WASM build ([ADR 0019](../decisions/0019-2d-geometry-library.md)) · Terms: [glossary.md](../glossary.md) (stepover, rest material)
 
 ## Question
 

@@ -6,7 +6,7 @@
 // progress shown, through every tool change and program pause; save, close the app, reopen it and
 // open the project. The native file dialogs are stubbed in the main process. Selectors are roles
 // and accessible names.
-// Docs: docs/plans/v0.1.md#exit-criteria, docs/conventions/testing.md#end-to-end
+// Docs: docs/plans/archive/v0.1.md#exit-criteria, docs/conventions/testing.md#end-to-end
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'

@@ -2,7 +2,7 @@
  * Spike S3: where a top pocket and a side pocket meet. Two removals abut on a plane `s = b`
  * perpendicular to both faces and share the floor level and the inner bound: with exact
  * placement the plane disappears from the part; any triangle left in it is a membrane or a step
- * (float32 wall/floor mismatch, docs/plans/v0.2.md known issues). Report: spikes/prisms/results.md.
+ * (float32 wall/floor mismatch, docs/plans/archive/v0.2.md known issues). Report: spikes/prisms/results.md.
  */
 import { DIRECTION, faceFrame, type Direction } from '../../src/core/geometry/face'
 import {

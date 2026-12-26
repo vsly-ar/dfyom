@@ -1,6 +1,6 @@
 # Engraved patterns and variable-depth lines
 
-Status: draft (research and spike report, 2026-11-25; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352) · Design: [engraved-patterns.md](../modes/engraved-patterns.md) · Builds on: [patterns.md](../modes/patterns.md) (lattices), [edge-chamfers.md](../modes/edge-chamfers.md) (V-bit toolpaths), [shapes.md § SVG import](../architecture/shapes.md#svg-import) · Terms: [glossary.md](../glossary.md)
+Status: draft (research and spike report, 2026-11-25; hardening [DF112, DF113](../plans/archive/log-2026-11.md#df112), user TG #352) · Design: [engraved-patterns.md](../modes/engraved-patterns.md) · Builds on: [patterns.md](../modes/patterns.md) (lattices), [edge-chamfers.md](../modes/edge-chamfers.md) (V-bit toolpaths), [shapes.md § SVG import](../architecture/shapes.md#svg-import) · Terms: [glossary.md](../glossary.md)
 
 Question: how do CAM tools cut a curved line whose depth changes along its path, how can an SVG carry that depth so users can author it, and what does DFYOM need to cut it? The user asked for "an engraved pattern and an operation it will need: a Line. The Line may be curved and have different depth across its path … by SVGs (where depth is encoded in color or brightness)", with typical presets and "a few circular ones (for a round surface)".
 

@@ -1,6 +1,6 @@
 # Icon proposals: B21 app icon, B22 icon set
 
-Status: **approved in L3 (D33)** ([plan v0.3](../../docs/plans/v0.3.md)) with the recommendations. B21 is built: concept C is the app icon (`build/icon.*`, made by `npm run icon`, [ui.md § App name and icon](../../docs/conventions/ui.md#app-name-and-icon)). B22 is not wired into the app yet; `src/renderer/src/ui/icons/` is unchanged. The style rules are proposed in [ui.md § Icon set proposal](../../docs/conventions/ui.md#icon-set-proposal-v03-b22-draft). B22 is wired: its rules are in [ui.md § Icons](../../docs/conventions/ui.md#icons).
+Status: **approved in L3 (D33)** ([plan v0.3](../../docs/plans/archive/v0.3.md)) with the recommendations. B21 is built: concept C is the app icon (`build/icon.*`, made by `npm run icon`, [ui.md § App name and icon](../../docs/conventions/ui.md#app-name-and-icon)). B22 is not wired into the app yet; `src/renderer/src/ui/icons/` is unchanged. The style rules are proposed in [ui.md § Icon set proposal](../../docs/conventions/ui.md#icon-set-proposal-v03-b22-draft). B22 is wired: its rules are in [ui.md § Icons](../../docs/conventions/ui.md#icons).
 
 ## Files
 

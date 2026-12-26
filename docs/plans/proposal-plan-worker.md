@@ -1,6 +1,6 @@
 # Proposal: a responsive Plan mode with many toolpaths
 
-Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1–KE3, KE5, KE4 in part; KE6 measured 2026-12-25: missed, see [DF1219](hardening.md#intake-user-feedback-goes-here)) · Tracked as hardening [DF1219](hardening.md#intake-user-feedback-goes-here), slices DF1257–DF1263 (done ones in the [log](hardening-log.md#intake-rows)) · Before it: DF1212 ([log](hardening-log.md#intake-rows), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-23, KEQ1–KEQ5 taken as recommended; the user can still change them; built: KE1–KE3, KE5, KE4 in part; KE6 measured 2026-12-25: missed, see [DF1219](hardening.md#open-items)) · Tracked as hardening [DF1219](hardening.md#open-items), slices DF1257–DF1263 (done ones in the [log](hardening.md#open-items)) · Before it: DF1212 ([log](archive/log-2026-12.md#df1212), [kept per plan record](../architecture/commands.md#kept-per-plan-record)) · Builds on: [workers.md](../architecture/workers.md), [commands.md § Queries](../architecture/commands.md#queries), [overview.md](../architecture/overview.md) · Terms: [glossary.md](../glossary.md)
 
 DF1219: with many toolpaths an edit in Plan mode keeps the main process busy for about 0.8 s, in pieces of up to 0.25 s. The row suggests moving the plan queries to a worker.
 
@@ -123,7 +123,7 @@ Joining the window's queries into one call gains little: they already share what
 | Longest step of the task                                               | 16 ms          | 15 ms          |
 | The task: Generate ends later by it                                    | 1.1 s          | 3.2 s          |
 
-**The 200 ms are missed in one case:** the first reading ever of the larger plan, such as an agent's that generates before it asks. It still searches the touch-off spots on the main thread (DF1328). The window asks before it generates. The generation itself held the main thread for the air trim's early-out until [DF1327](hardening-log.md) moved it into the task.
+**The 200 ms are missed in one case:** the first reading ever of the larger plan, such as an agent's that generates before it asks. It still searches the touch-off spots on the main thread (DF1328). The window asks before it generates. The generation itself held the main thread for the air trim's early-out until [DF1327](archive/log-2026-12.md#df1327) moved it into the task.
 
 ### Consistency
 

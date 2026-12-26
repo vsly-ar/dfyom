@@ -81,7 +81,7 @@ Builds on [ui.md § Shape Editor](../conventions/ui.md#shape-editor); ui.md gets
 
 ### Agent API
 
-`design.shape.add` and `design.shape.item.update` take the new segment in `segments[]`: `{ kind: "bezier", c1: [x, y], c2: [x, y], to: [x, y] }`. The `tools/list` budget is tight (≈ 118.6 K of 120 K after the headroom passes, [hardening P11/P18](../plans/hardening.md#6-test-health-and-performance), [llm-api.md § Implementation](../architecture/llm-api.md#implementation-task-310)): the variant carries no field descriptions (`[x, y] control` from the shared `point` helper only), the primer gets one line ("Path segment `bezier`: cubic from the previous point via `c1`, `c2` to `to`; fitted to arcs within 0.01 mm"). Estimate ≈ 0.2 K per tool carrying the item schema; measured in the slice, with a wording pass if the budget needs it (no tool, arg or validation removed).
+`design.shape.add` and `design.shape.item.update` take the new segment in `segments[]`: `{ kind: "bezier", c1: [x, y], c2: [x, y], to: [x, y] }`. The `tools/list` budget is tight (≈ 118.6 K of 120 K after the headroom passes, [hardening P11/P18](../plans/archive/hardening-plan.md#6-test-health-and-performance), [llm-api.md § Implementation](../architecture/llm-api.md#implementation-task-310)): the variant carries no field descriptions (`[x, y] control` from the shared `point` helper only), the primer gets one line ("Path segment `bezier`: cubic from the previous point via `c1`, `c2` to `to`; fitted to arcs within 0.01 mm"). Estimate ≈ 0.2 K per tool carrying the item schema; measured in the slice, with a wording pass if the budget needs it (no tool, arg or validation removed).
 
 ### Imports
 

@@ -1,6 +1,6 @@
 # 0019 – 2D geometry library: CavalierContours (Rust crate as WASM)
 
-Status: accepted (2026-11-22, user decision D29; proposed 2026-11-21) · Date: 2026-11-21 · Design: [architecture/shapes.md](../architecture/shapes.md) · Spike: S1 ([plans/v0.2.md](../plans/v0.2.md#7-spike-for-v03)) · Built in: [shapes.md § 2D port](../architecture/shapes.md#2d-port) · For: [roadmap v0.3 – Shapes](../roadmap.md#v03--shapes)
+Status: accepted (2026-11-22, user decision D29; proposed 2026-11-21) · Date: 2026-11-21 · Design: [architecture/shapes.md](../architecture/shapes.md) · Spike: S1 ([plans/v0.2.md](../plans/archive/v0.2.md#7-spike-for-v03)) · Built in: [shapes.md § 2D port](../architecture/shapes.md#2d-port) · For: [roadmap v0.3 – Shapes](../roadmap.md#v03--shapes)
 
 ## Context
 

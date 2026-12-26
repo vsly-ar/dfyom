@@ -1,5 +1,5 @@
 // Test-only generator of the v0.3 exit-criteria SVG (not app code).
-// Doc: docs/conventions/testing.md#fixtures · plan: docs/plans/v0.3.md#exit-criteria (Q27)
+// Doc: docs/conventions/testing.md#fixtures · plan: docs/plans/archive/v0.3.md#exit-criteria (Q27)
 //
 // Slices the user's enclosure STL at mid-wall height and fits each section loop with lines (between
 // corners) and G1 chains of cubic Béziers, written as a CAD tool would export a drawing (mm units,

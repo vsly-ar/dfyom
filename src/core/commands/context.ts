@@ -49,7 +49,7 @@ export interface IdGenerator {
 /**
  * A new id of `ids` that `taken` does not hold: a record is never written over an existing one
  * under a repeated id (a deterministic generator restarted over a loaded document repeats ids; a
- * tool snapshot once replaced a part's stock snapshot that way, hardening.md's plane-pocket row).
+ * tool snapshot once replaced a part's stock snapshot that way, plans/archive/hardening-plan.md, plane-pocket row).
  */
 export function freshId(ids: IdGenerator, prefix: string, taken: (id: string) => boolean): string {
   for (;;) {

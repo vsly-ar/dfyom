@@ -1,6 +1,6 @@
 # Run: calibration cuts
 
-Status: accepted (v0.5 [RV9](../plans/v0.5-run.md#slices), delegation D88; Q221, Q222), implemented ([§ Implementation](#implementation)) · Plan: [v0.5-run.md § 2](../plans/v0.5-run.md#2-calibration-cuts-with-the-open-stock) · Rules: [run.md § Safety](run.md#safety) · Post: [grbl.md](../architecture/grbl.md#post-processor-task-211)
+Status: accepted (v0.5 [RV9](../plans/archive/v0.5-run.md#slices), delegation D88; Q221, Q222), implemented ([§ Implementation](#implementation)) · Plan: [v0.5-run.md § 2](../plans/archive/v0.5-run.md#2-calibration-cuts-with-the-open-stock) · Rules: [run.md § Safety](run.md#safety) · Post: [grbl.md](../architecture/grbl.md#post-processor-task-211)
 
 A calibration cut is a small test program DFYOM generates for the open plan's setup and cuts on a free spot of its stock, before the real part: the **dimension test** tells what the machine and tool really cut (tool Ø, X/Y scale, backlash, depth), the **feed ladder** which feed (or stepdown) cuts best. Results are suggestions the user applies; nothing changes by itself.
 

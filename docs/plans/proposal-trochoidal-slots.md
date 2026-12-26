@@ -1,6 +1,6 @@
 # Proposal: trochoidal passes in narrow closed channels (DF1040)
 
-Status: draft (2026-12-20, design only, nothing built) · Request: hardening [DF1040](hardening.md#intake-user-feedback-goes-here) ([toolpath review F4](../research/2026-12-20-toolpath-engine-review.md#f4-trochoidal-or-adaptive-slotting-in-narrow-closed-channels)) · Stage: 2 ([next.md](next.md)) · Base: [adaptive clearing](proposal-adaptive-clearing.md) (AC1 `narrow` fallback, AC3 feeds, AC6 engagement oracle) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-20, design only, nothing built) · Request: hardening [DF1040](hardening.md#open-items) ([toolpath review F4](../research/2026-12-20-toolpath-engine-review.md#f4-trochoidal-or-adaptive-slotting-in-narrow-closed-channels)) · Stage: 2 ([next.md](next.md)) · Base: [adaptive clearing](proposal-adaptive-clearing.md) (AC1 `narrow` fallback, AC3 feeds, AC6 engagement oracle) · Terms: [glossary.md](../glossary.md)
 
 > **Patent gate (TQ1, owner).** US 7,577,490 B2 ("Engagement milling", Surfware → Truemill; claims: two tangent-continuous arcs per pass in a slot, advanced by a pitch, ACQ10) is listed on Google Patents as **expired 2026-12-17** (adjusted expiration). Google says this is not a legal conclusion. **The owner confirms the status in the USPTO Patent Center record before anything here is built.** The design below avoids that patent's claimed method anyway ([§ Patent](#patent-design-around)), so it should not depend on the answer.
 

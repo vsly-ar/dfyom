@@ -1,6 +1,6 @@
 # Proposal: run one operation or pass
 
-Status: draft (2026-12-20, hardening [DF992](hardening.md#intake-user-feedback-goes-here), user TG #1129; [RNQ1–RNQ3](#questions-for-the-user) open; nothing built; slices **RN-a** to **RN-f**) · Stage: 3 ([next.md](next.md)) · Run: [run.md](../modes/run.md), [run-air-pass.md](../modes/run-air-pass.md), [run-operations.md](../modes/run-operations.md), [run-recovery.md](../modes/run-recovery.md) · Z zero: [z-reference.md](../modes/z-reference.md) · Safety: [run.md § Safety](../modes/run.md#safety)
+Status: draft (2026-12-20, hardening [DF992](hardening.md#open-items), user TG #1129; [RNQ1–RNQ3](#questions-for-the-user) open; nothing built; slices **RN-a** to **RN-f**) · Stage: 3 ([next.md](next.md)) · Run: [run.md](../modes/run.md), [run-air-pass.md](../modes/run-air-pass.md), [run-operations.md](../modes/run-operations.md), [run-recovery.md](../modes/run-recovery.md) · Z zero: [z-reference.md](../modes/z-reference.md) · Safety: [run.md § Safety](../modes/run.md#safety)
 
 The user: "in the Run mode, please plan adding an ability to run just one operation or pass. As a mode when starting the Run, next to "Air pass", selecting which shows an operation list or dropdown (on the current setup only)". The likely use is cutting a badly finished pass again on the part that is still clamped.
 

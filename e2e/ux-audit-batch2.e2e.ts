@@ -4,7 +4,7 @@
 // tools and picks them (DF310); Generate skips the operation with an error and generates the rest
 // (DF305); the Presets tab opens with the Tool preset apart from the pass presets (DF307). With
 // DFYOM_UX_SHOTS=<dir> it writes the review captures (1280 × 800, light and dark).
-// Doc: docs/plans/hardening.md (DF305–DF310)
+// Doc: docs/plans/archive/log-2026-12.md (DF305–DF310)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test, openInspectorGroup } from './app.fixture'

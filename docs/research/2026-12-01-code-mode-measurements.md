@@ -123,7 +123,7 @@ Bytes are JSON-RPC message bytes per call: requests out, responses and progress 
 
 ## Findings
 
-Severity as in [hardening.md Q54](../plans/hardening.md#questions-for-the-user).
+Severity as in [hardening.md Q54](../plans/hardening.md#severity).
 
 ### M1 (S2, AX): classic tools that scripts refuse are not listed, so Claude Code cannot call them
 

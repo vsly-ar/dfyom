@@ -6,7 +6,7 @@ Today an operation's tool does all of its work. A pocket with R 1.5 corners gets
 
 ## Roughing as a Plan pass (v0.7, planned)
 
-The user decided (2026-12-06) that roughing is cutting optimisation, not design: **Design produces operations, Plan produces passes**. What this doc describes is built and stays in force until the Plan workbench slices replace it ([proposal-plan-workbench.md § Roughing leaves Design](../plans/proposal-plan-workbench.md#roughing-leaves-design), progress in [v0.7-plan-workbench.md](../plans/v0.7-plan-workbench.md)):
+The user decided (2026-12-06) that roughing is cutting optimisation, not design: **Design produces operations, Plan produces passes**. What this doc describes is built and stays in force until the Plan workbench slices replace it ([proposal-plan-workbench.md § Roughing leaves Design](../plans/proposal-plan-workbench.md#roughing-leaves-design), progress in [plan-workbench.md](../plans/archive/plan-workbench.md)):
 
 | Slice | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ Pockets and profiles carry nearly all bulk volume of the parts DFYOM makes today
 
 ### The roughing pass's feeds (DF959)
 
-Status: **built** (2026-12-19, hardening [DF959](../plans/hardening.md#intake-user-feedback-goes-here)). In Plan the Feeds group belongs to the shown pass:
+Status: **built** (2026-12-19, hardening [DF959](../plans/archive/log-2026-12.md#df959)). In Plan the Feeds group belongs to the shown pass:
 
 - **Roughing shown:** the group "Roughing feeds" has the roughing's level, cut load, spindle speed, feed rate, plunge rate, stepdown and stepover, each with its source, and its load, time and chip load, from the `<op>_rough` row of `plan.operation.list` (`DecorFeeds.tsx`, the group decorative and skin passes already had). The level is only here, no longer among the pass's params too. Before, the group kept showing the cutting pass's values.
 - **An edit** goes to the rough pass (`plan.operation.update { passes: [{ id, feeds }] }`): values, locks, level, load; a reset sends `null`. The cutting pass is untouched, and its values show again when it is chosen. A live step of a field's adjust panel carries its gesture, so a session is one undo step. A roughing shared by several operations has one set of feeds.

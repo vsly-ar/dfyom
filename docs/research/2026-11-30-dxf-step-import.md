@@ -1,6 +1,6 @@
 # DXF and STEP import: the user's example job, libraries and a recognition spike
 
-Status: draft (2026-11-30; research for [modes/import.md](../modes/import.md) and [plans/v0.6-import.md](../plans/v0.6-import.md)) · Base: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [reference-model.md](../modes/reference-model.md), [reference-tools.md](../modes/reference-tools.md), [ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-11-30; research for [modes/import.md](../modes/import.md) and [plans/v0.6-import.md](../plans/archive/v0.6-import.md)) · Base: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [reference-model.md](../modes/reference-model.md), [reference-tools.md](../modes/reference-tools.md), [ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) · Terms: [glossary.md](../glossary.md)
 
 The user asked for "support for referencing (importing) either DXF or STEP files" and gave a real job as the example: an example job folder (not in the repo; see [§ Fixtures](#fixtures-and-ownership)). This page records what the example holds, what DFYOM already has, the candidate libraries and a throwaway spike that read the example's STEP files and recognised their 2.5D features. The design is in [import.md](../modes/import.md).
 

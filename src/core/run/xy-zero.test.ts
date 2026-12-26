@@ -1,7 +1,7 @@
 // Set X/Y zero (v0.5 RV5): a stock offset by (3.2, −1.7) mm from where G54 says gives, after a
 // corner probe on the virtual machine, a G54 that puts the plan's zero on the right stock point
 // within 0.01 mm, for a zero on a corner and off the stock; a touch-off with a 0.1 mm feeler.
-// Spec: docs/modes/run-probing.md#set-xy-zero-rv5, docs/plans/v0.5-run.md (RV5)
+// Spec: docs/modes/run-probing.md#set-xy-zero-rv5, docs/plans/archive/v0.5-run.md (RV5)
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { emulator } from './grbl/emulator.fixture'

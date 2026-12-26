@@ -108,7 +108,7 @@ The existing per-kind library pattern ([library.md § Storage](../architecture/l
 
 ## Questions for the user
 
-Each with a recommendation; "Q133 ok" takes it. Numbering continues after Q132 ([design review U9](../plans/hardening.md#4-ux-and-ax)).
+Each with a recommendation; "Q133 ok" takes it. Numbering continues after Q132 ([design review U9](../plans/archive/hardening-plan.md#4-ux-and-ax)).
 
 1. **Q133 – How a placed item keeps its library values.** (1) As a **plan library copy** (snapshot) of kind `workholding` that the setup item names by `copyId`, like tools; (2) an inline copy in each item with `libraryItemId` and `takenAt`; (3) no link: the library is only a template, values are copied and forgotten. _Recommendation: (1)._ It reuses "library changed", Update from library, the `draft` follow, the Used chip and the project archive rule with no new machinery; (2) duplicates the snapshot logic per item; (3) loses "the clamp kit changed" for every plan.
 2. **Q134 – Built-in defaults.** (1) **Read-only built-in items** in code, listed in the tab, usable and duplicable; (2) seed files written into the user's library on first open; (3) none: the inline defaults stay as today. _Recommendation: (1)._ Nothing is written or migrated, a changed default reaches every plan through the normal stale path, and the user's library stays only what they made.

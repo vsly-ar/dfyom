@@ -2,7 +2,7 @@
 // both agent transports (exit-criteria.mcp.test.ts, exit-criteria.batch.test.ts), like the v0.1
 // and v0.2 flows. Every step goes through the public tools; only the deviation check at the end
 // evaluates the part in-process (test-only, as the criteria say). Not app code.
-// Docs: docs/plans/v0.3.md#exit-criteria, docs/conventions/testing.md#end-to-end
+// Docs: docs/plans/archive/v0.3.md#exit-criteria, docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect } from 'vitest'

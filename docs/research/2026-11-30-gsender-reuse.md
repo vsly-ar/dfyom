@@ -1,6 +1,6 @@
 # gSender: what Run mode can reuse
 
-Status: draft (research for the developer's question of 2026-11-29: "gSender is under GNU GPL, can we research its code and decide what we can reuse in this app? For Run mode specifically.") · Intake: [hardening DF172](../plans/hardening.md#intake-user-feedback-goes-here) · Licence policy: [ADR 0014](../decisions/0014-gpl-3-or-later-license.md), [packaging.md § Third-party notices](../conventions/packaging.md#third-party-notices)
+Status: draft (research for the developer's question of 2026-11-29: "gSender is under GNU GPL, can we research its code and decide what we can reuse in this app? For Run mode specifically.") · Intake: [hardening DF172](../plans/hardening.md#open-items) · Licence policy: [ADR 0014](../decisions/0014-gpl-3-or-later-license.md), [packaging.md § Third-party notices](../conventions/packaging.md#third-party-notices)
 
 **Source read:** `Sienci-Labs/gsender`, branch head `e73082afb83ee2377ed2077537c45fec33efaba0` (2026-11-18, `package.json` version 1.6.5), a shallow clone read as data only (no install, no script run). Paths below are relative to its `src/`.
 
@@ -94,7 +94,7 @@ Only after [Q1](#questions-for-the-developer) says yes:
 - **Work zero before homing:** see the table: DF167's answer stands.
 - **Stock outline check:** DFYOM checks the program against the travel, work area and workholding before a run; gSender's Outline lets the operator **see** the boundary over the real stock. Worth adding (R3).
 
-**Status 2026-11-30:** R1 done as [hardening DF174](../plans/hardening.md#intake-user-feedback-goes-here) ([grbl.md § Build options](../architecture/grbl.md#build-options-df174)); the settings-check finding for disagreeing homing assumptions was left out (the frame now follows the controller). R4 done as DF175.
+**Status 2026-11-30:** R1 done as [hardening DF174](../plans/archive/log-2026-11.md#df174) ([grbl.md § Build options](../architecture/grbl.md#build-options-df174)); the settings-check finding for disagreeing homing assumptions was left out (the frame now follows the controller). R4 done as DF175.
 
 ## Ranked list
 

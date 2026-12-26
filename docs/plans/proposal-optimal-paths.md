@@ -1,6 +1,6 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP1 to OP4 built, OP6 without its UI 2026-12-25, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP1 to OP4 built, OP6 without its UI 2026-12-25, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](archive/log-2026-12.md#df1150)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
@@ -12,13 +12,13 @@ A 45° pocket floor 6.7 mm wide and 6.7 mm deep, 40 mm long, open at both ends, 
 
 **Measured** on the exported programs of one pocket: a 0.1 mm height map of the stock as it really was, times by the app's planner model ([motion-time.ts](../../src/core/toolpath/motion-time.ts)).
 
-| Clearing                                       | Removed  | Cutting | Air at feed | Links and descents | Total  |
-| ---------------------------------------------- | -------- | ------- | ----------- | ------------------ | ------ |
-| As run: 0.348 mm stepdown, before DF1140       | 0.78 cm³ | 450 s   | 140 s       | 1435 s             | 2025 s |
-| The same with [DF1142](hardening.md) (in work) | 0.78 cm³ | 450 s   | 140 s       | 469 s              | 1059 s |
-| Automatic: 1.39 × 0.385 mm at 877 mm/min       | 0.65 cm³ | 94 s    | 29 s        | 214 s              | 337 s  |
-| **The same with DF1142: the baseline here**    | 0.65 cm³ | 94 s    | 29 s        | 100 s              | 223 s  |
-| The slope finish after it (V-bit, 12 rows)     | –        | 26 s    | –           | 30 s               | 56 s   |
+| Clearing                                                        | Removed  | Cutting | Air at feed | Links and descents | Total  |
+| --------------------------------------------------------------- | -------- | ------- | ----------- | ------------------ | ------ |
+| As run: 0.348 mm stepdown, before DF1140                        | 0.78 cm³ | 450 s   | 140 s       | 1435 s             | 2025 s |
+| The same with [DF1142](archive/log-2026-12.md#df1142) (in work) | 0.78 cm³ | 450 s   | 140 s       | 469 s              | 1059 s |
+| Automatic: 1.39 × 0.385 mm at 877 mm/min                        | 0.65 cm³ | 94 s    | 29 s        | 214 s              | 337 s  |
+| **The same with DF1142: the baseline here**                     | 0.65 cm³ | 94 s    | 29 s        | 100 s              | 223 s  |
+| The slope finish after it (V-bit, 12 rows)                      | –        | 26 s    | –           | 30 s               | 56 s   |
 
 - **There was less metal than thought.** The first evaluation gave 2.8 cm³; it counted the neighbouring pocket, already cut, and the faced 0.4 mm as metal. The slope's whole prism is 0.9 cm³. The run removed 23 mm³/min on average.
 - **The floor for the time.** At the rate proven on this machine (1.90 × 0.56 mm at 761 mm/min, 809 mm³/min) 0.65 cm³ takes 48 s of pure cutting. The automatic values remove 58 % of that rate: an adaptive pass in metal starts at half load until a proven preset exists ([ACQ1](proposal-adaptive-clearing.md#load-slider-acq1)).
@@ -129,7 +129,7 @@ One-way cutting also keeps its **return**, down or not: about 1.3 s for a 47 mm 
 
 ### Both ways
 
-Full-width conventional returns would cut the best pair's roughing from 93 to 79 s; returns at half width, adaptive's own rule ([ACQ12](proposal-adaptive-clearing.md#questions-for-the-user)), only to 90 s (estimates). Conventional cutting pushes a light router's tool about in aluminium. So: a candidate only after the test cut of [DF1044](hardening.md#intake-user-feedback-goes-here).
+Full-width conventional returns would cut the best pair's roughing from 93 to 79 s; returns at half width, adaptive's own rule ([ACQ12](proposal-adaptive-clearing.md#questions-for-the-user)), only to 90 s (estimates). Conventional cutting pushes a light router's tool about in aluminium. So: a candidate only after the test cut of [DF1044](hardening.md#open-items).
 
 ## Cost and limits
 
@@ -394,7 +394,7 @@ The search ends by itself after 15 trials (median, at most 22). On 14 slopes it 
 - **Bayesian optimisation is not built.** It finds no more than the plain search, which is simpler. Most gains come from switches (the other clearing, a ramp), which a model of smooth curves does not help with. The estimate's shortlist is the weakest: it does not see those switches.
 - **What gains:** rings wider than half the tool in plain rectangles (0.65 D) and circles (0.8 D and more), where they still clear all; a ramp in place of the helix in most pockets; adaptive clearing in aluminium rests. The narrow pocket's gain was [AD3](#narrow-pockets-ad3)'s. Order by region gave nothing, the helix diameter 3 % at most.
 - **CPU:** 1.0 s per trial (median; up to 15 s, on a loaded machine), checks included.
-- Three gains are too regular to need a button and are planned as automatic choices: DF1427 (wider rings), DF1428 (ramp), DF1429 (clearing) in [hardening](hardening.md#intake-user-feedback-goes-here).
+- Three gains are too regular to need a button and are planned as automatic choices: DF1427 (wider rings), DF1428 (ramp), DF1429 (clearing) in [hardening](hardening.md#open-items).
 
 ### The search
 

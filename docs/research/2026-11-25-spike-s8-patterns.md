@@ -1,6 +1,6 @@
 # Spike S8: pattern-sized pockets (100 / 500 / 2 000 cells)
 
-Status: draft (spike report, 2026-11-25; Apple M1 Pro, Node v26.7.0, manifold-3d 3.5.4, a loaded machine; runs capped at the coordinator's time limit, see [Not measured](#not-measured)) · Slice: [patterns.md § Slices](../modes/patterns.md#slices) P0 · Hardening [DF92](../plans/hardening.md#intake-user-feedback-goes-here) · Base: [S6](s6-clone-budgets.md), [S7](2026-11-25-spike-s7-edge-chamfers.md), [geometry.md § Performance budgets](../architecture/geometry.md#performance-budgets-v01) · Not the v0.4-llm-first spike S8 (section fitting, [reference-tools.md § Fitting](../modes/reference-tools.md#fitting)); this one is named by patterns.md
+Status: draft (spike report, 2026-11-25; Apple M1 Pro, Node v26.7.0, manifold-3d 3.5.4, a loaded machine; runs capped at the coordinator's time limit, see [Not measured](#not-measured)) · Slice: [patterns.md § Slices](../modes/patterns.md#slices) P0 · Hardening [DF92](../plans/hardening.md#open-items) · Base: [S6](s6-clone-budgets.md), [S7](2026-11-25-spike-s7-edge-chamfers.md), [geometry.md § Performance budgets](../architecture/geometry.md#performance-budgets-v01) · Not the v0.4-llm-first spike S8 (section fitting, [reference-tools.md § Fitting](../modes/reference-tools.md#fitting)); this one is named by patterns.md
 
 Question: can one pocket whose shape is N cells (N = 100 / 500 / 2 000) go through DFYOM's real design, evaluation, plan and export, with and without the edge chamfer, and where does it break? What cell limit and what changes does P1 need?
 

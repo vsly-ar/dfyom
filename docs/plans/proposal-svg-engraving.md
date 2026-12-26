@@ -1,6 +1,6 @@
 # Proposal: SVG artwork, engraved or etched
 
-Status: draft (2026-12-23; **parked** 2026-12-24, nothing built). The user meant something smaller: that Mark and Engraved pattern follow a shape, also an SVG's ([DF1362](hardening-log.md), done); [AWQ1–AWQ5](#questions-for-the-user) are closed without an answer · Tracked as hardening [DF1264](hardening.md#intake-user-feedback-goes-here) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [text.md](../modes/text.md) (the model this follows), [engraved-patterns.md](../modes/engraved-patterns.md) (Line, levels), [design-mark.md](../modes/design-mark.md), [laser-passes.md](../modes/laser-passes.md), [import.md § Source record](../modes/import.md#source-record) · Last updated: 2026-12-23
+Status: draft (2026-12-23; **parked** 2026-12-24, nothing built). The user meant something smaller: that Mark and Engraved pattern follow a shape, also an SVG's ([DF1362](archive/log-2026-12.md#df1362), done); [AWQ1–AWQ5](#questions-for-the-user) are closed without an answer · Tracked as hardening [DF1264](hardening.md#open-items) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [text.md](../modes/text.md) (the model this follows), [engraved-patterns.md](../modes/engraved-patterns.md) (Line, levels), [design-mark.md](../modes/design-mark.md), [laser-passes.md](../modes/laser-passes.md), [import.md § Source record](../modes/import.md#source-record) · Last updated: 2026-12-23
 
 The user (Telegram #1239): "please plan SVG support for engraving and laser-etching".
 
@@ -26,17 +26,17 @@ Checked 2026-12-23 at 66e01be0 by running small SVGs through `design.shape.impor
 
 ### Where it stops
 
-| Drawing                                      | What happens                                                                                                                                                                                  |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Logo of several top-level elements           | Falls apart into shapes, each placed on its own; the user works out the offsets                                                                                                               |
-| Line art with more than 50 open strokes      | Refused: a Line takes 50 paths, a pattern 50 shapes, a mark one. 60 strokes gave 60 shapes and no single operation for them                                                                   |
-| Two overlapping fills in one group           | The overlap becomes a **hole** (even-odd between elements, right for CAM drawings, wrong for artwork); the report only says "rebuilt" ([DF1265](hardening.md#intake-user-feedback-goes-here)) |
-| Fill or no fill                              | Ignored: a closed path is an area even with `fill="none"`. Stroke width and dashes are ignored too, without a word in the report                                                              |
-| Colours                                      | Become a depth level only; colours are not stored and cannot pick an operation                                                                                                                |
-| `<style>` classes (Illustrator)              | Ignored with a warning; an element hidden by a class is imported ([DF1266](hardening.md#intake-user-feedback-goes-here))                                                                      |
-| `<use>`, `<text>`, `<image>`, nested `<svg>` | Skipped and counted. A file with only text is refused as empty                                                                                                                                |
-| Clip paths and masks                         | Ignored with a warning                                                                                                                                                                        |
-| More than 1,000 loops in one group           | Refused (`svgLimit`)                                                                                                                                                                          |
+| Drawing                                      | What happens                                                                                                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Logo of several top-level elements           | Falls apart into shapes, each placed on its own; the user works out the offsets                                                                                           |
+| Line art with more than 50 open strokes      | Refused: a Line takes 50 paths, a pattern 50 shapes, a mark one. 60 strokes gave 60 shapes and no single operation for them                                               |
+| Two overlapping fills in one group           | The overlap becomes a **hole** (even-odd between elements, right for CAM drawings, wrong for artwork); the report only says "rebuilt" ([DF1265](hardening.md#open-items)) |
+| Fill or no fill                              | Ignored: a closed path is an area even with `fill="none"`. Stroke width and dashes are ignored too, without a word in the report                                          |
+| Colours                                      | Become a depth level only; colours are not stored and cannot pick an operation                                                                                            |
+| `<style>` classes (Illustrator)              | Ignored with a warning; an element hidden by a class is imported ([DF1266](hardening.md#open-items))                                                                      |
+| `<use>`, `<text>`, `<image>`, nested `<svg>` | Skipped and counted. A file with only text is refused as empty                                                                                                            |
+| Clip paths and masks                         | Ignored with a warning                                                                                                                                                    |
+| More than 1,000 loops in one group           | Refused (`svgLimit`)                                                                                                                                                      |
 
 ## Options
 
@@ -141,7 +141,7 @@ Measured on the development machine, whole commands in the test runner:
 
 - **Limits:** the file's stay (10 MB, 20,000 elements). Text's 60,000 lines and arcs a shape replaces 1,000 loops and 50 paths inside an artwork. The laser's 40,000 lines a pass stay, refused before generating.
 - **Path order:** nearest next path from either end, as now. The laser's search compares every pair of paths, so SV5 gives it a grid.
-- **Arcs for the laser** ([DF1267](hardening.md#intake-user-feedback-goes-here)): curves sent as `G2`/`G3` make programs shorter, most for logos.
+- **Arcs for the laser** ([DF1267](hardening.md#open-items)): curves sent as `G2`/`G3` make programs shorter, most for logos.
 
 ## V-carving and Text
 

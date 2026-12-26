@@ -1,6 +1,6 @@
 # Proposal: recommended stickout instead of stickout warnings
 
-Status: accepted (2026-12-19, user TG #1093, #1103: [TSQ1–TSQ4](#open-questions-for-the-user) all as recommended, (a)), implemented (TS1–TS4, 2026-12-19) · Hardening [DF945](hardening-log.md#intake-rows) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](hardening-log.md#intake-rows)
+Status: accepted (2026-12-19, user TG #1093, #1103: [TSQ1–TSQ4](#open-questions-for-the-user) all as recommended, (a)), implemented (TS1–TS4, 2026-12-19) · Hardening [DF945](archive/log-2026-12.md#df945) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](archive/log-2026-12.md#df708)
 
 ## The user's request
 

@@ -1,6 +1,6 @@
 # Design mode v0.3: shapes
 
-Status: implemented (v0.3; accepted by the user, D29 of 2026-11-22: S-A to S-L and Q22–Q25 as recommended, [Decisions](#decisions)): the shape model and `design.shape.*` ([K2](#implementation-k2)), shapes on pockets and profiles ([K3](#implementation-k3)), `design.shape.import` ([I1](#implementation-i1)), the Shape UI ([U1](#implementation-u1), [U2](#implementation-u2), [U3](#implementation-u3)) and the exit-criteria flow through the UI ([X2](#implementation-x2)); the Shape UI's visuals await the user's review (L3, [ui.md § Shapes (v0.3)](../conventions/ui.md#shapes-v03)); what was not built is listed under [Implementation (X2)](#implementation-x2) · Scope: [roadmap v0.3](../roadmap.md#v03--shapes) (D16: Q12, Q14, Q16) · v0.2 base: [design-v0.2.md](design-v0.2.md) · 2D layer, geometry and import: [architecture/shapes.md](../architecture/shapes.md) · Toolpaths: [plan-v0.3.md](plan-v0.3.md) · 2D library: [ADR 0019](../decisions/0019-2d-geometry-library.md) (accepted) · Tasks: [plans/v0.3.md](../plans/v0.3.md) · Terms: [glossary.md](../glossary.md)
+Status: implemented (v0.3; accepted by the user, D29 of 2026-11-22: S-A to S-L and Q22–Q25 as recommended, [Decisions](#decisions)): the shape model and `design.shape.*` ([K2](#implementation-k2)), shapes on pockets and profiles ([K3](#implementation-k3)), `design.shape.import` ([I1](#implementation-i1)), the Shape UI ([U1](#implementation-u1), [U2](#implementation-u2), [U3](#implementation-u3)) and the exit-criteria flow through the UI ([X2](#implementation-x2)); the Shape UI's visuals await the user's review (L3, [ui.md § Shapes (v0.3)](../conventions/ui.md#shapes-v03)); what was not built is listed under [Implementation (X2)](#implementation-x2) · Scope: [roadmap v0.3](../roadmap.md#v03--shapes) (D16: Q12, Q14, Q16) · v0.2 base: [design-v0.2.md](design-v0.2.md) · 2D layer, geometry and import: [architecture/shapes.md](../architecture/shapes.md) · Toolpaths: [plan-v0.3.md](plan-v0.3.md) · 2D library: [ADR 0019](../decisions/0019-2d-geometry-library.md) (accepted) · Tasks: [plans/v0.3.md](../plans/archive/v0.3.md) · Terms: [glossary.md](../glossary.md)
 
 v0.3 replaces "a pocket or profile is a rectangle or a circle" with **named shapes** of lines and arcs. Everything not mentioned here stays as in [design.md](design.md) and [design-v0.2.md](design-v0.2.md): face targets, face frames, placement anchors, the tool field, Apply.
 
@@ -201,7 +201,7 @@ Items combine in order, so a later `subtract` or `intersect` item can take an ea
 
 ## Measure and snap
 
-Toward the [direction](../roadmap.md#direction) (S-L; scope in [Q23](#answered-questions); bounded, and the first item cut if v0.3 runs long, [plans/v0.3.md § Risks](../plans/v0.3.md#risks-and-spikes)):
+Toward the [direction](../roadmap.md#direction) (S-L; scope in [Q23](#answered-questions); bounded, and the first item cut if v0.3 runs long, [plans/v0.3.md § Risks](../plans/archive/v0.3.md#risks-and-spikes)):
 
 - **Snap** while dragging in the Shape Editor or the viewport: grid (a setting), shape points (ends, centres, midpoints), stock edges and corners, and the **reference section**: the [reference model](reference-model.md)'s outline cut by the face plane at a chosen depth (computed in the worker from the mesh). Snapping never changes a value's unit or source format beyond what the user typed.
 - **Measure:** point-to-point and point-to-edge distances in the viewport on the part, stock and reference, shown in the project units; nothing is stored. U3 built point to point ([Implementation (U3)](#implementation-u3)).
@@ -239,7 +239,7 @@ Names per [commands.md § Naming](../architecture/commands.md#naming); `document
 
 ## UI (summary)
 
-Rules go to a [ui.md](../conventions/ui.md) amendment with the tasks ([plans/v0.3.md](../plans/v0.3.md)); intent:
+Rules go to a [ui.md](../conventions/ui.md) amendment with the tasks ([plans/v0.3.md](../plans/archive/v0.3.md)); intent:
 
 - **Navigator:** a "Shapes" group above the operations (shape icon, name, "used by 2"; since DF450 the shape's preview drawing instead of the icon, here and in every shape choice, [ui.md § Shape previews](../conventions/ui.md#shape-previews-df450); since D45 the Shapes dialog, [ui.md § Design sidebar and setup dialogs](../conventions/ui.md#design-sidebar-and-setup-dialogs-v04-d45)); "Add" offers shapes (primitives, path, Import SVG…) and operations.
 - **Shape Editor:** since DF94 (2026-11-25, D70) a window of its own, one per project, opened from a shape row, "Edit shape" or Window → Shape Editor; the project window keeps the 3D view, which follows each commit, and undo is the project's one history ([ui.md § Shape Editor window](../conventions/ui.md#shape-editor-window-df94)). Choosing a shape shows it flat in the window's view (orthographic, looking at the face of the first operation that uses it, with the stock face and the reference section as context, else its own frame); the inspector lists its items with `op`, the fields of the selected item and the path's segment table. Handles move points, radii and sizes; Shift constrains to 15°. Every commit is one `design.shape.item.update`.
@@ -328,7 +328,7 @@ Not built in v0.3 (later, or by decision):
 
 - A constraint solver and references between shapes (Q22), offset items, mirror items (since [FR8](#repeat-and-mirror-fr8)), ellipse and text primitives, a shape library across projects ([Shape definition](#shape-definition)); DXF import (Q25: right after v0.3).
 - Shape Editor handles for rotation, fillets and the polygon corner radius (fields only, [U1](#implementation-u1)); point-to-edge measure and snapping in the 3D viewport beyond the measure tool ([U3](#implementation-u3)); snap and measure had no headless command (an agent reads `design.shape.get`); hardening A6 adds `design.measure` for the 3D measure's snap and point measures ([llm-api.md § A6](../architecture/llm-api.md#a6-designmeasure-headless-snap-and-measure)).
-- "Round corners" has no fix for corners made where items meet, and rounds corners one after another (two corners sharing a short side: the first takes what fits, the second the rest); "New shape…" takes two undo steps; a moved tab marker has no live announcement and markers are not locked for positions written as expressions ([plans/v0.3.md § Known issues](../plans/v0.3.md#known-issues-and-risks)).
+- "Round corners" has no fix for corners made where items meet, and rounds corners one after another (two corners sharing a short side: the first takes what fits, the second the rest); "New shape…" takes two undo steps; a moved tab marker has no live announcement and markers are not locked for positions written as expressions ([plans/v0.3.md § Known issues](../plans/archive/v0.3.md#known-issues-and-risks)).
 
 ## Answered questions
 
@@ -339,4 +339,4 @@ Answered by the user with D29 (2026-11-22, every recommendation taken):
 24. **Open paths and blind grooves:** for `side: 'on'` only, with a blind `depth` allowed for `on` (a groove, an engraving line with a flat end mill). Inside/outside stay closed and through.
 25. **SVG or DXF:** SVG in v0.3; DXF (LINE, ARC, CIRCLE, LWPOLYLINE with bulges, SPLINE) right after.
 
-The ADR 0019 build (Q26) and the exit-criteria part (Q27) are recorded in [plans/v0.3.md § Confirmed decisions](../plans/v0.3.md#confirmed-decisions).
+The ADR 0019 build (Q26) and the exit-criteria part (Q27) are recorded in [plans/v0.3.md § Confirmed decisions](../plans/archive/v0.3.md#confirmed-decisions).

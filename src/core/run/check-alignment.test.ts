@@ -2,7 +2,7 @@
 // between them (along the outline at the sighting height; from elsewhere Go to's safe order, never
 // lowering Z before an X/Y move; the travel), the height/gap rules, and Measure: two edge probes
 // on the virtual machine's stock turned 0.5° give the angle within 0.02° and the nudge.
-// Spec: docs/modes/alignment.md#check-alignment-rv6, docs/plans/v0.5-run.md (RV6)
+// Spec: docs/modes/alignment.md#check-alignment-rv6, docs/plans/archive/v0.5-run.md (RV6)
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import {

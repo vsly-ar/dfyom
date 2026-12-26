@@ -2,7 +2,7 @@
 
 Status: implemented (v0.2 closed 2026-11-22; follows from user decisions D10 and D11 of 2026-11-21; details confirmed with the v0.2 review, D18; visuals approved, D25 of 2026-11-22; the design ghost toggle is [later](#later)) · Vision: [plan.md](plan.md) · v0.1 subset: [plan-v0.1.md](plan-v0.1.md) · Design input: [design-v0.2.md](design-v0.2.md) · Apply (D13): [apply.md](../architecture/apply.md) · UI rules: [ui.md § Design and plan controls (v0.2)](../conventions/ui.md#design-and-plan-controls-v02) · Terms: [glossary.md](../glossary.md)
 
-Plan consequences of [design-v0.2.md](design-v0.2.md): several setups, one per approach direction, and tool assignment from the design's tool field; plus plan-only edits of the design snapshot in the UI (strategy editing phase 2, [roadmap.md](../roadmap.md)). Everything not mentioned here stays as in [plan-v0.1.md](plan-v0.1.md). Tasks: [plans/v0.2.md](../plans/v0.2.md#3-plan-and-run).
+Plan consequences of [design-v0.2.md](design-v0.2.md): several setups, one per approach direction, and tool assignment from the design's tool field; plus plan-only edits of the design snapshot in the UI (strategy editing phase 2, [roadmap.md](../roadmap.md)). Everything not mentioned here stays as in [plan-v0.1.md](plan-v0.1.md). Tasks: [plans/v0.2.md](../plans/archive/v0.2.md#3-plan-and-run).
 
 ## Decisions
 
@@ -106,7 +106,7 @@ Core only (`src/core/plan/inputs.ts`, `src/core/toolpath/inputs.ts`, `request.ts
 
 ### Machine X and Y in Plan (DF671)
 
-Hardening [DF671](../plans/hardening.md#intake-user-feedback-goes-here) (user, 2026-12-12: "Currently 90° rotation and lines along X are cut along Y"). **Decided:** wherever Plan names X or Y, it is the **machine's** axis (the setup frame's, as the setup sits on the machine after its rotation), never the part's, so the choice reads the same on the DRO and in the 3D view whatever the setup's rotation. Generators keep working in the face frame (C3); the request takes each such value back into the face frame before generating, so turning the toolpath lands it on the named machine axis (`faceAxisOf`, `faceAngleOf`, `faceVectorOf` in [`wcs.ts`](../../src/core/toolpath/wcs.ts)):
+Hardening [DF671](../plans/archive/log-2026-12.md#df671) (user, 2026-12-12: "Currently 90° rotation and lines along X are cut along Y"). **Decided:** wherever Plan names X or Y, it is the **machine's** axis (the setup frame's, as the setup sits on the machine after its rotation), never the part's, so the choice reads the same on the DRO and in the 3D view whatever the setup's rotation. Generators keep working in the face frame (C3); the request takes each such value back into the face frame before generating, so turning the toolpath lands it on the named machine axis (`faceAxisOf`, `faceAngleOf`, `faceVectorOf` in [`wcs.ts`](../../src/core/toolpath/wcs.ts)):
 
 | Value                                                                                                                                        | Where                                                              | Into the face frame                                                  |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -186,7 +186,7 @@ Core only: [`design-tool.ts`](../../src/core/plan/design-tool.ts) (the field as 
 
 ### The setup as it sits on the machine (DF560)
 
-Status: implemented (hardening [DF560](../plans/hardening.md#intake-user-feedback-goes-here), UX audit 2026-12-10 #3 M7, 2026-12-11; decisions by the agent on the audit's recommendation, marked _assumed_ below for the user's veto). Before, Plan drew every setup but a tilted one in the part frame: a Bottom setup showed the part top up with its toolpaths running under the stock and the work zero glyph far from where the operator zeroes. Extends DF306 ([stock-model.md § SM-10e implemented](../architecture/stock-model.md#sm-10e-implemented)), which posed only tilted setups.
+Status: implemented (hardening [DF560](../plans/archive/log-2026-12.md#df560), UX audit 2026-12-10 #3 M7, 2026-12-11; decisions by the agent on the audit's recommendation, marked _assumed_ below for the user's veto). Before, Plan drew every setup but a tilted one in the part frame: a Bottom setup showed the part top up with its toolpaths running under the stock and the work zero glyph far from where the operator zeroes. Extends DF306 ([stock-model.md § SM-10e implemented](../architecture/stock-model.md#sm-10e-implemented)), which posed only tilted setups.
 
 - **Which setups:** with a setup (or one of its operations) the window's setup, the plan scene is **posed** in the setup's frame whenever that frame's axes are not the part's: Bottom up, a side up, a quarter-turned setup (a top setup at 90° too), a tilted one. An unrotated Top setup stays in the part frame, as Design draws it. Rule: `isLevelFrame` (`viewport/pose.ts`); the pose and chip: `setupPose` (`modes/plan/plan-scene-pose.ts`).
 - **The same transform as DF306:** `RunScene.pose`, one group matrix over every part-frame layer (part, stock, toolpaths, work zero triad, workholding, aids, bed overlay, in-process and simulated stock), so all of them match the machine frame together and the floor and axes stay level. The machine's X/Y/Z are the world's: the view cube's Top is the setup's up face (its setup view follows, `posePlacement`), and a measured ΔX/ΔY/ΔZ is along the machine's axes.
@@ -214,7 +214,7 @@ Strategy editing phase 2 ([roadmap.md](../roadmap.md); phase 1 shipped the Strat
 
 ## Setup change in Run
 
-Run mode loads **one program per setup** ([§ Toolpaths per setup](#toolpaths-per-setup)). Between programs it shows a setup-change prompt, styled like the tool-change dialog ([run-v0.1.md](run-v0.1.md)): the next setup's name and direction, a picture of the stock in its new orientation, "Set the work zero on the new top" with the WCS corner, then Start. The virtual machine needs nothing new (a setup change is a pause with a new program). The [run-v0.1.md amendment](run-v0.1.md#amendment-v02-task-e2-one-program-per-setup) is part of plan task E2 ([plans/v0.2.md](../plans/v0.2.md#3-plan-and-run)); as built: [§ Implementation (task E2)](#implementation-task-e2).
+Run mode loads **one program per setup** ([§ Toolpaths per setup](#toolpaths-per-setup)). Between programs it shows a setup-change prompt, styled like the tool-change dialog ([run-v0.1.md](run-v0.1.md)): the next setup's name and direction, a picture of the stock in its new orientation, "Set the work zero on the new top" with the WCS corner, then Start. The virtual machine needs nothing new (a setup change is a pause with a new program). The [run-v0.1.md amendment](run-v0.1.md#amendment-v02-task-e2-one-program-per-setup) is part of plan task E2 ([plans/v0.2.md](../plans/archive/v0.2.md#3-plan-and-run)); as built: [§ Implementation (task E2)](#implementation-task-e2).
 
 ### Implementation (task E2)
 

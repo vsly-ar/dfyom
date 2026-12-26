@@ -1,6 +1,6 @@
 # Reference model: import, place and show a 3D model for reference
 
-Status: implemented (v0.2 closed 2026-11-22; user direction D15 of 2026-11-21; confirmed with the v0.2 review, D17 and D18; visuals approved, D25 of 2026-11-22; Reference panel and Fit mode from dogfood batch 1, [hardening.md](../plans/hardening.md) DF2, DF3, DF5–DF8, 2026-11-22) · Design: [design.md § Workflow](design.md#workflow) step 4 · Storage: [persistence.md § Assets and references](../architecture/persistence.md#assets-and-references-v02) · UI rules: [ui.md § Viewport](../conventions/ui.md#reference-ghost-v02), [ui.md § Reference panel](../conventions/ui.md#reference-panel-hardening-df2df8) · Apply: [apply.md](../architecture/apply.md) · Plan of record: [plans/v0.2.md](../plans/v0.2.md#5-reference-model) · Terms: [glossary.md](../glossary.md)
+Status: implemented (v0.2 closed 2026-11-22; user direction D15 of 2026-11-21; confirmed with the v0.2 review, D17 and D18; visuals approved, D25 of 2026-11-22; Reference panel and Fit mode from dogfood batch 1, [hardening.md](../plans/hardening.md) DF2, DF3, DF5–DF8, 2026-11-22) · Design: [design.md § Workflow](design.md#workflow) step 4 · Storage: [persistence.md § Assets and references](../architecture/persistence.md#assets-and-references-v02) · UI rules: [ui.md § Viewport](../conventions/ui.md#reference-ghost-v02), [ui.md § Reference panel](../conventions/ui.md#reference-panel-hardening-df2df8) · Apply: [apply.md](../architecture/apply.md) · Plan of record: [plans/v0.2.md](../plans/archive/v0.2.md#5-reference-model) · Terms: [glossary.md](../glossary.md)
 
 The user's direction (D15) is the full CAM cycle **with a reference model**: import a 3D model, recreate it in Design with typical operations, Plan, Run on the virtual machine. This doc covers the first step only, for v0.2: get an STL into the project, place it on the stock and show it as a ghost. Measuring, snapping and assisted recreation come later ([§ Later](#later)).
 
@@ -116,7 +116,7 @@ The user's case ([hardening.md](../plans/hardening.md) intake DF4): the referenc
 
 ## Storage
 
-The original file bytes are stored with the project as a content-addressed **asset** (importing the same file twice stores it once) and the record as `references/<id>.json`. Layout, streaming, cleanup of unreferenced assets and loading of older projects: [persistence.md § Assets and references (v0.2)](../architecture/persistence.md#assets-and-references-v02) (plan task [R1](../plans/v0.2.md#5-reference-model)).
+The original file bytes are stored with the project as a content-addressed **asset** (importing the same file twice stores it once) and the record as `references/<id>.json`. Layout, streaming, cleanup of unreferenced assets and loading of older projects: [persistence.md § Assets and references (v0.2)](../architecture/persistence.md#assets-and-references-v02) (plan task [R1](../plans/archive/v0.2.md#5-reference-model)).
 
 ## Display
 
@@ -209,4 +209,4 @@ UI rules: [ui.md § Reference panel](../conventions/ui.md#reference-panel-harden
 | STEP import                               | later | `occt-import-js` (LGPL-2.1); tessellated for display, B-rep kept for measure, snap and recreation                                                                                                                                    |
 | Measure and snap to the reference         | later | With v0.3 shapes; uses the anchors                                                                                                                                                                                                   |
 | Assisted recreation and deviation view    | later | Spike recognition on real parts first; levels and section → shape implemented and holes and compare accepted in [reference-tools.md](reference-tools.md) (DF60); the simulated-cut deviation drafted in [deviation.md](deviation.md) |
-| Golden-path reference cycle e2e + UX pass | later | v0.2 has a first version ([plan task X2](../plans/v0.2.md#6-acceptance))                                                                                                                                                             |
+| Golden-path reference cycle e2e + UX pass | later | v0.2 has a first version ([plan task X2](../plans/archive/v0.2.md#6-acceptance))                                                                                                                                                     |

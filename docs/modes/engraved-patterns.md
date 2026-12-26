@@ -1,6 +1,6 @@
 # Engraved patterns and the Line operation
 
-Status: accepted, [§ Line for cutting](#line-for-cutting-df1198) accepted by delegation, 2026-12-22, LC-1 built (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
+Status: accepted, [§ Line for cutting](#line-for-cutting-df1198) accepted by delegation, 2026-12-22, LC-1 built (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/archive/log-2026-11.md#df112), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
 
 The user asked (TG #352): "add a new feature: an engraved pattern and an operation it will need: a Line. The Line may be curved and have different depth across its path. I guess the easiest way to have this flexibility and configurability would be by SVGs (where depth is encoded in color or brightness) … please also create some typical presets with SVGs. And also create a few circular ones please (for a round surface)."
 
@@ -354,7 +354,7 @@ Hardening DF350 (UX audit 2026-12-08 2 #2), built on a branch 2026-12-08. **Add 
 
 ## Simple Line: straight and arc (hardening DF147)
 
-Status: **accepted** (2026-11-28, from the user's TG #492; Q235–Q238 taken as recommended by delegation D89) · Intake: [hardening.md DF147](../plans/hardening.md#intake-user-feedback-goes-here)
+Status: **accepted** (2026-11-28, from the user's TG #492; Q235–Q238 taken as recommended by delegation D89) · Intake: [hardening.md DF147](../plans/hardening.md#open-items)
 
 The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the part and to chamfer only the part that stays. Current 'Line' operation is too complicated for a simple straight line, requiring to create a shape in a separate shapes editor. Or better yet, the Line op can be simplified by default for just one straight line or an arc. And user may switch to the Shape mode to be able to use a shape or SVG. Btw. there's no option to open the Shapes editor from the 'Path' dropdown (for the Line op) or anywhere on this side panel, which makes it obscure."
 
@@ -440,7 +440,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 ## Line for cutting (DF1198)
 
-Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1), LC-2 [built](#implementation-lc-2), LC-3 [built](#implementation-lc-3) (hardening [DF1198](../plans/hardening-log.md#intake-rows), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
+Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1), LC-2 [built](#implementation-lc-2), LC-3 [built](#implementation-lc-3) (hardening [DF1198](../plans/archive/log-2026-12.md#df1198), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
 
 ### What a Line can already do
 
@@ -506,7 +506,7 @@ Alternatives, not chosen:
 
 - **Engrave \| Cut** segmented control, first in the inspector under the name. Cut shows Depth (Constant, Start → End, Through) and, for closed through paths, Tabs. It hides levels and blend.
 - **Read-out:** Slot `6 mm` (the tool's diameter) where Engrave shows the groove width.
-- **Add menu:** one entry, Line; its tip becomes "A groove or a slot along a line". New Lines start as Engrave, or as the last one made ([DF1191](../plans/hardening-log.md#intake-rows)' defaults decide).
+- **Add menu:** one entry, Line; its tip becomes "A groove or a slot along a line". New Lines start as Engrave, or as the last one made ([DF1191](../plans/archive/log-2026-12.md#df1191)' defaults decide).
 - Help: [`line-operation.md`](../../src/core/help/articles/design/line-operation.md) gets the Line or Profile rule in two lines.
 
 ### Edge cases and tests

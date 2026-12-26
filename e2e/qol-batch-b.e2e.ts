@@ -3,7 +3,7 @@
 // the first pocket (DF1191) and Ctrl/Cmd+Shift+A opens Add (DF368), Duplicate in the row menu and Ctrl/Cmd+D
 // (DF365), a run's Replace tool (DF369) and Apply and generate (DF370), Ctrl/Cmd+G. With
 // DFYOM_UX_SHOTS=<dir> it writes the review captures (light and dark).
-// Doc: docs/plans/hardening.md (DF365–DF370)
+// Doc: docs/plans/archive/log-2026-12.md (DF365–DF370)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test, wholeStockPart } from './app.fixture'

@@ -1,5 +1,5 @@
 // The v0.4 exit part (task X0): the lid's layout fits its outline, tabs, sheet and tools before
-// any feature code exists. Docs: docs/plans/v0.4.md#exit-criteria, docs/plans/v0.4.md#7-acceptance
+// any feature code exists. Docs: docs/plans/archive/v0.4.md#exit-criteria, docs/plans/archive/v0.4.md#7-acceptance
 import { describe, expect, it } from 'vitest'
 import type { Vec2 } from '../geometry/model'
 import { translatePath } from '../geometry/2d/place'

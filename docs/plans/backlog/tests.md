@@ -1,0 +1,33 @@
+# Backlog details: Tests
+
+Status: accepted · The list with title, severity and gate: [hardening.md](../hardening.md#tests) · Rules: [Add a row](../hardening.md#add-a-row), [Finish a row](../hardening.md#finish-a-row)
+
+Cause, cases and recommendation of each open item, sorted by id: tests, health runs and their docs. Do not link here from other docs: a finished item leaves this file.
+
+## Items
+
+### DF855
+
+Found on Linux 2026-12-17 at load ≈ 50 (full check of FR2, twice): `ViewportDock.test.tsx` › "shows a refused zone hatched with a short label; the drop springs back, announced" could not find the `status` element at line 697; passes 3 of 3 alone. A load-dependent test, like DF850. Recommended: find what renders late under load and wait on that state
+
+### DF872
+
+Found on Linux 2026-12-17: under parallel agent runs (load 30–60) the heaviest core tests near the 60 s timeout fail the full check: `unfinished-start.test.ts` (SM-8 and "a rest after its roughing clears all (adaptive: true)", 27 s each alone at load 31), `module-clearance.test.ts` "a cavity cleared before" (38 s), `profile-stay-down.test.ts`, `sandbox.test.ts` memory bomb; all pass alone. Recommended: profile them, shrink their fixtures or split them, so each stays under ~10 s alone
+
+### DF1241
+
+Found with DF1238 (2026-12-23): the dock tabs test (RL2, `run-operations.e2e.ts`) fails when run with `DFYOM_SHOTS`, on main too: the tab "Spindle, on" is not found. Likely cause, not checked: the captures leave the window at 1280 px, where the dock folds its second pane. Without `DFYOM_SHOTS` it passes.
+
+### 1.3
+
+[llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)
+
+2026-11-25: llm-api.md amendments accepted (Q123, TG #331); testing.md real-machine row and § Real machine (CI coverage, manual checklist, dated note) drafted 2026-11-25, awaiting review
+
+### X3
+
+Health runs (10× check, 5× e2e under load); docs → `implemented`; plan closed
+
+health done 2026-11-27 (main 0.4.180, 78acde6f): `npm run check` 10/10 (5342 tests, load 17–22, under the ≥ 25 target), hidden e2e 5/5 (93 passed, 6 skipped, 12.5 min each); docs → `implemented` and plan close wait for X1 and the intake
+
+all · interim 2026-11-23 (main 0.3.63): `npm run check` 5/5 (3461 tests, load 12–21), hidden e2e 3/3 (35 tests); the full criterion (10× at load ≥ 25, 5× e2e) runs at close · health run 2026-11-23 (main 0.3.95): check 9/10 (3524 tests, load 21–61; the one failure: `store.test.ts` removed its temp dir while a settings write was still landing, ENOTEMPTY, fixed by awaiting `flush()` and a retrying cleanup), hidden e2e 5/5 (38 tests); repeated at close after the DF50–DF58 merges · interim 2026-11-24 (main 0.4.4): check 3/3 (3745 tests), hidden e2e 2/2 (43 tests), no flakes

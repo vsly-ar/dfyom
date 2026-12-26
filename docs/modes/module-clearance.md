@@ -10,7 +10,7 @@ From the laser head's values and the operation's stickout, in mm:
 
 - nozzle above the tool's tip = `stickout − focusBelowNose + focusDistance` (negative: below the tip). Stickout 30, focus 45 below the nose, nozzle 21 above the focus: 6 mm above the tip, so a cut deeper than 6 mm in uncut stock meets the module.
 - sideways at `offset` from the spindle axis, in machine X and Y whatever the setup's rotation or flip.
-- 40 mm wide around the beam (`LASER_CLEARANCE.moduleRadius`): the same assumption as the way checks, as the library has no size of the module ([DF791](../plans/hardening.md#intake-user-feedback-goes-here)). It is taken as solid from the nozzle upwards.
+- 40 mm wide around the beam (`LASER_CLEARANCE.moduleRadius`): the same assumption as the way checks, as the library has no size of the module ([DF791](../plans/hardening.md#open-items)). It is taken as solid from the nozzle upwards.
 
 ## What it is checked against
 

@@ -43,7 +43,7 @@ const filleted = Array.from({ length: 21 }, (_, i): WallPoints => {
 /**
  * Each: the chamfer's operation, a tool that does not fit, one that does, the design and its walls.
  * Before DF679 the app cut all of them with the first tool, 0.5 to 2.5 mm into the wall
- * (docs/plans/hardening-log.md, DF679).
+ * (docs/plans/archive/log-2026-12.md, DF679).
  */
 const CASES: {
   readonly name: string

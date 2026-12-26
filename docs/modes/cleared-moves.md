@@ -1,6 +1,6 @@
 # Moves through cleared material: profile levels, approaches, links
 
-Status: accepted by delegation (2026-12-13; hardening [DF698, DF699](../plans/hardening.md), stage 2 of [next.md](../plans/next.md)); profile levels that stay down (DF699) and their resume points implemented, the rest measured and not built · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-13; hardening [DF698, DF699](../plans/archive/log-2026-12.md#df698), stage 2 of [next.md](../plans/next.md)); profile levels that stay down (DF699) and their resume points implemented, the rest measured and not built · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
 
 Two questions: may offset clearing's links run at the machine's maximum feed (DF698), and may fed approaches through air run faster (DF699)? The measurement changed both answers:
 
@@ -82,7 +82,7 @@ Every changed golden (21 programs, 6 toolpath dumps and their role twins, the pl
 - The levels and the laps are the same: no flat cut of the old program is missing from the new one, but for links between rings, which moved with the start point. The finishing passes are identical. Goldens of rest and adaptive profiles did not change.
 - The lift, the rapid over and the fed descent between levels above the tabs are gone; with several rings a link at the level above is new.
 - The stretch that feeds faster because the ramp had already cut it ([DF165](../architecture/feeds-speeds.md#feed-by-engagement-hardening-df165)) moved with the start point. It still runs where next to nothing is left: on the reference plans the largest section cut at any one feed grew by at most 0.6 mm² (a full cut there is 80 mm²), and the highest removal rate of each operation by at most 4 %.
-- Building this showed an older fault in the analytic generator, fixed first: a link across a sharp corner ([DF706](../plans/hardening-log.md)).
+- Building this showed an older fault in the analytic generator, fixed first: a link across a sharp corner ([DF706](../plans/archive/log-2026-12.md#df706)).
 
 ## Other fed approaches: do not build (DF699)
 

@@ -1,6 +1,6 @@
 # Plan mode v0.4: chamfer toolpaths and feature operations
 
-Status: implemented (v0.4; accepted by the user, D34 of 2026-11-22: every recommendation of [Q28–Q35](../plans/v0.4.md#questions-for-the-user)): the chamfer toolpath and checks ([T1](#implementation-t1)), the stepped chamfer ([F7](#implementation-f7)), chamfers wider than the cutting edge in levels ([DF142](#implementation-df142)), the plan side ([P1](#implementation-p1)) and [machining order v2](#machining-order-v2); the lid's program is golden through the agent tools (X1) and the UI (X2); open: the `dwell` strategy (needs a dwell move in the toolpath model and post) and [Later](#later) · Design: [design-v0.4.md](design-v0.4.md) · Concept: [features.md § Plan](features.md#plan) · v0.1 strategies and generators: [plan-v0.1.md](plan-v0.1.md#pass-strategies-v01) · v0.3 generators: [plan-v0.3.md](plan-v0.3.md) · Feeds: [feeds-speeds.md](../architecture/feeds-speeds.md) · Post: [grbl.md](../architecture/grbl.md) · Tasks: [plans/v0.4.md](../plans/v0.4.md) · Terms: [glossary.md](../glossary.md)
+Status: implemented (v0.4; accepted by the user, D34 of 2026-11-22: every recommendation of [Q28–Q35](../plans/archive/v0.4.md#questions-for-the-user)): the chamfer toolpath and checks ([T1](#implementation-t1)), the stepped chamfer ([F7](#implementation-f7)), chamfers wider than the cutting edge in levels ([DF142](#implementation-df142)), the plan side ([P1](#implementation-p1)) and [machining order v2](#machining-order-v2); the lid's program is golden through the agent tools (X1) and the UI (X2); open: the `dwell` strategy (needs a dwell move in the toolpath model and post) and [Later](#later) · Design: [design-v0.4.md](design-v0.4.md) · Concept: [features.md § Plan](features.md#plan) · v0.1 strategies and generators: [plan-v0.1.md](plan-v0.1.md#pass-strategies-v01) · v0.3 generators: [plan-v0.3.md](plan-v0.3.md) · Feeds: [feeds-speeds.md](../architecture/feeds-speeds.md) · Post: [grbl.md](../architecture/grbl.md) · Tasks: [plans/v0.4.md](../plans/archive/v0.4.md) · Terms: [glossary.md](../glossary.md)
 
 Plan sees **operations only**: hole and Clones features expand to drillings, circular pockets and chamfers, so v0.4 adds exactly one generator (the chamfer) and one tool type to the checks. Counterbores are v0.1 circular pockets and holes are v0.1 drillings (drill or [helical boring](plan-v0.1.md#toolpath-generators-task-210)); nothing new is needed for them.
 
@@ -51,7 +51,7 @@ Code: `design/chamfer-tip-limit.ts` (`chamferTipLimit`, the one source; the geom
 
 ### Chamfers wider than the cutting edge (hardening DF142)
 
-Status: implemented (2026-11-28; hardening [DF142](../plans/hardening.md#2-dogfood-intake), user TG #488; accepted by delegation, the TG #488 brief; [§ Implementation (DF142)](#implementation-df142)). Supersedes the "one ring" rule of [P-C](#decisions) and of [design-v0.4.md § Implementation (C2)](design-v0.4.md#implementation-c2) for circular edges.
+Status: implemented (2026-11-28; hardening [DF142](../plans/archive/log-2026-11.md#df142), user TG #488; accepted by delegation, the TG #488 brief; [§ Implementation (DF142)](#implementation-df142)). Supersedes the "one ring" rule of [P-C](#decisions) and of [design-v0.4.md § Implementation (C2)](design-v0.4.md#implementation-c2) for circular edges.
 
 **Problem.** An M6 countersink (Ø6.4 → Ø13.84, 90°) asked for a Ø12 chamfer mill, which does not fit an ER11 collet; the user's 1/4″ 90° V-bit was refused ("The 90° V-bit 1/4″ does not fit") although a 1/4″ end mill bores the hole first. The cause was the v0.4 fit rule: a circular chamfer is plunged (DC ≥ D) or cut on **one ring**, which needs a cutting edge at least the chamfer's slant (D − d ≤ DC − dt; here 7.44 > 6.35). Several rings were kept for later because rings from the inside out "drag the shank through uncut stock". That is only true when each ring goes to full depth: edge chamfers have cut a bevel wider than the cutting edge in **levels** since [E4a](edge-chamfers.md#implementation-e4a), with the body above the cone only ever in cleared air. A circle is the same case with the hole as the air.
 
@@ -213,7 +213,7 @@ Status: implemented, with its UI and kept plan operations (hardening DF106, user
 ## Tests
 
 - Chamfer generator: plunge and contour on circles of the [heightmap oracle](plan-v0.3.md#tests) with a V tip profile (the oracle gains a cone tip); mm and inch goldens; a contour whose cutting edge just covers the slant.
-- Exit-part programs golden through both transports ([plans/v0.4.md § X1](../plans/v0.4.md#7-acceptance)) and the UI (X2, the same bytes); the tool runs and tool changes per setup are asserted.
+- Exit-part programs golden through both transports ([plans/v0.4.md § X1](../plans/archive/v0.4.md#7-acceptance)) and the UI (X2, the same bytes); the tool runs and tool changes per setup are asserted.
 - The virtual machine streams the countersink and Clones programs.
 
 ## Later

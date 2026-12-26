@@ -1,6 +1,6 @@
 # Dogfood script: the v0.4 lid in the installed app
 
-Status: draft (hardening [I1](../plans/hardening.md#2-dogfood-intake), 2026-11-23) · Part: [v0.4 exit criteria](../plans/v0.4.md#exit-criteria) · Severities: [Q54](../plans/hardening.md#questions-for-the-user) · Automated twin: `e2e/golden-path-v0.4.e2e.ts`, `e2e/run-manual.e2e.ts`
+Status: draft (hardening [I1](../plans/archive/hardening-plan.md#2-dogfood-intake), 2026-11-23) · Part: [v0.4 exit criteria](../plans/archive/v0.4.md#exit-criteria) · Severities: [Q54](../plans/hardening.md#severity) · Automated twin: `e2e/golden-path-v0.4.e2e.ts`, `e2e/run-manual.e2e.ts`
 
 A step-by-step walk through the v0.4 lid golden path in the **installed** app (`~/Applications/DFYOM.app`), for finding what the automated tests can't: wrong numbers, dead ends, slow steps and unclear text. It takes about 45 minutes. Names in **bold** or "quotes" are what the screen shows today; if a name differs, that is a finding too.
 
@@ -127,8 +127,8 @@ Optional: **Help → Connect an agent…** (A4): is the `claude mcp add` line re
 Send each finding over Telegram, in any form; a short line is enough. Helpful to include:
 
 - **Step** number from this script, what you did, what you expected, what happened.
-- **Severity** ([Q54](../plans/hardening.md#questions-for-the-user)): **S1** blocks the path or risks the machine or data · **S2** wrong result or confusing, with a workaround · **S3** polish.
+- **Severity** ([Q54](../plans/hardening.md#severity)): **S1** blocks the path or risks the machine or data · **S2** wrong result or confusing, with a workaround · **S3** polish.
 - A **screenshot**; for wrong numbers or toolpaths also the **project file** (`.dfyom`) and the exported `.nc`.
 - The app **version** from the title bar.
 
-Each finding becomes an intake row (`DF38`, …) in [hardening.md § Intake](../plans/hardening.md#intake-user-feedback-goes-here); S1 is fixed and installed the same day, S2 in batches, S3 in one design review.
+Each finding becomes an intake row (`DF38`, …) in [hardening.md § Intake](../plans/hardening.md#open-items); S1 is fixed and installed the same day, S2 in batches, S3 in one design review.

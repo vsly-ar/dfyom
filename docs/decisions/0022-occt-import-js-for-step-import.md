@@ -1,6 +1,6 @@
 # 0022 – occt-import-js for STEP, at import time only
 
-Status: accepted · Date: 2026-11-30 · Spec: [import.md § STEP import](../modes/import.md#step-import), [plans/v0.6-import.md](../plans/v0.6-import.md) (IM0, IM6) · Decisions: IQ3, IQ4 of the v0.6 plan, accepted by the developer on 2026-11-30 · Research: [research/2026-11-30-dxf-step-import.md § Libraries](../research/2026-11-30-dxf-step-import.md#step)
+Status: accepted · Date: 2026-11-30 · Spec: [import.md § STEP import](../modes/import.md#step-import), [plans/v0.6-import.md](../plans/archive/v0.6-import.md) (IM0, IM6) · Decisions: IQ3, IQ4 of the v0.6 plan, accepted by the developer on 2026-11-30 · Research: [research/2026-11-30-dxf-step-import.md § Libraries](../research/2026-11-30-dxf-step-import.md#step)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Plan: laser passes
 
-Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slice LZ6 of [proposal-laser.md](../plans/proposal-laser.md#7-slices)) · The other laser pass, the witness mark: [alignment.md § Laser witness marks](alignment.md#laser-witness-marks) · The program: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks), [§ Split files](../architecture/grbl.md#split-files) · The run: [run-laser.md](run-laser.md) · Code: `src/core/plan/passes/laser.ts` (model), `src/core/plan/laser-work.ts` (what is drawn), `src/core/geometry/hatch.ts`, `src/core/plan/laser-marks.ts` (the laser's lane: power, checks, toolpath)
+Status: implemented (hardening [DF234](../plans/hardening.md#open-items), slice LZ6 of [proposal-laser.md](../plans/proposal-laser.md#7-slices)) · The other laser pass, the witness mark: [alignment.md § Laser witness marks](alignment.md#laser-witness-marks) · The program: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks), [§ Split files](../architecture/grbl.md#split-files) · The run: [run-laser.md](run-laser.md) · Code: `src/core/plan/passes/laser.ts` (model), `src/core/plan/laser-work.ts` (what is drawn), `src/core/geometry/hatch.ts`, `src/core/plan/laser-marks.ts` (the laser's lane: power, checks, toolpath)
 
 Two pass types draw a design operation with the machine's laser head: `laserLine` follows its lines, `laserFill` hatches its area. They share one lane with the witness marks: the same checks, strokes, post blocks and Run steps. Nothing here is a second way to do the same thing.
 
@@ -63,7 +63,7 @@ Those of the [marks](alignment.md#laser-mark-checks), findings `plan.laser`, plu
 
 The milled operations of the setup are checked against the module too: [module-clearance.md](module-clearance.md).
 
-The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup that mills nothing takes Z0 with the tool named in the plan: [below](#a-setup-that-mills-nothing-df831). Tiled and tilted setups are refused ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)).
+The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup that mills nothing takes Z0 with the tool named in the plan: [below](#a-setup-that-mills-nothing-df831). Tiled and tilted setups are refused ([DF790](../plans/hardening.md#open-items)).
 
 ## A setup that mills nothing (DF831)
 

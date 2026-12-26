@@ -1,5 +1,5 @@
 // @module-tag heavy
-// Hardening DF241 (docs/plans/hardening.md, user feedback 2026-12-07): the user's aluminium
+// Hardening DF241 (docs/plans/archive/log-2026-12.md, user feedback 2026-12-07): the user's aluminium
 // pocket on their 3020-class router, Ø6 2F flat, 6061, 8 mm deep: the time the roughing saves by
 // staying down between levels (docs/modes/plan-v0.1.md#pocket-offset-clearing,
 // docs/modes/plan-v0.3.md#stay-down-between-levels-df241) and the lifts left, pinned on the

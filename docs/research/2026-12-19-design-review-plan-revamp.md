@@ -1,6 +1,6 @@
 # Design review: Plan revamp, Simulation panel, planes, pass margins, Run's Jog
 
-Status: implemented (review report, 2026-12-19; S1/S2 and the cheap S3 fixed the same day) · Task: [hardening U9](../plans/hardening.md) batch 2 · Against: [ui.md](../conventions/ui.md) (decisions 18 sparse accent, 26, 29 desktop app), [inspector-layout.md](../conventions/inspector-layout.md), [batch 1](2026-11-25-design-review-split-chamfer-patterns.md)
+Status: implemented (review report, 2026-12-19; S1/S2 and the cheap S3 fixed the same day) · Task: [hardening U9](../plans/archive/hardening-plan.md) batch 2 · Against: [ui.md](../conventions/ui.md) (decisions 18 sparse accent, 26, 29 desktop app), [inspector-layout.md](../conventions/inspector-layout.md), [batch 1](2026-11-25-design-review-split-chamfer-patterns.md)
 
 What was built on 2026-12-17 and 2026-12-18 and no review had seen: the [Plan UI revamp](../plans/proposal-plan-ui-revamp.md) (Operations navigator, the inspector's property grid, findings, dismissal, Pass order), the [Simulation panel](../plans/proposal-plan-simulation.md) (Tool and Pass rows, Show, Stock, tool-change marks), Design's Plane inspector with **Falls toward** and planes drawn through their slope ([proposal-plane-placement.md](../plans/proposal-plane-placement.md)), the slope pass's **Margin** and **Margin sides** with **Add margin** ([proposal-pass-margins.md](../plans/proposal-pass-margins.md)) and the Run navigator's pinned Jog section ([run-layout.md](../modes/run-layout.md)).
 

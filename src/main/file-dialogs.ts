@@ -158,7 +158,7 @@ const SVG_FILTERS = [
 ]
 
 /**
- * The "Import drawing" dialog (task I1; DXF too since IM2, docs/plans/v0.6-import.md): an SVG or DXF
+ * The "Import drawing" dialog (task I1; DXF too since IM2, docs/plans/archive/v0.6-import.md): an SVG or DXF
  * file, starting in the last drawing import's folder.
  */
 export function chooseSvgFile(

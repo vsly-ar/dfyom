@@ -1,7 +1,7 @@
 // The v0.4 exit part (task X0): the lid's four countersunk screws line up with the v0.3 base's four
 // blind holes as the v0.3 X1 flow drills them. Here, not in core, because the base's holes live in
 // the v0.3 fixture. The rest of the lid's layout: src/core/design/enclosure-lid.test.ts.
-// Docs: docs/plans/v0.4.md#exit-criteria
+// Docs: docs/plans/archive/v0.4.md#exit-criteria
 import { describe, expect, it } from 'vitest'
 import {
   EXPECTED,

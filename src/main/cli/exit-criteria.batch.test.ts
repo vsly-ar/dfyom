@@ -4,7 +4,7 @@
 // with its exit code; the same golden. The later flows (v0.2–v0.4, v0.4-llm-first) run once, in
 // MCP code mode (exit-criteria.code-mode*.test.ts): batch reaches the same session as MCP, so
 // running them here again added no coverage (hardening DF434).
-// Spec: docs/plans/v0.1.md#exit-criteria, docs/architecture/llm-api.md#testing,
+// Spec: docs/plans/archive/v0.1.md#exit-criteria, docs/architecture/llm-api.md#testing,
 // docs/conventions/testing.md#end-to-end
 import { afterAll, describe, expect, it } from 'vitest'
 import { tempDir } from '../host/host.fixture'

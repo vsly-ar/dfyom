@@ -1,7 +1,7 @@
 // Test-only: the v0.4 exit part (task X0), a lid for the v0.3 enclosure. Layout constants, the
 // tools the plan uses and the expected hole / cone / slot positions, for the X1/X2 flows and their
 // geometry check. Not app code; headless (no Node imports).
-// Docs: docs/plans/v0.4.md#exit-criteria, docs/conventions/testing.md#fixtures
+// Docs: docs/plans/archive/v0.4.md#exit-criteria, docs/conventions/testing.md#fixtures
 //
 // Frame: the lid's top face, millimetres from the board's centre (u = part +X, v = part +Y, the
 // back wall up), so the layout reads as the criteria write it. `onBoard` gives face coordinates.
@@ -121,7 +121,7 @@ export const CUTOUT = { diameter: 22, centre: [60, 0], chamfer: 25, chamferWidth
  * that centre (centre at 180° from the source), 360° every 60° → 6 holes. The flow later changes
  * the source to M4 (`BOLT_CIRCLE_EDITED`); both must fit.
  *
- * Radius 18, not the criteria's first 17 (X0 proposal, docs/plans/v0.4.md#7-acceptance): at 17
+ * Radius 18, not the criteria's first 17 (X0 proposal, docs/plans/archive/v0.4.md#7-acceptance): at 17
  * the web between the Ø 22 cutout and a counterbore is 2.75 mm (M3) / 2 mm (M4), less than the
  * Ø 3 tool that cuts both; at 18 it is 3.75 / 3 mm.
  */

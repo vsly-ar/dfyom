@@ -1,6 +1,6 @@
 # Adaptive test cut: four pockets in 6063 (AC3t)
 
-Status: accepted (program ready 2026-12-20, regenerated 2026-12-23 with [DF1091](../plans/proposal-side-entry.md#where-the-passes-start-df1091) and [DF1090](../plans/proposal-side-entry.md#force-in-the-corners-df1090), hardening [DF1044](../plans/hardening.md#intake-user-feedback-goes-here); waits for your cut) · Closes: [AC3t](../plans/proposal-adaptive-clearing.md#slices), then [ACQ2 and ACQ12](../plans/proposal-adaptive-clearing.md#questions-for-the-user) · Why: [toolpath review F2](../research/2026-12-20-toolpath-engine-review.md#f2-make-adaptive-the-default-in-metal-acq2acq12) · Program: [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc)
+Status: accepted (program ready 2026-12-20, regenerated 2026-12-23 with [DF1091](../plans/proposal-side-entry.md#where-the-passes-start-df1091) and [DF1090](../plans/proposal-side-entry.md#force-in-the-corners-df1090), hardening [DF1044](../plans/hardening.md#open-items); waits for your cut) · Closes: [AC3t](../plans/proposal-adaptive-clearing.md#slices), then [ACQ2 and ACQ12](../plans/proposal-adaptive-clearing.md#questions-for-the-user) · Why: [toolpath review F2](../research/2026-12-20-toolpath-engine-review.md#f2-make-adaptive-the-default-in-metal-acq2acq12) · Program: [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc)
 
 Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. Stop at the first pocket that chatters or bogs down. The highest clean load becomes your machine's adaptive preset. If both ways matches one way at 60 %, it becomes the default too, and adaptive becomes the default in metal.
 
@@ -42,7 +42,7 @@ Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. St
   - G54 X0 Y0 at the bar's front-left top corner.
   - Z0 on the top face (touch plate or paper).
 - **Cooling and chips:** use the same as on the 40_clamp, and the same for all four pockets. Clear chips between pockets, not during one.
-- **How to run:** run the file from Run mode: **File → Run gCode file…**. Its run journal keeps the real time per pocket, for [DF1041](../plans/hardening.md#intake-user-feedback-goes-here). An air pass first is optional.
+- **How to run:** run the file from Run mode: **File → Run gCode file…**. Its run journal keeps the real time per pocket, for [DF1041](../plans/archive/log-2026-12.md#df1041). An air pass first is optional.
 - **Overrides:** leave feed and spindle at 100 %. If you do change one, note it.
 
 ## While each pocket cuts
@@ -76,4 +76,4 @@ Add the app version and the run journal, or the run times from the Run panel.
 - The highest clean load becomes the machine's adaptive preset (Save as preset).
 - Adaptive then becomes the default for `rough` and `clear` passes in metal ([ACQ2](../plans/proposal-adaptive-clearing.md#questions-for-the-user)).
 - If pocket 3 matches pocket 2, Both ways becomes the default in aluminium and plastics ([ACQ12](../plans/proposal-adaptive-clearing.md#questions-for-the-user)).
-- If 80 % is clean, a follow-up at 100 % ([DF1060](../plans/hardening.md#intake-user-feedback-goes-here)) finds where the ceiling is.
+- If 80 % is clean, a follow-up at 100 % ([DF1060](../plans/hardening.md#open-items)) finds where the ceiling is.

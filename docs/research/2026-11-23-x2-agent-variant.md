@@ -1,6 +1,6 @@
 # X2: an agent makes a lid variant over MCP (installed app 0.3.61)
 
-Status: draft (acceptance report, 2026-11-23) · Task: X2 in [plans/hardening.md § 7](../plans/hardening.md#7-acceptance) · Criterion: [hardening.md § Exit criteria](../plans/hardening.md#exit-criteria), "One variant through an agent over MCP" · API: [llm-api.md](../architecture/llm-api.md) and its hardening amendments (A1–A7) · Previous black-box test: `.continuous/research/2026-11-22-llm-first-test.md` (v0.3.2)
+Status: draft (acceptance report, 2026-11-23) · Task: X2 in [plans/hardening.md § 7](../plans/archive/hardening-plan.md#7-acceptance) · Criterion: [hardening.md § Exit criteria](../plans/archive/hardening-plan.md#exit-criteria), "One variant through an agent over MCP" · API: [llm-api.md](../architecture/llm-api.md) and its hardening amendments (A1–A7) · Previous black-box test: `.continuous/research/2026-11-22-llm-first-test.md` (v0.3.2)
 
 Tester: an agent, black box. It used only the installed bundle's launcher (`~/Applications/DFYOM.app/Contents/Resources/bin/dfyom`), the server primer, `tools/list` and the docs. It did not read `src/`. App: `DFYOM.app` 0.3.61. Transport: headless `dfyom mcp --data-dir <fresh temp dir>` over stdio, through a small JSON-RPC client. No window opened, and the user's app data and running app were not touched.
 
@@ -29,10 +29,10 @@ The scratchpad is `/private/tmp/claude-501/-Users-dev-Documents-CNC-dfyom/54220b
 
 ### Phase 1: the lid (27 calls, not counted)
 
-The lid was rebuilt from [v0.4 exit criteria](../plans/v0.4.md#exit-criteria) using tools only, in a fresh data dir with an empty library:
+The lid was rebuilt from [v0.4 exit criteria](../plans/archive/v0.4.md#exit-criteria) using tools only, in a fresh data dir with an empty library:
 
 1. `project_create`, then `design_part_add` with its own block: 255 × 200 × 6, birch plywood, `sheetGood`.
-2. The outline. The fixture `enclosure-sections.svg` lives under `src/` and was off limits, so the agent wrote a 4-cubic SVG by hand from [v0.3's measured sizes](../plans/v0.3.md#exit-criteria): a superellipse with exponent 2.5, 249.5 × 177. `design_shape_import` fitted it to 64 arcs (max deviation 0.006 mm). See F9.
+2. The outline. The fixture `enclosure-sections.svg` lives under `src/` and was off limits, so the agent wrote a 4-cubic SVG by hand from [v0.3's measured sizes](../plans/archive/v0.3.md#exit-criteria): a superellipse with exponent 2.5, 249.5 × 177. `design_shape_import` fitted it to 64 arcs (max deviation 0.006 mm). See F9.
 3. The outline profile: `outside`, 6 tabs. The result said "2 of 6 tabs moved", which matches D42.
 4. The countersunk M3 hole at (39, 55.7), then a Clones `grid` of 2 × 2 at 177 × 88.6.
 5. The cutout: an inside profile, Ø22 at (187.5, 100).
@@ -68,7 +68,7 @@ Calls in the variant: 19 ok and 2 refusals (both probes). Server time was 1.7 s,
 
 ## Findings
 
-Severity follows [hardening.md Q54](../plans/hardening.md#questions-for-the-user): **S1** blocks the golden path or risks the machine or data, **S2** wrong result or confusing with a workaround, **S3** polish. Class follows the plan's issue classes. None of these blocked the variant.
+Severity follows [hardening.md Q54](../plans/hardening.md#severity): **S1** blocks the golden path or risks the machine or data, **S2** wrong result or confusing with a workaround, **S3** polish. Class follows the plan's issue classes. None of these blocked the variant.
 
 ### F1 (S2, AX/perf): `plan_warning_list` grows per operation × field and is the 64 KB risk
 

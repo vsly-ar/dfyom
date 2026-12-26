@@ -1,6 +1,6 @@
 # Hex nut recess on bolt holes
 
-Status: implemented (hardening [DF180](../plans/hardening.md#2-dogfood-intake), built on a branch 2026-11-30; decided by delegation under the developer's standing "take recommendations" (TG #341), the decisions below may be overturned) · Builds on: [design-v0.4.md § Hole feature](design-v0.4.md#hole-feature) (types, fastener table, expansion), [roughing.md](roughing.md) (roughing pass, rest by the operation, R3 clipping), [features.md](features.md) (A1–A6, owned shapes from [patterns.md](patterns.md#owned-shape-and-operations)), [plan-v0.4.md § Machining order v2](plan-v0.4.md#machining-order-v2) (tool runs) · Terms: [glossary.md](../glossary.md)
+Status: implemented (hardening [DF180](../plans/archive/log-2026-11.md#df180), built on a branch 2026-11-30; decided by delegation under the developer's standing "take recommendations" (TG #341), the decisions below may be overturned) · Builds on: [design-v0.4.md § Hole feature](design-v0.4.md#hole-feature) (types, fastener table, expansion), [roughing.md](roughing.md) (roughing pass, rest by the operation, R3 clipping), [features.md](features.md) (A1–A6, owned shapes from [patterns.md](patterns.md#owned-shape-and-operations)), [plan-v0.4.md § Machining order v2](plan-v0.4.md#machining-order-v2) (tool runs) · Terms: [glossary.md](../glossary.md)
 
 The developer (verbatim): "please implement 'hex recess' option for bolt holes, similar to how it's implemented in the 'cnc-code'. And I want the smaller tool (typ. 1/16" in my case) that cuts smaller radiuses for the hex nut, to be used as little as possible (basically just for the areas the main tool can't reach) because I want to preserve the tool life of the smaller tool, it cuts slower and makes more noise (because of the higher RPM)."
 
@@ -81,7 +81,7 @@ Added to the [hole parameters](design-v0.4.md#parameters), `hexRecess` only (`no
 
 Hardening DF182: the owned names; 37 cloned recesses touching each other and past the stock edges cut nothing loose (roughing pockets build no solid, so a loose piece never names one); the corner tool's flute check (below) — `core/design/hex-recess.test.ts`; one grouped finding for cloned recesses — `Clones.test.tsx`, hidden e2e `hex-recess.e2e.ts`.
 
-- **Corner tool flutes (DF182, checked):** the corner tool cuts the corners to the recess floor, so the [DF89 flute rule](../plans/hardening.md) applies unchanged: depth ≤ flute length − 0.5 mm unless the shank is narrower than the cutter. A 1/16″ with 5 mm flutes and a 3/16″ shank does not cut an M5 recess (4.9 mm): its shank would sit ~1.6 mm into the corner walls. The warning is correct and kept.
+- **Corner tool flutes (DF182, checked):** the corner tool cuts the corners to the recess floor, so the [DF89 flute rule](../plans/archive/log-2026-11.md#df89) applies unchanged: depth ≤ flute length − 0.5 mm unless the shank is narrower than the cutter. A 1/16″ with 5 mm flutes and a 3/16″ shank does not cut an M5 recess (4.9 mm): its shank would sit ~1.6 mm into the corner walls. The warning is correct and kept.
 
 - Core (`design/hex-recess.test.ts`): expansion and ids, table sizes M3–M12, inch defaults, the owned shape (relief, rotation), refusals (`notForType`, `greaterThanDiameter`, `lessThanDepth`, `cornerRadiusRange`, `notForSlot`, `tapDrillSimple`), `hexRoughing: false`, the main tool following the hole's end mill, Clones.
 - Plan (`plan/hex-recess.test.ts`): M5 with a 1/4″ main tool, a 1/16″ corner tool and a Ø 5.5 drill: three tool runs, the corner tool only at the corners (every cutting move within 2 mm of a hexagon corner, no finishing pass, under 30 % of the 1/16″'s length alone and 40 % of its time, under 25 mm per level), heightmap oracle (nothing the corner tool reaches is left, no gouge), the GRBL export streams to Idle (golden `__golden__/hex-recess-m5.nc`); four holes change to the corner tool once.
@@ -89,7 +89,7 @@ Hardening DF182: the owned names; 37 cloned recesses touching each other and pas
 
 ## Implementation
 
-Built 2026-11-30 ([hardening DF180](../plans/hardening.md#2-dogfood-intake)).
+Built 2026-11-30 ([hardening DF180](../plans/archive/log-2026-11.md#df180)).
 
 - **Model:** [`hole.ts`](../../src/core/design/hole.ts) (`hexRecess` head, `expandHexRecess`, `holeShapes`, `hexRelief`), [`hole-commands.ts`](../../src/core/design/hole-commands.ts) (params, refill), nut columns in [`fastener/data.ts`](../../src/core/design/fastener/data.ts), the owned `<id>_hex` shape in [`shape.dto.ts`](../../src/core/design/shape.dto.ts) and `shapesOptional` in [`feature.ts`](../../src/core/design/feature.ts) (a hole owns a shape only as a hex recess). Optional fields only, no schema bump.
 - **Tools:** `leaderOf` in [`tool-commands.ts`](../../src/core/design/tool-commands.ts); `HEX_ROUGHING_SHARE` in [`tool-fit.ts`](../../src/core/geometry/tool-fit.ts), passed as the pocket geometry's `roughingShare` by [`geometry-input.ts`](../../src/core/design/geometry-input.ts).
