@@ -19,8 +19,9 @@ import { reachSurface, toolProfile } from './tool-profile'
 export const RIM_INSET = 0.05
 const RIM_DEPTH = 0.05
 /**
- * DF1418: stock beside the shank counts from this high on (mm). The generator keeps the shank clear by
- * a field of 0.1 mm cells (`LevelRoom`), which on a bevel tells no less.
+ * DF1418: stock beside the shank counts from this high on (mm), for a cone steeper than 90° that much
+ * higher: slivers of one width. The generator keeps the shank clear by a field of 0.1 mm cells
+ * (`LevelRoom`), which on a bevel tells no less.
  */
 const SHANK_DEPTH = 0.1
 /** How far in from the radius is asked (mm): from there on the field itself is read (TV-1). */
@@ -359,7 +360,9 @@ export function shankContact(
   flutes: number,
 ): RimContact | 'unknown' | undefined {
   if (Math.min(moveEnd(m)[2], from[2]) + flutes >= 0) return undefined
-  const edge = new EdgeRead(f, h, tool.diameter / 2, () => flutes, SHANK_DEPTH)
+  const steep = tool.angle === undefined ? 1 : 1 / Math.tan((tool.angle * Math.PI) / 360)
+  const least = SHANK_DEPTH * Math.max(1, steep)
+  const edge = new EdgeRead(f, h, tool.diameter / 2, () => flutes, least)
   const pieces = chords(from, m)
   if (pieces.length > 0) edge.disc(from)
   for (const [a, b] of pieces) {

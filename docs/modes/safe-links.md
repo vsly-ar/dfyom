@@ -296,7 +296,7 @@ The field has 0.5 mm cells and travel is read 1 mm inside the tool's radius (Foo
 The cutting height above is read 1 mm inside the radius too, so a V-bit's shank could stand in a thin wall of stock at its rim, up to 2.6 mm high, and the check passed it. Every fed move of a V-bit is now also asked at its edge, against the moves before it (`shankContact` in `rim-check.ts`).
 
 - **The shank** starts where the listed flutes end: the cone's height and what the flute length goes on above the cone (`fluteHeight`). Stock beside the flutes is cut, so it is no contact.
-- **What counts:** stock at least 0.05 mm inside the radius, as for rapids, that stands more than 0.1 mm over the flutes. The generator keeps the shank clear by a field of 0.1 mm cells ([edge-chamfers.md](edge-chamfers.md#room-in-levels)), so lower slivers would refuse bevels it made with room.
+- **What counts:** stock at least 0.05 mm inside the radius, as for rapids, that stands more than 0.1 mm over the flutes (0.17 mm for a 60° V-bit, whose cuts are that much steeper). The generator keeps the shank clear by a field of 0.1 mm cells ([edge-chamfers.md](edge-chamfers.md#room-in-levels)), so lower slivers would refuse bevels it made with room.
 - **Finding:** `cutIntoMaterial`, as for a contact further in. Silent where the stock is not known from moves, as the rapids at the edge.
 - **V-bits only.** Of an end mill the flute length is still read 1 mm inside the radius: beside a wall deeper than its flutes that is a rule of its own.
 - **Tests:** `rim-check.test.ts`, `plan/edge-contact.test.ts`.

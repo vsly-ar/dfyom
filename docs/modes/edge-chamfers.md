@@ -450,8 +450,9 @@ Status: **built** (2026-12-24, [DF1396](../plans/hardening-log.md#intake-rows)).
 Status: **built** (2026-12-26, [DF1418](../plans/hardening.md#intake-user-feedback-goes-here)). A V-bit's shank is what is above its listed flutes. It could stand in stock although the bevel had one level only: the edge steps down and the higher side still has its bevel's metal, or the face beside the edge climbs.
 
 - **Asked of every bevel** the V-bit cuts whole, with one level too, where metal can stand above the listed flutes: over a step (the edge's heights differ) and beside a face that climbs. The question is the one of [Room in levels](#room-in-levels). Metal on a climbing face is as high as the face there, not as the edge.
-- **No room:** the ring ends before that place and the stretch counts as sharp. Unlike in levels only the shank is kept clear, not the whole body, so less of the edge is lost. On ledges and steps it was 0.4 to 1.7 mm more.
+- **No room:** the ring ends before that place and the stretch counts as sharp. Unlike in levels only the shank is kept clear, not the whole body, so less of the edge is lost. On ledges and steps it was 0.2 to 1.7 mm more. A shank that passes within 0.1 mm of a step counts as in it (the field's cell).
 - **Metal an operation before it left** is not known to the generator: a slope too narrow for its tool, a [sloped floor left in steps](#a-sloped-face-left-in-steps). Nothing is shortened there. The [material check](safe-links.md#the-shank-at-the-tools-edge-df1418) sees it and refuses the program; longer flutes, a slope finish or a narrower bevel help.
+- **Measured** on the 544 bevels of [Room in levels](#room-in-levels), replayed: 42 of 481 exported programs had the shank more than 0.05 mm high in stock (up to 2.58 mm), now 5 of 452 (up to 0.14 mm, on a bevel cut again, where the stock is not known from moves). 34 are refused that were exported, 33 of them beside slopes; 5 the other way round. On ledges and steps none is refused.
 - **Tests.** `plan/edge-contact.test.ts`: replays of the exported gCode.
 
 ### A fillet's tools
