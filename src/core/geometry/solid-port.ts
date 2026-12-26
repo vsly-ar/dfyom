@@ -38,6 +38,12 @@ export interface SolidPort {
   /** Batch union (one call for many solids). */
   union(solids: readonly Solid[]): AppResult<Solid>
   subtract(a: Solid, b: Solid): AppResult<Solid>
+  /**
+   * `subtract` that holds the volume against that of what it takes away, and makes a wrong result
+   * again (docs/architecture/geometry.md#building-the-solids, DF1420). It also makes `a` ∩ `b`, which
+   * costs little while `b` is a tool, but as much as the cut itself where the two are alike.
+   */
+  subtractChecked(a: Solid, b: Solid): AppResult<Solid>
   intersect(a: Solid, b: Solid): AppResult<Solid>
   /**
    * Rigid placement in the library (float64; axis rotations are exact), the step that puts a
@@ -62,6 +68,12 @@ export interface SolidPort {
    * solid and its original id completely (docs/architecture/geometry.md#wasm-lifetime-and-ownership).
    */
   kept(key: string, make: () => AppResult<KeptSolid>): AppResult<KeptSolid>
+  /**
+   * An arena within this one: what `fn` makes through its port is freed when it returns, not only
+   * at the end of the evaluation, which keeps the memory peak of many steps down. The solids of
+   * this arena can be used in it; its own not after it.
+   */
+  scope<T>(fn: (solids: SolidPort) => AppResult<T>): AppResult<T>
 }
 
 /** A solid with the original id its triangles carry. */

@@ -76,6 +76,7 @@ export function noBevelAt(kernel: SolidKernel, ...points: Vec3[]): SolidKernel {
         : s.fromMesh(mesh, id),
     union: (all) => s.union(all),
     subtract: (a, b) => s.subtract(a, b),
+    subtractChecked: (a, b) => s.subtractChecked(a, b),
     intersect: (a, b) => s.intersect(a, b),
     transform: (a, placement) => s.transform(a, placement),
     status: (a) => s.status(a),
@@ -84,6 +85,7 @@ export function noBevelAt(kernel: SolidKernel, ...points: Vec3[]): SolidKernel {
     toMesh: (a) => s.toMesh(a),
     triangulate: (rings) => s.triangulate(rings),
     kept: (key, make) => s.kept(key, make),
+    scope: (fn) => s.scope((x) => fn(port(x))),
   })
   return {
     withSolids: (fn) => kernel.withSolids((s) => fn(port(s))),

@@ -97,6 +97,8 @@ describe('compare on a sheet with tabs (DF1384)', () => {
     expect(done.offcuts?.count).toBe(1)
     expect(done.otherParts).toBeUndefined()
     expect(done.note).toBe('Not compared: offcuts (waste)')
+    // the frame with its tabs (160 mm³), not the part
+    expect(Math.abs(done.stats.partVolume - (area(A) * T - plug(4)))).toBeLessThan(2)
   })
 
   it('several parts: each is compared, the others are counted as such and not as waste', async () => {

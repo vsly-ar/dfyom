@@ -507,6 +507,8 @@ function composeOnce(
   let total = ops.length + all + 2 * (stages.length - 1) + 1
   let done = 0
   let subtracted = 0
+  /** The stock, once it is made. */
+  let uncut: Solid | undefined
   const step = (label: string, n = 1) => steps.step({ done: (done += n), total, label })
   const subtractLayers = (
     from: Solid,
@@ -516,7 +518,10 @@ function composeOnce(
     for (const layer of ls) {
       const tools = layer.map((t) => composed.get(t.op)!.solid)
       const next = (tools.length === 1 ? Ok(tools[0]!) : solids.union(tools))
-        .andThen((tool) => solids.subtract(part, tool))
+        // the stock itself has no film between two cuts, which is what a cut goes wrong at (DF1420)
+        .andThen((tool) =>
+          part === uncut ? solids.subtract(part, tool) : solids.subtractChecked(part, tool),
+        )
         .andThen(force)
       if (next.isErr()) return Err(next.unwrapErr())
       part = next.unwrap()
@@ -673,7 +678,7 @@ function composeOnce(
       if (st.isErr()) return Err(st.unwrapErr())
     }
     cutIds.push(stockSolid.id)
-    let part = stockSolid.solid
+    let part = (uncut = stockSolid.solid)
     for (const stage of stages) {
       const { cuts, group } = stage
       const cut = subtractAll(part, cuts)

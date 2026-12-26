@@ -107,6 +107,14 @@ interface Handle extends Solid {
 class Arena {
   open = true
   readonly owned: Manifold[] = []
+
+  /** `parent`: the arena this one lies within (`SolidPort.scope`). */
+  constructor(private readonly parent?: Arena) {}
+
+  /** Whether a solid of `other` can be used here: made here or in an arena round this one. */
+  uses(other: Arena): boolean {
+    return this === other || (this.parent?.uses(other) ?? false)
+  }
 }
 
 /**
@@ -174,7 +182,15 @@ class ManifoldKernel implements SolidKernel {
   }
 
   withSolids<T>(fn: (solids: SolidPort) => AppResult<T>): AppResult<T> {
-    const arena = new Arena()
+    try {
+      return this.within(new Arena(), fn)
+    } finally {
+      this.evict()
+    }
+  }
+
+  /** Runs `fn` with a port on `arena`, then frees what it made. */
+  private within<T>(arena: Arena, fn: (solids: SolidPort) => AppResult<T>): AppResult<T> {
     try {
       return fn(this.port(arena))
     } finally {
@@ -182,7 +198,6 @@ class ManifoldKernel implements SolidKernel {
       for (const m of arena.owned) m.delete()
       this.live -= arena.owned.length
       arena.owned.length = 0
-      this.evict()
     }
   }
 
@@ -210,7 +225,7 @@ class ManifoldKernel implements SolidKernel {
     }
     const get = (s: Solid): AppResult<Manifold> => {
       const h = s as Handle
-      if (h.arena !== arena || !arena.open)
+      if (!arena.uses(h.arena) || !h.arena.open || !arena.open)
         return fail('internal.unexpected', 'solid used outside the arena that made it', {
           where: WHERE,
         })
@@ -260,6 +275,8 @@ class ManifoldKernel implements SolidKernel {
         all(solids).andThen((ms) => call('union', () => own(wasm.Manifold.union(ms)))),
       subtract: (a, b) =>
         all([a, b]).andThen(([x, y]) => call('subtract', () => own(x!.subtract(y!)))),
+      subtractChecked: (a, b) =>
+        all([a, b]).andThen(([x, y]) => call('subtract', () => own(checkedDifference(x!, y!)))),
       intersect: (a, b) =>
         all([a, b]).andThen(([x, y]) => call('intersect', () => own(x!.intersect(y!)))),
       transform: (s, { origin: o, u, v, n }) =>
@@ -285,6 +302,10 @@ class ManifoldKernel implements SolidKernel {
           keep(key, made.unwrap())
         return made
       },
+      scope: (fn) =>
+        arena.open
+          ? this.within(new Arena(arena), fn)
+          : fail('internal.unexpected', 'scope opened outside its arena', { where: WHERE }),
       triangulate: (rings) =>
         call('triangulate', () => {
           // epsilon −1: Manifold derives it from the input's bounds
@@ -294,6 +315,43 @@ class ManifoldKernel implements SolidKernel {
           return out
         }),
     }
+  }
+}
+
+/** How far the volumes of two halves of a cut may be off their whole without a second look (mm³). */
+const CUT_VOLUME = 0.01
+
+/**
+ * `x` − `y`, checked (DF1420). In 3.5.4 a boolean can return a wrong solid with status `NoError`
+ * when `x` has a film thinner than its tolerance (two pockets with a shared oblique wall) and `y`
+ * cuts through it: material stays or goes several mm deep. So the volumes of `x` − `y` and `x` ∩ `y`
+ * must add up to that of `x`. When they do not, either half may be the wrong one; the union
+ * tells which, and a wrong difference is made again from the right intersection.
+ * Doc: docs/architecture/geometry.md#building-the-solids
+ */
+function checkedDifference(x: Manifold, y: Manifold): Manifold {
+  const made: Manifold[] = []
+  const temporary = (m: Manifold): Manifold => {
+    made.push(m)
+    return m
+  }
+  let out: Manifold | undefined
+  try {
+    const [both, rest] = x.split(y).map(temporary) as [Manifold, Manifold]
+    const [whole, shared, left] = [x.volume(), both.volume(), rest.volume()]
+    const off = Math.abs(shared + left - whole)
+    let best = rest
+    if (off > CUT_VOLUME) {
+      const [tool, all] = [y.volume(), temporary(x.add(y)).volume()]
+      if (Math.abs(whole + tool - shared - all) < Math.abs(left + tool - all)) {
+        const again = temporary(x.subtract(both))
+        if (Math.abs(again.volume() + shared - whole) < off) best = again
+      }
+    }
+    out = best
+    return best
+  } finally {
+    for (const m of made) if (m !== out) m.delete()
   }
 }
 

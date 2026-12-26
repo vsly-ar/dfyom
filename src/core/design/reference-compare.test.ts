@@ -119,6 +119,29 @@ describe('design.reference.compare (boolean)', () => {
     expect(JSON.stringify(r).length).toBeLessThan(2048)
   })
 
+  it.each([
+    [0.53349, 0, 0.10568],
+    [-0.08864, 0, -1.83311],
+    [0.031, -0.12, 0.4],
+  ])(
+    'volumes add up where the reference is moved by (%d, %d, %d): regions, noise and tabs',
+    async (...by) => {
+      const s = await setup()
+      await buildTestPart(s)
+      await importAt(
+        s,
+        PART,
+        min.map((x, k) => x + by[k]!),
+      )
+      const r = await compare(s, { limit: 20 })
+      expect(r.offcuts?.count).toBe(1)
+      const { extraVolume, missingVolume, partVolume, referenceVolume } = r.stats
+      // the noise of both kinds is one number, so it only bounds what they may be off by
+      const off = extraVolume - missingVolume - (partVolume - referenceVolume)
+      expect(Math.abs(off)).toBeLessThan(r.below.volume + 0.1)
+    },
+  )
+
   it('a pocket 0.2 mm too deep is one missing region on that pocket', async () => {
     const s = await setup()
     await buildTestPart(s)
