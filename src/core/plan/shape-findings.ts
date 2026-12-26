@@ -8,10 +8,10 @@
  * than `THIN_WALL`; its fix sets the finish stepdown to `THIN_WALL`.
  * Doc: docs/modes/plan-v0.3.md#wiring-t1-t2, docs/modes/pattern-presets.md#implementation-h2
  */
-import { toGeometryInput } from '../design/geometry-input'
 import { isGeneralShape, type Operation } from '../design/operation'
 import { relievesCorners } from '../design/relief-tools'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepUnlessTrapped, portMemo } from '../geometry/2d/traps'
 import { isAnalyticOperation, type OperationGeometry, type Vec2 } from '../geometry/model'
 import { pocketRegion } from '../geometry/outline'
 import { localStock } from '../geometry/face'
@@ -23,16 +23,24 @@ import { toolpathTool } from '../toolpath/inputs'
 import { keptFromOthers } from '../toolpath/requests/waste'
 import { clearingStep, stepoverClamped } from '../toolpath/region-pocket'
 import { profileStep, profileStepClamped } from '../toolpath/region-profile'
-import { findRestMaterial, movedPiece, type RestPiece } from '../geometry/2d/rest-material'
+import {
+  findRestMaterial,
+  movedPiece,
+  type Place,
+  type RestPiece,
+} from '../geometry/2d/rest-material'
 import { toolRoom } from '../geometry/2d/tool-room'
 import { TOOL_FIT_TOLERANCE } from '../toolpath/pocket'
 import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
 import { clearedElsewhere, type Elsewhere, type PathOf } from './cleared-elsewhere'
-import { evaluateOperation } from './evaluate'
+import { evaluateOperation, type OperationEvaluation } from './evaluate'
 import { findingScope, placeToken } from './finding-key'
 import type { LoadedPlan } from './plan'
+import type { ResolvedStrategy } from './strategy'
+import { planGeometry } from './through'
+import { withoutHolding } from './unheld'
 import { closedFrameEnds, keptByOthers, planPocketOpening } from './pocket-opening'
 
 /**
@@ -41,6 +49,8 @@ import { closedFrameEnds, keptByOthers, planPocketOpening } from './pocket-openi
  */
 export const THIN_WALL = 3
 
+type Pocket = Extract<OperationGeometry, { kind: 'pocket' }>
+
 /** Rounded for messages (params keep the exact value). */
 const mm = (v: number): string => String(Math.round(v * 1000) / 1000)
 
@@ -48,11 +58,17 @@ const mm = (v: number): string => String(Math.round(v * 1000) / 1000)
  * The shape findings of the plan's pocket and profile operations with their tool and resolved
  * stepover. Plain v0.1 rectangles and circles keep the v0.1 generators and get none. A geometry
  * mapping failure is left to the toolpath job, which reports it. DF1410: material another operation
- * takes (`pathOf`: by its current toolpath) is not named as rest.
+ * takes (`pathOf`: by its current toolpath) is not named as rest. `only`: of that operation.
  */
-export function shapeFindings(plan: LoadedPlan, port: Region2dPort, pathOf: PathOf): PlanWarning[] {
+export function shapeFindings(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  pathOf: PathOf,
+  only?: string,
+): PlanWarning[] {
   const elsewhere = clearedElsewhere(plan, port, pathOf)
   const general = plan.operations
+    .filter((op) => only === undefined || op.id === only)
     .map((op) => evaluateOperation(plan, op, undefined, undefined, undefined, port))
     .filter((e) => (e.kind === 'pocket' || e.kind === 'profile') && e.tool.isSome())
   if (general.length === 0) return []
@@ -63,11 +79,12 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort, pathOf: Path
       relievesCorners(o) ||
       (o.kind === 'profile' && (o.side === 'on' || o.depth.isSome() || o.tabs.positions.isSome())))
   if (!general.some((e) => e.ops.some(isGeneral))) return []
-  const geometry = toGeometryInput(plan.part, plan.stock, port)
-  if (geometry.isErr()) return []
-  const byId = new Map<string, OperationGeometry>(
-    geometry.unwrap().operations.map((g) => [g.id, g]),
-  )
+  const byId = planGeometry(plan, port)
+  const size = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
   const out: PlanWarning[] = []
   for (const e of general) {
     const tool = toolpathTool(e.tool.unwrap(), e.planOperation.tool ?? '')
@@ -104,60 +121,27 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort, pathOf: Path
       out.push(...thinWallFinish(plan, port, o, g, e.strategy, tool.diameter, planOperationId))
       // a pocket on the stock edge is cut as its open region (DF61): its rest inside the stock
       const R = tool.diameter / 2
-      const face = localStock(g.direction ?? '+z', geometry.unwrap().stock)
-      // H3: the slot rule's slots (as wide as the tool, DF164: or narrow) leave nothing: taken
-      // out first, as the DFM's rest check does (shape-measure.ts); a closed one's round ends
-      // are the tool's own
-      const allowance = 'finishAllowance' in e.strategy ? e.strategy.finishAllowance : 0
-      // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it),
-      // where the toolpath opens them (DF942)
-      const framed = planPocketOpening(plan, g.id, e.strategy, port)
-      const whole = pocketRegion(g).region
-      const own = slotSplit(whole, tool.diameter, allowance, face, port, framed?.slots).region
-      const sides: FaceRect = framed?.sides ?? face
+      const face = localStock(g.direction ?? '+z', size)
+      const { rest, atFrame, sides } = measured(plan, port, e, g, R, face)
       const [x0, y0] = sides.at ?? [0, 0]
       const inFace = (p: readonly number[]) =>
         p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
-      const open = opensStock(port, own, sides)
       // DF1365: a pattern's drawing is cut as far as the tool goes: one finding for all of it
       const by = { op: planOperationId, radius: R }
-      const standing = (piece: RestPiece) => stays(elsewhere, g, by, piece, inFace)
+      const standing = (piece: RestPiece) =>
+        keptStanding(port, piece, g, elsewhere, () => stays(elsewhere, g, by, piece, inFace))
       if (g.cells === true) out.push(...cellsUncut(port, g, R, face, planOperationId, standing))
-      const region: AppResult<Region> =
-        g.cells === true
-          ? Ok({ pieces: [] })
-          : open
-            ? openRegion(port, own, sides, openReach(R, 0)).andThen((r) =>
-                keptFromOthers(port, r, framed?.waste),
-              )
-            : Ok(own)
-      // a whole region the tool does not enter is `regionFindings`' (DF1399): a neck is part of one
-      const rest = region
-        .andThen((region) => toolRoom(port, region, R, TOOL_FIT_TOLERANCE))
-        .andThen(({ entered, tight }) =>
-          findRestMaterial(port, { pieces: [...entered] }, R).andThen((a) =>
-            findRestMaterial(port, { pieces: [...tight] }, R - TOOL_FIT_TOLERANCE).map((b) => [
-              ...a,
-              ...b,
-            ]),
-          ),
-        )
-        .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
       // DF942: what stays at the part frame where the tool can't run past it
-      if (framed !== undefined)
-        for (const { piece, scope } of [
-          ...closedFrameEnds(whole, tool.diameter, allowance, framed),
-          ...keptByOthers(port, own, R, allowance, framed),
-        ].flatMap(standing))
-          out.push({
-            code: 'plan.restMaterial',
-            severity: 'warning',
-            planOperationId,
-            field: 'tool',
-            rule: 'restAtFrame',
-            message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: the tool can't run past the part frame there`,
-            params: restParams(g, piece, scope),
-          })
+      for (const { piece, scope } of atFrame.flatMap(standing))
+        out.push({
+          code: 'plan.restMaterial',
+          severity: 'warning',
+          planOperationId,
+          field: 'tool',
+          rule: 'restAtFrame',
+          message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: the tool can't run past the part frame there`,
+          params: restParams(g, piece, scope),
+        })
       if (rest.isErr()) continue
       for (const { piece, scope } of rest.unwrap().flatMap(standing))
         out.push({
@@ -174,12 +158,125 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort, pathOf: Path
   return out
 }
 
+/** What the tool of an operation leaves of a pocket, whatever the other operations take of it. */
+interface Measured {
+  readonly rest: AppResult<readonly RestPiece[]>
+  /** DF942: what stays at the part frame where the tool can't run past it. */
+  readonly atFrame: readonly RestPiece[]
+  /** The face as the pocket opens into it. */
+  readonly sides: FaceRect
+}
+
+const measures = portMemo<LoadedPlan, Measured>()
+
+/** `measure`, kept while only clamps move (DF1260). */
+function measured(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  e: OperationEvaluation,
+  g: Pocket,
+  R: number,
+  face: FaceRect,
+): Measured {
+  const view = withoutHolding(plan)
+  const id = e.planOperation.id
+  return measures(
+    view,
+    port,
+    () => {
+      const op = view.operations.find((o) => o.id === id) ?? e.planOperation
+      const { strategy } = evaluateOperation(view, op, undefined, undefined, undefined, port)
+      return measure(view, port, strategy, g, R, face)
+    },
+    `${id}|${g.id}`,
+  )
+}
+
+function measure(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  strategy: ResolvedStrategy,
+  g: Pocket,
+  R: number,
+  face: FaceRect,
+): Measured {
+  // H3: the slot rule's slots (as wide as the tool, DF164: or narrow) leave nothing: taken
+  // out first, as the DFM's rest check does (shape-measure.ts); a closed one's round ends
+  // are the tool's own
+  const allowance = 'finishAllowance' in strategy ? strategy.finishAllowance : 0
+  // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it),
+  // where the toolpath opens them (DF942)
+  const framed = planPocketOpening(plan, g.id, strategy, port)
+  const whole = pocketRegion(g).region
+  const own = slotSplit(whole, 2 * R, allowance, face, port, framed?.slots).region
+  const sides: FaceRect = framed?.sides ?? face
+  const [x0, y0] = sides.at ?? [0, 0]
+  const inFace = (p: readonly number[]) =>
+    p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
+  const open = opensStock(port, own, sides)
+  const region: AppResult<Region> =
+    g.cells === true
+      ? Ok({ pieces: [] })
+      : open
+        ? openRegion(port, own, sides, openReach(R, 0)).andThen((r) =>
+            keptFromOthers(port, r, framed?.waste),
+          )
+        : Ok(own)
+  // a whole region the tool does not enter is `regionFindings`' (DF1399): a neck is part of one
+  const rest = region
+    .andThen((region) => toolRoom(port, region, R, TOOL_FIT_TOLERANCE))
+    .andThen(({ entered, tight }) =>
+      findRestMaterial(port, { pieces: [...entered] }, R).andThen((a) =>
+        findRestMaterial(port, { pieces: [...tight] }, R - TOOL_FIT_TOLERANCE).map((b) => [
+          ...a,
+          ...b,
+        ]),
+      ),
+    )
+    .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
+  const atFrame =
+    framed === undefined
+      ? []
+      : [
+          ...closedFrameEnds(whole, 2 * R, allowance, framed),
+          ...keptByOthers(port, own, R, allowance, framed),
+        ]
+  return { rest, atFrame, sides }
+}
+
 /** A place that stays uncut, as far as no other operation takes it. */
 interface Standing {
   readonly piece: RestPiece
   /** The middle of the whole place: a dismissal holds whatever part of it another one takes. */
   readonly scope: Vec2
 }
+
+const standings = new WeakMap<
+  RestPiece,
+  { readonly reads: readonly unknown[]; readonly left: readonly Standing[] }
+>()
+
+/**
+ * `stays` of a piece of `Measured`, kept with it: the piece belongs to one operation of one plan
+ * without its workholding, so only the toolpaths and the clamps can change the answer.
+ */
+function keptStanding(
+  port: Region2dPort,
+  piece: RestPiece,
+  g: Pocket,
+  elsewhere: Elsewhere,
+  compute: () => readonly Standing[],
+): readonly Standing[] {
+  if (piece.place === undefined) return compute()
+  const reads = elsewhere.reads(piece.place.box, g)
+  const known = standings.get(piece)
+  if (known?.reads.length === reads.length && known.reads.every((x, i) => x === reads[i]))
+    return known.left
+  return keepUnlessTrapped(port, compute, (left) => standings.set(piece, { reads, left }))
+}
+
+/** The place of a piece within its face: a piece belongs to one pocket of one face. */
+const onFace = new WeakMap<RestPiece, Place>()
 
 /** What of `piece` stays (DF1410); none when the others take all of it. */
 function stays(
@@ -191,9 +288,11 @@ function stays(
 ): Standing[] {
   const { place, area, at } = piece
   if (place === undefined) return [{ piece, scope: at }]
-  const { box, holds } = place
   // past the face there is nothing to cut
-  const left = elsewhere.left({ box, holds: (p) => inFace(p) && holds(p) }, g, by)
+  let on = onFace.get(piece)
+  if (on === undefined)
+    onFace.set(piece, (on = { box: place.box, holds: (p) => inFace(p) && place.holds(p) }))
+  const left = elsewhere.left(on, g, by)
   if (left === undefined) return []
   return [{ piece: { ...piece, area: area * left.share, at: left.at ?? at }, scope: at }]
 }

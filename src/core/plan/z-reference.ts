@@ -11,7 +11,8 @@ import { floorFinishOf } from './floor-finish'
 import { flooredPlanOperation } from './passes/floor-tool'
 import { DIRECTIONS, localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
-import { portMemo } from '../geometry/2d/traps'
+import { keepable, portMemo, trapCount } from '../geometry/2d/traps'
+import { finish, type Stepped } from '../workers/steps'
 import {
   chainBounds,
   line,
@@ -39,7 +40,6 @@ import {
 } from '../geometry/flat-patch'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { rawOff, type RawOff } from '../library/stock'
-import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL } from '../geometry/face'
 import { setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/wcs'
 import { clipRange, type ClipMode } from '../toolpath/tile-clip'
@@ -47,6 +47,7 @@ import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { keptByContent } from './kept-by-content'
 import { planOperationLabel } from './labels'
+import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
@@ -57,6 +58,7 @@ import { cutTest } from './cut'
 import { tileClipOf, tileDeferred } from './tiling'
 import { machiningSections, sectionOperations, wholeOperations } from './passes/sections'
 import type { TileDTO } from './tiling.dto'
+import { withoutHolding } from './unheld'
 import { takenByText, zeroCutAway } from './zero-cut-away'
 
 /** Touch-off clearance past the tool or plate (mm). */
@@ -166,6 +168,27 @@ export interface ZRefOutline {
 const memo = portMemo<LoadedPlan, PlanReferences>()
 const sectionMemo = portMemo<LoadedPlan, PlanReferences>()
 
+/** DF1260: no reference depends on the workholding. */
+function references(plan: LoadedPlan, port: Region2dPort): PlanReferences {
+  const view = withoutHolding(plan)
+  return memo(view, port, () => compute(view, port))
+}
+
+/** Those of `references` and `setupFaces`, computed step by step and kept for them (DF1260). */
+export function* referenceSteps(plan: LoadedPlan, port: Region2dPort): Stepped<void> {
+  const view = withoutHolding(plan)
+  const whole = view.setups.every((s) => wholeOperations(s, machiningSections(s)))
+  for (const [into, bySection] of [
+    [memo, false],
+    [sectionMemo, true],
+  ] as const) {
+    if ((bySection && whole) || into.has(view, port)) continue
+    const before = trapCount(port)
+    const made = yield* computeSteps(view, port, bySection)
+    if (keepable(port, before)) into(view, port, () => made)
+  }
+}
+
 interface PlanReferences {
   readonly runs: readonly ToolRunZRef[]
   /** DF978: the faces of each setup while it is machined. */
@@ -180,7 +203,7 @@ interface PlanReferences {
  */
 export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly ToolRunZRef[] {
   if (port === undefined) return []
-  return memo(plan, port, () => compute(plan, port)).runs
+  return references(plan, port).runs
 }
 
 /**
@@ -189,7 +212,7 @@ export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly
  * Doc: docs/modes/alignment.md#validity-already-cut-and-reachable
  */
 export function zeroCutAwayFindings(plan: LoadedPlan, port?: Region2dPort): readonly PlanWarning[] {
-  return port === undefined ? [] : memo(plan, port, () => compute(plan, port)).zeros
+  return port === undefined ? [] : references(plan, port).zeros
 }
 
 /** A facing of a setup's face and whether its floor is flat (hardening DF978). */
@@ -230,10 +253,11 @@ export function setupFaces(
   port?: Region2dPort,
 ): SetupFaces | undefined {
   if (port === undefined) return undefined
-  const whole = plan.setups.every((s) => wholeOperations(s, machiningSections(s)))
+  const view = withoutHolding(plan)
+  const whole = view.setups.every((s) => wholeOperations(s, machiningSections(s)))
   const found = whole
-    ? memo(plan, port, () => compute(plan, port))
-    : sectionMemo(plan, port, () => compute(plan, port, true))
+    ? references(plan, port)
+    : sectionMemo(view, port, () => compute(view, port, true))
   return found.faces.get(setupId)
 }
 
@@ -286,9 +310,18 @@ export function storedSurfaceId(plan: LoadedPlan, surface: string): string {
 
 /** `bySection` (DF978): the operations as the program cuts them, one whose passes are apart in steps. */
 function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanReferences {
-  const input = toGeometryInput(plan.part, plan.stock, port)
-  if (input.isErr()) return { runs: [], zeros: [], faces: new Map() }
-  const { operations, stock } = input.unwrap()
+  return finish(computeSteps(plan, port, bySection))
+}
+
+/** `compute`, giving way before every operation it cuts and every run it finds a place for. */
+function* computeSteps(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  bySection: boolean,
+): Stepped<PlanReferences> {
+  const input = partGeometry(plan, port)
+  if (input === undefined) return { runs: [], zeros: [], faces: new Map() }
+  const { operations, stock } = input
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
   // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
   const patches = new FlatPatches(stock, port, DIRECTIONS)
@@ -356,7 +389,8 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
     const starts = new Map(runs.map((r, i) => [r.start, i]))
     // DF952: what took the whole up face before this setup
     let faceTakenBy: readonly string[] | undefined
-    steps.forEach((op, i) => {
+    for (const [i, op] of steps.entries()) {
+      yield
       const index = base + (bySection ? setup.operations.indexOf(op) : i)
       const again =
         flooredPlanOperation(op.id) !== undefined || (bySection && steps.indexOf(op) < i)
@@ -380,7 +414,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
           numbers.set(op.tool, toolNumber)
         }
         out.push(
-          runReference({
+          yield* runReference({
             plan,
             port,
             setupId: setup.id,
@@ -475,7 +509,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
         }
       }
       if (isCut(op)) afterCut = true
-    })
+    }
     snapshot()
     base += setup.operations.length
     faces.set(setup.id, {
@@ -679,7 +713,8 @@ export function unevenFace(plan: Pick<LoadedPlan, 'stock'>, setup: SetupDTO): Ra
   return rawOff(plan.stock)
 }
 
-function runReference(r: RunInput): ToolRunZRef {
+/** Gives way before every surface it looks for a spot on (`computeSteps`). */
+function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   const { plan, port, frame } = r
   const full = Math.max(r.toolRadius, r.plate / 2) + SPOT_MARGIN
   const bare = r.toolRadius + SPOT_MARGIN
@@ -689,6 +724,7 @@ function runReference(r: RunInput): ToolRunZRef {
   // DF670: where a bridged spot may lie, per surface
   const bridgedArea = new Map<string, Region>()
   for (const s of r.surfaces) {
+    yield
     const found = surfaceSpot(port, s.patch, r)
     if (found === undefined) continue
     const { spot, small, area } = found

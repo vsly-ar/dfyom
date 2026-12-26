@@ -30,7 +30,7 @@ import type { ProjectDoc } from '../project/document'
 import { findOperation, readOnlyOwned, refuseOwned, Warnings, withWarnings } from './commands'
 import { toGeometryInput } from './geometry-input'
 import { loadPart, type LoadedPart } from './load'
-import type { Operation, Part } from './operation'
+import { fieldContext, type Operation, type Part } from './operation'
 import {
   DesignToolDtoSchema,
   OperationIdSchema,
@@ -39,8 +39,10 @@ import {
 } from './part.dto'
 import { designChangeTargets } from './shape-users'
 import { designToolToDTO, type DesignTool } from './tool'
+import { Quantity } from '../quantity/quantity'
 import { dropUnusedToolSnapshot, ToolArg, toolFromArg, toolSnapshotFor } from './tool-args'
 import {
+  beforeSpot,
   chooseTool,
   fitOf,
   fittingLibraryTools,
@@ -94,6 +96,7 @@ function choiceInputs(
         ...(also.length > 0 && { also }),
         ...(waste !== undefined && { waste }),
         ...(sides !== undefined && { sides }),
+        ...beforeSpot(input.operations, index),
       }
     }
   })
@@ -218,6 +221,27 @@ const toolSet = opCommand(
     const tool = toolFromArg(args['tool'] as never, draft, loaded.units, ctx, where)
     if (tool.isErr()) return tool
     writeTool(draft, args.partId, i, tool.unwrap(), true)
+    // DF1294: a spot is the cone of its V-bit; its diameter stays
+    const cone = resolveDesignTool(tool.unwrap(), draft.snapshots)
+    const dto = draft.parts[args.partId]!.operations[i]!
+    const op = loaded.part.operations[i]!
+    if (
+      dto.kind === 'drilling' &&
+      op.kind === 'drilling' &&
+      op.bottom === 'spot' &&
+      cone.isSome()
+    ) {
+      const { type, angle } = cone.unwrap()
+      if (
+        type === 'chamferMill' &&
+        angle !== undefined &&
+        op.pointAngle.mapOr(true, (q) => Math.abs(q.canonical - angle) > 1e-6)
+      ) {
+        const q = Quantity.parse(`${angle}°`, fieldContext('angle', loaded.units))
+        if (q.isErr()) return Err(q.unwrapErr().withContext(where))
+        dto.pointAngle = { ...q.unwrap().toDTO(), kind: 'angle' }
+      }
+    }
     // unlocked stepped chamfers (F7) and the counterbore of this hole follow when the tool fits
     const followers = toolFollowers(loaded, i)
     if (followers.length > 0) {

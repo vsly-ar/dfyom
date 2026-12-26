@@ -218,7 +218,9 @@ function firstPassFinding(
   const isCut = cutTest(plan.dto.design.part)
   const deep = faces.operations.flatMap((op, k) => {
     if (isCut(op) || faces.operations.indexOf(op) < k || !cutsRaw(plan, faces, op, k)) return []
-    const evaluation = evaluateOperation(plan, op, undefined, undefined, undefined, port)
+    // the faces may be those of an equal plan (unheld.ts): the plan's own operation is kept
+    const own = setup.operations.find((o) => o.id === op.id) ?? op
+    const evaluation = evaluateOperation(plan, own, undefined, undefined, undefined, port)
     const { feeds, resetFeeds } = evaluation
     const stepdown = feeds.mapOr(undefined, stepdownOf)
     if (stepdown === undefined) return []

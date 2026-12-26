@@ -14,21 +14,26 @@ import { laserHead } from './laser-marks.fixture'
 import { planOf, rim, step, ui, type Features } from './left-out.fixture'
 import { flat6 } from './plan.fixture'
 import { clamps, queryPlan } from './plan-queries.fixture'
+import { roughTrialSteps } from './rough-suggestion'
 import type { SetupCheckResult } from './setup-check'
 import { tiltedPlan } from './tilted.fixture'
 
-// how often a check ran at once instead of in a task
-const { atOnce } = vi.hoisted(() => ({ atOnce: { count: 0 } }))
+// how often a check ran at once instead of in a task (which trials there are is no check: DF1260)
+const { atOnce } = vi.hoisted(() => ({
+  atOnce: { count: 0 },
+}))
+const { isTrials } = vi.hoisted(() => ({ isTrials: { of: (_: unknown): boolean => false } }))
 vi.mock('../workers/steps', async (original) => {
   const real = await original<typeof import('../workers/steps')>()
   return {
     ...real,
     finish: <T>(work: import('../workers/steps').Stepped<T>): T => {
-      atOnce.count++
+      if (!isTrials.of(work)) atOnce.count++
       return real.finish(work)
     },
   }
 })
+isTrials.of = (work) => work instanceof roughTrialSteps
 afterEach(() => vi.restoreAllMocks())
 
 interface Finding {

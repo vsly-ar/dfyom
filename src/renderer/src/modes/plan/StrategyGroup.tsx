@@ -755,7 +755,13 @@ function CycleField({
   onChange: (cycle: string | null) => void
 }): React.JSX.Element {
   const fits =
-    toolType === undefined ? [] : toolType === 'drill' ? ['simple', 'peck', 'chipBreak'] : ['helix']
+    toolType === undefined
+      ? []
+      : toolType === 'drill'
+        ? ['simple', 'peck', 'chipBreak']
+        : toolType === 'chamferMill'
+          ? ['simple']
+          : ['helix']
   const names = s.choices['cycle']!
   const options = fits.map((c) => ({ value: c, label: names[c] ?? c }))
   if (value !== '' && !fits.includes(value))

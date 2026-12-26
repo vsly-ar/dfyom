@@ -41,6 +41,8 @@ import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
 import { shapeCentre } from '../design/anchor'
+import { dfmTool } from '../design/tool-choice'
+import { SPOT_ANGLE, SPOT_NEEDS_V_BIT, spotFit, spotWallUnfit, V_BIT_ON_HOLE } from '../design/spot'
 import { STICKOUT_CLEARANCE, type UsableStickout } from './workholding/envelope'
 
 export const PLAN_WARNING_CODES = [
@@ -314,6 +316,10 @@ function belowTop(table: SurfaceTable, id: string): number {
   return table.get(id).mapOr(0, (e) => -e.faceZ.toNumber())
 }
 
+/** The plan's rule of a spot's failed fit rule: `spotAngle`, `spotDiameter`, … (DF1294). */
+const spotRule = (rule: string): string =>
+  rule === 'reach' ? rule : `spot${rule[0]!.toUpperCase()}${rule.slice(1)}`
+
 /** The tool checks of the table (docs/modes/plan-v0.1.md#tool-assignment-and-checks). */
 export function toolFindings(
   i: ToolCheckInput,
@@ -331,6 +337,8 @@ export function toolFindings(
     i.bevelRough === 'rough' || i.ops.some((o) => o.kind === 'chamfer' && o.stepdown.isSome())
   // EB6: a fillet is cut by a corner rounding end mill (one ring) or a ball end mill (levels)
   const fillet = i.ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined)
+  // DF1294: a spot is a V-bit's plunge
+  const spots = i.ops.some((o) => o.kind === 'drilling' && o.bottom === 'spot')
   const types: readonly ToolType[] = stepped
     ? ['flatEndMill']
     : fillet
@@ -338,7 +346,11 @@ export function toolFindings(
       : i.ownFloor === true
         ? ['flatEndMill', 'bullNoseEndMill']
         : TOOL_TYPES_FOR[kind]
-  if (!types.includes(tool.type)) {
+  if (kind === 'drilling' && spots !== (tool.type === 'chamferMill')) {
+    const unfit = spots ? SPOT_NEEDS_V_BIT : V_BIT_ON_HOLE
+    add('tool', 'toolType', unfit.detail, { toolType: tool.type, ...numeric(unfit.values) })
+    return out
+  } else if (!spots && !types.includes(tool.type)) {
     add(
       'tool',
       'toolType',
@@ -415,6 +427,18 @@ export function toolFindings(
       }
       case 'drilling': {
         const hole = op.diameter.canonical
+        if (op.bottom === 'spot') {
+          const spot = {
+            diameter: hole,
+            angle: op.pointAngle.mapOr(SPOT_ANGLE, (q) => q.canonical),
+          }
+          // the reach is judged below, with the stickout the plan uses
+          const { reach: _, ...v } = dfmTool(tool)
+          const unfit = spotFit(v, spot) ?? spotWallUnfit(v, spot, i.recesses?.get(op.id))
+          if (unfit !== undefined)
+            add('tool', spotRule(unfit.rule), unfit.detail, numeric(unfit.values))
+          break
+        }
         const through = op.bottom === 'through'
         // a through hole over material an earlier setup cleared: what is left below `on` (DF61)
         const left = through ? i.throughDepths?.get(op.id) : undefined

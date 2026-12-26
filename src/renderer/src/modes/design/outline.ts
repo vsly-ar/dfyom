@@ -776,6 +776,8 @@ export function operationOutline(
         anchor: CENTRE_ANCHOR,
         diameter: op.diameter,
       }
+      // DF1294: a spot shows its size at the surface
+      if (op.bottom === 'spot') return place(face, [shapeLoop(circle, face.w)])
       const bottom =
         op.bottom === 'through' || op.depth.isNone()
           ? through

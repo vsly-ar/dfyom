@@ -183,6 +183,25 @@ function loopBox(l: Loop): Bounds2 | undefined {
   return b ?? undefined
 }
 
+/**
+ * The same per element, as `[x0, y0, x1, y1]` one after the other: on an outline of hundreds of
+ * arcs nearly every element is out of reach, and an arc's exact answer takes several arctangents.
+ */
+const elementBoxes = new WeakMap<Loop, Float64Array>()
+
+function boxesOf(l: Loop): Float64Array {
+  let out = elementBoxes.get(l)
+  if (out === undefined) {
+    out = new Float64Array(4 * l.elements.length)
+    for (const [i, e] of l.elements.entries()) {
+      const b = chainBounds([e])!
+      out.set([b.min[0], b.min[1], b.max[0], b.max[1]], 4 * i)
+    }
+    elementBoxes.set(l, out)
+  }
+  return out
+}
+
 /** Slack of the box tests (mm): `POSITION_EPSILON` (on-loop tolerance) plus float noise. */
 const BOX_MARGIN = POSITION_EPSILON + 1e-6
 
@@ -216,7 +235,15 @@ export function closestOnChains(chains: readonly Loop[], p: Vec2): Closest | und
       const b = loopBox(c)
       if (b !== undefined && boxDistance(b, p) > best.distance + BOX_MARGIN) return
     }
+    const boxes = boxesOf(c)
     c.elements.forEach((e, ei) => {
+      if (best !== undefined) {
+        const k = 4 * ei
+        const dx = Math.max(boxes[k]! - p[0], 0, p[0] - boxes[k + 2]!)
+        const dy = Math.max(boxes[k + 1]! - p[1], 0, p[1] - boxes[k + 3]!)
+        const far = best.distance + BOX_MARGIN
+        if (dx * dx + dy * dy > far * far) return
+      }
       const q = elementClosest(e, p)
       const d = Math.hypot(p[0] - q[0], p[1] - q[1])
       if (best === undefined || d < best.distance)
@@ -232,7 +259,18 @@ export function closestOnChains(chains: readonly Loop[], p: Vec2): Closest | und
  */
 export function windingNumber(l: Loop, p: Vec2): number {
   let total = 0
-  for (const e of l.elements) total += sweptAngle(e, p)
+  const boxes = boxesOf(l)
+  for (const [i, e] of l.elements.entries()) {
+    // off an arc's box `p` is not between it and its chord: it sweeps what the chord does
+    const k = 4 * i
+    const off =
+      e.kind === 'arc' &&
+      (p[0] < boxes[k]! - BOX_MARGIN ||
+        p[0] > boxes[k + 2]! + BOX_MARGIN ||
+        p[1] < boxes[k + 1]! - BOX_MARGIN ||
+        p[1] > boxes[k + 3]! + BOX_MARGIN)
+    total += off ? angleBetween(p, e.a, e.b) : sweptAngle(e, p)
+  }
   return Math.round(total / (2 * Math.PI))
 }
 
@@ -268,8 +306,20 @@ function sweptAngle(e: Element, p: Vec2): number {
 
 /** Whether `p` lies within `eps` of the loop. */
 export function onLoop(l: Loop, p: Vec2, eps = POSITION_EPSILON): boolean {
-  const c = closestOnChains([l], p)
-  return c !== undefined && c.distance <= eps
+  const boxes = boxesOf(l)
+  const reach = eps + BOX_MARGIN
+  return l.elements.some((e, i) => {
+    const k = 4 * i
+    if (
+      p[0] < boxes[k]! - reach ||
+      p[0] > boxes[k + 2]! + reach ||
+      p[1] < boxes[k + 1]! - reach ||
+      p[1] > boxes[k + 3]! + reach
+    )
+      return false
+    const q = elementClosest(e, p)
+    return Math.hypot(p[0] - q[0], p[1] - q[1]) <= eps
+  })
 }
 
 /** Whether `p` lies in the region; points on its boundary (within `POSITION_EPSILON`) count. */

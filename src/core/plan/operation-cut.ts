@@ -62,7 +62,7 @@ export function operationBase(plan: LoadedPlan, op: EvaluatedOperation): Operati
 export interface OperationCut {
   readonly sctx: StrategyContext
   readonly strategy: ResolvedStrategy
-  /** DF679: the walls around its chamfers; absent for other kinds. */
+  /** DF679: the walls around its chamfers and spots; absent for other kinds. */
   readonly recesses: ChamferRecesses | undefined
   /** A witness mark's depth (mm). */
   readonly markDepth: number | undefined
@@ -84,7 +84,9 @@ export function operationCut(
   },
 ): OperationCut {
   const { settings, stored, aid, setup, ops, kind } = base
-  const recesses = kind === 'chamfer' && aid === undefined ? planRecesses(plan, port) : undefined
+  const spots = ops.some((o) => o.kind === 'drilling' && o.bottom === 'spot')
+  const recesses =
+    (kind === 'chamfer' || spots) && aid === undefined ? planRecesses(plan, port) : undefined
   // DF886: what the cuts before each chamfer leave its tip
   const tipRooms = kind === 'chamfer' && aid === undefined ? planTipRooms(plan, port) : undefined
   const edges = knownEdgesOf(plan.dto)

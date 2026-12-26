@@ -35,6 +35,8 @@ import type { Reliefs } from './reliefs'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
 import { slopeFall } from './slope-depth'
+import { spotDiameter } from './spot'
+import { CHAMFER_MILL_ANGLE } from '../library/tool.dto'
 import type { Vec2 } from '../geometry/model'
 import { slotCoversOpening, STOCK_TOP, SurfaceTable, type SurfaceEntry } from './surfaces'
 import { floorStart } from './floor-start'
@@ -579,12 +581,17 @@ export function operationIssues(
     }
     case 'drilling': {
       c.positive(op.diameter, 'diameter')
-      const usesDepth = op.bottom !== 'through'
+      const spot = op.bottom === 'spot'
+      const usesDepth = op.bottom !== 'through' && !spot
       c.check(
         usesDepth === op.depth.isSome(),
         'depth',
         usesDepth ? 'required' : 'notForBottom',
-        usesDepth ? `is required for a ${op.bottom} bottom` : 'is not used for a through hole',
+        usesDepth
+          ? `is required for a ${op.bottom} bottom`
+          : spot
+            ? 'is not stored for a spot: its diameter at the surface is its size'
+            : 'is not used for a through hole',
       )
       if (usesDepth && op.depth.isSome()) {
         const depth = op.depth.unwrap()
@@ -603,12 +610,54 @@ export function operationIssues(
                 ),
           )
       }
-      const point = op.bottom === 'drillPoint'
+      if (spot && op.pointAngle.isSome()) {
+        const angle = op.pointAngle.unwrap().canonical
+        const { min, max } = CHAMFER_MILL_ANGLE
+        const inRange = angle >= min && angle <= max
+        c.check(inRange, 'pointAngle', 'range', `must be between ${min}° and ${max}°`, {
+          min,
+          max,
+          actual: angle,
+        })
+        if (inRange && on !== undefined && op.diameter.canonical > 0) {
+          const below = on.faceZ
+            .add(
+              on.plane === undefined
+                ? T.exact
+                : table.extentUnder(
+                    on,
+                    [op.center[0].exact.toNumber(), op.center[1].exact.toNumber()],
+                    op.diameter.canonical / 2,
+                  ),
+            )
+            .toNumber()
+          const deepest = spotDiameter(below, angle)
+          c.check(
+            op.diameter.canonical < deepest,
+            'diameter',
+            'aboveStockBottom',
+            `the spot's tip must end above the stock bottom: at most Ø${round3(deepest)} mm`,
+            { max: deepest, actual: op.diameter.canonical },
+          )
+        }
+        if (plane !== undefined && op.on === plane)
+          c.check(
+            ops
+              .slice(0, index)
+              .some((o) => o.kind === 'facing' && o.on === plane && o.region === undefined),
+            'on',
+            'planeSpotFaced',
+            `face ${plane} first: a spot is measured from the surface the V-bit meets`,
+            { plane },
+          )
+        break
+      }
+      const point = op.bottom === 'drillPoint' || spot
       c.check(
         point === op.pointAngle.isSome(),
         'pointAngle',
         point ? 'required' : 'notForBottom',
-        point ? 'is required for a drillPoint bottom' : 'is only used for a drillPoint bottom',
+        point ? `is required for a ${op.bottom} bottom` : 'is only used for a drillPoint bottom',
       )
       if (point && op.pointAngle.isSome()) {
         const a = op.pointAngle.unwrap()
@@ -1187,6 +1236,7 @@ export function edgeBreakFaces(edge: Operation, before: readonly Operation[]): s
 function chamferEdgeWhyNot(edge: Operation | undefined): string {
   if (edge?.kind === 'facing') return ' (a facing has no edge)'
   if (edge?.kind === 'chamfer') return ' (not another chamfer)'
+  if (edge?.kind === 'drilling') return ' (a spot is a cone itself: make it larger instead)'
   if (edge?.kind === 'line')
     return ' (a Line along one straight line or arc without levels; Shape mode: not yet)'
   return ''

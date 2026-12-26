@@ -12,9 +12,16 @@
 // docs/conventions/inspector-layout.md#per-inspector-target-layout
 import { useEffect, useState } from 'react'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
-import { namedIds, type FieldKind } from '../../../../core/design/operation'
+import { fieldContext, namedIds, type FieldKind } from '../../../../core/design/operation'
 import { partIssueText } from '../../../../core/design/issue-text'
-import type { OperationDTO, PartDTO, ProfileSkinDTO } from '../../../../core/design/part.dto'
+import {
+  DRILL_BOTTOMS,
+  type OperationDTO,
+  type PartDTO,
+  type ProfileSkinDTO,
+} from '../../../../core/design/part.dto'
+import { SPOT_ANGLE, spotDepth } from '../../../../core/design/spot'
+import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { derivedLength } from '../../../../core/design/hole'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { Rational } from '../../../../core/quantity/rational'
@@ -411,7 +418,7 @@ export function OperationFields({
               />
               <Field label={t.bottom} info={tips.bottom} readOnly={ctx.readOnly}>
                 <Select
-                  options={(['through', 'flat', 'drillPoint'] as const).map((b) => ({
+                  options={DRILL_BOTTOMS.map((b) => ({
                     value: b,
                     label: t.bottoms[b],
                   }))}
@@ -421,7 +428,7 @@ export function OperationFields({
                     ctx.send(
                       {
                         bottom,
-                        ...(bottom !== 'through' && op.depth === undefined
+                        ...(bottom !== 'through' && bottom !== 'spot' && op.depth === undefined
                           ? { depth: op.diameter.source }
                           : {}),
                       },
@@ -430,7 +437,8 @@ export function OperationFields({
                   }
                 />
               </Field>
-              {op.bottom !== 'through' ? (
+              {op.bottom === 'spot' ? <SpotDepthField ctx={ctx} /> : null}
+              {op.bottom !== 'through' && op.bottom !== 'spot' ? (
                 <ParamField
                   ctx={ctx}
                   path="depth"
@@ -440,12 +448,13 @@ export function OperationFields({
                   icon="depth"
                 />
               ) : null}
-              {op.bottom === 'drillPoint' ? (
+              {op.bottom === 'drillPoint' || op.bottom === 'spot' ? (
                 <ParamField
                   ctx={ctx}
                   path="pointAngle"
                   stepKind="angle"
-                  label={t.pointAngle}
+                  label={op.bottom === 'spot' ? t.spotAngle : t.pointAngle}
+                  {...(op.bottom === 'spot' ? { info: tips.spotAngle } : {})}
                   kind="angle"
                   icon="chamfer"
                 />
@@ -1375,6 +1384,56 @@ function AnchorField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elemen
 }
 
 /** One quantity parameter: stored value, commit = one update command, warnings and errors here. */
+/**
+ * A spot's depth, its other size (DF1294): shown from the diameter and its V-bit's cone; a commit
+ * sends `depth` and the core stores the diameter it gives.
+ */
+function SpotDepthField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
+  const { op, part } = ctx
+  if (op.kind !== 'drilling') return null
+  const depth = spotDepthOf(op, part)
+  const parsed =
+    depth === undefined
+      ? undefined
+      : Quantity.parse(lengthSource(depth, ctx.units), fieldContext('length', ctx.units))
+  return (
+    <QuantityInput
+      label={t.depth}
+      kind="length"
+      defaultUnit={defaultUnit('length', ctx.units)}
+      value={parsed?.isOk() === true ? parsed.unwrap() : undefined}
+      onCommit={(q, gesture) => ctx.send({ depth: q.source }, 'depth', gesture)}
+      onCancelGesture={ctx.cancelGesture}
+      stepKind="small"
+      stepKey="drilling.spotDepth"
+      info={tips.spotDepth}
+      illustration={<FieldIcon name="depth" />}
+      messages={ctx.errors
+        .filter((e) => e.path === 'depth')
+        .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text }))}
+      readOnly={ctx.readOnly}
+    />
+  )
+}
+
+/** The tip's depth below the surface (mm); undefined when the V-bit's flat tip is as wide. */
+function spotDepthOf(
+  op: Extract<OperationDTO, { kind: 'drilling' }>,
+  part: DesignPart,
+): number | undefined {
+  const diameter = quantityOf(op.diameter)?.canonical
+  const angle = op.pointAngle === undefined ? SPOT_ANGLE : quantityOf(op.pointAngle)?.canonical
+  if (diameter === undefined || angle === undefined) return undefined
+  const snap = op.tool?.kind === 'specific' ? part.doc.snapshots[op.tool.snapshotId] : undefined
+  const tool = snap?.values as { type?: unknown; tipDiameter?: QuantityDTO } | undefined
+  const tip =
+    tool?.type === 'chamferMill' && tool.tipDiameter !== undefined
+      ? (quantityOf(tool.tipDiameter)?.canonical ?? 0)
+      : 0
+  const depth = spotDepth(diameter, angle, tip)
+  return depth > 0 ? depth : undefined
+}
+
 export function ParamField({
   ctx,
   path,

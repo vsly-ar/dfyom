@@ -340,7 +340,8 @@ export function moveFindings(
       message: `${label(c.planOperationId)}: ${KIND_WORD[c.kind]} passes ${mm(c.gap)} mm from ${itemName(h, c.itemId)}`,
       planOperationId: c.planOperationId,
       rule: c.kind,
-      params: params(c),
+      // DF1415: dismissed for one item, it still comes for another
+      params: { ...params(c), scope: findingScope([nameToken(c.itemId)]) },
     })
   return out
 }

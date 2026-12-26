@@ -15,6 +15,7 @@ import { chamferRecess, toGeometryInput } from '../design/geometry-input'
 import { alreadyCutOperations } from '../design/already-cut'
 import { chamferEdgeKind, type Operation } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
+import { spotWalls } from '../design/spot'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from '../geometry/2d/traps'
@@ -40,6 +41,7 @@ import { asCutRemovals, asCutTops, asCutUnplaced } from './as-cut'
 import { plannedCutter } from './line-tools'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
+import { withoutHolding } from './unheld'
 import type { ChamferRecesses } from './strategy'
 import type { EarlierCuts } from '../toolpath/requests/waste'
 import { tipRoomsOf, type TipRooms } from './tip-room'
@@ -102,7 +104,9 @@ export const wholePlan = (plan: LoadedPlan): LoadedPlan => whole.get(plan) ?? pl
 
 const notCut = new WeakMap<LoadedPlan, ReadonlySet<string>>()
 
-function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
+function derived(held: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
+  // DF1260: nothing here depends on the workholding; a view without cuts is its own
+  const plan = truth === undefined && !notCut.has(held) ? withoutHolding(held) : held
   let byPort = memo.get(plan)
   if (byPort === undefined) memo.set(plan, (byPort = new Map()))
   let out = truth === undefined ? byPort.get(port) : undefined
@@ -276,8 +280,8 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
 }
 
 /**
- * The walls around every chamfer: what the operations before it in the design left, of them only
- * those the plan machines `before` it; a groove as wide as the plan's tool on its Line.
+ * The walls around every chamfer and spot: what the operations before it in the design left, of them
+ * only those the plan machines `before` it; a groove as wide as the plan's tool on its Line.
  */
 function recessesOf(
   plan: LoadedPlan,
@@ -289,6 +293,11 @@ function recessesOf(
   const out = new Map<string, ChamferRecess>()
   input.operations.forEach((g, i) => {
     const op = ops.find((o) => o.id === g.id)
+    // DF1294: a spot's V-bit passes the same walls
+    const beside = spotWalls(g, input.operations.slice(0, i), input.stock, (id) =>
+      before({ id }, g),
+    )
+    if (beside !== undefined) out.set(g.id, beside)
     if (g.kind !== 'chamfer' || op === undefined) return
     const slot = isWallChamfer(g) ? wallSlot(plan, op) : undefined
     const placed =

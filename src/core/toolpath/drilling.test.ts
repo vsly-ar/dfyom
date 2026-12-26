@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generateDrilling, HELIX_PLUNGE_FRACTION, tipLength } from './drilling'
 import type { DrillingOperation, DrillMove, Toolpath } from './model'
-import { drill, drillingInput, endMill } from './testing/fixtures'
+import { chamferMill, drill, drillingInput, endMill } from './testing/fixtures'
 import { Heightmap, steps } from './testing/oracles'
 import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
@@ -94,6 +94,44 @@ describe('generateDrilling', () => {
     )
     expect(through).toMatchObject({ cycle: 'chipBreak', peck: 3, back: 0.5 })
     expect(through.bottom).toBeCloseTo(-20.5 - tip, 12)
+  })
+
+  describe('a spot with a V-bit (DF1294)', () => {
+    const vBit = (tipDiameter = 0.2, angle = 90) => chamferMill(6, angle, tipDiameter)
+    const SIMPLE = { cycle: 'simple', breakthrough: 0.5 } as const
+    const spot = (
+      diameter: number,
+      tool = vBit(),
+      strategy: Parameters<typeof drillingInput>[3] = SIMPLE,
+    ) =>
+      generateDrilling(
+        drillingInput(
+          stock,
+          hole({ kind: 'drillPoint', depth: 0, pointAngle: 90 }, diameter),
+          tool,
+          strategy,
+        ),
+      )
+
+    it('plunges once, to where the cone is as wide as the spot at the surface', () => {
+      const m = drillMove(spot(2.2))
+      expect(m).toMatchObject({ at: [15, 15], top: -0.5, cycle: 'simple', feed: 150 })
+      // (2.2 − 0.2) / 2 / tan 45°, no breakthrough
+      expect(m.bottom).toBeCloseTo(-1.5, 12)
+      expect(drillMove(spot(6)).bottom).toBeCloseTo(-3.4, 12)
+    })
+
+    it('refuses what the cone cannot cut', () => {
+      expect(spot(6.5).isErr()).toBe(true)
+      expect(spot(1, vBit(1)).isErr()).toBe(true)
+      expect(spot(2, vBit(0, 60)).isErr()).toBe(true)
+      expect(spot(2, vBit(), { cycle: 'peck', peckDepth: 1, breakthrough: 0.5 }).isErr()).toBe(true)
+      // a drill has no depth to go to, a V-bit no through hole
+      expect(spot(6, drill(6)).isErr()).toBe(true)
+      expect(
+        generateDrilling(drillingInput(stock, hole({ kind: 'through' }), vBit(), SIMPLE)).isErr(),
+      ).toBe(true)
+    })
   })
 
   /** Full turns of a descending helix. */
