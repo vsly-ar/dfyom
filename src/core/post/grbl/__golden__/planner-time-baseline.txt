@@ -70,5 +70,5 @@ quick-cut-outline-flat                             40.4     0.3      41.4     2.
 quick-cut-outline-vbit                             26.8     1.0      28.3     5.4     1.6       3     28.3      0.0
 quick-cut-peck                                      7.0     0.4       8.2    16.5     9.9       0      8.2      0.0
 quick-cut-surface                                  33.6     0.7      38.1    13.5    11.0       0     38.1      0.0
-setup-bottom                                      413.9     1.8     426.4     3.0     2.6       7    426.2      0.0
+setup-bottom                                      414.9     1.8     427.6     3.1     2.6       7    427.4      0.0
 setup-right-rot90                                  72.5     1.0      74.0     2.1     0.8       1     73.9      0.2

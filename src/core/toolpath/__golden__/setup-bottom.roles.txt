@@ -182,6 +182,7 @@ pass rough
   line approach
   line ramp
   line ramp
+  line ramp
   line cut
   arc link
   line link
@@ -201,6 +202,7 @@ pass rough
   line link
   line ramp
   line ramp
+  line ramp
   line cut
   arc link
   line link
@@ -218,6 +220,7 @@ pass rough
   line cut
 pass rough
   line link
+  line ramp
   line ramp
   line ramp
   line cut

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { line, type Loop } from '../geometry/2d/model'
 import { hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { depthAllowed, materialCheck, materialField } from './material-check'
 import type { PocketInput, PocketStrategy, Toolpath } from './model'
 import { generatePocket, ringOffsets, ringsBesideSlot } from './pocket'
 import { generateRegionPocket } from './region-pocket'
@@ -117,12 +118,12 @@ describe('the middle of a narrow pocket (AD3)', () => {
     // each lap of the tool's centre: 2 × (length + width − 2 × (R + allowance)), less the corners
     const lap = (w: number) => 2 * (50 - 6.4 + (w - 6.4))
     // as wide as the tool and its allowance: one pass from end to end
-    for (const w of [6.05, 6.3]) expect(levelLength(rectangle(50, w, 3).tp)).toBeLessThan(50 + 24)
+    for (const w of [6.05, 6.3]) expect(levelLength(rectangle(50, w, 3).tp)).toBeLessThan(50 + 34)
     // one lap reaches across: nothing before it but the ramp along it
     for (const w of [7, 8]) expect(levelLength(rectangle(50, w, 3).tp)).toBeLessThan(lap(w) + 24)
     // the slot, then the lap
     for (const w of [9, 10, 11])
-      expect(levelLength(rectangle(50, w, 3).tp)).toBeLessThan(50 - w + lap(w) + 28)
+      expect(levelLength(rectangle(50, w, 3).tp)).toBeLessThan(50 - w + lap(w) + 38)
   })
 
   it('leaves nothing uncut, whatever the width, the stepover and the allowance', () => {
@@ -167,6 +168,21 @@ describe('the middle of a narrow pocket (AD3)', () => {
       expect(pocketRapids(tp, at)).toEqual([])
       expect(pocketDeepCuts(tp, at)).toEqual([])
     }
+  })
+
+  it('no roughing move is measured deeper than a level by the check of the export (DF691)', () => {
+    const deep: string[] = []
+    for (const width of WIDTHS)
+      for (const stepover of [0.25, 0.4, 0.65])
+        for (const length of [width + 8, width + 30]) {
+          const { tp } = rectangle(length, width, 3, { stepover, entry: 'ramp', depth: 4 })
+          const rough = { ...tp, passes: tp.passes.filter((p) => p.kind === 'rough') }
+          const field = materialField([80, 40], [0, 0], [rough], 4)
+          const op = { tool, toolpath: rough, measure: true }
+          const max = materialCheck(field, [op]).unwrap().deepest!.get(0)!.max
+          if (max > depthAllowed(1)) deep.push(`${width} ${stepover} ${length}: ${max}`)
+        }
+    expect(deep).toEqual([])
   })
 
   it('an L and a pocket with an island, cut by the region generator, leave nothing either', () => {

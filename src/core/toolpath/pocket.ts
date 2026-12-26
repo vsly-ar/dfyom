@@ -241,12 +241,35 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const entryFrom = (here: Vec2 | undefined): Vec2 => {
     if (entry === 'helix') return helixStart
     if (entry === 'plunge') return c
-    if (slot !== undefined) {
-      const far = (p: Vec2) => (here === undefined ? 0 : Math.hypot(p[0] - here[0], p[1] - here[1]))
-      return far(slot[1]) < far(slot[0]) ? slot[1] : slot[0]
-    }
     if (rampRing === undefined) return rampA
     return here === undefined ? firstRingStart! : ringClosest(rampRing, here)!.point
+  }
+  /**
+   * AD3: how a level enters the middle slot: down over a stretch at the end nearer to `here`, an odd
+   * number of legs of at least D, so that the last one ends at `near`, and from there the slot to
+   * `far` cleans the wedge. Starting off the end, a level never turns back on the spot into what
+   * the last one has just cut: the export's depth check reads the stock a little behind the tool.
+   */
+  const slotEntry = (
+    [a, b]: readonly [Vec2, Vec2],
+    here: Vec2 | undefined,
+    drop: number,
+  ): { readonly start: Vec2; readonly legs: Seg[]; readonly near: Vec2; readonly far: Vec2 } => {
+    const away = (p: Vec2) => (here === undefined ? 0 : Math.hypot(p[0] - here[0], p[1] - here[1]))
+    const [near, far] = away(b) < away(a) ? [b, a] : [a, b]
+    const length = drop / Math.tan((st.rampAngle * Math.PI) / 180)
+    const most = Math.floor(length / tool.diameter + 1e-9)
+    let n = Math.max(1, most % 2 === 0 ? most - 1 : most)
+    if (length / n > 2 * half + 1e-9) n += 2
+    const leg = Math.min(2 * half, Math.max(tool.diameter, length / n))
+    const share = leg / (2 * half)
+    const start: Vec2 = [near[0] + (far[0] - near[0]) * share, near[1] + (far[1] - near[1]) * share]
+    const legs = Array.from({ length: n }, (_, i): Seg =>
+      i % 2 === 0
+        ? { kind: 'line', from: start, to: near }
+        : { kind: 'line', from: near, to: start },
+    )
+    return { start, legs, near, far }
   }
   const rampAllowed = order.slice(order.indexOf(st.entry)).includes('ramp')
   /**
@@ -288,7 +311,8 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     const here = first ? undefined : xyOf(b.position!)
     // (AD3: a middle slot is cut at every level, so its own entry is taken)
     const stay = here === undefined ? undefined : slot ? 'link' : stayDown(here, previous, z)
-    const entryStart = entryFrom(here)
+    const into = slot === undefined ? undefined : slotEntry(slot, here, previous - z)
+    const entryStart = into?.start ?? entryFrom(here)
     // the first ring where the entry went along it, and the pose the middle slot ends in
     let entered: Seg[] | undefined
     let from: { o: number; pose: Pose } | undefined
@@ -318,23 +342,15 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       for (const s of slope(Array<Seg>(turns).fill(circle), previous, z))
         b.seg(s, helixFeed, 'ramp')
       for (const s of flat([circle], z)) b.seg(s, helixFeed, 'cut') // flatten the helix floor
-    } else if (slot !== undefined) {
-      // AD3: down and back within a leg at the slot's start, then the slot once, whole
-      const end = entryStart === slot[0] ? slot[1] : slot[0]
-      const u: Vec2 = [(end[0] - entryStart[0]) / (2 * half), (end[1] - entryStart[1]) / (2 * half)]
-      const length = (previous - z) / tan
-      const pairs = Math.max(1, Math.ceil(length / (4 * half) - 1e-9))
-      const leg = Math.min(2 * half, Math.max(tool.diameter, length / (2 * pairs)))
-      const turn: Vec2 = [entryStart[0] + u[0] * leg, entryStart[1] + u[1] * leg]
-      const pair: Seg[] = [
-        { kind: 'line', from: entryStart, to: turn },
-        { kind: 'line', from: turn, to: entryStart },
-      ]
+    } else if (into !== undefined) {
       b.line(at(entryStart, previous), cutting.plungeRate, 'approach')
-      for (const s of slope(Array.from({ length: pairs }, () => pair).flat(), previous, z))
-        b.seg(s, feed, 'ramp')
-      b.line(at(end, z), feed, 'cut')
-      from = { o: m, pose: { at: end, t: u } }
+      for (const x of slope(into.legs, previous, z)) b.seg(x, feed, 'ramp')
+      b.line(at(into.far, z), feed, 'cut')
+      const u: Vec2 = [
+        (into.far[0] - into.near[0]) / (2 * half),
+        (into.far[1] - into.near[1]) / (2 * half),
+      ]
+      from = { o: m, pose: { at: into.far, t: u } }
     } else if (rampRing !== undefined) {
       // AD3: down along the innermost ring, whose whole lap from there cleans the ramp's wedge
       const p = ringClosest(rampRing, entryStart)!

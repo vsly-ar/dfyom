@@ -177,12 +177,13 @@ pass floor
   rapid 2 -4.5 10
 
 toolpath planOp-21 tool snapshot-9 S18000
-stats cut 246.3745 rapid 41.3005 s 24.1389
+stats cut 258.7693 rapid 41.3005 s 25.3611
 pass rough
-  rapid 30 45 10
-  rapid 30 45 1.5
-  line 30 45 -0.5 F200
-  line 30 54.5406 -1 F800
+  rapid 30 51.3604 10
+  rapid 30 51.3604 1.5
+  line 30 51.3604 -0.5 F200
+  line 30 45 -0.8333 F800
+  line 30 51.3604 -1.1667 F800
   line 30 45 -1.5 F800
   line 30 55 -1.5 F800
   arc 29.9769 55.1423 -1.5 c 29.55 55 ccw F800
@@ -200,8 +201,9 @@ pass rough
   line 30 56.8 -1.5 F1200
   line 29.1 56.8 -1.5 F1200
 pass rough
-  line 30 55 -1.5 F800
-  line 30 45.4594 -2 F800
+  line 30 48.6396 -1.5 F800
+  line 30 55 -1.8333 F800
+  line 30 48.6396 -2.1667 F800
   line 30 55 -2.5 F800
   line 30 45 -2.5 F800
   arc 30.0231 44.8577 -2.5 c 30.45 45 ccw F800
@@ -219,8 +221,9 @@ pass rough
   line 30 43.2 -2.5 F1200
   line 30.9 43.2 -2.5 F1200
 pass rough
-  line 30 45 -2.5 F800
-  line 30 54.5406 -3 F800
+  line 30 51.3604 -2.5 F800
+  line 30 45 -2.8333 F800
+  line 30 51.3604 -3.1667 F800
   line 30 45 -3.5 F800
   line 30 55 -3.5 F800
   arc 29.9769 55.1423 -3.5 c 29.55 55 ccw F800
