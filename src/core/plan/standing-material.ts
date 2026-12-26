@@ -28,7 +28,7 @@ import type { MarginSide } from '../toolpath/slope-finish'
 import type { MaterialStanding } from '../toolpath/standing-material'
 import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
-import { findingScope, placeToken } from './finding-key'
+import { findingScope, gradedToken, placeToken } from './finding-key'
 import type { FloorData } from './floor-target'
 import type { PlanOperationInput } from './inputs'
 import { maxOf, minOf } from '../../shared/long-arrays'
@@ -268,6 +268,10 @@ export function standingMessage(
   return `the ${pass} leaves material up to ${left}, within the tool's reach`
 }
 
+/** How many times the height has doubled (mm; steps at 0.93, 1.87, 3.73: off the round heights). */
+const doublings = (height: number): string =>
+  String(Math.floor(Math.log2(Math.max(height, 0.1)) + 0.1))
+
 /** The plan finding (and the export's warning) of what stands. */
 export function standingFinding(
   setupId: string,
@@ -285,7 +289,10 @@ export function standingFinding(
     params: {
       setupId,
       ...standingParams(s),
-      scope: findingScope(s.patches.map(([lo, hi]) => placeToken([...lo, ...hi]))),
+      // SF3: twice as high is another finding, a little more is not
+      scope: findingScope(
+        s.patches.map(([lo, hi]) => gradedToken(placeToken([...lo, ...hi]), doublings(s.height))),
+      ),
     },
   }
 }
