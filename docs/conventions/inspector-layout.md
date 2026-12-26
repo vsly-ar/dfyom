@@ -144,7 +144,7 @@ Unit = the display unit in a mm project. "Range" is the typical range in practic
 | Plan feeds                | Stepover                                                           | mm                |     | 0.5–6          | `small`                              | D                         |
 | Setup                     | Clearance, Retract, Clamp height                                   | mm                |     | 2–30           | `depth` (no cap)                     | S + D                     |
 | Setup / alignment         | Work zero X/Y, aid point X/Y, aid size, Inset                      | mm                |     | ±stock         | `xy`                                 | S                         |
-| Workholding               | Margin, clamp length/width, centre X/Y                             | mm                |     | 5–100          | `xy`                                 | S                         |
+| Workholding               | Margin, clamp length/width, centre X/Y, block corner X/Y           | mm                |     | 5–100          | `xy`                                 | S                         |
 | Z reference               | Touch-off X/Y                                                      | mm                |     | 0–stock        | `xy`                                 | D                         |
 | Library tool              | Diameter, Corner radius, Tip Ø, Shank                              | mm                |     | 0.5–25         | `small`                              | S (shank)                 |
 | Library tool              | Flute length, Max and Min stickout, Overall length                 | mm                |     | 5–80           | `xy`                                 | S                         |

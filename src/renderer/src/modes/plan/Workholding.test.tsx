@@ -541,6 +541,61 @@ describe('Workholding in the setup inspector', () => {
     await expectNoAxeViolations()
   })
 
+  it('places a block by its left-front corner, kept when its size changes (DF1431)', async () => {
+    const block = { kind: 'block', center: ['-15', '30'], length: '20', width: '10', top: '8' }
+    const screw = { kind: 'screw', center: ['-10', '50'], headDiameter: '8', top: '4' }
+    const t = await renderInspector(async (s, planId) => {
+      const setupId = s.plan(planId).setups[0]!.id
+      await s.run('plan.workholding.set', { planId, setupId, items: [block, screw] })
+      await s.run('plan.setup.update', { planId, setupId, zero: { at: ['20', '10'] } })
+    })
+    const row = () => within(t.section()).getByRole('button', { name: /^Block 1/ })
+    await t.user.click(row())
+    const fields = within(t.section()).getByRole('group', { name: 'Item Block 1' })
+    const input = (name: string) => within(fields).getByLabelText(name, { selector: 'input' })
+    const enter = async (name: string, value: string) => {
+      await t.user.clear(input(name))
+      await t.user.type(input(name), `${value}{Enter}`)
+    }
+    const sent = () =>
+      (t.callsOf('plan.workholding.set').at(-1) as { items: Record<string, unknown>[] }).items[0]
+    expect(input('Corner X')).toHaveValue('-25 mm')
+    expect(input('Corner Y')).toHaveValue('25 mm')
+    expect(input('Corner X')).toHaveAccessibleDescription(/The block's left-front corner/)
+    expect(within(fields).queryByLabelText('Centre X', { selector: 'input' })).toBeNull()
+    expect(row()).toHaveTextContent('corner X-25 Y25 20 x 10 top Z8')
+
+    // an entered corner stores the centre; the other axis stays as typed
+    await enter('Corner X', '-30')
+    await waitFor(() =>
+      expect(sent()).toEqual({ id: 'wh1', kind: 'block', center: ['-20 mm', '30'] }),
+    )
+    await waitFor(() => expect(input('Corner X')).toHaveValue('-30 mm'))
+
+    // a new length or width moves the centre, not the corner
+    await enter('Length', '40')
+    await waitFor(() => expect(sent()).toMatchObject({ length: '40', center: ['-10 mm', '30'] }))
+    await waitFor(() => expect(row()).toHaveTextContent('corner X-30 Y25 40 x 10 top Z8'))
+    expect(input('Corner X')).toHaveValue('-30 mm')
+    await enter('Width', '16')
+    await waitFor(() => expect(sent()).toMatchObject({ width: '16', center: ['-10 mm', '33 mm'] }))
+    await waitFor(() => expect(row()).toHaveTextContent('corner X-30 Y25 40 x 16 top Z8'))
+
+    // from the work zero (20, 10)
+    await t.user.click(within(fields).getByRole('radio', { name: 'Work zero' }))
+    await waitFor(() => expect(input('Corner X')).toHaveValue('-50 mm'))
+    expect(input('Corner Y')).toHaveValue('15 mm')
+    await enter('Corner Y', '20')
+    await waitFor(() => expect(sent()).toMatchObject({ center: ['-10 mm', '38 mm'] }))
+    await expectNoAxeViolations()
+
+    // a screw keeps its centre
+    await t.user.click(within(t.section()).getByRole('button', { name: /^Screw/ }))
+    const own = within(t.section()).getByRole('group', { name: /^Item Screw/ })
+    expect(within(own).getByLabelText('Centre X', { selector: 'input' })).toHaveValue('-30 mm')
+    expect(within(own).queryByLabelText('Corner X', { selector: 'input' })).toBeNull()
+  })
+
   it('drags a toe clamp along its edge in the plan scene: snapped, one set on release (X2-6)', async () => {
     const t = await renderInspector(async (s, planId) => {
       const setupId = s.plan(planId).setups[0]!.id
