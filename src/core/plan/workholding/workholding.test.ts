@@ -10,7 +10,7 @@ import { facingRegion, keepOutRegion } from '../../toolpath/keep-out'
 import { generateRegionPocket } from '../../toolpath/region-pocket'
 import { expectUndoRedo, planSetup } from '../plan.fixture'
 import { checkWorkholding, type CheckOperation } from './check'
-import { itemIssues, itemSummary, nextItemId, type ResolvedItem } from './items'
+import { blockCorner, itemIssues, itemSummary, nextItemId, type ResolvedItem } from './items'
 import {
   effectiveClearance,
   footprintBounds,
@@ -215,6 +215,31 @@ describe('items (WH-A)', () => {
     expect(itemSummary(toe('vMin', 125), 'mm')).toBe('front X125 grip 10 top Z12')
     expect(itemSummary(toe('vMin', 125), 'in')).toBe('front X4.921 grip 0.394 top Z0.472')
     expect(nextItemId(['wh1', 'wh7', 'x'])).toBe('wh8')
+  })
+
+  it('gives a block by its left-front corner, of the box around a turned one (DF1431)', () => {
+    const block = {
+      id: 'b',
+      name: 'Block 1',
+      kind: 'block' as const,
+      center: [-15, 30] as const,
+      length: 20,
+      width: 10,
+      rotation: 0,
+      top: 8,
+    }
+    expect(blockCorner(block)).toEqual([-25, 25])
+    expect(itemSummary(block, 'mm')).toBe('corner X-25 Y25 20 x 10 top Z8')
+    expect(itemSummary(block, 'mm', [5, -5])).toBe('corner X-30 Y30 20 x 10 top Z8')
+    // the corner is the obstacle's own leftmost X and frontmost Y, whatever the turn
+    for (const rotation of [0, 30, 90, 135, -45, 200]) {
+      const turned = { ...block, rotation }
+      const { footprint } = itemPrisms(turned, STOCK)[0]!
+      if (footprint.kind !== 'polygon') throw new Error('a block is a polygon')
+      const [x, y] = blockCorner(turned)
+      expect(x).toBeCloseTo(Math.min(...footprint.points.map((p) => p[0])), 9)
+      expect(y).toBeCloseTo(Math.min(...footprint.points.map((p) => p[1])), 9)
+    }
   })
 })
 

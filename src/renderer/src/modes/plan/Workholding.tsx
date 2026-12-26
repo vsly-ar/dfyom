@@ -11,7 +11,8 @@
 // item renamed in place in its row (R12), a kind mark per base and surface type (R2), a text-only
 // "Arrange automatically" (R4) and its result line under the buttons (R13). DF125: an open toe
 // clamp, screw or block reads its X/Y from the stock corner or the work zero and its heights from
-// the stock top or bottom (`workholding-from.ts`; stored values unchanged). Hardening DF198 BH4:
+// the stock top or bottom (`workholding-from.ts`; stored values unchanged); DF1431: a block's X/Y
+// are its left-front corner, kept when its length or width changes. Hardening DF198 BH4:
 // with a bed hole pattern on the plan's machine copy, Add › Bolt in a bed hole (a screw with
 // `hole`, the free hole nearest the stock's front-left corner) and a bed bolt's Hole (a select by
 // label and a pick in the view, `bedHolePick`) with its position on the bed and the stock instead
@@ -28,6 +29,7 @@ import type { BedHole } from '../../../../core/library/bed'
 import { freeBedHole, offBedSide } from '../../../../core/plan/workholding/bed-bolts'
 import { deviceLabel } from '../../../../core/plan/workholding/devices'
 import {
+  blockHalfExtents,
   defaultMargin,
   EDGES,
   itemSummary,
@@ -76,6 +78,7 @@ import {
   type HelpTip,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
+import { lengthSource as exactLength } from '../design/reference-view'
 import { allows, loadedPlanOf, setupZeroOf, snapshotName, type PlanStale } from './model'
 import { SketchView } from '../../viewport/SketchView'
 import { clampSection, type ClampSectionPart } from './clamp-section'
@@ -785,6 +788,8 @@ function ItemFields({
     resolvedMm?: number,
     /** BH4: a derived value's (i) instead of the reference's, and its chip. */
     derived?: { info: string; chip?: string },
+    /** DF1431: what else the new size changes (a block's centre, so that its corner stays). */
+    along?: (mm: number) => object,
   ) => {
     const icon = SIZE_ICON[param]
     const offset = offsetOf(axis)
@@ -805,7 +810,9 @@ function ItemFields({
           {...(info === undefined ? {} : { info })}
           illustration={icon === undefined ? undefined : <FieldIcon name={icon} />}
           messages={messages(param)}
-          onCommit={(q, gesture) => onCommit({ [param]: storedSource(q, offset, units) }, gesture)}
+          onCommit={(q, gesture) =>
+            onCommit({ [param]: storedSource(q, offset, units), ...along?.(q.canonical) }, gesture)
+          }
           onCancelGesture={onCancelGesture}
         />
         {derived?.chip === undefined ? null : (
@@ -819,13 +826,15 @@ function ItemFields({
   const centre = (
     c: readonly [Parameters<typeof quantityOf>[0], Parameters<typeof quantityOf>[0]],
     at: readonly [number, number] | undefined,
+    /** DF1431: a block's half extents, its fields then give the left-front corner. */
+    half?: readonly [number, number],
   ) => {
-    const [ox, oy] = [offsetOf('x'), offsetOf('y')]
-    const info = fromInfo('x')
+    const [ox, oy] = [offsetOf('x') + (half?.[0] ?? 0), offsetOf('y') + (half?.[1] ?? 0)]
+    const info = half === undefined ? fromInfo('x') : planTip('measuredFrom', m.cornerInfo[from.xy])
     return (
       <>
         <QuantityInput
-          label={m.centerX}
+          label={half === undefined ? m.centerX : m.cornerX}
           stepKind="xy"
           kind="length"
           dense
@@ -841,7 +850,7 @@ function ItemFields({
           onCancelGesture={onCancelGesture}
         />
         <QuantityInput
-          label={m.centerY}
+          label={half === undefined ? m.centerY : m.cornerY}
           stepKind="xy"
           kind="length"
           dense
@@ -1024,12 +1033,31 @@ function ItemFields({
     }
     case 'block': {
       const block = resolved?.kind === 'block' ? resolved : undefined
+      /** The centre that keeps the left-front corner at the new size (DF1431). */
+      const keepCorner = (size: { length?: number; width?: number }) => {
+        if (block === undefined) return {}
+        const was = blockHalfExtents(block)
+        const now = blockHalfExtents({ ...block, ...size })
+        const axis = (i: 0 | 1) => {
+          const moved = now[i] - was[i]
+          // an axis the size does not touch keeps its entry as typed
+          return Math.abs(moved) < 1e-6
+            ? item.center[i].source
+            : exactLength(block.center[i] + moved, units)
+        }
+        return { center: [axis(0), axis(1)] }
+      }
       return (
         <>
           {measuredFrom}
-          {centre(item.center, block?.center)}
-          {length('length', m.length, item.length)}
-          {length('width', m.width, item.width)}
+          {/* without the stock the item has no size in mm yet: no corner to show */}
+          {block === undefined ? null : centre(item.center, block.center, blockHalfExtents(block))}
+          {length('length', m.length, item.length, undefined, undefined, undefined, (mm) =>
+            keepCorner({ length: mm }),
+          )}
+          {length('width', m.width, item.width, undefined, undefined, undefined, (mm) =>
+            keepCorner({ width: mm }),
+          )}
           {length('top', m.top, item.top, 'z', block?.top)}
         </>
       )
