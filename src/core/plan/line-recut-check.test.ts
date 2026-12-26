@@ -44,7 +44,8 @@ const cutter = (name: string, type: string, d: string, more: object = {}) => ({
 })
 const V60 = cutter('V-bit 60', 'chamferMill', '6', { angle: deg('60'), fluteLength: len('6') })
 const V30 = cutter('V-bit 30', 'chamferMill', '6', { angle: deg('30'), fluteLength: len('12') })
-const BALL = cutter('Ball 4', 'ballEndMill', '4')
+// relieved: 2 mm of flutes end at the ball's equator, where a Ø 4 shank meets the level above (DF1436)
+const BALL = cutter('Ball 4', 'ballEndMill', '4', { shankDiameter: len('3') })
 const FLAT = cutter('Flat 5', 'flatEndMill', '5')
 
 interface Cut {

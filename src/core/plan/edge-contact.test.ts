@@ -16,7 +16,7 @@ import { programCuts, sweptStock } from '../toolpath/testing/stock-oracle'
 import { toolProfile } from '../toolpath/tool-profile'
 import { CELL, SIZE } from './bevel-program.fixture'
 import { mill } from './chamfer-recut.fixture'
-import { planOf, type Features } from './left-out.fixture'
+import { planOf, ui, type Features } from './left-out.fixture'
 import { flat6 } from './plan.fixture'
 
 const bit = (d: number, angle: number, flutes: number) => ({
@@ -119,6 +119,58 @@ describe('beside metal an operation left (DF1418)', () => {
     )
     const setupId = p.d.doc.plans[p.planId]!.setups[0]!.id
     expect(contact(expectOk(await p.exportedSetup(setupId)).text).rapid).toBeLessThan(0.05)
+  })
+})
+
+// Doc: docs/modes/safe-links.md#the-shank-of-an-end-mill-df1436
+describe('an end mill deeper than its flutes (DF1436)', () => {
+  /** A plan cut with a Ø 6 mill of 8 mm flutes and a shank `shank` wide; the rule that stops it. */
+  const refused = async (features: Features, shank: string) => {
+    const short = { ...flat6(), name: 'Short', fluteLength: len('8'), shankDiameter: len(shank) }
+    const p = await planOf(features, {
+      mill: false,
+      tools: [{ ...short, overallLength: len('90') }],
+    })
+    const setup = p.d.doc.plans[p.planId]!.setups[0]!
+    const all = expectOk(p.d.query('library.tool.list', {}, ui)).value as {
+      items: { id: string; name: string }[]
+    }
+    const tool = all.items.find((t) => t.name === 'Short')!.id
+    for (const o of setup.operations)
+      await p.run('plan.tool.assign', { planOperationId: o.id, toolLibraryItemId: tool })
+    await p.evaluate()
+    await p.generate()
+    const e = await p.exportedSetup(setup.id)
+    return e.isErr() ? e.unwrapErr().issues?.[0]?.rule : undefined
+  }
+  const deep: [string, object] = [
+    'pocket',
+    { depth: '12', shape: rect(50, 30, 40, 24, 4), on: 'stock.top' },
+  ]
+  /** A Line on its floor whose edge goes `into` mm into the wall. */
+  const beside = (into: number): Features => [
+    deep,
+    [
+      'line',
+      {
+        on: 'pocket1.floor',
+        paths: [{ segment: { start: [String(33 - into), '26'], end: [String(33 - into), '34'] } }],
+        depth: '2',
+      },
+    ],
+  ]
+
+  it('is refused where its shank would run in the wall', async () => {
+    expect(await refused(beside(0.5), '6')).toBe('cutIntoMaterial')
+  })
+
+  it('a slimmer shank goes past, a wider one is the holder check’s', async () => {
+    expect(await refused(beside(0.3), '5')).toBeUndefined()
+    expect(await refused(beside(0.3), '8')).toBe('holderStock')
+  })
+
+  it('a wall it only touches is no contact', async () => {
+    expect(await refused(beside(0), '6')).toBeUndefined()
   })
 })
 

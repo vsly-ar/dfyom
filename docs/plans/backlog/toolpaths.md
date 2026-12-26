@@ -204,12 +204,6 @@ Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#optimize-op6)
 
 Found in the review of DF1121 (2026-12-26), on main too: an adaptive pocket that overlaps an earlier, smaller one gets no toolpath: `region2d.offset` refuses an arc whose ends are 0.0004 mm apart in radius ("an arc does not lie on one circle around its centre"). 40 × 30 at (35, 30), then 50 × 36 at (60, 30), corner radius 4, 8 mm deep (the second also at 4 mm), block 120 × 60 × 12; the other order generates. It fails safe, with the hint to change a size by 0.01 mm. Recommended: rebuild such arcs of the seed region from their ends before the offset.
 
-### DF1436
-
-The check at the tool's edge (DF1418) asks about the shank of V-bits only. Beside a wall deeper than the listed flutes an end mill's shank can rub at its rim without a finding. Not measured yet. Recommended: replay deep pockets and profiles with short flutes first, then ask the same question for end mills where it finds contact.
-
-Doc: [safe-links.md](../../modes/safe-links.md#the-shank-at-the-tools-edge-df1418)
-
 ### DF1437
 
 The generator knows the finished part only, not what an earlier operation left (a slope too narrow for its tool, a floor left in steps). 33 of 544 made-up bevels beside slopes are refused by the material check for it, and so are bevels cut by the cone's side alone. It fails safe. Recommended: give the generator the stock the operations before it leave, so that it ends the ring sooner or adds a level.
@@ -227,18 +221,6 @@ Doc: [safe-links.md](../../modes/safe-links.md#rapids-at-the-tools-edge-df1388)
 Follow-up of alpha TP1 (2026-12-26): a pocket barely wider than its tool lifts between levels now, but its depth per level is not capped in metal, as the peck of a hole is.
 
 Doc: [plan-v0.1.md](../../modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1)
-
-### DF1450
-
-Found with alpha SL1 (2026-12-26): 1.30 mm with a Ø6 ball at 5 mm depth, since `src/core/toolpath/requests/decor.ts` insets only the contact radius. The overcut check stops the export.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
-### DF1455
-
-Suspected while building alpha SL1 (2026-12-26), not measured.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
 ### DF1460
 
@@ -263,6 +245,12 @@ Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1468
+
+Measured with DF1436 (2026-12-26): the material check of 50 pockets takes 10.6 instead of 4.8 s when all are deeper than 3 mm flutes, 3.1 instead of 2.3 s for 30 pockets deeper than 6 mm flutes.
+
+Doc: [safe-links.md](../../modes/safe-links.md#the-shank-of-an-end-mill-df1436)
 
 ### KI1
 

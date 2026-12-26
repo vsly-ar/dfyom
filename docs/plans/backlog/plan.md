@@ -144,18 +144,6 @@ Follow-up of alpha SF4 (2026-12-26): entered values over twice the suggestion wa
 
 Doc: [feeds-speeds.md](../../architecture/feeds-speeds.md#entered-values-far-above-the-suggestion-sf4)
 
-### DF1451
-
-Found with alpha DIR1 (2026-12-26): they keep out of each other's frames only. The overcut check stops the export.
-
-Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
-
-### DF1452
-
-Found with DF918 (2026-12-26): Design warns and the overcut check stops the export, but the toolpath is not kept out.
-
-Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
-
 ### DF1456
 
 Side-face cuts and region facings; the piece's plan does not say it. Found with alpha SL4 (2026-12-26).

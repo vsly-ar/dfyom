@@ -169,10 +169,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1447](backlog/plan.md#df1447) · S3 · Plan · later · A drill's entered peck depth is not compared with a suggestion
 
-- [DF1451](backlog/plan.md#df1451) · S2 · Plan · alpha 1 · Parts planned together do not keep out of each other's copies
-
-- [DF1452](backlog/plan.md#df1452) · S2 · Plan · alpha 1 · Plan does not keep a user-plane cut out of a neighbour's frame
-
 - [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
 
 - [DF1462](backlog/plan.md#df1462) · S1 · Plan · alpha 1 · A flat cut designed into a neighbour part is stopped by nothing
@@ -271,17 +267,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1434](backlog/toolpaths.md#df1434) · S3 · Toolpaths · alpha 5, if there is room · An adaptive pocket over an earlier, smaller one gets no toolpath
 
-- [DF1436](backlog/toolpaths.md#df1436) · S2 · Toolpaths · alpha 1, measure first · An end mill's shank above its flutes is read 1 mm inside its radius only
-
 - [DF1437](backlog/toolpaths.md#df1437) · S3 · Toolpaths · open · Bevels beside stock an earlier operation left are refused, not planned around
 
 - [DF1438](backlog/toolpaths.md#df1438) · S3 · Toolpaths · open · A refusal beside a slope no tool fits says that a later operation cuts it
 
 - [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
-
-- [DF1450](backlog/toolpaths.md#df1450) · S2 · Toolpaths · alpha 1 · A texture pass on a closed region cuts into the wall
-
-- [DF1455](backlog/toolpaths.md#df1455) · S2 · Toolpaths · alpha 1, measure first · On a framed part a sloped clearing may stop at the frame and leave the ball full-depth waste
 
 - [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
 
@@ -290,6 +280,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1464](backlog/toolpaths.md#df1464) · S3 · Toolpaths · later · A sloped facing leaves the ball a deep sliver where a closed side meets the stock's edge
 
 - [DF1465](backlog/toolpaths.md#df1465) · S3 · Toolpaths · alpha 1, check first · A texture on a facing may keep only its contact radius from clamps
+
+- [DF1468](backlog/toolpaths.md#df1468) · S3 · Toolpaths · later · The shank check is slow where many pockets are much deeper than the flutes
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 

@@ -288,7 +288,7 @@ The field has 0.5 mm cells and travel is read 1 mm inside the tool's radius (Foo
   - a setup whose **earlier operation cannot be generated** (`earlierUnknown`);
   - after an **earlier run** of a unit that is cut again: at the places its as-cut claim or old bevel or groove covers and 1 mm around them; the whole setup when the mark does not say where the old cut is, or without the 2D port.
 - **Said in the export:** `plan.export` returns `edgeRapidsNote` with the reason when any of these held a rapid back (`rimGap` of `exportPlan`). No warning: nothing is wrong with the program.
-- **Not covered:** an uneven raw top (the stock counts from the nominal one); fed moves (TV-2; a V-bit's shank is [asked](#the-shank-at-the-tools-edge-df1418)); the way of the first rapid after a tool change (its start is unknown, only its end is read).
+- **Not covered:** an uneven raw top (the stock counts from the nominal one); fed moves (TV-2; the shank of a [V-bit](#the-shank-at-the-tools-edge-df1418) and an [end mill](#the-shank-of-an-end-mill-df1436) is asked); the way of the first rapid after a tool change (its start is unknown, only its end is read).
 - **Tests:** `rim-check.test.ts`; `plan/rim-check.test.ts` exports a tiled plan with a clip that does not see what stands beside a seam, as before DF1346: a replay finds no rapid in stock, and without the pass the export refuses; it compares the rapids the check is asked about with those in the exported gCode.
 
 ### The shank at the tool's edge (DF1418)
@@ -298,7 +298,20 @@ The cutting height above is read 1 mm inside the radius too, so a V-bit's shank 
 - **The shank** starts where the listed flutes end: the cone's height and what the flute length goes on above the cone (`fluteHeight`). Stock beside the flutes is cut, so it is no contact.
 - **What counts:** stock at least 0.05 mm inside the radius, as for rapids, that stands more than 0.1 mm over the flutes (0.17 mm for a 60° V-bit, whose cuts are that much steeper). The generator keeps the shank clear by a field of 0.1 mm cells ([edge-chamfers.md](edge-chamfers.md#room-in-levels)), so lower slivers would refuse bevels it made with room.
 - **Finding:** `cutIntoMaterial`, as for a contact further in. Silent where the stock is not known from moves, as the rapids at the edge.
-- **V-bits only.** Of an end mill the flute length is still read 1 mm inside the radius: beside a wall deeper than its flutes that is a rule of its own.
+- **Tests:** `rim-check.test.ts`, `plan/edge-contact.test.ts`.
+
+### The shank of an end mill (DF1436)
+
+An end mill whose flutes are shorter than the cut had the same gap: a Line on a pocket's floor whose edge cuts 0.5 mm into the wall ran 3 mm of shank through uncut stock, and only the `shankRub` warning of the deep pocket itself said anything. The question above is now asked for flat, bull nose and ball end mills too, on every fed move that takes the flutes' end below the stock's top.
+
+- **The shank** starts at the flute length, whatever the tip's shape.
+- **As wide as the cutter** (or of unknown diameter): asked at the cutter's edge. A wall the tool made itself touches the shank but does not stand in it: no contact here. [`shankRub`](plan-v0.1.md#reach-and-rigidity-warnings-hardening-df73-df75) still warns.
+- **Narrower:** asked at the shank's own edge, so a relieved shank goes past.
+- **Wider:** not asked. The [holder check](tool-holder.md#holder-against-the-stock) refuses it, with its margin.
+- **A ball** cuts a level narrower than itself until the next one is a radius deeper. Its flutes must reach its radius and one level, or its shank pushes through what the level above left: a Ø 4 ball with 2 mm flutes in 1.2 mm levels meets 0.7 mm of it.
+- **Straight down** counts as well, a drilling cycle's strokes included.
+- **Finding:** `cutIntoMaterial`, an error, with `fluteLength`. It says to use longer flutes or to cut that stock first. A slope finish gets no [Add margin](sloped-floor.md#add-margin-df891) for it.
+- **Not asked:** drills and tapered ball or corner rounding mills; and where the [stock is not known from moves](#rapids-at-the-tools-edge-df1388).
 - **Tests:** `rim-check.test.ts`, `plan/edge-contact.test.ts`.
 
 ### Standing material (DF1115)
