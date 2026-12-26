@@ -197,7 +197,7 @@ export async function exitCriteriaSplitFlow(
   let pieces = 0
   let setups = 0
   /** The level split's second piece was renamed (its name stays through later splits). */
-  let ring = false
+  let ring: string | undefined
   let shelfPieces: string[] = []
   let tablePieces: string[] = []
   const all: [string, object, string?][] = [
@@ -292,9 +292,19 @@ export async function exitCriteriaSplitFlow(
       ).value
       // every piece on the library board
       expect(r.pieces.map((p) => p.blank)).toEqual(Array(8).fill([200, 100.1, 40]))
-    } else
+    } else {
+      // SP4: another split gives the numbers to other pieces, so their plans and own names go first
+      if (label === 'level-lines' || label === 'level-dowels') {
+        const { plans } = (await ok<{ plans: { id: string }[] }>('plan.list', {})).value
+        for (const { id } of plans) await ok('plan.remove', { planId: id, confirm: true })
+      }
+      if (ring !== undefined) {
+        await ok('design.part.update', { partId: ring, name: 'Enclosure · 2' })
+        ring = undefined
+      }
       r = (await ok<SplitResult>('design.split.set', { partId: splitPart, split, confirm: true }))
         .value
+    }
     expect(r.pieces).toHaveLength(
       label === 'level-lines' || label === 'fit' ? 8 : label === 'table-curve' ? 4 : 2,
     )
@@ -326,7 +336,7 @@ export async function exitCriteriaSplitFlow(
     // a renamed piece keeps its number in the header and adds its name (split parts 4a polish)
     if (label === 'level') {
       await ok('design.part.update', { partId: r.pieces[1]!.partId, name: 'Ring' })
-      ring = true
+      ring = r.pieces[1]!.partId
     }
     for (const piece of r.pieces) {
       const { planId } = (
@@ -361,8 +371,8 @@ export async function exitCriteriaSplitFlow(
         dowelHoles += gcode.match(/Dowel hole \d+/g)?.length ?? 0
         expect(gcode).toContain(`(Stock X ${bl} Y ${bw} Z ${bt} mm`)
         // the header names the piece after the plan (split parts 4a polish; golden for the first)
-        // (a non-default name stays with the number through the second split; comments are ASCII)
-        const renamed = ring && piece.index === 2 && source === 'Enclosure' ? ': Ring' : ''
+        // (comments are ASCII)
+        const renamed = piece.partId === ring ? ': Ring' : ''
         expect(gcode).toContain(
           `(Program: ${plan.name})\n(Piece ${piece.index} of ${r.pieces.length} of ${source.replaceAll(' · ', ' - ')}${renamed})\n`,
         )

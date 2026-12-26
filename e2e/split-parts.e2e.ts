@@ -384,6 +384,9 @@ test('split parts: split the enclosure in the UI; every piece plans and runs @de
     ran++
   }
   expect(ran).toBe(8)
+  // the eighths' plans are not for the halves that take their numbers (SP4): removed first
+  const { plans } = await call<{ plans: { id: string }[] }>('plan.list')
+  for (const { id } of plans) await call('plan.remove', { planId: id, confirm: true })
   // the level joined by dowels (4b-1): the upper piece drills them from its bottom
   await call('design.split.set', {
     partId,

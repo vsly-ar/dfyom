@@ -206,7 +206,12 @@ function keepsPieces(
     ...(theirs.length === 0 ? [] : [`the plans ${names(theirs)}`]),
     ...(named.length === 0 ? [] : [`the names ${names(named)}`]),
   ].join(' and ')
-  const next = theirs.length === 0 ? 'rename those pieces' : 'remove those plans'
+  const next = [
+    ...(theirs.length === 0 ? [] : ['remove those plans']),
+    ...(named.length === 0
+      ? []
+      : ['give those pieces their default name ("<part> · <number>") back']),
+  ].join(' and ')
   return invalid(
     [
       {
