@@ -9,7 +9,6 @@ import { regionArea } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import {
   faceFrame,
-  localStock,
   toPartFrame,
   type Direction,
   type StockSize,
@@ -19,16 +18,13 @@ import { faceRectangle, type FaceRect } from '../geometry/open-sides'
 import { operationFootprint } from '../toolpath/widen-slot'
 import type { Stock } from '../library/stock'
 import { isThroughLine, type Operation, type Part } from './operation'
+import { cutRect, ofTheStock } from './copies-outside'
 import { outline } from './placed'
 import { overlapOf, type Neighbour, type StockRect } from './shared-stock'
 import { frameBox, isWholeStock } from './workpiece'
 
 /** Slack of the containment tests (mm): positions are exact, outlines float64. */
 const EPS = 1e-6
-
-/** Cuts that belong to the stock, not to a part: a whole-face or band facing, an edge chamfer. */
-const ofTheStock = (op: Operation): boolean =>
-  op.kind === 'chamfer' || (op.kind === 'facing' && op.region?.kind !== 'shape')
 
 /** Does the part's outline get cut free: a through outside profile or a cut-off Line? */
 const cutsFree = (op: Operation): boolean =>
@@ -112,8 +108,9 @@ export function frameFindings(
 
 /**
  * The shared-stock findings (stock and part PF5, DF918): `dfm.partsOverlap` (warning, on the part:
- * its frame overlaps another part's on the same stock) and `dfm.cutsOtherPart` (warning, on the
- * operation: what it cuts enters another part's frame). On the top or bottom, what a cut takes is
+ * its frame overlaps another part's on the same stock, or a copy
+ * of that part beside its frame, DIR1) and `dfm.cutsOtherPart` (warning, on the
+ * operation: what it cuts enters another part's frame or copy). On the top or bottom, what a cut takes is
  * its footprint with `region2d` (a pocket's region, a profile's loop with its slot, a hole's disc;
  * else, and for facings and roughing, its bounding box); on a side face, the box it takes into the
  * stock (its outline on the face, down to its depth; through: across the stock). The reach band of
@@ -138,8 +135,13 @@ export function neighbourFindings(
     width: box.width.toNumber(),
   }
   const out: DfmWarning[] = []
+  // DIR1: its frame, then its copies beside it
+  const rects = new Map(neighbours.map((n) => [n, [n.rect, ...(n.copies?.(region2d) ?? [])]]))
   for (const n of neighbours) {
-    const o = overlapOf(own, n.rect)
+    const o = rects
+      .get(n)!
+      .map((r) => overlapOf(own, r))
+      .find((x) => x !== undefined)
     if (o === undefined) continue
     out.push({
       code: 'dfm.partsOverlap',
@@ -153,7 +155,7 @@ export function neighbourFindings(
   for (const g of input.operations) {
     if (g.plane !== undefined) continue
     for (const n of neighbours) {
-      if (!cutEnters(g, input.stock, n.rect, region2d)) continue
+      if (!rects.get(n)!.some((r) => cutEnters(g, input.stock, r, region2d))) continue
       out.push({
         code: 'dfm.cutsOtherPart',
         severity: 'warning',
@@ -176,37 +178,10 @@ function cutEnters(
   rect: StockRect,
   port: Region2dPort | undefined,
 ): boolean {
+  const cut = cutRect(g, stock)
+  if (cut === undefined || overlapOf(cut, rect) === undefined) return false
   const direction = g.direction ?? '+z'
-  const frame = faceFrame(direction, stock)
-  const b = outline(g, stock)
-  const slot =
-    g.kind === 'profile'
-      ? g.side === 'outside'
-        ? g.slotWidth
-        : g.side === 'on'
-          ? g.slotWidth / 2
-          : 0
-      : 0
   const top = direction === '+z' || direction === '-z'
-  // the depth it takes into the stock along the face normal (face frame w, ≤ 0)
-  const local = localStock(direction, stock)
-  const w0 = top ? -local.thickness : Math.max(-local.thickness, sideBottom(g) ?? -Infinity)
-  const xs: number[] = []
-  const ys: number[] = []
-  for (const u of [b.min[0] - slot, b.max[0] + slot])
-    for (const v of [b.min[1] - slot, b.max[1] + slot])
-      for (const w of [0, w0]) {
-        const p = toPartFrame(frame, [u, v, w])
-        xs.push(p[0])
-        ys.push(p[1])
-      }
-  const cut: StockRect = {
-    x: Math.min(...xs),
-    y: Math.min(...ys),
-    length: Math.max(...xs) - Math.min(...xs),
-    width: Math.max(...ys) - Math.min(...ys),
-  }
-  if (overlapOf(cut, rect) === undefined) return false
   if (!top || port === undefined || g.kind === 'facing') return true
   // the footprint, face frame, against the neighbour's frame read in the face frame
   const footprint = operationFootprint(port, g)
@@ -231,28 +206,5 @@ export function rectOnFace(rect: StockRect, direction: Direction, stock: StockSi
     at: [Math.min(...us), Math.min(...vs)],
     length: Math.max(...us) - Math.min(...us),
     width: Math.max(...vs) - Math.min(...vs),
-  }
-}
-
-/** How far a cut on a side face goes (face frame w, < 0); undefined: through (or not known). */
-function sideBottom(g: OperationGeometry): number | undefined {
-  switch (g.kind) {
-    case 'pocket':
-      return g.onZ - g.depth
-    case 'drilling': {
-      const b = g.bottom
-      if (b.kind === 'through') return undefined
-      const tip =
-        b.kind === 'drillPoint' && b.pointAngle < 180
-          ? g.diameter / 2 / Math.tan((b.pointAngle * Math.PI) / 360)
-          : 0
-      return g.onZ - b.depth - tip
-    }
-    case 'profile':
-      return g.depth === undefined ? undefined : -g.depth
-    case 'facing':
-      return -g.depth
-    default:
-      return undefined
   }
 }

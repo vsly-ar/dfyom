@@ -763,14 +763,14 @@ export function SetupPicture({
         )}
         {posed !== undefined
           ? null
-          : partRects.map((r) => {
+          : partRects.map((r, i) => {
               const [x0, y0, x1, y1] = r.rect
               const [cx, cy] = at([(x0 + x1) / 2, (y0 + y1) / 2, 0])
                 .split(',')
                 .map(Number) as [number, number]
               return (
                 <g
-                  key={r.id}
+                  key={`${r.id}.${i}`}
                   data-part-frame={r.left ? undefined : r.id}
                   data-neighbour={r.left ? r.id : undefined}
                 >

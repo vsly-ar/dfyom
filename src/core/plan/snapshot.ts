@@ -64,6 +64,8 @@ export function takeDesignSnapshot(
    * `taken` is their merged part (plan-parts.ts) and `parts` each one's copy.
    */
   partIds?: readonly string[],
+  /** The 2D port the copies of the parts left out are measured with (DIR1). */
+  port?: Region2dPort,
 ): AppResult<{ design: DesignSnapshotDTO; stock: SnapshotDTO; tools: SnapshotDTO[] }> {
   const several = partIds !== undefined && partIds.length > 1
   const record = Object.hasOwn(doc.parts, partId) ? doc.parts[partId] : undefined
@@ -94,7 +96,7 @@ export function takeDesignSnapshot(
     return s?.kind === 'tool' ? [copy(s)] : []
   })
   // PF6 (DF917): the parts on the stock left out keep their frames as keep-outs
-  const others = otherParts(doc, several ? partIds : [partId])
+  const others = otherParts(doc, several ? partIds : [partId], port)
   return Ok({
     design: {
       partId,
@@ -265,11 +267,11 @@ export function planStale(
     ...new Set([
       ...fields,
       ...(stock?.state === 'changed' ? ['stock'] : []),
-      ...(current !== undefined && othersChanged(plan, doc) ? ['others'] : []),
+      ...(current !== undefined && othersChanged(plan, doc, port) ? ['others'] : []),
     ]),
   ].sort()
   const blocker =
-    plan.status === 'draft' && designChanged(plan, doc)
+    plan.status === 'draft' && designChanged(plan, doc, port)
       ? rebuildBlocker(plan, doc, port)
       : undefined
   return {
@@ -352,11 +354,13 @@ function shapeChanged(
  * Whether the current part differs from what the plan took of it: the part record, or the part's
  * stock by value (DF697; a plan's copy updated from the library alone is no change of the part).
  */
-export function designChanged(plan: PlanDTO, doc: ProjectDoc): boolean {
+export function designChanged(plan: PlanDTO, doc: ProjectDoc, port?: Region2dPort): boolean {
   const part = designPart(plan, doc)
   return (
     part !== undefined &&
-    (!sameValue(plan.design.taken, part) || partStockChanged(plan, doc) || othersChanged(plan, doc))
+    (!sameValue(plan.design.taken, part) ||
+      partStockChanged(plan, doc) ||
+      othersChanged(plan, doc, port))
   )
 }
 

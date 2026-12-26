@@ -21,11 +21,14 @@ import { idNumber, PART_ID_STEP, partIndexOf } from '../design/merged-ids'
 import { baseOf, snapshotFromRecord } from '../design/frozen-memo'
 import { frameFromDTO, operationToDTO, partFromDTO, type PartFrame } from '../design/operation'
 import type { CutMarkDTO, OperationDTO, PartDTO, PartFrameDTO } from '../design/part.dto'
-import { partsOnWorkpiece } from '../design/shared-stock'
+import { copiesOutside } from '../design/copies-outside'
+import { partsOnWorkpiece, type StockRect } from '../design/shared-stock'
 import { framePart, workpiecePart } from '../design/workpiece'
+import type { Region2dPort } from '../geometry/2d/port'
 import { NAME_MAX } from '../library/item'
 import { Snapshot } from '../library/snapshot'
 import { Stock } from '../library/stock'
+import { Quantity } from '../quantity/quantity'
 import type { ProjectDoc } from '../project/document'
 import type { PlanDTO, PlanOtherPartDTO, PlanPartDTO } from './plan.dto'
 import { sameValue } from './same-value'
@@ -312,17 +315,42 @@ export function partsToPlan(
   return Ok(parts.includes(partId) ? [partId, ...parts.filter((id) => id !== partId)] : [...parts])
 }
 
-/** The other parts on the shared stock of `partIds` (none on an own stock): keep-outs. */
-export function otherParts(doc: ProjectDoc, partIds: readonly string[]): PlanOtherPartDTO[] {
+/**
+ * The other parts on the shared stock of `partIds` (none on an own stock): keep-outs. Each by its
+ * frame and, DIR1, by a frame of the same id and name for each of its copies outside it.
+ * Doc: docs/plans/proposal-stock-and-part.md#copies-outside-the-frame-dir1
+ */
+export function otherParts(
+  doc: ProjectDoc,
+  partIds: readonly string[],
+  port?: Region2dPort,
+): PlanOtherPartDTO[] {
   const first = Object.hasOwn(doc.parts, partIds[0] ?? '') ? doc.parts[partIds[0]!] : undefined
   if (first?.workpiece === undefined) return []
   return partsOnWorkpiece(doc, first.workpiece)
     .filter((p) => !partIds.includes(p.id))
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      ...(p.frame === undefined ? {} : { frame: copy(p.frame) }),
-    }))
+    .flatMap((p) => {
+      const { id, name } = p
+      return [
+        { id, name, ...(p.frame === undefined ? {} : { frame: copy(p.frame) }) },
+        ...copiesOutside(doc, p, port).map((r) => ({ id, name, frame: frameOfRect(r) })),
+      ]
+    })
+}
+
+/** A rectangle of the stock as a frame record, whole µm outwards. */
+function frameOfRect(r: StockRect): PartFrameDTO {
+  const down = (mm: number) => Math.floor(mm * 1000 + 1e-3)
+  const up = (mm: number) => Math.ceil(mm * 1000 - 1e-3)
+  const [x0, y0] = [down(r.x), down(r.y)]
+  const length = (um: number) =>
+    Quantity.parse(String(um / 1000), { kind: 'length', defaultUnit: 'mm' })
+      .unwrap()
+      .toDTO() as PartFrameDTO['size'][0]
+  return {
+    size: [length(up(r.x + r.length) - x0), length(up(r.y + r.width) - y0)],
+    at: [length(x0), length(y0)],
+  }
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -430,9 +458,13 @@ export function designRecords(plan: Pick<PlanDTO, 'design'>, doc: ProjectDoc): P
 }
 
 /** Whether the parts left out on the stock (`design.others`) differ from the design's now. */
-export function othersChanged(plan: Pick<PlanDTO, 'design'>, doc: ProjectDoc): boolean {
+export function othersChanged(
+  plan: Pick<PlanDTO, 'design'>,
+  doc: ProjectDoc,
+  port?: Region2dPort,
+): boolean {
   if (!planPartIds(plan).every((id) => Object.hasOwn(doc.parts, id))) return false
-  return !sameValue(plan.design.others ?? [], otherParts(doc, planPartIds(plan)))
+  return !sameValue(plan.design.others ?? [], otherParts(doc, planPartIds(plan), port))
 }
 
 /**

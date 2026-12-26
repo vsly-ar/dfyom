@@ -15,7 +15,7 @@ import { frameWaste, openFaceFor, openFaceOf, othersNear } from '../toolpath/req
 import { rectOnFace } from './frame-findings'
 import type { Part } from './operation'
 import { outline } from './placed'
-import type { Neighbour } from './shared-stock'
+import { neighbourRects, type Neighbour } from './shared-stock'
 import { partFace } from './workpiece'
 
 /** The open rectangle of each pocket that has one, by operation id. */
@@ -86,6 +86,8 @@ export function pocketSides(
 ): PocketSides {
   const out = new Map<string, FaceRect>()
   if (framed.frame === undefined) return out
+  // DIR1: their copies too
+  const taken = neighbourRects(neighbours, port)
   for (const g of input.operations) {
     if (g.kind !== 'pocket' || g.plane !== undefined || g.slope !== undefined) continue
     const direction: Direction = g.direction ?? '+z'
@@ -102,7 +104,7 @@ export function pocketSides(
         ? { waste: othersNear(own, [face], 0) }
         : openFaceFor(port, pocketRegion(g).region, asked, local)
     if (!opened.waste) continue
-    const others = neighbours.map((n) => rectOnFace(n.rect, direction, input.stock))
+    const others = taken.map((r) => rectOnFace(r, direction, input.stock))
     if (othersNear(own, others, OTHERS_REACH)) continue
     if (g.onZ < -EPS && input.operations.some((o) => 'roughingOf' in o && o.roughingOf === g.id))
       continue

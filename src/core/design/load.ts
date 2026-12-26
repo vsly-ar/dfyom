@@ -8,6 +8,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { PartGeometryInput } from '../geometry/model'
 import { Stock } from '../library/stock'
 import type { ProjectDoc, UnitSystem } from '../project/document'
+import { copiesOutside } from './copies-outside'
 import { enabledPart } from './disabled'
 import { checkFeatures, type FrozenRecords, type LoadedFeature } from './feature'
 import { baseOf, snapshotFromRecord } from './frozen-memo'
@@ -104,7 +105,11 @@ export function loadPart(
     return Err(features.unwrapErr().prefixIssues('parts', partId).withContext(where, { partId }))
   const variables = VariableTable.fromDTO(doc.variables)
   if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
-  const neighbours = neighboursOf(doc, dto, stock.unwrap())
+  const neighbours = neighboursOf(doc, dto, stock.unwrap()).map((n): Neighbour => {
+    const record = baseOf(doc.parts[n.id]!)
+    const { snapshots } = doc
+    return { ...n, copies: (port) => copiesOutside({ snapshots }, record, port) }
+  })
   return Ok({
     variables: variables.unwrap().withFrame(part.unwrap().frame),
     ...(neighbours.length === 0 ? {} : { neighbours }),

@@ -447,7 +447,7 @@ export function createPlan(
   c: BuildContext,
   where: string,
 ): AppResult<PlanDTO> {
-  const taken = takeDesignSnapshot(doc, args.partId, c.now, where, [], args.parts)
+  const taken = takeDesignSnapshot(doc, args.partId, c.now, where, [], args.parts, c.region2d)
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()
   const part = partFromDTO(design.part)
@@ -776,6 +776,7 @@ export function rebuildPlan(
         current.disabled,
         // PF6: the same parts, in the same order (their ids stay)
         current.design.parts === undefined ? undefined : planPartIds(current),
+        c.region2d,
       )
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()

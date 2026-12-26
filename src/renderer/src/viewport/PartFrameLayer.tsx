@@ -41,7 +41,8 @@ export interface PartFrameView {
   readonly grid: number | null
   /** A drag ended with the frame changed: commit it (one undo step); false: refused. */
   readonly onCommit?: (d: FrameDrag) => Promise<boolean> | void
-  /** PF5: the other parts on a shared stock: their names and frames (stock coordinates, mm). */
+  /** PF5: the other parts on a shared stock: their names, frames and, by the same
+   * id, their copies outside them (stock coordinates, mm). */
   readonly neighbours?: readonly {
     readonly id: string
     readonly name: string
@@ -465,8 +466,8 @@ export function PartFrameLayer({
           </span>
         </Html>
       ))}
-      {(view.neighbours ?? []).map((n) => (
-        <group key={n.id}>
+      {(view.neighbours ?? []).map((n, i, all) => (
+        <group key={`${n.id}.${i}`}>
           <Line
             points={topRing(n.rect)}
             segments
@@ -480,15 +481,18 @@ export function PartFrameLayer({
             renderOrder={3}
             raycast={() => undefined}
           />
-          <Html
-            position={[n.rect.x + n.rect.length / 2, n.rect.y + n.rect.width / 2, LIFT]}
-            zIndexRange={[21, 11]}
-            className={styles['frameAnchor']}
-          >
-            <span className={styles['neighbourChip']} data-neighbour={n.id}>
-              {n.name}
-            </span>
-          </Html>
+          {/* DIR1: a part with copies is named once, on its frame */}
+          {all.findIndex((x) => x.id === n.id) !== i ? null : (
+            <Html
+              position={[n.rect.x + n.rect.length / 2, n.rect.y + n.rect.width / 2, LIFT]}
+              zIndexRange={[21, 11]}
+              className={styles['frameAnchor']}
+            >
+              <span className={styles['neighbourChip']} data-neighbour={n.id}>
+                {n.name}
+              </span>
+            </Html>
+          )}
         </group>
       ))}
       {handles

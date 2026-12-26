@@ -673,7 +673,7 @@ const planStatusSet = defineCommand({
     if (status === 'draft') {
       if (hasPlanEdits(plan) && args.discardPlanEdits !== true)
         return needsDiscard(args.planId, where)
-      if (hasPlanEdits(plan) || designChanged(plan, draft as ProjectDoc)) {
+      if (hasPlanEdits(plan) || designChanged(plan, draft as ProjectDoc, ctx.services.region2d)) {
         const rebuilt = rebuild(draft, plan, ctx, where)
         if (rebuilt.isErr()) return rebuilt
         plan = rebuilt.unwrap()
@@ -2590,7 +2590,7 @@ export const planDraftFollow: ApplyHook = {
       // PF6: a change of any part it cuts, or on its shared stock
       const follows =
         [...parts].some((x) => planFollowsPart(plan, draft as ProjectDoc, x)) || plans.has(plan.id)
-      if (follows && designChanged(plan, draft as ProjectDoc)) {
+      if (follows && designChanged(plan, draft as ProjectDoc, ctx.services.region2d)) {
         const rebuilt = rebuild(draft, plan, ctx, where)
         if (rebuilt.isOk()) {
           plan = rebuilt.unwrap()

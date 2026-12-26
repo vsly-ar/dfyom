@@ -58,7 +58,7 @@ describe('shared stock PF5', () => {
     expect(lid.workpiece).toBe(bracket.workpiece)
     expect(lid.stock).toBe(bracket.stock)
     const l = loadPart(s.d.doc, s.lid, 'test').unwrap()
-    expect(l.neighbours).toEqual([
+    expect(l.neighbours).toMatchObject([
       { id: s.partId, name: 'Bracket', rect: { x: 5, y: 10, length: 40, width: 40 } },
     ])
     expect(neighboursOf(s.d.doc, { id: 'x' }, l.stock)).toEqual([])
@@ -205,6 +205,8 @@ describe('shared stock PF5', () => {
       },
     })
     expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([['pocket3', s.lid]])
+    // (left there, that pocket would be Bracket's own place outside its frame, DIR1)
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket3' })
     // an outside profile on Lid's border: its 6 mm slot stays in the 10 mm of waste, a 12 mm one
     // reaches Bracket
     await s.run('design.profile.add', {

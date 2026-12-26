@@ -6,7 +6,9 @@
 // `design.part.add { onStockOf, frame }` (one undo step) and shows the new part.
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf5, docs/conventions/ui.md#part-menu-split-parts-s0
 import { useCallback, useState } from 'react'
-import { freeSpot, frameRectOf } from '../../../../core/design/shared-stock'
+import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import { copiesOutside } from '../../../../core/design/copies-outside'
+import { freeSpot, frameRectOf, neighbourRects } from '../../../../core/design/shared-stock'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -31,6 +33,7 @@ import {
 import styles from './Design.module.css'
 import { defaultUnit, type DesignPart } from './model'
 import { bareLength, NEW_PART_MARGIN, newPartSize } from './part-frame'
+import { useRegion2d } from '../../shell/ShellContext'
 import { useCommand } from './useDesign'
 
 const m = designMessages.stock
@@ -42,10 +45,13 @@ const FRAME_FIELDS = ['frame.size.0', 'frame.size.1', 'frame.at.0', 'frame.at.1'
 
 /**
  * The new part's frame (mm): the shown part's frame size (the stock less the margin when it has
- * none, or when that does not fit beside the others), placed by `freeSpot` beside every frame on
+ * none, or when that does not fit beside the others), placed by `freeSpot` beside every frame and copy (DIR1) on
  * the stock, else at the margin corner (the overlap shows as a finding).
  */
-export function newFrameOnStock(part: DesignPart): {
+export function newFrameOnStock(
+  part: DesignPart,
+  port?: Region2dPort,
+): {
   size: [number, number]
   at: [number, number]
 } {
@@ -55,7 +61,8 @@ export function newFrameOnStock(part: DesignPart): {
   const margin = NEW_PART_MARGIN[part.units]
   const taken = [
     frameRectOf(part.dto, stock),
-    ...(part.loaded!.neighbours ?? []).map((n) => n.rect),
+    ...copiesOutside(part.doc, part.dto, port),
+    ...neighbourRects(part.loaded!.neighbours ?? [], port),
   ]
   const own = part.dto.frame === undefined ? undefined : taken[0]!
   const sizes: [number, number][] = [
@@ -94,7 +101,8 @@ export function SharedStockDialog({
     })
       .ok()
       .unwrap()
-  const [start] = useState(() => newFrameOnStock(part))
+  const port = useRegion2d()
+  const [start] = useState(() => newFrameOnStock(part, port))
   const [name, setName] = useState(partName)
   const [size, setSize] = useState<[Quantity, Quantity]>(() => [q(start.size[0]), q(start.size[1])])
   const [at, setAt] = useState<[Quantity, Quantity]>(() => [q(start.at[0]), q(start.at[1])])
