@@ -87,6 +87,8 @@ export interface Machine {
   waitsForTool?: { n: number; name: string }
   /** DF1234: how far the work zero moved since the stop, on a start that goes on (not a new piece). */
   zeroMoved?: ZeroMoved
+  /** DF1121: an operation before the start that an earlier version of the app cut by another path. */
+  cutChanged?: string
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** The plan's program instead of `TWO_PASSES`. */
@@ -189,7 +191,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       program?: boolean
       file?: string
       from?: string
-      piece?: 'same' | 'new'
+      piece?: 'same' | 'new' | 'cut'
     }
     // DF1238: core's own refusal of the plan as it is now
     const plan = m.plan?.()
@@ -202,6 +204,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
     if (
       airPass === undefined &&
       piece !== 'same' &&
+      piece !== 'cut' &&
       m.pieceStarts?.includes(from ?? fromLine ?? '') === true
     )
       return { ok: false, error: piece === 'new' ? ADVICE : PIECE_UNKNOWN, retryable: false }
@@ -231,6 +234,9 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(m.zeroMoved === undefined || piece === 'new' || (from ?? fromLine) === undefined
         ? {}
         : { zeroMoved: m.zeroMoved }),
+      ...(m.cutChanged === undefined || piece !== 'same'
+        ? {}
+        : { warnings: [{ rule: 'cutChanged', params: { label: m.cutChanged } }] }),
       ...(program === true
         ? {
             program: {

@@ -148,6 +148,8 @@ A plan's toolpaths are made for the plan run in its order: where an operation st
 
 A setup whose operations are all done proves nothing for another start of the same setup: the next start may be a new piece. A run on the virtual machine proves nothing on a real one, nor the other way round.
 
+**By the same toolpath.** An equal key proves the same inputs; that the toolpath made from them is still the one that ran is a check of its own ([below](#the-toolpath-that-ran-hardening-df1121)).
+
 **What the export does.** An operation that is not proven and that the program does not cut first, of this setup or an earlier one, is left out of everything a later one is made from, and the later one is generated again without it (`withoutCutsOf`, `src/core/toolpath/generate.ts`). Not known is the same as not cut.
 
 | An earlier cut sets                                                                                                                                                                                                         | When it is not proven                                                               |
@@ -184,6 +186,36 @@ An operation none of this changes is exported as it is in the full program.
 
 **Names.** A slope's finish is an operation of its own that has its pocket's name; in programs and in Run it is named with its pass ("Pocket 2 · Slope finish").
 
+### The toolpath that ran (hardening DF1121)
+
+Status: **built** (2026-12-24). An update of the app can make another toolpath from the same inputs, because the old one was wrong ([DF1110](sloped-floor.md#beside-an-earlier-cut-df1110)). `cutKeys` cannot see that: until DF1121 an operation the old version cut wrongly stayed proven. So the record keeps, beside the key, what the operation's toolpath cuts (`moves`, `RanMovesSchema` in `src/core/run/ran-moves.ts`), and a start makes the plan's toolpath again and compares (`sameMovesNow`, `moves-now.ts`).
+
+**What is compared** (`cutPath`, `src/core/toolpath/cut-path.ts`): a hash of the moves that take metal, in their order: cuts, plunges, ramps, lead-ins and drilled holes, each stretch from its start, with arcs' centres and directions.
+
+- **Positions at the program's resolution**, three decimals in mm. A value in the middle between two steps always goes the same way, so the last bit of a calculation decides nothing. No ids, names, comments or times: the same moves give the same hash in every process and on every machine.
+- **Not travel, links and lead-outs:** they run where nothing is left to cut, so an update that travels better proves the same cut.
+- **Not feeds, speeds and pecks:** they do not say whether the metal is gone. An edited feed still ends the proof, by `cutKeys`, as before.
+- **The plan's own toolpath**, also when a start past an unproven operation ran [one made without it](#starting-past-an-unfinished-operation-hardening-df691): what is asked is whether the app still makes the same one.
+
+**What keeps the proof.** A restart, a new export or generation, a duplicate of the plan: the same toolpath is made again. The rest is told apart:
+
+| Changed since the run                                                                                                                                                                                        | Compared                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| **Advanced user** switched ([safe-links.md](safe-links.md#nothing-but-the-setup-df1157)), a clamp height stated                                                                                              | The toolpath of the mode it ran in (`trusted`), made beside the plan's own (`ToolpathCache.aside`)         |
+| The cuts before it, with an equal key: a [profile](../architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179) whose air is read after other marks of an earlier run, a chamfer left out since | The path as generated (`path`), not as trimmed after those cuts (`served`, compared while `from` is equal) |
+
+**When it is another one** the operation is not proven, with all its passes, as if it had not been cut; so is one that cannot be generated any more. Nothing is lost: the record stays, and the start goes one of three ways.
+
+- **Allowed**, when nothing would be cut too deep: what follows is made without the operation. The check and the start warn (`plan.check`, rule `cutChanged`, "Cut by an earlier version"), and the pre-flight says "Facing 1 counts as not cut: its toolpath changed with the app" over the checkbox **Everything before this start is cut**.
+- **Refused**, as any start past an unfinished operation; the message gives this reason too, and the checkbox is there.
+- **Vouched for:** the operator looks at the part and ticks the checkbox ([start anyway](#start-anyway-hardening-df1186)). Their word is about the metal, not a toolpath: the new record keeps it without `moves`, so a later update does not ask again.
+
+**Records of before** have no `moves`: their inputs alone prove, as they did, and nothing is said. A job in progress over the update to this version is therefore not refused. The gap stays open for what such a record holds: an operation cut before the update, by a toolpath that this or a later version changes, still counts as finished. The next job adds `moves` only to what it cuts itself, never to what it did not see.
+
+**What it costs.** The first check after a launch makes the toolpaths of the finished operations again, on the toolpath worker; the export that follows finds them made, so the check takes no longer than it did without the comparison. Measured headless on 2026-12-26 (56 operations, 18,000 moves, other work on the machine): 3.8 s for the comparison and 4.1 s for the export after it, against 7.9 s for the export alone. The comparison holds the main process 75 ms at most, the export 3.6 s in one piece, as it did before. Asked again, the comparison takes 1 ms.
+
+**Not covered:** the [already-cut offer](cut-state.md#marking) after a run lists what the run finished, whatever the toolpath is now; the mark is the user's own word.
+
 ### Start anyway (hardening DF1186)
 
 The record cannot know everything: another program or a gCode file cut the operation, the journal is gone, or the plan was edited in a way that changes nothing in the metal. So where a start is refused because an earlier operation is not known to be finished (rule `earlierUnfinished`, or a finding that names one with `after`), the pre-flight and the setup-change prompt show a checkbox: **Everything before this start is cut**.
@@ -197,6 +229,7 @@ The record cannot know everything: another program or a gCode file cut the opera
 
 Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the [edges it breaks](edge-chamfers.md#edges-in-the-plan). A record from an earlier version has the same key without them, so a chamfer it finished would read as not cut.
 
+- **After the part is evaluated.** The check and the start wait for it (`awaitMachinedDoc`): before that the edges are not known, and such a chamfer would read as finished wherever it was cut.
 - **Recognised.** The key without the edges is computed too (`allCutKeys`, `src/core/plan/cut-keys.ts`). It covers the operation, its width and the design before it. When it matches and the bevel is the one the operation's loops give (`EdgeBreakResult.bevel` is `loops`), the earlier version cut the same bevel: the chamfer is proven, and the next record carries it under its new key.
 - **Not the same place.** When the key matches but the edges lie elsewhere (an outline over a step, a side lowered from another face), the earlier version cut in the air or at another height. The chamfer is not proven. The check and the start say so with a warning on it (`plan.edgeBreak`, rule `cutBefore`), so nobody cuts it again unknowingly; marking it as already cut keeps it as it is. With "New piece" nothing is said, nor of a chamfer before the start when [everything before it is said to be cut](#start-anyway-hardening-df1186).
 - **No longer cut.** A chamfer the plan now [leaves out](edge-chamfers.md#chamfers-a-plan-does-not-cut) is not cut again, so nothing is said in Run.

@@ -17,6 +17,7 @@ import {
   operationStatuses,
   type RunOperation,
 } from './operations'
+import { RanMovesSchema, type RanMoves } from './ran-moves'
 
 /** Statuses of the record (docs/modes/run-operations.md#operation-status). */
 export const RECORD_STATUSES = [
@@ -71,6 +72,8 @@ export const RecordEntrySchema = z.object({
   jobId: z.string().max(200).exactOptional(),
   /** Hardening DF691: which cut it was (`cutKeys`), of a plan's operation. */
   cutKey: z.string().max(100).exactOptional(),
+  /** Hardening DF1121: the toolpath it was cut by; absent in records of before. */
+  moves: RanMovesSchema.exactOptional(),
 })
 export type RecordEntry = z.output<typeof RecordEntrySchema>
 
@@ -79,6 +82,8 @@ export const StandsSchema = z.object({
   operationId: z.string().max(200),
   /** Which cut it was (`cutKeys`): proven only while the plan has the same. */
   cutKey: z.string().max(100),
+  /** DF1121: the toolpath it was cut by; absent: not recorded, or the operator's word (DF1186). */
+  moves: RanMovesSchema.exactOptional(),
   ids: z.array(z.string().max(300)).readonly(),
 })
 export type Stands = z.output<typeof StandsSchema>
@@ -232,9 +237,10 @@ function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefin
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000
 
-function entryOf(p: Placed, jobId: string, keys: StartCuts['keys']): RecordEntry {
+function entryOf(p: Placed, jobId: string, cuts: StartCuts | undefined): RecordEntry {
   const { op } = p
-  const cutKey = op.id === undefined ? undefined : keys?.[op.id]
+  const cutKey = op.id === undefined ? undefined : cuts?.keys?.[op.id]
+  const moves = op.id === undefined ? undefined : cuts?.moves?.[op.id]
   return {
     index: p.index,
     ...(op.id === undefined ? {} : { id: op.id }),
@@ -248,6 +254,7 @@ function entryOf(p: Placed, jobId: string, keys: StartCuts['keys']): RecordEntry
     ...(p.last === undefined ? {} : { last: p.last }),
     jobId,
     ...(cutKey === undefined ? {} : { cutKey }),
+    ...(moves === undefined ? {} : { moves }),
   }
 }
 
@@ -286,7 +293,7 @@ export function startRecord(
         ? { ...e, status: 'skipped' as const, progress: 0 }
         : e,
     )
-  for (const p of placed) operations.push(entryOf(p, jobId, cuts?.keys))
+  for (const p of placed) operations.push(entryOf(p, jobId, cuts))
   const first = placed.reduce<number | undefined>(
     (a, p) => (a === undefined || p.index < a ? p.index : a),
     undefined,
@@ -315,6 +322,8 @@ export interface StartCuts {
   readonly stands: readonly Stands[]
   /** The plan's `cutKeys` as streamed, by operation id. */
   readonly keys?: Readonly<Record<string, string>>
+  /** DF1121: the plan's own toolpaths as streamed, by operation id (`PlanExport.ranMoves`). */
+  readonly moves?: Readonly<Record<string, RanMoves>>
   readonly plan?: { readonly planId: string; readonly setupId: string }
   /** It started inside an operation, past the line that one had stopped at. */
   readonly partial?: boolean

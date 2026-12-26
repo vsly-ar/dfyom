@@ -2,7 +2,7 @@
 // (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691).
 import { describe, expect, it } from 'vitest'
 import type { PlanDTO } from '../plan/plan.dto'
-import { continuesAt, earlierCuts } from './earlier-cuts'
+import { continuesAt, earlierCuts, recordedMoves } from './earlier-cuts'
 import {
   recordKey,
   startRecord,
@@ -117,6 +117,82 @@ describe('earlierCuts (DF691)', () => {
     const edited = new Map([['b', { key: 'other', same: false }]])
     expect(earlierCuts(plan(), 's1', open, false, now, older).elsewhere).toBeUndefined()
     expect(earlierCuts(plan(), 's1', r, false, now, edited).elsewhere).toBeUndefined()
+  })
+
+  // docs/modes/run-operations.md#the-toolpath-that-ran-hardening-df1121
+  describe('the toolpath that ran (DF1121)', () => {
+    const by = (path: string) => ({ moves: { path, served: path, from: 'i' } })
+    /** The plan's toolpaths are `now` (path by operation). */
+    const cuts = (r: OperationRecord, now: Record<string, string>) =>
+      earlierCuts(
+        plan(),
+        's1',
+        r,
+        false,
+        keys,
+        undefined,
+        (id, ran) => ran === undefined || ran.path === now[id],
+      )
+    const ids = (c: ReturnType<typeof cuts>) => [...c.proven].sort()
+
+    it('finished by the same one is proven, and carried on with it; by another one it is not', () => {
+      const r = record('s1', [
+        entry(0, 'a', 'done', by('p')),
+        entry(1, 'b', 'done', by('p')),
+        entry(2, 'c', 'stopped', by('p')),
+      ])
+      const got = cuts(r, { a: 'p', b: 'other', c: 'other' })
+      expect(ids(got)).toEqual(['a'])
+      expect(got.stands).toEqual([{ operationId: 'a', cutKey: 'k-a', ...by('p'), ids: ['a'] }])
+      // said of what was finished only
+      expect([...got.changed!]).toEqual(['b'])
+      expect(cuts(r, { a: 'p', b: 'p' }).changed).toBeUndefined()
+      expect(recordedMoves(r, earlierCuts(plan(), 's1', r, false, keys))).toEqual(
+        new Map([
+          ['a', [by('p').moves]],
+          ['b', [by('p').moves]],
+        ]),
+      )
+    })
+
+    it('a record of before has none: its inputs prove, and none is added when carried on', () => {
+      const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'stopped')])
+      const got = cuts(r, { a: 'other' })
+      expect(ids(got)).toEqual(['a'])
+      expect(got.stands).toEqual([{ operationId: 'a', cutKey: 'k-a', ids: ['a'] }])
+      expect(got.changed).toBeUndefined()
+      expect(recordedMoves(r, got).size).toBe(0)
+      const next = startRecord(r, r.key, 'j2', [op(1, 'b')], { kind: 'full' }, 'h', {
+        stands: got.stands,
+        keys: Object.fromEntries(keys),
+        moves: { a: by('q').moves, b: by('q').moves },
+        real: false,
+      })
+      expect(next.stands?.[0]).not.toHaveProperty('moves')
+      expect(next.operations.map((e) => e.moves)).toEqual([undefined, by('q').moves])
+    })
+
+    it('passes cut by two versions: each by its own toolpath; the operator’s word needs none', () => {
+      const passes = (stands: object) =>
+        record(
+          's1',
+          [
+            entry(0, 'a', 'done', { passId: 'a.rough', jobId: 'j0', ...by('old') }),
+            entry(1, 'a', 'done', { passId: 'a.walls', ...by('new') }),
+            entry(2, 'b', 'stopped'),
+          ],
+          { stands: [{ operationId: 'a', cutKey: 'k-a', ids: ['a.rough'], ...stands }] },
+        )
+      const now = { a: 'new' }
+      const split = cuts(passes(by('old')), now)
+      expect(ids(split)).toEqual(['a.walls'])
+      expect([...split.changed!]).toEqual(['a'])
+      // DF1186: said to be cut
+      const said = cuts(passes({}), now)
+      expect(ids(said)).toEqual(['a', 'a.rough', 'a.walls'])
+      expect(said.changed).toBeUndefined()
+      expect(ids(cuts(passes(by('new')), now))).toEqual(['a', 'a.rough', 'a.walls'])
+    })
   })
 
   it('a setup cut in full proves itself for the next setup, not for another start of itself', () => {

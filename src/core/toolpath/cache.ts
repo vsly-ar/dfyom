@@ -17,6 +17,11 @@ export interface ToolpathCache {
   readonly trustSetup: boolean
   /** This cache, its mode fixed as it is now: a generation or an export runs in one mode. */
   pinned(): ToolpathCache
+  /**
+   * DF1121: this cache in the mode `trusted`, to read or generate a toolpath beside the plan's own:
+   * what is stored through it is no plan operation's last toolpath.
+   */
+  aside(trusted: boolean): ToolpathCache
   /** The toolpath generated for `inputHash` (marks it recently used). */
   get(inputHash: string): Toolpath | undefined
   /** Stores a generated toolpath and remembers it as the plan operation's last one. */
@@ -119,12 +124,13 @@ export function createToolpathCache(
     hold(e)
     evict()
   }
+  const keyIn = (trusted: boolean, hash: string) => {
+    const plain = withoutClampsMark(hash)
+    return trusted && plain === hash ? `${plain}:trusted` : plain
+  }
   /** The cache in the mode `trust` gives; `of`: a trusted setup's toolpaths under their own keys. */
   const view = (trust: () => boolean): ToolpathCache => {
-    const of = (hash: string) => {
-      const plain = withoutClampsMark(hash)
-      return trust() && plain === hash ? `${plain}:trusted` : plain
-    }
+    const of = (hash: string) => keyIn(trust(), hash)
     return {
       get trustSetup() {
         return trust()
@@ -132,6 +138,25 @@ export function createToolpathCache(
       pinned() {
         const now = trust()
         return view(() => now)
+      },
+      aside(trusted) {
+        const own = view(() => trusted)
+        return {
+          ...own,
+          trustSetup: trusted,
+          pinned: () => own.aside(trusted),
+          set: (_plan, _id, hash, toolpath) => {
+            failures.delete(keyIn(trusted, hash))
+            put(keyIn(trusted, hash), toolpath)
+          },
+          remember: () => undefined,
+          get bytes() {
+            return store.bytes
+          },
+          get version() {
+            return store.version
+          },
+        }
       },
       get: (hash) => store.get(of(hash)),
       set: (planId, id, hash, toolpath) => store.set(planId, id, of(hash), toolpath),
@@ -153,7 +178,7 @@ export function createToolpathCache(
       clear: () => store.clear(),
     }
   }
-  const store: Omit<ToolpathCache, 'trustSetup' | 'pinned'> = {
+  const store: Omit<ToolpathCache, 'trustSetup' | 'pinned' | 'aside'> = {
     get(inputHash) {
       const e = entries.get(inputHash)
       if (e === undefined) return undefined

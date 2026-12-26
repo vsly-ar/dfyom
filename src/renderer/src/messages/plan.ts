@@ -3101,6 +3101,9 @@ export function findingText(
       }
       if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
         return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
+      // DF1121: finished by a toolpath the plan no longer has
+      if (w.rule === 'cutChanged')
+        return 'The last run cut this by the toolpath of an earlier version of the app; it is another one now, so it counts as not cut. If the cut is right, tick “Everything before this start is cut”. If not, start at this operation.'
       // DF1169: a chamfer beside a slope left in steps: what to do, in one line
       if (w.rule === 'cutIntoMaterial' && typeof p['stepsOf'] === 'string') {
         const slope = `${names === NO_NAMES ? 'The slope beside this edge' : names.planOperation(p['stepsOf'])} still stands in steps`
@@ -3235,6 +3238,7 @@ export const FINDING_TITLES: Readonly<
       // FR2: a size adjustment on a drilled hole (docs/modes/fits.md#bores-fr2)
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
+      cutChanged: 'Cut by an earlier version',
       cutPassMarked: 'Counts as cut',
       cutPassNewPiece: 'Marked as cut on a new piece',
       stickoutRange: 'Stickout out of range',

@@ -23,7 +23,7 @@ import {
   type SetupDTO,
 } from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
-import { machinedDoc } from '../plan/left-out'
+import { awaitMachinedDoc } from '../plan/left-out'
 import { findPlanDTO, loadPlan, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
@@ -54,7 +54,8 @@ import {
   type PlanExportOptions,
 } from '../post/plan-export'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
-import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-cuts'
+import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
+import { sameMovesNow } from './moves-now'
 import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
@@ -1337,23 +1338,29 @@ async function runJobSteps(
 /**
  * DF691: what a start of the setup may count on as cut, from the run's operation record
  * (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691); DF694:
- * nothing on a new piece.
+ * nothing on a new piece; DF1121: nor what another toolpath than the plan's now cut.
  */
-function startCuts(
+async function startCuts(
   stored: ProjectDoc,
   planId: string,
   setupId: string,
   m: MachineService,
   services: Services,
   piece: Piece | undefined,
-): ProvenCuts & {
-  keys: Readonly<Record<string, string>>
-  zeroAt: readonly [number, number]
-} {
-  // RE4: a chamfer that is not cut is nothing to count on
-  const doc = machinedDoc(stored, planId, services)
+  signal: AbortSignal,
+): AsyncAppResult<
+  ProvenCuts & {
+    keys: Readonly<Record<string, string>>
+    zeroAt: readonly [number, number]
+  }
+> {
+  // RE4: a chamfer that is not cut is nothing to count on. Waited for: the first check after a
+  // launch may come before the part is evaluated, and the keys below hold where its edges are (RE7)
+  const machined = await awaitMachinedDoc(stored, planId, services, signal)
+  if (machined.isErr()) return machined
+  const doc = machined.unwrap()
   const plan = doc.plans[planId]
-  if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {}, zeroAt: [0, 0] }
+  if (plan === undefined) return Ok({ ...NOTHING_PROVEN, stands: [], keys: {}, zeroAt: [0, 0] })
   // by the plan as stored: a chamfer left out since the run changes no other operation's cut
   const { keys: all, older } = allCutKeys(stored, planId, services.region2d)
   const has = new Set(
@@ -1361,12 +1368,15 @@ function startCuts(
   )
   const keys = new Map([...all].filter(([id]) => has.has(id)))
   const record = piece === 'new' ? undefined : m.status().operationRecord
-  return {
-    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys, older),
+  const serial = m.target === 'serial'
+  const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
+  const same = await sameMovesNow(stored, planId, recordedMoves(record, byInputs), services, signal)
+  return same.map((sameMoves) => ({
+    ...earlierCuts(plan, setupId, record, serial, keys, older, sameMoves),
     ...(piece === 'cut' ? { all: true as const } : {}),
     keys: Object.fromEntries(keys),
     zeroAt: zeroOnStock(doc, planId, setupId, services),
-  }
+  }))
 }
 
 /** DF1234: where the plan has the setup's work zero, from the stock's corner (mm). */
@@ -1450,6 +1460,36 @@ const elsewhereFindings = (
       planOperationId: o.id,
       rule: 'cutBefore',
       params: { operation: o.designOperationIds[0] ?? '' },
+    }))
+}
+
+/**
+ * DF1121: operations the last run finished by another toolpath than the plan's now (an earlier
+ * version of the app): they count as not cut. Only of those the plan cuts before this start
+ * (`before`), and not where the operator says they are cut; a start refused for one says it itself.
+ * Doc: docs/modes/run-operations.md#the-toolpath-that-ran-hardening-df1121
+ */
+const changedFindings = (
+  plan: PlanDTO,
+  { changed, all }: ProvenCuts,
+  before: () => ReturnType<PlanExport['cutBeforeStart']>,
+): PlanWarning[] => {
+  if (changed === undefined || all === true) return []
+  const earlier = new Set(before().map((b) => b.operationId))
+  return plan.setups
+    .flatMap((s) => s.operations)
+    .filter((o) => changed.has(o.id) && earlier.has(o.id))
+    .map((o) => ({ o, label: planOpLabel(plan.design.part, { ...o, ...aidName(plan, o.id) }) }))
+    .map(({ o, label }) => ({
+      code: 'plan.check',
+      severity: 'warning',
+      message:
+        `${label} was cut in the last ` +
+        'run by the toolpath of an earlier version of the app; it is another one now, so it ' +
+        'counts as not cut: start at it, or say that everything before the start is cut (piece "cut")',
+      planOperationId: o.id,
+      rule: 'cutChanged',
+      params: { label },
     }))
 }
 
@@ -1605,7 +1645,9 @@ async function checkAndStart(
     const whole = cutPassNewPiece(stored, setupId, where)
     if (whole.isErr()) return whole
   }
-  const cuts = startCuts(doc, planId, setupId, m, ctx.services, piece)
+  const known = await startCuts(doc, planId, setupId, m, ctx.services, piece, ctx.signal)
+  if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
+  const cuts = known.unwrap()
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
   const exported = await programOf(ctx.services, {
     setupId,
@@ -1734,6 +1776,7 @@ async function checkAndStart(
   const warnings: PlanWarning[] = [
     ...e.warnings.filter((w) => !blocksRun(w)),
     ...(plan === undefined ? [] : elsewhereFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
+    ...(plan === undefined ? [] : changedFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
   ]
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
@@ -1766,6 +1809,7 @@ async function checkAndStart(
     cuts: {
       stands: cuts.all === true ? saidCut(cuts, e.cutBeforeStart(fromLine)) : cuts.stands,
       keys: cuts.keys,
+      moves: e.ranMoves(),
       zeroAt: cuts.zeroAt,
       ...(partial ? { partial } : {}),
     },
@@ -2059,7 +2103,10 @@ export const runJobCheck = defineCommand({
       const whole = cutPassNewPiece(plan, setup.id, where)
       if (whole.isErr()) return whole
     }
-    const cuts = startCuts(doc, planId, setup.id, m, ctx.services, piece)
+    const { signal } = new AbortController()
+    const proof = await startCuts(doc, planId, setup.id, m, ctx.services, piece, signal)
+    if (proof.isErr()) return Err(proof.unwrapErr().withContext(where, { planId }))
+    const cuts = proof.unwrap()
     const moved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
     const { toolInSpindle } = m.status()
     // DF713: the travel the start checks against
@@ -2093,6 +2140,7 @@ export const runJobCheck = defineCommand({
     const others = [
       ...e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w)),
       ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
+      ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)

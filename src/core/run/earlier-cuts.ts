@@ -1,9 +1,10 @@
 /**
  * What is proven cut before a plan program starts (hardening DF691), from the run's operation
  * record: only what a run of this plan, or of one it is a duplicate of, finished on this kind of
- * connection, and that is still the same cut (`cutKeys`). An operation that stopped, even above
- * 90 %, was skipped, or that no record knows is not proven. Pure, headless. (Operations marked as
- * already cut are the export's own, `PlanOperationInput.cut`.)
+ * connection, and that is still the same cut (`cutKeys`) by the same toolpath (DF1121). An
+ * operation that stopped, even above 90 %, was skipped, or that no record knows is not proven.
+ * Pure, headless. (Operations marked as already cut are the export's own,
+ * `PlanOperationInput.cut`.)
  * Doc: docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691
  */
 import type { EarlierCuts } from '../plan/earlier-cuts'
@@ -11,6 +12,7 @@ import type { OlderKey } from '../plan/cut-keys'
 import type { PlanDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry, Stands } from './operation-record'
 import { isRunPlan } from './plan-hash'
+import type { RanMoves, SameMoves } from './ran-moves'
 
 export interface ProvenCuts extends EarlierCuts {
   /** The same per operation, for the record of the run that starts (`JobAbout.cuts`). */
@@ -19,6 +21,8 @@ export interface ProvenCuts extends EarlierCuts {
   readonly elsewhere?: readonly string[]
 }
 
+const anyMoves: SameMoves = () => true
+
 const NONE: ProvenCuts = { proven: new Set(), stands: [] }
 
 /**
@@ -26,6 +30,7 @@ const NONE: ProvenCuts = { proven: new Set(), stands: [] }
  * `cutKeys` now. The record counts when it is of this setup, or of one before it in the plan. This
  * setup's own record with every operation done proves nothing: the next start may be a new piece.
  * `older`: RE7: the keys chamfers had before 0.6.70: one with the same bevel is the same cut.
+ * `sameMoves`: DF1121: whether the plan's toolpath is still the one that ran (`sameMovesNow`).
  */
 export function earlierCuts(
   plan: PlanDTO,
@@ -34,6 +39,7 @@ export function earlierCuts(
   serial: boolean,
   keys: ReadonlyMap<string, string>,
   older: ReadonlyMap<string, OlderKey> = new Map(),
+  sameMoves: SameMoves = anyMoves,
 ): ProvenCuts {
   if (record?.plan === undefined || (record.real === true) !== serial) return NONE
   if (!isRunPlan(plan, record.plan.planId)) return NONE
@@ -46,37 +52,80 @@ export function earlierCuts(
     const x = older.get(id)
     return x !== undefined && x.same === same && x.key === key
   }
-  const ids = provenIds(
-    record,
-    (id, key) =>
-      keys.has(id) && key !== undefined && (key === keys.get(id) || isOlder(id, key, true)),
+  const sameKey: SameCut = (id, key) =>
+    keys.has(id) && key !== undefined && (key === keys.get(id) || isOlder(id, key, true))
+  const byInputs = provenIds(record, sameKey)
+  const cuts = sameMoves === anyMoves ? byInputs : provenIds(record, sameKey, sameMoves)
+  const changed = [...byInputs].flatMap(([id, x]) =>
+    x.ids.size > (cuts.get(id)?.ids.size ?? 0) ? [id] : [],
   )
   const elsewhere = [...provenIds(record, (id, key) => isOlder(id, key, false))].flatMap(
-    ([id, x]) => (x.has(id) ? [id] : []),
+    ([id, x]) => (x.ids.has(id) ? [id] : []),
   )
-  const stands = [...ids].map(([operationId, x]) => ({
+  const stands = [...cuts].map(([operationId, x]) => ({
     operationId,
     cutKey: keys.get(operationId)!,
-    ids: [...x],
+    ...(x.moves === undefined ? {} : { moves: x.moves }),
+    ids: [...x.ids],
   }))
   return {
     proven: new Set(stands.flatMap((s) => s.ids)),
     stands,
     ...(elsewhere.length === 0 ? {} : { elsewhere }),
+    ...(changed.length === 0 ? {} : { changed: new Set(changed) }),
   }
 }
 
 type SameCut = (operationId: string, cutKey: string | undefined) => boolean
 
-/** By operation that is still the `same` cut: itself and its passes, as far as they are proven. */
-function provenIds(record: OperationRecord, same: SameCut): Map<string, Set<string>> {
-  const ids = new Map<string, Set<string>>()
+/** What is proven of an operation: itself, its passes, and the toolpath they were cut by. */
+interface Proven {
+  readonly ids: ReadonlySet<string>
+  readonly moves: RanMoves | undefined
+}
+
+/**
+ * DF1121: the toolpaths the record keeps of the operations it proves by their inputs: what
+ * `sameMovesNow` compares with the plan's.
+ */
+export function recordedMoves(
+  record: OperationRecord | undefined,
+  { stands }: ProvenCuts,
+): ReadonlyMap<string, readonly RanMoves[]> {
+  const out = new Map<string, RanMoves[]>()
+  for (const { operationId } of stands) {
+    const found = [
+      ...(record?.stands ?? []).filter((s) => s.operationId === operationId),
+      ...(record?.operations ?? []).filter((e) => e.id === operationId),
+    ].flatMap((x) => (x.moves === undefined ? [] : [x.moves]))
+    if (found.length > 0) out.set(operationId, found)
+  }
+  return out
+}
+
+/**
+ * By operation that is still the `same` cut: itself and its passes, as far as they are proven.
+ * What stood before the last job is proven by its own toolpath (`Stands.moves`), what that job cut
+ * by the job's.
+ */
+function provenIds(
+  record: OperationRecord,
+  same: SameCut,
+  sameMoves: SameMoves = anyMoves,
+): Map<string, Proven> {
+  const out = new Map<string, Proven>()
   for (const s of record.stands ?? [])
-    if (same(s.operationId, s.cutKey)) ids.set(s.operationId, new Set(s.ids))
-  const before = new Set([...ids.values()].flatMap((x) => [...x]))
-  for (const [operationId, finished] of finishedIds(record, before, same))
-    ids.set(operationId, new Set([...(ids.get(operationId) ?? []), ...finished]))
-  return ids
+    if (same(s.operationId, s.cutKey) && sameMoves(s.operationId, s.moves))
+      out.set(s.operationId, { ids: new Set(s.ids), moves: s.moves })
+  const before = new Set([...out.values()].flatMap((x) => [...x.ids]))
+  for (const [operationId, finished] of finishedIds(record, before, same, sameMoves)) {
+    const stood = out.get(operationId)
+    out.set(operationId, {
+      ids: new Set([...(stood?.ids ?? []), ...finished.ids]),
+      moves: finished.moves ?? stood?.moves,
+    })
+  }
+  return out
 }
 
 /**
@@ -87,23 +136,30 @@ function finishedIds(
   record: OperationRecord,
   stands: ReadonlySet<string>,
   same: SameCut,
-): Map<string, string[]> {
+  sameMoves: SameMoves,
+): Map<string, { ids: string[]; moves: RanMoves | undefined }> {
+  const byJob = (e: RecordEntry): boolean =>
+    e.status === 'done' &&
+    e.jobId === record.jobId &&
+    e.index !== record.partial &&
+    e.id !== undefined &&
+    sameMoves(e.id, e.moves)
   const proven = (e: RecordEntry): boolean =>
     e.status === 'done' &&
-    ((e.jobId === record.jobId && e.index !== record.partial) ||
+    (byJob(e) ||
       (e.passId !== undefined && stands.has(e.passId)) ||
       (e.id !== undefined && stands.has(e.id)))
   const byOp = new Map<string, RecordEntry[]>()
   for (const e of record.operations)
     if (e.id !== undefined) byOp.set(e.id, [...(byOp.get(e.id) ?? []), e])
-  const out = new Map<string, string[]>()
+  const out = new Map<string, { ids: string[]; moves: RanMoves | undefined }>()
   for (const [id, entries] of byOp) {
     if (!entries.every((e) => same(id, e.cutKey))) continue
     const found = [
       ...entries.flatMap((e) => (e.passId !== undefined && proven(e) ? [e.passId] : [])),
       ...(entries.every(proven) ? [id] : []),
     ]
-    if (found.length > 0) out.set(id, found)
+    if (found.length > 0) out.set(id, { ids: found, moves: entries.find(byJob)?.moves })
   }
   return out
 }
