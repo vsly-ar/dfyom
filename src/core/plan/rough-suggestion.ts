@@ -5,6 +5,7 @@
  * The generation itself is `plan.toolpath.generate`'s tail (`toolpath/generate.ts`).
  * Doc: docs/modes/rough-suggestion.md
  */
+import { finish, type Stepped } from '../workers/steps'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, trapCount } from '../geometry/2d/traps'
@@ -20,7 +21,7 @@ import { evaluateOperation } from './evaluate'
 import type { ResolvedFeeds } from './feeds'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { keptAnswers } from './kept-by-content'
-import { isSettled } from './kept-plan'
+import { isSettled, settleView } from './kept-plan'
 import { editPasses } from './passes/edit'
 import {
   operationKindOf,
@@ -78,6 +79,14 @@ export const trialPlanIdOf = (planId: string): string => `${planId}~rough`
 /** Snapshot ids and time of the trial's tool copy: fixed, so the trial's hashes are stable. */
 const TRIAL_NOW = '2000-01-01T00:00:00.000Z'
 
+interface KeptTrial {
+  readonly item: LibraryItem
+  readonly units: UnitSystem
+  readonly trial: PlanDTO
+}
+/** The trials of a committed plan, by operation: every reading of the findings asks for them. */
+const keptTrials = new WeakMap<PlanDTO, Map<string, readonly KeptTrial[]>>()
+
 /**
  * The document with plan `planId`'s trial: the `rough` pass `plan.operation.update { passes:
  * [{ type: 'rough', tool }] }` adds to operation `planOperationId`, with `item`'s copy.
@@ -92,6 +101,14 @@ export function roughTrialDoc(
   const stored = doc.plans[planId]
   if (stored === undefined) return Ok({ doc, trialPlanId: planId })
   const trialPlanId = trialPlanIdOf(planId)
+  const withTrial = (trial: PlanDTO) => ({
+    doc: { ...doc, plans: { ...doc.plans, [trialPlanId]: trial } },
+    trialPlanId,
+  })
+  const keep = keptAnswers.on && isSettled(stored)
+  const known = keep ? keptTrials.get(stored)?.get(planOperationId) : undefined
+  const had = known?.find((k) => k.item === item && k.units === doc.unitSystem)
+  if (had !== undefined) return Ok(withTrial(had.trial))
   const trial = JSON.parse(JSON.stringify(stored)) as PlanDTO
   trial.id = trialPlanId
   const op = trial.setups.flatMap((s) => s.operations).find((o) => o.id === planOperationId)
@@ -120,7 +137,16 @@ export function roughTrialDoc(
   })
   if (copy.isErr()) return Err(copy.unwrapErr())
   changeTool(trial, pass, copy.unwrap())
-  return Ok({ doc: { ...doc, plans: { ...doc.plans, [trialPlanId]: trial } }, trialPlanId })
+  if (keep) {
+    // nothing changes the trial from here on: what is derived from it is kept as the plan's is
+    settleView(trial, stored)
+    const own = keptTrials.get(stored) ?? new Map<string, readonly KeptTrial[]>()
+    keptTrials.set(
+      stored,
+      own.set(planOperationId, [{ item, units: doc.unitSystem, trial }, ...(known ?? [])]),
+    )
+  }
+  return Ok(withTrial(trial))
 }
 
 /**
@@ -184,6 +210,15 @@ function lookedAt(stored: PlanDTO): PlanOperationDTO[] {
  * plan's feeds: no toolpath is generated. Anything unreadable leaves the operation out.
  */
 export function roughTrials(doc: ProjectDoc, planId: string, c: SuggestContext): RoughTrial[] {
+  return finish(roughTrialSteps(doc, planId, c))
+}
+
+/** `roughTrials`, giving way before every operation and tool it looks at (DF1260). */
+export function* roughTrialSteps(
+  doc: ProjectDoc,
+  planId: string,
+  c: SuggestContext,
+): Stepped<RoughTrial[]> {
   const stored = doc.plans[planId]
   if (stored === undefined || c.tools.length === 0) return []
   const ops = lookedAt(stored)
@@ -208,12 +243,13 @@ export function roughTrials(doc: ProjectDoc, planId: string, c: SuggestContext):
   )
   const out: RoughTrial[] = []
   for (const op of long) {
+    yield
     const seconds = cachedSeconds(
       c.cache,
       inputs.find((i) => i.planOperationId === op.id),
     )
     if (seconds === undefined || seconds < SUGGEST_MIN_SECONDS) continue
-    const trial = bestTrial(doc, planId, plan, op, seconds, maxFeed, c)
+    const trial = yield* bestTrial(doc, planId, plan, op, seconds, maxFeed, c)
     if (trial !== undefined) out.push(trial)
   }
   return out.sort((a, b) => b.seconds - a.seconds).slice(0, SUGGEST_MAX_OPERATIONS)
@@ -255,7 +291,7 @@ function allowedTools(
   return items.unwrap()
 }
 
-function bestTrial(
+function* bestTrial(
   doc: ProjectDoc,
   planId: string,
   plan: LoadedPlan,
@@ -263,7 +299,7 @@ function bestTrial(
   seconds: number,
   maxFeed: number | undefined,
   c: SuggestContext,
-): RoughTrial | undefined {
+): Stepped<RoughTrial | undefined> {
   const own = plan.tools.get(op.tool!)
   const ownOp = plan.operations.find((o) => o.id === op.id)
   if (own === undefined || ownOp === undefined) return undefined
@@ -277,6 +313,7 @@ function bestTrial(
   )
   const first = bigger?.[0]
   if (bigger === undefined || first === undefined) return undefined
+  yield
   // one trial plan reads every candidate's feeds (its pass's settings, the candidate's tool)
   const base = roughTrialDoc(doc, planId, op.id, first)
   if (base.isErr()) return undefined
@@ -287,6 +324,7 @@ function bestTrial(
   const used = setupToolItems(doc.plans[planId]!, op)
   let best: { item: LibraryItem; tool: Tool; estimate: number; toolChange: number } | undefined
   for (const item of bigger) {
+    yield
     const tool = item.values as Tool
     const feeds = evaluateOperation(trialPlan.unwrap(), roughOp, tool, undefined, c.region2d).feeds
     const rate = feeds.isNone()

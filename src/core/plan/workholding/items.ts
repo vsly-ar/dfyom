@@ -532,6 +532,29 @@ export function lengthText(mmValue: number, units: 'mm' | 'in'): string {
   return s.replace(/\.?0+$/, '') || '0'
 }
 
+/** Half the extents along X and Y of the box around a block, turned by its rotation (mm). */
+export function blockHalfExtents(block: {
+  readonly length: number
+  readonly width: number
+  readonly rotation: number
+}): readonly [number, number] {
+  const a = (block.rotation * Math.PI) / 180
+  const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))]
+  return [(block.length * c + block.width * s) / 2, (block.length * s + block.width * c) / 2]
+}
+
+/**
+ * A block's left-front corner in the setup frame (of the box around it when turned): what the
+ * inspector's fields and the summary give, while `center` is stored (DF1431).
+ * Doc: docs/modes/workholding.md#measured-from-df125
+ */
+export function blockCorner(
+  block: Extract<ResolvedItem, { kind: 'block' }>,
+): readonly [number, number] {
+  const [hx, hy] = blockHalfExtents(block)
+  return [block.center[0] - hx, block.center[1] - hy]
+}
+
 /**
  * One line per item, as the inspector lists it and the program header writes it:
  * "front X125 grip 10 top Z12" (toe clamp: the edge, its position as a machine coordinate).
@@ -569,8 +592,10 @@ export function itemSummary(
       const at = `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)}`
       return `${item.bed === undefined ? '' : `in ${item.bed.hole} `}${at} ${head} ${top(item.top)}`
     }
-    case 'block':
-      return `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)} ${l(item.length)} x ${l(item.width)} ${top(item.top)}`
+    case 'block': {
+      const [x, y] = blockCorner(item)
+      return `corner X${l(x - zx)} Y${l(y - zy)} ${l(item.length)} x ${l(item.width)} ${top(item.top)}`
+    }
     case 'base':
       return item.type === 'spoilboard' ? 'spoilboard (sacrificial)' : 'fixture plate'
     case 'surface':
