@@ -1,3 +1,5 @@
+// @module-tag heavy
+// (tagged for its mock: T1 runs without module isolation)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
