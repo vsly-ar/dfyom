@@ -136,7 +136,7 @@ import {
 } from './PlanChecks'
 import { SimCrashNotice } from './SimFindings'
 import { useFinalizeAndStart } from './finalize-start'
-import { AllCutOffer, useRunCutMarks } from './CutMarks'
+import { AllCutOffer, MarkedCutCheck, useMarkedCut, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
 import { LaserFireDialog } from './LaserFire'
@@ -406,6 +406,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   )
   const { current } = start
   const safety = useLaserSafety(current, open)
+  // UXR2: the operations marked as cut in Design, asked about at every start
+  const marked = useMarkedCut(plan, info?.setup.id, !air && !allCut)
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
@@ -413,6 +415,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
+    marked.gate ??
     safety.gate
   const startable =
     gate === null &&
@@ -439,7 +442,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     start: doStart,
   })
   const offerFinalize = serial && realGate === m.notFinalized && finalize.offered
-  const shownGate = offerFinalize ? m.finalizeOffer : gate
+  const shownGate = offerFinalize ? (marked.gate ?? m.finalizeOffer) : gate
   // "Start run" takes the focus once the check passes, unless the user moved it (ui.md)
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -473,7 +476,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={finalize.busy}
+              disabled={finalize.busy || marked.gate !== null}
               aria-describedby={whyId}
               onClick={() => void finalize.run()}
             >
@@ -623,6 +626,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       ) : null}
       {resume || allCut ? null : <StartAtSection current={current} units={units} />}
       <PieceChoice />
+      {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>

@@ -25,6 +25,8 @@ import {
   runMarkUpdate,
   runMarkUpdates,
 } from '../../../../core/run/cut-marks'
+import { planPartIds } from '../../../../core/plan/plan-parts'
+import { markedCutUnits } from '../../../../core/run/piece'
 import { planMessages } from '../../messages/plan'
 import { runMessages, runTip } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
@@ -412,37 +414,119 @@ export function AllCutOffer({
   plan: PlanDTO
   setupName: string
 }): React.JSX.Element {
+  return (
+    <div className={styles['notice']} role="group" aria-label={m.region}>
+      <Icon name="info" />
+      <div>
+        <p className={styles['why']}>{runMessages.preflight.allCut(setupName)}</p>
+        <ClearMarks doc={doc} plan={plan} />
+      </div>
+    </div>
+  )
+}
+
+/** Clear marks, with what a plan that keeps its copy of them needs then. */
+function ClearMarks({ doc, plan }: { doc: ProjectDoc; plan: PlanDTO }): React.JSX.Element {
   const call = useCall()
-  const live = doc.parts[plan.design.part.id]
-  const marks = live?.alreadyCut?.length ?? 0
+  const marked = planPartIds(plan).filter((id) => (doc.parts[id]?.alreadyCut?.length ?? 0) > 0)
   const draft = plan.status === 'draft'
   const p = runMessages.preflight
   const clear = async () => {
-    if (live !== undefined && marks > 0) {
-      const r = await call('design.part.update', { partId: live.id, alreadyCut: [] })
+    const [partId] = marked
+    if (partId !== undefined) {
+      const r =
+        marked.length === 1
+          ? await call('design.part.update', { partId, alreadyCut: [] })
+          : await call('design.cutMarks.update', {
+              marks: marked.map((id) => ({ partId: id, alreadyCut: [] })),
+            })
       if (!r.ok) return
     }
     if (draft) await call('project.apply', {})
   }
   return (
-    <div className={styles['notice']} role="group" aria-label={m.region}>
-      <Icon name="info" />
+    <>
+      {draft ? null : (
+        <p className={styles['hint']}>
+          {marked.length > 0
+            ? p.allCutSnapshot(plan.name, planMessages.statuses[plan.status])
+            : p.allCutCleared(plan.name)}
+        </p>
+      )}
+      {draft || marked.length > 0 ? (
+        <div className={styles['cutActions']}>
+          <Button size="sm" icon={<Icon name="undo" />} onClick={() => void clear()}>
+            {p.clearMarks}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** What a start leaves out on the design's marks, and whether it was said to be cut. */
+export interface MarkedCut {
+  readonly names: string
+  readonly told: boolean
+  /** Why Start waits: nobody said it yet. */
+  readonly gate: string | null
+}
+
+/**
+ * UXR2: asked at each opening of a start dialog, never remembered: marks left from the last piece
+ * look the same as a blank that came prepared. The operator's "Everything before this start is
+ * cut" says it too. `asks`: false for an air pass, and a setup with nothing left to cut.
+ */
+export function useMarkedCut(
+  plan: PlanDTO | undefined,
+  setupId: string | undefined,
+  asks: boolean,
+): MarkedCut {
+  const said = useRun((s) => s.markedCut)
+  const all = useRun((s) => s.piece === 'cut')
+  const names =
+    !asks || plan === undefined || setupId === undefined
+      ? ''
+      : markedCutUnits(plan, setupId).join(' · ')
+  const told = names === '' || all || said === names
+  return { names, told, gate: told ? null : runMessages.preflight.markedCut.gate }
+}
+
+/** The operations marked as cut in Design by name, with the question and Clear marks. */
+export function MarkedCutCheck({
+  marked,
+  doc,
+  plan,
+}: {
+  marked: MarkedCut
+  doc: ProjectDoc
+  plan: PlanDTO
+}): React.JSX.Element | null {
+  const store = useRunStore()
+  const p = runMessages.preflight.markedCut
+  if (marked.names === '') return null
+  return (
+    <div
+      className={styles['notice']}
+      data-tone="warning"
+      role="group"
+      aria-label={p.title}
+      data-marked-cut=""
+    >
+      <Icon name="warning" />
       <div>
-        <p className={styles['why']}>{p.allCut(setupName)}</p>
-        {draft ? null : (
-          <p className={styles['hint']}>
-            {marks > 0
-              ? p.allCutSnapshot(plan.name, planMessages.statuses[plan.status])
-              : p.allCutCleared(plan.name)}
-          </p>
-        )}
-        {draft || marks > 0 ? (
-          <div className={styles['cutActions']}>
-            <Button size="sm" icon={<Icon name="undo" />} onClick={() => void clear()}>
-              {p.clearMarks}
-            </Button>
-          </div>
-        ) : null}
+        <LabelInfo label={runMessages.about(p.title)} info={runTip('cutMarks', p.hint)}>
+          <strong>{p.title}</strong>
+        </LabelInfo>
+        <p className={styles['why']}>{marked.names}</p>
+        <Checkbox
+          label={p.tick}
+          checked={marked.told}
+          onCheckedChange={(c) =>
+            store.getState().setMarkedCut(c === true ? marked.names : undefined)
+          }
+        />
+        <ClearMarks doc={doc} plan={plan} />
       </div>
     </div>
   )

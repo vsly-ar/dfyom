@@ -2717,6 +2717,9 @@ export const runMessages = {
     new: 'New piece',
     /** DF1186: the operator's word instead of the record ("start anyway"). */
     allCut: 'Everything before this start is cut',
+    /** DF695: earlier operations the record does not show as finished; the start is allowed. */
+    unfinished: (names: string) =>
+      `Not known to be finished: ${names} · may cut more material than planned`,
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
     allCutHint:
@@ -2954,6 +2957,13 @@ export const runMessages = {
     allCutGate: (setup: string) =>
       `Nothing to cut in ${setup}: every operation is marked already cut.`,
     clearMarks: 'Clear marks',
+    /** UXR2 (cut-state.md § Design marks at a start): the operations a start leaves out. */
+    markedCut: {
+      title: 'Marked as cut, left out',
+      tick: 'Already cut in this piece',
+      hint: 'These operations are marked as cut in Design, so the program leaves them out and what follows counts on them. If the clamped piece is not cut there, the tool goes into full material. Clear marks puts them back in the program.',
+      gate: 'Marked operations: already cut in this piece? Tick it, or clear the marks.',
+    },
     allCutSnapshot: (plan: string, status: string) =>
       `${plan} (${status}) keeps its own copy of the marks: after clearing them, rebuild it in Plan (Settled design, then Rebuild).`,
     allCutCleared: (plan: string) =>

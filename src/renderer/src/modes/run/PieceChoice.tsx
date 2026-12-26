@@ -7,7 +7,7 @@
 // docs/conventions/ui.md#run-mode-safety-ui
 import { useId } from 'react'
 import { runMessages, runTip } from '../../messages/run'
-import { Checkbox, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
+import { Checkbox, Icon, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
 import { hhmm } from './machine-state'
 import { useRun, useRunStore } from './run-store'
 import styles from './Run.module.css'
@@ -51,12 +51,26 @@ function EarlierCut(): React.JSX.Element | null {
   const changed = useRun((s) =>
     s.preflightCheck.state === 'done' ? s.preflightCheck.cutChanged : undefined,
   )
+  // DF695: the start is allowed, but an operation it counts on is not known to be finished
+  const unfinished = useRun((s) =>
+    s.preflightCheck.state === 'done' ? s.preflightCheck.unfinished?.join(', ') : undefined,
+  )
   const said = piece === 'cut'
   const names = changed === undefined || changed.length === 0 ? undefined : changed.join(', ')
+  const open = unfinished === undefined || unfinished === '' ? undefined : unfinished
+  const openLine =
+    open === undefined ? null : (
+      <div className={styles['notice']} data-tone="warning" role="note" data-earlier-unfinished="">
+        <Icon name="warning" />
+        <span>{m.unfinished(open)}</span>
+      </div>
+    )
   // a new piece has nothing cut in it
-  if (piece === 'new' || (!said && !refused && names === undefined)) return null
+  if (piece === 'new') return openLine
+  if (!said && !refused && names === undefined && open === undefined) return null
   return (
     <div data-earlier-cut="">
+      {openLine}
       {names === undefined ? null : (
         <p className={styles['hint']}>
           <TruncatedText>{m.cutChanged(names)}</TruncatedText>

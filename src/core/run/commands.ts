@@ -532,7 +532,7 @@ export const runMachineResetUnlock = defineCommand({
   kind: 'effect',
   name: 'run.machine.resetUnlock',
   summary:
-    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit, homed but unverified (home before a run).',
+    'After a hard or soft limit alarm: reset the controller if needed, then unlock ($X). Moves nothing; after a hard limit, homed but unverified (home before a run).',
   title: () => 'Reset and unlock',
   machine: true,
   args: Empty,
@@ -601,7 +601,7 @@ export const runWorkAreaCalibrate = defineCommand({
   kind: 'job',
   name: 'run.workArea.calibrate',
   summary:
-    'Seek the stop switches at both ends of the given axes (homed, Idle; $20/$21 off meanwhile, always restored) and report the travel between them.',
+    'Seek the stop switches at both ends of the given axes (homed, Idle; $20/$21 off meanwhile, restored) and report the travel between them.',
   title: () => 'Calibrate the work area',
   machine: true,
   agentTool: false,
@@ -679,7 +679,7 @@ export const runWorkAreaRestoreSettings = defineCommand({
   kind: 'effect',
   name: 'run.workArea.restoreSettings',
   summary:
-    'Write back the $20/$21 an interrupted work area calibration left changed (the status pendingRestore), then forget it.',
+    'Write back the $20/$21 an interrupted work area calibration left changed (status pendingRestore).',
   title: () => 'Restore limit settings',
   machine: true,
   agentTool: false,

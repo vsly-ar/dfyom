@@ -518,7 +518,7 @@ describe('run commands', () => {
     expect(checked.program.lines).toEqual(exported)
     expect(checked.program.points.some((p) => p.label?.includes('Pocket 1') === true)).toBe(false)
     // the run streams exactly the export
-    const { jobId, result } = await t.job('run.job.start', { planId: t.planId })
+    const { jobId, result } = await t.job('run.job.start', { planId: t.planId, markedCut: true })
     let finished = false
     void result.then(() => (finished = true))
     for (;;) {
@@ -554,7 +554,7 @@ describe('run commands', () => {
     // a resume at the cut pocket is refused: it is not in the program
     expectErrCode(
       await (
-        await t.job('run.job.start', { planId: t.planId, from: pocket.id })
+        await t.job('run.job.start', { planId: t.planId, from: pocket.id, markedCut: true })
       ).result,
       'input.malformed',
     )

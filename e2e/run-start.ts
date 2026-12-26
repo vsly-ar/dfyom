@@ -12,3 +12,9 @@ export async function chooseCut(page: Page): Promise<void> {
       .getByRole('radio', { name: 'Cut', exact: true }),
   ).toBeChecked()
 }
+
+/** The window as it is, for the design review: only with DFYOM_RUN_SHOTS=<folder>. */
+export async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['DFYOM_RUN_SHOTS']
+  if (dir !== undefined) await page.screenshot({ path: `${dir}/${name}.png` })
+}

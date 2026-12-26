@@ -401,6 +401,8 @@ export type PreflightCheck =
       readonly zeroMoved?: ZeroMoved | undefined
       /** DF1121: operations before the start that an earlier version of the app cut by another path. */
       readonly cutChanged?: readonly string[] | undefined
+      /** DF695: earlier operations not known to be finished, which the start counts on. */
+      readonly unfinished?: readonly string[] | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
@@ -470,7 +472,7 @@ const FIRST_TOOL = { spindleTool: undefined, toolOut: false } as const
  */
 const ASK_PIECE = { piece: undefined, pieceAsk: undefined } as const
 /** A dialog that opens or closes: the next one has the default again. */
-const NO_PIECE = { ...ASK_PIECE, newPiece: false } as const
+const NO_PIECE = { ...ASK_PIECE, newPiece: false, markedCut: undefined } as const
 
 /** No choice of an air pass: the start is a cut. */
 const NO_AIR_PASS = {
@@ -898,6 +900,8 @@ export interface RunState {
   readonly pieceAsk: PieceAsk | undefined
   readonly piece: Piece | undefined
   readonly newPiece: boolean
+  /** UXR2: the marked operations (their names) said to be cut in this piece, for this start only. */
+  readonly markedCut: string | undefined
   /** DF129 RC3: the plan program the pre-flight read for "Start at" (cleared when it closes). */
   readonly startProgram: CheckedProgramView | undefined
   /** Actions in flight, by name (their buttons show busy). */
@@ -1420,6 +1424,8 @@ export interface RunState {
       readonly keepTool?: boolean
       /** DF694: the piece it runs on (default: the answer given to the check's question). */
       readonly piece?: Piece
+      /** UXR2: the marked operations are cut in this piece (default: the dialog's answer). */
+      readonly markedCut?: true
       /** An air pass of the whole program instead of a cut. */
       readonly airPass?: AirPassStart
     },
@@ -1432,6 +1438,7 @@ export interface RunState {
   checkRun(setupId: string | undefined, key: string, start?: CheckStart): Promise<void>
   /** DF694: the piece the start runs on; the check runs again with it. */
   setPiece(piece: Piece | undefined): void
+  setMarkedCut(names: string | undefined): void
   /** Cut | Air pass; an air pass is of the whole program. */
   setRunKind(kind: RunKind): void
   setAirLift(mm: number | undefined): void
@@ -2375,6 +2382,8 @@ export function createRunStore(
           if (get().planId !== target.run.planId) return failed(ms.startFailed(target.next.label))
           jobId = await get().startRun(target.run.setupId, target.next.id, undefined, {
             piece: 'same',
+            // UXR2: the piece the stopped run cuts, answered at its start
+            markedCut: true,
             // DF712: a tool main does not know is waited for, never taken as in
             ...(target.sameTool &&
             !now.waitTool &&
@@ -2414,7 +2423,14 @@ export function createRunStore(
           startAt: { kind: 'point', line },
           startHash: s.near?.programHash,
         })),
-      setPiece: (piece) => set({ piece, newPiece: piece === 'new' }),
+      setPiece: (piece) =>
+        set({
+          piece,
+          newPiece: piece === 'new',
+          // UXR2: what was said of the last piece says nothing of a new one
+          ...(piece === 'new' ? { markedCut: undefined } : {}),
+        }),
+      setMarkedCut: (markedCut) => set({ markedCut }),
       setRunKind: (runKind) =>
         set((s) => ({
           ...ASK_PIECE,
@@ -2934,6 +2950,10 @@ export function createRunStore(
         const file = get().file
         const airPass = opts?.airPass
         const piece = airPass === undefined ? (opts?.piece ?? get().piece) : undefined
+        const markedCut =
+          airPass === undefined && (opts?.markedCut ?? get().markedCut) !== undefined
+            ? { markedCut: true }
+            : {}
         const safety = get().laserSafety ? { laserSafety: true } : {}
         const startAt =
           at === undefined
@@ -2995,6 +3015,7 @@ export function createRunStore(
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
           ...(opts?.keepTool === true ? { keepTool: true } : {}),
           ...(piece === undefined ? {} : { piece }),
+          ...markedCut,
           ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
         })
         if (!r.ok) return undefined
@@ -3156,6 +3177,13 @@ export function createRunStore(
             cutChanged: value.warnings?.flatMap((w) =>
               w.rule === 'cutChanged' ? [String(w.params?.['label'] ?? '')] : [],
             ),
+            unfinished: [
+              ...new Set(
+                value.warnings?.flatMap((w) =>
+                  w.rule === 'earlierUnfinished' ? [String(w.params?.['after'] ?? '')] : [],
+                ),
+              ),
+            ],
             laserFile: value.laserFile,
             laser: value.laser,
           },

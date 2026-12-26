@@ -89,6 +89,8 @@ export interface Machine {
   zeroMoved?: ZeroMoved
   /** DF1121: an operation before the start that an earlier version of the app cut by another path. */
   cutChanged?: string
+  /** DF695: an earlier operation not known to be finished; the start is allowed. */
+  unfinished?: string
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** The plan's program instead of `TWO_PASSES`. */
@@ -237,6 +239,9 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(m.cutChanged === undefined || piece !== 'same'
         ? {}
         : { warnings: [{ rule: 'cutChanged', params: { label: m.cutChanged } }] }),
+      ...(m.unfinished === undefined || piece === 'cut'
+        ? {}
+        : { warnings: [{ rule: 'earlierUnfinished', params: { after: m.unfinished } }] }),
       ...(program === true
         ? {
             program: {
@@ -329,6 +334,8 @@ export async function renderRun(
     points?: boolean
     /** DF135 Q199: every top-level operation marked already cut; the plan in this status. */
     allCut?: 'draft' | 'settledDesign'
+    /** UXR2: these design operations marked already cut; the plan stays a draft. */
+    cut?: readonly string[]
     /** DF140: the app settings the window starts with (a restart). */
     settings?: (machineId: string) => Partial<AppSettings>
     /** DF363: the library machine's last serial port (app state, an earlier launch). */
@@ -363,6 +370,8 @@ export async function renderRun(
         .operations.filter((o) => o.featureId === undefined)
         .map((o) => o.id),
     })
+  if (opts.cut !== undefined)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: [...opts.cut] })
   const planId = await s.create(
     opts.plate === undefined && opts.spindleOver !== true
       ? {}

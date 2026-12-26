@@ -85,7 +85,15 @@ import { alignmentGate } from './alignment'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
 import { cutPassNewPiece } from '../plan/passes/cut-pass'
-import { pieceFacts, PieceSchema, pieceUnknown, streamedIds, type Piece } from './piece'
+import {
+  markedCutKnown,
+  markedCutUnits,
+  pieceFacts,
+  PieceSchema,
+  pieceUnknown,
+  streamedIds,
+  type Piece,
+} from './piece'
 import { operationEndAt } from './operations'
 import { holdsTool } from './spindle-tool'
 import { liftFile, surveyAirPass, type AirPassFile } from './air-pass-file'
@@ -265,6 +273,8 @@ interface StartAt {
   readonly untilOperationEnd?: boolean | undefined
   /** DF694: the piece the start runs on; needed when it counts on the last run (`pieceFacts`). */
   readonly piece?: Piece | undefined
+  /** UXR2: the operations marked as cut in Design are cut in the clamped piece (`markedCutKnown`). */
+  readonly markedCut?: boolean | undefined
   /** The run is an air pass (docs/modes/run-air-pass.md). */
   readonly airPass?: AirPassArg
   /** DF234 LZ4: the laser safety list was ticked for this run. */
@@ -1641,6 +1651,10 @@ async function checkAndStart(
   const { toolInSpindle } = m.status()
   // DF1238: before the program, which leaves the marked passes out
   const stored = doc.plans[planId]
+  if (run.at.airPass === undefined && stored !== undefined) {
+    const told = markedCutKnown(stored, setupId, run.at, where)
+    if (told.isErr()) return told
+  }
   if (piece === 'new' && run.at.airPass === undefined && stored !== undefined) {
     const whole = cutPassNewPiece(stored, setupId, where)
     if (whole.isErr()) return whole
@@ -1893,7 +1907,7 @@ export const runJobStart = defineCommand({
   kind: 'job',
   name: 'run.job.start',
   summary:
-    "Run a plan's program (one setup) or a gCode file on the connected machine: exports at the live work zero, refuses soft-limit violations, streams, waits at tool changes for run.job.continue.",
+    "Run a plan's setup or a gCode file on the connected machine: exports at the live work zero, refuses soft-limit violations, waits at tool changes for run.job.continue.",
   title: (a) => ((a as { file?: string }).file === undefined ? 'Run plan' : 'Run gCode file'),
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)
@@ -1924,6 +1938,9 @@ export const runJobStart = defineCommand({
     // DF694: the piece clamped, when the start counts on the last run. Undescribed (tools/list
     // budget): the refusal (rule pieceUnknown) names it, docs/modes/run-operations.md#agent-api
     piece: PieceSchema.optional(),
+    // UXR2: undescribed (tools/list budget): the refusal (rule markedCutUnknown) names it,
+    // docs/modes/cut-state.md#design-marks-at-a-start-uxr2
+    markedCut: z.literal(true).optional(),
     // undescribed (tools/list budget): docs/modes/run-air-pass.md#agent-api
     airPass: AirPassArg,
     // DF234 LZ4: the window's laser safety list, ticked; only a real laser run needs it, and an
@@ -1946,6 +1963,7 @@ export const runJobStart = defineCommand({
       keepTool: args.keepTool,
       untilOperationEnd: args.untilOperationEnd,
       piece: args.piece,
+      markedCut: args.markedCut,
       airPass: args.airPass,
       laserSafety: args.laserSafety,
     }
@@ -2018,6 +2036,13 @@ export const runJobCheck = defineCommand({
       .optional()
       .describe(
         "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has): they never block; say them before starting",
+      ),
+    // UXR2, output only: docs/modes/cut-state.md#design-marks-at-a-start-uxr2
+    markedCut: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Marked as cut in Design, so left out of the program: run.job.start needs markedCut true',
       ),
     resume: ResumePreviewSchema.optional().describe('With fromLine: the lead-in and findings'),
     program: CheckedProgramSchema.optional().describe(
@@ -2142,7 +2167,11 @@ export const runJobCheck = defineCommand({
       ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
-    const warned = others.length === 0 ? {} : { warnings: others }
+    const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
+    const warned = {
+      ...(others.length === 0 ? {} : { warnings: others }),
+      ...(marked.length === 0 ? {} : { markedCut: marked }),
+    }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
     const heads = headChangesOf(m, e.lines, args.airPass !== undefined, where)
     if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))

@@ -40,13 +40,15 @@ Run remembers what the last run cut, not in which blank, and it cannot see that 
 - **Same as the last run**: the finished operations count as cut.
 - **New piece**: nothing counts as cut. When the start needs an earlier operation, it names the one to start at. The run begins a new record.
 
-Operations marked [[already-cut|already cut]] show no choice. The choice is for this start only.
+The choice is for this start only.
 
 ## After the plan changed
 
 A changed plan exports a new program, so the old line numbers mean nothing in it. **Resume run?** then finds the stop by its operation and pass, never by line, and starts at that pass's first line in the new program: **Starts at** names the pass, the copy and the line, **Mapped** says **By operation**. In a Clones the pass starts again at its first copy; copies already cut are cut again in the air unless you mark them [[already-cut|already cut]]. When the stopped operation is no longer in the plan, nothing maps: choose where to resume.
 
 ## Cut marks
+
+Operations marked [[already-cut|already cut]] in Design are left out of the program. Every start names them and waits for **Already cut in this piece**: marks may be left from the last one, and a tool that counts on a missing pocket goes into full material. **Clear marks** puts them back in the program.
 
 On a fresh run of a plan that was partly cut, cut marks offer to skip the operations that are already done. An operation stopped near its end shows [[completed-stopped|Completed (stopped)]] and is skipped only if you tick it.
 

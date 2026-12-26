@@ -11,7 +11,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, test, zeroXyz } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -192,6 +192,12 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
   expect(line).toBeLessThanOrEqual(exported.length)
   await page.keyboard.press('Escape')
   const lastJob = (await bridgeCall<RunStatus>(page, 'run.status.get')).lastRun?.jobId
+  // UXR2: what is left out on the design's marks is named and asked about, at every start
+  const marked = preflight.getByRole('group', { name: 'Marked as cut, left out' })
+  await expect(marked).toContainText('Pocket 1')
+  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
+  await marked.getByRole('checkbox', { name: 'Already cut in this piece' }).click()
+  await shot(page, 'start-marked-cut')
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // DF667: the chamfer's 34 lines at 10× can run out between two polls on CI (≈ 1.5 s, CI run
   // 48982269561): a finished job counts by its record

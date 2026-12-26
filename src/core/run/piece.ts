@@ -4,13 +4,14 @@
  * from the record must say which piece it runs on (`piece` of `run.job.start` / `run.job.check`).
  * `pieceFacts` decides whether it does, and what: cuts the record proves and the program does not
  * make itself (`startRecord` carries them on), a stopped operation whose stop line the record would
- * carry on, or a resume at a stop line. Operations marked as already cut are the user's own word
- * and ask nothing. Pure, headless.
+ * carry on, or a resume at a stop line. Operations marked as already cut in Design are asked about
+ * apart, at every start (`markedCutUnits`, UXR2). Pure, headless.
  * Doc: docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694
  */
 import { z } from 'zod'
-import { fail, type AppResult } from '../../shared/result'
-import { cutIds } from '../plan/cut'
+import { fail, Ok, type AppResult } from '../../shared/result'
+import { disabledState, unitOfOperation } from '../design/disabled'
+import { cutIds, unitName } from '../plan/cut'
 import { aidName, planOpLabel } from '../plan/labels'
 import { machiningDTO } from '../plan/passes/roughing'
 import type { PlanDTO } from '../plan/plan.dto'
@@ -90,6 +91,54 @@ export function pieceFacts(o: {
     stopped,
     ...(record.endedAt === undefined ? {} : { at: record.endedAt }),
   }
+}
+
+/**
+ * UXR2: the units marked as cut in the plan's design copy that a start of `setupId` stands on, by
+ * name: all but those a later setup alone machines. The program leaves them out, and the mark may be the last
+ * piece's.
+ * Doc: docs/modes/cut-state.md#design-marks-at-a-start-uxr2
+ */
+export function markedCutUnits(plan: PlanDTO, setupId: string): string[] {
+  const { part } = plan.design
+  const listed = part.alreadyCut ?? []
+  if (listed.length === 0) return []
+  const at = plan.setups.findIndex((s) => s.id === setupId)
+  const unitsOf = (setups: PlanDTO['setups']) =>
+    new Set(
+      setups.flatMap((s) =>
+        s.operations.flatMap((o) => o.designOperationIds.map((id) => unitOfOperation(part, id))),
+      ),
+    )
+  const now = unitsOf(plan.setups.slice(0, at + 1))
+  const later = unitsOf(plan.setups.slice(at + 1))
+  const off = disabledState(part)
+  return listed.flatMap((id) => {
+    const unit = unitOfOperation(part, id)
+    if (off.features.has(unit) || off.operations.has(unit)) return []
+    return later.has(unit) && !now.has(unit) ? [] : [unitName(part, id)]
+  })
+}
+
+/**
+ * UXR2: refuses a start while operations are marked as cut in Design and nobody said that the
+ * clamped piece is cut there (`markedCut`, or `piece: "cut"`, which says it of everything before).
+ */
+export function markedCutKnown(
+  plan: PlanDTO,
+  setupId: string,
+  at: { readonly markedCut?: boolean | undefined; readonly piece?: Piece | undefined },
+  where: string,
+): AppResult<void> {
+  if (at.markedCut === true || at.piece === 'cut') return Ok(undefined)
+  const names = markedCutUnits(plan, setupId).join(', ')
+  if (names === '') return Ok(undefined)
+  const message = `${names} is marked as cut in Design, so the program leaves it out: pass markedCut true if the clamped piece is cut there, else clear the marks (design.part.update alreadyCut [])`
+  return fail('run.state', message, {
+    where,
+    data: { planId: plan.id, setupId },
+    issues: [{ path: ['markedCut'], rule: 'markedCutUnknown', message, params: { names } }],
+  })
 }
 
 /** Refuses a start that takes `facts` from the record without saying which piece it runs on. */

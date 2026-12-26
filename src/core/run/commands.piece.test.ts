@@ -724,7 +724,7 @@ describe('the finished operations of the run before, for the already-cut offer',
     expect(t.status().operationRecord!.operations.some((o) => o.id === op)).toBe(true)
   })
 
-  it('a design mark (DF1238): a start on a new piece goes on, the blank came that way', async () => {
+  it('a design mark (UXR2, DF1242): every start names it and is refused until it is answered', async () => {
     const t = await twoPockets()
     const s = t.s.plan(t.planId).setups.at(-1)!
     const first = s.operations[0]!.designOperationIds
@@ -732,11 +732,34 @@ describe('the finished operations of the run before, for the already-cut offer',
     expectOk(await t.run('design.part.update', args, ui))
     expectOk(await t.run('project.apply', {}, ui))
     expectOk(await t.open({ prepare: true, timeScale: 50 }))
-    const { program } = expectOk(await check(t, { piece: 'new', program: true })) as {
+    const { program, markedCut } = expectOk(await check(t, { piece: 'new', program: true })) as {
       program: { points: ResumePoint[] }
+      markedCut?: string[]
     }
+    expect(markedCut).toEqual(['Pocket 1'])
+    for (const piece of [undefined, 'same', 'new'] as const) {
+      const e = expectErrCode(await start(t, { ...(piece && { piece }) }), 'run.state')
+      expect(e.issues[0]).toMatchObject({ path: ['markedCut'], rule: 'markedCutUnknown' })
+      expect(e.message).toContain('Pocket 1')
+    }
+    expect(t.status().operationRecord).toBeUndefined()
     const named = program.points.flatMap((p) => (p.label === undefined ? [] : [p.label]))
     expect(named.length).toBeGreaterThan(0)
     expect(named.filter((label) => !label.startsWith('Pocket 2'))).toEqual([])
+    // the answer; an air pass cuts nothing and asks nothing
+    expectOk(await check(t, { airPass: {} }))
+    expectOk((await start(t, { piece: 'new', markedCut: true })) as never)
+  })
+
+  it('a design mark in a later setup asks nothing before that setup (UXR2)', async () => {
+    const t = await twoPockets(true)
+    const [one, two] = t.s.plan(t.planId).setups
+    const last = two!.operations[0]!.designOperationIds
+    expectOk(await t.run('design.part.update', { partId: t.s.partId, alreadyCut: last }, ui))
+    expectOk(await t.run('project.apply', {}, ui))
+    expectOk(await t.open({ prepare: true, timeScale: 50 }))
+    const first = expectOk(await check(t, { setupId: one!.id })) as { markedCut?: string[] }
+    expect(first.markedCut).toBeUndefined()
+    expectOk((await start(t, { setupId: one!.id })) as never)
   })
 })

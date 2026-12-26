@@ -61,6 +61,7 @@ import {
 import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
+import { MarkedCutCheck, useMarkedCut } from './CutMarks'
 import { PieceChoice } from './PieceChoice'
 import { SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
@@ -161,6 +162,9 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   }, [canCheck, setupId, checkKey, store])
   const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
   const safety = useLaserSafety(checked, open)
+  // UXR2: as the pre-flight's
+  const marked = useMarkedCut(plan, setupId, true)
+  const askedGate = marked.gate ?? safety.gate
   const firstTool = useFirstTool(doc, plan, setupId)
   // DF978: where the setup's first tool run touches off Z, as the plan knows it
   const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
@@ -293,10 +297,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={startGate !== null || safety.gate !== null || waits || starting}
-            {...(startGate === null && safety.gate === null
-              ? {}
-              : { 'aria-describedby': ids.start })}
+            disabled={startGate !== null || askedGate !== null || waits || starting}
+            {...(startGate === null && askedGate === null ? {} : { 'aria-describedby': ids.start })}
             onClick={() =>
               void a.startRun(
                 info.setup.id,
@@ -514,11 +516,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 </section>
               )}
               <PieceChoice />
+              <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
-              {startGate === null && safety.gate === null ? null : (
+              {startGate === null && askedGate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
-                  {startGate ?? safety.gate}
+                  {startGate ?? askedGate}
                 </p>
               )}
               <PlanErrorsList

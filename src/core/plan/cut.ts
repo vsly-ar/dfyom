@@ -100,7 +100,7 @@ export function cutFindings(plan: LoadedPlan): PlanWarning[] {
 }
 
 /** A top-level unit's name in the design (the operation's or the feature's). */
-function unitName(part: PartDTO, id: string): string {
+export function unitName(part: PartDTO, id: string): string {
   return (
     part.operations.find((o) => o.id === id)?.name ??
     part.features?.find((f) => f.id === id)?.name ??
