@@ -18,6 +18,12 @@ import { reachSurface, toolProfile } from './tool-profile'
 /** The tool's edge is read this far inside its radius (mm), and stock counts this much over it. */
 export const RIM_INSET = 0.05
 const RIM_DEPTH = 0.05
+/**
+ * DF1418: stock beside the shank counts from this high on (mm), for a cone steeper than 90° that much
+ * higher: slivers of one width. The generator keeps the shank clear by a field of 0.1 mm cells
+ * (`LevelRoom`), which on a bevel tells no less.
+ */
+const SHANK_DEPTH = 0.1
 /** How far in from the radius is asked (mm): from there on the field itself is read (TV-1). */
 const RIM_WIDTH = 2
 /** Places are asked this far apart (mm). */
@@ -55,6 +61,32 @@ interface CutTool {
   readonly surface: (rho: number) => number
 }
 
+/** The straight pieces of a fed move from `at`: an arc's chords. */
+function chords(at: Vec3, m: Move): (readonly [Vec3, Vec3])[] {
+  if (m.kind === 'line') return [[at, m.to]]
+  if (m.kind !== 'arc') return []
+  const [cx, cy] = m.center
+  const r = Math.hypot(at[0] - cx, at[1] - cy)
+  const sweep = arcSweep(at, m)
+  const n = Math.max(
+    1,
+    Math.ceil(Math.abs(sweep) / (2 * Math.acos(Math.max(0, 1 - SAGITTA / Math.max(r, EPS))))),
+  )
+  const a0 = Math.atan2(at[1] - cy, at[0] - cx)
+  const out: (readonly [Vec3, Vec3])[] = []
+  let a = at
+  for (let k = 1; k <= n; k++) {
+    const w = a0 + (sweep * k) / n
+    const b: Vec3 =
+      k === n
+        ? m.to
+        : [cx + r * Math.cos(w), cy + r * Math.sin(w), at[2] + ((m.to[2] - at[2]) * k) / n]
+    out.push([a, b])
+    a = b
+  }
+  return out
+}
+
 /** The fed moves of programs, in order: how high they left the stock at a place. */
 export class CutHistory {
   private readonly squares = new Map<number, Cut[]>()
@@ -78,27 +110,8 @@ export class CutHistory {
           if (x.kind === 'line') this.pending.push(cutOf(p, to, own))
           p = to
         }
-      } else if (at !== undefined && m.kind === 'line') this.pending.push(cutOf(at, m.to, own))
-      else if (at !== undefined && m.kind === 'arc') {
-        const [cx, cy] = m.center
-        const r = Math.hypot(at[0] - cx, at[1] - cy)
-        const sweep = arcSweep(at, m)
-        const n = Math.max(
-          1,
-          Math.ceil(Math.abs(sweep) / (2 * Math.acos(Math.max(0, 1 - SAGITTA / Math.max(r, EPS))))),
-        )
-        const a0 = Math.atan2(at[1] - cy, at[0] - cx)
-        let a: Vec3 = at
-        for (let k = 1; k <= n; k++) {
-          const w = a0 + (sweep * k) / n
-          const b: Vec3 =
-            k === n
-              ? m.to
-              : [cx + r * Math.cos(w), cy + r * Math.sin(w), at[2] + ((m.to[2] - at[2]) * k) / n]
-          this.pending.push(cutOf(a, b, own))
-          a = b
-        }
-      }
+      } else if (at !== undefined)
+        for (const [a, b] of chords(at, m)) this.pending.push(cutOf(a, b, own))
       at = moveEnd(m)
     }
     return at
@@ -244,6 +257,44 @@ export function markUnknown(f: StockHeights, h: StockHistory, cells: Int32Array)
   }
 }
 
+/** Programs whose fed moves cut the stock. */
+type CutBy = readonly {
+  readonly tool: ToolpathTool
+  readonly toolpath: { readonly passes: readonly { readonly moves: readonly Move[] }[] }
+}[]
+
+/**
+ * The moves that made the field `f` before a setup's program: `earlier`, the setups before it, and
+ * `below`, the opposite face's. What an earlier run cut (`cells`) no moves tell.
+ */
+export function historyBefore(
+  f: StockHeights,
+  stock: StockHistory['stock'],
+  earlier: CutBy,
+  below: { readonly thickness: number; readonly cuts: CutBy } | undefined,
+  cells: readonly Int32Array[],
+): StockHistory {
+  const read = (all: CutBy) => {
+    const cuts = new CutHistory()
+    for (const s of all)
+      cuts.add(
+        s.tool,
+        undefined,
+        s.toolpath.passes.flatMap((p) => p.moves),
+      )
+    return cuts
+  }
+  const history: StockHistory = {
+    stock,
+    cuts: read(earlier),
+    ...(below === undefined
+      ? {}
+      : { below: { cuts: read(below.cuts), thickness: below.thickness } }),
+  }
+  for (const c of cells) markUnknown(f, history, c)
+  return history
+}
+
 /** Where a rapid meets stock at the tool's edge. */
 export interface RimContact {
   /** The tip there (WCS). */
@@ -269,66 +320,148 @@ export function rimContact(
   // at or above the stock's top nothing stands in its way
   if (Math.min(to[2], from?.[2] ?? to[2]) >= 0) return undefined
   const profile = toolProfile(tool)
-  const R = profile.radius - RIM_INSET
-  if (R <= 0) return undefined
-  const surface = reachSurface(profile)
-  const inner = Math.max(0, profile.radius - RIM_WIDTH)
-  let worst: RimContact | undefined
-  let deepest = RIM_DEPTH
-  let unknown = false
-  const ask = (tip: Vec3, x: number, y: number, rho: number) => {
+  const [dx, dy] = from === undefined ? [0, 0] : [to[0] - from[0], to[1] - from[1]]
+  const length = Math.hypot(dx, dy)
+  if (from !== undefined && length < EPS && to[2] >= from[2]) return undefined
+  const edge = new EdgeRead(f, h, profile.radius, reachSurface(profile))
+  edge.disc(to)
+  if (from !== undefined && length >= EPS) {
+    // on the way both sides of the tool when it runs level: what its front meets, a side has met or
+    // meets. On a slant the front or the back is the deepest at a place, so the whole edge
+    if (Math.abs(to[2] - from[2]) < EPS) edge.sides(from, to)
+    else for (const tip of placesOn(from, to)) edge.disc(tip)
+  }
+  return edge.found()
+}
+
+/** How deep a rapid's edge goes into stock (mm); 0 when it is clear or no moves tell. */
+export function rimDepth(
+  f: StockHeights,
+  h: StockHistory,
+  tool: ToolpathTool,
+  from: Vec3 | undefined,
+  to: Vec3,
+): number {
+  const c = rimContact(f, h, tool, from, to)
+  return c === undefined || c === 'unknown' ? 0 : c.depth
+}
+
+/**
+ * DF1418: the deepest contact, on a fed move from `from`, of stock with the shank: what stands at
+ * the tool's edge over its flutes, `flutes` above the tip. `h` holds the moves before this one. A
+ * place meets the shank where the tool's front comes to it: from then on the flutes keep it low.
+ */
+export function shankContact(
+  f: StockHeights,
+  h: StockHistory,
+  tool: ToolpathTool,
+  from: Vec3,
+  m: Move,
+  flutes: number,
+): RimContact | 'unknown' | undefined {
+  if (Math.min(moveEnd(m)[2], from[2]) + flutes >= 0) return undefined
+  const steep = tool.angle === undefined ? 1 : 1 / Math.tan((tool.angle * Math.PI) / 360)
+  const least = SHANK_DEPTH * Math.max(1, steep)
+  const edge = new EdgeRead(f, h, tool.diameter / 2, () => flutes, least)
+  const pieces = chords(from, m)
+  if (pieces.length > 0) edge.disc(from)
+  for (const [a, b] of pieces) {
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) continue
+    if (Math.abs(b[2] - a[2]) < EPS) {
+      edge.sides(a, b)
+      edge.front(b, a, b)
+    } else for (const tip of [...placesOn(a, b), b]) edge.front(tip, a, b)
+  }
+  return edge.found()
+}
+
+/** Places `RIM_STEP` apart on the way a–b, without b. */
+function placesOn(a: Vec3, b: Vec3): Vec3[] {
+  const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / RIM_STEP)
+  return Array.from({ length: n }, (_, k): Vec3 => {
+    const t = k / n
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+  })
+}
+
+/** Reads stock at a tool's edge: the deepest place where it stands over `surface` (above the tip). */
+class EdgeRead {
+  private worst: RimContact | undefined
+  private unknown = false
+  private readonly outer: number
+  private readonly inner: number
+  constructor(
+    private readonly f: StockHeights,
+    private readonly h: StockHistory,
+    radius: number,
+    private readonly surface: (rho: number) => number,
+    /** Stock is a contact from this much over the surface on (mm); then the deepest found. */
+    private deepest = RIM_DEPTH,
+  ) {
+    this.outer = radius - RIM_INSET
+    this.inner = Math.max(0, radius - RIM_WIDTH)
+  }
+
+  found(): RimContact | 'unknown' | undefined {
+    return this.worst ?? (this.unknown ? 'unknown' : undefined)
+  }
+
+  private ask(tip: Vec3, x: number, y: number, rho: number): void {
+    const { f, h } = this
     const k = f.cellAt(x, y)
     if (k < 0) return
-    const bottom = tip[2] + surface(rho)
-    if (f.top[k]! <= bottom + deepest) return
+    const bottom = tip[2] + this.surface(rho)
+    const enough = bottom + this.deepest
+    if (f.top[k]! <= enough) return
     const { stock } = h
     if (x < stock.from[0] || y < stock.from[1] || x > stock.to[0] || y > stock.to[1]) return
     if (h.unknown?.[k] === 1) {
-      unknown = true
+      this.unknown = true
       return
     }
-    const z = h.cuts.height(x, y, bottom + deepest)
-    if (z <= bottom + deepest) return
+    const z = h.cuts.height(x, y, enough)
+    if (z <= enough) return
     // air from the other side up to there
     if (
       h.below !== undefined &&
       z <= -h.below.thickness - h.below.cuts.height(x, y, -Infinity) + EPS
     )
       return
-    deepest = z - bottom
-    worst = { at: tip, place: [x, y], material: z, depth: deepest }
+    this.deepest = z - bottom
+    this.worst = { at: tip, place: [x, y], material: z, depth: this.deepest }
   }
-  const disc = (tip: Vec3) => {
-    for (let r = R; r > inner; r -= RIM_STEP) {
+
+  /** The whole edge at a place. */
+  disc(tip: Vec3): void {
+    for (let r = this.outer; r > this.inner; r -= RIM_STEP) {
       const n = Math.max(1, Math.ceil((2 * Math.PI * r) / RIM_STEP))
       for (let i = 0; i < n; i++) {
         const w = (2 * Math.PI * i) / n
-        ask(tip, tip[0] + r * Math.cos(w), tip[1] + r * Math.sin(w), r)
+        this.ask(tip, tip[0] + r * Math.cos(w), tip[1] + r * Math.sin(w), r)
       }
     }
   }
-  const [dx, dy] = from === undefined ? [0, 0] : [to[0] - from[0], to[1] - from[1]]
-  const length = Math.hypot(dx, dy)
-  if (from !== undefined && length < EPS && to[2] >= from[2]) return undefined
-  disc(to)
-  if (from !== undefined && length >= EPS) {
-    // on the way both sides of the tool when it runs level: what its front meets, a side has met or
-    // meets. On a slant the front or the back is the deepest at a place, so the whole edge
-    const level = Math.abs(to[2] - from[2]) < EPS
-    const n = Math.ceil(length / RIM_STEP)
-    for (let k = 0; k < n; k++) {
-      const t = k / n
-      const tip: Vec3 = [from[0] + dx * t, from[1] + dy * t, from[2] + (to[2] - from[2]) * t]
-      if (!level) {
-        disc(tip)
-        continue
-      }
-      for (let r = R; r > inner; r -= RIM_STEP)
-        for (const side of [-r, r])
-          ask(tip, tip[0] - (dy / length) * side, tip[1] + (dx / length) * side, r)
+
+  /** The foremost line of the edge at a place on the way a–b: what it comes to there. */
+  front(tip: Vec3, a: Vec3, b: Vec3): void {
+    const r = this.outer
+    if (r <= 0) return
+    const ahead = Math.atan2(b[1] - a[1], b[0] - a[0])
+    const n = Math.max(1, Math.ceil((Math.PI * r) / RIM_STEP))
+    for (let i = 0; i <= n; i++) {
+      const w = ahead + Math.PI * (i / n - 0.5)
+      this.ask(tip, tip[0] + r * Math.cos(w), tip[1] + r * Math.sin(w), r)
     }
   }
-  return worst ?? (unknown ? 'unknown' : undefined)
+
+  /** Both sides of the tool on the level way a–b, without its end. */
+  sides(a: Vec3, b: Vec3): void {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+    for (const tip of placesOn(a, b))
+      for (let r = this.outer; r > this.inner; r -= RIM_STEP)
+        for (const side of [-r, r]) this.ask(tip, tip[0] - uy * side, tip[1] + ux * side, r)
+  }
 }
 
 // ── A travel hit the moves disprove (DF1390) ────────────────────────────────────────────────

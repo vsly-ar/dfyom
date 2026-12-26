@@ -3272,7 +3272,6 @@ export const FINDING_TITLES: Readonly<
       slotLoad: 'Too much per pass in a solid groove',
       recutUnsure: 'Material from the last run not certain',
       earlierUnknown: 'An earlier setup cannot be generated',
-      rapidIntoRim: 'Rapid into stock at the tool’s edge',
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',
@@ -3499,6 +3498,7 @@ export const FINDING_TITLES: Readonly<
     rules: {
       travelBesideStock: 'Rapid beside the stock',
       travelOverRawTop: 'Travel low over the raw top',
+      rapidIntoRim: 'Rapid into stock at the tool’s edge',
       retractLow: 'Retract height too low',
     },
   },

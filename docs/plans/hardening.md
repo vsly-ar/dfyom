@@ -237,8 +237,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1417](backlog/toolpaths.md#df1417) · S3 · Toolpaths · later · A whole edge a little wider than the V-bit's radius is refused with short flutes
 
-- [DF1418](backlog/toolpaths.md#df1418) · S2 · Toolpaths · alpha 1 · Exported bevels with the V-bit's body and rapids in stock
-
 - [DF1426](backlog/toolpaths.md#df1426) · S? · Toolpaths · stage 2a, waits on the user's OK · Offset rings half the tool apart by default (0.5 D in place of 0.4 D)
 
 - [DF1427](backlog/toolpaths.md#df1427) · S? · Toolpaths · stage 2a · Rings wider than half the tool clear rectangles and circles sooner; the default does not know the outline
@@ -248,6 +246,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1429](backlog/toolpaths.md#df1429) · S? · Toolpaths · stage 2a · The automatic clearing stays offset where adaptive is quicker
 
 - [DF1434](backlog/toolpaths.md#df1434) · S3 · Toolpaths · alpha 5, if there is room · An adaptive pocket over an earlier, smaller one gets no toolpath
+
+- [DF1436](backlog/toolpaths.md#df1436) · S2 · Toolpaths · alpha 1, measure first · An end mill's shank above its flutes is read 1 mm inside its radius only
+
+- [DF1437](backlog/toolpaths.md#df1437) · S3 · Toolpaths · open · Bevels beside stock an earlier operation left are refused, not planned around
+
+- [DF1438](backlog/toolpaths.md#df1438) · S3 · Toolpaths · open · A refusal beside a slope no tool fits says that a later operation cuts it
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 

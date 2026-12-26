@@ -18,6 +18,7 @@ import {
   type FieldClaim,
 } from './material-check'
 import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
+import { historyBefore } from './rim-check'
 import { STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
 import { moveEnd } from './stats'
 import {
@@ -292,6 +293,11 @@ export interface LinkSettings {
    * the clearance for a move to count).
    */
   readonly envelope?: boolean
+  /**
+   * DF1418: the stock is known from the moves before (`SetupTravel.rims`): the travel pass raises
+   * rapids into stock at the tool's edge too.
+   */
+  readonly rims?: true
 }
 
 /** One link from operation `from` into operation `index`. */
@@ -780,6 +786,17 @@ function* travelPass(
     claims,
     ops.flatMap((o, i) => (o.cut === true ? [{ tool: o.tool, toolpath: linked[i]! }] : [])),
   )
+  const zero = [s.zero?.[0] ?? 0, s.zero?.[1] ?? 0] as const
+  const history =
+    s.rims === undefined
+      ? undefined
+      : historyBefore(
+          field,
+          { from: [-zero[0], -zero[1]], to: [s.stock[0] - zero[0], s.stock[1] - zero[1]] },
+          seed,
+          below,
+          claims.map((c) => c.cells),
+        )
   return yield* raiseTravel(
     field,
     ops.map((o, i) => ({
@@ -793,6 +810,7 @@ function* travelPass(
       step: LINK_LEVEL_STEP,
       ...(s.rates === undefined ? {} : { rates: s.rates }),
       ...(s.planner === undefined ? {} : { planner: s.planner }),
+      ...(history === undefined ? {} : { history }),
     },
   )
 }

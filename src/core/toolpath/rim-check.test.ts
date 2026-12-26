@@ -163,11 +163,10 @@ describe('rapids at the edge of the tool (DF1388)', () => {
         ),
       ),
     )
-    expect(r.hits).toEqual([])
-    expect(r.rims).toMatchObject({
-      contacts: [{ index: 1, at: [50, 30.2, -3], depth: 3, moves: 2 }],
-      unknown: [],
-    })
+    expect(r.hits).toMatchObject([
+      { index: 1, kind: 'travel', rapid: true, at: [50, 30.2, -3], rim: { depth: 3, moves: 2 } },
+    ])
+    expect(r.rims).toEqual({ unknown: [] })
   })
 
   it('a drilling cycle’s own rapids run in its hole', () => {
@@ -185,6 +184,37 @@ describe('rapids at the edge of the tool (DF1388)', () => {
     } as Move
     const op = { tool: mill, toolpath: path([rapid(50, 30, 5), drill]) }
     const r = expectOk(finish(checkingMaterial(field, [op], { history })))
-    expect(r.rims).toEqual({ contacts: [], unknown: [] })
+    expect(r.hits).toEqual([])
+    expect(r.rims).toEqual({ unknown: [] })
+  })
+
+  it('the shank of a V-bit at its edge is refused, its listed flutes and a sliver are not (DF1418)', () => {
+    // a wall of 4 mm beside the groove; the V-bit's edge reaches `into` mm into it
+    const { field, history } = cut(mill, groove)
+    const hits = (fluteLength: number, into: number, z = -4) => {
+      const vbit: ToolpathTool = {
+        id: 'v',
+        type: 'chamferMill',
+        diameter: 4,
+        cornerRadius: 0,
+        tipDiameter: 0,
+        angle: 90,
+        fluteLength,
+      }
+      const y = 31 + into
+      const op = { tool: vbit, toolpath: path([rapid(30, y, 5), line(30, y, z), line(60, y, z)]) }
+      const fresh = { stock: history.stock, cuts: new CutHistory() }
+      fresh.cuts.add(mill, undefined, groove)
+      const r = expectOk(finish(checkingMaterial(field.copy(), [op], { history: fresh })))
+      return r.hits.map((h) => [h.kind, h.material])
+    }
+    // the cone is 2 mm high: from there on it is the shank, 2 mm deep in the wall
+    expect(hits(2.83, 0.4)).toEqual([['cut', 0]])
+    // 5.2 mm of cutting edge reach 2.37 mm above the cone
+    expect(hits(5.2, 0.4)).toEqual([])
+    // nothing at the last 0.05 mm of the radius, nor under 0.1 mm of height
+    expect(hits(2.83, 0.03)).toEqual([])
+    expect(hits(2.83, 0.4, -2.08)).toEqual([])
+    expect(hits(2.83, 0.4, -2.2)).toEqual([['cut', 0]])
   })
 })

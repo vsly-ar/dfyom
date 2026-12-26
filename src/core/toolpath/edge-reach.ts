@@ -255,14 +255,22 @@ export class EdgeReach {
   leaveSharp(ways: readonly (readonly Vec2[])[]): void {
     const off = this.edges.runs.map((): [number, number][] => [])
     for (const way of ways) {
-      const own = new Map<number, [number, number]>()
+      const own = new Map<number, { from: number; to: number; at: number }>()
       for (const p of way) {
         const at = this.index.place(p)
         if (at === undefined) continue
-        const [a, b] = own.get(at.chain) ?? [at.s, at.s]
-        own.set(at.chain, [Math.min(a, at.s), Math.max(b, at.s)])
+        const { chain, s } = at
+        const last = own.get(chain)
+        // past the seam of a closed edge the way goes on at its other end
+        if (
+          last === undefined ||
+          Math.abs(s - last.at) > lengthOf(this.edges.runs[chain]!).flat / 2
+        ) {
+          if (last !== undefined) off[chain]!.push([last.from, last.to])
+          own.set(chain, { from: s, to: s, at: s })
+        } else own.set(chain, { from: Math.min(last.from, s), to: Math.max(last.to, s), at: s })
       }
-      for (const [chain, x] of own) off[chain]!.push(x)
+      for (const [chain, x] of own) off[chain]!.push([x.from, x.to])
     }
     const kept = this.reached.map((r, i) =>
       off[i]!.reduce<readonly Reached[]>(
@@ -309,6 +317,22 @@ export class EdgeReach {
   /** The edge's own height nearest `p`, and how far off it is. */
   beside(p: Vec2): { readonly z: number; readonly d: number } | undefined {
     return this.index.place(p)
+  }
+
+  /**
+   * DF1418: the height of the uncut face over `p`, beside the nearest edge, how far off that is, and how
+   * much deeper than on a level face its bevel may lie there.
+   */
+  faceBeside(
+    p: Vec2,
+  ): { readonly z: number; readonly d: number; readonly deeper: number } | undefined {
+    const at = this.index.place(p)
+    if (at === undefined) return undefined
+    const { gradient } = this.edges.faces[at.chain]!
+    if (!climbs(gradient)) return { z: at.z, d: at.d, deeper: 0 }
+    const { q } = this.placeOn(this.edges.runs[at.chain]!, at.s)
+    const up = gradient[0] * (p[0] - q[0]) + gradient[1] * (p[1] - q[1])
+    return { z: at.z + up, d: at.d, deeper: Math.hypot(...gradient) * this.shape.width }
   }
 
   /** The connected edges run `i` is of. */

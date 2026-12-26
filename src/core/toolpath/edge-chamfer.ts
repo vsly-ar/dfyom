@@ -61,6 +61,7 @@ import {
   type AtWall,
   type WallStretch,
 } from './bevel-at-wall'
+import { climbs } from '../geometry/bevel-heights'
 import { commonIssues, InputIssues, toolpath } from './common'
 import type {
   CutDirection,
@@ -1029,20 +1030,29 @@ export function generateEdgeChamfer(
   // DF1341: in levels the rings on the way go on past the end of a stretch too: the shank of the
   // level below passes there
   const inLevels = levels.length > 1 && !bySide
-  // DF1396: whether the levels above a ring make room for the V-bit's body. Asked where stretches
-  // end beside material and this V-bit runs every ring its bevel needs; whole loops have no
-  // such ends
+  // DF1396: whether there is room for the V-bit's body: beside what the levels above a ring left, and
+  // (DF1418) beside a higher side of the edge or a face that climbs, with one level too. Asked where
+  // this V-bit runs every ring its bevel needs
   const asksBody =
     around !== undefined &&
     reach !== undefined &&
-    reach.sharp > 0 &&
     fades &&
-    inLevels &&
+    !bySide &&
     groove === undefined &&
     // after an end mill: only where the V-bit still runs every ring, so no metal is taken for gone
     (st.roughed === undefined || all.flat().length === levels.flat().length)
-  // the material check's own question; a recut's rings and roughed ones stay as they are for it
-  const asksRoom = asksBody && input.material === undefined && st.roughed === undefined
+  // DF1418: rings that need no level above them only keep the shank clear: their listed flutes cut
+  const flutes = fluteAboveCone(cone, op.angle)
+  const climbing = around?.faces.some((f) => climbs(f.gradient)) === true
+  const bodyMay = inLevels && !climbing && (reach?.sharp ?? 0) > 0 ? undefined : flutes
+  // the material check's own question, of levels whose stretches end beside material; a recut's rings
+  // and roughed ones stay as they are for it
+  const asksRoom =
+    asksBody &&
+    inLevels &&
+    (reach?.sharp ?? 0) > 0 &&
+    input.material === undefined &&
+    st.roughed === undefined
   // DF1412: a recut's old bevel is gone but near the ends, where all its rings run again
   const oldDepth = op.onZ - (input.material?.top ?? op.onZ)
   const gone = (p: Vec2, d: number): number =>
@@ -1054,7 +1064,7 @@ export function generateEdgeChamfer(
       tool,
       around!,
       { width: op.width, depth: loopChamferDepth(op) },
-      (p) => reach!.beside(p),
+      (p) => (clear ? reach!.faceBeside(p) : reach!.beside(p)),
       clear,
       gone,
     )
@@ -1076,7 +1086,7 @@ export function generateEdgeChamfer(
   }
   /**
    * The rings of every level; `clear`: each ends where the ones before it leave the V-bit's whole
-   * body room, undefined when one cannot (a slope); `drop`: that one is left out instead.
+   * body room, undefined when one cannot; `drop`: that one is left out instead.
    */
   const ringsMade = (clear: boolean, drop = false): AppResult<RingsMade | undefined> => {
     // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
@@ -1244,7 +1254,7 @@ export function generateEdgeChamfer(
           room !== undefined &&
           !met &&
           one.group !== undefined &&
-          !room.cut(movesOf(one.group))
+          !room.cut(movesOf(one.group), clear ? bodyMay : undefined)
         ) {
           if (!clear) met = true
           else {
@@ -1260,18 +1270,21 @@ export function generateEdgeChamfer(
                 st.direction,
                 tip,
                 spare,
+                bodyMay,
               )
               if (short === undefined && !drop) return Ok(undefined)
               if (short?.run === undefined) break
               const next = groupOf(short.run)
               if (next.isErr()) return Err(next.unwrapErr())
               const now = next.unwrap()
-              if (now.group !== undefined && !room.cut(movesOf(now.group))) continue
+              if (now.group !== undefined && !room.cut(movesOf(now.group), bodyMay)) continue
               noRoom.push(...short.left)
               shorter = now
               break
             }
             if (shorter === undefined) {
+              // DF1418: a loop with no room anywhere is not left half cut: the check refuses it
+              if (run.closed) return Ok(undefined)
               noRoom.push(placesOf(run.segs))
               continue
             }
@@ -1316,9 +1329,11 @@ export function generateEdgeChamfer(
   let ringsNow = asMade.unwrap()!
   // DF1412: above its cone the V-bit cuts with its listed flutes only. Where metal could stand higher
   // beside a tip this deep, the rings are asked with the whole body
-  const flutes = fluteAboveCone(cone, op.angle)
   const outreached = (depth: number) =>
-    asksBody && depth + spanZ(around!) - cuttingHeight(tool) > flutes + 1e-9
+    asksBody &&
+    (depth + spanZ(around) - cuttingHeight(tool) > flutes + 1e-9 ||
+      // DF1418: uphill the face stands higher than the edge
+      climbing)
   const look = (): { readonly room: LevelRoom; readonly rubs: boolean } => {
     const room = roomFor(true)
     const all = asRun(ringsNow.groups)
@@ -1331,7 +1346,7 @@ export function generateEdgeChamfer(
     else {
       const again = ringsMade(true, true)
       if (again.isErr()) return Err(again.unwrapErr())
-      ringsNow = again.unwrap()!
+      ringsNow = again.unwrap() ?? ringsNow
     }
   }
   if (ringsNow.met) {
@@ -2009,23 +2024,54 @@ const placesOf = (segs: readonly Seg[]): Vec2[] =>
     return Array.from({ length: n + 1 }, (_, i) => segPoint(s, i / n))
   })
 
+/** DF1418: a whole loop as a stretch that starts and ends where the V-bit's body has no room. */
+function opened(
+  room: LevelRoom,
+  reach: EdgeReach,
+  run: Run,
+  line: number,
+  z: number,
+  onZ: number,
+  flutes: number | undefined,
+): Run {
+  const places = run.segs.flatMap((s, k) => {
+    const n = Math.max(1, Math.ceil(segLength(s) / 0.1))
+    return Array.from({ length: n }, (_, i) => ({ k, u: i / n, p: segPoint(s, i / n) }))
+  })
+  const at = room.blockedAt(
+    places.map(({ p }): Vec3 => [p[0], p[1], z + reach.heightAt(p, line) - onZ]),
+    flutes,
+  )
+  const { k, u } = places[Math.max(0, at)]!
+  const s = run.segs[k]!
+  const segs = [
+    ...(u < 1 ? [segSlice(s, u, 1)] : []),
+    ...run.segs.slice(k + 1),
+    ...run.segs.slice(0, k),
+    ...(u > 0 ? [segSlice(s, 0, u)] : []),
+  ]
+  return { ...run, segs, closed: false }
+}
+
 /**
  * DF1396: `run` as far as the levels above cleared the way of the V-bit's body, and the places along
- * it that are lost (`run` undefined: all of it). Undefined beside a slope and for a whole loop.
+ * it that are lost (`run` undefined: all of it). A whole loop is opened where it has no room (DF1418).
  */
 function shortened(
   room: LevelRoom,
   reach: EdgeReach,
-  run: Run,
+  whole: Run,
   ring: EdgeChamferRing,
   onZ: number,
   airRings: readonly (readonly Seg[])[],
   direction: CutDirection,
   tip: number,
   spare: number,
+  flutes: number | undefined,
 ): { readonly run: Run | undefined; readonly left: Vec2[][] } | undefined {
-  const { line } = run
-  if (line === undefined || run.closed || reach.sloped(line)) return undefined
+  const { line } = whole
+  if (line === undefined) return undefined
+  const run = whole.closed ? opened(room, reach, whole, line, onZ - ring.depth, onZ, flutes) : whole
   const inside = ring.offset < tip / 2 - 1e-9
   const { way, left } = room.fit(
     { pre: run.pre ?? [], core: flat(run.segs, onZ - ring.depth), post: run.post ?? [] },
@@ -2033,6 +2079,7 @@ function shortened(
     (p) => (inside ? nearestOn(airRings, p) : undefined),
     direction !== 'climb',
     spare,
+    flutes,
   )
   if (way === undefined) return { run: undefined, left }
   const { pre: _pre, post: _post, airIn, airOut, ...rest } = run
