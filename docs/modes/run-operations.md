@@ -212,6 +212,8 @@ Status: **built** (2026-12-24). An update of the app can make another toolpath f
 
 **Records of before** have no `moves`: their inputs alone prove, as they did, and nothing is said. A job in progress over the update to this version is therefore not refused. The gap stays open for what such a record holds: an operation cut before the update, by a toolpath that this or a later version changes, still counts as finished. The next job adds `moves` only to what it cuts itself, never to what it did not see.
 
+**What it costs.** The first check after a launch makes the toolpaths of the finished operations again, on the toolpath worker; the export that follows finds them made, so the check takes no longer than it did without the comparison. Measured headless on 2026-12-26 (56 operations, 18,000 moves, other work on the machine): 3.8 s for the comparison and 4.1 s for the export after it, against 7.9 s for the export alone. The comparison holds the main process 75 ms at most, the export 3.6 s in one piece, as it did before. Asked again, the comparison takes 1 ms.
+
 **Not covered:** the [already-cut offer](cut-state.md#marking) after a run lists what the run finished, whatever the toolpath is now; the mark is the user's own word.
 
 ### Start anyway (hardening DF1186)
@@ -227,6 +229,7 @@ The record cannot know everything: another program or a gCode file cut the opera
 
 Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the [edges it breaks](edge-chamfers.md#edges-in-the-plan). A record from an earlier version has the same key without them, so a chamfer it finished would read as not cut.
 
+- **After the part is evaluated.** The check and the start wait for it (`awaitMachinedDoc`): before that the edges are not known, and such a chamfer would read as finished wherever it was cut.
 - **Recognised.** The key without the edges is computed too (`allCutKeys`, `src/core/plan/cut-keys.ts`). It covers the operation, its width and the design before it. When it matches and the bevel is the one the operation's loops give (`EdgeBreakResult.bevel` is `loops`), the earlier version cut the same bevel: the chamfer is proven, and the next record carries it under its new key.
 - **Not the same place.** When the key matches but the edges lie elsewhere (an outline over a step, a side lowered from another face), the earlier version cut in the air or at another height. The chamfer is not proven. The check and the start say so with a warning on it (`plan.edgeBreak`, rule `cutBefore`), so nobody cuts it again unknowingly; marking it as already cut keeps it as it is. With "New piece" nothing is said, nor of a chamfer before the start when [everything before it is said to be cut](#start-anyway-hardening-df1186).
 - **No longer cut.** A chamfer the plan now [leaves out](edge-chamfers.md#chamfers-a-plan-does-not-cut) is not cut again, so nothing is said in Run.

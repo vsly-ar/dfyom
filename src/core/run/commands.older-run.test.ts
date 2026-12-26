@@ -102,4 +102,31 @@ describe('a run of version 0.6.66', () => {
     expectOk(await t.run('job.abort', { jobId: job.jobId }))
     await job.result
   })
+
+  it('the first check after a launch waits for the part: where its edges are decides what counts', async () => {
+    const t = await opened()
+    const { evaluations } = t
+    const { planState, evaluatePlan } = evaluations!
+    let evaluated = false
+    Object.assign(evaluations!, {
+      planState: (...args: Parameters<NonNullable<typeof planState>>) =>
+        evaluated ? planState!(...args) : { status: 'pending' },
+      evaluatePlan: (...args: Parameters<NonNullable<typeof evaluatePlan>>) => {
+        evaluated = true
+        return evaluatePlan!(...args)
+      },
+    })
+    const args = { planId: old.planId, setupId: old.setupId, from: OUTLINE, piece: 'same' }
+    const read = async () =>
+      (
+        expectOk(await t.run('run.job.check', args)) as {
+          warnings?: { rule?: string; planOperationId?: string }[]
+        }
+      ).warnings
+        ?.filter((w) => w.rule === 'cutBefore')
+        .map((w) => w.planOperationId)
+    expect(await read()).toEqual([IN_THE_AIR])
+    expect(evaluated).toBe(true)
+    expect(await read()).toEqual([IN_THE_AIR])
+  })
 })

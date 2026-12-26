@@ -23,7 +23,7 @@ import {
   type SetupDTO,
 } from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
-import { machinedDoc } from '../plan/left-out'
+import { awaitMachinedDoc } from '../plan/left-out'
 import { findPlanDTO, loadPlan, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
@@ -1354,8 +1354,11 @@ async function startCuts(
     zeroAt: readonly [number, number]
   }
 > {
-  // RE4: a chamfer that is not cut is nothing to count on
-  const doc = machinedDoc(stored, planId, services)
+  // RE4: a chamfer that is not cut is nothing to count on. Waited for: the first check after a
+  // launch may come before the part is evaluated, and the keys below hold where its edges are (RE7)
+  const machined = await awaitMachinedDoc(stored, planId, services, signal)
+  if (machined.isErr()) return machined
+  const doc = machined.unwrap()
   const plan = doc.plans[planId]
   if (plan === undefined) return Ok({ ...NOTHING_PROVEN, stands: [], keys: {}, zeroAt: [0, 0] })
   // by the plan as stored: a chamfer left out since the run changes no other operation's cut
