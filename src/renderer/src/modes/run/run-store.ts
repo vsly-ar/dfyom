@@ -403,12 +403,23 @@ export type PreflightCheck =
       readonly cutChanged?: readonly string[] | undefined
       /** DF695: earlier operations not known to be finished, which the start counts on. */
       readonly unfinished?: readonly string[] | undefined
+      /** SF6: cuts before the start line that nothing shows are made; Start waits for the word. */
+      readonly uncut?: UncutView | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
       readonly laser?: LaserFactsView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
+
+/** SF6: `run.job.check`'s cuts not known to be made (docs/modes/run-operations.md#a-start-in-uncut-stock-sf6). */
+export interface UncutView {
+  readonly operation: string
+  readonly from: number
+  readonly to: number
+  /** The level the start goes to, work Z mm. */
+  readonly z?: number
+}
 
 /** DF234 LZ5: a laser test this window started (docs/modes/run-laser-calibration.md). */
 export interface LaserTestRun {
@@ -2974,6 +2985,7 @@ export function createRunStore(
           const r = await call('run.job.start', {
             file: file.path,
             ...startAt,
+            ...(piece === 'cut' ? { piece } : {}),
             ...safety,
             ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
           })
@@ -3109,6 +3121,8 @@ export function createRunStore(
             ? {
                 file: file.path,
                 ...at,
+                // SF6: only the operator's word; the record's piece says nothing of a file
+                ...(piece === 'cut' && airPass === undefined ? { piece } : {}),
                 ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
                 ...(readProgram ? { program: true } : {}),
               }
@@ -3150,6 +3164,7 @@ export function createRunStore(
           waitsForTool?: { n: number; name: string }
           zeroMoved?: ZeroMoved
           warnings?: { rule?: string; params?: Record<string, unknown> }[]
+          uncut?: UncutView
           laserFile?: true
           laser?: LaserFactsView
         }
@@ -3175,6 +3190,7 @@ export function createRunStore(
                 ),
               ),
             ],
+            uncut: value.uncut,
             laserFile: value.laserFile,
             laser: value.laser,
           },

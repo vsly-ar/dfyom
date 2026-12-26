@@ -7,12 +7,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { closeClients, setup, ui, waitFor } from './commands.fixture'
+import { closeClients, fs, setup, ui, waitFor } from './commands.fixture'
 import { prepareWorkZero } from './commands'
 import type { MachineClient } from './host/client'
 import { runCutMarks } from './cut-marks'
 import { launchRecord } from './launch'
-import { scanProgram, stopResumePoint, type ResumePoint } from './recovery'
+import { prepareGcodeFile } from './gcode-file'
+import { resumePoints, scanProgram, stopResumePoint, type ResumePoint } from './recovery'
 
 afterEach(closeClients)
 
@@ -761,5 +762,80 @@ describe('the finished operations of the run before, for the already-cut offer',
     const first = expectOk(await check(t, { setupId: one!.id })) as { markedCut?: string[] }
     expect(first.markedCut).toBeUndefined()
     expectOk((await start(t, { setupId: one!.id })) as never)
+  })
+})
+
+describe('a start in stock nobody said is cut (SF6)', () => {
+  /** The pass starts inside the second pocket: its own cuts lie before them. */
+  const inside = async (t: T) => {
+    const { program } = expectOk(await check(t, { program: true })) as {
+      program: { points: ResumePoint[]; lines: string[] }
+    }
+    const second = program.points.filter((p) => p.kind === 'operation').at(-1)!.line
+    const scan = scanProgram(program.lines)
+    // its last cut: past every level's first
+    const cut = scan.findLast((l) => l.motion === 'feed' && (l.end[2] ?? 0) < -0.5)!.line
+    return { second, cut }
+  }
+
+  for (const target of ['virtual', 'serial'] as const)
+    it(`without a record: asked, and it says what is there (${target})`, async () => {
+      const t = await twoPockets()
+      await connect(t, target)
+      const { second, cut } = await inside(t)
+      const said = expectOk(await check(t, { fromLine: cut })) as { uncut?: object }
+      expect(said.uncut).toMatchObject({ to: cut - 1, z: -4 })
+      const refused = expectErrCode(await start(t, { fromLine: cut }), 'run.state')
+      expect(refused.issues[0]).toMatchObject({ rule: 'uncutUnknown', path: ['fromLine'] })
+      expect(refused.message).toMatch(/Pocket 2, lines \d+ to \d+, is not known to be cut.* Z -4 /)
+      expect(t.status().job).toBeUndefined()
+      // nothing of the operation lies before its own start
+      expect(expectOk(await check(t, { fromLine: second }))).not.toHaveProperty('uncut')
+      // the operator's word
+      expect(expectOk(await check(t, { fromLine: cut, piece: 'cut' }))).not.toHaveProperty('uncut')
+      expectOk(await start(t, { fromLine: cut, piece: 'cut' }))
+    })
+
+  it('past the stop line of the last run: asked too, "same" is not enough', async () => {
+    const t = await twoPockets()
+    const first = t.s.plan(t.planId).setups.at(-1)!.operations[0]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, first, 0)
+    const entry = t.status().operationRecord!.operations.find((o) => o.stopLine !== undefined)!
+    // where it stopped: the record shows the cuts
+    const at = { fromLine: entry.stopLine!, piece: 'same' }
+    expect(expectOk(await check(t, at))).not.toHaveProperty('uncut')
+    const { program } = expectOk(await check(t, { program: true })) as {
+      program: { lines: string[] }
+    }
+    const later = scanProgram(program.lines).findLast(
+      (l) => l.line <= entry.last! && l.motion === 'feed' && (l.end[2] ?? 0) < -0.5,
+    )!.line
+    expect(later).toBeGreaterThan(entry.stopLine!)
+    const past = { fromLine: later, piece: 'same' }
+    expect(expectOk(await check(t, past))).toHaveProperty('uncut')
+    expect(expectErrCode(await start(t, past), 'run.state').issues[0]?.rule).toBe('uncutUnknown')
+  })
+
+  it('a file: asked by its own operations, not at their start, nor where it stopped', async () => {
+    const file = '/files/fusion-grbl.nc'
+    const text = fs.readFileSync(new URL('./__fixtures__/fusion-grbl.nc', import.meta.url), 'utf8')
+    const t = await setup({ files: new Map([[file, text]]) })
+    expectOk(await t.open({ prepare: true, timeScale: 50 }))
+    const scan = scanProgram(prepareGcodeFile(text).lines)
+    const starts = resumePoints(scan).filter((p) => p.kind === 'operation')
+    const at = (fromLine: number, more = {}) =>
+      t.run('run.job.check', { file, fromLine, ...more }, ui)
+    for (const { line } of starts) expect(expectOk(await at(line))).not.toHaveProperty('uncut')
+    const cut = scan.findLast((l) => l.motion === 'feed' && (l.end[2] ?? 0) < -0.5)!.line
+    expect(expectOk(await at(cut))).toMatchObject({
+      uncut: { operation: expect.stringMatching(/\w/), to: cut - 1 },
+    })
+    expect(expectOk(await at(cut, { piece: 'cut' }))).not.toHaveProperty('uncut')
+    const { jobId } = expectOk(await t.run('run.job.start', { file, fromLine: cut }, ui)) as {
+      jobId: string
+    }
+    const refused = expectErrCode(await t.d.job(jobId).unwrap().result, 'run.state')
+    expect(refused.issues[0]?.rule).toBe('uncutUnknown')
   })
 })

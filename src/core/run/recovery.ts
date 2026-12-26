@@ -483,6 +483,25 @@ export function cutsWithin(scan: readonly ScannedLine[], from: number, to: numbe
     .some((l) => l.motion !== 'none' && (roles ? !travels(l) : l.motion === 'feed'))
 }
 
+/**
+ * SF6: the Z of the level a start at `line` goes to: the end of its first cutting moves up to the
+ * first one that stays level (work mm); undefined: nothing is cut from there on.
+ */
+export function levelZFrom(scan: readonly ScannedLine[], line: number): number | undefined {
+  const roles = hasRoles(scan)
+  let z: number | undefined
+  for (const l of scan.slice(Math.max(0, line - 1))) {
+    if (l.motion === 'none') continue
+    if (roles ? travels(l) : l.motion !== 'feed') {
+      if (z === undefined) continue
+      return z
+    }
+    if (l.end[2] !== undefined) z = Math.min(z ?? Infinity, l.end[2])
+    if (z !== undefined && !changesZ(l)) return z
+  }
+  return z
+}
+
 /** The findings of a resume at `line` (docs/modes/run-recovery.md#choosing-where-to-resume). */
 export function resumeFindings(scan: readonly ScannedLine[], line: number): ResumeFinding[] {
   const out: ResumeFinding[] = []

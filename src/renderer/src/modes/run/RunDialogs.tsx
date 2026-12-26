@@ -416,6 +416,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
+    (current?.state === 'done' && current.uncut !== undefined
+      ? runMessages.piece.uncutGate
+      : null) ??
     marked.gate ??
     safety.gate
   const startable =
@@ -626,7 +629,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         />
       ) : null}
       {resume || allCut ? null : <StartAtSection current={current} units={units} />}
-      <PieceChoice />
+      <PieceChoice units={units} />
       {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (

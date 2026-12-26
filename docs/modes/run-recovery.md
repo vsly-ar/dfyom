@@ -158,7 +158,7 @@ The general feature behind resume, also usable without an interruption (testing 
 
 A **dwell** (`G4`) at the end of a plunge is no start: the lead-in would go down to it at once and wait where the spot is made already. A start there goes back to its plunge (`resumeLineOf`); the spin-up's dwell is a line like any other.
 
-**Findings for a chosen line** (warning tone in the pre-flight, the start allowed after reading them):
+**Findings for a chosen line** (warning tone in the pre-flight, the start allowed after reading them; with cuts of the operation before the line that nothing shows are made, it waits for "Everything before this start is cut", [SF6](run-operations.md#a-start-in-uncut-stock-sf6)):
 
 - **In material:** the line starts below the stock top (plans: from the in-process stock; files: below work Z 0 when the program faces from Z 0, else "below the program's rapid height"). The lead-in plunges there at the plunge feed: "The bit plunges straight into the cut at Z −3.2. Fine for an end mill that cuts at its centre; a V-bit or a drill-style plunge may not be."
 - **Inside a ramp or helix:** the line belongs to a run of feed moves that change Z (a ramp, a helical entry): "This line is part of a helical entry; resuming here plunges straight down. Resume at its start (line 4,690) instead." with that button.

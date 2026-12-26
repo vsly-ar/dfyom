@@ -546,7 +546,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   </div>
                 </div>
               )}
-              <PieceChoice />
+              <PieceChoice units={units} />
               <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}

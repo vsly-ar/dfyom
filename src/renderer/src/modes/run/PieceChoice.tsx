@@ -6,9 +6,10 @@
 // Doc: docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694,
 // docs/conventions/ui.md#run-mode-safety-ui
 import { useId } from 'react'
+import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
 import { Checkbox, Icon, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
-import { hhmm } from './machine-state'
+import { formatLength, hhmm, withMinus } from './machine-state'
 import { useRun, useRunStore } from './run-store'
 import styles from './Run.module.css'
 
@@ -22,11 +23,11 @@ function endedAt(ms: number, now = new Date()): string {
     : `${d.toLocaleDateString()} ${hhmm(ms)}`
 }
 
-export function PieceChoice(): React.JSX.Element {
+export function PieceChoice({ units }: { units: UnitSystem }): React.JSX.Element {
   return (
     <>
       <Piece />
-      <EarlierCut />
+      <EarlierCut units={units} />
     </>
   )
 }
@@ -37,7 +38,7 @@ export function PieceChoice(): React.JSX.Element {
  * also where the start is allowed, but counts an operation of an earlier app version as not cut.
  * Doc: docs/modes/run-operations.md#start-anyway-hardening-df1186
  */
-function EarlierCut(): React.JSX.Element | null {
+function EarlierCut({ units }: { units: UnitSystem }): React.JSX.Element | null {
   const store = useRunStore()
   const piece = useRun((s) => s.piece)
   const asked = useRun((s) => s.pieceAsk !== undefined)
@@ -55,6 +56,10 @@ function EarlierCut(): React.JSX.Element | null {
   const unfinished = useRun((s) =>
     s.preflightCheck.state === 'done' ? s.preflightCheck.unfinished?.join(', ') : undefined,
   )
+  // SF6: the start is in the middle of an operation nothing shows is cut: Start waits for the word
+  const uncut = useRun((s) =>
+    s.preflightCheck.state === 'done' ? s.preflightCheck.uncut : undefined,
+  )
   const said = piece === 'cut'
   const names = changed === undefined || changed.length === 0 ? undefined : changed.join(', ')
   const open = unfinished === undefined || unfinished === '' ? undefined : unfinished
@@ -67,9 +72,24 @@ function EarlierCut(): React.JSX.Element | null {
     )
   // a new piece has nothing cut in it
   if (piece === 'new') return openLine
-  if (!said && !refused && names === undefined && open === undefined) return null
+  if (!said && !refused && names === undefined && open === undefined && uncut === undefined)
+    return null
   return (
     <div data-earlier-cut="">
+      {uncut === undefined ? null : (
+        <div className={styles['notice']} data-tone="warning" role="note" data-uncut="">
+          <Icon name="warning" />
+          <span>
+            {m.uncut(
+              uncut.operation,
+              uncut.from,
+              uncut.to,
+              uncut.z === undefined ? undefined : withMinus(formatLength(uncut.z, units)),
+              runMessages.dro.units[units],
+            )}
+          </span>
+        </div>
+      )}
       {openLine}
       {names === undefined ? null : (
         <p className={styles['hint']}>

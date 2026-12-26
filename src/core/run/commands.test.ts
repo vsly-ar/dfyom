@@ -1612,10 +1612,12 @@ describe('run commands', () => {
       }
       return { summary: expectOk(await result) as { lines: number }, toolChanges }
     }
+    // the earlier passes of its operation: the operator says they are cut (SF6)
     const plan = await runToEnd({
       planId: t.planId,
       fromLine: at,
       programHash: check.resume.programHash,
+      piece: 'cut',
     })
     expect(plan.toolChanges).toBeGreaterThan(0)
     expect(plan.summary.lines).toBe(check.resume.leadIn.length + full.lines - at + 1)

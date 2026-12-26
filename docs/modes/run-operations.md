@@ -226,6 +226,16 @@ The record cannot know everything: another program or a gCode file cut the opera
 - **The new record keeps it** as proof (`stands`, `PlanExport.cutBeforeStart`): the next start of the same piece need not be told again. Operations after the start, and ones left out by "Stop after", are not covered.
 - **For one start.** To leave a pass out of the program for good, because it was cut elsewhere, mark it as cut in the plan: the menu of its row in this list, before a run ([cut-state.md](cut-state.md#marking-a-single-pass-hardening-df1187), DF1187).
 
+### A start in uncut stock (SF6)
+
+Until alpha stage 1c a start in the middle of an operation was refused only on a "New piece"; with no record of an earlier run it was accepted with a mild note, and the tool went down to the start's level through whatever stood there. Now it asks first.
+
+- **When:** the operation the line is in cuts something before the line, and nothing shows that those cuts are made: neither the last run's stop line (this program, this kind of connection; only travel may lie between it and the start), nor the operation finished on the same piece, nor the operator's word. "Same as the last run" is not enough past the stop line. The operation's own start, and an air pass, never ask.
+- **What it says:** "Not known to be cut: Pocket 1, lines 12–40 · the tool goes down to Z −3.00 mm" in the pre-flight, with the checkbox [Everything before this start is cut](#start-anyway-hardening-df1186). Start is off until it is ticked or another start is chosen; it is asked again for every start line. No other dialog.
+- **Commands:** `run.job.check` says it as `uncut { operation, from, to, z }` and still gives the preview; `run.job.start` refuses without `piece: "cut"` (`run.state`, rule `uncutUnknown`). An agent can say it on the virtual machine only: `run.job.start` is refused for it on a real one ([run.md § Safety](run.md#2-who-may-command-a-real-connection-q50)).
+- **A gCode file asks too**, by its own operations (tool changes and comments; without any, the whole file): the hazard is the same. Its record proves the stop line and nothing else.
+- **Tests:** `commands.piece.test.ts` ("SF6", virtual and serial), `commands.recovery.test.ts` (a file), `RunPiece.test.tsx`, `run-start-at.e2e.ts`.
+
 ### A chamfer cut by an earlier version
 
 Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the [edges it breaks](edge-chamfers.md#edges-in-the-plan). A record from an earlier version has the same key without them, so a chamfer it finished would read as not cut.
@@ -262,22 +272,22 @@ So after a start without the question the record holds cuts of one piece only. A
 
 **Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (`run.state`, rule `pieceUnknown`), and the message names the input to pass: `piece`, `"same"` or `"new"`. The app's pre-flight shows the choice on the same refusal and sends the one shown; the default is the dialog's, never the host's. The check takes `untilOperationEnd` as the start does, since what is left out decides.
 
-**Files ask nothing.** The record of a gCode file proves nothing for a start: the file is streamed as it is, from its first line or from the line given, with the same lead-in and the same checks with and without a record (`startFile` never reads it). The record only suggests the line to resume at, which the user sees and picks. What a file's line counts on cannot be known at all (the open point of DF691 above).
+**Files do not ask which piece.** (A start in the middle of a file's operation asks whether it is cut, [SF6](#a-start-in-uncut-stock-sf6).) The record of a gCode file proves nothing for a start: the file is streamed as it is, from its first line or from the line given, with the same lead-in; only SF6 reads the record, for its stop line. The record only suggests the line to resume at, which the user sees and picks. What a file's line counts on cannot be known at all (the open point of DF691 above).
 
 **Stop and start next** passes `same`: the run was stopped in this dialog a moment ago and the next operation starts without another step at the machine.
 
 **Every entry:**
 
-| Entry                                        | When it matters                                       | Test                                                                                   |
-| -------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Start at an operation, Resume from (`from`)  | Shown                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts` |
-| A start at a line, Resume from the stop line | Shown; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`       |
-| After a crash or a lost connection           | Shown, from the journal's record                      | `commands.piece.test.ts`                                                               |
-| The next setup                               | Shown in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                 |
-| A duplicate of the plan                      | Shown: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`           |
-| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                    |
-| Stop and start next                          | `same`, not shown                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                        |
-| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                            |
+| Entry                                        | When it matters                                                              | Test                                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Start at an operation, Resume from (`from`)  | Shown                                                                        | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts` |
+| A start at a line, Resume from the stop line | Shown; New piece past the first cut is refused                               | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`       |
+| After a crash or a lost connection           | Shown, from the journal's record                                             | `commands.piece.test.ts`                                                               |
+| The next setup                               | Shown in the setup-change dialog or the pre-flight                           | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                 |
+| A duplicate of the plan                      | Shown: it inherits the proof (DF691)                                         | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`           |
+| Virtual and serial                           | Each on its own record; the other's is not carried on                        | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                    |
+| Stop and start next                          | `same`, not shown                                                            | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                        |
+| A gCode file                                 | Never; in the middle of an operation [SF6](#a-start-in-uncut-stock-sf6) asks | `commands.recovery.test.ts`                                                            |
 
 | Id   | Question                                     | Options                                                                                                          |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

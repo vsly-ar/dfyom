@@ -91,6 +91,8 @@ export interface Machine {
   cutChanged?: string
   /** DF695: an earlier operation not known to be finished; the start is allowed. */
   unfinished?: string
+  /** SF6: the cuts before a start line `run.job.check` does not know to be made. */
+  uncut?: { operation: string; from: number; to: number; z?: number }
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** The plan's program instead of `TWO_PASSES`. */
@@ -253,6 +255,9 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(m.cutChanged === undefined || piece !== 'same'
         ? {}
         : { warnings: [{ rule: 'cutChanged', params: { label: m.cutChanged } }] }),
+      ...(m.uncut === undefined || piece === 'cut' || fromLine === undefined || air !== undefined
+        ? {}
+        : { uncut: m.uncut }),
       ...(m.unfinished === undefined || piece === 'cut'
         ? {}
         : { warnings: [{ rule: 'earlierUnfinished', params: { after: m.unfinished } }] }),

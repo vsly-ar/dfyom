@@ -30,6 +30,7 @@ import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
+import { PieceChoice } from './PieceChoice'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, CutFindings, RunKindChoice } from './AirPass'
@@ -251,6 +252,9 @@ export function FilePreflightDialog({
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
+    (current?.state === 'done' && current.uncut !== undefined
+      ? runMessages.piece.uncutGate
+      : null) ??
     safety.gate
   const startable =
     gate === null &&
@@ -319,6 +323,7 @@ export function FilePreflightDialog({
       {runKind === undefined ? null : <RunKindChoice />}
       {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
       <StartAtSection current={current} units={units} />
+      <PieceChoice units={units} />
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {serial && !air ? (
         <div className={styles['notice']} role="note">

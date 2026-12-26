@@ -205,6 +205,36 @@ describe('the same piece or a new one (DF694)', () => {
     expect(t.callsOf('run.job.start').at(-1)).toMatchObject({ fromLine: 15, piece: 'same' })
   })
 
+  it('in the middle of an operation nothing shows is cut (SF6): says what is there, Start waits', async () => {
+    const t = await renderRun()
+    t.machine.uncut = { operation: 'Pocket 1', from: 5, to: 14, z: -3 }
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const d = await dialogOf('Start run?')
+    // the beginning asks nothing
+    await waitFor(() => expect(d.getByRole('button', { name: 'Start simulation' })).toBeEnabled())
+    act(() => runStoreOf(t.bridge).getState().setStartAt({ kind: 'line', line: 15 }))
+    expect(
+      await d.findByText(
+        /^Not known to be cut: Pocket 1, lines 5–14 · the tool goes down to Z −3\.0+ mm$/,
+      ),
+    ).toBeVisible()
+    const start = () => d.getByRole('button', { name: 'Start at line 15' })
+    expect(start()).toBeDisabled()
+    expect(start()).toHaveAccessibleDescription(/^Say that it is cut/)
+    await expectNoAxeViolations()
+    await t.user.click(d.getByRole('checkbox', { name: 'Everything before this start is cut' }))
+    await waitFor(() => expect(start()).toBeEnabled())
+    // another line asks again
+    act(() => runStoreOf(t.bridge).getState().setStartAt({ kind: 'line', line: 16 }))
+    await waitFor(() => expect(d.getByRole('button', { name: 'Start at line 16' })).toBeDisabled())
+    expect(d.getByRole('checkbox', { name: /^Everything before/ })).not.toBeChecked()
+    await t.user.click(d.getByRole('checkbox', { name: /^Everything before/ }))
+    await waitFor(() => expect(d.getByRole('button', { name: 'Start at line 16' })).toBeEnabled())
+    await t.user.click(d.getByRole('button', { name: 'Start at line 16' }))
+    expect(t.callsOf('run.job.start')).toMatchObject([{ fromLine: 16, piece: 'cut' }])
+  })
+
   it('at the beginning too (an earlier setup), with "Start at"', async () => {
     const t = await renderRun()
     t.machine.pieceStarts = ['']

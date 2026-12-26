@@ -23,6 +23,10 @@ Run replays the program's state up to the start line (units, spindle, feed) with
 
 Each start in the list names its pass, its operation and, in a Clones, the copy it is in: **Pocket 1 × 48 · Walls · copy 12/48 · line 1234**.
 
+## A start in the middle of an operation
+
+When nothing shows that the operation is cut up to the line (another program cut it, no run is remembered, or the line is past the stop), **Start at** says which lines are not known to be cut and how deep the tool goes. Start waits for **Everything before this start is cut**. Tick it only when you have seen that it is: otherwise the tool plunges into full stock. If it is not cut, start at the operation.
+
 ## Near where it stopped
 
 After a stop, **Resume at** starts with **Near where it stopped**: a few seconds of cutting before the line the machine was on, where the bit has already cleared its way down. The machine waits at the tool first, so you can set Z zero, and then feeds down slowly from above the stock.

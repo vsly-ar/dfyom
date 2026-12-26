@@ -76,6 +76,8 @@ import {
   resumeLineOf,
   resumePoints,
   cutsWithin,
+  levelZFrom,
+  operationBounds,
   resumeProgram,
   scanProgram,
   type ResumedProgram,
@@ -83,7 +85,7 @@ import {
 import { nearStop } from './near-stop'
 import { alignmentGate } from './alignment'
 import { isRunPlan, runPlanHash } from './plan-hash'
-import { recordKey } from './operation-record'
+import { recordKey, type OperationRecord } from './operation-record'
 import { cutPassNewPiece } from '../plan/passes/cut-pass'
 import {
   markedCutKnown,
@@ -443,6 +445,10 @@ interface LineResume {
   readonly preview: ResumePreview
   /** DF694: whether the program cuts something from line `from` up to the start. */
   readonly cutsFrom: (from: number) => boolean
+  /** SF6: the Z of the level the start goes to (work mm). */
+  readonly z: number | undefined
+  /** SF6: the last operation start of a file at or before the line, with its label. */
+  readonly bound: { readonly line: number; readonly label: string } | undefined
 }
 
 /**
@@ -526,6 +532,9 @@ async function resumeAt(
   return Ok({
     resumed: r,
     cutsFrom: (from) => cutsWithin(scan, from, r.fromLine),
+    z: levelZFrom(scan, r.fromLine),
+    bound:
+      o.kind === 'file' ? operationBounds(scan).findLast((b) => b.line <= r.fromLine) : undefined,
     preview: {
       fromLine: r.fromLine,
       programHash: hash,
@@ -1549,26 +1558,27 @@ function pieceKnown(
  */
 function lineStart(
   e: PlanExport,
-  { resumed, preview, cutsFrom }: LineResume,
+  line: LineResume,
   cuts: ProvenCuts,
   m: MachineService,
   plan: PlanDTO,
   setupId: string,
   piece: Piece | undefined,
-): AppResult<{ whole: boolean; inside: boolean }> {
+): AppResult<{ whole: boolean; inside: boolean; uncut: UncutStart | undefined }> {
+  const { resumed, preview, cutsFrom } = line
   const planId = plan.id
   const planHash = runPlanHash(plan, setupId)
   const holding = e.operationLines.filter((o) => o.fromLine <= resumed.fromLine).at(-1)
   // DF694: the operation cuts something before the line, in its other passes too
   const first = e.operationLines.find((o) => o.planOperationId === holding?.planOperationId)
   const inside = first !== undefined && cutsFrom(first.fromLine)
+  const label = (id: string): string => {
+    const op = plan.setups.flatMap((s) => s.operations).find((o) => o.id === id)
+    return op === undefined
+      ? UNKNOWN_OPERATION
+      : planOpLabel(plan.design.part, { ...op, ...aidName(plan, id) })
+  }
   if (piece === 'new' && inside && holding !== undefined) {
-    const label = (id: string): string => {
-      const op = plan.setups.flatMap((s) => s.operations).find((o) => o.id === id)
-      return op === undefined
-        ? UNKNOWN_OPERATION
-        : planOpLabel(plan.design.part, { ...op, ...aidName(plan, id) })
-    }
     const start = label((e.operationLines[0] ?? holding).planOperationId)
     const message = `${label(holding.planOperationId)} is not cut on a new piece: start at ${start} instead of a line`
     return fail('plan.check', message, {
@@ -1578,17 +1588,95 @@ function lineStart(
     })
   }
   // DF1186: the operator's word covers the operation's own cuts before the line
+  const record = piece === 'new' ? undefined : m.status().operationRecord
+  const key = recordKey({ plan: { planId, setupId }, planHash })
   const whole =
     piece === 'cut' ||
     continuesAt(
-      piece === 'new' ? undefined : m.status().operationRecord,
-      recordKey({ plan: { planId, setupId }, planHash }),
+      record,
+      key,
       preview.programHash,
       holding?.fromLine ?? resumed.fromLine,
       resumed.fromLine,
       m.target === 'serial',
     )
-  return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole, inside }))
+  // SF6: the operation finished in the piece the operator says is still clamped
+  const finished =
+    piece === 'same' &&
+    cuts.stands.some(
+      (s) => s.operationId === holding?.planOperationId && s.ids.includes(s.operationId),
+    )
+  const uncut =
+    !inside || holding === undefined || whole || finished
+      ? undefined
+      : uncutStart(line, record, key, m, {
+          operation: label(holding.planOperationId),
+          from: holding.fromLine,
+        })
+  return e
+    .startAtLine(resumed.fromLine, resumed.until, whole, cuts)
+    .map(() => ({ whole, inside, uncut }))
+}
+
+/**
+ * SF6: a start in the middle of an operation whose cuts before the line nothing shows: the tool
+ * would go down to the start's level through stock that may still stand. The start asks first
+ * (`piece: "cut"`), the check says it. Doc: docs/modes/run-operations.md#a-start-in-uncut-stock-sf6
+ */
+const UncutStartSchema = z.object({
+  operation: z.string(),
+  from: z.number().int().describe('First line of the cuts not known to be made'),
+  to: z.number().int().describe('Last one, the line before the start'),
+  z: z.number().optional().describe('The level the start goes to, work Z mm'),
+})
+type UncutStart = z.output<typeof UncutStartSchema>
+
+/** Undefined where the record's stop shows the cuts: only travel lies between it and the line. */
+function uncutStart(
+  { resumed, preview, cutsFrom, z: down }: LineResume,
+  record: OperationRecord | undefined,
+  key: string | undefined,
+  m: MachineService,
+  at: { readonly operation: string; readonly from: number },
+): UncutStart | undefined {
+  const to = resumed.fromLine
+  const stop = record?.operations.find(
+    (o) => o.stopLine !== undefined && o.stopLine >= at.from && o.stopLine < to,
+  )?.stopLine
+  const known = (n: number) =>
+    stoppedAt(record, key, preview.programHash, n, m.target === 'serial') !== undefined
+  if (known(to) || (stop !== undefined && !cutsFrom(stop) && known(stop))) return undefined
+  return { ...at, to: to - 1, ...(down === undefined ? {} : { z: down }) }
+}
+
+/** SF6: the same for a file: its operation by tool changes and comments, else the file. */
+function fileUncut(
+  line: LineResume,
+  path: string,
+  piece: Piece | undefined,
+  m: MachineService,
+): UncutStart | undefined {
+  const from = line.bound?.line ?? 1
+  if (piece === 'cut' || !line.cutsFrom(from)) return undefined
+  const key = recordKey({ file: { path }, origin: { programHash: line.preview.programHash } })
+  return uncutStart(line, m.status().operationRecord, key, m, {
+    operation: line.bound?.label ?? fileNameOf(path),
+    from,
+  })
+}
+
+const uncutOf = (uncut: UncutStart | undefined) => (uncut === undefined ? {} : { uncut })
+
+/** SF6: refuses a start in stock that nothing shows is cut, and says what is there. */
+function uncutKnown(uncut: UncutStart | undefined, where: string): AppResult<void> {
+  if (uncut === undefined) return Ok(undefined)
+  const { operation, from, to } = uncut
+  const down = uncut.z === undefined ? '' : `: the tool goes down to Z ${+uncut.z.toFixed(3)} there`
+  const message = `${operation}, lines ${from} to ${to}, is not known to be cut${down}, through stock that may still stand. Pass piece "cut" if everything before the start is cut in the clamped piece, else start at the operation`
+  return fail('run.state', message, {
+    where,
+    issues: [{ path: ['fromLine'], rule: 'uncutUnknown', message, params: { ...uncut } }],
+  })
 }
 
 /**
@@ -1707,6 +1795,7 @@ async function checkAndStart(
   let origin: RunOrigin = { programHash: await programHash(e.lines) }
   let partial = false
   let inside: LineResume | undefined
+  let uncut: UncutStart | undefined
   let waits = e.airPass?.waits ?? []
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
   if (fromLine !== undefined) {
@@ -1745,6 +1834,7 @@ async function checkAndStart(
       if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
       partial = !proven.unwrap().whole
       if (proven.unwrap().inside) inside = line
+      uncut = proven.unwrap().uncut
     }
     program = resumed.program
     operations = shiftOperations(e.operationLines, resumed)
@@ -1772,6 +1862,8 @@ async function checkAndStart(
     const known = pieceKnown(plan, setupId, piece, cuts, m, program, operations, inside, where)
     if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   }
+  const stock = uncutKnown(uncut, where)
+  if (stock.isErr()) return Err(stock.unwrapErr().withContext(where, { planId }))
   // DF234 LZ4: the laser part of what streams, and its safety list
   const heads = headChangesOf(m, program.lines, run.at.airPass !== undefined, where)
   if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))
@@ -2037,6 +2129,10 @@ export const runJobCheck = defineCommand({
       .describe(
         "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has): they never block; say them before starting",
       ),
+    // SF6, output only: docs/modes/run-operations.md#a-start-in-uncut-stock-sf6
+    uncut: UncutStartSchema.optional().describe(
+      'Cuts before fromLine not known to be made: run.job.start needs piece "cut"',
+    ),
     // UXR2, output only: docs/modes/cut-state.md#design-marks-at-a-start-uxr2
     markedCut: z
       .array(z.string())
@@ -2100,6 +2196,11 @@ export const runJobCheck = defineCommand({
         outline: outlineOf(f.resume?.resumed.program.lines ?? f.lines, f.m, f.workZero),
         ...laserFacts(f.m, f.heads),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
+        ...uncutOf(
+          f.resume === undefined || f.air !== undefined
+            ? undefined
+            : fileUncut(f.resume, args.file ?? '', args.piece, f.m),
+        ),
         ...fileZeroMoved(f.m, args.file ?? '', f.resume?.preview.programHash),
         ...(args.program === true
           ? { program: checkedProgram({ lines: f.lines, sections: f.file.sections }) }
@@ -2271,6 +2372,7 @@ export const runJobCheck = defineCommand({
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
     const line = r.unwrap()
     // an air pass cuts nothing: nothing has to be cut before, on any piece
+    let uncut: UncutStart | undefined
     if (e.airPass === undefined) {
       const proven = lineStart(e, line, cuts, m, plan, setup.id, piece)
       if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
@@ -2286,6 +2388,7 @@ export const runJobCheck = defineCommand({
         where,
       )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
+      uncut = proven.unwrap().uncut
     }
     const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
       workZero,
@@ -2299,6 +2402,7 @@ export const runJobCheck = defineCommand({
       ...warned,
       outline: outlineOf(r.unwrap().resumed.program.lines, m, workZero),
       resume: r.unwrap().preview,
+      ...uncutOf(uncut),
       ...program,
       ...surface,
       ...adopted,
@@ -2565,6 +2669,11 @@ async function runFileSteps(
   const checked = await fileChecks(path, ctx.services, where, at)
   if (checked.isErr()) return checked
   const { m, file, workZero, lines, findings, air, resume } = checked.unwrap()
+  // SF6: a start in the middle of an operation asks what is cut, as a plan's does
+  if (resume !== undefined && air === undefined) {
+    const stock = uncutKnown(fileUncut(resume, path, at.piece, m), where)
+    if (stock.isErr()) return Err(stock.unwrapErr().withContext(where, data))
+  }
   const program: SenderProgram = resume?.resumed.program ?? { lines, sections: file.sections }
   // DF129 RC5: what the run's lines refer to (the file as read), for an interruption
   const origin: RunOrigin = {

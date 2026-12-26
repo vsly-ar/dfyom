@@ -2722,6 +2722,11 @@ export const runMessages = {
     /** DF695: earlier operations the record does not show as finished; the start is allowed. */
     unfinished: (names: string) =>
       `Not known to be finished: ${names} · may cut more material than planned`,
+    /** SF6: a start in the middle of an operation without a record of its cuts. */
+    uncut: (operation: string, from: number, to: number, z: string | undefined, unit: string) =>
+      `Not known to be cut: ${operation}, lines ${from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}` +
+      (z === undefined ? '' : ` · the tool goes down to Z ${z} ${unit}`),
+    uncutGate: 'Say that it is cut, or start at the operation.',
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
     allCutHint:

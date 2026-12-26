@@ -15,7 +15,7 @@ import { scanProgram } from '../src/core/run/recovery'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, GO_ON, jogToStart, test, zeroXyz } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -169,18 +169,28 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
   await render(page, 'df248-start-at-list')
   await page.keyboard.press('Escape')
 
-  // a line in the cut behind "Choose a line…": the in-material warning, allowed after reading it
+  // a line in the cut behind "Choose a line…": the in-material warning, and SF6: nothing shows that
+  // the pocket is cut up to it, so Start waits for the operator's word
   await startAt.click()
   await page.getByRole('option', { name: 'Choose a line…' }).click()
   const field = preflight.getByRole('textbox', { name: 'Line' })
   await field.fill(String(fromLine + 1))
   await field.press('Enter')
   await expect(preflight.getByText(/^The line starts in the material at Z /)).toBeVisible()
-  await expect(
-    preflight.getByRole('button', {
-      name: `Start at line ${(fromLine + 1).toLocaleString('en-GB')}`,
-    }),
-  ).toBeEnabled()
+  const uncut = preflight.getByText(
+    /^Not known to be cut: Pocket 1.*, lines [\d,]+–[\d,]+ · the tool goes down to Z −[\d.]+ mm$/,
+  )
+  const allCut = preflight.getByRole('checkbox', { name: 'Everything before this start is cut' })
+  const atLine = preflight.getByRole('button', {
+    name: `Start at line ${(fromLine + 1).toLocaleString('en-GB')}`,
+  })
+  await expect(uncut).toBeVisible()
+  await expect(atLine).toBeDisabled()
+  await uncut.scrollIntoViewIfNeeded()
+  await shot(page, 'start-uncut-stock')
+  await allCut.check()
+  await expect(atLine).toBeEnabled()
+  await expect(uncut).toBeHidden()
   await render(page, 'df129-start-line')
 
   // the last pass start: the tool wait first, the lead-in's steps, the panel at the start line
@@ -203,6 +213,9 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
     String(fromLine),
   )
   await render(page, 'df129-start-at')
+  // said for that line only
+  await expect(allCut).not.toBeChecked()
+  await allCut.check()
   const start = preflight.getByRole('button', {
     name: `Start at line ${fromLine.toLocaleString('en-GB')}`,
   })
