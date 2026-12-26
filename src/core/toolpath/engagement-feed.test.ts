@@ -282,8 +282,8 @@ describe('generated passes', () => {
   })
 
   it('a slot into a pocket: the slot keeps its feed, the wider pocket rings are raised only where light', () => {
-    // a 40 × 6.4 slot-like pocket (a ramp along the slot, the slot back, then passes over the
-    // cleared slot: air) and a 40 × 20 pocket at 0.25 D stepover
+    // a 40 × 6.4 slot-like pocket (AD3: the slot, once a level) and a 40 × 20 pocket at 0.25 D
+    // stepover
     for (const w of [6.4, 20]) {
       const op: PocketOperation = {
         kind: 'pocket',
@@ -309,7 +309,7 @@ describe('generated passes', () => {
       for (const x of r) expect(x.ratio).toBeLessThanOrEqual(1.5 + 1e-9)
       // never below the old feed on a slot-rated pass
       for (const x of r) expect(x.ratio).toBeGreaterThanOrEqual(1 - 1e-9)
-      expect(r.some((x) => x.ratio > 1)).toBe(true)
+      expect(r.some((x) => x.ratio > 1)).toBe(w > 7)
       // the slot: the first cutting move of each level (after the ramp) keeps its feed
       const levels = new Map<number, number>()
       for (const x of r) if (!levels.has(x.from[2])) levels.set(x.from[2], x.ratio)
@@ -317,7 +317,8 @@ describe('generated passes', () => {
       // the geometry is the same: total cutting length
       const len = (t: Toolpath) => cuts(t.passes).reduce((a, c) => a + c.len, 0)
       expect(len(on)).toBeCloseTo(len(off), 6)
-      expect(on.stats.estimatedSeconds).toBeLessThan(off.stats.estimatedSeconds)
+      if (w > 7) expect(on.stats.estimatedSeconds).toBeLessThan(off.stats.estimatedSeconds)
+      else expect(on.stats.estimatedSeconds).toBeCloseTo(off.stats.estimatedSeconds, 6)
     }
   })
 

@@ -25,7 +25,7 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 
 ## Stage 0 · Groundwork
 
-1. Review and merge the local branches run-proof, compare-cost, bevel-wall, op6-optimize. Before op6: fix the ring count (AD3) and measure again, because the branch credits that gain to adaptive. Its new default ring stepover (0.4 to 0.5 of the diameter) needs the developer's OK.
+1. Review and merge the local branches run-proof, compare-cost, bevel-wall, op6-optimize. On op6 the narrow pockets are fixed ([AD3](../modes/plan-v0.1.md#the-middle-of-a-narrow-pocket-ad3)) and its gains measured again; its wider default ring stepover (0.4 to 0.5 of the diameter, DF1426) is switched off and needs the developer's OK.
 2. Rewrite the history, once, after these merges and with no other branch in work: scope agreed first, full backup, then the rewrite. Commit ids in the docs are mapped to the new ones.
 3. Process: no version bump per commit, builds show their commit (DP3, DU11); full suites in CI on the branch before the merge (DP2); a queue and a run-and-wait script (DP1, DP4); old worktrees removed by script after a look at untracked files (DP10); five to ten quick speed tests in the normal checks (PF8, DF1176).
 4. Plans: short next.md, one-line backlog, machine checks, monthly log, archive; size limits in the docs lint; the closed "v0.7 plan workbench" loses the 0.7 name.

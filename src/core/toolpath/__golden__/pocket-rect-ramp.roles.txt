@@ -4,17 +4,10 @@ pass rough
   rapid approach
   line approach
   line ramp
-  line cut
-  line link
-  line link
-  line cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
+  line ramp
   line cut
   arc link
+  line link
   arc link
   line cut
   arc cut
@@ -22,6 +15,7 @@ pass rough
   arc cut
   line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut
@@ -29,22 +23,16 @@ pass rough
 pass rough
   line link
   line ramp
-  line cut
-  line link
-  line link
-  line cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
+  line ramp
   line cut
   arc link
+  line link
   arc link
   line cut
   arc cut
   line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut

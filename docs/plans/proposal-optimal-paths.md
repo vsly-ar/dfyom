@@ -324,6 +324,29 @@ In the tests of real cases: the user's aluminium pocket 2249 → 1919 s, with a 
 
 A 60 × 40 and a 40 × 23 mm pocket leave the same surface as at 0.4 D on a 0.1 mm height field, and no rapid meets material. Tests: `optimize-job.test.ts`, `feeds.test.ts`.
 
+## Narrow pockets (AD3)
+
+A rectangle pocket too narrow for the helix cut its middle two and a half times a level before its rings ([the fix](../modes/plan-v0.1.md#the-middle-of-a-narrow-pocket-ad3)). Times of the planner's model, not of a machine: Ø 6 end mill, 5 mm deep, clearing and walls, in seconds. "Adaptive" falls back to the region generator's rings (\*) where its spiral does not fit.
+
+| Pocket (mm) | 0.4 D before | 0.4 D now | 0.5 D before | 0.5 D now | Adaptive |
+| ----------- | ------------ | --------- | ------------ | --------- | -------- |
+| Aluminium   |              |           |              |           |          |
+| 50 × 9      | 598          | 312       | 453          | 232       | 269\*    |
+| 70 × 7      | 547          | 250       | 547          | 250       | 329\*    |
+| 70 × 8      | 597          | 293       | 597          | 293       | 361\*    |
+| 70 × 9      | 825          | 419       | 633          | 309       | 366\*    |
+| 70 × 10     | 856          | 445       | 853          | 445       | 371\*    |
+| 70 × 11     | 888          | 449       | 885          | 449       | 376\*    |
+| 70 × 12     | 694          | 694       | 687          | 687       | 381\*    |
+| 70 × 14     | 948          | 948       | 711          | 711       | 1210     |
+| Hardwood    |              |           |              |           |          |
+| 50 × 9      | 31           | 20        | 31           | 20        | 28\*     |
+| 70 × 7      | 23           | 15        | 23           | 15        | 11\*     |
+| 70 × 9      | 25           | 18        | 25           | 18        | 23\*     |
+| 70 × 11     | 32           | 22        | 32           | 22        | 22\*     |
+
+What the region generator's rings still gain at 9–12 mm comes from the return half of their innermost lap, which cuts wider than the stepover (up to about 5 mm where 2.4 is asked for), not from adaptive clearing. That is open in DF1429.
+
 ## Optimize (OP6)
 
 ### Measured first
