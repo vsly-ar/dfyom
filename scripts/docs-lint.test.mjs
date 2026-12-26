@@ -7,8 +7,12 @@ import {
   STATUS_VALUES,
   anchors,
   brokenLinks,
+  detailLinks,
   extractLinks,
   listMarkdown,
+  nextId,
+  planProblems,
+  readPlans,
   slug,
   statusOf,
 } from './docs-lint.mjs'
@@ -91,6 +95,18 @@ describe('docs lint', () => {
     )
     expect(broken).toEqual([])
   })
+
+  it('keeps the plans short, complete and without an id used twice (docs/plans/hardening.md)', () => {
+    expect(planProblems(readPlans(join(DOCS, 'plans')))).toEqual([])
+  })
+
+  it('links open items by the backlog page, not by a detail that leaves when it is done', () => {
+    const plans = join(DOCS, 'plans')
+    const bad = docs.flatMap((f) =>
+      detailLinks(f, plans, extractLinks(read(f))).map((t) => `${rel(f)}: ${t}`),
+    )
+    expect(bad).toEqual([])
+  })
 })
 
 describe('docs lint helpers', () => {
@@ -118,5 +134,94 @@ describe('docs lint helpers', () => {
   it('extracts inline and reference links but not code', () => {
     const md = '[a](x.md#h) [b](<y z.md> "t") `[c](no.md)`\n```\n[d](no.md)\n```\n[e]: ref.md\n'
     expect(extractLinks(md)).toEqual(['x.md#h', 'y z.md', 'ref.md'])
+  })
+})
+
+describe('docs lint of the plans', () => {
+  const row = (id, rest = 'S3 · Run · later · A title', area = 'run') =>
+    `- [${id}](backlog/${area}.md#${id.toLowerCase()}) · ${rest}`
+  const detail = (...ids) =>
+    `# D\n\n## Items\n\n${ids.map((i) => `### ${i}\n\nText`).join('\n\n')}\n`
+  const page = (...lines) =>
+    `# B\n\n## Gate\n\n- **any**\n\n## Open items\n\n### Run\n\n${lines.join('\n\n')}\n\n## The log\n\n- [x](y)\n`
+  const plans = (over = {}) => ({
+    next: '# N\n',
+    backlog: page(row('DF5'), row('DF7')),
+    details: { 'run.md': detail('DF5', 'DF7') },
+    log: { 'log-2026-12.md': '# L\n\n## Entries\n\n### DF6\n\nText\n\ndone 2026-12-01: x\n' },
+    ...over,
+  })
+  const withRow = (line) => plans({ backlog: page(row('DF5'), line) })
+
+  it('accepts a complete backlog', () => {
+    expect(planProblems(plans())).toEqual([])
+  })
+
+  it.each([
+    ['a missing gate', row('DF7', 'S3 · Run · A title'), /not a row/],
+    ['a missing severity', row('DF7', 'Run · later · A title'), /not a row/],
+    ['an unknown gate', row('DF7', 'S3 · Run · soon · A title'), /unknown gate "soon"/],
+    ['a done row', row('DF7', 'S3 · Run · done 2026-12-26 · A title'), /belong in the log/],
+    ['another area', row('DF7', 'S3 · Plan · later · A title'), /area Plan in the section Run/],
+    ['a link elsewhere', row('DF7', undefined, 'plan'), /not to backlog\/run\.md#df7/],
+    ['a long row', row('DF7', `S3 · Run · later · ${'x'.repeat(260)}`), /the limit is 260/],
+  ])('refuses %s', (_, line, message) => {
+    expect(planProblems(withRow(line)).join('\n')).toMatch(message)
+  })
+
+  it('refuses S? only for new ids', () => {
+    const rows = page(row('DF7', 'S? · Run · later · Old'), row('DF1436', 'S? · Run · later · New'))
+    const details = { 'run.md': detail('DF7', 'DF1436') }
+    expect(planProblems(plans({ backlog: rows, details }))).toEqual([
+      'DF1436: needs a severity S1–S4',
+    ])
+  })
+
+  it('refuses an id used twice, in the backlog, its details or the log', () => {
+    expect(planProblems(withRow(row('DF5')))).toContain('DF5: twice in the backlog')
+    const twice = { 'run.md': detail('DF5', 'DF7', 'DF7') }
+    expect(planProblems(plans({ details: twice }))).toContain('DF7: two details in backlog/')
+    const log = { 'log-2026-11.md': detail('DF6'), 'log-2026-12.md': detail('DF6') }
+    expect(planProblems(plans({ log }))).toEqual(['DF6: twice in the log'])
+  })
+
+  it('lets a log entry of an open item stand only as a part', () => {
+    const log = (h) => plans({ log: { 'log-2026-12.md': detail(h) } })
+    expect(planProblems(log('DF5')).join()).toMatch(/DF5: open in the backlog and in log-2026-12/)
+    expect(planProblems(log('DF5 (part)'))).toEqual([])
+  })
+
+  it('asks for a detail per row, a row per detail, and an order by id', () => {
+    const details = { 'run.md': detail('DF5', 'DF8') }
+    expect(planProblems(plans({ details }))).toEqual([
+      'DF8: a detail in backlog/run.md without a row',
+      'DF7: no detail in backlog/',
+    ])
+    expect(planProblems(plans({ backlog: page(row('DF7'), row('DF5')) }))).toEqual([
+      'DF5: not sorted by id',
+    ])
+  })
+
+  it('refuses a detail that says it is done, and a new log entry that does not', () => {
+    const details = { 'run.md': `${detail('DF5', 'DF7')}\ndone 2026-12-26: built\n` }
+    expect(planProblems(plans({ details })).join()).toMatch(/DF7: its detail says it is done/)
+    const log = { 'log-2026-12.md': detail('DF1436') }
+    expect(planProblems(plans({ log })).join()).toMatch(/DF1436: .* does not say "done/)
+  })
+
+  it('refuses a page over its size', () => {
+    expect(planProblems(plans({ next: 'x'.repeat(6001) }))).toEqual([
+      'next.md: 6001 bytes, the limit is 6000',
+    ])
+  })
+
+  it('finds the next free id above every one named', () => {
+    expect(nextId(['DF9 and DF12', 'DF100–DF104 reserved'])).toBe(105)
+  })
+
+  it('finds links to details from outside the backlog', () => {
+    const targets = ['../plans/backlog/run.md#df5', '../plans/hardening.md', '../plans/backlog/']
+    expect(detailLinks('/d/modes/run.md', '/d/plans', targets)).toEqual([targets[0]])
+    expect(detailLinks('/d/plans/hardening.md', '/d/plans', ['backlog/run.md#df5'])).toEqual([])
   })
 })
