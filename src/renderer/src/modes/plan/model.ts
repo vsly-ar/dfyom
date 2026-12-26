@@ -681,7 +681,7 @@ export interface FeedView {
 
 /** `plan.operation.list`'s `stickoutReason`: what decides the recommended one (DF945). */
 export interface StickoutReasonView {
-  readonly kind: 'cut' | 'workholding' | 'min' | 'max' | 'stop'
+  readonly kind: 'cut' | 'workholding' | 'module' | 'min' | 'max' | 'stop'
   readonly planOperationId: string
   /** `none`: no holder or no items. */
   readonly clamps: 'checked' | 'none'

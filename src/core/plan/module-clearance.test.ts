@@ -165,6 +165,15 @@ async function milled(c: Case) {
 
 /** 20 × 20, 8 deep, its middle at X150: the module over uncut stock around X105. */
 const ONE: Pocket = { at: [150, 60], size: [20, 20], depth: 8 }
+/** The first operation's stickout in the plan and what decides it. */
+const stickoutOf = (p: Awaited<ReturnType<typeof milled>>) => {
+  const [o] = (
+    p.s.query('plan.operation.list', { planId: p.planId }) as {
+      operations: { stickout: number; stickoutReason: { kind: string } }[]
+    }
+  ).operations
+  return { stickout: o!.stickout, reason: o!.stickoutReason.kind }
+}
 const rows = (f: PlanWarning[]) => f.map((w) => [w.rule, w.severity, w.params['missing']])
 
 describe('where the module is', () => {
@@ -209,7 +218,7 @@ describe('the module against the stock', () => {
       params: { nozzleZ: -2, top: 0, missing: 4, neededStickout: 34, inside: 1 },
     })
     expect(f!.message).toMatch(
-      /^Pocket 1 \(.*\): the laser module beside the spindle meets the stock or its base with the tool at X1[45][\d.]* Y[\d.]+: its nozzle goes down to Z-2, the top there is at Z0; it must be 4 mm higher to keep 2 mm\. To clear: set the stickout to at least 34 mm; or raise the module, or take it off for the milling and say so in the setup$/,
+      /^Pocket 1 \(.*\): the laser module beside the spindle meets the stock or its base with the tool at X1[45][\d.]* Y[\d.]+: its nozzle goes down to Z-2, the top there is at Z0; it must be 4 mm higher to keep 2 mm\. To clear: use the recommended stickout, 34 mm; or raise the module, or take it off for the milling and say so in the setup$/,
     )
     const e = expectErrCode(await p.program(), 'plan.check')
     expect(e.message).toMatch(/^Pocket 1: the laser module/)
@@ -239,11 +248,62 @@ describe('the module against the stock', () => {
     expect(f!.message).toContain('the tool goes at most 42 mm out')
   })
 
-  it('a stickout nobody entered is the recommended one: a hit is an error (DF945)', async () => {
+  it('a stickout nobody entered is the recommended one, which clears the module (DF945, SF7)', async () => {
     const p = await milled({ pockets: [ONE], stickout: null })
-    // 26 mm (25 mm flutes + 1): the nozzle 2 above the tip, 6 into the stock
-    expect(rows(p.findings())).toEqual([['moduleStock', 'error', 8]])
-    expect(p.findings()[0]!.params).toMatchObject({ neededStickout: 34 })
+    // SF7: 8 deep, 24 mm from the nozzle up to the nose, 2 mm kept: 34, and nothing to say
+    expect(stickoutOf(p)).toEqual({ stickout: 34, reason: 'module' })
+    expect(p.findings()).toEqual([])
+    expectOk(await p.program())
+  })
+
+  it('SF7: the recommended stickout clears the module only where it can meet something and the tool reaches', async () => {
+    const of = async (c: Partial<Case>) =>
+      stickoutOf(await milled({ pockets: [ONE], stickout: null, ...c }))
+    // 25 mm flutes and 1: what the tool goes out at least
+    const plain = { stickout: 26, reason: 'min' }
+    expect(await of({ laser: null })).toEqual(plain)
+    expect(await of({ laser: { focusDistance: undefined } as never })).toEqual(plain)
+    // it would need 46 of the 42 the tool goes out: a longer one clears nothing
+    expect(await of({ nozzle: 9 })).toEqual(plain)
+    // the module beside the stock, over its base
+    const beside = { stock: [60, 60, 20] as const, offset: [-60, 0] as const }
+    const small = [{ at: [30, 30] as const, size: [14, 14] as const, depth: 8 }]
+    expect(await of({ ...beside, pockets: small })).toEqual(plain)
+    // a block under it, 12 mm high: 12 + 8 + 24 + 2 = 46 again; 6 mm high: 40
+    const items = (top: string) => [
+      {
+        kind: 'block',
+        name: 'Stop',
+        center: ['-30', '30'],
+        length: '10',
+        width: '10',
+        bottom: '0',
+        top,
+      },
+    ]
+    expect(await of({ ...beside, pockets: small, items: items('6') })).toEqual({
+      stickout: 40,
+      reason: 'module',
+    })
+    expect(await of({ ...beside, pockets: small, items: items('12') })).toEqual(plain)
+    // taken off in the setup
+    const p = await milled({ pockets: [ONE], stickout: null })
+    await p.off(true)
+    expect(stickoutOf(p)).toEqual(plain)
+  })
+
+  it('SF7: one finding for a setup, of its worst operation, with the others', async () => {
+    const deep: Pocket = { at: [150, 25], size: [20, 20], depth: 12 }
+    const p = await milled({ pockets: [ONE, deep] })
+    const [f, ...more] = p.findings()
+    expect(more).toEqual([])
+    const [a, b] = p.setups()[0]!.operations.map((o) => o.id)
+    expect(f).toMatchObject({
+      severity: 'error',
+      planOperationId: b,
+      params: { missing: 8, more: 1, operations: `${b},${a}` },
+    })
+    expect(f!.message).toMatch(/\. 1 more operation of the setup the same way$/)
   })
 
   it('a cavity cut before has room for it; the same pocket in uncut stock does not', async () => {
@@ -665,14 +725,19 @@ describe('the oracle: the exported program against the findings', { tags: ['heav
         ['stock', 'moduleStock'],
         ['boxes', 'moduleClamp'],
       ] as const) {
-        const f = findings.find((x) => x.planOperationId === id && x.rule === rule)
+        // SF7: one finding per rule, exact for its worst operation, naming the others
+        const one = findings.find((x) => x.rule === rule)
+        const worst = one?.planOperationId === id
+        const listed = String(one?.params['operations'] ?? '').split(',')
+        const f = worst || listed.includes(id) ? one : undefined
         const { low: least, high: most } = rise[kind]
-        const said = f === undefined ? -Infinity : Number(f.params['missing']) - 2
+        const said =
+          f === undefined ? -Infinity : worst ? Number(f.params['missing']) - 2 : Infinity
         // no miss: what the oracle sees is in the finding, a hit as an error
         if (least > 0.05) expect(f?.severity, `${id} ${rule} ${least}`).toBe('error')
         if (least > -1.95) expect(said).toBeGreaterThan(least - 0.05)
         // no false error: the oracle's upper bound goes into it too
-        if (f?.severity === 'error') expect(most, `${id} ${rule}`).toBeGreaterThan(0)
+        if (worst && f?.severity === 'error') expect(most, `${id} ${rule}`).toBeGreaterThan(0)
       }
   })
 

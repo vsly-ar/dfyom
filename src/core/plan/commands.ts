@@ -2844,9 +2844,9 @@ const lockDTO = (l: LockState) =>
 /** What decides a tool's recommended stickout (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
 const StickoutReasonDTO = z.object({
   kind: z
-    .enum(['cut', 'workholding', 'min', 'max', 'stop'])
+    .enum(['cut', 'workholding', 'module', 'min', 'max', 'stop'])
     .describe(
-      "cut, workholding: the tool's largest need; min, max: the tool's; stop: the shank at the bottom of the collet bore",
+      "cut, workholding, module (the laser's): the tool's largest need; min, max: the tool's; stop: the shank at the bottom of the collet bore",
     ),
   planOperationId: z.string().describe('The one with the largest need'),
   clamps: z.enum(['checked', 'none']).describe('none: no holder or no items'),

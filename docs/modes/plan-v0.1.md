@@ -119,7 +119,8 @@ Status: implemented (stages TS2–TS4 of the [tool stickout proposal](../plans/p
 
 1. **Needed stickout** of each operation, the larger of
    - its deepest cut below the stock top + 5 mm ([below](#minimum-stickout-hardening-df130));
-   - with a holder and workholding, for each item the nut or the body can pass over: the item's top above the tip at its deepest + the larger of 5 mm and the workholding margin, less the nut length for the body ([tool-holder.md](tool-holder.md#minimum-stickout-gains-the-clamp-term)).
+   - with a holder and workholding, for each item the nut or the body can pass over: the item's top above the tip at its deepest + the larger of 5 mm and the workholding margin, less the nut length for the body ([tool-holder.md](tool-holder.md#minimum-stickout-gains-the-clamp-term));
+   - with a laser module beside the spindle, what lifts its nozzle over the stock and the workholding, when the tool goes that far ([module-clearance.md](module-clearance.md#in-the-recommended-stickout-sf7)).
 2. **Recommended** = the larger of the needs and the tool's min, rounded **up** to 1 mm (1/16″ in inch projects), at most the max (rounded down to 0.1 mm or 0.01″) and never below the **stop** (overall length − collet depth). The stop is physical: it also wins over a lower min or max the user entered.
 
 **It is known before the toolpaths.** It reads the operations' outlines and depths, never finished toolpaths or feeds, so generating cannot change it. Where an outline is not known it takes the stock's whole rectangle. The safer (longer) reading is used wherever the exact one is not known yet: a drill's point and a chamfer's tip offset count as depth, a decoration counts at its full depth, and in a tilted setup every item counts.
@@ -130,7 +131,7 @@ Status: implemented (stages TS2–TS4 of the [tool stickout proposal](../plans/p
 
 **In Plan.** The **Stickout** field stands in Tool setup, beside a pass's own tool and under a setup's Z0 tool ([`StickoutField.tsx`](../../src/renderer/src/modes/plan/StickoutField.tsx)): empty, with the recommended value as its placeholder, from which the arrow keys step; when set, **Use recommended** empties it. Its (i) says what decides the recommended one (the cut, a clamp by name, the tool's min or max, the collet bore) and the tool's range. The setup inspector's tool rows, the Simulation panel and the [holder ghost](tool-holder.md#viewport-holder-ghost) show the same number, never in red, with "· exact" in the rows and the panel where a laser's focus counts from the tip.
 
-**Agent output.** `plan.operation.list` rows: `stickout` (resolved), `stickoutSource` (`set`, `recommended`), `recommendedStickout` (only beside a set one), `stickoutNeeded` (the operation's own need, unrounded) and `stickoutReason`, whose `kind` is `cut`, `workholding`, `min`, `max` or `stop`. `plan_get`'s tool runs carry `stickout`, `stickoutSource` and the reason in project units.
+**Agent output.** `plan.operation.list` rows: `stickout` (resolved), `stickoutSource` (`set`, `recommended`), `recommendedStickout` (only beside a set one), `stickoutNeeded` (the operation's own need, unrounded) and `stickoutReason`, whose `kind` is `cut`, `workholding`, `module`, `min`, `max` or `stop`. `plan_get`'s tool runs carry `stickout`, `stickoutSource` and the reason in project units.
 
 **In the hash.** The resolved number joins each operation's toolpath input hash in place of the set field. A change elsewhere in the plan makes a toolpath outdated only when the rounded number changes.
 

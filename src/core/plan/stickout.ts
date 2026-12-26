@@ -60,6 +60,7 @@ import { coneOf } from './strategy'
 import { planGeometry, planThroughDepths, wholePlan } from './through'
 import { framedWallCorner, planPocketOpening } from './pocket-opening'
 import { setStickoutOf } from './set-stickout'
+import { MODULE_MARGIN, MODULE_RADIUS } from './module-watch'
 import { withoutHolding } from './unheld'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
@@ -67,7 +68,7 @@ import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** What decides how far out one operation needs its tool. */
 export interface StickoutCause {
-  readonly kind: 'cut' | 'workholding'
+  readonly kind: 'cut' | 'workholding' | 'module'
   readonly planOperationId: string
   /** The setup of the item (a tile copy's own). */
   readonly setupId?: string
@@ -382,6 +383,15 @@ function boxOf(area: AxisArea): AxisArea {
   }
 }
 
+/** How far below the stock top the deepest face the operations start from lies (mm). */
+function depthOfFace(plan: LoadedPlan, base: OperationBase): number {
+  const table = SurfaceTable.of(plan.part.operations, plan.stock, plan.part.planes)
+  return Math.max(
+    0,
+    ...base.ops.map((o) => ('on' in o ? table.get(o.on).mapOr(0, (e) => -e.faceZ.toNumber()) : 0)),
+  )
+}
+
 /**
  * The clamp term: for each item the nut or the body can pass over, what keeps that part above it
  * with the tip at the operation's deepest cut, and at the retract height between its cuts.
@@ -401,12 +411,8 @@ function clampNeed(
   if (h.prisms.length === 0 || holder.isNone()) return undefined
   const { nutDiameter, nutLength, bodyDiameter } = holder.unwrap()
   const area = setupArea(plan, op, setup, base, cut, tool, port)
-  const table = SurfaceTable.of(plan.part.operations, plan.stock, plan.part.planes)
-  const onDepth = Math.max(
-    0,
-    ...base.ops.map((o) => ('on' in o ? table.get(o.on).mapOr(0, (e) => -e.faceZ.toNumber()) : 0)),
-  )
-  const retract = Quantity.fromDTO(setup.retractHeight).mapOr(0, (q) => q.canonical) - onDepth
+  const retract =
+    Quantity.fromDTO(setup.retractHeight).mapOr(0, (q) => q.canonical) - depthOfFace(plan, base)
   const runs = [
     { area, tip: -depth },
     { area: area === undefined || area.rings.length === 0 ? area : boxOf(area), tip: retract },
@@ -439,6 +445,79 @@ function clampNeed(
         }
       }
   return best
+}
+
+/**
+ * SF7: the module term: what keeps the nozzle of the laser module beside the spindle 2 mm above
+ * the uncut stock, its base and the items it can pass over, at the deepest cut and on the way at the
+ * retract height. Undefined: no measured module on the machine, taken off in this setup, or the
+ * tool does not go that far out: then a longer one clears nothing and only bends more.
+ * Doc: docs/modes/module-clearance.md#in-the-recommended-stickout-sf7
+ */
+function moduleNeed(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+  setup: SetupDTO,
+  base: OperationBase,
+  cut: OperationCut,
+  tool: Tool,
+  depth: number,
+  port: Region2dPort | undefined,
+): OperationNeed | undefined {
+  if (setup.moduleOff === true) return undefined
+  const laser = plan.machine.andThen((m) => m.laser)
+  if (laser.isNone()) return undefined
+  const { offset, focusBelowNose, focusDistance } = laser.unwrap()
+  if (offset.isNone() || focusBelowNose.isNone() || focusDistance.isNone()) return undefined
+  // the nozzle is this much below a tip that is not out at all
+  const below = focusBelowNose.unwrap().canonical - focusDistance.unwrap().canonical
+  const { x, y } = offset.unwrap()
+  const beside = (a: AxisArea | undefined): AxisArea | undefined =>
+    a && {
+      ...a,
+      rings: a.rings.map((r) => ({
+        closed: r.closed,
+        points: r.points.map((p): Vec2 => [p[0] + x.canonical, p[1] + y.canonical]),
+      })),
+    }
+  const h = setupWorkholding(setup, plan)
+  const stock = { points: rectangle(0, 0, h.stock.length, h.stock.width), kind: 'polygon' as const }
+  const under = [
+    { footprint: stock, zMin: -h.stock.thickness, zMax: 0, itemId: undefined },
+    ...h.prisms,
+  ]
+  const retract = Quantity.fromDTO(setup.retractHeight).mapOr(0, (q) => q.canonical)
+  const area = setupArea(plan, op, setup, base, cut, tool, port)
+  const runs = [
+    { area: beside(area), tip: -depth },
+    {
+      area: beside(area === undefined || area.rings.length === 0 ? area : boxOf(area)),
+      tip: retract - depthOfFace(plan, base),
+    },
+  ]
+  // the base lies under the module everywhere
+  let best = { needed: depth - h.stock.thickness, itemId: undefined as string | undefined }
+  for (const r of runs)
+    for (const p of under) {
+      const needed = p.zMax - r.tip
+      if (needed <= best.needed + 1e-9) continue
+      const near =
+        r.area === undefined ||
+        areaDistance(r.area, { ...p, itemId: '' }).distance < MODULE_RADIUS + MODULE_MARGIN
+      if (near) best = { needed, itemId: p.itemId }
+    }
+  const needed = best.needed + below + MODULE_MARGIN
+  const { stickout } = recommendedStickout(needed, rangeOf(plan, tool), plan.units)
+  if (stickout < needed - 1e-6) return undefined
+  return {
+    needed,
+    cause: {
+      kind: 'module',
+      planOperationId: op.id,
+      setupId: setup.id,
+      ...(best.itemId === undefined ? {} : { itemId: best.itemId }),
+    },
+  }
 }
 
 // ── one tool's stickout ──────────────────────────────────────────────────────────────────────
@@ -482,9 +561,15 @@ function needIn(
     cause: { kind: 'cut', planOperationId: op.id },
     cut: depth,
   }
-  const clamp =
-    setup === undefined ? undefined : clampNeed(plan, op, setup, base, cut, tool, depth, port)
-  return clamp === undefined || clamp.needed <= own.needed + 1e-9 ? own : { ...clamp, cut: depth }
+  if (setup === undefined) return own
+  const others = [
+    clampNeed(plan, op, setup, base, cut, tool, depth, port),
+    moduleNeed(plan, op, setup, base, cut, tool, depth, port),
+  ]
+  return others.reduce<OperationNeed>(
+    (a, b) => (b === undefined || b.needed <= a.needed + 1e-9 ? a : { ...b, cut: depth }),
+    own,
+  )
 }
 
 /** `needIn` over the operation's own setup and those of its tile copies. */
@@ -540,6 +625,14 @@ const setOf = (op: {
 const setFor = (plan: LoadedPlan, toolId: string): number | undefined =>
   setOf({ stickout: setStickoutOf(plan.dto, toolId) })
 
+/** How far out `tool` goes in the plan's holder. */
+function rangeOf(plan: LoadedPlan, tool: Tool): StickoutRange {
+  const depth = resolveHolder(tool, plan.machine).andThen((h) =>
+    h.colletDepth.map((q) => q.canonical),
+  )
+  return stickoutRange(toolLengthsOf(tool), depth)
+}
+
 /** A tool's stickout from what its operations need and the one set for it. */
 function resolved(
   plan: LoadedPlan,
@@ -551,10 +644,7 @@ function resolved(
     (a, b) => (b.needed > a.needed + 1e-9 ? b : a),
     needs[0] ?? { needed: 0, cause: { kind: 'cut', planOperationId: '' } },
   )
-  const depth = resolveHolder(tool, plan.machine).andThen((h) =>
-    h.colletDepth.map((q) => q.canonical),
-  )
-  const range = stickoutRange(toolLengthsOf(tool), depth)
+  const range = rangeOf(plan, tool)
   const { stickout: recommended, limit } = recommendedStickout(need.needed, range, plan.units)
   return {
     stickout: set ?? recommended,

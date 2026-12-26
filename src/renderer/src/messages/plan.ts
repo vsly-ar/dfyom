@@ -2743,7 +2743,12 @@ export function findingText(
           ? `Use at least ${mm('neededStickout')} stickout`
           : `The tool goes at most ${mm('maxStickout')} out: use a longer one`
       const tilted = p['tilted'] === 1 ? ' Checked against the whole block.' : ''
-      return `${head}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.`
+      const more = p['more']
+      const also =
+        typeof more === 'number'
+          ? ` ${plural(more, 'more operation', 'more operations')} here.`
+          : ''
+      return `${head}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.${also}`
     }
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length

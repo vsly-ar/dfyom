@@ -25,7 +25,7 @@ The check needs current toolpaths, like the holder's. 2 mm (`LASER_CLEARANCE.mar
 
 ## Findings
 
-Code `plan.laser`, at most one per operation and rule; the worst move is named.
+Code `plan.laser`, one per setup and rule (SF7; one per operation taught people to skip them): of the worst operation, an error before a warning, at its worst move. With others `params.more` counts them and `params.operations` names all of them, the worst first.
 
 | Rule              | Severity | When                                                                                                                       |
 | ----------------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -37,15 +37,24 @@ Code `plan.laser`, at most one per operation and rule; the worst move is named.
 
 - An error refuses the export and run of its setup (`plan.check`); the toolpaths still generate.
 - Only a known collision is an error. A guess never blocks, and a module that clears even at its lowest says nothing.
-- Each finding gives how much is missing and the stickout that clears by 2 mm (the recommended one when a shorter one was set), or that the tool does not go that far. The [recommendation](plan-v0.1.md#stickout-in-the-plan-df945) does not count the module: raising or taking it off is usually the better answer.
+- Each finding gives how much is missing and the stickout that clears by 2 mm (the recommended one when a shorter one was set), or that the tool does not go that far.
 
 **A setup that mills nothing** ([laser-passes.md](laser-passes.md#a-setup-that-mills-nothing-df831)) has nothing to check: no finding, not even `moduleUnchecked`, and **Laser module** is not offered for it. A `moduleOff` stored there is ignored: the header has no line for it and the program no stop to mount the module.
+
+### In the recommended stickout (SF7)
+
+A plain part with all defaults was refused, because the [recommended stickout](plan-v0.1.md#stickout-in-the-plan-df945) did not count the module. It does now (`moduleNeed` in [`stickout.ts`](../../src/core/plan/stickout.ts)):
+
+- **Need** of an operation = its deepest cut + the highest thing the module can pass over + `focusBelowNose − focusDistance` + 2 mm. Things: the uncut stock (Z0), a workholding item, else the base under the stock. Where the module passes is the operation's outline moved by `offset`, 22 mm wider; a cavity cut before is not known yet, so it can ask for more than the moves need.
+- **Only when the tool goes that far out.** Else a longer tool still meets the stock and only bends more: the recommendation stays short and the finding says so.
+- **Not with the module taken off** (below), nor while a value of the module is missing.
+- The reason is `module` (`stickoutReason`), and the (i) of the stickout says that taking the module off lets the tool go out less: a longer tool bends more, so that stays the better answer for deep or hard cuts.
 
 ## Module taken off
 
 Whether the module is mounted is a fact only the operator knows. It is stated per setup, since each setup has its own program and its own stop: `moduleOff: true` (`plan.setup.update { moduleOff }`), in Plan the setup's **Laser module** field. Absent = mounted, the side that warns.
 
-- The setup's findings above go away; nothing else changes and the toolpaths stay current.
+- The setup's findings above go away, and the recommended stickout no longer counts the module there: where that changes a tool's stickout, its toolpaths are outdated; else they stay current.
 - The program's header tells the operator to take the module off before milling, and Run shows it before the start.
 - A setup that also draws with the laser stops (`M0`) before the head change to have the module put back on and its focus checked, after the stop to take the tool out when there is one. The laser's own checks always count the module as mounted.
 - As [split files](../architecture/grbl.md#split-files) the milling file has no such stop: the laser file's header says it.
