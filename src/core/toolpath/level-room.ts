@@ -216,7 +216,8 @@ export class LevelRoom {
   private readonly slack: number
 
   /**
-   * `depth`, `width`: the bevel's; `edgeZ`: the edge's height beside a place, and how far it is.
+   * `depth`, `width`: the bevel's; `edgeZ`: the metal's height beside the edge at a place, how far off
+   * the edge is, and how much `deeper` than `depth` its bevel may lie there (on a slope, DF1418).
    * `clear`: the whole body is kept clear, not only what the material check reads; `gone`: how deep an
    * earlier bevel took the metal off, `d` from the edge (read with `clear` only).
    */
@@ -224,7 +225,9 @@ export class LevelRoom {
     private readonly tool: ToolpathTool,
     edges: ChamferEdges,
     { width, depth }: { readonly width: number; readonly depth: number },
-    edgeZ: (p: Vec2) => { readonly z: number; readonly d: number } | undefined,
+    edgeZ: (
+      p: Vec2,
+    ) => { readonly z: number; readonly d: number; readonly deeper?: number } | undefined,
     private readonly clear: boolean,
     gone: (p: Vec2, d: number) => number = () => 0,
   ) {
@@ -250,7 +253,7 @@ export class LevelRoom {
           const p: Vec2 = [lo[0] + (i + 0.5) * cell, lo[1] + (j + 0.5) * cell]
           const beside = edgeZ(p)
           if (beside !== undefined && beside.d <= width + cell)
-            if (part.at(p) > beside.z - depth + OVER_FLOOR)
+            if (part.at(p) > beside.z - depth - (beside.deeper ?? 0) + OVER_FLOOR)
               top[j * grid.nx + i] = beside.z - gone(p, beside.d)
         }
       this.metal = new FineMetal(tool, grid, stepsWhole(grid, top))
@@ -323,15 +326,20 @@ export class LevelRoom {
     return metal.highest(a, b, radius) > a[2] + this.height + (flutes ?? 0) + this.slack
   }
 
-  private stands(a: Vec3, b: Vec3): boolean {
-    return !this.over(this.metal, a, b)
+  /** DF1418: the first of `places` where the body has no room. */
+  blockedAt(places: readonly Vec3[], flutes?: number): number {
+    return places.findIndex((p) => !this.stands(p, p, flutes))
+  }
+
+  private stands(a: Vec3, b: Vec3, flutes?: number): boolean {
+    return !this.over(this.metal, a, b, flutes)
   }
 
   /**
    * The longest stretch of `way` the body may take, `left` what is lost of its core; undefined when
    * no core is left. `up`: how much higher the edge is beside a place; `entry`: where the ring's
    * start `p` is stepped in from (none: plunged there); `reversed`: it is cut from its end; `spare`:
-   * how much sooner than it must it ends (mm).
+   * how much sooner than it must it ends (mm); `flutes`: as for `cut`.
    */
   fit(
     way: RingWay,
@@ -339,6 +347,7 @@ export class LevelRoom {
     entry: (p: Vec2) => Vec2 | undefined,
     reversed: boolean,
     spare: number,
+    flutes?: number,
   ): { readonly way: RingWay | undefined; readonly left: Vec2[][] } {
     const parts = [way.pre, way.core, way.post] as const
     const pieces = parts.flatMap((all, part) => all.map((s) => ({ s, part })))
@@ -348,13 +357,13 @@ export class LevelRoom {
         const u = i / n
         const p = segPoint(s.seg, u)
         const at: Vec3 = [p[0], p[1], s.z0 + (s.z1 - s.z0) * u + up(p)]
-        return { k, u, part, at, free: this.stands(at, at) }
+        return { k, u, part, at, free: this.stands(at, at, flutes) }
       })
     })
     const enters = (i: number): boolean => {
       const { at } = places[i]!
       const from = entry([at[0], at[1]])
-      return from === undefined || this.stands([from[0], from[1], at[2]], at)
+      return from === undefined || this.stands([from[0], from[1], at[2]], at, flutes)
     }
     let best: readonly [number, number] | undefined
     for (let i = 0; i < places.length; i++) {
