@@ -1,12 +1,12 @@
 // Jog hotkey styles and focus rules (DF88): docs/conventions/ui.md#jog-hotkeys
 import { describe, expect, it } from 'vitest'
 import { jogShortcuts } from '../../shell/ShortcutsDialog'
-import { endsPress, jogKeyOf, jogKeySet, jogTargetAllowed } from './jog-keys'
+import { jogKeyOf, jogKeySet, jogTargetAllowed } from './jog-keys'
 
 describe('jogShortcuts (the shortcut list, DF88)', () => {
   it('lists the chosen style and Escape; Off says where to turn them on', () => {
     expect(jogShortcuts('gsender')[0]).toEqual([
-      'Shift+→',
+      '→',
       'Jog X+ (tap: one step, hold: until released)',
     ])
     expect(jogShortcuts('game').slice(-2)).toEqual([
@@ -33,27 +33,27 @@ const jog = (k: ReturnType<typeof key>, style: Parameters<typeof jogKeyOf>[1]) =
 }
 
 describe('jogKeyOf', () => {
-  it('videogame: WASD for X/Y, Shift Z−, Space Z+', () => {
+  it('videogame: WASD for X/Y, Q Z−, Space Z+; never Shift (UXR1)', () => {
     expect(jog(key('KeyW'), 'game')).toBe('y+')
     expect(jog(key('KeyA'), 'game')).toBe('x-')
     expect(jog(key('KeyS'), 'game')).toBe('y-')
     expect(jog(key('KeyD'), 'game')).toBe('x+')
-    expect(jog(key('ShiftLeft', { shift: true }), 'game')).toBe('z-')
-    expect(jog(key('ShiftRight', { shift: true }), 'game')).toBe('z-')
+    expect(jog(key('KeyQ'), 'game')).toBe('z-')
+    expect(jog(key('ShiftLeft', { shift: true }), 'game')).toBeUndefined()
+    expect(jog(key('ShiftRight', { shift: true }), 'game')).toBeUndefined()
+    expect(jog(key('KeyW', { shift: true }), 'game')).toBeUndefined()
     expect(jog(key('Space'), 'game')).toBe('z+')
     expect(jog(key('ArrowUp'), 'game')).toBeUndefined()
   })
 
-  it('gSender: its defaults, Shift+arrows and Shift+Page Up/Down', () => {
-    expect(jog(key('ArrowRight', { shift: true }), 'gsender')).toBe('x+')
-    expect(jog(key('ArrowLeft', { shift: true }), 'gsender')).toBe('x-')
-    expect(jog(key('ArrowUp', { shift: true }), 'gsender')).toBe('y+')
-    expect(jog(key('ArrowDown', { shift: true }), 'gsender')).toBe('y-')
-    expect(jog(key('PageUp', { shift: true }), 'gsender')).toBe('z+')
-    expect(jog(key('PageDown', { shift: true }), 'gsender')).toBe('z-')
-    expect(jog(key('ArrowRight'), 'gsender')).toBeUndefined()
-    expect(endsPress('ShiftLeft', 'ArrowRight', 'gsender')).toBe(true)
-    expect(endsPress('ShiftLeft', 'KeyW', 'game')).toBe(false)
+  it('gSender: its keys without their Shift, arrows and Page Up/Down (UXR1)', () => {
+    expect(jog(key('ArrowRight'), 'gsender')).toBe('x+')
+    expect(jog(key('ArrowLeft'), 'gsender')).toBe('x-')
+    expect(jog(key('ArrowUp'), 'gsender')).toBe('y+')
+    expect(jog(key('ArrowDown'), 'gsender')).toBe('y-')
+    expect(jog(key('PageUp'), 'gsender')).toBe('z+')
+    expect(jog(key('PageDown'), 'gsender')).toBe('z-')
+    expect(jog(key('PageDown', { shift: true }), 'gsender')).toBeUndefined()
   })
 
   it("arrow keys: arrows for X/Y, / Z−, ' Z+; not with Shift (Shift+/ is the list)", () => {
@@ -139,13 +139,14 @@ describe('jogTargetAllowed', () => {
 // hardening DF677: the custom jog style (Settings › Hotkeys)
 describe('custom jog keys (DF677)', () => {
   const custom = jogKeySet('custom', { 'x+': 'KeyL', 'z-': 'ShiftRight' })
-  it('the chosen keys over the videogame defaults; no modifiers; either Shift is Shift', () => {
+  it('the chosen keys over the videogame defaults; no modifiers; a stored Shift is the default key (UXR1)', () => {
     expect(jog(key('KeyL'), custom)).toBe('x+')
     expect(jog(key('KeyD'), custom)).toBeUndefined()
     expect(jog(key('KeyA'), custom)).toBe('x-')
     expect(jog(key('KeyL', { ctrl: true }), custom)).toBeUndefined()
     expect(jog(key('KeyL', { shift: true }), custom)).toBeUndefined()
-    expect(jog(key('ShiftLeft', { shift: true }), custom)).toBe('z-')
+    expect(jog(key('ShiftRight', { shift: true }), custom)).toBeUndefined()
+    expect(jog(key('KeyQ'), custom)).toBe('z-')
   })
   it('lists them in the shortcut list', () => {
     expect(jogShortcuts(custom)[1]).toEqual(['L', 'Jog X+ (tap: one step, hold: until released)'])

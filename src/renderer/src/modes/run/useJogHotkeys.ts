@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { useSettings } from '../../shell/ShellContext'
-import { endsPress, jogKeyOf, jogTargetAllowed, type JogKeySet } from './jog-keys'
+import { jogKeyOf, jogTargetAllowed, type JogKeySet } from './jog-keys'
 import { useJogKeySet } from './useJogKeySet'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { useJogControls, type JogControls } from './JogPad'
@@ -141,9 +141,9 @@ export function useJogHotkeyListener(opts: {
         return
       }
       const pressed = press.active()
-      // DF677: a modifier pressed after a jog key (Shift, Z− in the videogame style, then Ctrl/Cmd
-      // for Ctrl/Cmd+Shift+J) drops the press: inside the delay it never jogs, a hold stops
-      if (pressed !== undefined && (e.ctrlKey || e.metaKey || e.altKey)) {
+      // DF677, alpha UXR1: a modifier pressed after a jog key drops the press: inside the delay
+      // it never jogs, a hold stops
+      if (pressed !== undefined && (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
         press.abort()
         return
       }
@@ -166,9 +166,9 @@ export function useJogHotkeyListener(opts: {
     }
     const onUp = (e: KeyboardEvent) => {
       const pressed = press.active()
-      if (pressed === undefined || !endsPress(e.code, pressed.id, latest.current.style)) return
+      if (pressed === undefined || e.code !== pressed.id) return
       // a Space keyup on a focused button would press it
-      if (e.code === pressed.id) e.preventDefault()
+      e.preventDefault()
       press.release(pressed.id)
     }
     const abort = () => press.abort()

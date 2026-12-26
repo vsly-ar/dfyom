@@ -1,7 +1,7 @@
 // Hardening DF677: the app hotkeys' guards (docs/plans/proposal-hotkeys.md#safety,
 // docs/conventions/ui.md#app-hotkeys-df677): a key does what its button does and no more, Stop
 // always works, Alt keys never while typing, auto-repeat never acts, Start opens the pre-flight,
-// the jog overlay, and the Shift-then-Ctrl/Cmd jog abort.
+// the jog overlay, and the jog key then Ctrl/Cmd abort.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { runStoreOf } from '../modes/run/run-store'
@@ -194,9 +194,10 @@ describe('app hotkeys (DF677)', () => {
     expect(overlay).toBeInTheDocument()
   })
 
-  it('Shift held, then Ctrl (Ctrl+Shift+J): the pending Z− jog is dropped', async () => {
+  it('Z− held, then Ctrl (Ctrl+J): the pending jog is dropped; Shift never starts one', async () => {
     const t = await renderRun()
     await connectAndHome(t)
+    await t.user.keyboard('{q>}{Control>}{/Control}{/q}')
     await t.user.keyboard('{Shift>}{Control>}J{/Control}{/Shift}')
     await settle()
     expect(t.callsOf('run.machine.jog')).toEqual([])

@@ -9,6 +9,7 @@ import {
   hotkeyChords,
   hotkeyProblem,
   HOTKEYS,
+  isModifierCode,
   jogKeyCodes,
   jogKeyProblem,
   parseChord,
@@ -89,7 +90,7 @@ describe('hotkeys table (DF677)', () => {
     })
   })
 
-  it('custom jog keys: no modifiers, not Escape or G, one key per direction (either Shift is Shift)', () => {
+  it('custom jog keys: no modifiers, not Escape or G, one key per direction (UXR1: nor Shift)', () => {
     const jog = jogKeyCodes({})
     expect(jogKeyProblem('x+', { code: 'KeyL', modifiers: false }, jog)).toBeUndefined()
     expect(jogKeyProblem('x+', { code: 'KeyL', modifiers: true }, jog)).toEqual({
@@ -100,10 +101,21 @@ describe('hotkeys table (DF677)', () => {
     })
     expect(jogKeyProblem('x+', { code: 'Escape', modifiers: false }, jog)?.kind).toBe('reserved')
     expect(jogKeyProblem('x+', { code: 'KeyG', modifiers: false }, jog)?.kind).toBe('reserved')
-    expect(jogKeyProblem('z+', { code: 'ShiftRight', modifiers: false }, jog)).toEqual({
+    for (const code of ['ShiftLeft', 'ShiftRight'])
+      expect(jogKeyProblem('z-', { code, modifiers: false }, jog)).toEqual({ kind: 'modifier' })
+    expect(jogKeyProblem('z+', { code: 'KeyQ', modifiers: false }, jog)).toEqual({
       kind: 'inUse',
       other: 'z-',
     })
+  })
+
+  it('stored jog keys of before UXR1: Shift becomes Q, or a free key where Q is taken', () => {
+    expect(jogKeyCodes({ 'z-': 'ShiftLeft' })['z-']).toBe('KeyQ')
+    // Q was free for another direction while Z− was Shift: that choice stays, no key has two jobs
+    const taken = jogKeyCodes({ 'x+': 'KeyQ' })
+    expect(taken['x+']).toBe('KeyQ')
+    expect(new Set(Object.values(taken)).size).toBe(6)
+    expect(isModifierCode(taken['z-'])).toBe(false)
   })
 
   it('settings: unknown actions and bad keys are dropped; a merge replaces the whole map', () => {

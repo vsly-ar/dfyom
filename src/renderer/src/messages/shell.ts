@@ -325,8 +325,8 @@ export const shellMessages = {
     /** DF88 (docs/conventions/ui.md#jog-hotkeys). */
     jogKeys: 'Jog keys',
     jogKeyStyles: {
-      game: 'Videogame (WASD, Shift/Space for Z)',
-      gsender: 'gSender (Shift+arrows, Shift+Page Up/Down)',
+      game: 'Videogame (WASD, Space up, Q down)',
+      gsender: 'gSender (arrows, Page Up/Down, without Shift)',
       arrows: "Arrow keys (/ and ' for Z)",
       custom: 'Custom',
       off: 'Off',

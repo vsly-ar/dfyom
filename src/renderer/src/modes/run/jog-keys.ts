@@ -1,7 +1,7 @@
 // Jog hotkey styles (DF88): which key jogs which axis, and where a key may jog. Pure. Hardening
 // DF677: the custom style's keys come from Settings › Hotkeys (`customJogKeys`).
 // gSender style = gSender's default jog shortcuts (Sienci-Labs/gsender,
-// src/app/src/features/Jogging/index.tsx: shift+right/left/up/down, shift+pageup/pagedown).
+// src/app/src/features/Jogging/index.tsx) without their Shift (alpha UXR1: no jog has Shift).
 // Doc: docs/conventions/ui.md#jog-hotkeys
 import type { JogKeyStyle } from '../../../../shared/settings'
 import { JOG_DIRS, jogKeyCodes, keyName, type JogDir } from '../../../../shared/hotkeys'
@@ -34,17 +34,11 @@ export function jogKeySet(
   return style === 'custom' ? { custom: jogKeyCodes(custom) } : style
 }
 
-const SHIFT_CODES = ['ShiftLeft', 'ShiftRight']
 const dirOf = (d: JogDir): readonly [Axis, 1 | -1] => [d[0] as Axis, d[1] === '+' ? 1 : -1]
 
-/** The custom keys as a map (`ShiftLeft` or `ShiftRight` stands for either Shift, as WASD's). */
+/** The custom keys as a map. */
 function customMap(keys: CustomJogKeys): Map {
-  const out: Record<string, readonly [Axis, 1 | -1]> = {}
-  for (const d of JOG_DIRS) {
-    const code = keys.custom[d]
-    for (const c of SHIFT_CODES.includes(code) ? SHIFT_CODES : [code]) out[c] = dirOf(d)
-  }
-  return out
+  return Object.fromEntries(JOG_DIRS.map((d) => [keys.custom[d], dirOf(d)]))
 }
 
 /** The arrow-like text of a direction (`x+` → `X+`, `x-` → `X−`). */
@@ -61,8 +55,7 @@ const GAME: Map = {
   KeyA: ['x', -1],
   KeyS: ['y', -1],
   KeyD: ['x', 1],
-  ShiftLeft: ['z', -1],
-  ShiftRight: ['z', -1],
+  KeyQ: ['z', -1],
   Space: ['z', 1],
 }
 const GSENDER: Map = {
@@ -91,16 +84,16 @@ export const JOG_KEY_LABELS: Readonly<
     ['X−', 'A'],
     ['Y−', 'S'],
     ['X+', 'D'],
-    ['Z−', 'Shift'],
+    ['Z−', 'Q'],
     ['Z+', 'Space'],
   ],
   gsender: [
-    ['X+', 'Shift+→'],
-    ['X−', 'Shift+←'],
-    ['Y+', 'Shift+↑'],
-    ['Y−', 'Shift+↓'],
-    ['Z+', 'Shift+Page Up'],
-    ['Z−', 'Shift+Page Down'],
+    ['X+', '→'],
+    ['X−', '←'],
+    ['Y+', '↑'],
+    ['Y−', '↓'],
+    ['Z+', 'Page Up'],
+    ['Z−', 'Page Down'],
   ],
   arrows: [
     ['X+', '→'],
@@ -135,16 +128,16 @@ const KEY_HINTS: Readonly<
     'x−': hint('A', 'A', 'A'),
     'y−': hint('S', 'S', 'S'),
     'x+': hint('D', 'D', 'D'),
-    'z−': hint('Shift', 'Shift', '⇧'),
+    'z−': hint('Q', 'Q', 'Q'),
     'z+': hint('Space', 'Space', '␣'),
   },
   gsender: {
-    'x+': hint('Shift+→', 'Shift+ArrowRight'),
-    'x−': hint('Shift+←', 'Shift+ArrowLeft'),
-    'y+': hint('Shift+↑', 'Shift+ArrowUp'),
-    'y−': hint('Shift+↓', 'Shift+ArrowDown'),
-    'z+': hint('Shift+Page Up', 'Shift+PageUp'),
-    'z−': hint('Shift+Page Down', 'Shift+PageDown'),
+    'x+': hint('→', 'ArrowRight', '→'),
+    'x−': hint('←', 'ArrowLeft', '←'),
+    'y+': hint('↑', 'ArrowUp', '↑'),
+    'y−': hint('↓', 'ArrowDown', '↓'),
+    'z+': hint('Page Up', 'PageUp'),
+    'z−': hint('Page Down', 'PageDown'),
   },
   arrows: {
     'x+': hint('→', 'ArrowRight', '→'),
@@ -163,19 +156,8 @@ export function jogKeyHint(style: JogKeySet, axis: Axis, sign: 1 | -1): JogKeyHi
     // DF677: the custom key; a single character gets a key cap
     const code = style.custom[`${axis}${sign > 0 ? '+' : '-'}`]
     const text = keyName(code, false)
-    const aria =
-      code === 'Space' || /^(Arrow|Page)/.test(code)
-        ? code
-        : SHIFT_CODES.includes(code)
-          ? 'Shift'
-          : text
-    const badge = SHIFT_CODES.includes(code)
-      ? '⇧'
-      : code === 'Space'
-        ? '␣'
-        : text.length === 1
-          ? text
-          : undefined
+    const aria = code === 'Space' || /^(Arrow|Page)/.test(code) ? code : text
+    const badge = code === 'Space' ? '␣' : text.length === 1 ? text : undefined
     return hint(text, aria, badge)
   }
   return KEY_HINTS[style][`${axis}${sign > 0 ? '+' : '−'}`]
@@ -194,33 +176,26 @@ export function keyLayout(style: JogKeySet | undefined): boolean {
         c['x+'] === 'ArrowRight')
     )
   }
-  return style === 'game' || style === 'arrows'
+  return style === 'game' || style === 'gsender' || style === 'arrows'
 }
 
-const SHIFT = new Set(['ShiftLeft', 'ShiftRight'])
-
-/** The jog of a `keydown` in `style`, if it is one (modifiers other than the style's: none). */
+/**
+ * The jog of a `keydown` in `style`, if it is one. Alpha UXR1: never with a modifier held, `Shift`
+ * included, and no modifier is a jog key, so 2, Tab, `?` or a arrow pan never
+ * moves the machine.
+ */
 export function jogKeyOf(e: KeyInfo, style: JogKeySet): JogKey | undefined {
-  if (style === 'off' || e.ctrlKey || e.metaKey || e.altKey) return undefined
-  if (typeof style !== 'string') {
-    // DF677: one key each, no modifier; Shift only as a key of its own (then other keys are
-    // pressed with it held: not jog keys)
-    const map = customMap(style)
-    if (e.shiftKey && !SHIFT_CODES.includes(e.code)) return undefined
-    const hit = map[e.code]
-    return hit === undefined ? undefined : { code: e.code, axis: hit[0], sign: hit[1] }
-  }
-  const map = style === 'game' ? GAME : style === 'gsender' ? GSENDER : ARROWS
-  // gSender's keys all need Shift; the arrow keys none (Shift+/ is "?", the shortcut list)
-  if (style === 'gsender' && !e.shiftKey) return undefined
-  if (style === 'arrows' && e.shiftKey) return undefined
+  if (style === 'off' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return undefined
+  const map =
+    typeof style !== 'string'
+      ? customMap(style)
+      : style === 'game'
+        ? GAME
+        : style === 'gsender'
+          ? GSENDER
+          : ARROWS
   const hit = map[e.code]
   return hit === undefined ? undefined : { code: e.code, axis: hit[0], sign: hit[1] }
-}
-
-/** Whether the `keyup` of `code` ends a press of `pressed` in `style` (gSender: Shift too). */
-export function endsPress(code: string, pressed: string, style: JogKeySet): boolean {
-  return code === pressed || (style === 'gsender' && SHIFT.has(code))
 }
 
 /** Widgets that move with arrow and Page keys themselves. */

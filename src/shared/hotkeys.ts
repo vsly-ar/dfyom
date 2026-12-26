@@ -5,7 +5,7 @@
  *
  * A key is a chord string: `Mod+`, `Alt+`, `Shift+` (in that order) and a `KeyboardEvent.code`
  * (`Mod+KeyJ`, `Alt+Digit0`, `Mod+Period`). `Mod` is Cmd on macOS and Ctrl elsewhere. A jog key is
- * one physical key without modifiers (`KeyW`, `ShiftLeft`, `Space`).
+ * one physical key without modifiers, never a modifier itself (`KeyW`, `Space`; alpha UXR1).
  * Doc: docs/plans/proposal-hotkeys.md, docs/conventions/ui.md#app-hotkeys-df677
  */
 
@@ -22,7 +22,7 @@ export interface HotkeyDef {
   readonly default: string
   /** Where the key works: every mode, Run mode, or the modes with a dock (Plan, Run). */
   readonly where: 'every' | 'run' | 'dock'
-  /** Moves the machine or starts a motion: no `Shift` in its key (a Shift jog could be pending). */
+  /** Moves the machine or starts a motion: no `Shift` in its key (`Shift` never moves it). */
   readonly machine: boolean
 }
 
@@ -36,13 +36,13 @@ export const HOTKEYS: readonly HotkeyDef[] = [
   { id: 'home', default: 'Alt+KeyH', where: 'run', machine: true },
 ]
 
-/** The custom jog keys' defaults: the videogame style's (WASD, Shift and Space). */
+/** The custom jog keys' defaults: the videogame style's (WASD, Space up and Q down). */
 export const JOG_KEY_DEFAULTS: Readonly<Record<JogDir, string>> = {
   'x-': 'KeyA',
   'x+': 'KeyD',
   'y-': 'KeyS',
   'y+': 'KeyW',
-  'z-': 'ShiftLeft',
+  'z-': 'KeyQ',
   'z+': 'Space',
 }
 
@@ -250,12 +250,28 @@ export function hotkeyChords(
   return out
 }
 
-/** The chosen custom jog keys: the stored ones over the defaults. */
+/** Keys for a direction whose default another direction's stored key has. */
+const JOG_KEY_SPARES = ['KeyE', 'KeyR', 'KeyF', 'KeyX', 'KeyV', 'KeyZ'] as const
+
+/**
+ * The chosen custom jog keys: the stored ones over the defaults. Alpha UXR1: a stored `Shift`
+ * (settings written before it) counts as not stored, and no key gets two directions.
+ */
 export function jogKeyCodes(
   stored: Readonly<Partial<Record<JogDir, string>>>,
 ): Readonly<Record<JogDir, string>> {
+  const chosen = (d: JogDir) => {
+    const code = stored[d]
+    return code === undefined || isModifierCode(code) ? undefined : code
+  }
+  const taken = new Set(JOG_DIRS.map(chosen))
   const out = {} as Record<JogDir, string>
-  for (const d of JOG_DIRS) out[d] = stored[d] ?? JOG_KEY_DEFAULTS[d]
+  for (const d of JOG_DIRS) {
+    const code =
+      chosen(d) ?? [JOG_KEY_DEFAULTS[d], ...JOG_KEY_SPARES].find((c) => !taken.has(c)) ?? ''
+    out[d] = code
+    taken.add(code)
+  }
   return out
 }
 
@@ -359,11 +375,9 @@ export function jogKeyProblem(
   key: { readonly code: string; readonly modifiers: boolean },
   chosen: Readonly<Record<JogDir, string>>,
 ): JogKeyProblem | undefined {
-  const shift = key.code === 'ShiftLeft' || key.code === 'ShiftRight'
-  if (key.modifiers || (isModifierCode(key.code) && !shift)) return { kind: 'modifier' }
+  if (key.modifiers || isModifierCode(key.code)) return { kind: 'modifier' }
   const reserved = RESERVED_JOG_CODES[key.code]
   if (reserved !== undefined) return { kind: 'reserved', what: reserved }
-  const same = (a: string, b: string) => a === b || (a.startsWith('Shift') && b.startsWith('Shift'))
-  const other = JOG_DIRS.find((d) => d !== dir && same(chosen[d], key.code))
+  const other = JOG_DIRS.find((d) => d !== dir && chosen[d] === key.code)
   return other === undefined ? undefined : { kind: 'inUse', other }
 }

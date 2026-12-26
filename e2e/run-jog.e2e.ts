@@ -206,7 +206,7 @@ test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings
 
   // a clicked step keeps no focus: the next Space is the Z+ jog key, not that step again
   await navigator.getByRole('radio', { name: '10 mm', exact: true }).click()
-  await page.keyboard.press('Shift')
+  await page.keyboard.press('q')
   await expect(cell('Machine position Z')).toHaveText('-11.000')
   await idle()
   const one = navigator.getByRole('radio', { name: '1 mm', exact: true })
@@ -221,7 +221,7 @@ test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings
     await dro.getByRole('button', { name: `Set ${axis} zero` }).click()
   await expect(cell('Work position Z')).toHaveText(/^-?0\.000/)
   await navigator.getByRole('radio', { name: '10 mm', exact: true }).click()
-  for (const key of ['a', 'a', 's', 'Shift']) {
+  for (const key of ['a', 'a', 's', 'q']) {
     await page.keyboard.press(key)
     await idle()
   }

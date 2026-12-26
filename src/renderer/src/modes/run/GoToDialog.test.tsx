@@ -248,16 +248,16 @@ describe('Go to (DF128)', () => {
     await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X -50.000 work' }))
     within(dialog()).getByRole('button', { name: 'Cancel' }).focus()
     await t.user.keyboard('d')
-    await t.user.keyboard('{Shift}')
+    await t.user.keyboard('q')
     // Space is the focused control's own (the checkbox toggles), never Z+
     const lift = within(dialog()).getByRole('checkbox', { name: 'Lift to the top first' })
     lift.focus()
     await t.user.keyboard('w')
     await t.user.keyboard(' ')
     expect(lift).toBeChecked()
-    // in a field: Shift while typing never jogs Z−
+    // in a field: typing never jogs
     await t.user.click(field('X'))
-    await t.user.keyboard('{Shift>}A{/Shift}')
+    await t.user.keyboard('q')
     expect(t.callsOf('run.machine.jog')).toEqual([])
     await t.user.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
     // closed: WASD jogs again

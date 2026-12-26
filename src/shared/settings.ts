@@ -21,7 +21,7 @@ export type ThemeSetting = (typeof THEMES)[number]
 
 /**
  * Jog hotkey styles in Run mode (DF88, docs/conventions/ui.md#jog-hotkeys): videogame (WASD,
- * Shift/Space for Z), gSender's defaults, arrow keys, the user's own keys (`customJogKeys`,
+ * Space/Q for Z), gSender's defaults without their Shift (alpha UXR1), arrow keys, the user's own keys (`customJogKeys`,
  * hardening DF677) or none.
  */
 export const JOG_KEY_STYLES = ['game', 'gsender', 'arrows', 'custom', 'off'] as const

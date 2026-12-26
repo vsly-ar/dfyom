@@ -102,7 +102,6 @@ export function HotkeyRows({ custom }: { custom: boolean }): React.JSX.Element {
   useEffect(() => {
     if (recording === null) return
     setHotkeyRecording(true)
-    let shiftAlone = false
     const take = (key: string, problem: HotkeyProblem | JogKeyProblem | undefined) => {
       setRecording(null)
       if (problem === undefined) {
@@ -118,12 +117,7 @@ export function HotkeyRows({ custom }: { custom: boolean }): React.JSX.Element {
       if (e.key === 'Escape') return setRecording(null)
       if (e.repeat) return
       if (recording.kind === 'jog') {
-        // Shift on its own is taken on its keyup, if no other key came meanwhile
-        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-          shiftAlone = !e.ctrlKey && !e.metaKey && !e.altKey
-          return
-        }
-        shiftAlone = false
+        // no modifier is a jog key, Shift neither (alpha UXR1): wait for the key itself
         if (isModifierCode(e.code)) return
         const modifiers = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
         take(
@@ -136,22 +130,10 @@ export function HotkeyRows({ custom }: { custom: boolean }): React.JSX.Element {
       if (chord === undefined) return
       take(formatChord(chord), hotkeyProblem(recording.id, chord, latest.current.chords))
     }
-    const onUp = (e: KeyboardEvent) => {
-      if (recording.kind !== 'jog' || !shiftAlone) return
-      if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return
-      e.preventDefault()
-      e.stopPropagation()
-      take(
-        e.code,
-        jogKeyProblem(recording.dir, { code: e.code, modifiers: false }, latest.current.jogKeys),
-      )
-    }
     window.addEventListener('keydown', onDown, true)
-    window.addEventListener('keyup', onUp, true)
     return () => {
       setHotkeyRecording(false)
       window.removeEventListener('keydown', onDown, true)
-      window.removeEventListener('keyup', onUp, true)
     }
     // `save` reads the latest settings through `latest`
     // eslint-disable-next-line react-hooks/exhaustive-deps

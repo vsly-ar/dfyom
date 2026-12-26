@@ -12,7 +12,7 @@ A click jogs one **step**; holding the button jogs until you release it, at the 
 
 ## Keys
 
-The jog keys (Settings) move the machine from the keyboard: W A S D with Shift and Space, the arrow keys, or gSender's keys. Each pad button's tooltip shows its key.
+The jog keys (Settings) move the machine from the keyboard: W A S D with Space (up) and Q (down), the arrow keys, or gSender's keys. No key jogs while Shift is held. Each pad button's tooltip shows its key.
 
 ## Workholding guard
 

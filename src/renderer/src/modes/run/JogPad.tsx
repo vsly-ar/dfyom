@@ -70,7 +70,7 @@ export interface JogControls {
   cancel(): void
   /**
    * DF140: the jog hotkey style (the app setting): the buttons' key badges and tooltips, and the
-   * 2-row key layout for the videogame and arrow-key styles. Absent: no keys shown.
+   * 2-row key layout for the videogame, gSender and arrow-key styles. Absent: no keys shown.
    */
   readonly keys?: JogKeySet
   /**

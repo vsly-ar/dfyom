@@ -741,7 +741,7 @@
   grid-area: 2 / 1;
 }
 
-/* DF140: the videogame and arrow-key styles lay the pad out like their keys: Z on the left,
+/* DF140: the videogame, gSender and arrow-key styles lay the pad out like their keys: Z on the left,
    Y+ over X− Y− X+ (W over A S D, ↑ over ← ↓ →) */
 .jogPad[data-layout='keys']:not([data-z-only]) {
   grid-template-columns: var(--control-lg) var(--space-3) repeat(3, var(--control-lg));

@@ -4,7 +4,7 @@
 // Machine settings › Tool change (DF228 RL8: a dock tab) shows the value; DF612: the jog keys jog in
 // the tool-change dialog, never while typing in its fields. Hardening DF634 (UX audit 2026-12-12
 // M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
-// Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
+// Q and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
 // not set for the new tool; DF972: the inspector's Tools group lists both tools; DF989: the
 // dialog minimized to its panel and opened again; DF990: both moved by their title; DF1216: a Z
 // zero too low for the chamfer turns Continue off until it fits; with
@@ -241,11 +241,11 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await page.waitForTimeout(500)
     expect((await mposOf())[1]).toBeCloseTo(jogged[1], 3)
     await custom.fill('')
-    // DF673: with the focus on the dialog itself (as it opens), Shift jogs Z− and Space Z+, one
+    // DF673: with the focus on the dialog itself (as it opens), Q jogs Z− and Space Z+, one
     // step each, never a press of the jog step
     await change.focus()
     const zBefore = (await mposOf())[2]
-    await page.keyboard.press('Shift')
+    await page.keyboard.press('q')
     await expect
       .poll(async () => (await mposOf())[2] - zBefore, { timeout: 30_000 })
       .toBeLessThan(-0.5)

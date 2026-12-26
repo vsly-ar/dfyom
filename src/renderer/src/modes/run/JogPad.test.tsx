@@ -4,6 +4,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { JogKeySet } from './jog-keys'
+import { jogKeyCodes } from '../../../../shared/hotkeys'
 import { readFileSync } from 'node:fs'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -418,9 +419,48 @@ describe('jog hotkeys', () => {
     down(document.body, { key: ' ', code: 'Space', repeat: true })
     down(document.body, { key: 'a', code: 'KeyA' })
     up(document.body, { key: ' ', code: 'Space' })
-    down(document.body, { key: 'Shift', code: 'ShiftLeft', shiftKey: true })
-    up(document.body, { key: 'Shift', code: 'ShiftLeft' })
+    down(document.body, { key: 'q', code: 'KeyQ' })
+    up(document.body, { key: 'q', code: 'KeyQ' })
     expect(c.log).toEqual(['step y1', 'hold z1', 'end', 'step z-1'])
+  })
+
+  // alpha UXR1: Shift alone was Z−, so Shift+2, Shift+Tab, `?` or a Shift+arrow pan lowered the tool
+  it.each(['game', 'gsender', 'arrows', { custom: jogKeyCodes({ 'z-': 'ShiftLeft' }) }] as const)(
+    'Shift never moves the machine: alone, held, or with another key (UXR1, %j)',
+    (style) => {
+      const c = controls()
+      renderUi(<Hotkeys style={style} c={c} />)
+      for (const code of ['ShiftLeft', 'ShiftRight']) {
+        down(document.body, { key: 'Shift', code, shiftKey: true })
+        up(document.body, { key: 'Shift', code })
+        for (const other of ['Digit2', 'Tab', 'Slash', 'ArrowDown', 'PageDown', 'KeyW', 'KeyQ']) {
+          down(document.body, { key: 'Shift', code, shiftKey: true })
+          down(document.body, { key: other, code: other, shiftKey: true })
+          act(() => {
+            vi.advanceTimersByTime(HOLD_DELAY_MS * 2)
+          })
+          up(document.body, { key: other, code: other, shiftKey: true })
+          up(document.body, { key: 'Shift', code })
+        }
+      }
+      expect(c.log).toEqual([])
+    },
+  )
+
+  it('Shift pressed while a jog key is down ends the press (UXR1)', () => {
+    const c = controls()
+    renderUi(<Hotkeys style="game" c={c} />)
+    down(document.body, { key: 'q', code: 'KeyQ' })
+    down(document.body, { key: 'Shift', code: 'ShiftLeft', shiftKey: true })
+    up(document.body, { key: 'Q', code: 'KeyQ', shiftKey: true })
+    up(document.body, { key: 'Shift', code: 'ShiftLeft' })
+    expect(c.log).toEqual([])
+    down(document.body, { key: 'q', code: 'KeyQ' })
+    act(() => {
+      vi.advanceTimersByTime(HOLD_DELAY_MS)
+    })
+    down(document.body, { key: 'Shift', code: 'ShiftLeft', shiftKey: true })
+    expect(c.log).toEqual(['hold z-1', 'end'])
   })
 
   it('a handled key is prevented: Space on a focused button jogs instead of pressing it', () => {
@@ -458,17 +498,16 @@ describe('jog hotkeys', () => {
     expect(c.log).toEqual([])
   })
 
-  it('gSender and arrow-key styles; Shift up ends a gSender hold', () => {
+  it('gSender and arrow-key styles', () => {
     const c = controls()
     const { rerender } = renderUi(<Hotkeys style="gsender" c={c} />)
     down(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
-    down(document.body, { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true })
     act(() => {
       vi.advanceTimersByTime(HOLD_DELAY_MS)
     })
-    up(document.body, { key: 'Shift', code: 'ShiftLeft' })
-    down(document.body, { key: 'PageDown', code: 'PageDown', shiftKey: true })
-    up(document.body, { key: 'PageDown', code: 'PageDown', shiftKey: true })
+    up(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
+    down(document.body, { key: 'PageDown', code: 'PageDown' })
+    up(document.body, { key: 'PageDown', code: 'PageDown' })
     rerender(<Hotkeys style="arrows" c={c} />)
     down(document.body, { key: '/', code: 'Slash' })
     up(document.body, { key: '/', code: 'Slash' })
@@ -535,11 +574,11 @@ describe('jog hotkeys', () => {
 describe('JogPad: the jog keys on the pad (DF140)', () => {
   const grid = () => screen.getByRole('button', { name: 'Jog Z+' }).parentElement!
 
-  it('lays the pad out in two rows like the keys for videogame and arrow keys only', () => {
+  it('lays the pad out in two rows like the keys for videogame, gSender and arrow keys only', () => {
     for (const [keys, layout] of [
       ['game', 'keys'],
       ['arrows', 'keys'],
-      ['gsender', null],
+      ['gsender', 'keys'],
       ['off', null],
       [undefined, null],
     ] as const) {
@@ -579,7 +618,7 @@ describe('JogPad: the jog keys on the pad (DF140)', () => {
     expect(cap('Jog Y+')).toBe('W')
     expect(cap('Jog X−')).toBe('A')
     expect(cap('Jog Z+')).toBe('␣')
-    expect(cap('Jog Z−')).toBe('⇧')
+    expect(cap('Jog Z−')).toBe('Q')
     expect(screen.getByRole('button', { name: 'Jog Z+' })).toHaveAttribute(
       'aria-keyshortcuts',
       'Space',
@@ -589,15 +628,15 @@ describe('JogPad: the jog keys on the pad (DF140)', () => {
     await expectNoAxeViolations()
     r.unmount()
 
-    // gSender's keys are combinations: no key cap, the keys in the tooltip
+    // a key with a longer name: no key cap, the key in the tooltip
     renderUi(
       <JogPad controls={controls({ keys: 'gsender' })} disabledReason={null} reasonId="why" />,
     )
-    const x = screen.getByRole('button', { name: 'Jog X+' })
-    expect(x.querySelector('[data-jog-key]')).toBeNull()
-    expect(x).toHaveAttribute('aria-keyshortcuts', 'Shift+ArrowRight')
-    act(() => x.focus())
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Shift+→')
+    const z = screen.getByRole('button', { name: 'Jog Z+' })
+    expect(z.querySelector('[data-jog-key]')).toBeNull()
+    expect(z).toHaveAttribute('aria-keyshortcuts', 'PageUp')
+    act(() => z.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Page Up')
   })
 
   it('a clicked step or Stop jog keeps no focus, so Space jogs Z+; a Tab-focused one keeps Space', async () => {
