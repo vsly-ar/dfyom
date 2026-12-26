@@ -1136,6 +1136,25 @@ const ROUTER_CLASSES: ReadonlySet<Rigidity> = new Set([
 ])
 
 /**
+ * The one rule for tools whose flutes pack with aluminium chips in a closed cut (a slot, a helix, a
+ * bore): 3 or more flutes on a router-class machine, whatever presets the tool has. The warning
+ * `feeds.manyFlutes` and every automatic choice of a tool ask it, so the app never suggests a tool
+ * it then warns about (alpha TP4, SF10). Without a machine: a router (the default rigidity).
+ * Doc: docs/architecture/feeds-speeds.md#hobby-metal-cutting-hardening-df131
+ */
+export const clogsInClosedCut = (
+  tool: Pick<Tool, 'type' | 'fluteCount'>,
+  materialClass: MaterialClass,
+  rigidity: Rigidity = DEFAULT_RIGIDITY,
+): boolean =>
+  materialClass === 'aluminum' &&
+  tool.type !== 'chamferMill' &&
+  tool.type !== 'drill' &&
+  tool.type !== 'brush' &&
+  tool.fluteCount.canonical >= 3 &&
+  ROUTER_CLASSES.has(rigidity)
+
+/**
  * `feeds.manyFlutes` (DF131): 3 or more flutes slotting aluminium on a router-class machine pack
  * the flutes with chips (re-cut chips, welding, a jump in load); 1–2 flutes clear them.
  * DF157: only for an end mill in a closed cut: not a chamfer mill (its cone cuts an edge, the
@@ -1144,9 +1163,7 @@ const ROUTER_CLASSES: ReadonlySet<Rigidity> = new Set([
  */
 function manyFlutes(c: Ctx, z: number): CuttingWarning | undefined {
   const e = c.input.engagement
-  if (c.row.materialClass !== 'aluminum' || z < 3 || !ROUTER_CLASSES.has(c.rigidity))
-    return undefined
-  if (e.kind === 'chamfer') return undefined
+  if (!clogsInClosedCut(c.input.tool, c.row.materialClass, c.rigidity)) return undefined
   // AC3: an adaptive pass keeps the warning (its helix entry is a slot)
   if (e.kind === 'stepover' && engagedWidth(e, c.D, c.locked.ae) < c.D - 1e-9) return undefined
   return warn(
@@ -1154,6 +1171,19 @@ function manyFlutes(c: Ctx, z: number): CuttingWarning | undefined {
     `A ${z}-flute end mill clogs with aluminium chips in a slot on this machine: use a 1 or 2 flute end mill, with air or a drop of cutting fluid.`,
     { flutes: z },
   )
+}
+
+/**
+ * `feeds.manyFlutes` for `input` whatever gives its values: a preset or entered ones clog as the
+ * calculator's do (TP4). None without calculator data.
+ */
+export function manyFlutesWarning(
+  input: CuttingInput,
+  data: readonly MaterialRow[] = MATERIAL_DATA,
+): Option<CuttingWarning> {
+  const found = contextOf(input, data)
+  if ('noData' in found) return None
+  return Option.nonNull(manyFlutes(found.ctx, input.tool.fluteCount.canonical))
 }
 
 /** "the spindle" or "80 % of the spindle's power" for power messages. */

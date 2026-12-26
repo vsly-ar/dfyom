@@ -18,6 +18,7 @@ import {
   checkCutting,
   cuttingAt,
   finishingAt,
+  manyFlutesWarning,
   type FinishingFeed,
   noDataFor,
   suggestCutting,
@@ -1219,6 +1220,10 @@ function resolveAtLevel(
   const capped = toolCapped(fields, i.tool)
   fields = capped.fields
   warnings.push(...capped.warnings)
+
+  // TP4: a preset's or entered values clog as the calculator's do (its own warning is not repeated)
+  if (!warnings.some((w) => w.code === 'feeds.manyFlutes'))
+    manyFlutesWarning({ ...base, locked: held }, data).map((w) => warnings.push(w))
 
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)

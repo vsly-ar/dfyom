@@ -6,11 +6,11 @@ A pocket whose corners need a small cutter is cleared by that cutter alone unles
 
 ## When an operation is looked at
 
-| Rule      | Detail                                                                                                                                                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operation | A plan operation that takes a `rough` pass (a plain pocket or an `inside`/`outside` profile of its own, a Clones instance of one) and has none yet; not an aid, a tile copy or an operation already cut |
-| Its time  | Its current generated toolpath takes at least **180 s** (`SUGGEST_MIN_SECONDS`). Shorter operations and operations without a current toolpath are skipped                                               |
-| Tools     | The library tools `roughingTool` already allows for a roughing pass on it (fit rules of [roughing.md § Tool](roughing.md#tool-automatic-or-the-users-choice)), larger than the operation's tool         |
+| Rule      | Detail                                                                                                                                                                                                               |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operation | A plan operation that takes a `rough` pass (a plain pocket or an `inside`/`outside` profile of its own, a Clones instance of one) and has none yet; not an aid, a tile copy or an operation already cut              |
+| Its time  | Its current generated toolpath takes at least **180 s** (`SUGGEST_MIN_SECONDS`). Shorter operations and operations without a current toolpath are skipped                                                            |
+| Tools     | The library tools `roughingTool` already allows for a roughing pass on it (fit rules and no clogging flutes, [roughing.md § Tool](roughing.md#tool-automatic-or-the-users-choice)), larger than the operation's tool |
 
 ## Ranking: arithmetic, no geometry
 

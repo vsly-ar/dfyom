@@ -39,8 +39,10 @@ import {
 } from '../geometry/tool-fit'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import type { FaceRect } from '../geometry/open-sides'
+import { clogsInClosedCut } from '../feeds-speeds/suggest'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
+import type { Rigidity } from '../library/machine.dto'
 import { snapshotFromRecord } from './frozen-memo'
 import { Tool } from '../library/tool'
 import { maxStickout, toolLengthsOf } from '../library/stickout'
@@ -159,6 +161,8 @@ export interface ChoiceInput {
   readonly waste?: FaceWaste
   /** DF1294: the operations before a spot, for the walls beside it; absent = none. */
   readonly before?: readonly OperationGeometry[]
+  /** The machine's rigidity where it is known (a plan's roughing); absent = a router. */
+  readonly rigidity?: Rigidity
   /**
    * DF911: the part frame's rectangle when the pocket's sides and corners open on it into the
    * waste (`pocketSides`, open-faces.ts); absent = the stock face.
@@ -338,7 +342,7 @@ function reachReasons(tool: Tool, input: ChoiceInput): string[] {
 /**
  * The library tools that fit, ranked (design-v0.2.md § Auto choice): a chamfer in one pass
  * before in levels (DF142) → leaves no rest material
- * (general shapes) → has a preset for the stock's material class → largest size (`sizeClasses`:
+ * (general shapes) → its flutes clear aluminium chips (TP4) → has a preset for the stock's material class → largest size (`sizeClasses`:
  * fewer passes) → shortest reach (max stickout; every fitting tool reaches, the
  * shortest is the stiffest, DF55) → larger diameter → library id. Fitting includes the flute rule
  * (DF89): a tool whose flutes do not cut the walls' depth is never auto-chosen.
@@ -412,6 +416,11 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
     out.map((c) => [c, c.leavesRest ? uncutShare(dfmTool(c.tool), input) : 0] as const),
   )
   const least = Math.min(...[...shares].flatMap(([c, s]) => (c.leavesRest ? [s] : [])))
+  // TP4, SF10: a tool the plan would warn about (`feeds.manyFlutes`) after those that clear their
+  // chips. Design knows no machine: a router (`rigidity`). A facing is open on one side
+  const closed = input.op.kind !== 'facing' && input.op.kind !== 'chamfer'
+  const clogs = (c: LibraryCandidate) =>
+    closed && clogsInClosedCut(c.tool, input.materialClass, input.rigidity) ? 1 : 0
   const uncut = (c: LibraryCandidate) =>
     c.leavesRest ? Math.floor((shares.get(c)! - least) / UNCUT_EQUAL) : 0
   // RE7: a V-bit that cuts the whole edge before one that leaves it sharp beside a wall
@@ -426,6 +435,7 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       levels(a) - levels(b) ||
       Number(a.leavesRest) - Number(b.leavesRest) ||
       uncut(a) - uncut(b) ||
+      clogs(a) - clogs(b) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||
       cls(a) - cls(b) ||
       toolReach(a.tool) - toolReach(b.tool) ||
