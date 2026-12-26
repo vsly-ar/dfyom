@@ -369,6 +369,15 @@ The floor is cut to size by the last roughing level; the finishing pass follows 
 
 Drill tip Z = hole depth (to full diameter) + tip length from SIG, plus `breakthrough` for `through`. Holes in one plan operation are visited in nearest-neighbour order from the previous position. `helix` ends with a full circle at the final depth to clean the wall.
 
+#### A spot with a V-bit (DF1294)
+
+What a spot is and its limits: [design.md](design.md#spot-df1294).
+
+- **Cycle:** `simple` only, one plunge per centre; peck, chip break and helix are refused. The tip goes to (diameter − dt) / 2 / tan(α/2) below the surface.
+- **Feeds:** the V-bit's own [plunged chamfer rule](../architecture/feeds-speeds.md#chamfer-mills-v04) into solid material (edge diameter 0), not a drill's row.
+- **Order:** by default a spot runs before the holes drilled from the same face on its centre. Moved after them it is not an error.
+- **What stays uncut:** a spot removes only its cone, so it never counts as clearing a hole or a pocket.
+
 ### Profile with tabs
 
 | Parameter         | Kind   | Default             | Constraints                            |

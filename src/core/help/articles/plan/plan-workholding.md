@@ -37,7 +37,7 @@ How an open item's position fields read: **X/Y from** the stock corner (front-le
 
 ## Item fields
 
-Each kind has its own fields: a toe clamp its edge, position along it, width, grip onto the stock, reach past the edge and top; a vise the closing axis, jaw length and thickness and how far the stock stands above the jaws; a screw its centre, head diameter and top; a block its centre, size, turn and heights. Toe clamps can also be dragged along their edge in the view, or moved with the arrow keys.
+Each kind has its own fields: a toe clamp its edge, position along it, width, grip onto the stock, reach past the edge and top; a vise the closing axis, jaw length and thickness and how far the stock stands above the jaws; a screw its centre, head diameter and top; a block its left-front corner, size and top. Changing a block's length or width keeps that corner in place; of a turned block it is the corner of the box around it. Toe clamps can also be dragged along their edge in the view, or moved with the arrow keys.
 
 Typical: toe clamp 30 mm wide, grip 10 mm, reach 50 mm, top 25 mm; stock 5 mm above the vise jaws.
 

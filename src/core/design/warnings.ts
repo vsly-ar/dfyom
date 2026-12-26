@@ -26,7 +26,8 @@ import { erasedItems } from './shape-erased'
 import { operationsUsingShape } from './shape-users'
 import type { ShapeDTO } from './shape.dto'
 import { designToolLabel } from './tool'
-import { dfmTool, noFittingTool, operationTools, partWaste } from './tool-choice'
+import { beforeSpot, dfmTool, noFittingTool, operationTools, partWaste } from './tool-choice'
+import { drillingSpotFit, isSpot, spotAtWall } from './spot'
 import { checkOperations } from './validate'
 
 /** `DfmWarning` as a result schema (defined with the other boundary schemas). */
@@ -69,13 +70,18 @@ export function partWarnings(
         part.operations,
         insertInOrder(
           part.operations,
-          parameterChecks(input, {
-            tools,
-            unitSystem: units === 'inch' ? 'inch' : 'metric',
-            operationTools: operationTools(part.operations, snapshots),
-            ...(region2d !== undefined && { region2d }),
-            pocketSides: sides,
-          }),
+          spotWarnings(
+            parameterChecks(input, {
+              tools,
+              unitSystem: units === 'inch' ? 'inch' : 'metric',
+              operationTools: operationTools(part.operations, snapshots),
+              ...(region2d !== undefined && { region2d }),
+              pocketSides: sides,
+            }),
+            part.operations,
+            input,
+            operationTools(part.operations, snapshots),
+          ),
           [
             ...featureWarnings(part.operations, features, stock, units, shapes, {
               operations: input.operations,
@@ -100,6 +106,53 @@ export function partWarnings(
       ),
     ]
   })
+}
+
+/** The tool findings the hole rules give a drilling; a spot's and a V-bit's are `spotWarnings`'. */
+const HOLE_TOOL_CODES: ReadonlySet<DfmWarning['code']> = new Set([
+  'dfm.toolUnfit',
+  'dfm.holeNoTool',
+  'dfm.reach',
+])
+
+/**
+ * DF1294: the checks with a spot's tool judged as a spot's (the geometry's rules know drills and
+ * end mills only), and a V-bit on another hole told what does work.
+ */
+function spotWarnings(
+  checked: DfmWarning[],
+  operations: Part['operations'],
+  input: PartGeometryInput,
+  own: ReturnType<typeof operationTools>,
+): DfmWarning[] {
+  const replaced = new Set<string>()
+  const added: DfmWarning[] = []
+  input.operations.forEach((g, i) => {
+    const t = own[g.id]
+    if (isSpot(g)) replaced.add(g.id)
+    if (t === undefined) return
+    const unfit =
+      drillingSpotFit(t.tool, g) ?? spotAtWall(g, t.tool, input.operations.slice(0, i), input.stock)
+    if (unfit === undefined) return
+    replaced.add(g.id)
+    added.push({
+      code: 'dfm.toolUnfit',
+      severity: 'warning',
+      operation: g.id,
+      parameter: 'tool',
+      message:
+        `${g.id}: the ${t.label} does not fit: ${unfit.detail}` +
+        (t.locked ? ' – unlock or pick another tool' : ''),
+      params: { ...unfit.values, rule: unfit.rule, locked: t.locked, tool: t.label },
+      ...(unfit.need === undefined ? {} : { suggestion: unfit.need }),
+    })
+  })
+  if (replaced.size === 0) return checked
+  return insertInOrder(
+    operations,
+    checked.filter((w) => !(replaced.has(w.operation) && HOLE_TOOL_CODES.has(w.code))),
+    added,
+  )
 }
 
 /**
@@ -320,6 +373,7 @@ function noToolWarnings(
         ...(also.length > 0 && { also }),
         ...(waste !== undefined && { waste }),
         ...(sides !== undefined && { sides }),
+        ...beforeSpot(input.operations, i),
       },
       tools,
     )

@@ -348,6 +348,14 @@ After a generation the first `plan.warning.list` had every check of the new tool
 - **Still on the main thread:** building the request (evaluations, the floors of the setup), the margin fixes a slope's finding offers, and the findings that read the plan and not the moves.
 - **Tests:** `lane-check.test.ts` counts the checks run on the main thread (none after a generation) and compares the findings with fresh ones. `plan-queries.perf.ts` measures.
 
+### Findings computed in slices
+
+The findings that read the plan rather than the moves (Z references, uncut regions, necks) stay on the main thread, which has the project. After [the lane's checks](#the-checks-of-new-toolpaths-ke5) and before [ready](#the-trials-after-the-toolpaths-df1352), `plan.toolpath.generate` computes them a slice at a time (`plan/warm-findings.ts`, `inSlices` in `plan/slices.ts`): after 25 ms, at the next step, commands and queries are answered (hardening DF1430). The first `plan.warning.list` then finds them kept.
+
+- Each step is the query's own computation, kept under its own key; an edit meanwhile makes the query compute what it needs.
+- Which roughing trials there are (`roughTrialSteps`) is worked out in slices too.
+- A step is not cut short. The longest block while generating was 0.28 s on the user's project (27 operations), most under 0.15 s.
+
 ## Worker death, timeouts and restart
 
 | Event                                                                                               | Handling                                                                                                                                                                                                                                      |

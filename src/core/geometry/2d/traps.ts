@@ -46,19 +46,20 @@ export function keepUnlessTrapped<V>(
   return value
 }
 
+export interface PortMemo<K extends object, V> {
+  (key: K, port: Region2dPort | undefined, compute: () => V, sub?: string): V
+  /** Whether there is a kept value. */
+  readonly has: (key: K, port: Region2dPort | undefined, sub?: string) => boolean
+}
+
 /**
  * A memo by an object (held weakly), the port and a string, that keeps no value computed during
  * a trap of the port (`keepUnlessTrapped`, DF631): `memo(key, port, compute)` answers the kept
  * value, else `compute()`'s. `sub` splits one object's values (a setup id, a frame).
  */
-export function portMemo<K extends object, V>(): (
-  key: K,
-  port: Region2dPort | undefined,
-  compute: () => V,
-  sub?: string,
-) => V {
+export function portMemo<K extends object, V>(): PortMemo<K, V> {
   const byKey = new WeakMap<K, Map<Region2dPort | undefined, Map<string, V>>>()
-  return (key, port, compute, sub = '') => {
+  const memo = (key: K, port: Region2dPort | undefined, compute: () => V, sub = ''): V => {
     let byPort = byKey.get(key)
     if (byPort === undefined) byKey.set(key, (byPort = new Map()))
     let bySub = byPort.get(port)
@@ -67,6 +68,10 @@ export function portMemo<K extends object, V>(): (
     const into = bySub
     return keepUnlessTrapped(port, compute, (v) => into.set(sub, v))
   }
+  return Object.assign(memo, {
+    has: (key: K, port: Region2dPort | undefined, sub = '') =>
+      byKey.get(key)?.get(port)?.has(sub) === true,
+  })
 }
 
 /**

@@ -158,7 +158,11 @@ const common = {
   featureRole: FeatureRoleSchema.optional(),
 }
 
-export const DRILL_BOTTOMS = ['through', 'flat', 'drillPoint'] as const
+/** A Hole feature's bottoms. */
+export const HOLE_BOTTOMS = ['through', 'flat', 'drillPoint'] as const
+export type HoleBottomKind = (typeof HOLE_BOTTOMS)[number]
+/** `spot` (DF1294): the cone of a V-bit on a hole's centre (docs/modes/design.md#spot-df1294). */
+export const DRILL_BOTTOMS = [...HOLE_BOTTOMS, 'spot'] as const
 export type DrillBottomKind = (typeof DRILL_BOTTOMS)[number]
 /** `on` (v0.3) cuts centred on the loop or open path (design-v0.3.md#cut-side-and-open-shapes). */
 export const PROFILE_SIDES = ['outside', 'inside', 'on'] as const
@@ -264,7 +268,7 @@ export const DrillingDtoSchema = z.object({
   diameter: length(),
   bottom: z.enum(DRILL_BOTTOMS),
   depth: length().optional().describe('Not for through holes'),
-  pointAngle: quantityDto('angle').optional().describe('drillPoint only'),
+  pointAngle: quantityDto('angle').optional().describe('drillPoint, spot only'),
 })
 /** Onion skin (docs/modes/onion-skin.md#model): what holds a through profile instead of tabs. */
 export const ProfileSkinDtoSchema = z.object({

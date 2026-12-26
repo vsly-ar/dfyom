@@ -95,12 +95,18 @@ export function wallCorners(
   r: number,
   waste?: FaceWaste,
 ): InsideCorner[] {
-  return m.corners.filter(
-    (c) =>
-      !openCorner(c, center, face, r) &&
-      !(waste?.covers([c.at[0] + center[0], c.at[1] + center[1]], r * c.spread) ?? false),
-  )
+  return m.corners.filter((c) => isWallCorner(c, center, face, r, waste))
 }
+
+const isWallCorner = (
+  c: InsideCorner,
+  center: readonly [number, number],
+  face: FaceRect,
+  r: number,
+  waste: FaceWaste | undefined,
+): boolean =>
+  !openCorner(c, center, face, r) &&
+  !(waste?.covers([c.at[0] + center[0], c.at[1] + center[1]], r * c.spread) ?? false)
 
 /** The smallest radius of the wall corners for a tool of radius `r`; Infinity without any. */
 export function smallestWallCorner(
@@ -110,8 +116,11 @@ export function smallestWallCorner(
   r: number,
   waste?: FaceWaste,
 ): number {
-  if (m.corners.length === 0) return Infinity
-  return wallCorners(m, center, face, r, waste).reduce((s, c) => Math.min(s, c.radius), Infinity)
+  let least = Infinity
+  // where it lies is asked only of a corner that would change the answer: that is the slow part
+  for (const c of m.corners)
+    if (c.radius < least && isWallCorner(c, center, face, r, waste)) least = c.radius
+  return least
 }
 
 /** Which side of the loops the tool works on. */

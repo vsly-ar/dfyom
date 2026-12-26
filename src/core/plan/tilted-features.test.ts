@@ -34,7 +34,7 @@ async function generated(t: Planned) {
   // entered feeds for the drill and the V-bit: they have no calculator data
   for (const setup of t.d.doc.plans[t.planId]!.setups)
     for (const op of setup.operations)
-      if (op.designOperationIds.some((id) => id.endsWith('_drill') || id.endsWith('_countersink')))
+      if (op.designOperationIds.some((id) => /_drill$|_countersink$|^drill/.test(id)))
         await t.run('plan.operation.update', {
           planId: t.planId,
           planOperationId: op.id,
@@ -386,6 +386,38 @@ describe('blind features on an unfaced plane (DF426)', () => {
     expect(solid(75, 40, -2.6), 'under the groove').toBe(true)
     expect(solid(70, 40, 5), 'the core').toBe(true)
     expect(solid(70, 40, -1), 'the core').toBe(true)
+  }, 240_000)
+
+  it('a spot on the faced plane: its full diameter there, the cone below (DF1294)', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run('library.tool.add', {
+          values: {
+            name: '90 V-bit long',
+            type: 'chamferMill',
+            diameter: '8',
+            angle: '90',
+            fluteLength: '10',
+            overallLength: '80',
+            fluteCount: '2',
+          },
+        })
+        await run('design.facing.add', { partId, on: 'plane1', depth: '0' })
+        const spot = { partId, on: 'plane1', center: ['30', '40'], bottom: 'spot', diameter: '6' }
+        await run('design.drilling.add', spot)
+      },
+    })
+    const g = await generated(t)
+    const op = g.plan.setups[1]!.operations.find((o) => o.designOperationIds.includes('drill1'))!
+    const [plunge] = moves(g.toolpathOf(op.id)).filter((m) => m.kind === 'drill')
+    expect(plunge).toMatchObject({ at: [30, 40], cycle: 'simple' })
+    expect(plunge!.kind === 'drill' && plunge!.bottom).toBeCloseTo(-3, 6)
+    const solid = oracle(g)
+    expect(solid(32.4, 40, -0.2), 'the rim').toBe(false)
+    expect(solid(30, 40, -2.3), 'the tip').toBe(false)
+    expect(solid(30, 40, -3.6), 'below the tip').toBe(true)
+    expect(solid(32.4, 40, -1.4), 'beside the cone').toBe(true)
+    expect(solid(33.8, 40, -0.6), 'beside the spot').toBe(true)
   }, 240_000)
 
   it('a recessed countersink: the cone at the recess floor below the plane', async () => {

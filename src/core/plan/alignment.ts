@@ -7,7 +7,6 @@
  * (slice 1) S1–S7)
  */
 import { holeCentres } from '../design/measure'
-import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL, faceFrame, localStock, type StockSize } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Loop } from '../geometry/2d/model'
@@ -33,6 +32,7 @@ import {
 } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import { planOpLabel } from './labels'
+import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import { portMemo } from '../geometry/2d/traps'
 import type { SetupDTO } from './plan.dto'
@@ -305,15 +305,6 @@ const kindOf = (
   return 'hole' in source ? 'hole' : 'edge' in source ? 'edge' : 'point'
 }
 
-// per plan and port; DF631: never a value made through a 2D-library trap
-const geometryMemo = portMemo<LoadedPlan, PartGeometryInput | undefined>()
-
-const geometry = (plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined =>
-  geometryMemo(plan, port, () => {
-    const g = toGeometryInput(plan.part, plan.stock, port)
-    return g.isOk() ? g.unwrap() : undefined
-  })
-
 /** Where the source is in the part frame, or nothing when it is missing. */
 function locate(plan: LoadedPlan, source: AlignmentSourceDTO, port?: Region2dPort): Located {
   const s = stockSize(plan)
@@ -344,7 +335,7 @@ function locate(plan: LoadedPlan, source: AlignmentSourceDTO, port?: Region2dPor
   const operationIndex = sequence(plan).findIndex((o) => o.id === source.operation)
   const op = sequence(plan)[operationIndex]
   if (op === undefined) return {}
-  const input = geometry(plan, port)
+  const input = partGeometry(plan, port)
   if (input === undefined) return { operationIndex }
   const ids = new Set(op.designOperationIds)
   const own = op.designOperationIds.flatMap((id) => input.operations.filter((g) => g.id === id))
@@ -510,7 +501,7 @@ export function alignmentSources(
     ...STOCK_EDGES.map((edge) => ({ edge })),
   ]
   const first = sequence(plan).findIndex((o) => setup.operations.some((x) => x.id === o.id))
-  const input = geometry(plan, port)
+  const input = partGeometry(plan, port)
   if (input !== undefined)
     for (const op of sequence(plan).slice(0, first < 0 ? sequence(plan).length : first)) {
       const own = op.designOperationIds.flatMap((id) => input.operations.filter((g) => g.id === id))

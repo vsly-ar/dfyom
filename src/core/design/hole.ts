@@ -29,7 +29,7 @@ import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import { CENTRE_ANCHOR, DEFAULTS, fieldContext, type Point, type Shape } from './operation'
 import type { ShapeDTO } from './shape.dto'
 import { SurfaceTable } from './surfaces'
-import { DRILL_BOTTOMS, type DrillBottomKind } from './part.dto'
+import { HOLE_BOTTOMS, type HoleBottomKind } from './part.dto'
 
 /** How a countersink is cut (F7): a chamfer mill, or terraces by the hole's end mill. */
 export const CS_METHODS = ['chamfer', 'stepped'] as const
@@ -100,7 +100,7 @@ export interface Hole extends FeatureBase {
   readonly purpose: HolePurpose
   readonly fit: FastenerFit
   readonly diameter: Quantity
-  readonly bottom: DrillBottomKind
+  readonly bottom: HoleBottomKind
   /** From the face, to full diameter; None for `through`. */
   readonly depth: Option<Quantity>
   /** How far the head sits below the face; only used when defaults are filled. */
@@ -249,7 +249,7 @@ const HoleDtoSchema = FeatureDtoSchema.extend({
   fit: z.enum(FASTENER_FITS),
   center: z.tuple([length(), length()]),
   diameter: length(),
-  bottom: z.enum(DRILL_BOTTOMS),
+  bottom: z.enum(HOLE_BOTTOMS),
   depth: length().optional(),
   headSink: length(),
   cbDiameter: length().optional(),

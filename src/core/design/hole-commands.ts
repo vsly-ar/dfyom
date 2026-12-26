@@ -28,7 +28,7 @@ import {
   type HoleTableSizes,
 } from './hole'
 import { DEFAULTS } from './operation'
-import { DRILL_BOTTOMS } from './part.dto'
+import { HOLE_BOTTOMS } from './part.dto'
 
 const params = {
   center: PointArg,
@@ -40,7 +40,7 @@ const params = {
   purpose: z.enum(HOLE_PURPOSES).describe('Default clearance; tapDrill: simple only'),
   fit: z.enum(FASTENER_FITS).describe('ISO 273; default normal'),
   diameter: Src.describe('Default from fastener, else 6 mm / 1/4"'),
-  bottom: z.enum(DRILL_BOTTOMS).describe('Default through'),
+  bottom: z.enum(HOLE_BOTTOMS).describe('Default through'),
   depth: Src.describe('From face; not for through'),
   cbDiameter: Src.describe('counterbore, recess; default from fastener'),
   cbDepth: Src.describe('counterbore, recess; default head height + headSink (recess 2 mm)'),

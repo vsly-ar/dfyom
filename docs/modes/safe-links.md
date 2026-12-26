@@ -330,6 +330,7 @@ The standing-material check counts only what the tool can reach, so a whole regi
   - material left standing (`nothingCut`, `floorStanding`, `materialStanding`): the box of every patch of 10 mm² or more, not only the largest one the finding describes (from the setup's zero);
   - a chamfer's edges that stay sharp (`plan.chamferPartly`, `plan.chamferNone`): the ends of each sharp stretch, from the edges' own corner, so a moved shape keeps them;
   - `plan.workholding.edgeHeld`: the item and the ends of each stretch it keeps;
+  - `plan.workholding.close`: the item the move passes (DF1415);
   - summed per setup: the pairs of operations whose link a clamp height would lower (`clampHeightUnknown`), the items checked without the collet nut (`plan.holder.unknown`), the operations and items the laser module comes near (`moduleUnchecked` without a focus distance, `moduleStock`, `moduleClamp`).
 - **Another operation counts** (a second pocket with a smaller tool, a hole, another setup) where it clears the region to its full depth: [grbl.md § Cut by another operation](../architecture/grbl.md#cut-by-another-operation-df1410).
 - **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).

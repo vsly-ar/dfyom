@@ -146,8 +146,18 @@ const operationTips = {
     more: DESIGN_ARTICLES.drilling,
   },
   bottom: {
-    what: 'How the hole ends: past the opposite face, flat, or with a drill’s cone.',
+    what: 'How the hole ends: past the opposite face, flat, with a drill’s cone, or as a V-bit’s [[drilling#spot|spot]] on the centre.',
     more: at('drilling', 'bottom'),
+  },
+  spotDepth: {
+    what: 'How far the V-bit’s tip goes below On. A depth sets the diameter, through the V-bit’s angle.',
+    typical: '0.5–1.5 mm',
+    more: at('drilling', 'spot'),
+  },
+  spotAngle: {
+    what: 'The V-bit’s angle: a V-bit chosen as the tool sets it.',
+    typical: '90°',
+    more: at('drilling', 'spot'),
   },
   pointAngle: {
     what: 'The drill tip’s [[point-angle|angle]], for a Drill point bottom.',
@@ -2189,8 +2199,10 @@ export const designMessages = {
     frameAxes: { u: 'u', v: 'v' },
     pickOn: 'Pick the surface in the viewport',
     bottom: 'Bottom',
-    bottoms: { through: 'Through', flat: 'Flat', drillPoint: 'Drill point' },
+    bottoms: { through: 'Through', flat: 'Flat', drillPoint: 'Drill point', spot: 'Spot' },
     pointAngle: 'Point angle',
+    /** DF1294: a spot's cone. */
+    spotAngle: 'V-bit angle',
     side: 'Side',
     sides: { outside: 'Outside', inside: 'Inside', on: 'On line' },
     slotWidth: 'Slot width',
@@ -2397,6 +2409,12 @@ export const designMessages = {
         radius === undefined
           ? 'leaves a fillet on the sharp floor'
           : `doesn’t match the ${radius} floor radius`,
+      /** DF1294: a spot's V-bit. */
+      spotDiameter: (spot: string | undefined) =>
+        `narrower than the ${spot === undefined ? '' : `Ø ${spot} `}spot`,
+      spotTip: 'flat tip as wide as the spot',
+      spotWall: 'would cut into the wall beside the spot',
+      spotFlutes: 'flutes shorter than the spot’s cone',
       diameter: (hole: string | undefined) =>
         `doesn’t fit the ${hole === undefined ? '' : `Ø ${hole} `}hole`,
       reach: 'too short for the depth',

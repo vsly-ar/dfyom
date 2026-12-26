@@ -40,6 +40,7 @@ import {
 } from '../design/commands'
 import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
+import { baseOf } from '../design/frozen-memo'
 import { fieldContext, partFromDTO } from '../design/operation'
 import { VariableTable } from '../design/variables'
 import { OperationDtoSchema, OperationIdSchema, PartIdSchema } from '../design/part.dto'
@@ -341,7 +342,8 @@ function loadedFor(
   return planFor(draft, planId, command).andThen((p) => loadPlanDTO(p, draft.unitSystem, command))
 }
 
-const plainCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+/** A draft is read as its plain record first: writing it through its proxies takes many times longer. */
+const plainCopy = <T>(v: T): T => JSON.parse(JSON.stringify(baseOf(v))) as T
 
 type Json = Record<string, unknown> | unknown[]
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null

@@ -821,6 +821,14 @@ export const planMessages = {
       top: 'Height above the stock top (Z0).',
       bottom: 'Height above the stock bottom, as a caliper reads it from the table.',
     },
+    // DF1431: a block is placed by its left-front corner
+    cornerX: 'Corner X',
+    cornerY: 'Corner Y',
+    cornerInfo: {
+      corner:
+        "The block's left-front corner, from the front-left corner of the stock's up face. Changing the length or width keeps it in place.",
+      zero: "The block's left-front corner, from the work zero: X/Y as the DRO reads them. Changing the length or width keeps it in place.",
+    },
     topFromBottom: 'Top above stock bottom',
     axis: 'Jaws close along',
     protrusion: 'Stock above the jaws',
@@ -2642,6 +2650,12 @@ const CHECK: Readonly<Record<string, string>> = {
   angle: 'does not match the chamfer angle',
   tip: 'has a tip too wide for the edge',
   slant: 'has too short a cutting edge for the chamfer',
+  // DF1294
+  spotAngle: 'does not match the spot’s angle',
+  spotDiameter: 'is narrower than the spot',
+  spotTip: 'has a flat tip as wide as the spot',
+  spotFlutes: 'has flutes shorter than the spot’s cone',
+  spotRecess: 'would cut into the wall beside the spot',
   // DF429
   recess: 'would cut into the wall around the chamfer',
   // DF678
@@ -3237,6 +3251,12 @@ export const FINDING_TITLES: Readonly<
       drillPoint: 'No drill point with an end mill',
       slotWidth: 'Tool wider than the slot',
       reach: 'Deeper than the tool reaches',
+      // DF1294: a spot's V-bit
+      spotAngle: 'Spot angle mismatch',
+      spotDiameter: 'V-bit narrower than the spot',
+      spotTip: 'Flat tip as wide as the spot',
+      spotFlutes: 'Flutes shorter than the spot’s cone',
+      spotRecess: 'V-bit hits the wall beside the spot',
       angle: 'Chamfer angle mismatch',
       tip: 'Tip too wide for the edge',
       slant: 'Cutting edge too short',

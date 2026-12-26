@@ -168,6 +168,7 @@ const PLAN_EXEMPT: Readonly<Record<string, string>> = {
   'reorder.moved': 'the reorder announcement (polite live region)',
   'workholding.xyFromInfo': 'a position field’s (i) (Workholding, DF125 `fromInfo`)',
   'workholding.zFromInfo': 'a height field’s (i) (Workholding, DF125 `fromInfo`)',
+  'workholding.cornerInfo': 'a block’s corner fields’ (i) (Workholding, DF1431 `centre`)',
   'export.softLimitChecked': 'the gCode exported dialog’s Soft limits (i) (DF585)',
   'export.softLimitNotChecked': 'the gCode exported dialog’s Soft limits (i) (DF585)',
   'export.zHeadroomChecked': 'the gCode exported dialog’s Z headroom (i) (DF585)',
