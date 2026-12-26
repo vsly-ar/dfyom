@@ -79,6 +79,7 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'post.noMachine': EXIT.other,
   'plan.links.collision': EXIT.other,
   'plan.travel.collision': EXIT.other,
+  'plan.overcut': EXIT.other,
 }
 
 export function exitCodeOf(code: ErrorCode): ExitCode {

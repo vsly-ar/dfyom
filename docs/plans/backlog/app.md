@@ -70,6 +70,12 @@ Found in the review of DF1121 (2026-12-26), older: the export blocks the main pr
 
 Doc: [workers.md](../../architecture/workers.md)
 
+### DF1442
+
+119,977 of 120,000 after `acceptOvercut`. The next field of an agent tool does not fit. Recommended: shorten the longest descriptions before the next change of a schema.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

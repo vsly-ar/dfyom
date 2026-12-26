@@ -5,6 +5,7 @@
 // One store per bridge, started while a component uses it.
 // Doc: docs/modes/run-v0.1.md#status, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/plan-v0.2.md#setup-change-in-run
+import { isOvercut, type PlanWarning } from '../../../../core/plan/checks'
 import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -401,6 +402,8 @@ export type PreflightCheck =
       readonly zeroMoved?: ZeroMoved | undefined
       /** DF1121: operations before the start that an earlier version of the app cut by another path. */
       readonly cutChanged?: readonly string[] | undefined
+      /** What the program cuts into the designed part (`plan.overcut` errors). */
+      readonly overcuts?: readonly PlanWarning[] | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
@@ -1207,6 +1210,9 @@ export interface RunState {
   measureLaser(part: 'mark' | 'focus'): Promise<void>
   /** DF234 LZ4: the whole safety list is ticked; only `LaserSafetyList` sets it. */
   laserSafety: boolean
+  /** Continue anyway at the start's overcuts (`OvercutCheck`); for one start. */
+  acceptOvercut: boolean
+  setAcceptOvercut(on: boolean): void
   setLaserSafety(ticked: boolean): void
   closeFailure(): void
   /** DF135 C2: records what Run did with the last run's already-cut marks. */
@@ -2935,6 +2941,7 @@ export function createRunStore(
         const airPass = opts?.airPass
         const piece = airPass === undefined ? (opts?.piece ?? get().piece) : undefined
         const safety = get().laserSafety ? { laserSafety: true } : {}
+        const accept = get().acceptOvercut ? { acceptOvercut: true } : {}
         const startAt =
           at === undefined
             ? {}
@@ -2955,6 +2962,7 @@ export function createRunStore(
           stopResume: undefined,
           stopAfter: false,
           laserSafety: false,
+          acceptOvercut: false,
           ...NO_PIECE,
           ...NO_AIR_PASS,
         }
@@ -2991,6 +2999,7 @@ export function createRunStore(
           ...(from === undefined || from === '' ? {} : { from }),
           ...startAt,
           ...safety,
+          ...accept,
           ...(surfaceMap === undefined ? {} : { surfaceMap }),
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
           ...(opts?.keepTool === true ? { keepTool: true } : {}),
@@ -3137,7 +3146,7 @@ export function createRunStore(
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
           zeroMoved?: ZeroMoved
-          warnings?: { rule?: string; params?: Record<string, unknown> }[]
+          warnings?: PlanWarning[]
           laserFile?: true
           laser?: LaserFactsView
         }
@@ -3156,6 +3165,7 @@ export function createRunStore(
             cutChanged: value.warnings?.flatMap((w) =>
               w.rule === 'cutChanged' ? [String(w.params?.['label'] ?? '')] : [],
             ),
+            overcuts: value.warnings?.filter(isOvercut),
             laserFile: value.laserFile,
             laser: value.laser,
           },
@@ -3324,6 +3334,8 @@ export function createRunStore(
       },
       laserSafety: false,
       setLaserSafety: (laserSafety) => set({ laserSafety }),
+      acceptOvercut: false,
+      setAcceptOvercut: (acceptOvercut) => set({ acceptOvercut }),
     }
   })
 

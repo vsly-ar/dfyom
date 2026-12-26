@@ -225,3 +225,40 @@ export function depthOutsideLimits(
   if (depth.exact.compare(low) >= 0 && depth.exact.compare(high) <= 0) return undefined
   return { nominal: depth.canonical, low: low.toNumber(), high: high.toNumber() }
 }
+
+/**
+ * How far a wall of `s` is cut beyond its nominal place on purpose (mm ≥ 0: outwards, or inwards
+ * for `inside: false`): half of the middle of its written limits plus the adjustment, the size
+ * with the most of it. What the overcut check allows a fit
+ * (docs/architecture/stock-model.md#overcut-check).
+ */
+export function wallGive(
+  s: Shape,
+  shapes: Part['shapes'],
+  adjustment: Rational,
+  outwards: boolean,
+): number {
+  const sizes =
+    s.kind === 'named'
+      ? (shapes?.get(s.shapeId)?.items ?? []).flatMap((item) =>
+          (ITEM_SIZES[item.kind] ?? []).flatMap((k) => {
+            const q = (item as unknown as Record<string, unknown>)[k]
+            return q instanceof Quantity ? [q] : []
+          }),
+        )
+      : inlineSizes(s).map((x) => x.q)
+  // a rectangle grows and keeps its corner radius: its corners go √2 times as far as its walls
+  return sizeGive(sizes, adjustment, outwards) * (s.kind === 'circle' ? 1 : Math.SQRT2)
+}
+
+/** `wallGive` of the sizes themselves (a bore's diameter); the adjustment alone without any. */
+export function sizeGive(
+  sizes: readonly Quantity[],
+  adjustment: Rational,
+  outwards: boolean,
+): number {
+  const moved = [Rational.ZERO, ...sizes.map(limitsMiddle)].map(
+    (m) => (m.add(adjustment).toNumber() / 2) * (outwards ? 1 : -1),
+  )
+  return Math.max(0, ...moved)
+}

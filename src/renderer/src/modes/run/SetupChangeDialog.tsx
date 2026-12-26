@@ -27,6 +27,8 @@
 // and, in a simulation, Zero at stock corner stays enabled until X, Y and Z were zeroed here (the
 // last setup's G54 may lie on the turned stock's corner already); DF635: the jog pad's hint is its
 // description only (labels, not sentences).
+import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
+import { isOvercut } from '../../../../core/plan/checks'
 import { useEffect, useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -139,7 +141,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const errors =
     allFindings === undefined || plan === undefined || setupId === undefined
       ? []
-      : setupErrors(allFindings, plan, setupId)
+      : setupErrors(allFindings, plan, setupId).filter((w) => !isOvercut(w))
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
   const points = plan?.setups.find((s) => s.id === setupId)?.alignment?.length ?? 0
   const aligned =
@@ -161,6 +163,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   }, [canCheck, setupId, checkKey, store])
   const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
   const safety = useLaserSafety(checked, open)
+  const overcut = useOvercutAnswer(checked, open)
   const firstTool = useFirstTool(doc, plan, setupId)
   // DF978: where the setup's first tool run touches off Z, as the plan knows it
   const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
@@ -293,8 +296,14 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={startGate !== null || safety.gate !== null || waits || starting}
-            {...(startGate === null && safety.gate === null
+            disabled={
+              startGate !== null ||
+              overcut.gate !== null ||
+              safety.gate !== null ||
+              waits ||
+              starting
+            }
+            {...(startGate === null && overcut.gate === null && safety.gate === null
               ? {}
               : { 'aria-describedby': ids.start })}
             onClick={() =>
@@ -514,11 +523,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 </section>
               )}
               <PieceChoice />
+              <OvercutCheck answer={overcut} plan={plan} units={units} />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
-              {startGate === null && safety.gate === null ? null : (
+              {startGate === null && overcut.gate === null && safety.gate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
-                  {startGate ?? safety.gate}
+                  {startGate ?? overcut.gate ?? safety.gate}
                 </p>
               )}
               <PlanErrorsList

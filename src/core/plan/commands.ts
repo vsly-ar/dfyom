@@ -180,7 +180,9 @@ import {
   linksSummaryDTO,
   setupRetraction,
 } from './setup-links'
+import { currentOvercutFindings } from './overcut'
 import {
+  currentSetup,
   currentSetupMaterial,
   currentSetupTravel,
   currentSlopeMarginFixes,
@@ -3827,6 +3829,12 @@ export const warningList = defineQuery({
               inputs!.filter((i) => i.setup.id === s.id).map((i) => i.planOperationId),
             ),
           )
+        const program =
+          inputs === undefined || cache === undefined
+            ? undefined
+            : currentSetup(plan, inputs, cache, s, own, ctx.services.region2d)
+        if (program !== undefined)
+          findings.push(...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services))
         // DF225 T1: the export's material check, once the toolpaths it needs are current
         const material =
           inputs === undefined || cache === undefined

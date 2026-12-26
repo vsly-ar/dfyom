@@ -75,6 +75,7 @@ import {
 } from '../toolpath/simulate'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { inProcessStock, type InProcessStockMesh } from '../stock/mesh'
+import { measureOvercut, type OvercutInput, type OvercutResult } from '../stock/overcut'
 import { stockMetrics, type StockMetrics, type StockMetricsInput } from '../stock/plan-metrics'
 import type { ZStamp } from '../stock/z-dexel'
 import { columnsOf } from '../run/sim/columns'
@@ -93,7 +94,7 @@ import {
   type AirMargin,
   type AirTrimOptions,
 } from '../stock/air-trim'
-import { RegionSchema } from '../geometry/schemas'
+import { OperationGeometrySchema, RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
 const operationCache = new OperationCache()
@@ -773,6 +774,54 @@ export const planMetricsTask: WorkerTask<StockMetricsInput, StockMetrics> = {
   run: (input, ctl) => stockMetrics(input, { cache: stockSnapshots, steps: ctl.steps }),
 }
 
+const OvercutFrameSchema = z.object({
+  min: z.tuple([z.number(), z.number()]).readonly(),
+  max: z.tuple([z.number(), z.number()]).readonly(),
+})
+
+/** What a setup's program removes that the design keeps (docs/architecture/stock-model.md#overcut-check). */
+export const planOvercutTask: WorkerTask<OvercutInput, OvercutResult> = {
+  name: 'plan.overcut',
+  lane: 'toolpath',
+  input: z.object({
+    stock: SimulateInputSchema.shape.stock,
+    setup: SimulateInputSchema.shape.setups.element,
+    give: z.array(
+      z.strictObject({
+        side: z.number(),
+        depth: z.number(),
+        rings: z.array(z.strictObject({ at: V3, from: z.number(), to: z.number() })).optional(),
+      }),
+    ),
+    before: z
+      .object({ setups: SimulateInputSchema.shape.setups, stamps: z.array(ZStampSchema) })
+      .exactOptional(),
+    part: z.object({ positions: FLOAT32, indices: UINT32, tab: z.instanceof(Uint16Array) }),
+    parts: z.array(
+      z.object({
+        frame: OvercutFrameSchema.optional(),
+        outlines: z.array(OperationGeometrySchema),
+      }),
+    ),
+    others: z.array(OvercutFrameSchema),
+  }),
+  output: z.object({
+    cell: z.number(),
+    overcuts: z.array(
+      z.object({
+        into: z.enum(['tab', 'other']).exactOptional(),
+        toolpath: z.number(),
+        at: V3,
+        depth: z.number(),
+        width: z.number(),
+        area: z.number(),
+      }),
+    ),
+  }),
+  timeoutMs: 240_000,
+  run: (input, ctl) => measureOvercut(input, { cache: stockSnapshots, steps: ctl.steps }),
+}
+
 /** SM-8: the truth before an operation that reads it, and the request to seed. */
 export interface ToolpathSeedTaskInput {
   readonly request: GeneratorRequest
@@ -1118,6 +1167,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   stockInProcessTask,
   stockStartTask,
   planMetricsTask,
+  planOvercutTask,
   planCheckTask,
   referenceHeightmapTask,
   svgImportTask,

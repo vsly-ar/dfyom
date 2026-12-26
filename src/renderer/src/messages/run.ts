@@ -37,6 +37,8 @@ export const RUN_ARTICLES = {
   holdSpindle: { article: 'feed-hold', anchor: 'spindle-off-while-held' },
   laser: { article: 'laser-head', anchor: 'in-run' },
   laserTab: { article: 'laser-head', anchor: 'test-fire' },
+  // the overcuts of a start (OvercutCheck)
+  planChecks: { article: 'run-mode', anchor: 'the-usual-order' },
   overrides: { article: 'overrides' },
   feedOverride: { article: 'overrides', anchor: 'feed' },
   spindleOverride: { article: 'overrides', anchor: 'spindle' },
@@ -2840,6 +2842,12 @@ export const runMessages = {
         .join(' · '),
     showInPlan: 'Show in Plan',
     planChecksList: 'Plan checks of this setup',
+    /** The program's `plan.overcut` errors, over the facts, with Continue anyway. */
+    overcut: 'Cuts into the part',
+    continueAnyway: 'Continue anyway',
+    continueAnywayHint:
+      'The program removes material that the design keeps. Tick it only if that is fine for this piece; it counts for this start.',
+    overcutGate: 'Fix the overcut or tick Continue anyway',
     /** DF702: the changed stock's own list, above the facts. */
     stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */

@@ -222,6 +222,12 @@ The refusal of a rapid or a shank in stock beside a region that no tool fits (`r
 
 Doc: [safe-links.md](../../modes/safe-links.md#rapids-at-the-tools-edge-df1388)
 
+### DF1439
+
+The V-bit's cone also widens the stock that still stands above the plane: up to 5.1 mm deep and 2.3 mm wide beside the groove (`recut-faces.test.ts`, "a deeper Line"). With the plane faced first there is no hit. Found by the overcut check, which now stops the export. Recommended: name the missing facing as the next step in the finding, and offer to add it.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
 ### KI1
 
 Feeds F10 has no published chart; power check over-estimates cone cuts (v0.4 C1)

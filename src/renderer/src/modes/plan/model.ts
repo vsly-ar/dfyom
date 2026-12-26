@@ -4,6 +4,7 @@
 // setups (v0.2 task F6): the window's setup, its WCS corner and frame, same-direction moves.
 // Commands do the checking; this only builds what the UI shows and sends.
 // Doc: docs/modes/plan-v0.1.md#commands-and-queries-v01, docs/conventions/ui.md#plan-mode-task-37
+import { isOvercut } from '../../../../core/plan/checks'
 import type { FeedsLevel } from '../../../../core/library/machine.dto'
 import { disabledState, unitOfOperation } from '../../../../core/design/disabled'
 import type { OperationKind, PartDTO, UserPlaneDTO } from '../../../../core/design/part.dto'
@@ -550,6 +551,8 @@ export function setupExportBlocked(warnings: readonly PlanWarning[], setup: Setu
   return warnings.some(
     (w) =>
       isError(w) &&
+      // the export itself refuses it, with Continue anyway
+      !isOvercut(w) &&
       (w.planOperationId === undefined
         ? w.params['setupId'] === undefined || w.params['setupId'] === setup.id
         : ids.has(w.planOperationId)),
@@ -588,6 +591,7 @@ export function blockingErrors(
       isError(w) &&
       // DF812: blocks the setup's export and run, its toolpath still generates
       w.rule !== 'pinInCut' &&
+      !isOvercut(w) &&
       (w.planOperationId === undefined
         ? w.params['setupId'] === undefined ||
           w.params['setupId'] === s.id ||

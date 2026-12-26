@@ -138,6 +138,24 @@ Found with DF1374 (2026-12-24): "In process" in Plan's 3D view drew what is not 
 
 Doc: [proposal-part-at-step.md](../proposal-part-at-step.md#what-the-tools-do-not-cut-df1401)
 
+### DF1440
+
+Marks for tiled work are placed on the part by default and stay there, 0.41 mm deep in `tiled-passes.test.ts`. The overcut check calls that an error, rightly, with "move it into the waste". Recommended: place them in the waste by default, and ask when there is none.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
+### DF1441
+
+`partGeometry` gets no tool snapshots in a plan, so the evaluated part has a 60° groove whatever V-bit the design chose. The overcut check allows for it (`grooveGive`); Metrics and the preview show the wrong width. Recommended: pass the snapshots, then remove the allowance.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
+### DF1443
+
+It runs without evaluations, so the overcut check has no part to compare with. The export of the result does check.
+
+Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

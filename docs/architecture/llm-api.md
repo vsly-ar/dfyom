@@ -562,7 +562,7 @@ Checked by the host on every call, before the session (`permission.denied`, `whe
 | Rule              | Calls refused                                                                                                                                                                               | Instead                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | `fromScript`      | Every `machine: true` command; every `run.*` command except the reads (`run.status.get`, `run.job.check`, `run.settings.check`, `run.scratchOutline.check`, `run.ports.scan`); `job.resume` | The classic tool, one call each |
-| `confirmInScript` | Any call whose args carry `confirm: true`                                                                                                                                                   | The `confirm` tool (C7)         |
+| `confirmInScript` | Any call whose args carry `confirm: true` or `acceptOvercut: true` ([Continue anyway](stock-model.md#continue-anyway))                                                                      | The `confirm` tool (C7)         |
 | `readOnlyScript`  | In `execute_read`: anything but queries, read-only effects (`readOnly: true`), `job.wait`, `job.get`, `job.list` and `project.log.list`                                                     | `execute`                       |
 
 A name that is not an API name is `command.unknown`, as for a tool. A refusal is thrown into the script as a `DfyomError` like any failed call.
