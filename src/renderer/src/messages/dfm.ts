@@ -283,6 +283,11 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.partOutsideStock': () => 'The part frame reaches outside the stock. Move or resize it.',
   'dfm.outsidePart': () =>
     'This cut lies partly outside the part frame. Move it, or resize the frame.',
+  'dfm.outlineMismatch': (p, L) =>
+    Math.abs(num(p['length']) - num(p['outlineLength'])) < 0.05 &&
+    Math.abs(num(p['width']) - num(p['outlineWidth'])) < 0.05
+      ? `The outline is ${L(p['off'])} off the part’s border.`
+      : `The outline is ${L(p['outlineLength'])} × ${L(p['outlineWidth'])}, the part ${L(p['length'])} × ${L(p['width'])}. The cut follows the outline.`,
   'dfm.notCutFree': () =>
     'Nothing cuts the part free of the larger stock. Add an outline on the part frame.',
   // shared stock PF5 (proposal-stock-and-part.md#implementation-pf5)
@@ -836,6 +841,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'design.split': 'Near a split',
   'dfm.partOutsideStock': 'Part outside the stock',
   'dfm.outsidePart': 'Cut outside the part',
+  'dfm.outlineMismatch': 'Outline does not match the part',
   'dfm.notCutFree': 'Part not cut free',
   'dfm.partsOverlap': 'Parts overlap',
   'dfm.cutsOtherPart': 'Cuts another part',
@@ -934,6 +940,8 @@ export const dfmMessages = {
     `Use ${relation === 'atLeast' ? '≥' : '≤'} ${source}`,
   /** PFQ5 (stock and part PF5): `notCutFree`'s fix, an outside profile on the part's border. */
   addOutline: 'Add outline',
+  /** Alpha UXD-05: `outlineMismatch`'s fix, the outline put on the part's border. */
+  matchPart: 'Match the part',
   listTitle: 'Warnings',
   none: 'No warnings',
   checksPending: 'Geometry checks pending',
