@@ -2,6 +2,7 @@
 // designed part is an error, whichever operation, side, copy or part it is; what is cut on purpose
 // is not. Every case is measured twice: as the app generates it (nothing found) and with its
 // generator made wrong (found, at the operation that does it).
+import { strFromU8, unzipSync } from 'fflate'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { fail } from '../../shared/result'
@@ -10,6 +11,9 @@ import { testStock } from '../design/design.fixture'
 import { rect, region2d } from '../design/edge-break.fixture'
 import { deg, len, libraryInput } from '../library/library.fixture'
 import { loadManifold } from '../geometry/manifold'
+import { Library } from '../library/library'
+import { createMemoryLibraryStorage } from '../library/memory-storage'
+import { loadProjectFilesReset } from '../project/layout'
 import { OVERCUT_SIDE } from '../stock/overcut'
 import { flat6, planSetup, type PlanSetup } from './plan.fixture'
 import { partIndexOf } from './plan-parts'
@@ -63,6 +67,21 @@ async function planned(
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId, ...args })
   return { s, planId, app: (o?: OvercutAppOptions) => overcutApp(s.d.doc, s.library, planId, o) }
+}
+
+/** A fixture's records (core stays environment-neutral: node's fs via the test's process). */
+function projectFiles(name: string): Map<string, string> {
+  const proc = (
+    globalThis as unknown as {
+      process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: URL): Uint8Array } }
+    }
+  ).process
+  const file = new URL(`../../../e2e/fixtures/${name}.dfyom`, import.meta.url)
+  return new Map(
+    Object.entries(unzipSync(proc.getBuiltinModule('node:fs').readFileSync(file)))
+      .filter(([n]) => n !== 'manifest.json')
+      .map(([n, b]) => [n, strFromU8(b)]),
+  )
 }
 
 const DEEP: Wrong = shifted([0, 0, -0.3])
@@ -494,5 +513,20 @@ describe('Continue anyway on a real machine', () => {
       expectOk(acceptOvercutGate(serial as never, {}, by(kind), 'test'))
     }
     expectOk(acceptOvercutGate(serial as never, yes, by('ui'), 'test'))
+  })
+})
+
+describe('a fixture project cuts nothing into its part', () => {
+  it.each(['clamp-40', 'pre-pw8-design-roughing-plan'])('%s.dfyom', async (name) => {
+    const { doc } = expectOk(loadProjectFilesReset(projectFiles(name)))
+    const library = expectOk(await Library.open(createMemoryLibraryStorage()))
+    const planIds = Object.keys(doc.plans)
+    expect(planIds.length).toBeGreaterThan(0)
+    for (const planId of planIds) {
+      const app = overcutApp(doc, library, planId)
+      expect(await app.generate()).toEqual({ failed: [], overcuts: [] })
+      // compared, not left out
+      expect(app.tasks).toContain('plan.overcut')
+    }
   })
 })

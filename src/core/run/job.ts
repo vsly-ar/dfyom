@@ -1925,7 +1925,7 @@ export const runJobStart = defineCommand({
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
     planId: PlanIdSchema.optional().describe('Or give file'),
-    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
+    setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
     from: ResumeFromSchema.optional().describe(
       'Resume at this operation or pass (waits at its tool)',
     ),
@@ -2003,7 +2003,7 @@ export const runJobCheck = defineCommand({
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
     planId: PlanIdSchema.optional(),
-    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
+    setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
     // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
     // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
     from: ResumeFromSchema.optional(),
