@@ -275,6 +275,8 @@ class ManifoldKernel implements SolidKernel {
         all(solids).andThen((ms) => call('union', () => own(wasm.Manifold.union(ms)))),
       subtract: (a, b) =>
         all([a, b]).andThen(([x, y]) => call('subtract', () => own(x!.subtract(y!)))),
+      subtractChecked: (a, b) =>
+        all([a, b]).andThen(([x, y]) => call('subtract', () => own(checkedDifference(x!, y!)))),
       intersect: (a, b) =>
         all([a, b]).andThen(([x, y]) => call('intersect', () => own(x!.intersect(y!)))),
       transform: (s, { origin: o, u, v, n }) =>
@@ -313,6 +315,43 @@ class ManifoldKernel implements SolidKernel {
           return out
         }),
     }
+  }
+}
+
+/** How far the volumes of two halves of a cut may be off their whole without a second look (mm³). */
+const CUT_VOLUME = 0.01
+
+/**
+ * `x` − `y`, checked (DF1420). In 3.5.4 a boolean can return a wrong solid with status `NoError`
+ * when `x` has a film thinner than its tolerance (two pockets with a shared oblique wall) and `y`
+ * cuts through it: material stays or goes several mm deep. So the volumes of `x` − `y` and `x` ∩ `y`
+ * must add up to that of `x`. When they do not, either half may be the wrong one; the union
+ * tells which, and a wrong difference is made again from the right intersection.
+ * Doc: docs/architecture/geometry.md#building-the-solids
+ */
+function checkedDifference(x: Manifold, y: Manifold): Manifold {
+  const made: Manifold[] = []
+  const temporary = (m: Manifold): Manifold => {
+    made.push(m)
+    return m
+  }
+  let out: Manifold | undefined
+  try {
+    const [both, rest] = x.split(y).map(temporary) as [Manifold, Manifold]
+    const [whole, shared, left] = [x.volume(), both.volume(), rest.volume()]
+    const off = Math.abs(shared + left - whole)
+    let best = rest
+    if (off > CUT_VOLUME) {
+      const [tool, all] = [y.volume(), temporary(x.add(y)).volume()]
+      if (Math.abs(whole + tool - shared - all) < Math.abs(left + tool - all)) {
+        const again = temporary(x.subtract(both))
+        if (Math.abs(again.volume() + shared - whole) < off) best = again
+      }
+    }
+    out = best
+    return best
+  } finally {
+    for (const m of made) if (m !== out) m.delete()
   }
 }
 

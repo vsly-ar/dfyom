@@ -1153,6 +1153,8 @@ function withFarthest(
   groups: readonly number[][],
   sides: Sides,
   own: () => MeshBvh | undefined,
+  p: Float32Array,
+  ix: Uint32Array,
   threshold: number,
 ): { members: number[]; worst: Farthest }[] {
   const isOwn = (k: number): boolean => sides.own(s.cell[3 * k]!)
@@ -1166,7 +1168,9 @@ function withFarthest(
     }
     const faces = own()
     const worst =
-      faces === undefined ? undefined : farthestNear(s, members, faces, sides.at(true), threshold)
+      faces === undefined
+        ? undefined
+        : farthestNear(s, members, faces, p, ix, sides.at(true), threshold)
     if (worst !== undefined) walls.push({ members, worst })
   }
   const mouths = out.map(({ members }) => members.filter(isOwn))
@@ -1239,13 +1243,16 @@ const PROBES_MAX = 16
 /**
  * The farthest point of the own surface near `members`, samples of the other side only: the own
  * side's grid stepped over it (a small hole left out in a large face). The middle of a hole or
- * slot lies between two points of its wall; from the best of those it climbs. None when nothing
- * there is over the threshold.
+ * slot lies between two points of its wall; from the best of those it climbs. Points deep in a hole
+ * may all be nearer to another face than to its mouth, so when they find nothing, the points of the
+ * wall at its mouth are tried too. None when nothing there is over the threshold.
  */
 function farthestNear(
   s: Samples,
   members: readonly number[],
   own: MeshBvh,
+  p: Float32Array,
+  ix: Uint32Array,
   at: Deviation,
   threshold: number,
 ): Farthest | undefined {
@@ -1255,30 +1262,40 @@ function farthestNear(
     const here: Vec3 = [q[0]!, q[1]!, q[2]!]
     return { dev: at(...here), at: here }
   }
-  const every = Math.max(1, Math.ceil(members.length / PROBES_MAX))
-  const from = members.filter((_, i) => i % every === 0).map((k) => sampleAt(s, k))
-  let best = on(...from[0]!)
-  let step = threshold
-  from.forEach((a, i) => {
-    for (const b of from.slice(i)) {
-      const x = on((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
-      if (x.dev > best.dev) best = x
-      step = Math.max(step, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 4)
-    }
-  })
-  while (step > threshold / 4) {
-    let next = best
-    for (let c = 0; c < 3; c++)
-      for (const by of [-step, step]) {
-        const to: [number, number, number] = [...best.at]
-        to[c] = to[c]! + by
-        const x = on(...to)
-        if (x.dev > next.dev + 1e-6) next = x
+  const climb = (all: readonly Vec3[]): Farthest | undefined => {
+    const every = Math.max(1, Math.ceil(all.length / PROBES_MAX))
+    const from = all.filter((_, i) => i % every === 0)
+    if (from.length === 0) return undefined
+    let best = on(...from[0]!)
+    let step = threshold
+    from.forEach((a, i) => {
+      for (const b of from.slice(i)) {
+        const x = on((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+        if (x.dev > best.dev) best = x
+        step = Math.max(step, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 4)
       }
-    if (next === best) step /= 2
-    else best = next
+    })
+    while (step > threshold / 4) {
+      let next = best
+      for (let c = 0; c < 3; c++)
+        for (const by of [-step, step]) {
+          const to: [number, number, number] = [...best.at]
+          to[c] = to[c]! + by
+          const x = on(...to)
+          if (x.dev > next.dev + 1e-6) next = x
+        }
+      if (next === best) step /= 2
+      else best = next
+    }
+    return best.dev > threshold ? best : undefined
   }
-  return best.dev > threshold ? best : undefined
+  const found = climb(members.map((k) => sampleAt(s, k)))
+  if (found !== undefined) return found
+  const corners = new Set(members.flatMap((k) => [0, 1, 2].map((c) => ix[3 * s.cell[3 * k]! + c]!)))
+  const mouth = [...corners]
+    .map((v): Vec3 => [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!])
+    .filter((x) => own.within(...x, threshold, -1) >= 0)
+  return climb(mouth)
 }
 
 const include = (b: Box, q: Vec3): void => {
@@ -1848,7 +1865,7 @@ function regionsOf(
           SAMPLES_WALL,
         )
       const find = sampleIndex(samples)
-      const found = withFarthest(samples, groupsOf(find), sides, ownLocal, threshold)
+      const found = withFarthest(samples, groupsOf(find), sides, ownLocal, p, ix, threshold)
       const [only] = found
       clusters =
         found.length === 1 &&

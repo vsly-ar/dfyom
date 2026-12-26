@@ -96,6 +96,19 @@ describe('regions have the size of what deviates (DF1398)', () => {
     near(c.stats.extraVolume, g!.volume, 1e-6)
   })
 
+  it('a deep hole left out nearer to the outline than to its own mouth, under a film (DF1422)', async () => {
+    // from most of its wall the closest own surface is the part's side, 0.07 off as well
+    const c = await compare(
+      box(0, 0, 100, 60, 0, 20),
+      box(0.07, 0, 100.07, 60, 0, 19.94).subtract(pin(8, 8, 3, 1.5, 21)),
+    )
+    expect(c.pieces).toHaveLength(1)
+    const [g] = c.pieces
+    expect(g!.kind).toBe('extra')
+    near(g!.maxDev, 1.5)
+    near(g!.volume, area(3) * 18.44)
+  })
+
   it('chords of a round wall: a notch in it left out is its own region', async () => {
     const R = 30
     const disc = (n: number) => wasm.Manifold.cylinder(T, R, R, n).translate([0, 0, -T])
