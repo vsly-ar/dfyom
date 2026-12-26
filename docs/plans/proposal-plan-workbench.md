@@ -395,7 +395,7 @@ Optional and quiet: no wizards, no sentences on screen, at most two disclosure l
 - **Per pass type:** the header's active (i) offers `reference`, `anim` and `sketch` (real values; a shared pass shows one pass serving several outlines). **Per param:** a `sketch` from real data (stepover with scallop, ramp angle, peck schedule).
 - **Explain overlay on the drawing:** a canvas toolbar toggle (stepover arrows, chip thinning, scallop section). The info-tips `show` kind is extended to "the mode's canvas" (PW0).
 - **"Show why" setting (PQ8):** opens the Why disclosure and the explain overlay by default.
-- Glossary terms in labels are `Term`s linking to the wiki ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
+- Glossary terms in labels are `Term`s linking to the wiki ([principles.md §6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical)).
 
 ## Agent API
 

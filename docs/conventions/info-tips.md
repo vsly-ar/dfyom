@@ -4,7 +4,7 @@ Status: accepted by delegation (D101, 2026-12-05; the user may veto; hardening [
 
 The user's request (TG #677, 2026-12-05), verbatim: "and please take a look at the rich active tooltip system in the cnc-code project aimed to make learning cnc easier. Let's adopt it too, maybe even copy".
 
-Panels show short labels; the explanation sits one hover away behind an (i). Some (i) are **active**: they also open something that makes the value easier to understand, such as a drawing from real data, a chart, a short animation, a calculator, presets, or a highlight in the 3D view. This is how DFYOM teaches CNC without sentences on screen ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
+Panels show short labels; the explanation sits one hover away behind an (i). Some (i) are **active**: they also open something that makes the value easier to understand, such as a drawing from real data, a chart, a short animation, a calculator, presets, or a highlight in the 3D view. This is how DFYOM teaches CNC without sentences on screen ([principles.md §6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical)).
 
 ## Plain (i)
 
@@ -96,7 +96,7 @@ A help tip is structured data (`HelpTip`, `src/renderer/src/ui/info/help-tip.ts`
 
 ### Copy rules
 
-- **Standard term first, compact.** Labels and tips use the industry-standard CNC and GRBL terms and abbreviations, never simplified replacements ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)); the plain explanation is the linked article.
+- **Standard term first, compact.** Labels and tips use the industry-standard CNC and GRBL terms and abbreviations, never simplified replacements ([principles.md §6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical)); the plain explanation is the linked article.
 - **Link, don't define.** A term the reader may not know is a term link, not a definition squeezed into the tip.
 - **Never repeat the label**, never only "Optional": the empty meaning goes to `unset` with its value.
 - **Numbers with units and a real example**, as ranges from the two hobby references; "measure yours" where the range is wide.

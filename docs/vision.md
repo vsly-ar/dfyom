@@ -12,7 +12,7 @@ Status: accepted
 
 ## LLM agents as first-class users
 
-Everything a person can do in the app, an LLM agent can do too, through MCP or a command line: design, plan, export and run. Agents and people can work on the same project at the same time. → [principles.md §1](principles.md#1-llm-first)
+Everything a person can do in the app, an LLM agent can do too, through MCP or a command line: design, plan, export and run. Only setting a real machine in motion is left to a person ([principles.md §1](principles.md#1-safety)). Agents and people can work on the same project at the same time. → [principles.md §2](principles.md#2-llm-first)
 
 ## Project model
 

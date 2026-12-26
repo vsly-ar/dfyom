@@ -1,7 +1,7 @@
 # Error handling: Result, Option, AppError, invariant models
 
 Status: **implemented** (accepted 2026-11-16)
-Principle: [principles.md §4](../../principles.md#4-explicit-errors-result-option-apperror-invariant-models) · Decisions: [ADR 0002 oxide.ts](../../decisions/0002-oxide-ts-result-option.md), [ADR 0004 Zod](../../decisions/0004-zod-for-shape-validation.md) · Logging side: [logging.md](../logging.md)
+Principle: [principles.md §5](../../principles.md#5-explicit-errors-result-option-apperror-invariant-models) · Decisions: [ADR 0002 oxide.ts](../../decisions/0002-oxide-ts-result-option.md), [ADR 0004 Zod](../../decisions/0004-zod-for-shape-validation.md) · Logging side: [logging.md](../logging.md)
 
 Start here. This page has the rules and the map; each topic lives in its own file.
 

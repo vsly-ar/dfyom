@@ -20,7 +20,7 @@ Settled with the user when this doc was accepted (D18, 2026-11-22: Q12–Q16 as 
 6. **Face targets (A):** stock faces, floors and tab tops. Walls are not face targets in v0.2: a feature in a wall needs the tool to fit inside the pocket beside it, a new access rule (later).
 7. **Face frame (B):** as tabled in [§ Face frame](#face-frame): seen from outside, `v` up on the sides, the bottom rolled over the X axis, so X stays X on top and bottom (a flip toward the operator).
 8. **Formula names (C):** part-frame `.x` / `.y` / `.z` per axis ([§ Formula names](#formula-names)); no direction-neutral `.level`, so `.z` keeps its v0.1 meaning.
-9. **Auto choice (D):** a fitting library tool first, else a generalized tool ([§ Auto choice](#auto-choice)): real tools give real DFM (principle 5).
+9. **Auto choice (D):** a fitting library tool first, else a generalized tool ([§ Auto choice](#auto-choice)): real tools give real DFM (principle 6).
 10. **Facing and profile `on` (E):** stock faces only in v0.2; a profile or facing from a floor is later, so through-cut and tab rules stay unchanged. (FR6, 2026-12-17: a blind profile may start on a pocket's floor; through cuts and tabs keep stock faces, [design-v0.3.md](design-v0.3.md#outlines-and-floors-fr6).)
 11. **`tool.*` in design expressions (F):** unknown in v0.2 ([§ Expressions and the tool](#expressions-and-the-tool)).
 12. **Changing `on` to another direction (G):** keeps the `[u, v]` numbers; the [access checks](#dfm-access-checks) warn if the feature no longer fits.

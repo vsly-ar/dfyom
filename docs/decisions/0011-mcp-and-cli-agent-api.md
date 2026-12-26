@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-11-16
 
 ## Context
 
-[Principle 1](../principles.md#1-llm-first) requires agent parity, headless operation and attaching to a visible window. Candidates: MCP, own WebSocket API, CLI only.
+[Principle 2](../principles.md#2-llm-first) requires agent parity, headless operation and attaching to a visible window. Candidates: MCP, own WebSocket API, CLI only.
 
 ## Decision
 

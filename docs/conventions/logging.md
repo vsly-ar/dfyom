@@ -1,6 +1,6 @@
 # Logging
 
-Status: implemented · Principle: [principles.md §6](../principles.md#6-performance-and-stability) · Decision: [ADR 0009](../decisions/0009-pino-for-logging.md) · Errors: [boundaries.md](error-handling/boundaries.md#entry-points-ui-agent-cli-automation)
+Status: implemented · Principle: [principles.md §7](../principles.md#7-performance-and-stability) · Decision: [ADR 0009](../decisions/0009-pino-for-logging.md) · Errors: [boundaries.md](error-handling/boundaries.md#entry-points-ui-agent-cli-automation)
 
 Diagnostic logs for developers, support and agents debugging the app: structured JSON via **pino** (v10, MIT), one file per app instance, on by default at `info`.
 

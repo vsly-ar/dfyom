@@ -1,6 +1,6 @@
 # Documentation conventions
 
-Status: accepted · Principle: [principles.md §3](../principles.md#3-documentation-before-implementation)
+Status: accepted · Principle: [principles.md §4](../principles.md#4-documentation-before-implementation)
 
 ## Rules
 

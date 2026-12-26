@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-11-16
 
 ## Context
 
-The UI is form-heavy and highly graphical, with custom quantity inputs, tooltips linking to wiki content and dynamic illustrations ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)). Candidates: Radix + own styles, Mantine.
+The UI is form-heavy and highly graphical, with custom quantity inputs, tooltips linking to wiki content and dynamic illustrations ([principles.md §6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical)). Candidates: Radix + own styles, Mantine.
 
 ## Decision
 

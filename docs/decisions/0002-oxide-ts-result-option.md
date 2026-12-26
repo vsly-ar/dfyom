@@ -4,7 +4,7 @@ Status: accepted (library choice) · Date: 2026-11-16
 
 ## Context
 
-We want function signatures to state failure and absence explicitly, and errors to carry rich, enriched context ([principles.md §4](../principles.md#4-explicit-errors-result-option-apperror-invariant-models)).
+We want function signatures to state failure and absence explicitly, and errors to carry rich, enriched context ([principles.md §5](../principles.md#5-explicit-errors-result-option-apperror-invariant-models)).
 
 ## Decision
 

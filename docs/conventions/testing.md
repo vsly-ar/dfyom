@@ -1,6 +1,6 @@
 # Testing
 
-Status: draft · Principle: [principles.md §2](../principles.md#2-testability)
+Status: draft · Principle: [principles.md §3](../principles.md#3-testability)
 
 ## Layers
 
