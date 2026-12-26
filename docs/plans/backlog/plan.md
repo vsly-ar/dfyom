@@ -48,10 +48,6 @@ Found with DF761 (read in the code, not reproduced): the Tool field of an operat
 
 User TG #1050 (2026-12-18): separate the stock size from the part size: today's size becomes the stock, the part a frame reserved inside it; operations relative to the frame (moving or resizing it carries them); toolpaths may use the waste around the part; several parts may share one stock (one workpiece, planned together or separately) or have their own. [Proposal](../proposal-stock-and-part.md) (accepted 2026-12-18, PF0–PF8; PFQ answered TG #1053)
 
-### DF893
-
-User TG #1055 (2026-12-18): rethink Plan mode's UI on a wide screen: warnings yellow and dismissed ones out of every count, pass stats tucked away, an Operations tree with a plan row and collapsible setups, machine actions in a menu, pass order by drag and drop grouped by operation, "Tools" with its change count, Rotation in On the machine, the side panel's background past the first screen, the dock's layout and overall polish. [Proposal](../proposal-plan-ui-revamp.md) (accepted; PR1–PR9 built on a branch, PR8 per TG #1057: no Plan dock, PR9 polish and UX audit: DF896–DF900)
-
 ### DF920
 
 Found with [U9 batch 2](../../research/2026-12-19-design-review-plan-revamp.md) (F13, S3): a finding's subject is link-styled text ("Pocket 1" dotted underline, "4 operations ›") in the plan's, an operation's and the status bar's lists, against ui.md decision 29 (a desktop app). Option: a quiet subject button or chip that selects, as a navigator row

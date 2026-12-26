@@ -79,7 +79,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1371](backlog/design.md#df1371) · S? · Design · stage 4a, later · Tabs for a pattern's Outline cut through
 
-- [DF1409](backlog/design.md#df1409) · S? · Design · open, next · Compare still takes more CPU than before DF1398 on some parts
+- [DF1409](backlog/design.md#df1409) · S3 · Design · later · Compare still takes more CPU than before DF1398 on some parts
 
 - [DF1414](backlog/design.md#df1414) · S3 · Design · open · One step that puts a spot on the centre of every selected hole
 
@@ -126,8 +126,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF804](backlog/plan.md#df804) · S3 · Plan · alpha 5 · The Tool field shows one message per place of "Material left uncut"
 
 - [DF892](backlog/plan.md#df892) · S? · Plan · stage 7 · Stock size apart from part size; PF7 is done, PF8 later
-
-- [DF893](backlog/plan.md#df893) · S? · Plan · stage 6 · The Plan UI revamp (PR1–PR9 built)
 
 - [DF920](backlog/plan.md#df920) · S3 · Plan · stage 6 · A finding's subject is link-styled text
 
