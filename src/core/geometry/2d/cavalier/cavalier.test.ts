@@ -422,6 +422,32 @@ describe('offsetPath (on grooves)', () => {
     expect(u.pieces[0]!.holes).toHaveLength(1)
   })
 
+  it('a path that touches itself: the 8 of the single-line font (TP2)', () => {
+    // two circles that touch at the origin, drawn in one stroke
+    const eight = {
+      elements: [
+        arc([0, 0], [0, 10], [0, 5], true),
+        arc([0, 10], [0, 0], [0, 5], true),
+        arc([0, 0], [0, -10], [0, -5], true),
+        arc([0, -10], [0, 0], [0, -5], true),
+      ],
+    }
+    const dot = { elements: [line([0, 0], [0.1, 0.1]), line([0.1, 0.1], [0, 0.2])] }
+    const back = {
+      elements: [...dot.elements, line([0, 0.2], [-0.1, 0.1]), line([-0.1, 0.1], [0, 0])],
+    }
+    for (const [path, d] of [
+      [eight, 0.5],
+      [eight, 3],
+      [back, 0.05],
+      [back, 0.5],
+    ] as const) {
+      const r = port.offsetPath(path, d).unwrap()
+      expectValid(r)
+      expect(maxOffsetError([path], regionLoops(r), d)).toBeLessThan(ORACLE)
+    }
+  })
+
   it('refuses a non-positive half-width', () => {
     expectErr(port.offsetPath({ elements: [line([0, 0], [1, 0])] }, 0), 'geometry.evaluation')
   })

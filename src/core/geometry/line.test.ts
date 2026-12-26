@@ -285,3 +285,25 @@ describe('DFM', () => {
     expect(checks(lineOf([curve], 0.03, 1))).toEqual([['dfm.lineShallow', 'info']])
   })
 })
+
+describe('a line that crosses or touches itself (TP2)', () => {
+  const pathOf = (elements: ReturnType<typeof arc>[]): Shape => ({
+    center: [50, 30],
+    contour: { kind: 'path', path: { elements } },
+  })
+  // an 8 in one stroke: over the crossing on the diagonal
+  const upper = arc([0, 0], [0, 16], [0, 8], true)
+  const upperBack = arc([0, 16], [0, 0], [0, 8], true)
+  const lower = arc([0, 0], [0, -16], [0, -8], false)
+  const lowerBack = arc([0, -16], [0, 0], [0, -8], false)
+
+  it('removes what its two halves remove', () => {
+    const one = removed([lineOf([pathOf([upper, upperBack, lower, lowerBack])], 1.5)]).volume
+    const two = removed([
+      lineOf([pathOf([upper, upperBack])], 1.5),
+      { ...lineOf([pathOf([lower, lowerBack])], 1.5), id: 'line2' },
+    ]).volume
+    expect(two).toBeGreaterThan(100)
+    expect(Math.abs(one / two - 1)).toBeLessThan(0.002)
+  })
+})

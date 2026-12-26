@@ -156,6 +156,7 @@ The use case names 3D surfaces, but two documents exclude them. Write the answer
 
 sev 5 · gate: before-DFYSM · effort S–M · breaks no · tracked no · checked no (cause suspected)
 With the default single-line font these three digits make the chamfers after the text cut nothing, and the outline gets a narrow slot and a small tool. The message says the edge does not exist, although it does. Repair the region step for these strokes, and separate "could not be read" from "no such edge". `src/core/geometry/part-edges.ts` · 07
+Done 2026-12-26: the cause was the groove's solid, not the waste filter: a stroke that crosses itself made it inside out ([removal solid](../../modes/engraved-patterns.md#implementation-e1)), and the 2D band of some strokes failed ([offsetPath](../../architecture/shapes.md)). Edges that cannot be read from a broken solid leave the chamfer as drawn.
 
 ### FT4 · A slot pattern running off the stock asks for a 1 mm cutter
 

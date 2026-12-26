@@ -220,6 +220,20 @@ export function createCavalierPort(binding: CavalierBinding): Region2dPort {
       return Err(
         region2dError('offsetInvalid', 'the band half-width must be positive', where, { d }),
       )
+    const whole = offsetPathOnce(path, d, where)
+    // the library does not close the band of some paths that end on themselves or touch themselves
+    // (an 8, the dot of an i): the union of two halves' bands is the same region (TP2)
+    const n = path.elements.length
+    if (whole.isOk() || n < 2 || !retryable(whole.unwrapErr())) return whole
+    const half = (from: number, to: number) =>
+      offsetPath({ ...path, elements: path.elements.slice(from, to) }, d)
+    const mid = Math.floor(n / 2)
+    return half(0, mid)
+      .andThen((a) => half(mid, n).andThen((b) => regionUnion(loopBoolean, a, b)))
+      .orElse(() => whole)
+  }
+
+  function offsetPathOnce(path: Path, d: number, where: string): AppResult<Region> {
     const w = toWire(path.elements, false, where)
     if (w.isErr()) return Err(w.unwrapErr())
     return binding

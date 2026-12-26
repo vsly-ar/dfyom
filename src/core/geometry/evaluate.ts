@@ -33,7 +33,7 @@ import {
 } from './operations'
 import { AIR_ROLE } from './local-solids'
 import { bevelOf, runBevelSolids, runOfAir } from './run-bevels'
-import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
+import { insideOut, partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { solidStepEdges, type SolidStepEdges } from './step-edges'
 import { noSteps, type Steps } from '../workers/steps'
@@ -574,14 +574,18 @@ function composeOnce(
   // again only when it grows past one
   const widest = Math.max(0, ...[...chamferOf.values()].map((op) => bevelOf(op).width))
   const reach = WALL_REACH * Math.ceil((widest + 0.01) / WALL_REACH)
-  /** The edges of the part so far, in two steps; `null` when its mesh is on no surface somewhere. */
+  /** The edges of the part so far, in two steps; `null` when they cannot be read from its mesh. */
   const readEdges = (part: Solid): AppResult<readonly PartEdge[] | null> => {
     let left = 2
     const read = (): AppResult<readonly PartEdge[]> =>
       solids
         .toMesh(part)
         .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables))
-        .andThen((mesh) => step('edge mesh', --left).map(() => solidEdges(mesh, input, reach)))
+        .andThen((mesh) =>
+          insideOut(mesh, input)
+            ? fail('geometry.evaluation', 'the solid is inside out somewhere')
+            : step('edge mesh', --left).map(() => solidEdges(mesh, input, reach)),
+        )
     const known = cutKeys.every((k) => k !== undefined)
     const r =
       cache !== undefined && known ? cache.edges([reach, ...cutKeys].join('\n'), read) : read()
