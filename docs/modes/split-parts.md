@@ -84,6 +84,10 @@ Each non-empty cell is a **piece**: a part record with `derivedFrom: { partId, s
 
 **Recommended: derived, kept in sync** (SP-A, Q109), with Detach as a later option. It follows the feature rule (A1–A2): the expansion is **materialized** (pieces are stored parts, so Plan, export, geometry and DFM work on them unchanged) and **regenerated in the same command** as the source edit (an instant reaction, [apply.md § Rules for new reactions](../architecture/apply.md#rules-for-new-reactions)); piece plans follow by Apply like any design change. A piece keeps, by its index: its name, its blank choice ([§ Nesting](#nesting)) and its operations' tool fields. When a line change removes a piece that has plans, the UI confirms first ("Piece 4 has 1 plan; removing the line removes both"); the command removes them in one undo step.
 
+#### A piece keeps its plans
+
+Pieces are known by their number, and a line, a level or an edit of the part can give a number to another piece (SP4). When that piece has plans or a name of its own, the change is refused (`model.invariant`, rule `piecesMove`, with the plans and names it would move): remove those plans first, or put the default name back. A piece stays itself when most of it comes from the piece of its number, or most of that one went to it (`movedPieces`, `src/core/design/split/moved.ts`): cutting a piece in two and moving a line are free. Lasting ids for lines and pieces come with stage 4.
+
 ### Mapping the source into a piece
 
 The piece frame is its blank's front-left top corner; the piece holds `offset` (source part frame → piece frame). Piece operations hold **resolved values** (no expressions; the source keeps them) and keep the source operation ids, so plans read "Pocket 1", not a new name.

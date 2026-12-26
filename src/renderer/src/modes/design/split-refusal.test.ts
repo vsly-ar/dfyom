@@ -26,6 +26,14 @@ describe('a refused split in words', () => {
     expect(refusalWords(error('range'))).toBeUndefined()
   })
 
+  it('names the plans that would go to another piece (SP4)', () => {
+    const e = error('piecesMove', { plans: ['Plan 2', 'Plan 3'], pieces: [] })
+    expect(refusalWords(e)?.message).toMatch(/^Plan 2, Plan 3 would then be for another piece/)
+    expect(refusalWords(error('piecesMove', { plans: [], pieces: ['Lid'] }))?.message).toMatch(
+      /^Lid would then name another piece/,
+    )
+  })
+
   it('an inspector’s refused edit says it too', () => {
     expect(refusalText(error('splitSlope', { split: true }), {} as PartDTO)).toMatch(
       /Remove the split first/,

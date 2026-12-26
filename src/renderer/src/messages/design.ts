@@ -1734,6 +1734,19 @@ export const designMessages = {
         editDescription:
           'This part is split, and its pieces do not take cuts on a slope yet. Remove the split first, or keep the cut flat.',
       },
+      /** SP4: the plans (or own names) that a new numbering would give to another piece. */
+      piecesMove: {
+        title: 'Pieces change their numbers',
+        description: (plans: string, pieces: string) =>
+          [
+            ...(plans === '' ? [] : [`${plans} would then be for another piece: remove it first.`]),
+            ...(pieces === ''
+              ? []
+              : [
+                  `${pieces} would then name another piece: give the piece its default name back first.`,
+                ]),
+          ].join(' '),
+      },
     },
     action: 'Split part…',
     actionDescription: 'Cut this part from several blanks: pieces follow the part.',

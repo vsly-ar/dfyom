@@ -13,8 +13,14 @@ interface Words {
 export function refusalWords(
   error: AppErrorData,
 ): { readonly title: string; readonly message: string } | undefined {
-  const all: Partial<Record<string, Words>> = designMessages.split.refused
+  const { piecesMove, ...parts } = designMessages.split.refused
+  const all: Partial<Record<string, Words>> = parts
   for (const { rule, params } of error.issues) {
+    if (rule === 'piecesMove') {
+      const names = (v: unknown) => (Array.isArray(v) ? v.join(', ') : '')
+      const message = piecesMove.description(names(params?.['plans']), names(params?.['pieces']))
+      return { title: piecesMove.title, message }
+    }
     const words = all[rule]
     if (words === undefined) continue
     // an edit of a part that is split already: the way out is another one
