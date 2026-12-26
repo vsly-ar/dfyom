@@ -42,6 +42,7 @@ import {
 import { ringClosest, ringFrom } from './region-rings'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 import { helixTurns } from './entry-geometry'
+import { helixPlunges } from './drilling'
 
 /** DF246: how far above an as-cut air column's bottom the entry's rapid stops (region-pocket.ts' `SLOT_CLEARANCE`). */
 const AIR_DOWN_CLEARANCE = 0.5
@@ -298,6 +299,11 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const finishZ = finishing
     ? springLevels(cutLevels(op.onZ, floor, st.finishStepdown, input.material), st.springPass)
     : []
+  // TP1: a pocket barely wider than its tool all round has no room for its chips: the tool goes out
+  // to the retract plane between its levels, as a pecked bore
+  const widest =
+    contour.kind === 'circle' ? 2 * contour.radius : Math.max(contour.length, contour.width)
+  const pecks = entry === 'plunge' && helixPlunges(widest, tool.diameter)
   const pass = passSteps(steps, roughZ.length + finishZ.length)
   let previous = cutTop(op.onZ, floor, input.material)
   for (const [k, z] of roughZ.entries()) {
@@ -310,7 +316,8 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     // points at that level stays in what the level cut
     const here = first ? undefined : xyOf(b.position!)
     // (AD3: a middle slot is cut at every level, so its own entry is taken)
-    const stay = here === undefined ? undefined : slot ? 'link' : stayDown(here, previous, z)
+    const stay =
+      here === undefined || pecks ? undefined : slot ? 'link' : stayDown(here, previous, z)
     const into = slot === undefined ? undefined : slotEntry(slot, here, previous - z)
     const entryStart = into?.start ?? entryFrom(here)
     // the first ring where the entry went along it, and the pose the middle slot ends in
@@ -319,7 +326,11 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     if (stay === 'ramped') {
       // entered by the ramp along the way to the first ring: no helix, no lift
     } else if (stay === 'link') b.line(at(entryStart, previous), feed, 'link')
-    else {
+    else if (pecks && here !== undefined) {
+      b.rapid(at(here, retract), 'retract')
+      b.rapid(at(entryStart, retract), 'traverse')
+      b.rapid(at(entryStart, Math.min(retract, previous + AIR_DOWN_CLEARANCE)), 'approach')
+    } else {
       b.rapid(at(entryStart, heights.clearanceHeight), 'traverse')
       b.rapid(at(entryStart, retract), 'approach')
       // DF246: over a recut's as-cut air the entry rapids down to just above the material

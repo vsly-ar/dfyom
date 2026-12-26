@@ -18,6 +18,12 @@ Found on Linux 2026-12-17: under parallel agent runs (load 30–60) the heaviest
 
 Found with DF1238 (2026-12-23): the dock tabs test (RL2, `run-operations.e2e.ts`) fails when run with `DFYOM_SHOTS`, on main too: the tab "Spindle, on" is not found. Likely cause, not checked: the captures leave the window at 1280 px, where the dock folds its second pane. Without `DFYOM_SHOTS` it passes.
 
+### DF1448
+
+T1 shares modules between files, so a `vi.mock` is ignored when another file loaded the module first. `optimize-job.test.ts` stopped the commit hook this way three times on 2026-12-26 before it was moved to T3. Recommended: a lint rule for `vi.mock` in core tests that are not tagged heavy.
+
+Doc: [testing.md](../../conventions/testing.md#when-each-tier-runs)
+
 ### 1.3
 
 [llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)

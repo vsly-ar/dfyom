@@ -54,15 +54,17 @@ Found with [U9 batch 2](../../research/2026-12-19-design-review-plan-revamp.md) 
 
 User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
 
-### DF994
-
-Found with DF968 (2026-12-20): the outline trace's largest tool (`setupLargestToolDiameter` in `plan-info.ts`) reads the stored operations, so a pass's own larger tool (a Flat 6 roughing a Flat 4 pocket) does not count and the trace runs closer to the part than that tool needs; read in the code, not reproduced. Recommended: read the machined plan as `resumePoints` does.
-
 ### DF1444
 
 Found in alpha 1c (SF6, 2026-12-26): it shows both "The line starts in the material at Z -1.500", the level at the line, and "Not known to be cut … Z −2.000", the level the tool goes on to. Recommended: one notice. The older one and the lead-in steps also write a hyphen for the minus sign.
 
 Doc: [run-operations.md](../../modes/run-operations.md#a-start-in-uncut-stock-sf6)
+
+### DF1449
+
+Seen in the app tests of DF1252 (2026-12-26), not investigated: held late in a pocket, the progress read 77 % after it had reached 85 %, and 88 % after 97 %; at 30 % it did not go back. It may run ahead on long lines.
+
+Doc: [run-operations.md](../../modes/run-operations.md)
 
 ### X1
 

@@ -25,7 +25,10 @@ import type { PartGeometryInput } from '../../geometry/model'
 import { faceRectangle, openReach, openRegion, type FaceRect } from '../../geometry/open-sides'
 import { pocketRegion } from '../../geometry/outline'
 import { ROUGHING_SHARE } from '../../geometry/tool-fit'
+import { clogsInClosedCut, machineLimits } from '../../feeds-speeds/suggest'
 import type { LibraryItem } from '../../library/library-item'
+import { Machine } from '../../library/machine'
+import type { Rigidity } from '../../library/machine.dto'
 import { Snapshot } from '../../library/snapshot'
 import { Stock } from '../../library/stock'
 import { Tool } from '../../library/tool'
@@ -66,19 +69,43 @@ export function roughingTool(
   targets: readonly string[],
   c: RoughToolContext,
 ): AppResult<RoughTool | undefined> {
-  const bevel = bevelRoughTool(plan, targets, c.tools)
+  const clears = clearsChips(plan)
+  const bevel = bevelRoughTool(plan, targets, c.tools, clears)
   if (bevel !== 'none') return Ok(bevel)
   return roughingFits(plan, targets, c).map((f) => {
     if (f === undefined) return undefined
     // HX-C: a hex recess is roughed with its hole's end mill when it fits
     if (f.hexCopy !== undefined) return { kind: 'copy', snapshotId: f.hexCopy }
-    const found = f.items[0]
+    const found = f.items.find((i) => clears(i.values as Tool))
     return found === undefined ? undefined : { kind: 'library', item: found }
   })
 }
 
 /**
- * FR3: every library tool a `rough` pass on pocket or profile `targets` may take, in
+ * TP4, SF10: whether a roughing pass of `plan` may be given a tool: not one that
+ * `feeds.manyFlutes` would warn about (the same rule, `clogsInClosedCut`, on the plan's stock and
+ * machine). Doc: docs/modes/roughing.md#tool-automatic-or-the-users-choice
+ */
+function clearsChips(plan: PlanDTO): (t: Tool) => boolean {
+  const stock = planCopy(plan, plan.design.part.stock)
+  if (!(stock instanceof Stock)) return () => true
+  const rigidity = planRigidity(plan)
+  return (t) => !clogsInClosedCut(t, stock.material.class, rigidity)
+}
+
+const planCopy = (plan: PlanDTO, id: string | undefined) => {
+  const dto = plan.snapshots.find((s) => s.id === id)
+  return dto === undefined ? undefined : Snapshot.fromDTO(dto).mapOr(undefined, (s) => s.values)
+}
+
+/** The plan machine's rigidity; undefined without a machine. */
+function planRigidity(plan: PlanDTO): Rigidity | undefined {
+  const machine = planCopy(plan, plan.machine)
+  return machine instanceof Machine ? machineLimits(machine).rigidity : undefined
+}
+
+/**
+ * FR3: every library tool a `rough` pass on pocket or profile `targets` may be given by itself, in
  * `roughingTool`'s order (its first is the auto choice); undefined when no target takes a
  * roughing operation. Loop chamfers (DF601) are not covered: their rule is `bevelRoughTool`'s.
  * Doc: docs/modes/rough-suggestion.md#when-an-operation-is-looked-at
@@ -88,13 +115,17 @@ export function roughingTools(
   targets: readonly string[],
   c: RoughToolContext,
 ): AppResult<readonly LibraryItem[]> {
-  return roughingFits(plan, targets, c).map((f) => f?.items ?? [])
+  const clears = clearsChips(plan)
+  return roughingFits(plan, targets, c).map(
+    (f) => f?.items.filter((i) => clears(i.values as Tool)) ?? [],
+  )
 }
 
 /**
  * DF1133: the library tools `plan.tool.suggest` ranks for operation `id` of the plan as machined:
- * for a roughing pass (`<op>_rough`) of pockets or profiles those that fit all its operations
- * (`roughingTools`), else all (the checks of the operation decide).
+ * for a roughing pass (`<op>_rough`) of pockets or profiles those that fit all its operations (one
+ * that clogs too: the user may choose it, ranked last), else all (the checks of the operation
+ * decide).
  */
 export function passToolItems(
   plan: PlanDTO,
@@ -103,8 +134,8 @@ export function passToolItems(
 ): AppResult<readonly LibraryItem[]> {
   if (roughedPlanOperation(id) === undefined) return Ok(c.tools)
   const targets = ownPassTarget(plan, id)?.pass.targets.map((t) => t.op) ?? []
-  if (bevelRoughTool(plan, targets, []) !== 'none') return Ok(c.tools)
-  return roughingTools(plan, targets, c)
+  if (bevelRoughTool(plan, targets, [], () => true) !== 'none') return Ok(c.tools)
+  return roughingFits(plan, targets, c).map((f) => f?.items ?? [])
 }
 
 /** The library tools fitting every target's roughing operation, and a hex recess's own copy. */
@@ -145,6 +176,7 @@ function roughingFits(
   const input = geometry.unwrap()
   const wasteOf = partWaste(input, c.region2d)
   const sides = frameSides(plan, p, st, input, c.region2d)
+  const rigidity = planRigidity(plan)
   const inputs: ChoiceInput[] = roughIds.map((id) => {
     const i = p.operations.findIndex((o) => o.id === id)
     const waste = wasteOf(input.operations[i]!)
@@ -157,6 +189,7 @@ function roughingFits(
       materialClass: st.material.class,
       library: c.tools,
       snapshots: {},
+      ...(rigidity !== undefined && { rigidity }),
       ...(c.region2d !== undefined && { region2d: c.region2d }),
       ...(waste !== undefined && { waste }),
       ...(open !== undefined && { sides: open }),
@@ -172,7 +205,8 @@ function roughingFits(
     if (d.featureRole !== 'hex') continue
     const drill = ops.find((o) => o.designOperationIds.includes(`${d.featureId}_drill`))
     const tool = planTool(plan, drill?.tool)
-    if (tool !== undefined && fitsAll(tool)) return Ok({ items, hexCopy: drill!.tool! })
+    if (tool !== undefined && clearsChips(plan)(tool) && fitsAll(tool))
+      return Ok({ items, hexCopy: drill!.tool! })
   }
   return Ok({ items })
 }
@@ -260,12 +294,13 @@ function roundMouth(edge: OperationDTO | undefined): number | undefined {
  * bevel's depth (it fits beside the edge: a pocket's width, a profile's slot), else the largest
  * library flat end mill reaching it and not wider than those edges' tools; undefined when none
  * fits; `'none'` when the targets are no such chamfers (the other operations' rule applies). DF954:
- * narrower than a round edge, in whose air it goes down.
+ * narrower than a round edge, in whose air it goes down. TP4: only a tool that `clears` its chips.
  */
 function bevelRoughTool(
   plan: PlanDTO,
   targets: readonly string[],
   library: readonly LibraryItem[],
+  clears: (t: Tool) => boolean,
 ): RoughTool | undefined | 'none' {
   const ops = plan.setups.flatMap((s) => s.operations)
   // EB2: every chamfer of each target it roughs (an edge break's group holds several)
@@ -293,6 +328,7 @@ function bevelRoughTool(
   }
   const reaches = (t: Tool | undefined) =>
     t?.type === 'flatEndMill' &&
+    clears(t) &&
     t.fluteLength.canonical >= depth - 1e-9 &&
     t.diameter.canonical <= widest + 1e-9
   const own = edgeTools.find((id) => reaches(planTool(plan, id)))

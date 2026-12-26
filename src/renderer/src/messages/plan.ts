@@ -1869,7 +1869,7 @@ export const planMessages = {
           more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
         },
         helixPitch: {
-          what: 'Depth per turn when an end mill bores the hole on a helix.',
+          what: 'Depth per turn when an end mill bores the hole on a helix; the peck in a hole barely wider than the tool.',
           typical: 'The preset stepdown, else 0.25 × D (default): 1.5 mm on 6 mm',
           more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
         },
@@ -3659,11 +3659,15 @@ export const FINDING_TITLES: Readonly<
   'feeds.feedClamped': { default: 'Feed limited to the machine max' },
   'feeds.rubbing': { default: 'Tool rubs' },
   'feeds.chipLoadHigh': { default: 'Chip load high' },
-  'feeds.powerExceeded': { default: 'Spindle power exceeded' },
+  'feeds.powerExceeded': {
+    default: 'Spindle power exceeded',
+    rules: { powerFarExceeded: 'Far beyond the spindle’s power' },
+  },
   'feeds.powerSkipped': { default: 'Spindle power not set' },
   'feeds.noData': { default: 'No feeds and speeds data' },
   'feeds.manyFlutes': { default: 'Too many flutes' },
   'feeds.lockInactive': { default: 'Lock inactive' },
+  'feeds.farAbove': { default: 'Far above the suggestion' },
 }
 
 /** A finding's title for a code the catalogue does not know (a newer core). */
@@ -3749,6 +3753,16 @@ export function findingTitle(w: PlanWarning): string {
       // the plunge clamp's message (feeds-speeds/suggest.ts: "Plunge rate limited to …")
       if (/^plunge/i.test(w.message)) return 'Plunge limited to Z max'
       break
+    // SF4: which value and how far, at a glance
+    case 'feeds.farAbove': {
+      const label =
+        w.field === 'strategy.helixPitch'
+          ? 'Helix pitch'
+          : (FEED_FIELD_LABEL as Readonly<Record<string, string | undefined>>)[w.field ?? '']
+      if (label !== undefined && typeof p['times'] === 'number')
+        return `${label} ${p['times'].toFixed(1)} × the suggestion`
+      break
+    }
     case 'feeds.lockInactive': {
       const label =
         w.field === undefined

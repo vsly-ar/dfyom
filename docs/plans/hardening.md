@@ -133,8 +133,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF929](backlog/plan.md#df929) · S? · Plan · stage 7 · A reference is not compared with a plan of several parts
 
-- [DF955](backlog/plan.md#df955) · S? · Plan · alpha 1 · A tapered ball end mill can get a rubbing feed without a warning
-
 - [DF967](backlog/plan.md#df967) · S3 · Plan · later · Design and Plan disagree about a hole deeper than any drill reaches
 
 - [DF973](backlog/plan.md#df973) · S4 · Plan · later · False corner warning on a frame side that opens into the waste
@@ -162,6 +160,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1441](backlog/plan.md#df1441) · S3 · Plan · later · A plan draws every V groove at 60°
 
 - [DF1443](backlog/plan.md#df1443) · S3 · Plan · later · `optimize-job` does not compare its programs with the design
+
+- [DF1447](backlog/plan.md#df1447) · S3 · Plan · later · A drill's entered peck depth is not compared with a suggestion
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -261,6 +261,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1439](backlog/toolpaths.md#df1439) · S2 · Toolpaths · alpha 1 · A V-bit Line on a tilted plane that is not faced first cuts wider than designed
 
+- [DF1445](backlog/toolpaths.md#df1445) · S3 · Toolpaths · alpha 1, check first · A small pocket drawn as a general shape may plunge level after level without lifting
+
+- [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
+
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
 - [KI2](backlog/toolpaths.md#ki2) · S? · Toolpaths · later · `dwell` strategy for plunged chamfers
@@ -297,9 +301,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
 
-- [DF994](backlog/run.md#df994) · S3 · Run · alpha 1 · The outline trace does not count a pass's own larger tool
-
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
+
+- [DF1449](backlog/run.md#df1449) · S3 · Run · later · The progress of an operation can go back when the run is held
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -384,6 +388,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF872](backlog/tests.md#df872) · S? · Tests · stage 6 · The heaviest core tests near the 60 s timeout fail under load
 
 - [DF1241](backlog/tests.md#df1241) · S4 · Tests · open · The dock tabs e2e test fails when run with `DFYOM_SHOTS`
+
+- [DF1448](backlog/tests.md#df1448) · S3 · Tests · any · No check finds a mocked module in a test that T1 runs without isolation
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

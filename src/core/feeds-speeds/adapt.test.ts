@@ -254,7 +254,9 @@ describe('adaptPreset: a plunged chamfer cuts at the plunge rate (F12, DF141)', 
     expect(before.map((w) => [w.code, w.field])).toEqual([['feeds.powerExceeded', 'plungeRate']])
     expect(before[0]!.params['cuttingPower']).toBeCloseTo(pc(2286), 4)
     expect(pc(2286)).toBeCloseTo(0.3603, 4)
-    expect(before[0]!.message).toBe('Cutting power exceeds the spindle: reduce the plunge rate.')
+    expect(before[0]!.message).toMatch(
+      /^Cutting power exceeds the spindle (by \d+ %: reduce|[\d.]+ times: .* Reduce) the plunge rate\.$/,
+    )
     const a = adaptPreset(v, input, X3)
     expect(a.values).toEqual({ ...v, plungeRate: 1500 })
     expect(a.adapted).toEqual({ plungeRate: { from: 2286, reason: 'maxFeedRateZ' } })

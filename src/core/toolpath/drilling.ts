@@ -7,7 +7,7 @@ import { insideArcFeed } from '../feeds-speeds/formulas'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { spotDepth, spotFit } from '../design/spot'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutTop, levels, toolpath } from './common'
+import { commonIssues, cutTop, toolpath } from './common'
 import type { DrillingInput, Toolpath } from './model'
 import { flat, MoveBuilder, slope, type Seg } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
@@ -15,21 +15,21 @@ import { TOOL_FIT_TOLERANCE } from './pocket'
 /** Drill point angle (SIG) and the hole's `pointAngle` count as equal within this (degrees). */
 export const POINT_ANGLE_TOLERANCE = 0.5
 
-/** Smallest helical-boring radius (mm); below it the end mill plunges straight down. */
+/** Smallest helical-boring radius (mm); below it the end mill always plunges. */
 export const HELIX_MIN_RADIUS = 0.1
 
 /**
  * DF159: below this fraction of the tool radius a boring helix is held by the plunge rate, not
- * the ramp angle: the end mill's end covers nearly the whole hole (it plunges with an orbit), so
- * 2πρ·tan(rampAngle) only made hundreds of slow turns (a Ø6.6 hole with a Ø6.22 flat: 169 turns,
- * 33 s instead of 6 s). Each turn then descends `helixPitch` at a vertical speed ≤ `plungeRate`.
+ * the ramp angle: the end mill's end covers nearly the whole hole, so 2πρ·tan(rampAngle) only made
+ * hundreds of slow turns (a Ø6.6 hole with a Ø6.22 flat: 169 turns). TP1: such a bore has no room
+ * for its chips, so it is pecked at the centre in steps of `helixPitch` and its wall lapped.
  * Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210
  */
 export const HELIX_PLUNGE_FRACTION = 0.25
 
 /**
  * The most a boring helix descends per turn (mm): min(`helixPitch`, 2πρ·tan(`rampAngle`)), or
- * `helixPitch` for a DF159 orbit (ρ < R/4) and a plunge (ρ < `HELIX_MIN_RADIUS`). The feeds' F6/F7
+ * `helixPitch`, one peck, for a bore that plunges (`helixPlunges`). The feeds' F6/F7
  * use it as the helix's `ap` (DF166 R2). Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210
  */
 export function helixDescent(
@@ -44,8 +44,8 @@ export function helixDescent(
 }
 
 /**
- * Whether boring a hole of Ø `hole` with an end mill of Ø `tool` plunges: a DF159 orbit (ρ < R/4,
- * the end face cuts, held by the plunge rate) or a straight plunge (ρ < `HELIX_MIN_RADIUS`).
+ * Whether boring a hole of Ø `hole` with an end mill of Ø `tool` plunges: ρ < R/4 or
+ * ρ < `HELIX_MIN_RADIUS`. The end face cuts, held by the plunge rate, one peck at a time (TP1).
  */
 export function helixPlunges(hole: number, tool: number): boolean {
   const radius = (hole - tool) / 2
@@ -218,14 +218,11 @@ export function generateDrilling(
 
   // Helical boring: helix of radius ρ down to `full`, a full circle there, back to the center.
   // Each turn descends at most helixPitch and at most at rampAngle; the circles feed at the
-  // inside-arc feed (F13, DF166), capped so the descent is never faster than the plunge rate. Below HELIX_PLUNGE_FRACTION × R the ramp angle
-  // no longer applies (DF159: the turn is a plunge with an orbit), only helixPitch and the plunge
-  // rate. Below HELIX_MIN_RADIUS plunge straight down instead, in steps of helixPitch.
+  // inside-arc feed (F13, DF166), capped so the descent is never faster than the plunge rate.
   // FR2: with a lap the helix leaves the allowance on the wall (ρ at the wall less it, ≥ 0: a
   // tool too big for the allowance roughs by plunging and the lap takes the rest)
   const wall = (op.diameter - tool.diameter) / 2
   const radius = st.finish === undefined ? wall : Math.max(0, wall - st.finish.allowance)
-  const start: Vec2 = [c[0], c[1] - radius]
   const sweep = st.direction === 'climb' ? 2 * Math.PI : -2 * Math.PI
   const circle: Seg = { kind: 'arc', center: c, radius, start: -Math.PI / 2, sweep }
   const turn = 2 * Math.PI * radius
@@ -236,64 +233,76 @@ export function generateDrilling(
     st.finish === undefined ? op.diameter : 2 * radius + tool.diameter,
     tool.diameter,
   )
+  // TP1: a bore barely wider than its tool (ρ < R/4) has no room for its chips: the tool pecks down
+  // at the centre, `helixPitch` at a time and out to the retract plane between, then laps the wall
+  const plunges = helixPlunges(2 * radius + tool.diameter, tool.diameter)
   b.pass('rough')
-  b.rapid(at(start, heights.clearanceHeight), 'traverse')
-  b.rapid(at(start, retract), 'approach')
-  b.line(at(start, top), cutting.plungeRate, 'approach')
-  if (radius < HELIX_MIN_RADIUS) {
-    for (const z of levels(top, full, st.helixPitch))
-      b.line(at(start, z), cutting.plungeRate, 'plunge')
+  if (plunges) {
+    b.rapid(at(c, heights.clearanceHeight), 'traverse')
+    b.rapid(at(c, retract), 'approach')
+    b.drill({
+      kind: 'drill',
+      at: c,
+      top,
+      bottom: full,
+      cycle: 'peck',
+      peck: st.helixPitch,
+      retract,
+      feed: cutting.plungeRate,
+    })
   } else {
-    const plunging = radius < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
+    const start: Vec2 = [c[0], c[1] - radius]
+    b.rapid(at(start, heights.clearanceHeight), 'traverse')
+    b.rapid(at(start, retract), 'approach')
+    b.line(at(start, top), cutting.plungeRate, 'approach')
     // FR2: a lapped bore's helix is capped at its own (smaller) radius, not the wall's
     const roughed = st.finish === undefined ? op.diameter : 2 * radius + tool.diameter
     const pitch = helixDescent(roughed, tool.diameter, st.helixPitch, st.rampAngle)
     const turns = Math.max(1, Math.ceil((top - full) / pitch - 1e-9))
     const drop = (top - full) / turns
-    // DF159's orbit is a plunge: its end face cuts, held by the plunge rate alone (no F13)
-    const feed = Math.min(
-      plunging ? cutting.feedRate : arcFeed,
-      (cutting.plungeRate * Math.hypot(turn, drop)) / drop,
-    )
+    const feed = Math.min(arcFeed, (cutting.plungeRate * Math.hypot(turn, drop)) / drop)
     for (const s of slope(Array<Seg>(turns).fill(circle), top, full)) b.seg(s, feed, 'ramp')
-  }
-  // a plunge has no circle at the bottom: one under HELIX_MIN_RADIUS (0 for a tool too big for a
-  // lap's allowance) would be a degenerate arc, a full turn about its own start
-  if (radius >= HELIX_MIN_RADIUS) {
     for (const s of flat([circle], full)) b.seg(s, arcFeed, 'cut')
+    b.line(at(c, full), cutting.feedRate, 'leadOut')
   }
-  b.line(at(c, full), cutting.feedRate, 'leadOut')
-  if (st.finish !== undefined && wall - radius > EPSILON) {
-    // FR2: the lap (docs/modes/fits.md#bores-fr2): up the roughed bore's axis, then a helix at
-    // the wall from the top down, at most `stepdown` per turn and at most `rampAngle` steep, and
-    // one flat circle at the bottom
-    const lapStart: Vec2 = [c[0], c[1] - wall]
-    const lap: Seg = { kind: 'arc', center: c, radius: wall, start: -Math.PI / 2, sweep }
-    const lapTurn = 2 * Math.PI * wall
+  /**
+   * A lap of the wall at radius `rho` (docs/modes/fits.md#bores-fr2) from the retract plane: a helix
+   * from the top down, at most `stepdown` per turn and no steeper than the bore's (`rampAngle`),
+   * one flat circle at the bottom, back to the centre. DF159: below R/4 the angle cap does not
+   * apply (the centre is cleared, the end face meets only a ring): turns of `stepdown`, held by
+   * the plunge rate.
+   */
+  const lapWall = (rho: number, stepdown: number, feedRate: number) => {
+    const lapStart: Vec2 = [c[0], c[1] - rho]
+    const lap: Seg = { kind: 'arc', center: c, radius: rho, start: -Math.PI / 2, sweep }
+    const lapTurn = 2 * Math.PI * rho
     const lapFeed = insideArcFeed(
-      cutting.finishFeedRate ?? cutting.feedRate,
+      feedRate,
       cutting.plungeRate,
-      op.diameter,
+      2 * rho + tool.diameter,
       tool.diameter,
     )
-    b.rapid(at(c, retract), 'retract')
-    b.pass('finish')
     b.rapid(at(lapStart, retract), 'traverse')
     b.line(at(lapStart, top), cutting.plungeRate, 'approach')
-    // at most `stepdown` per turn and no steeper at the wall than the bore's helix (`rampAngle`)
-    // DF159: below R/4 at the wall the angle cap does not apply (the centre is cleared, the end
-    // face meets only the allowance ring): turns of `stepdown`, held by the plunge rate
-    const lapOrbit = wall < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
+    const lapOrbit = rho < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
     const lapPitch = lapOrbit
-      ? st.finish.stepdown
-      : Math.min(st.finish.stepdown, lapTurn * Math.tan((st.rampAngle * Math.PI) / 180))
+      ? stepdown
+      : Math.min(stepdown, lapTurn * Math.tan((st.rampAngle * Math.PI) / 180))
     const turns = Math.max(1, Math.ceil((top - full) / lapPitch - 1e-9))
     const drop = (top - full) / turns
     // its descent no faster than the plunge rate, as the roughing helix's
     const feed = Math.min(lapFeed, (cutting.plungeRate * Math.hypot(lapTurn, drop)) / drop)
     for (const s of slope(Array<Seg>(turns).fill(lap), top, full)) b.seg(s, feed, 'cut')
     for (const s of flat([lap], full)) b.seg(s, lapFeed, 'cut')
-    b.line(at(c, full), cutting.finishFeedRate ?? cutting.feedRate, 'leadOut')
+    b.line(at(c, full), feedRate, 'leadOut')
+  }
+  // TP1: the pecked bore is opened to its size (less the allowance of a walls pass)
+  if (plunges && 2 * radius > TOOL_FIT_TOLERANCE) lapWall(radius, st.helixPitch, cutting.feedRate)
+  if (st.finish !== undefined && wall - radius > EPSILON) {
+    // FR2: up the roughed bore's axis, then the lap at the wall
+    b.rapid(at(c, retract), 'retract')
+    b.pass('finish')
+    lapWall(wall, st.finish.stepdown, cutting.finishFeedRate ?? cutting.feedRate)
   }
   b.rapid(at(c, heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))

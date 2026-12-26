@@ -208,22 +208,50 @@ describe('generateDrilling', () => {
     checkHelix(10, 6, 2, 10)
   })
 
-  it('a hole barely larger than the tool: capped descent, then plunges for tiny circles', () => {
-    checkHelix(6.1, 6, 1.5) // ρ = 0.05 < 0.1 mm: plunges instead of ~700 turns
-    // ρ = 1 ≥ R/4: a helix capped by the ramp angle (2π · tan 3° ≈ 0.33 mm per turn)
+  /** How deep each uninterrupted descent of the rough pass goes into uncut material (mm). */
+  const bites = (tp: Toolpath): number[] => {
+    const out: number[] = []
+    let floor = -0.5
+    let low = floor
+    const at = steps(tp).flatMap(({ from, move }) => [from[2], move.to[2]])
+    for (const z of [...at, 10]) {
+      low = Math.min(low, z)
+      if (z > -0.5 + 1e-9 && low < floor) {
+        out.push(floor - low)
+        floor = low
+      }
+    }
+    return out
+  }
+
+  it('a hole a little larger than the tool: a helix capped by the ramp angle', () => {
+    // ρ = 1 ≥ R/4: 2π · tan 3° ≈ 0.33 mm per turn
     const capped = checkHelix(8, 6, 1.5)
     expect(helixTurns(capped)).toBe(Math.ceil(7 / (2 * Math.PI * Math.tan((3 * Math.PI) / 180))))
-    // DF159: ρ = 0.2 < R/4: the ramp angle no longer applies, turns of the helix pitch at the
-    // plunge rate (5 turns, not 7 / (0.4π · tan 3°) = 107)
-    const orbit = checkHelix(6.4, 6, 1.5)
-    expect(helixTurns(orbit)).toBe(5)
-    for (const { from, move } of descending(orbit)) {
-      const len = Math.hypot(arcSweep(from, move) * 0.2, from[2] - move.to[2])
-      expect(((from[2] - move.to[2]) / len) * move.feed).toBeCloseTo(150, 6)
-    }
-    const tiny = checkHelix(6.02, 6, 1.5)
-    expect(steps(tiny).some((s) => s.move.kind === 'arc' && s.move.to[2] < s.from[2])).toBe(false)
+    expect(capped.passes.flatMap((p) => p.moves).some((m) => m.kind === 'drill')).toBe(false)
   })
+
+  // TP1 (docs/modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1)
+  it.each([6.005, 6.02, 6.1, 6.4, 7.4])(
+    'a Ø%s hole with a Ø6 end mill: pecks at the centre, out of the hole between, then its wall',
+    (diameter) => {
+      const tp = checkHelix(diameter, 6, 1.5)
+      const drill = drillMove(Ok(tp) as never)
+      expect(drill).toMatchObject({ at: [15, 15], cycle: 'peck', peck: 1.5, feed: 150 })
+      const deep = bites(tp)
+      expect(Math.max(...deep)).toBeLessThanOrEqual(1.5 + 1e-9)
+      expect(deep.reduce((a, d) => a + d, 0)).toBeCloseTo(7, 9)
+      // the hole comes out at its size, not the tool's; under the fit tolerance they are the same
+      const reach = Math.max(
+        ...steps(tp).map(({ move }) =>
+          move.kind === 'arc' ? Math.hypot(move.to[0] - 15, move.to[1] - 15) : 0,
+        ),
+      )
+      expect(2 * reach + 6).toBeCloseTo(diameter === 6.005 ? 6 : diameter, 9)
+      // the lap goes down in turns of the pitch too, never faster than the plunge rate
+      if (reach > 0) expect(helixTurns(tp)).toBe(5)
+    },
+  )
 
   it('golden: peck and chip-break cycles', async () => {
     for (const strategy of [
@@ -426,6 +454,15 @@ describe('generateDrilling', () => {
       expect(Math.max(...fed(tp, 'rough').map((s) => r(s.move.to)))).toBeCloseTo(0, 9)
       for (const s of fed(tp, 'finish').filter((x) => r(x.move.to) > 1e-6))
         expect(r(s.move.to)).toBeCloseTo(0.1, 9)
+    })
+
+    it('TP1: a pecked bore leaves the lap its allowance and no more', () => {
+      // Ø 7.2 with Ø 6: ρ 0.6, less 0.2 is 0.4 < R/4: pecked, opened to 0.4, then lapped
+      const tp = lapped(7.2, 6, 0.2, 7).unwrap()
+      expect(tp.passes.map((p) => p.kind)).toEqual(['rough', 'finish'])
+      expect(drillMove(Ok(tp) as never)).toMatchObject({ cycle: 'peck', peck: 1.5 })
+      expect(Math.max(...fed(tp, 'rough').map((s) => r(s.move.to)))).toBeCloseTo(0.4, 9)
+      expect(Math.max(...fed(tp, 'finish').map((s) => r(s.move.to)))).toBeCloseTo(0.6, 9)
     })
 
     it('without an allowance left to cut there is no lap', () => {

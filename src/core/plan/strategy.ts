@@ -44,6 +44,7 @@ import type { CuttingPreset, Tool } from '../library/tool'
 import type { UnitSystem } from '../project/document'
 import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
+import { helixPlunges } from '../toolpath/drilling'
 import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
 import type { SlotLimit } from '../toolpath/slot-levels'
 import {
@@ -753,6 +754,15 @@ function finishStepdownDefault(depth: number, tool: Option<Tool>, wood: boolean)
   )
 }
 
+/**
+ * TP1: a hole of `ops` barely wider than end mill `tool`, so that it is pecked instead of bored
+ * along a helix. Doc: docs/modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1
+ */
+export const peckedBore = (ops: readonly Operation[], tool: Tool): boolean =>
+  ops.some(
+    (o) => o.kind === 'drilling' && helixPlunges(o.diameter.canonical, tool.diameter.canonical),
+  )
+
 export interface StrategyContext {
   readonly ops: readonly Operation[]
   readonly allOps: readonly Operation[]
@@ -763,8 +773,8 @@ export interface StrategyContext {
   readonly tool: Option<Tool>
   readonly preset: Option<CuttingPreset>
   /**
-   * DF166 R2: auto mode on a machining (metal) row: the default helix pitch's cap, 2 × the
-   * calculator's slot stepdown (`helixPitchCap`); absent elsewhere.
+   * DF166 R2: a machining (metal) row in auto mode or for a pecked bore (TP1): the default helix
+   * pitch's cap, 2 × the calculator's slot stepdown (`helixPitchCap`); absent elsewhere.
    */
   readonly helixPitchCap?: number
   /** PW6: the operation has an enabled floor pass (its `floorAllowance` resolves). */
@@ -853,6 +863,20 @@ export function materialBelow(
         )
         .toNumber(),
     )
+}
+
+/** The helix pitch a bore takes without an entered one (mm); D: the tool's Ø. */
+export function defaultHelixPitch(
+  c: Pick<StrategyContext, 'preset' | 'tool' | 'ops' | 'helixPitchCap'>,
+  D: number,
+): number {
+  const preset = c.preset.andThen((p) => p.stepdown).map((q) => q.canonical)
+  return Math.min(
+    preset.unwrapOr(0.25 * D),
+    preset.isSome() && !c.tool.mapOr(false, (t) => peckedBore(c.ops, t))
+      ? Infinity
+      : (c.helixPitchCap ?? Infinity),
+  )
 }
 
 /** Every parameter with its default (docs/modes/plan-v0.1.md#pass-strategies-v01). */
@@ -978,7 +1002,6 @@ export function resolveStrategy(
       const isDrill = c.tool.mapOr(true, (t) => t.type === 'drill')
       // DF1294: a V-bit spots, one plunge
       const spots = c.tool.mapOr(false, (t) => t.type === 'chamferMill')
-      const presetStepdown = c.preset.andThen((p) => p.stepdown).map((q) => q.canonical)
       const decrement = mm(s.peckDecrement).unwrapOr(0)
       return {
         kind,
@@ -989,10 +1012,9 @@ export function resolveStrategy(
           ? { peckDecrement: decrement, minPeck: mm(s.minPeck).unwrapOr(0.25 * D) }
           : {}),
         chipBreakBack: mm(s.chipBreakBack).unwrapOr(DEF.chipBreakBack[u]),
-        // DF166 R2: in auto mode on a metal row at most 2 × the calculator's slot stepdown
-        helixPitch: mm(s.helixPitch).unwrapOr(
-          presetStepdown.unwrapOr(Math.min(0.25 * D, c.helixPitchCap ?? Infinity)),
-        ),
+        // DF166 R2: in auto mode on a metal row at most 2 × the calculator's slot stepdown; TP1:
+        // a preset's stepdown too where the bore is pecked
+        helixPitch: mm(s.helixPitch).unwrapOr(defaultHelixPitch(c, D)),
         rampAngle,
         direction: 'climb',
         breakthrough,

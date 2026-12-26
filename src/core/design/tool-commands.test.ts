@@ -1166,10 +1166,18 @@ describe('DF89: the flutes must cut the walls', () => {
     const lib = await enclosureLibrary(s)
     await s.pocket({ shape: rect('40', '25', '4'), depth: '9.738' })
     await s.apply()
-    // stickout 31 both; the larger Ø breaks the tie
-    expect(snapshotOf(s, 'pocket1')).toMatchObject({ libraryItemId: lib.finishing })
+    // TP4, SF10: in aluminium the mills of 3 and more flutes come after those that clear their chips
+    expect(snapshotOf(s, 'pocket1')).toMatchObject({ libraryItemId: lib.wexme })
     const order = s.candidates('pocket1').fitting.map((f) => f.toolLibraryItemId)
-    expect(order.slice(0, 4)).toEqual([lib.finishing, lib.wexme, lib.long6f, lib.extralong])
+    // stickout 31 both (finishing, long6f); the larger Ø breaks the tie
+    expect(order).toEqual([
+      lib.wexme,
+      lib.extralong,
+      lib.eighth22,
+      lib.finishing,
+      lib.long6f,
+      lib.eighth,
+    ])
   })
 })
 

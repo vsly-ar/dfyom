@@ -8,7 +8,6 @@ import type { Direction } from '../../../../core/geometry/face'
 import type { Placement, Vec2, Vec3 } from '../../../../core/geometry/model'
 import type { SetupHeader } from '../../../../core/post/program'
 import { planSetupHeader } from '../../../../core/plan/setup-header'
-import { laserDrawn } from '../plan/model'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import {
   headerZero,
@@ -634,8 +633,8 @@ export function setupClearance(plan: PlanDTO, setupId: string | undefined): numb
 }
 
 /**
- * DF172 OT1: the largest tool diameter (mm) of the setup's program (operations not already cut),
- * for the trace's "the cut reaches one bit radius further"; undefined when no tool loads.
+ * DF172 OT1: the largest tool diameter (mm) of the setup's program (a pass's own tool counts,
+ * DF994; operations already cut do not), for the trace's "the cut reaches one bit radius further"; undefined when no tool loads.
  */
 export function setupLargestToolDiameter(
   plan: PlanDTO,
@@ -644,12 +643,9 @@ export function setupLargestToolDiameter(
   const setup = runSetup(plan, setupId)
   const loaded = loadPlanDTO(plan, 'mm', 'run UI')
   if (loaded.isErr()) return undefined
-  const isCut = cutTest(plan.design.part)
   let largest: number | undefined
-  for (const stored of setup.operations) {
-    const op = machinedOperation(setup, stored)
-    if (op.tool === undefined || isCut(op) || laserDrawn(plan, stored)) continue
-    const d = loaded.unwrap().tools.get(op.tool)?.diameter.canonical
+  for (const tool of programToolOrder(plan, setup.id)) {
+    const d = loaded.unwrap().tools.get(tool)?.diameter.canonical
     if (d !== undefined) largest = Math.max(largest ?? 0, d)
   }
   return largest

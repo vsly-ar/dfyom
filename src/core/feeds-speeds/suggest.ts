@@ -9,7 +9,7 @@ import { None, Option, Some } from '../../shared/result'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { Machine } from '../library/machine'
 import type { Rigidity } from '../library/machine.dto'
-import { taperedGrooveWidth, type Tool } from '../library/tool'
+import { taperedGrooveWidth, taperHeights, type Tool } from '../library/tool'
 import { TOOL_TYPE_LABEL } from '../design/tool'
 import {
   ADAPTIVE_MIN_LOAD,
@@ -587,15 +587,23 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
   const fzScale = scaled ? { chart, factor, chartDiameter: chartD } : undefined
   const byDiameter =
     fzScale === undefined ? chart : { min: chart.min * factor, max: chart.max * factor }
-  // DF951: a chamfer mill's chip has a least thickness its edge can cut, whatever De is
+  // DF951, DF955: a cone's chip has a least thickness its edge can cut, whatever De is
   const floored =
-    isChamfer && engagement.kind === 'chamfer'
-      ? flooredRange(row, chart, byDiameter, D, engagement.depth)
-      : undefined
+    engagement.kind === 'chamfer'
+      ? flooredRange(row, chart, byDiameter, engagement.depth, (2 * D ** 3) / engagement.depth ** 2)
+      : engagement.kind === 'taper'
+        ? flooredRange(
+            row,
+            chart,
+            byDiameter,
+            engagement.depth,
+            taperSection(tool, engagement.depth),
+          )
+        : undefined
   const range = floored?.range ?? byDiameter
   // under it the edge only ploughs; router rows (wood, plastic) have no limit of their own
   const rubbing =
-    isChamfer && row.chart === 'machining'
+    (isChamfer || isTaper) && row.chart === 'machining'
       ? Math.max(range.min, Math.min(chart.min, RUBBING_CHIP))
       : range.min
   const rigidity = input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity)
@@ -605,7 +613,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
     row.chart === 'machining' && !isDrill && plungedEdge(engagement) === undefined
       ? isChamfer
         ? Math.min(chart.min, CHIP_FLOOR)
-        : Math.min(range.min, bandOf(row, CHART_MIN_DIAMETER)?.fz?.min ?? range.min)
+        : Math.min(rubbing, bandOf(row, CHART_MIN_DIAMETER)?.fz?.min ?? rubbing)
       : undefined
   return {
     ctx: {
@@ -627,8 +635,8 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
 }
 
 /**
- * The least chip load (mm/tooth) suggested for a chamfer mill (DF951): the edge's minimum chip with
- * a margin. Doc: docs/architecture/feeds-speeds.md#chamfer-mills-v04, "Least chip".
+ * The least chip load (mm/tooth) suggested for a chamfer mill (DF951) or tapered ball (DF955): the
+ * edge's minimum chip with a margin. Doc: docs/architecture/feeds-speeds.md#chamfer-mills-v04, "Least chip".
  */
 export const CHIP_FLOOR = 0.01
 /** Chip load (mm/tooth) below which a worn edge only ploughs metal (DF951). */
@@ -654,30 +662,58 @@ export const torqueSpeed = (c: {
   readonly k: number
   readonly least: number
 }): number => Math.min(c.n0, c.maxSpeed * TORQUE_SPEED_SHARE, c.vf / (c.z * c.k * c.least))
-/** Bending stress (N/mm²) allowed in a V-bit's point at the range's bottom and top (DF951). */
+/** Bending stress (N/mm²) allowed in a cone's point at the range's bottom and top (DF951). */
 const POINT_STRESS: Range = { min: 2000, max: 2500 }
 
 /**
- * DF951: a chamfer's chip load range raised to the least chip its edge cuts, as far as the point
- * holds it: the tooth's force at half the depth bends the cone's section at the face,
- * fz ≤ 2·σ·W / (kc·depth²), W = π·De³/32. Undefined where the range scaled by De is not raised.
+ * DF951, DF955: a cone's chip load range raised to the least chip its edge cuts, as far as the
+ * point holds it: the tooth's force kc·fz·depth, at half the depth, bends the weakest section, of
+ * Ø d at the lever l: fz ≤ σ·W / (kc·depth·l), W = π·d³/32; `section` is d³ / (depth·l). A
+ * chamfer mill's is at the face (l = depth/2). Undefined where the range scaled by De is not raised.
  */
 function flooredRange(
   row: MaterialRow,
   chart: Range,
   scaled: Range,
-  De: number,
   depth: number,
+  section: number,
 ): { readonly range: Range; readonly ceiling: number } | undefined {
-  const W = (Math.PI * De ** 3) / 32
+  if (!(depth > 0)) return undefined
   // u in W·s/mm³ is kc in kN/mm²
   const kc = 1000 * row.u * feedFactor(CHIP_FLOOR)
-  const holds = (stress: number) => (2 * stress * W) / (kc * depth ** 2)
+  const holds = (stress: number) => (stress * Math.PI * section) / (32 * kc)
   const ceiling = holds(POINT_STRESS.min)
   const min = Math.min(CHIP_FLOOR, chart.min, ceiling)
   if (!(min > scaled.min)) return undefined
   const max = Math.min((chart.max * min) / chart.min, holds(POINT_STRESS.max))
   return { range: { min, max: Math.max(scaled.max, max) }, ceiling }
+}
+
+/**
+ * DF955: a tapered ball's weakest section `depth` mm deep: the least d³ / (depth·l) from the face up
+ * to the cone's large end, d the groove width at that height (the ball, then the slim cone) and l
+ * its distance from the middle of the depth. A slim cone is weakest above the face: it widens
+ * slower than the lever grows. The least is at the face, at the tangent, at the large end, or where
+ * its derivative is 0 on the ball or the cone.
+ */
+function taperSection(tool: Tool, depth: number): number {
+  const DC = tool.diameter.canonical
+  const dt = tool.tipDiameterMm
+  const angle = tool.taperAngle.mapOr(0, (q) => q.canonical)
+  const { tangent, largeEnd } = taperHeights(dt, angle, DC)
+  const tan = Math.tan((angle * Math.PI) / 180)
+  const r = dt / 2
+  const b = r + 1.5 * depth
+  const ball = (b - Math.sqrt(Math.max(0, b ** 2 - 12 * r * depth))) / 4
+  // the cone's width is w0 + 2·tan·x at height x above the tip
+  const w0 = dt / Math.cos((angle * Math.PI) / 180) - 2 * r * tan
+  const cone = (w0 + 3 * tan * depth) / (4 * tan)
+  const at = [depth, tangent, largeEnd, ...(ball < tangent ? [ball] : []), cone]
+  return Math.min(
+    ...at
+      .filter((x) => x >= depth && x <= Math.max(depth, largeEnd))
+      .map((x) => taperedGrooveWidth(dt, angle, DC, x) ** 3 / (depth * (x - depth / 2))),
+  )
 }
 
 /**
@@ -1121,6 +1157,10 @@ export const loadLimit = (row: MaterialRow): number =>
 const speedPos = (c: Ctx): number =>
   c.row.chart === 'machining' ? 1 : RIGIDITY_FACTORS[c.rigidity].rangePos
 
+/** SF4: how far a value is over its limit, in words: "by 20 %", from twice the limit "7.1 times". */
+export const overBy = (ratio: number): string =>
+  ratio < 2 ? `by ${Math.max(1, Math.round((ratio - 1) * 100))} %` : `${ratio.toFixed(1)} times`
+
 /** `feeds.powerExceeded` params: Pc and the power allowed (and the load limit when below 1). */
 const powerParams = (row: MaterialRow, pc: number, budget: number): Record<string, number> =>
   loadLimit(row) < 1
@@ -1136,6 +1176,25 @@ const ROUTER_CLASSES: ReadonlySet<Rigidity> = new Set([
 ])
 
 /**
+ * The one rule for tools whose flutes pack with aluminium chips in a closed cut (a slot, a helix, a
+ * bore): 3 or more flutes on a router-class machine, whatever presets the tool has. The warning
+ * `feeds.manyFlutes` and every automatic choice of a tool ask it, so the app never suggests a tool
+ * it then warns about (alpha TP4, SF10). Without a machine: a router (the default rigidity).
+ * Doc: docs/architecture/feeds-speeds.md#hobby-metal-cutting-hardening-df131
+ */
+export const clogsInClosedCut = (
+  tool: Pick<Tool, 'type' | 'fluteCount'>,
+  materialClass: MaterialClass,
+  rigidity: Rigidity = DEFAULT_RIGIDITY,
+): boolean =>
+  materialClass === 'aluminum' &&
+  tool.type !== 'chamferMill' &&
+  tool.type !== 'drill' &&
+  tool.type !== 'brush' &&
+  tool.fluteCount.canonical >= 3 &&
+  ROUTER_CLASSES.has(rigidity)
+
+/**
  * `feeds.manyFlutes` (DF131): 3 or more flutes slotting aluminium on a router-class machine pack
  * the flutes with chips (re-cut chips, welding, a jump in load); 1–2 flutes clear them.
  * DF157: only for an end mill in a closed cut: not a chamfer mill (its cone cuts an edge, the
@@ -1144,9 +1203,7 @@ const ROUTER_CLASSES: ReadonlySet<Rigidity> = new Set([
  */
 function manyFlutes(c: Ctx, z: number): CuttingWarning | undefined {
   const e = c.input.engagement
-  if (c.row.materialClass !== 'aluminum' || z < 3 || !ROUTER_CLASSES.has(c.rigidity))
-    return undefined
-  if (e.kind === 'chamfer') return undefined
+  if (!clogsInClosedCut(c.input.tool, c.row.materialClass, c.rigidity)) return undefined
   // AC3: an adaptive pass keeps the warning (its helix entry is a slot)
   if (e.kind === 'stepover' && engagedWidth(e, c.D, c.locked.ae) < c.D - 1e-9) return undefined
   return warn(
@@ -1154,6 +1211,19 @@ function manyFlutes(c: Ctx, z: number): CuttingWarning | undefined {
     `A ${z}-flute end mill clogs with aluminium chips in a slot on this machine: use a 1 or 2 flute end mill, with air or a drop of cutting fluid.`,
     { flutes: z },
   )
+}
+
+/**
+ * `feeds.manyFlutes` for `input` whatever gives its values: a preset or entered ones clog as the
+ * calculator's do (TP4). None without calculator data.
+ */
+export function manyFlutesWarning(
+  input: CuttingInput,
+  data: readonly MaterialRow[] = MATERIAL_DATA,
+): Option<CuttingWarning> {
+  const found = contextOf(input, data)
+  if ('noData' in found) return None
+  return Option.nonNull(manyFlutes(found.ctx, input.tool.fluteCount.canonical))
 }
 
 /** "the spindle" or "80 % of the spindle's power" for power messages. */
@@ -1222,7 +1292,9 @@ function millAt(
       : [
           {
             step: 'chipFloor' as const,
-            formula: 'fz ≥ least chip the edge cuts, ≤ 2·σ·W / (kc·depth²) the point holds',
+            formula: `fz ≥ least chip the edge cuts, ≤ ${
+              engagement.kind === 'taper' ? 'σ·W / (kc·depth·l)' : '2·σ·W / (kc·depth²)'
+            } the point holds`,
             inputs: {
               fz: pick(c.chipFloor.scaled, pos),
               floor: CHIP_FLOOR,
@@ -1691,12 +1763,12 @@ function chipLoadWarnings(
       isDrill
         ? warn(
             'feeds.chipLoadHigh',
-            'Feed per revolution is above the data maximum: the drill may break.',
+            `Feed per revolution exceeds the data maximum ${overBy(actual / range.max)}: the drill may break.`,
             { feedPerRev: actual, maximum: range.max },
           )
         : warn(
             'feeds.chipLoadHigh',
-            'Chips are thicker than the data maximum: the tool may break or chatter.',
+            `Chip load exceeds the data maximum ${overBy(actual / range.max)}: the tool may break or chatter.`,
             { chipLoad: actual, maximum: range.max },
           ),
     ]
@@ -1740,6 +1812,8 @@ export const plungedEdge = (e: Engagement): number | undefined =>
 /** A final-value warning on the field to change. */
 export interface CheckWarning extends CuttingWarning {
   readonly field: 'feedRate' | 'stepdown' | 'plungeRate'
+  /** SF4 `powerFarExceeded`: over twice the available power; else the code is the rule. */
+  readonly rule?: string
 }
 
 /**
@@ -1856,11 +1930,13 @@ export function checkCutting(
       out.push({
         ...warn(
           'feeds.powerExceeded',
-          m.plunged
-            ? `Cutting power exceeds ${spindleWords(m.row)}: reduce the plunge rate.`
-            : `Cutting power exceeds ${spindleWords(m.row)}: reduce stepdown, stepover or feed.`,
+          `Cutting power exceeds ${spindleWords(m.row)} ${overBy(pc / budget)}: ${
+            pc > 2 * budget ? 'the spindle stalls or the tool breaks. Reduce' : 'reduce'
+          } ${m.plunged ? 'the plunge rate' : 'stepdown, stepover or feed'}.`,
           powerParams(m.row, pc, budget),
         ),
+        // SF4: a finding of its own, so a dismissed small excess does not hide a large one
+        ...(pc > 2 * budget ? { rule: 'powerFarExceeded' } : {}),
         field: m.plunged ? 'plungeRate' : m.fixedAp === undefined ? 'stepdown' : 'feedRate',
       })
   })

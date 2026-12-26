@@ -18,6 +18,8 @@ import {
   checkCutting,
   cuttingAt,
   finishingAt,
+  manyFlutesWarning,
+  overBy,
   type FinishingFeed,
   noDataFor,
   suggestCutting,
@@ -61,6 +63,7 @@ import {
   type FeedsLevel,
   type LoadFactors,
 } from '../feeds-speeds/levels'
+import { nameToken } from './finding-key'
 import { FEED_FIELDS, type FeedField, type OverridesDTO } from './plan.dto'
 import { coverStepover, isCoverPattern } from './passes/cover'
 import type { FloorParams, PassShape, WallsParams } from './passes/model'
@@ -269,7 +272,7 @@ export interface AdaptiveFeeds {
   readonly maxFeed?: number
 }
 
-export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive'
+export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive' | 'feeds.farAbove'
 
 /** A calculator, lock or final-value warning; joins `plan.warning.list`. */
 export interface FeedWarning {
@@ -308,8 +311,8 @@ export interface ResolvedFeeds {
   readonly finish: Option<FinishingFeed>
   /**
    * A helical bore's circles (DF166, F13): the feed programmed at the tool centre so the edge at
-   * the wall makes the planned chip. None for other operations, DF159 orbits (plunge-held) and
-   * plunges. Doc: docs/architecture/feeds-speeds.md#formulas
+   * the wall makes the planned chip. None for other operations and pecked bores.
+   * Doc: docs/architecture/feeds-speeds.md#formulas
    */
   readonly arc: Option<ArcFeed>
   /**
@@ -355,8 +358,8 @@ export interface ConcaveArcsFeed {
 }
 
 /**
- * The helix circles' feed of a bore of Ø `wall` (DF166): None when the circle is a DF159 orbit
- * (ρ < R/4, held by the plunge rate) or a plunge (ρ < `HELIX_MIN_RADIUS`).
+ * The helix circles' feed of a bore of Ø `wall` (DF166): None for a pecked bore
+ * (`helixPlunges`).
  */
 export function arcFeedOf(
   wall: number,
@@ -1220,6 +1223,10 @@ function resolveAtLevel(
   fields = capped.fields
   warnings.push(...capped.warnings)
 
+  // TP4: a preset's or entered values clog as the calculator's do (its own warning is not repeated)
+  if (!warnings.some((w) => w.code === 'feeds.manyFlutes'))
+    manyFlutesWarning({ ...base, locked: held }, data).map((w) => warnings.push(w))
+
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)
   let used: Option<CuttingDisplay> = None
@@ -1440,32 +1447,22 @@ export function resolvePassFeeds(
   data?: readonly MaterialRow[],
 ): OperationFeeds {
   const i: FeedsInput = { ...input, machine: withToolCaps(input.machine, input.tool) }
-  const main = resolveFeeds(i, data)
+  const resolved = resolveFeeds(i, data)
+  const main = { ...resolved, warnings: [...resolved.warnings, ...farAboveOwn(i, resolved, data)] }
   const mainWhy = whyOf(i, main)
   const out = passes.map((p): PassFeeds => {
     if (p.type === 'walls') {
       const own = wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy)
-      return rubbingAsEntered(
-        entered(
-          entered(own, i.finishPresets?.walls, i.tool, 'preset'),
-          i.finishOverrides?.walls,
-          i.tool,
-        ),
-        own,
-        i,
-      )
+      const under = entered(own, i.finishPresets?.walls, i.tool, 'preset')
+      const f = rubbingAsEntered(entered(under, i.finishOverrides?.walls, i.tool), own, i)
+      return p.enabled ? farAboveFinish(f, [own, under], 'Walls pass') : f
     }
-    if (p.type === 'floor')
-      return entered(
-        entered(
-          floorFeeds(main, p.id, p.params, mainWhy, i.tool),
-          i.finishPresets?.floor,
-          i.tool,
-          'preset',
-        ),
-        i.finishOverrides?.floor,
-        i.tool,
-      )
+    if (p.type === 'floor') {
+      const own = floorFeeds(main, p.id, p.params, mainWhy, i.tool)
+      const under = entered(own, i.finishPresets?.floor, i.tool, 'preset')
+      const f = entered(under, i.finishOverrides?.floor, i.tool)
+      return p.enabled ? farAboveFinish(f, [own, under], 'Floor pass') : f
+    }
     return { ...main, pass: p.id, why: mainWhy }
   })
   const walls = out.find((f) => f.finish.isSome())
@@ -1473,7 +1470,10 @@ export function resolvePassFeeds(
   const capped = out.flatMap((f, k) =>
     f === walls || (passes[k]?.type !== 'walls' && passes[k]?.type !== 'floor')
       ? []
-      : f.warnings.filter((w) => w.rule === 'toolMaxFeed' || w.rule === 'toolMaxPlunge'),
+      : f.warnings.filter(
+          (w) =>
+            w.rule === 'toolMaxFeed' || w.rule === 'toolMaxPlunge' || w.code === 'feeds.farAbove',
+        ),
   )
   const joined = [...main.warnings, ...(walls?.warnings ?? []), ...capped]
   return {
@@ -1483,6 +1483,119 @@ export function resolvePassFeeds(
         : { ...main, finish: walls.finish, warnings: joined },
     passes: out,
   }
+}
+
+/**
+ * SF4: an entered value more than this many times the suggested one warns. DF131's cut, stopped for
+ * tearing the metal, ran at 2.1 × the stepdown the calculator gives now.
+ * Doc: docs/architecture/feeds-speeds.md#entered-values-far-above-the-suggestion-sf4
+ */
+export const FAR_ABOVE = 2
+
+/** What can go wrong at too high a value of a field. */
+const FAR_ABOVE_RISK: Readonly<Record<FeedField | 'helixPitch', string>> = {
+  spindleSpeed: 'the tool may burn or overheat',
+  feedRate: 'the tool may break',
+  plungeRate: 'the tool may break as it goes down',
+  stepdown: 'the tool may break',
+  stepover: 'the tool may break',
+  helixPitch: 'the tool may break as it goes down',
+}
+
+/**
+ * SF4 `feeds.farAbove`: `value` was entered and is over `FAR_ABOVE` × `suggested`; undefined below.
+ * A warning, never an error: a proven value stays usable and can be dismissed. Its `scope` holds
+ * the value, so another far value brings a dismissed warning back.
+ */
+export function farAbove(
+  field: FeedField | 'helixPitch',
+  value: number,
+  suggested: number,
+  pass?: string,
+): FeedWarning | undefined {
+  if (!(suggested > 0) || !(value > FAR_ABOVE * suggested * (1 + 1e-9))) return undefined
+  const label = field === 'helixPitch' ? 'Helix pitch' : FEED_FIELD_LABEL[field]
+  const unit = field === 'helixPitch' ? 'mm' : UNIT[field]
+  const digits = unit === 'mm' ? 3 : 0
+  const times = value / suggested
+  return {
+    code: 'feeds.farAbove',
+    severity: 'warning',
+    message: `${pass === undefined ? '' : `${pass}: `}${label} ${num(value, digits)} ${unit} is ${num(times, 1)} × the suggested ${num(suggested, digits)} ${unit}: ${FAR_ABOVE_RISK[field]}.`,
+    params: { value, suggested, times, scope: nameToken(pass ?? '', String(value)) },
+    ...(field === 'helixPitch' ? {} : { field }),
+  }
+}
+
+/**
+ * SF4: `farAbove` for a cutting pass's entered values. The suggestion is the largest of what the
+ * calculator gives on its own, around the pass's other entered values, and the preset in use: a
+ * value is far only when nothing in the plan speaks for it. An adaptive pass's stepdown is
+ * suggested at its entered stepover only (the equal-force rule); that stepover is a risk of its
+ * own only at a preset's stepdown, which does not follow it. A pocket's rings may be as wide as
+ * the tool, so their stepover is not compared.
+ */
+function farAboveOwn(
+  i: FeedsInput,
+  r: ResolvedFeeds,
+  data: readonly MaterialRow[] | undefined,
+): FeedWarning[] {
+  if (i.tool.type === 'brush') return []
+  const source = (f: FeedField) => r.fields[f].mapOr(undefined, (v) => v.source)
+  const typed = r.applicable.filter((f) => source(f) === 'override')
+  const adaptive = i.clearing === 'adaptive'
+  const terraces = i.terraces !== undefined
+  const judged = typed.filter(
+    (f) => f !== 'stepover' || terraces || (adaptive && source('stepdown') === 'preset'),
+  )
+  if (judged.length === 0) return []
+  const calculated = (locked: readonly FeedField[]) =>
+    resolveOwn(
+      {
+        ...i,
+        preset: None,
+        auto: true,
+        overrides: Object.fromEntries(locked.map((f) => [f, i.overrides[f]!])),
+        locked,
+      },
+      data,
+    )
+  const alone = calculated([])
+  const preset = i.auto ? undefined : resolveOwn({ ...i, overrides: {}, locked: [] }, data)
+  /** Whether a strategy's default of `f` is a suggestion: a bevel's or slot's steps, a load. */
+  const steps = (f: FeedField, x: ResolvedFeeds): boolean =>
+    f === 'stepdown'
+      ? terraces || i.slotStepdown !== undefined
+      : f === 'stepover' && (terraces || x.auto === 'on')
+  const own = (f: FeedField, x: ResolvedFeeds | undefined): number =>
+    x === undefined
+      ? 0
+      : x.fields[f].mapOr(0, (v) => (v.source !== 'strategy' || steps(f, x) ? v.value : 0))
+  return judged.flatMap((f) => {
+    const value = r.fields[f].unwrap().value
+    const at =
+      adaptive && f === 'stepdown' && typed.includes('stepover') ? calculated(['stepover']) : alone
+    const first = Math.max(own(f, at), own(f, preset))
+    // the usual case ends here: near the suggestion
+    if (farAbove(f, value, first) === undefined) return []
+    const others = typed.filter((o) => o !== f)
+    const around = others.length === 0 ? 0 : own(f, calculated(others))
+    const w = farAbove(f, value, Math.max(first, around))
+    return w === undefined ? [] : [w]
+  })
+}
+
+/** SF4: `f` with `farAbove` for a finishing pass's entered values, against `own` ones. */
+function farAboveFinish(f: PassFeeds, own: readonly PassFeeds[], pass: string): PassFeeds {
+  const found = FEED_FIELDS.flatMap((field) => {
+    // a finishing stepover is a question of the surface, not of the tool
+    if (field === 'stepover') return []
+    if (!f.fields[field].mapOr(false, (v) => v.source === 'override')) return []
+    const suggested = Math.max(...own.map((o) => o.fields[field].mapOr(0, (v) => v.value)))
+    const w = farAbove(field, f.fields[field].unwrap().value, suggested, pass)
+    return w === undefined ? [] : [w]
+  })
+  return found.length === 0 ? f : { ...f, warnings: [...f.warnings, ...found] }
 }
 
 /** A finishing pass's resolution with its own entries, recommendations and locks hidden. */
@@ -2013,9 +2126,10 @@ function adaptedPowerWarning<W extends FeedWarning>(w: W): W {
     typeof share === 'number' && share < 1
       ? `${Math.round(share * 100)} % of the spindle's power`
       : 'the spindle'
+  const over = overBy(Number(w.params['cuttingPower']) / Number(w.params['availablePower']))
   return {
     ...w,
-    message: `Cutting power exceeds ${spindle} even with the preset adapted: use a smaller tool or a shallower cut.`,
+    message: `Cutting power exceeds ${spindle} ${over} even with the preset adapted: use a smaller tool or a shallower cut.`,
   }
 }
 

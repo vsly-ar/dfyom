@@ -1,6 +1,7 @@
 /**
  * `plan.tool.suggest`: library tools that pass the tool checks of a plan operation, ranked by
- * the design's tool (its library item → matching type and diameter) → preset for the stock's
+ * the design's tool (its library item → matching type and diameter) → no shank rub, no flutes
+ * that clog (`feeds.manyFlutes`) → preset for the stock's
  * material class → already used in this plan → largest size → shortest reach → largest diameter
  * (sizes and reach as the design's auto choice, hardening DF55).
  * Doc: docs/modes/plan-v0.1.md#tool-assignment-and-checks,
@@ -89,12 +90,15 @@ export function suggestTools(
   const out: ToolSuggestion[] = []
   // DF977: tools that cut deeper than their flutes, the shank rubbing the wall
   const rubs = new Set<string>()
+  // TP4, SF10: tools the plan would warn about in this very operation
+  const clogs = new Set<string>()
   for (const item of items) {
     const tool = item.values
     if (!(tool instanceof Tool)) continue
     const findings = judge(plan, op, tool, port)
     if (disqualifying(findings) !== undefined) continue
     if (findings.some((f) => f.rule === 'shankRub')) rubs.add(item.id)
+    if (findings.some((f) => f.code === 'feeds.manyFlutes')) clogs.add(item.id)
     const designTool = design.mapOr(false, (d) => isDesignTool(item, d))
     const matches = design.mapOr(false, (d) => matchesDesign(tool, d))
     const hasPreset = tool.presets.some((p) =>
@@ -107,6 +111,7 @@ export function suggestTools(
       ...(hasPreset ? [`has a preset for ${MATERIAL_CLASS_WORDS[materialClass]}`] : []),
       ...(usedInPlan ? ['already used in this plan (fewer tool changes)'] : []),
       `diameter ${tool.diameter.canonical} mm`,
+      ...(clogs.has(item.id) ? ['its flutes clog with aluminium chips here'] : []),
     ]
     out.push({
       toolLibraryItemId: item.id,
@@ -131,6 +136,7 @@ export function suggestTools(
       Number(b.designTool) - Number(a.designTool) ||
       Number(b.matchesDesign) - Number(a.matchesDesign) ||
       Number(rubs.has(a.toolLibraryItemId)) - Number(rubs.has(b.toolLibraryItemId)) ||
+      Number(clogs.has(a.toolLibraryItemId)) - Number(clogs.has(b.toolLibraryItemId)) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||
       Number(b.usedInPlan) - Number(a.usedInPlan) ||
       cls(a) - cls(b) ||
