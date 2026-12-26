@@ -14,7 +14,7 @@ import { Stock } from '../library/stock'
 import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { isLaserMark } from './aids'
-import { keepLoad, keptLoad } from './kept-plan'
+import { keepLoad, keptLoad, markLoaded } from './kept-plan'
 import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
 import { machiningDTO, uncutPartOf } from './passes/roughing'
@@ -213,7 +213,7 @@ export function loadPlanDTO(
   const whole = uncut.unwrap()
   const frames = planPartFrames(plan)
   if (frames.isErr()) return Err(frames.unwrapErr().prefixIssues('design').withContext(where))
-  return Ok({
+  const made: LoadedPlan = {
     dto: plan,
     part: relieved,
     stock,
@@ -224,7 +224,8 @@ export function loadPlanDTO(
     operations,
     ...(whole === undefined ? {} : { uncut: whole }),
     ...frames.unwrap(),
-  })
+  }
+  return Ok(markLoaded(made))
 }
 
 /**

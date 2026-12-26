@@ -821,6 +821,14 @@ export const planMessages = {
       top: 'Height above the stock top (Z0).',
       bottom: 'Height above the stock bottom, as a caliper reads it from the table.',
     },
+    // DF1431: a block is placed by its left-front corner
+    cornerX: 'Corner X',
+    cornerY: 'Corner Y',
+    cornerInfo: {
+      corner:
+        "The block's left-front corner, from the front-left corner of the stock's up face. Changing the length or width keeps it in place.",
+      zero: "The block's left-front corner, from the work zero: X/Y as the DRO reads them. Changing the length or width keeps it in place.",
+    },
     topFromBottom: 'Top above stock bottom',
     axis: 'Jaws close along',
     protrusion: 'Stock above the jaws',
