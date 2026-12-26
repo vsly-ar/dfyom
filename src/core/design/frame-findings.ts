@@ -169,7 +169,7 @@ export function neighbourFindings(
 const TOUCH = 1e-6
 
 /** Does what `g` cuts enter the neighbour's frame `rect` (stock coordinates)? */
-function cutEnters(
+export function cutEnters(
   g: OperationGeometry,
   stock: StockSize,
   rect: StockRect,

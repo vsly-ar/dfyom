@@ -143,20 +143,37 @@ function made(
   const geometry = toGeometryInput(part, stock, port, snapshots)
   if (geometry.isErr()) return []
   const input = geometry.unwrap()
-  const frame = frameRectOf(dto, stock)
-  const ops = new Map(part.operations.map((o) => [o.id, o]))
+  return boxesOutside(part.operations, input.operations, input.stock, frameRectOf(dto, stock))
+}
+
+/**
+ * The boxes of `geometry` (of `operations`, on the stock) outside the part's `frame`, none inside
+ * another.
+ */
+export function boxesOutside(
+  operations: readonly Operation[],
+  geometry: Iterable<OperationGeometry>,
+  stock: StockSize,
+  frame: StockRect,
+): readonly StockRect[] {
+  const ops = new Map(operations.map((o) => [o.id, o]))
   const found: StockRect[] = []
-  for (const g of input.operations) {
+  for (const g of geometry) {
     const op = ops.get(g.id)
     if (op === undefined || ofTheStock(op)) continue
     if (g.kind === 'surfaceFinish' && g.shape === undefined && g.floor === undefined) continue
     const frees = g.kind === 'profile' && g.side === 'outside' && outlinesPart(g)
-    const r = cutRect(g, input.stock, !frees)
+    const r = cutRect(g, stock, !frees)
     if (r === undefined || r.length <= EPS || r.width <= EPS) continue
     if (frees ? within(r, frame) : overlapOf(r, frame) !== undefined) continue
     found.push(r)
   }
-  found.sort((a, b) => b.length * b.width - a.length * a.width)
+  return outermost(found)
+}
+
+/** `rects` without those inside another. */
+export function outermost(rects: readonly StockRect[]): readonly StockRect[] {
+  const found = [...rects].sort((a, b) => b.length * b.width - a.length * a.width)
   const out: StockRect[] = []
   for (const r of found) if (!out.some((o) => within(r, o))) out.push(r)
   return out

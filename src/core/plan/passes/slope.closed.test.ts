@@ -84,6 +84,17 @@ describe('a sloped facing beside standing material (SL1)', () => {
         expect(Math.abs(f.at(u, v) - (-0.5 - tan(20) * (u - 20)))).toBeLessThan(0.08)
   })
 
+  it('beside a region that runs out at the stock’s edge', async () => {
+    for (const [at, hinge] of [
+      [[55, 25, 50, 30], 'uMin'],
+      [[25, 25, 50, 30], 'uMax'],
+      [[40, 15, 30, 30], 'vMax'],
+    ] as const) {
+      const p = await facings([{ at, depth: '0', slope: [hinge, '10'] }])
+      expect(await p.overcuts()).toEqual([])
+    }
+  })
+
   it('on the bottom of the part too', async () => {
     const p = await facings([
       { at: [40, 25, 40, 30], depth: '0.5', slope: ['uMin', '20'], on: 'stock.bottom' },
@@ -151,6 +162,26 @@ describe('an edge where the design is lower stays open', () => {
     for (const v of [10.3, 25, 39.7])
       for (const u of [15, 40, 59.7])
         expect(Math.abs(f.at(u, v) - -tan(10) * (u - 10))).toBeLessThan(0.1)
+  })
+
+  it('and the clearing takes that waste first, a stepdown at a time (DF1455)', async () => {
+    for (const angle of ['10', '20']) {
+      const p = await facings(
+        [{ at: [25, 15, 50, 30], depth: '0', slope: ['uMin', angle] }],
+        async (s) => {
+          await s.run('design.part.update', { partId: s.partId, frame: FRAME })
+          await outline(s)
+        },
+      )
+      expect(await p.overcuts()).toEqual([])
+      const f = new Field(0.2, [80, 50])
+      for (const c of p.chain(true)) {
+        let deepest = 0
+        f.sweep(c.tp, c.cutter, (_at, _m, _pass, deep) => (deepest = Math.max(deepest, deep)))
+        // the calculator's stepdown is 1.8 mm; the slope pass met 6.3 mm at 10°, 11.9 at 20°
+        expect(deepest, `${c.id} at ${angle}°`).toBeLessThan(2.4)
+      }
+    }
   })
 
   it('but not through the tabs that hold it there, nor into a neighbour', async () => {

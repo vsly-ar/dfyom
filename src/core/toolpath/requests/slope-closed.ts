@@ -19,6 +19,7 @@ import { pocketRegion, profileOutlines, regionPocket } from '../../geometry/outl
 import { slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import { tabOutline } from '../../geometry/tab-hold'
 import { faceWaste } from '../../geometry/waste'
+import { contactRadius } from '../decorative'
 import { restOffset } from '../slope-finish'
 import { toolProfile } from '../tool-profile'
 import type { RequestContext } from './context'
@@ -55,7 +56,17 @@ interface Surface {
 
 const level = (z: number): SlopeFloor => ({ gradient: [0, 0], z0: z })
 
-/** `region` where `a` lies more than `by` mm above `b`. */
+/**
+ * How far (of `SEAM`) the line of equal height is moved, in turn: the 2D library drops whole pieces,
+ * without an error, where two edges lie 1e-9 to 1e-5 mm apart, as the line of a slope that starts
+ * at its region's edge does.
+ */
+const MOVED = [1, 1.7, 2.6]
+
+/**
+ * `region` where `a` lies more than `by` mm above `b`, to `MOVED` of the line where it does. The
+ * whole of it when no cut's two sides make up the region: too much is kept out, never too little.
+ */
 function higher(
   port: Region2dPort,
   region: Region,
@@ -68,7 +79,19 @@ function higher(
     z0: a.z0 - b.z0,
   }
   if (slopeUphill(d).g < 1e-9) return Ok(d.z0 > by ? region : { pieces: [] })
-  return port.difference(region, below(d, by))
+  const { g } = slopeUphill(d)
+  const whole = regionArea(region)
+  for (const k of MOVED) {
+    const under = below(d, by + k * SEAM * g)
+    const parts = port
+      .difference(region, under)
+      .andThen((over) => port.intersect(region, under).map((rest) => ({ over, rest })))
+    if (parts.isErr()) return Err(parts.unwrapErr())
+    const { over, rest } = parts.unwrap()
+    if (Math.abs(regionArea(over) + regionArea(rest) - whole) <= 1e-6 * whole + LEAST_AREA)
+      return Ok(over)
+  }
+  return Ok(region)
 }
 
 /**
@@ -104,6 +127,38 @@ export function closedCentres(
     all = sum.unwrap()
   }
   return Ok(all)
+}
+
+/**
+ * DF1450: the same for a decorative pass on the level face `surface` of the facing `op`: its tool's
+ * tip goes `depth` below the face, so a surface that stands higher keeps it off by as much as the
+ * tool is wide at that height. A surface level with the face or lower stays open: the pass's own
+ * inset holds its marks inside the region.
+ */
+export function closedAround(
+  ctx: RequestContext,
+  port: Region2dPort,
+  op: OperationGeometry,
+  region: Region,
+  surface: number,
+  depth: number,
+): AppResult<Region> {
+  const own = level(surface)
+  return surfacesBeside(ctx, port, op, region).andThen((beside) =>
+    beside.reduce<AppResult<Region>>(
+      (sum, s) =>
+        sum.andThen((all) => {
+          const reach = isLevel(s)
+            ? contactRadius(ctx.tool, s.floor.z0 - surface + depth)
+            : ctx.tool.diameter / 2
+          return higher(port, s.region, s.floor, own, SAME_Z)
+            .andThen((r) => (r.pieces.length === 0 ? Ok(r) : port.offset(r, SEAM)))
+            .andThen((r) => (r.pieces.length === 0 ? Ok(r) : port.offset(r, -(reach + SEAM))))
+            .andThen((r) => (r.pieces.length === 0 ? Ok(all) : port.union(all, r)))
+        }),
+      Ok({ pieces: [] }),
+    ),
+  )
 }
 
 /** The design's surfaces on the face outside `region`: floors, slopes, and the face itself. */

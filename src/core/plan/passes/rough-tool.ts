@@ -17,6 +17,7 @@ import {
   partWaste,
   type ChoiceInput,
 } from '../../design/tool-choice'
+import { boxesOutside } from '../../design/copies-outside'
 import { partFace } from '../../design/workpiece'
 import { regionArea, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
@@ -235,7 +236,11 @@ function frameSides(
       if (f === undefined) return []
       const [left, front] = f.at ?? [0, 0]
       const rect = { x: left, y: front, length: f.length, width: f.width }
-      return [{ id: x.id, name: x.name, rect }]
+      // DF1451: a planned part's copies beside its frame (those of one left out are in `others`)
+      const i = parts?.indexOf(x) ?? -1
+      const cuts = i < 0 ? [] : input.operations.filter((o) => partIndexOf(o.id) === i)
+      const copies = boxesOutside(part.operations, cuts, input.stock, rect)
+      return [rect, ...copies].map((r) => ({ id: x.id, name: x.name, rect: r }))
     })
     const op = part.operations.find((o) => o.id === roughId)
     const owner = op !== undefined && 'roughingOf' in op ? op.roughingOf : undefined

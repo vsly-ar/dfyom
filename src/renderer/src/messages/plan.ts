@@ -3151,6 +3151,9 @@ export function findingText(
       // DF1337: a chamfer before the cut that lowers its edge
       if (w.rule === 'cutTooDeep' && typeof p['depth'] === 'number')
         return `Cuts ${lengthText(p['depth'], units)} deep, planned for ${typeof p['planned'] === 'number' ? lengthText(p['planned'], units) : '?'}: ${String(p['later'])} is cut later and its material still stands over this edge. Move it before the chamfer.`
+      // DF1452: a cut on a user plane into another part on the stock
+      if (w.rule === 'planeCutsOtherPart' && typeof p['partName'] === 'string')
+        return `This cut on a plane reaches into ${p['partName']}, another part on this stock. Move the parts apart, or change the plane.`
       // SL10: how deep the slope finish cuts into the fin of a valley
       if (w.rule === 'valleyCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -3326,6 +3329,7 @@ export const FINDING_TITLES: Readonly<
       untargeted: 'No pass cuts it',
       unknownPreset: 'Preset not on the tool',
       stockFit: 'Part past the stock copy',
+      planeCutsOtherPart: 'Cuts into another part',
       slopeSteps: 'Slope left stepped',
       // DF1123: a bevel wider than the V-bit's cutting edge
       bevelNoRough: 'Wide chamfer without roughing',

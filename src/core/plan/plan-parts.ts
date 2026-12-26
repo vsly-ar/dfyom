@@ -339,7 +339,7 @@ export function otherParts(
 }
 
 /** A rectangle of the stock as a frame record, whole µm outwards. */
-function frameOfRect(r: StockRect): PartFrameDTO {
+export function frameOfRect(r: StockRect): PartFrameDTO {
   const down = (mm: number) => Math.floor(mm * 1000 + 1e-3)
   const up = (mm: number) => Math.ceil(mm * 1000 - 1e-3)
   const [x0, y0] = [down(r.x), down(r.y)]
