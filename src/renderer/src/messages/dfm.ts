@@ -570,6 +570,8 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
     }
     case 'splitFramed':
       return 'The part is smaller than its stock, so its pieces are cut in the wrong place: do not cut them. Remove the split, or set the part length and width to the stock’s.'
+    case 'splitSlope':
+      return 'The part has cuts on a slope: its pieces miss them or cannot be planned. Disable those cuts, or design the pieces as parts of their own.'
     // design review U9: these three fell back to "A split finding on this part."
     case 'keyFit': {
       const ab = Array.isArray(p['pieces']) ? (p['pieces'] as number[]).map(num) : []
@@ -865,6 +867,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   dowelNear: 'Dowel near an edge',
   sliver: 'Sliver piece',
   splitFramed: 'Pieces in the wrong place',
+  splitSlope: 'Pieces lack the slope',
   noStock: 'No stock fits the piece',
   outsideTravel: 'Piece exceeds the travel',
   fitsWhole: 'Split may be unnecessary',

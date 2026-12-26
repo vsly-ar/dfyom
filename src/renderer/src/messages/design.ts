@@ -1727,6 +1727,13 @@ export const designMessages = {
         editDescription:
           'This part is split, so it has to be as large as its stock. Keep its size, or remove the split first.',
       },
+      splitSlope: {
+        title: 'Part with a slope',
+        description:
+          'A part with cuts on a slope cannot be split yet: pieces do not take them. Disable those cuts, or design the pieces as parts of their own.',
+        editDescription:
+          'This part is split, and its pieces do not take cuts on a slope yet. Remove the split first, or keep the cut flat.',
+      },
     },
     action: 'Split part…',
     actionDescription: 'Cut this part from several blanks: pieces follow the part.',

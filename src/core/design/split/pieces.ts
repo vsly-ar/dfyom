@@ -92,6 +92,7 @@ export type SplitRule =
   | 'dowelFit'
   | 'keyFit'
   | 'splitFramed'
+  | 'splitSlope'
 
 export function splitFinding(
   splitId: string,
