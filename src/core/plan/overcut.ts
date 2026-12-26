@@ -1,0 +1,482 @@
+/**
+ * The overcut check of a setup's program in the plan: what it measures (`overcutInput`) from the
+ * program's toolpaths, the plan's evaluated part and what is already cut, who asks for it when,
+ * and what the plan says of the answer (`overcutFindings`).
+ * Doc: docs/architecture/stock-model.md#overcut-check
+ *
+ * Headless.
+ */
+import type { AppError } from '../../shared/errors/app-error'
+import type { Services } from '../commands/context'
+import { sizeGive, wallGive } from '../design/cut-size'
+import type { PartFrame } from '../design/operation'
+import { lineCutter } from '../design/tool-choice'
+import type { Region2dPort } from '../geometry/2d/port'
+import type { PartEvaluation } from '../geometry/evaluate'
+import { grooveWidth, lineMaxDepth } from '../geometry/line'
+import { faceFrame } from '../geometry/face'
+import {
+  isLoopChamfer,
+  loopChamferTabGap,
+  outlinesPart,
+  type OperationGeometry,
+  type Vec3,
+} from '../geometry/model'
+import { surfaceParts } from '../geometry/surface-shape'
+import type { ProjectDoc } from '../project/document'
+import { Rational } from '../quantity/rational'
+import {
+  OVERCUT_SIDE,
+  type Overcut,
+  type OvercutFrame,
+  type OvercutInput,
+  type OvercutResult,
+} from '../stock/overcut'
+import type { ToolpathCache } from '../toolpath/cache'
+import { toolpathTool } from '../toolpath/inputs'
+import { cutterOf } from '../toolpath/line'
+import type { Toolpath, ToolpathTool } from '../toolpath/model'
+import { simulateTilt, type SimulateSetup } from '../toolpath/simulate'
+import type { PlanWarning } from './checks'
+import { planSizeAdjustment } from './fits'
+import { asCutStamps, type AsCutStamp } from './in-process-stock'
+import { planOperationInputs, type PlanOperationInput } from './inputs'
+import { currentSetup, currentSetupTravel, type CurrentSetup } from './material-check'
+import type { OvercutAsk, OvercutState } from './overcut-service'
+import { loadPlan, planGeometryInput, type LoadedPlan } from './plan'
+import { partIndexOf } from './plan-parts'
+import type { SetupDTO } from './plan.dto'
+import { currentSetupLinks } from './setup-links'
+
+/**
+ * How far plan operation `id` cuts its walls into the nominal design on purpose (mm): a fit's
+ * limits and size adjustment (docs/modes/fits.md).
+ */
+export function fitGive(plan: LoadedPlan, id: string): number {
+  const op = plan.operations.find((o) => o.id === id)
+  if (op === undefined) return 0
+  const adjustment = planSizeAdjustment(plan, op) ?? Rational.ZERO
+  const { shapes } = plan.part
+  return Math.max(
+    0,
+    ...op.designOperationIds.map((d) => {
+      const o = plan.part.operations.find((x) => x.id === d)
+      if (o?.kind === 'pocket') return wallGive(o.shape, shapes, adjustment, true)
+      if (o?.kind === 'profile') return wallGive(o.shape, shapes, adjustment, o.side !== 'outside')
+      if (o?.kind === 'drilling') return sizeGive([o.diameter], adjustment, true)
+      return 0
+    }),
+  )
+}
+
+/** How far an operation cuts into the design on purpose (mm). */
+const giveOf = (plan: LoadedPlan, input: PlanOperationInput): OvercutInput['give'][number] => ({
+  side: fitGive(plan, input.planOperationId),
+  // a decorative pass cuts its pattern into the floor
+  depth: input.decor?.params.depthMax ?? 0,
+})
+
+/** One toolpath of the program with the tool that cuts it. */
+export interface ProgramCut {
+  readonly input: PlanOperationInput
+  readonly tool: ToolpathTool
+  readonly toolpath: Toolpath
+}
+
+/** The setup as the simulation takes it, from an operation's input (its resolved frame). */
+export function simulatedSetup(
+  setup: PlanOperationInput['setup'],
+  toolpaths: SimulateSetup['toolpaths'],
+): SimulateSetup {
+  return {
+    direction: setup.direction,
+    rotation: setup.rotation,
+    ...(setup.zero === undefined ? {} : { zero: setup.zero }),
+    ...(setup.tilt === undefined ? {} : { tilt: simulateTilt(setup.tilt) }),
+    toolpaths,
+  }
+}
+
+/** The tab each triangle lies on, from 1 (0: none): material beside the part that holds it. */
+function tabTriangles(part: PartEvaluation): Uint16Array {
+  const tabs = new Map<string, number>()
+  const of = part.surfaces.map((s) => {
+    const { owner, role } = surfaceParts(s)
+    const tab = /^tab\[\d+\]/.exec(role)?.[0]
+    if (tab === undefined) return 0
+    const key = `${owner}.${tab}`
+    if (!tabs.has(key)) tabs.set(key, tabs.size + 1)
+    return tabs.get(key)!
+  })
+  return Uint16Array.from(part.triangleSurface, (s) => of[s] ?? 0)
+}
+
+/** A part frame's place in the stock (absent `at` = centred). */
+function placed(frame: PartFrame, stock: LoadedPlan['stock']): OvercutFrame {
+  const size = frame.size.map((q) => q.canonical)
+  const at = (k: 0 | 1, whole: number): number => frame.at?.[k].canonical ?? (whole - size[k]!) / 2
+  const min = [at(0, stock.length.canonical), at(1, stock.width.canonical)] as const
+  return { min, max: [min[0] + size[0]!, min[1] + size[1]!] }
+}
+
+/**
+ * A plan's evaluated part draws each Line's groove with the default cutter, whatever tool the
+ * design chose (docs/modes/plan-v0.2.md#a-v-bit-of-another-angle-df1404): the groove may be as wide
+ * as the design's own tool makes it, or without one as the plan's tool does.
+ */
+function grooveGive(
+  plan: LoadedPlan,
+  id: string,
+  tool: ToolpathTool,
+  operations: readonly OperationGeometry[],
+  give: { readonly side: number; readonly depth: number },
+): { readonly side: number; readonly depth: number } {
+  const own = plan.operations.find((o) => o.id === id)?.designOperationIds ?? []
+  const snapshots = Object.fromEntries(plan.dto.snapshots.map((s) => [s.id, s]))
+  let { side, depth } = give
+  for (const g of operations) {
+    // a cut or walled Line (flat) is drawn as wide as it is cut
+    if (g.kind !== 'line' || g.cutter.kind === 'flat' || !own.includes(g.id)) continue
+    const op = plan.part.operations.find((o) => o.id === g.id)
+    const cutter =
+      op?.kind === 'line' && op.tool.isSome() ? lineCutter(op, snapshots) : cutterOf(tool)
+    if (cutter === undefined) continue
+    const deep = lineMaxDepth(g)
+    side = Math.max(side, (grooveWidth(cutter, deep) - grooveWidth(g.cutter, deep)) / 2)
+    // another section: no width says where its floor lies in the drawn one
+    if (cutter.kind !== g.cutter.kind) depth = Math.max(depth, deep)
+  }
+  return { side, depth }
+}
+
+/** The tapers of a bottom bevel's ends at the tabs: from the cone's rim to where the design ends it. */
+function tabTapers(
+  plan: LoadedPlan,
+  id: string,
+  operations: readonly OperationGeometry[],
+): NonNullable<OvercutInput['give'][number]['rings']> {
+  const { length, width, thickness } = plan.stock
+  const stock = {
+    length: length.canonical,
+    width: width.canonical,
+    thickness: thickness.canonical,
+  }
+  const own = plan.operations.find((o) => o.id === id)?.designOperationIds ?? []
+  return operations.flatMap((op) => {
+    if (!own.includes(op.id)) return []
+    if (op.kind !== 'chamfer' || !isLoopChamfer(op) || op.edge.tabs === undefined) return []
+    const f = faceFrame(op.direction ?? '+z', stock)
+    return op.edge.tabs.map((t) => {
+      const gap = loopChamferTabGap(t, op.width)
+      const [u, v] = t.at
+      return {
+        at: [0, 1, 2].map((k) => f.origin[k]! + u * f.u[k]! + v * f.v[k]!) as unknown as Vec3,
+        from: gap - op.width - OVERCUT_SIDE,
+        to: gap - op.width / 2 + OVERCUT_SIDE,
+      }
+    })
+  })
+}
+
+/** What `measureOvercut` takes for one setup's program. */
+export function overcutInput(
+  plan: LoadedPlan,
+  setup: PlanOperationInput['setup'],
+  program: readonly ProgramCut[],
+  part: PartEvaluation,
+  operations: readonly OperationGeometry[],
+  before: { readonly setups: readonly SimulateSetup[]; readonly stamps: readonly AsCutStamp[] },
+): OvercutInput {
+  return {
+    stock: {
+      length: plan.stock.length.canonical,
+      width: plan.stock.width.canonical,
+      thickness: plan.stock.thickness.canonical,
+    },
+    setup: simulatedSetup(
+      setup,
+      program.map(({ tool, toolpath }) => ({ tool, toolpath })),
+    ),
+    give: program.map(({ input, tool }) => ({
+      ...grooveGive(plan, input.planOperationId, tool, operations, giveOf(plan, input)),
+      rings: tabTapers(plan, input.planOperationId, operations),
+    })),
+    ...(before.setups.length === 0 && before.stamps.length === 0 ? {} : { before }),
+    part: { positions: part.positions, indices: part.indices, tab: tabTriangles(part) },
+    parts: (plan.parts ?? [{ frame: plan.part.frame }]).map(({ frame }, i) => ({
+      ...(frame === undefined ? {} : { frame: placed(frame, plan.stock) }),
+      // a plane's outline cuts nothing free (faceWaste reads face frames only)
+      outlines: operations.filter(
+        (o) =>
+          o.kind === 'profile' &&
+          outlinesPart(o) &&
+          o.plane === undefined &&
+          (plan.parts === undefined || partIndexOf(o.id) === i),
+      ),
+    })),
+    others: (plan.others ?? []).flatMap(({ frame }) =>
+      frame === undefined ? [] : [placed(frame, plan.stock)],
+    ),
+  }
+}
+
+// ── asking ──────────────────────────────────────────────────────────────────────────────────
+
+/** Numbers for objects that are kept as long as they are the same (toolpaths, an evaluation). */
+const numbers = new WeakMap<object, number>()
+let next = 1
+function numberOf(o: object): number {
+  let n = numbers.get(o)
+  if (n === undefined) numbers.set(o, (n = next++))
+  return n
+}
+
+type OvercutServices = Pick<Services, 'evaluations' | 'overcut' | 'region2d' | 'toolpaths'>
+
+/** The part a plan's programs are compared with; undefined: not evaluated, or it cannot be. */
+const partOf = (
+  stored: ProjectDoc,
+  planId: string,
+  { evaluations }: OvercutServices,
+): PartEvaluation | undefined => {
+  const state = evaluations?.planState?.(stored, planId)
+  return state?.status === 'done' ? state.evaluation : undefined
+}
+
+/**
+ * The question whether `program` (a setup's toolpaths as exported) cuts into the part `part` of
+ * plan `planId` of `stored`; `cut` are the already-cut operations of the plan with theirs.
+ */
+export function overcutAsk(
+  stored: ProjectDoc,
+  plan: LoadedPlan,
+  program: readonly ProgramCut[],
+  cut: readonly { readonly input: PlanOperationInput; readonly toolpath: Toolpath }[],
+  part: PartEvaluation,
+  port: Region2dPort | undefined,
+): OvercutAsk {
+  const planId = plan.dto.id
+  const { setup } = program[0]!.input
+  const stamps = asCutStamps(plan, port)
+  const give = program.map(({ input }) => giveOf(plan, input))
+  const setups = plan.setups.flatMap((s) => {
+    const own = cut.filter((c) => c.input.setup.id === s.id)
+    if (own[0] === undefined) return []
+    const toolpaths = own.map(({ input, toolpath }) => ({
+      tool: toolpathTool(input.tool, input.toolSnapshotId),
+      toolpath,
+    }))
+    return [simulatedSetup(own[0].input.setup, toolpaths)]
+  })
+  const frames = [setup, ...cut.map((c) => c.input.setup)]
+  const key = JSON.stringify([
+    planId,
+    // the setups' frames by their values: an edit of one keeps the toolpaths of others
+    frames.map((s) => [s.id, s.direction, s.rotation, s.zero, s.tilt?.frame, s.tilt?.stock]),
+    program.map((p, i) => [numberOf(p.toolpath), p.tool, give[i]]),
+    cut.map((c) => [numberOf(c.toolpath), toolpathTool(c.input.tool, c.input.toolSnapshotId)]),
+    stamps,
+    numberOf(part),
+    plan.dto.design.others ?? null,
+  ])
+  return {
+    slot: `${planId}/${setup.id}`,
+    key,
+    input: () =>
+      planGeometryInput(stored, planId, port).map((g) =>
+        overcutInput(plan, setup, program, part, g.operations, { setups, stamps }),
+      ),
+  }
+}
+
+/**
+ * The questions of the plan's setups whose toolpaths are current (`paths`: the program's, as
+ * `currentSetup` gives them), or why one cannot be asked yet; none for a setup without a program.
+ */
+function currentAsk(
+  stored: ProjectDoc,
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  current: Pick<CurrentSetup, 'own' | 'paths'>,
+  services: OvercutServices,
+): OvercutAsk | 'pending' | undefined {
+  const program = current.own.flatMap((input, i) => {
+    const toolpath = current.paths[i]
+    return toolpath === undefined || toolpath.passes.length === 0
+      ? []
+      : [{ input, tool: toolpathTool(input.tool, input.toolSnapshotId), toolpath }]
+  })
+  if (program.length === 0) return undefined
+  const part = partOf(stored, plan.dto.id, services)
+  // a part that cannot be made has its own finding (`plan.partFailed`)
+  if (part === undefined)
+    return services.evaluations?.planState?.(stored, plan.dto.id).status === 'pending'
+      ? 'pending'
+      : undefined
+  // one that is cut and has no toolpath now only leaves more to cut into
+  const cut = inputs.flatMap((input) => {
+    const toolpath = input.cut === true ? services.toolpaths?.get(input.inputHash) : undefined
+    return toolpath === undefined ? [] : [{ input, toolpath }]
+  })
+  return overcutAsk(stored, plan, program, cut, part, services.region2d)
+}
+
+/** What Plan's findings say of a setup: they never wait (`pending`). */
+export function currentOvercutFindings(
+  stored: ProjectDoc,
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+  current: Pick<CurrentSetup, 'own' | 'paths'>,
+  services: OvercutServices,
+): PlanWarning[] {
+  const { overcut } = services
+  if (overcut === undefined) return []
+  const ask = currentAsk(stored, plan, inputs, current, services)
+  if (ask === undefined) return []
+  const state: OvercutState = ask === 'pending' ? { state: 'pending' } : overcut.peek(ask)
+  if (state.state === 'pending') return [pendingFinding(setup)]
+  if (state.state === 'failed') return [failedFinding(setup, state.error)]
+  return overcutFindings(setup, programOf(current), state.value)
+}
+
+const programOf = (current: Pick<CurrentSetup, 'own' | 'paths'>): PlanOperationInput[] =>
+  current.own.filter((_, i) => (current.paths[i]?.passes.length ?? 0) > 0)
+
+/**
+ * The end of a generation: the same for every setup whose toolpaths are current, waited for, so
+ * the findings are there when the job is done. 'aborted': the job was.
+ */
+export async function overcutsOfPlan(
+  stored: ProjectDoc,
+  doc: ProjectDoc,
+  planId: string,
+  toolpaths: ToolpathCache,
+  services: OvercutServices,
+  signal: AbortSignal,
+  progress: (label: string) => void,
+): Promise<PlanWarning[] | 'aborted'> {
+  const { overcut, region2d } = services
+  if (overcut === undefined) return []
+  const loaded = loadPlan(doc, planId, 'plan.overcut')
+  const inputs = planOperationInputs(doc, planId, undefined, region2d)
+  if (loaded.isErr() || inputs.isErr()) return []
+  const plan = loaded.unwrap()
+  const all = inputs.unwrap()
+  const out: PlanWarning[] = []
+  for (const setup of plan.setups) {
+    const current = programSetup(plan, all, toolpaths, setup, region2d)
+    if (current === undefined) continue
+    const ask = currentAsk(stored, plan, all, current, services)
+    if (ask === undefined) continue
+    // an edit of the part meanwhile: the list asks for the new one
+    if (ask === 'pending') return signal.aborted ? 'aborted' : out
+    progress(`Comparing with the design: ${setup.name}`)
+    const r = await overcut.wait(ask, signal)
+    if (signal.aborted) return 'aborted'
+    if (r.isErr() && r.unwrapErr().code === 'op.aborted') continue
+    out.push(
+      ...(r.isErr()
+        ? [failedFinding(setup, r.unwrapErr())]
+        : overcutFindings(setup, programOf(current), r.unwrap())),
+    )
+  }
+  return out
+}
+
+/** A setup with its program's toolpaths, links included; undefined until they are current. */
+export function programSetup(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+  port: Region2dPort | undefined,
+): CurrentSetup | undefined {
+  const travel = currentSetupTravel(plan, inputs, toolpaths, setup, port)
+  const links = currentSetupLinks(inputs, toolpaths, setup, plan.stock, plan.machine, travel)
+  return currentSetup(plan, inputs, toolpaths, setup, links, port)
+}
+
+// ── findings ────────────────────────────────────────────────────────────────────────────────
+
+const mm = (x: number): string => x.toFixed(2)
+const round = (x: number): number => Math.round(x * 1000) / 1000
+
+const pendingFinding = (setup: Pick<SetupDTO, 'id' | 'name'>): PlanWarning => ({
+  code: 'plan.overcut',
+  severity: 'info',
+  message: `${setup.name}: its program is still being compared with the design`,
+  rule: 'pending',
+  params: { setupId: setup.id },
+})
+
+export const failedFinding = (
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+  error: AppError,
+): PlanWarning => ({
+  code: 'plan.overcut',
+  severity: 'warning',
+  message: `${setup.name}: its program could not be compared with the design, so an overcut would not be seen: ${error.message}`,
+  rule: 'failed',
+  params: { setupId: setup.id, error: error.message },
+})
+
+const RULES = { part: 'part', tab: 'tab', other: 'otherPart' } as const
+const WHAT = {
+  part: 'the part',
+  tab: 'a tab',
+  other: 'another part on this stock',
+} as const
+
+/**
+ * One error per operation and kind, at its deepest place: how far it cuts in there, and where in
+ * the setup's work coordinates. `program[i]` is the operation of toolpath `i`.
+ */
+export function overcutFindings(
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+  program: readonly Pick<PlanOperationInput, 'planOperationId' | 'aid'>[],
+  { overcuts }: OvercutResult,
+): PlanWarning[] {
+  const groups = new Map<string, Overcut[]>()
+  for (const o of overcuts) {
+    const key = `${program[o.toolpath]!.planOperationId} ${o.into ?? 'part'}`
+    groups.set(key, [...(groups.get(key) ?? []), o])
+  }
+  return [...groups.values()].map((places): PlanWarning => {
+    // the place that takes most: a strip along a wall is as deep as the wall, not as bad
+    const worst = places.reduce((a, b) => (reach(b) > reach(a) ? b : a))
+    const kind = worst.into ?? 'part'
+    const [x, y, z] = worst.at
+    const wall = worst.width < worst.depth
+    const how = wall
+      ? `about ${mm(reach(worst))} mm into a wall of ${WHAT[kind]}, over ${mm(worst.depth)} mm of its height`
+      : `${mm(worst.depth)} mm too deep into ${WHAT[kind]}`
+    const operation = program[worst.toolpath]!
+    const aid = operation.aid !== undefined
+    const next = aid ? 'move it into the waste' : 'change its tool or passes and generate again'
+    const more = places.length > 1 ? ` (${places.length} places, this is the worst)` : ''
+    return {
+      code: 'plan.overcut',
+      severity: 'error',
+      message: `cuts ${how} at X ${mm(x)} Y ${mm(y)} Z ${mm(z)} in ${setup.name}${more}: ${next}`,
+      planOperationId: operation.planOperationId,
+      rule: RULES[kind],
+      params: {
+        setupId: setup.id,
+        into: round(reach(worst)),
+        depth: round(worst.depth),
+        width: round(worst.width),
+        area: round(places.reduce((a, o) => a + o.area, 0)),
+        x: round(x),
+        y: round(y),
+        z: round(z),
+        count: places.length,
+        wall: wall ? 1 : 0,
+        aid: aid ? 1 : 0,
+      },
+    }
+  })
+}
+
+/** How far a place reaches into the part (mm): across it when it is a strip along a wall. */
+const reach = (o: Overcut): number => Math.min(o.depth, o.width)

@@ -216,6 +216,12 @@ export function scriptRefusal(
     )
   if (isObj(args) && args['confirm'] === true)
     return refuse('confirmInScript', 'a call with confirm: true needs the classic tool')
+  // docs/architecture/stock-model.md#continue-anyway
+  if (isObj(args) && args['acceptOvercut'] === true)
+    return refuse(
+      'confirmInScript',
+      'a call with acceptOvercut: true needs the classic tool, once the user agreed',
+    )
   if (readOnly && !isRead(registries, name))
     return refuse('readOnlyScript', 'execute_read only reads; use execute to change anything')
   return undefined

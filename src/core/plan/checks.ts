@@ -45,6 +45,13 @@ import { dfmTool } from '../design/tool-choice'
 import { SPOT_ANGLE, SPOT_NEEDS_V_BIT, spotFit, spotWallUnfit, V_BIT_ON_HOLE } from '../design/spot'
 import { STICKOUT_CLEARANCE, type UsableStickout } from './workholding/envelope'
 
+/**
+ * An overcut of a program that exists: it stops the export and the start until the user continues
+ * anyway, never the generation (docs/architecture/stock-model.md#continue-anyway).
+ */
+export const isOvercut = (w: Pick<PlanWarning, 'code' | 'severity'>): boolean =>
+  w.code === 'plan.overcut' && w.severity === 'error'
+
 export const PLAN_WARNING_CODES = [
   'plan.check',
   'plan.order',
@@ -117,6 +124,8 @@ export const PLAN_WARNING_CODES = [
   'plan.cutChanged',
   'plan.links.clampHeightUnknown',
   'plan.links.collision',
+  // docs/architecture/stock-model.md#overcut-check
+  'plan.overcut',
   // DF225 T1: docs/modes/safe-links.md#material-check-df224
   'plan.travel',
   'plan.travel.engagement',
