@@ -1154,6 +1154,9 @@ describe('Run mode', () => {
       const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
       const own = await within(prompt).findByRole('region', { name: 'Plan’s stock' })
       expect(own).toHaveTextContent(SENTENCE)
+      await t.user.click(
+        within(prompt).getByRole('checkbox', { name: 'Already right for this setup' }),
+      )
       await waitFor(() =>
         expect(within(prompt).getByRole('button', { name: /^Start .*setup 2/ })).toBeEnabled(),
       )
@@ -1256,6 +1259,29 @@ describe('Run mode', () => {
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     await waitFor(() => expect(again).toHaveFocus())
     await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    // UXR3: the work zero is still the last setup's: neither the button nor Enter starts
+    const zeroNote = () => again.querySelector('[data-last-zero]')
+    const start = within(again).getByRole('button', { name: 'Start cutting setup 2' })
+    expect(zeroNote()).toHaveTextContent('Last setup’s zero: X, Y, Z')
+    expect(start).toBeDisabled()
+    await t.user.keyboard('{Enter}')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.job.start')).toHaveLength(1)
+    await expectNoAxeViolations()
+    // the zero still fits: said for the axes left
+    t.machine.push({ workZero: [0, 0, -3] })
+    await waitFor(() => expect(zeroNote()).toHaveTextContent('Last setup’s zero: X, Y'))
+    const tick = within(again).getByRole('checkbox', { name: 'Already right for this setup' })
+    await t.user.click(tick)
+    await waitFor(() => expect(start).toBeEnabled())
+    await t.user.click(tick)
+    await waitFor(() => expect(start).toBeDisabled())
+    // each axis set again: nothing left to say
+    await t.user.click(within(again).getByRole('button', { name: 'Zero X' }))
+    await t.user.click(within(again).getByRole('button', { name: 'Zero Y' }))
+    await waitFor(() => expect(zeroNote()).toBeNull())
+    await waitFor(() => expect(start).toBeEnabled())
+    act(() => again.focus())
     await t.user.keyboard('{Enter}')
     await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(2))
     expect(t.callsOf('run.job.start').at(-1)).toEqual({ planId: t.plan().id, setupId: top!.id })
@@ -1382,6 +1408,9 @@ describe('Run mode', () => {
     )
     await expectNoAxeViolations()
     await t.user.click(
+      within(prompt).getByRole('checkbox', { name: 'Already right for this setup' }),
+    )
+    await t.user.click(
       within(prompt).getByRole('button', { name: 'Start setup 2 at tool change 1' }),
     )
     expect(t.callsOf('run.job.start').at(-1)).toEqual({
@@ -1423,6 +1452,9 @@ describe('Run mode', () => {
       const start = await within(prompt).findByRole('button', {
         name: 'Start setup 2 at tool change 1',
       })
+      await t.user.click(
+        within(prompt).getByRole('checkbox', { name: 'Already right for this setup' }),
+      )
       await waitFor(() => expect(start).toBeEnabled())
       await t.user.click(start)
       expect(t.callsOf('run.job.start').at(-1)).toMatchObject({ toolChangeFirst: true })
@@ -1574,6 +1606,9 @@ describe('Run mode', () => {
     expect(
       within(again).getByText('Alignment confirmed in the Alignment panel.'),
     ).toBeInTheDocument()
+    await t.user.click(
+      within(again).getByRole('checkbox', { name: 'Already right for this setup' }),
+    )
     expect(within(again).getByRole('button', { name: 'Start cutting setup 2' })).toBeEnabled()
   })
 

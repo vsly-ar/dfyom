@@ -28,10 +28,11 @@ import {
   openReferencePanel,
   revealField,
   samePiece,
+  sameZero,
   test,
   zeroXyz,
 } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot as runShot } from './run-start'
 
 const STL = resolve('src/core/design/__fixtures__/enclosure-wood-base.stl')
 
@@ -477,6 +478,9 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
     })
     startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
     await samePiece(change)
+    await expect(start).toBeDisabled()
+    await runShot(page, 'setup-change-last-zero')
+    await sameZero(change)
     await start.click()
     await expect(change).toBeHidden()
   }

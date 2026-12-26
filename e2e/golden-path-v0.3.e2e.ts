@@ -30,6 +30,7 @@ import {
   openReferencePanel,
   revealField,
   samePiece,
+  sameZero,
   shapeEditorWindow,
   test,
   wholeStockPart,
@@ -817,6 +818,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     })
     startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
     await samePiece(change)
+    await sameZero(change)
     await start.click()
     await expect(change).toBeHidden()
     // DF561: the Top setup is drawn as Design draws it, no chip

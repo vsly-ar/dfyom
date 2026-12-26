@@ -41,7 +41,7 @@ import { runMessages, runTip, topPlaceText, type SetupZero } from '../../message
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
-import { Icon, Button, Dialog, focusMinimized, Info } from '../../ui'
+import { Icon, Button, Checkbox, Dialog, focusMinimized, Info, LabelInfo } from '../../ui'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { BeamZeroRow } from './LaserAim'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
@@ -164,7 +164,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const safety = useLaserSafety(checked, open)
   // UXR2: as the pre-flight's
   const marked = useMarkedCut(plan, setupId, true)
-  const askedGate = marked.gate ?? safety.gate
+  const zeroKept = useRun((s) => s.zeroKept)
   const firstTool = useFirstTool(doc, plan, setupId)
   // DF978: where the setup's first tool run touches off Z, as the plan knows it
   const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
@@ -231,6 +231,13 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // stickout)
   const waitsForTool = checked?.state === 'done' && checked.waitsForTool !== undefined
   const toolChange = tools.change || waitsForTool
+  // UXR3: the last setup's zero never starts this one by itself. Z is touched off at tool change 1
+  // when the run waits there (docs/modes/run.md#the-work-zero-at-a-setup-change-uxr3)
+  const unset = (['x', 'y', 'z'] as const).filter(
+    (x) => !zeroSince.includes(x) && !(x === 'z' && toolChange),
+  )
+  const askedGate =
+    (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ?? marked.gate ?? safety.gate
   const startCard =
     info.legZero === true
       ? m.legStartCard(n)
@@ -514,6 +521,30 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                     </>
                   )}
                 </section>
+              )}
+              {unset.length === 0 ? null : (
+                <div
+                  className={styles['notice']}
+                  data-tone="warning"
+                  role="group"
+                  aria-label={m.lastZero.title(unset)}
+                  data-last-zero=""
+                >
+                  <Icon name="warning" />
+                  <div>
+                    <LabelInfo
+                      label={runMessages.about(m.lastZero.title(unset))}
+                      info={runTip('workZero', m.lastZero.hint)}
+                    >
+                      <strong>{m.lastZero.title(unset)}</strong>
+                    </LabelInfo>
+                    <Checkbox
+                      label={m.lastZero.tick}
+                      checked={zeroKept}
+                      onCheckedChange={(c) => a.setZeroKept(c === true)}
+                    />
+                  </div>
+                </div>
               )}
               <PieceChoice />
               <MarkedCutCheck marked={marked} doc={doc} plan={plan} />

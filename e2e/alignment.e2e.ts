@@ -22,6 +22,7 @@ import {
   openDockTab,
   openInspectorGroup,
   samePiece,
+  sameZero,
   test,
   zeroXyz,
 } from './app.fixture'
@@ -416,6 +417,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
   await expect(change.getByText('Alignment confirmed in the Alignment panel.')).toBeVisible()
   await samePiece(change)
+  await sameZero(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: \d+ lines in/))

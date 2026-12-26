@@ -3323,6 +3323,13 @@ export const runMessages = {
       /** The start card's note after a scratch ("Scratched 14:02"). */
       scratched: (time: string) => `Scratched ${time}`,
     },
+    /** UXR3: axes not zeroed since the setup before ended; the tick is for a zero that still fits. */
+    lastZero: {
+      title: (axes: readonly string[]) => `Last setup’s zero: ${axes.join(', ').toUpperCase()}`,
+      tick: 'Already right for this setup',
+      hint: 'The work zero is still the one of the setup before. Set it again on the stock as it lies now, or tick this when it fits, for example against the same stops.',
+      gate: 'Set the work zero, or say it is already right.',
+    },
     firstTool: 'First tool',
     /** DF831: no tool: the laser's leg takes Z0. */
     legZero: 'None · laser leg',

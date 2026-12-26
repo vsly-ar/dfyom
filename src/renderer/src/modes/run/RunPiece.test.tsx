@@ -228,6 +228,9 @@ describe('the same piece or a new one (DF694)', () => {
     const d = await dialogOf('Setup change: setup 2, Top')
     await piece(d)
     const start = d.getByRole('button', { name: 'Start setup 2 at tool change 1' })
+    // UXR3: Z is touched off at the tool change
+    expect(d.getByText('Last setup’s zero: X, Y')).toBeVisible()
+    await t.user.click(d.getByRole('checkbox', { name: 'Already right for this setup' }))
     expect(chosen(d)).toEqual([option(d, 'Same as the last run')])
     await waitFor(() => expect(start).toBeEnabled())
     await expectNoAxeViolations()

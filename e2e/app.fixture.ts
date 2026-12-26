@@ -745,6 +745,11 @@ export async function samePiece(dialog: Locator): Promise<void> {
   await expect(choice).toBeChecked({ timeout: 60_000 })
 }
 
+/** UXR3: a setup change's work zero is the last setup's: says the axes not set again still fit. */
+export async function sameZero(change: Locator): Promise<void> {
+  await change.getByRole('checkbox', { name: 'Already right for this setup' }).check()
+}
+
 /**
  * The rows of a reordered list stand still (they glide to their new places): a grip measured before
  * is no longer where the pointer presses (DF1224).

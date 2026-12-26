@@ -1007,6 +1007,8 @@ export interface RunState {
    * (docs/plans/proposal-scratch-outline.md#setup-change-dialog).
    */
   readonly zeroSinceChange: readonly ('x' | 'y' | 'z')[]
+  /** UXR3: the user said the axes not in `zeroSinceChange` are right for this setup too. */
+  readonly zeroKept: boolean
   /** SO5: a scratch done during the setup change to this setup (the start card's note). */
   readonly scratched: { readonly setupId: string; readonly at: number } | undefined
   /**
@@ -1318,6 +1320,8 @@ export interface RunState {
   backToSetupChange(): void
   /** SO5: work zero axes set (counted while a setup change is pending, `zeroSinceChange`). */
   markZeroed(axes: readonly string[]): void
+  /** UXR3: "Already right for this setup", for this setup change only. */
+  setZeroKept(on: boolean): void
   /**
    * SO5: a scratch ended done (noted on the start card while its setup change to `setupId` is
    * pending); DF649: always kept as `lastScratch` (plan-less too).
@@ -1907,6 +1911,7 @@ export function createRunStore(
       scratchOpen: false,
       scratchBack: false,
       zeroSinceChange: [],
+      zeroKept: false,
       scratched: undefined,
       lastScratch: undefined,
       outlineTrace: undefined,
@@ -2082,7 +2087,7 @@ export function createRunStore(
           setupChangeZero: [...s.status.workZero] as Vec3,
           ...(s.setupChange === setupId
             ? {}
-            : { zeroSinceChange: [], scratched: undefined, ...FIRST_TOOL }),
+            : { zeroSinceChange: [], zeroKept: false, scratched: undefined, ...FIRST_TOOL }),
         }))
       },
       showAlignPanel: () => set((s) => ({ setupChangeOpen: false, alignFocus: s.alignFocus + 1 })),
@@ -2808,6 +2813,7 @@ export function createRunStore(
           const add = AXES.filter((a) => axes.includes(a) && !s.zeroSinceChange.includes(a))
           return add.length === 0 ? {} : { zeroSinceChange: [...s.zeroSinceChange, ...add] }
         }),
+      setZeroKept: (zeroKept) => set({ zeroKept }),
       noteScratched: (setupId) =>
         set((s) => {
           const at = Date.now()
@@ -3424,6 +3430,7 @@ export function createRunStore(
             setupChangeZero: [...store.getState().status.workZero] as Vec3,
             // SO5: the new setup's zero is still to set; no scratch yet
             zeroSinceChange: [],
+            zeroKept: false,
             scratched: undefined,
           })
       })
