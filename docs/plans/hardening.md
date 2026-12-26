@@ -171,11 +171,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
 
-- [DF1462](backlog/plan.md#df1462) · S1 · Plan · alpha 1 · A flat cut designed into a neighbour part is stopped by nothing
-
 - [DF1463](backlog/plan.md#df1463) · S2 · Plan · alpha 5 · The findings of a plan of many parts take very long
 
 - [DF1466](backlog/plan.md#df1466) · S3 · Plan · later · A tile mark may fall in the cut slot with a large tool
+
+- [DF1469](backlog/plan.md#df1469) · S2 · Plan · later · The plan knows only the frame of a part it leaves out
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -275,13 +275,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
 
-- [DF1461](backlog/toolpaths.md#df1461) · S1 · Toolpaths · alpha 1 · The 2D library returns wrong areas when two edges almost touch
-
 - [DF1464](backlog/toolpaths.md#df1464) · S3 · Toolpaths · later · A sloped facing leaves the ball a deep sliver where a closed side meets the stock's edge
 
 - [DF1465](backlog/toolpaths.md#df1465) · S3 · Toolpaths · alpha 1, check first · A texture on a facing may keep only its contact radius from clamps
 
 - [DF1468](backlog/toolpaths.md#df1468) · S3 · Toolpaths · later · The shank check is slow where many pockets are much deeper than the flutes
+
+- [DF1470](backlog/toolpaths.md#df1470) · S3 · Toolpaths · later · Report the near-touch defect of the 2D library upstream
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 

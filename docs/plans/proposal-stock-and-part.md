@@ -125,7 +125,15 @@ Limits: a box, as a frame is, so parts nested into each other's bounding boxes a
 Built 2026-12-26 (`src/core/plan/plane-neighbours.ts`). A cut on a user plane that enters another part's frame or copy, by the same test as `dfm.cutsOtherPart`, is an error of the plan (`plan.check`, rule `planeCutsOtherPart`). It names the other part, and generation refuses that operation, as with every plan error. Before, a facing of a whole plane and a pocket on a plane cut into the neighbour, and only Design warned: the [overcut check](../architecture/stock-model.md#overcut-check) compares with the evaluated part, which has the same cut in it.
 
 - It is refused, not kept out: the cut is the design's own, with no reach into the waste to take back. A facing of a plane always faces the whole plane, so the other part must lie below it.
-- **Not covered:** the same cut on the top, the bottom or a side face. There Design warns (`dfm.cutsOtherPart`), and neither Plan nor the overcut check stops it.
+- The same cut on the top, the bottom or a side: [below](#a-cut-on-a-face-into-another-part-df1462).
+
+### A cut on a face into another part (DF1462)
+
+Built 2026-12-26 (`src/core/plan/face-neighbours.ts`). A pocket, hole, groove or drawn facing on the top, the bottom or a side that the design puts into another part is an error of the plan (`plan.check`, rule `cutsOtherPart`), as on a user plane. Before, only Design warned (`dfm.cutsOtherPart`). Parts may share a slot in the waste between them, so only what enters the other part **as designed** counts:
+
+- **Planned together:** inside its outline (its through outside profiles, 0.01 mm of the rim left out), less what falls out of it (its through pockets and inside profiles). Copies count by their outlines.
+- **Without an outline, or left out:** its frame less the slot width (of the cut itself, else the widest outline slot in the plan); of a part left out also the frames of its [copies](#copies-outside-the-frame-dir1). Of a part left out the plan knows only the frame, so a cut up to a slot width inside it is not refused there; planned together it is. Design warns in both. A wide waste cut that both parts draw reads as a copy of the one left out, and is refused: plan them together.
+- **What a cut takes:** a profile only its slot, a side cut the box down to its depth. Not counted: a whole-face facing (the stock's), roughing passes and chamfers (the edge's own cut counts), marks and surface finishes (they remove nothing). Two outlines beside each other are [`plan.neighbourSlot`](../modes/features.md#outlines-side-by-side-fr5)'s.
 
 ### Run marks (DF930)
 

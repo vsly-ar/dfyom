@@ -110,4 +110,5 @@ All three licences are compatible with GPL-3.0-or-later ([ADR 0014](0014-gpl-3-o
 - Report the touching-island defect upstream with the spike fixture.
 - Report the spike defect upstream (the enclosure inset fixture, reduced).
 - Report the collapse defect upstream (a reduced case from the B2 corpus: the open polyline of `parallel_offset` at d = an arc's radius ± 1e-6, and the lost hole of a closing).
+- Report the near-touch defect upstream (wrong booleans of loops 1e-9 to 2e-5 mm apart; the port checks them, [shapes.md](../architecture/shapes.md#booleans-of-loops-that-nearly-touch-df1461)).
 - Ellipses and elliptical SVG arcs: biarc approximation on import (lane D), not in the 2D library.

@@ -37,6 +37,7 @@ import {
   regionUnion,
   type LoopBoolean,
 } from '../regions'
+import { checkedBoolean, type WireBoolean } from '../checked-boolean'
 import { isRegion2dTrap } from '../traps'
 import { nearestIndex } from './nearest'
 import { checkChain, fromWire, region2dError, toWire, type WireLoop } from '../wire'
@@ -101,19 +102,30 @@ const orientBy = (l: Loop, area: number, positive: boolean): Loop =>
   area > 0 === positive ? l : reverseLoop(l)
 
 export function createCavalierPort(binding: CavalierBinding): Region2dPort {
+  const wireBoolean: WireBoolean = (a, b, op) => {
+    const where = `region2d.boolean.${op}`
+    return binding
+      .boolean(a, b, op)
+      .andThen((outs) => decodeAll(outs, where))
+      .map((loops) => ({
+        pos: loops.filter((l) => !l.neg).map((l) => orientBy(l.loop, l.area, true)),
+        neg: loops.filter((l) => l.neg).map((l) => orientBy(l.loop, l.area, false)),
+      }))
+  }
   const loopBoolean: LoopBoolean = (a, b, op) => {
     const where = `region2d.boolean.${op}`
     const wa = toWire(a.elements, true, where)
     if (wa.isErr()) return Err(wa.unwrapErr())
     const wb = toWire(b.elements, true, where)
     if (wb.isErr()) return Err(wb.unwrapErr())
-    return binding
-      .boolean(wa.unwrap(), wb.unwrap(), op)
-      .andThen((outs) => decodeAll(outs, where))
-      .map((loops) => ({
-        pos: loops.filter((l) => !l.neg).map((l) => orientBy(l.loop, l.area, true)),
-        neg: loops.filter((l) => l.neg).map((l) => orientBy(l.loop, l.area, false)),
-      }))
+    return checkedBoolean(
+      wireBoolean,
+      { loop: a, wire: wa.unwrap() },
+      { loop: b, wire: wb.unwrap() },
+      op,
+      (w) => fromWire(w, where),
+      where,
+    )
   }
 
   /**

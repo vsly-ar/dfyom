@@ -150,12 +150,6 @@ Side-face cuts and region facings; the piece's plan does not say it. Found with 
 
 Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
 
-### DF1462
-
-Found with DF1452 (2026-12-26): the design holds the same cut, so the overcut check agrees with it, and Design only warns. Decided: an error naming the part where the cut enters the neighbour's own outline; a shared slot in the waste between two parts stays allowed.
-
-Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf6)
-
 ### DF1463
 
 Measured with DF1451 (2026-12-26): `plan.warning.list` 26 s for 8 parts planned together and 108 s for 20, on a loaded machine and with operations without a tool. Cause not looked for.
@@ -167,6 +161,12 @@ Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-p
 Found with DF1440 (2026-12-26), with a 12 mm tool: the end of the profile's lead can reach the mark's place in the overlap.
 
 Doc: [tiling.md](../../modes/tiling.md)
+
+### DF1469
+
+Found with DF1462 (2026-12-26). A cut up to one slot width inside the frame of a left-out part is not refused in Plan (Design warns), and a wide waste cut that both parts draw is refused though it is right. The plan would have to keep the outline of the part: a format change, so not before the alpha format is settled.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#a-cut-on-a-face-into-another-part-df1462)
 
 ### U6
 
