@@ -82,8 +82,8 @@ describe('design.reference.import of a STEP', () => {
     ])
     expect(r.bodies![1]!.size[0]).toBeCloseTo(20, 3)
     expect(s.d.doc).toBe(before)
-    // UX audit 3 H1: the default margin of a stock sized to the model (no flat end mill: 10 mm)
-    expect((r as { margin?: number }).margin).toBe(10)
+    // UX audit 3 H1: the default margin of a stock sized to the model
+    expect((r as { margin?: number }).margin).toBe(9)
   })
 
   it("sizeStock: the part's stock holds the bodies + margin, each on the bottom (UX audit 3 H1)", async () => {

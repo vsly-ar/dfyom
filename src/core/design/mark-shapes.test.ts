@@ -205,7 +205,7 @@ describe('where a mark of several goes with its part (DF1364)', () => {
     await s.run('design.split.set', { partId: s.partId, split: { lines: [PANEL_LINE] } })
     const right = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === 2)!
     expect(right.operations.find((o) => o.kind === 'mark')).toMatchObject({
-      shape: { shapeId: ids[0], moreShapeIds: [ids[1]], center: [{ source: '150 mm' }, {}] },
+      shape: { shapeId: ids[0], moreShapeIds: [ids[1]], center: [{ source: '154 mm' }, {}] },
     })
     expect(right.shapes!.map((x) => x.id)).toEqual(expect.arrayContaining(ids))
   })

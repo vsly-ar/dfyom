@@ -214,11 +214,11 @@ describe('File › Import… and drops (IM9)', () => {
       'Size to model',
     )
     expect(within(dialog).getByRole('combobox', { name: 'Unit' })).toHaveTextContent('mm')
-    expect(within(dialog).getByLabelText('Margin')).toHaveValue('10')
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 40 × 30 × 5 mm')
+    expect(within(dialog).getByLabelText('Margin')).toHaveValue('9')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 38 × 28 × 5 mm')
     await user.clear(within(dialog).getByLabelText('Stock thickness'))
     await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 40 × 30 × 6 mm')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 38 × 28 × 6 mm')
     await expectNoAxeViolations()
     await user.click(within(dialog).getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -237,8 +237,8 @@ describe('File › Import… and drops (IM9)', () => {
       { source: string }
     >
     expect(['length', 'width', 'thickness'].map((k) => v[k]!.source)).toEqual([
-      '40 mm',
-      '30 mm',
+      '38 mm',
+      '28 mm',
       '6 mm',
     ])
   })

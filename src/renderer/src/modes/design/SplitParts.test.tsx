@@ -102,7 +102,7 @@ describe('split part (split parts 4a)', () => {
     await t.user.click(within(t.split()).getByRole('button', { name: 'Split part…' }))
     await waitFor(() => expect(t.pieces()).toHaveLength(2))
     expect(t.callsOf('design.split.set')).toEqual([
-      { partId: t.s.partId, split: { lines: [], levels: [`${-T / 2} mm`], margin: '5 mm' } },
+      { partId: t.s.partId, split: { lines: [], levels: [`${-T / 2} mm`], margin: '9 mm' } },
     ])
     const section = t.split()
     expect(within(section).getByRole('heading', { name: 'Split · 2 pieces' })).toBeVisible()
@@ -357,7 +357,7 @@ describe('split part (split parts 4a)', () => {
     const t = await renderSplit(async (s) => {
       await s.run('design.split.set', {
         partId: s.partId,
-        split: { lines: [], levels: ['-10 mm'], margin: '5 mm', dowels: {} },
+        split: { lines: [], levels: ['-10 mm'], margin: '9 mm', dowels: {} },
       })
     })
     const section = t.editor()
@@ -369,7 +369,7 @@ describe('split part (split parts 4a)', () => {
     )
     const blanks = within(section).getByRole('button', { name: /^Blanks/ })
     expect(blanks).toHaveAttribute('aria-expanded', 'false')
-    expect(blanks).toHaveTextContent('Margin 5 mm · own blocks')
+    expect(blanks).toHaveTextContent('Margin 9 mm · own blocks')
     expect(within(section).getByText(/^Ø.* mm · .* mm deep · \d+ holes?$/)).toBeVisible()
     expect(within(section).getByLabelText('Dowel Ø', { selector: 'input' })).not.toBeVisible()
     await t.user.click(settings)
@@ -501,7 +501,7 @@ describe('split part (split parts 4a)', () => {
     expect(t.callsOf('design.split.set')).toEqual([
       {
         partId: t.s.partId,
-        split: { lines: [], levels: ['-10 mm'], margin: '5 mm', useStocks: true },
+        split: { lines: [], levels: ['-10 mm'], margin: '9 mm', useStocks: true },
       },
     ])
     const chips = () =>

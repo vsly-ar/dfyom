@@ -30,6 +30,8 @@ import { planPieces, splitFinding, type PiecesResult } from './pieces'
 
 /** A glue face narrower than this is thin (split-parts.md § DFM; butt joints have no joint tool). */
 export const THIN_JOINT_MM = 10
+/** A piece at least this wide and thick (mm) is no sliver, however wide its blank margin. */
+const SLIVER_WIDTH = 10
 /** A piece below this share of the part's volume is a sliver. */
 const SLIVER_SHARE = 0.05
 /** Grid samples per glue face at most (keeps the check within the command budget). */
@@ -500,7 +502,7 @@ function geometricDfm(
     const zb = Math.max(p.cell.band.zb, bottom)
     const narrow = Math.min(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], zt - zb)
     const share = (regionArea(p.cell.region) * (zt - zb)) / partVolume
-    if (narrow < 2 * nums.margin - EPS || share < SLIVER_SHARE)
+    if (narrow < Math.min(2 * nums.margin, SLIVER_WIDTH) - EPS || share < SLIVER_SHARE)
       out.push(
         splitFinding(
           id,

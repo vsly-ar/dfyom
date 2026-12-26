@@ -33,7 +33,13 @@ describe('the default Profile on the part border (PFQ5)', () => {
     expect(stockDims(part)).toEqual({ length: 80, width: 40, thickness: 20 })
     const args = borderProfileArgs(part)
     expect(args).toEqual({
-      shape: { kind: 'rectangle', center: ['40 mm', '20 mm'], length: '80 mm', width: '40 mm' },
+      shape: {
+        kind: 'rectangle',
+        center: ['40 mm', '20 mm'],
+        length: '80 mm',
+        width: '40 mm',
+        cornerRadius: '0',
+      },
       side: 'outside',
     })
     expect(warnings(s)).toContain('dfm.notCutFree')
@@ -48,17 +54,17 @@ describe('New part on this stock: the start frame (PF5)', () => {
     const s = await designSetup()
     await s.run('design.part.update', {
       partId: s.partId,
-      frame: { size: ['40', '40'], at: ['5', '10'] },
+      frame: { size: ['35', '40'], at: ['5', '10'] },
     })
     expect(newFrameOnStock(designPart(s.d.doc, s.partId)!)).toEqual({
-      size: [40, 40],
-      at: [50, 10],
+      size: [35, 40],
+      at: [49, 10],
     })
     // a part with the whole stock: the stock less the margin at the margin corner (it overlaps)
     const t = await designSetup()
     expect(newFrameOnStock(designPart(t.d.doc, t.partId)!)).toEqual({
-      size: [90, 50],
-      at: [5, 5],
+      size: [82, 42],
+      at: [9, 9],
     })
   })
 })

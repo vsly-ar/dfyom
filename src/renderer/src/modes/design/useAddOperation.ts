@@ -50,6 +50,8 @@ export function borderProfileArgs(part: DesignPart): Record<string, unknown> | u
       length: lengthSource(length, part.units),
       width: lengthSource(width, part.units),
     },
+      // the part's corners are sharp until the user rounds them (UXD-10)
+      cornerRadius: '0',
     side: 'outside',
   }
 }

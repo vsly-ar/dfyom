@@ -11,8 +11,8 @@
 // new stock (one undo step; operations that no longer fit show as warnings). Since DF96 a block's
 // automatic name is its material class (not Other) and material, then its size. Since DF110 (S6)
 // the sizes and the material are the groups Size and Material (inspector-layout.md). Since stock and
-// part PF2 the group Part sets the part frame: its size (a new part: the stock less 5 mm per side,
-// PFQ4, following the stock until edited; an unframed part: the whole stock) and its position
+// part PF2 the group Part sets the part frame: its size (a new part: the stock less the default
+// margin, outline-margin.ts, following the stock until edited; an unframed part: the whole stock) and its position
 // (Centred, or its front-left corner at X and Y), sent as `frame` with Create part / Update stock.
 // Since DF1132 the group Size ends with Flatness: a piece's own, never the last stock's.
 // Doc: docs/conventions/ui.md#stock-dialog-df11df13, docs/modes/design.md#workflow,
@@ -190,7 +190,7 @@ export function StockSetup({
   // the last library stock is chosen once, when the list first loads
   const preselected = useRef(false)
   // PF2: the part frame. `partSize` null: it follows the stock (a new part: less the margin,
-  // PFQ4; an unframed part: the whole stock); `partAt` null while centred
+  // outline-margin.ts; an unframed part: the whole stock); `partAt` null while centred
   const [partSize, setPartSize] = useState<readonly [Quantity, Quantity] | null>(
     edit?.frame?.size ?? null,
   )
@@ -342,7 +342,7 @@ export function StockSetup({
       ...(item !== undefined && !changed
         ? { name, stockLibraryItemId: item.id }
         : { name, stock: blockValues(pieceName()) }),
-      // PF2: the part frame (PFQ4: a new part starts inside a margin); none = the whole stock
+      // PF2: the part frame (a new part starts inside a margin); none = the whole stock
       ...(frame === null
         ? {}
         : { frame: { size: frame.size, ...(frame.at === null ? {} : { at: frame.at }) } }),

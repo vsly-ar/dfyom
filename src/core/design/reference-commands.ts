@@ -608,7 +608,7 @@ const referenceImport = defineCommand({
       .boolean()
       .optional()
       .describe(
-        'STEP: a part per body, stock = bounds + 2 × fit.margin (default smallest flat end mill Ø + 4 mm, else 10), same material',
+        'STEP: a part per body, stock = bounds + 2 × fit.margin (default 9 mm, more for wide end mills), same material',
       ),
     // DF1286 (import.md § Bodies kept together)
     asGroup: z.boolean().optional().describe('STEP: fit bodies as one, places kept'),
@@ -811,7 +811,7 @@ function bodiesPreview(
   ctx: CommandContext,
 ) {
   // UX audit 3 H1/H2: the margin "Size to model" and new parts take by default
-  const margin = modelStockMargin(smallestFlatEndMill(ctx))
+  const margin = modelStockMargin(smallestFlatEndMill(ctx), doc.unitSystem)
   if (prepared.kind === 'step')
     return Ok({
       sourceUnit: 'mm' as const,
@@ -1031,7 +1031,7 @@ function stockToModelArgs(
       return invalid('thickness', 'asPartsOnly', 'only with asParts or sizeStock', where)
     return Ok(undefined)
   }
-  let margin = modelStockMargin(smallestFlatEndMill(ctx))
+  let margin = modelStockMargin(smallestFlatEndMill(ctx), l.units)
   if (args.fit?.margin !== undefined) {
     const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
     if (m.isErr()) return m

@@ -6,6 +6,7 @@
 // `design.part.add { onStockOf, frame }` (one undo step) and shows the new part.
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf5, docs/conventions/ui.md#part-menu-split-parts-s0
 import { useCallback, useState } from 'react'
+import { outlineMargin } from '../../../../core/design/outline-margin'
 import { freeSpot, frameRectOf } from '../../../../core/design/shared-stock'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
@@ -30,7 +31,7 @@ import {
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit, type DesignPart } from './model'
-import { bareLength, NEW_PART_MARGIN, newPartSize } from './part-frame'
+import { bareLength, newPartSize } from './part-frame'
 import { useCommand } from './useDesign'
 
 const m = designMessages.stock
@@ -52,7 +53,7 @@ export function newFrameOnStock(part: DesignPart): {
   const stock = part.loaded!.stock
   const L = stock.length.canonical
   const W = stock.width.canonical
-  const margin = NEW_PART_MARGIN[part.units]
+  const margin = outlineMargin(part.units)
   const taken = [
     frameRectOf(part.dto, stock),
     ...(part.loaded!.neighbours ?? []).map((n) => n.rect),

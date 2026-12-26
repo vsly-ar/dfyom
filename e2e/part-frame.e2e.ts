@@ -68,9 +68,9 @@ test('part frame: shrink the part in the Stock dialog, drag it in the Top view, 
   await created.getByRole('button', { name: 'Create project' }).click()
   const stock = page.getByRole('dialog', { name: 'Stock' })
   const part = stock.getByRole('region', { name: 'Part' })
-  // PFQ4: the stock (100 × 60 × 20) less 5 mm per side, centred
-  await expect(part.getByLabel('Part length (X)', { exact: true })).toHaveValue('90')
-  await expect(part.getByLabel('Part width (Y)', { exact: true })).toHaveValue('50')
+  // UXD-10: the stock (100 × 60 × 20) less 9 mm per side, centred
+  await expect(part.getByLabel('Part length (X)', { exact: true })).toHaveValue('82')
+  await expect(part.getByLabel('Part width (Y)', { exact: true })).toHaveValue('42')
   await expect(part.getByRole('radio', { name: 'Centred' })).toBeChecked()
   // shrunk, at a corner of its own
   await setField(part, 'Part length (X)', '60')
