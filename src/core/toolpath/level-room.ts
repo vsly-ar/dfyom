@@ -30,6 +30,8 @@ const FINE_CELL = 0.1
 const MOST_CELLS = 3e6
 /** What the whole body may stand in metal by such a field (mm): its sampling. */
 const FINE_SLACK = 0.02
+/** Two cells beside each other differ by more than this at a step (mm), by less on a slope. */
+const STEP_UP = 0.2
 /** A step of a ramp by such a field (mm down). */
 const RAMP_STEP = 0.02
 /** The part stands this much over the bevel's bottom where it is the bevel's, not the floor beside. */
@@ -126,6 +128,26 @@ function nearRuns(
         near.fill(1, j * nx + i0, j * nx + i1)
     }
   return near
+}
+
+/**
+ * `top` with every cell beside a step as high as the step's higher side: half a cell of that side may
+ * lie in it, and the V-bit's body would pass there unseen.
+ */
+function stepsWhole({ nx, ny }: Grid, top: Float64Array): Float64Array {
+  const out = Float64Array.from(top)
+  for (let j = 1; j + 1 < ny; j++)
+    for (let i = 1; i + 1 < nx; i++) {
+      const k = j * nx + i
+      const own = top[k]!
+      if (own === -Infinity) continue
+      for (let dj = -nx; dj <= nx; dj += nx)
+        for (let di = -1; di <= 1; di++) {
+          const z = top[k + dj + di]!
+          if (z > own + STEP_UP && z > out[k]!) out[k] = z
+        }
+    }
+  return out
 }
 
 /** The metal's height at the middle of each small cell. */
@@ -231,7 +253,7 @@ export class LevelRoom {
             if (part.at(p) > beside.z - depth + OVER_FLOOR)
               top[j * grid.nx + i] = beside.z - gone(p, beside.d)
         }
-      this.metal = new FineMetal(tool, grid, top)
+      this.metal = new FineMetal(tool, grid, stepsWhole(grid, top))
       return
     }
     const extent = { minX: lo[0], minY: lo[1], maxX: hi[0], maxY: hi[1] }

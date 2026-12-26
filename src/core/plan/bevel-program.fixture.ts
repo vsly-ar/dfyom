@@ -58,6 +58,8 @@ const cone = {
   'V-bit 4': chamferMill(4, 90, 0),
   'V-bit 5': chamferMill(5, 90, 0),
   'V-bit 6': chamferMill(6, 90, 0),
+  'V-bit 3x60': chamferMill(3, 60, 0),
+  'V-bit 4x60': chamferMill(4, 60, 0),
 }
 export const cuts = (text: string): Sweep[] =>
   programCuts(text, {

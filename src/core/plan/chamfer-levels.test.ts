@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { region2d } from '../design/edge-break.fixture'
+import { deg } from '../library/library.fixture'
 import { flankLayer, fluteAboveCone } from '../geometry/chamfer-recess'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import { materialCheck, materialField } from '../toolpath/material-check'
@@ -15,7 +16,16 @@ import { generateRequest, type GeneratorRequest } from '../toolpath/request'
 import { chamferMill, endMill } from '../toolpath/testing/fixtures'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
-import { around, bodyIn, CELL, checked, cuts, partTops, SIZE } from './bevel-program.fixture'
+import {
+  around,
+  bodyIn,
+  CELL,
+  checked,
+  cuts,
+  partTops,
+  SIZE,
+  type Place,
+} from './bevel-program.fixture'
 import { mill, vbitOnly, widened } from './chamfer-recut.fixture'
 import { rect } from './chamfer-walls.fixture'
 import { planOperationInputs } from './inputs'
@@ -243,6 +253,65 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
     expect(r.sharp).toBeLessThan(said.sharp + 0.1)
     expect(said.sharp).toBeLessThan(10)
   }, 60_000)
+
+  // Both exported before with the shank in stock. The first by 1.07 mm: room was asked for the higher
+  // side first, but the lower one, which starts nearer, runs first. The second by 0.47 mm, at the
+  // step itself, which lay between the middles of two of the field's cells
+  it.each<[string, Features, Place[], string, string, string]>([
+    [
+      'a round corner',
+      [
+        ['facing', { depth: '0.4' }],
+        pocket(3, rect([15, 30], '30', '80', { cornerRadius: '3' }), 'facing1.floor'),
+        [
+          'profile',
+          {
+            side: 'outside',
+            slotWidth: '6.3',
+            shape: rect([50, 30], '75.96', '38.43', { cornerRadius: '14.21' }),
+          },
+        ],
+        ['edgeBreak', { width: '2.99', angle: '60°', targets: [{ edgeOf: 'profile1' }] }],
+      ],
+      around(75.96, 38.43, 14.21, -1),
+      '2.99',
+      '4',
+      // the cone's slant is 4 mm
+      '4.302',
+    ],
+    [
+      'a rim with round ends',
+      [
+        pocket(3, rect([50, 30], '45.58', '27.73', { cornerRadius: '3.84' }), 'stock.top'),
+        pocket(3, rect([33.21, 30], '20', '50', { cornerRadius: '3.5' }), 'pocket1.floor'),
+        pocket(10, rect([50, 30], '33.58', '21.75', { cornerRadius: '10.87' }), 'pocket1.floor'),
+        ['edgeBreak', { width: '1.77', angle: '60°', targets: [{ edgeOf: 'pocket3' }] }],
+      ],
+      around(33.58, 21.75, 10.87, 1),
+      '1.77',
+      '3',
+      '3.002',
+    ],
+  ])(
+    'over a step, %s, a 60° V-bit: each ring has the room of those run before',
+    async (_name, features, places, width, diameter, flutes) => {
+      const vbit = { ...mill(diameter, flutes), name: `V-bit ${diameter}x60`, angle: deg('60') }
+      const p = await planOf(features, { mill: false, tools: [vbit] })
+      await vbitOnly(p)
+      await p.run('plan.operation.update', {
+        planOperationId: p.op().id,
+        passes: [{ params: { tipOffset: '0.3 mm' } }],
+      })
+      await p.generate()
+      const r = await checked(p, places, Number(width))
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      // at a rim the V-bit's middle runs over the hole, which counts as beside a wall here
+      expect(r.rings.passes + r.atWall.passes).toBeGreaterThan(0)
+      expect(Math.max(r.rings.body, r.atWall.body)).toBeLessThan(0.05)
+    },
+    60_000,
+  )
 
   // the plan always runs a chamfer in climb direction: the generator takes both
   it('conventional: each ring starts where the levels above made room', async () => {

@@ -750,7 +750,7 @@ interface RingsMade {
   readonly lost: number
   readonly noRoom: readonly (readonly Vec2[])[]
   readonly met: boolean
-  /** What the rings left, where they were made with the body clear. */
+  /** What the rings left, where they were made with the body clear: in the order of `groups`. */
   readonly room?: LevelRoom
 }
 
@@ -1092,6 +1092,8 @@ export function generateEdgeChamfer(
     const noRoom: Vec2[][] = []
     const room = (clear ? asksBody : asksRoom) ? roomFor(clear) : undefined
     let met = false
+    // where the ring asked before ends: rings are asked in the order they run
+    let end: Vec2 = [0, 0]
     for (const ring of levels.flat()) {
       const wallRun = grooveRunOf(input, ring)
       if (wallRun.isErr()) return Err(wallRun.unwrapErr())
@@ -1226,10 +1228,18 @@ export function generateEdgeChamfer(
         }
         return Ok({ segs, group })
       }
+      const wholes: { readonly run: Run; readonly made: Made }[] = []
       for (const run of runs) {
-        const whole = groupOf(run)
-        if (whole.isErr()) return Err(whole.unwrapErr())
-        let one = whole.unwrap()
+        const made = groupOf(run)
+        if (made.isErr()) return Err(made.unwrapErr())
+        wholes.push({ run, made: made.unwrap() })
+      }
+      const waiting = [...wholes]
+      const cut = new Map<Run, Made>()
+      while (waiting.length > 0) {
+        const next = room === undefined ? 0 : nearestStart(waiting, end)
+        const { run, made } = waiting.splice(next, 1)[0]!
+        let one = made
         if (
           room !== undefined &&
           !met &&
@@ -1238,7 +1248,7 @@ export function generateEdgeChamfer(
         ) {
           if (!clear) met = true
           else {
-            let cut: Made | undefined
+            let shorter: Made | undefined
             for (const spare of SPARES) {
               const short = shortened(
                 room,
@@ -1258,16 +1268,20 @@ export function generateEdgeChamfer(
               const now = next.unwrap()
               if (now.group !== undefined && !room.cut(movesOf(now.group))) continue
               noRoom.push(...short.left)
-              cut = now
+              shorter = now
               break
             }
-            if (cut === undefined) {
+            if (shorter === undefined) {
               noRoom.push(placesOf(run.segs))
               continue
             }
-            one = cut
+            one = shorter
           }
         }
+        cut.set(run, one)
+        if (room !== undefined && one.group !== undefined) end = groupEnd(one.group)
+      }
+      for (const one of clear ? cut.values() : wholes.flatMap(({ run }) => cut.get(run) ?? [])) {
         const { segs } = one
         if (one.unreached === true) {
           lost += segsLen(segs)
@@ -1307,7 +1321,7 @@ export function generateEdgeChamfer(
     asksBody && depth + spanZ(around!) - cuttingHeight(tool) > flutes + 1e-9
   const look = (): { readonly room: LevelRoom; readonly rubs: boolean } => {
     const room = roomFor(true)
-    const all = ringsNow.groups.flat()
+    const all = asRun(ringsNow.groups)
     return { room, rubs: !all.every((g) => room.cut(movesOf(g), flutes)) }
   }
   let left: LevelRoom | undefined
@@ -1329,6 +1343,9 @@ export function generateEdgeChamfer(
   }
   const { groups, did, unlifted, leftOut, lost, noRoom } = ringsNow
   left ??= ringsNow.room
+  // DF1396: rings made with the body clear run in the order asked: each needs the room the ones before
+  // it made
+  const inOrder = new Set(ringsNow.room === undefined ? [] : groups)
   if (noRoom.length > 0) reach!.leaveSharp(noRoom)
   // DF1344: straight stretches beside a wall nearer than the bevel is wide, from further in the hole
   const besideWalls =
@@ -1348,7 +1365,7 @@ export function generateEdgeChamfer(
     roomThere === undefined
       ? besideWalls
       : withRoom(besideWalls, (w) =>
-          roomThere.cut(
+          roomThere.copy().cut(
             w.depths.flatMap((d) => movesOf(wallGroup(w, op.onZ - d, st.direction))),
             flutes,
           ),
@@ -1378,7 +1395,7 @@ export function generateEdgeChamfer(
   for (const group of groups) {
     // patterns P3: hundreds of cells take a grid of the start points (no golden has that many)
     const index =
-      group.length > NEAREST_GRID_MIN
+      group.length > NEAREST_GRID_MIN && !inOrder.has(group)
         ? new NearestStarts(group.map((r) => itemsStart(r.items)))
         : undefined
     const left = index === undefined ? group : []
@@ -1389,12 +1406,7 @@ export function generateEdgeChamfer(
       let ring: Group
       if (index !== undefined) ring = group[index.take(here)]!
       else {
-        let best = 0
-        left.forEach((r, i) => {
-          if (dist(itemsStart(r.items), here) < dist(itemsStart(left[best]!.items), here) - 1e-12)
-            best = i
-        })
-        ring = left.splice(best, 1)[0]!
+        ring = left.splice(inOrder.has(group) ? 0 : nearestOf(left.map(startOf), here), 1)[0]!
       }
       // one `finish` pass for the one-ring chamfer (E1); rough and finish rings by kind (E4a)
       const k = single ? 'finish' : ring.kind
@@ -1931,6 +1943,48 @@ function reachedRuns(
 const spanZ = ({ runs }: ChamferEdges): number => {
   const zs = runs.flat().map((p) => p[2])
   return maxOf(zs) - minOf(zs)
+}
+
+const startOf = (g: Group): Vec2 => itemsStart(g.items)
+/** Which of `starts` is nearest `here`, the first of equal ones. */
+function nearestOf(starts: readonly Vec2[], here: Vec2): number {
+  let best = 0
+  starts.forEach((p, i) => {
+    if (dist(p, here) < dist(starts[best]!, here) - 1e-12) best = i
+  })
+  return best
+}
+
+/** The ring that runs next from `here`; one that cuts nothing at once. */
+function nearestStart(all: readonly { readonly made: Made }[], here: Vec2): number {
+  const none = all.findIndex((x) => x.made.group === undefined)
+  return none >= 0
+    ? none
+    : nearestOf(
+        all.map((x) => startOf(x.made.group!)),
+        here,
+      )
+}
+
+/** The rings of every group in the order they run. */
+function asRun(groups: readonly (readonly Group[])[]): Group[] {
+  let end: Vec2 = [0, 0]
+  return groups.flatMap((group) => {
+    const left = [...group]
+    return group.map(() => {
+      const next = left.splice(nearestOf(left.map(startOf), end), 1)[0]!
+      end = groupEnd(next)
+      return next
+    })
+  })
+}
+
+/** Where a ring as cut ends. */
+function groupEnd(g: Group): Vec2 {
+  const last = g.post?.at(-1)
+  if (last !== undefined) return segPoint(last.seg, 1)
+  const seg = g.items.findLast((x) => 'seg' in x)
+  return seg === undefined ? startOf(g) : segPoint(seg.seg, 1)
 }
 
 /** The stretches at walls whose way has room; those cut by one way share its start. */
