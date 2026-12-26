@@ -37,10 +37,19 @@ async function shortest(runs: readonly (() => unknown)[], rounds: number): Promi
   return best
 }
 
-/** How many units of the fixed workload `run` takes. */
+/**
+ * How many units of the fixed workload `run` takes. The units are timed in blocks of about half
+ * the run's length: a single short one finds a calm moment that a long run on a loaded machine
+ * does not.
+ */
 export async function timesUnit(run: () => unknown, rounds = 7): Promise<number> {
-  const [ms, one] = await shortest([run, unit], rounds)
-  return ms! / one!
+  const [first, one] = await shortest([run, unit], 1)
+  const units = Math.max(1, Math.round(first! / one! / 2))
+  const block = () => {
+    for (let k = 0; k < units; k++) unit()
+  }
+  const [ms, blockMs] = await shortest([run, block], rounds)
+  return ms! / (blockMs! / units)
 }
 
 /** How many times as long `large` takes as `small`. */

@@ -149,7 +149,7 @@ A test skips only when it **cannot run here** (a capability), always with a fixe
 - **No milliseconds.** A test counts work (calls of the 2D port), compares with a fixed workload run in turn with it (`timesUnit`, [`speed.ts`](../../src/shared/testing/speed.ts)), or compares a large job with a small one (`timesAsLong`: four times the cells may not take sixteen times as long). A slow or loaded machine changes both sides alike, and the shortest of several runs counts.
 - **Limits** are about three times the value measured when they were set, written behind each. They catch several times slower, not 30 %: that is what `npm run perf` is for.
 - **A limit that fails is reported and planned, never raised to make it pass.** A known one is marked `it.fails` with its id; the fix removes the mark, and forgetting it fails the test.
-- Keep each test under about a second on an idle machine.
+- Keep each test under about two seconds on an idle machine.
 
 ## Leftover worktrees and branches
 

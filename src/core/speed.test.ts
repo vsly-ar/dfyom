@@ -46,7 +46,8 @@ function counted(): { port: Region2dPort; calls: () => number } {
 }
 const log = (name: string, v: number) => console.log(`speed: ${name} ${v.toFixed(2)}`)
 
-describe('speed', () => {
+// the time limit of a test is for a hang only: on a loaded machine one takes ten times as long
+describe('speed', { timeout: 120_000 }, () => {
   it('a design command on the lid', async () => {
     const { port, calls } = counted()
     const { s, cutout } = await lid(port)
@@ -70,7 +71,7 @@ describe('speed', () => {
     log('lid command: 2D calls', work)
     log('lid command', units)
     expect(work).toBeLessThanOrEqual(30) // 22
-    expect(units).toBeLessThan(35) // 11–15
+    expect(units).toBeLessThan(35) // 8–14
   })
 
   it('a design command on a part with 100 clones', async () => {
@@ -97,7 +98,7 @@ describe('speed', () => {
     log('clones command: 2D calls', work)
     log('clones command', units)
     expect(work).toBeLessThanOrEqual(6) // 2: it does not grow with the clones
-    expect(units).toBeLessThan(35) // 11–15
+    expect(units).toBeLessThan(35) // 8–14
   })
 
   it('the cells of a pattern grow with their number', async () => {
@@ -121,7 +122,7 @@ describe('speed', () => {
     const more = large() / small()
     const times = await timesAsLong(large, small)
     log(`pattern ×${more.toFixed(1)}`, times)
-    expect(times).toBeLessThan(3 * more) // 0.5–0.8 × more
+    expect(times).toBeLessThan(3 * more) // 0.9–1 × more
   })
 
   // PF1 (docs/plans/alpha/performance.md): every cell at a wall is measured against every edge of
@@ -198,7 +199,7 @@ describe('speed', () => {
       3,
     )
     log('pocket', units)
-    expect(units).toBeLessThan(180) // 43–74
+    expect(units).toBeLessThan(150) // 49–51
   })
 
   it('what the Plan window asks after an edit', async () => {
@@ -213,9 +214,9 @@ describe('speed', () => {
       p.query('plan.operation.list')
       p.query('plan.warning.list')
       p.query('plan.stale.list')
-    }, 3)
+    }, 2)
     log('plan queries', units)
-    expect(units).toBeLessThan(250) // 51–101
+    expect(units).toBeLessThan(180) // 55–60
   })
 
   it('the stock model against the plain cut map', async () => {
@@ -245,7 +246,7 @@ describe('speed', () => {
     expect(analyseGcodeFile(text).prepared.refusalCount).toBe(0)
     const units = await timesUnit(() => analyseGcodeFile(text), 3)
     log('gCode file', units)
-    expect(units).toBeLessThan(170) // 52–62
+    expect(units).toBeLessThan(140) // 43–49
   })
 
   it('importing an SVG of 600 rounded rectangles', async () => {
@@ -259,6 +260,6 @@ describe('speed', () => {
       `viewBox="0 0 300 300">${rects.join('')}</svg>`
     const units = await timesUnit(() => importSvg(svg, { split: 'loop' }).unwrap(), 3)
     log('SVG', units)
-    expect(units).toBeLessThan(50) // 16–28
+    expect(units).toBeLessThan(50) // 12–16
   })
 })
