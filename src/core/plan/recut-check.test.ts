@@ -34,6 +34,11 @@ const ledge: Features = [
   pocket(3, rect(50, 30, 43, 40, 3)),
   pocket(5, rect(50, 30, 40, 20, 3), { on: 'pocket1.floor' }),
 ]
+/** A pocket's edge on a floor, the wall round it 4 mm off. */
+const walled: Features = [
+  pocket(3, rect(50, 30, 58, 38, 3)),
+  pocket(8, rect(50, 30, 50, 30, 3), { on: 'pocket1.floor' }),
+]
 const round: Features = [pocket(5, { kind: 'circle', center: ['50', '30'], diameter: '20' })]
 
 describe('the material check of a chamfer cut again (DF1314)', () => {
@@ -43,10 +48,25 @@ describe('the material check of a chamfer cut again (DF1314)', () => {
   ])(
     '%s: a V-bit too small for the metal above it is refused, as in a new plan',
     async (_, known) => {
-      const { p, full } = await widened(step, STEP, ['2', '3.2'], '6', { known })
+      const { p, full } = await widened(walled, ['pocket2', {}], ['2', '4'], '4', { known })
       expect(await exported(full)).toMatchObject({ refused: 'cutIntoMaterial' })
       expect(await exported(p)).toMatchObject({ refused: 'cutIntoMaterial' })
       expect(await found(p)).toEqual([['cutIntoMaterial', 'error', true]])
+    },
+    120_000,
+  )
+
+  // DF1396: a new bevel's levels end where the ones above made room. For the difference they do not
+  // know what the run cut, so that one is still refused
+  it.each([
+    ['for the difference: refused', true, { refused: 'cutIntoMaterial' }],
+    ['in full: exported', false, { warned: [] }],
+  ])(
+    'levels without room over a step, %s',
+    async (_, known, result) => {
+      const { p, full } = await widened(step, STEP, ['2', '3.2'], '6', { known })
+      expect(await exported(full)).toEqual({ warned: [] })
+      expect(await exported(p)).toMatchObject(result)
     },
     120_000,
   )

@@ -3,6 +3,8 @@
  * whether it goes into the part, and whether a rapid meets material (DF1342, DF1344).
  */
 import { chamferMill } from '../toolpath/testing/fixtures'
+import { cuttingHeight } from '../toolpath/material-check'
+import { samples, steps, type Heightmap } from '../toolpath/testing/oracles'
 import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
 import { expectOk } from '../../shared/testing/result'
 import type { planOf } from './left-out.fixture'
@@ -54,7 +56,10 @@ export function partTops({
 const cone = {
   'V-bit 3': chamferMill(3, 90, 0),
   'V-bit 4': chamferMill(4, 90, 0),
+  'V-bit 5': chamferMill(5, 90, 0),
   'V-bit 6': chamferMill(6, 90, 0),
+  'V-bit 3x60': chamferMill(3, 60, 0),
+  'V-bit 4x60': chamferMill(4, 60, 0),
 }
 export const cuts = (text: string): Sweep[] =>
   programCuts(text, {
@@ -123,9 +128,71 @@ const shifted = (sweep: Sweep, [x, y]: readonly [number, number]): Sweep => ({
   },
 })
 
+/** The body is read this far inside its radius (mm): a sliver at its rim is the sampling's. */
+const RIM = 0.03
+/** How deep a V-bit's body, all above its cone, stands in stock (mm), and in how many passes. */
+export interface Contact {
+  readonly body: number
+  readonly passes: number
+}
+
+/**
+ * The deepest a V-bit's body stands in the stock it is fed through: in the passes at a wall (their
+ * tip runs in the hole, off the edge), and in all others. From one rapid to the next is one pass.
+ */
+export function bodyIn(
+  before: Heightmap,
+  { tool, tp }: Sweep,
+  cell: number,
+  places: readonly Place[],
+): { readonly rings: Contact; readonly atWall: Contact } {
+  const none = { body: 0, passes: 0 }
+  if (tool.type !== 'chamferMill') return { rings: none, atWall: none }
+  const stock = Object.assign(Object.create(Object.getPrototypeOf(before) as object), before, {
+    z: before.z.slice(),
+  }) as Heightmap
+  const [R, h] = [tool.diameter / 2 - RIM, cuttingHeight(tool)]
+  const inHole = ([x, y]: readonly [number, number]): boolean => {
+    const off = (q: Place) => Math.hypot(x - q.at[0], y - q.at[1])
+    const q = places.reduce((a, b) => (off(b) < off(a) ? b : a))
+    return (x - q.at[0]) * q.into[0] + (y - q.at[1]) * q.into[1] < -0.05
+  }
+  const out = { rings: { ...none }, atWall: { ...none } }
+  let [most, longest, middle] = [0, 0, [0, 0] as readonly [number, number]]
+  const ends = () => {
+    if (longest > 0) {
+      const at = inHole(middle) ? out.atWall : out.rings
+      at.passes++
+      at.body = Math.max(at.body, most)
+    }
+    ;[most, longest] = [0, 0]
+  }
+  for (const s of steps(tp)) {
+    if (s.move.kind === 'rapid') {
+      ends()
+      continue
+    }
+    const all = samples(s, cell)
+    const [a, b] = [all[0]!, all.at(-1)!]
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (l > longest) [longest, middle] = [l, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]
+    for (const q of all) {
+      most = Math.max(most, stock.probeFlat(R, [q[0], q[1], q[2] + h]))
+      stock.stamp(tool, q)
+    }
+  }
+  ends()
+  return out
+}
+const deeper = (a: Contact, b: Contact): Contact => ({
+  body: Math.max(a.body, b.body),
+  passes: a.passes + b.passes,
+})
+
 /**
  * The programs of `p`'s setups run one after the other: the length (mm) of `places` whose bevel, `width`
- * wide, is not made, the rapids in material, and how deep it goes into the evaluated part (mm).
+ * wide, is not made, the rapids in material, how deep it goes into the evaluated part (mm), and
+ * how deep the V-bit's body stands in stock (mm; a cell's 0.1 mm across is what it can tell).
  */
 export async function checked(
   p: Awaited<ReturnType<typeof planOf>>,
@@ -136,10 +203,15 @@ export async function checked(
   const stock = sweptStock([], o)
   const plan = p.d.doc.plans[p.planId]!
   let rapidsInMaterial = 0
+  let rings: Contact = { body: 0, passes: 0 }
+  let atWall = rings
   for (const setup of plan.setups) {
     const { text } = expectOk(await p.exportedSetup(setup.id))
     const own = cuts(text).map((s) => shifted(s, zeroOf(plan, setup)))
     for (const sweep of own) {
+      const own = bodyIn(stock, sweep, CELL, places)
+      rings = deeper(rings, own.rings)
+      atWall = deeper(atWall, own.atWall)
       rapidsInMaterial += replay(stock, [sweep], o).rapidsInMaterial
     }
   }
@@ -166,5 +238,7 @@ export async function checked(
     at: sharp.map((q) => q.at),
     rapidsInMaterial,
     deepest,
+    rings,
+    atWall,
   }
 }

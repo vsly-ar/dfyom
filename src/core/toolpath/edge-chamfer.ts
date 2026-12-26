@@ -77,6 +77,7 @@ import {
   flankSteps,
   contourHit,
   flankPositions,
+  fluteAboveCone,
   levelDepths,
   ringStep,
   recessDrop,
@@ -114,6 +115,8 @@ import {
   type ReachTool,
   type TipStand,
 } from './edge-reach'
+import { cuttingHeight } from './material-check'
+import { LevelRoom } from './level-room'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { moveEnd } from './stats'
 import {
@@ -738,6 +741,26 @@ interface Run {
   readonly line?: number
 }
 
+/** What the rings of a bevel cut and leave (`met`: the body of one meets metal, DF1396). */
+interface RingsMade {
+  readonly groups: Group[][]
+  readonly did: readonly Did[]
+  readonly unlifted: readonly Vec2[]
+  readonly leftOut: Vec2[][]
+  readonly lost: number
+  readonly noRoom: readonly (readonly Vec2[])[]
+  readonly met: boolean
+  /** What the rings left, where they were made with the body clear: in the order of `groups`. */
+  readonly room?: LevelRoom
+}
+
+/** A run as cut (`group`), or why not: a wall in its way (`unreached`), else it cuts nothing. */
+interface Made {
+  readonly segs: readonly Seg[]
+  readonly group?: Group
+  readonly unreached?: true
+}
+
 /** A lift at a corner (E4a): from the ring's point along the bisector to `crease`, up to `top`. */
 interface Lift {
   readonly crease: Vec2
@@ -951,171 +974,381 @@ export function generateEdgeChamfer(
   const highest = reach === undefined || reach.top < op.onZ + SAME_LEVEL ? op.onZ : reach.top
   const retract = highest + heights.retractHeight
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
+  /** One ring as cut, from over its start (`stay`: from where the ring before ended); its end. */
+  const cutRing = (
+    b: MoveBuilder,
+    ring: Group,
+    stay?: { readonly at: Vec2; readonly z: number },
+  ): Vec2 => {
+    const start = itemsStart(ring.items)
+    // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
+    // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
+    // EB3d: a ramp in starts at the face and runs down along the edge to the run
+    const first = ring.pre?.[0]
+    const from = first === undefined ? start : segPoint(first.seg, 0)
+    const down = ring.entry ?? from
+    if (stay !== undefined) {
+      // over to the air at the depth just cut, then down; or up out of the cut first
+      if (ring.z < stay.z) b.line(at(down, stay.z), cutting.feedRate, 'link')
+      else b.line(at(stay.at, ring.z), cutting.plungeRate, 'link')
+    } else {
+      b.rapid(at(down, heights.clearanceHeight), 'traverse')
+      b.rapid(at(down, retract), 'approach')
+    }
+    if (stay === undefined || ring.z < stay.z)
+      b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
+    if (ring.entry !== undefined && first !== undefined)
+      b.line(at(from, first.z0), cutting.feedRate, 'leadIn')
+    for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
+    if (ring.entry !== undefined || stay !== undefined)
+      b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
+    let p = start
+    for (const it of ring.items) {
+      if ('seg' in it) {
+        for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate, 'cut')
+        p = segPoint(it.seg, 1)
+        continue
+      }
+      // the corner lift: along the bisector to the crease, up it to the face, back (all `cut`)
+      b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+      b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
+      b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+      b.line(at(p, ring.z), cutting.feedRate, 'cut')
+    }
+    // EB3d: a ramp out along the edge up to the face
+    for (const s of ring.post ?? []) {
+      b.seg(s, cutting.feedRate, 'cut')
+      p = segPoint(s.seg, 1)
+    }
+    return p
+  }
   const b = new MoveBuilder()
   let kind: PassKind | undefined
   let here: Vec2 = [0, 0]
-  // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
-  const groups: Group[][] = []
-  // RE7: what no way in from the air reaches (mm)
-  let lost = 0
-  // DF1167: what each ring really cut, and the corners left without their lift
-  const did: Did[] = []
-  const unlifted: Vec2[] = []
-  // DF1407: where it stays sharp beside what `reach` tells
-  const leftOut: Vec2[][] = []
   const fades = rough === undefined && fillet === undefined
   // DF1341: in levels the rings on the way go on past the end of a stretch too: the shank of the
   // level below passes there
   const inLevels = levels.length > 1 && !bySide
-  for (const ring of levels.flat()) {
-    const wallRun = grooveRunOf(input, ring)
-    if (wallRun.isErr()) return Err(wallRun.unwrapErr())
-    const rings =
-      stock || groove !== undefined
-        ? Ok([])
-        : ring.offset === tip / 2
-          ? loops
-          : edgeChamferRings(op, ring.offset, port)
-    if (rings.isErr()) return Err(rings.unwrapErr())
-    const z = op.onZ - ring.depth
-    const lifts = (ring.bevel ? corners : [])
-      .map((c) => liftAt(c, ring, op.width, tip / 2))
-      .filter((l) => {
-        // RE7: a corner whose lift would touch a wall stays round, the rest of the edge is cut
-        const free = reach?.liftClear(l.lift.crease, l.lift.top, ring.depth) !== false
-        if (!free) {
-          lost += dist(l.lift.crease, l.lift.top)
-          unlifted.push(l.lift.top)
-          leftOut.push([l.lift.top])
-        }
-        return free
-      })
-    const group: Group[] = []
-    const whole: Run[] =
-      groove !== undefined
-        ? [wallRun.unwrap() ?? []].flat()
-        : stock
-          ? stockRuns(op, ring.offset, runOut, held.unwrap())
-          : sideEnds !== undefined
-            ? rings
-                .unwrap()
-                .filter((x) => x.length > 0)
-                .flatMap((r) =>
-                  rough !== undefined
-                    ? roughSideRuns(
-                        r,
-                        (p) => keepIn(p, box) && keep!(p),
-                        edges,
-                        sideEnds,
-                        tip / 2,
-                        ring.offset,
-                        skip,
-                      )
-                    : sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
-                        offset: ring.offset,
-                        runOut,
-                        z,
-                        // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
-                        depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
-                      }),
-                )
-            : rings
-                .unwrap()
-                .filter((x) => x.length > 0)
-                .flatMap((r) => runsOf(r, box, keep, skip))
-    const runs =
-      reach === undefined
-        ? whole
-        : whole
-            .flatMap((r) => {
-              // a ring inside starts its run-out so far before the corner
-              const clear = tool.diameter / 2 + Math.max(0, tip / 2 - ring.offset)
-              const short = shortRunOuts(reach, r, ring.depth, clear)
-              const airEnds = [r.airIn === true, r.airOut === true] as const
-              const fade = fades && (ring.bevel || inLevels)
-              return reachedRuns(reach, short, ring, fade, op.onZ, airEnds)
-            })
-            .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
-    const cutNow: Seg[] = []
-    const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
-    for (const run of runs) {
-      const climb = st.direction === 'climb'
-      const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
-      const rampIn = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
-      const post = climb ? run.post : run.pre === undefined ? undefined : reverse3(run.pre)
-      const way = run.closed ? startAtLongest(segs) : segs
-      const items = withLifts(way, lifts)
-      let pre =
-        groove === undefined || run.airIn === true
-          ? rampIn
-          : grooveEntry(way, rampIn, z, op.onZ, groove.rampAngle)
-      // DF1341: a way in that starts below the face in the material steps in from the air
-      let preEntry: Vec2 | undefined
-      const deep = pre?.[0]
-      const inside = groove === undefined && ring.offset < tip / 2 - 1e-9 && run.airIn !== true
-      if (inLevels && inside && deep !== undefined && deep.z0 < op.onZ - 1e-6) {
-        const from = segPoint(deep.seg, 0)
-        preEntry = nearestOn(airRings, from)
-        const depth = op.onZ - deep.z0
-        if (preEntry !== undefined && reach?.clear(preEntry, from, depth, run.line!) === false)
-          pre = preEntry = undefined
-      }
-      // EB3b: a stock run starting past a corner starts in the air: no step in. EB3d: nor does a
-      // run-out past a convex corner or a ramp in from the face
-      const airStart =
-        inAir(itemsStart(items)) || (climb ? run.airIn : run.airOut) === true || pre !== undefined
-      const entry =
-        ring.offset < tip / 2 - 1e-9 && !airStart
-          ? nearestOn(airRings, itemsStart(items))
-          : preEntry
-      // RE7: the way in from the air may not enter the part either
-      if (entry !== undefined && entry !== preEntry && reach !== undefined) {
-        const start = itemsStart(items)
-        if (!reach.clear(entry, start, ring.depth, run.line!)) {
-          if (ring.bevel) {
-            lost += segsLen(segs)
-            leftOut.push([segPoint(segs[0]!, 0), segPoint(segs.at(-1)!, 1)])
+  // DF1396: whether the levels above a ring make room for the V-bit's body. Asked where stretches
+  // end beside material and this V-bit runs every ring its bevel needs; whole loops have no
+  // such ends
+  const asksBody =
+    around !== undefined &&
+    reach !== undefined &&
+    reach.sharp > 0 &&
+    fades &&
+    inLevels &&
+    groove === undefined &&
+    // after an end mill: only where the V-bit still runs every ring, so no metal is taken for gone
+    (st.roughed === undefined || all.flat().length === levels.flat().length)
+  // the material check's own question; a recut's rings and roughed ones stay as they are for it
+  const asksRoom = asksBody && input.material === undefined && st.roughed === undefined
+  // DF1412: a recut's old bevel is gone but near the ends, where all its rings run again
+  const oldDepth = op.onZ - (input.material?.top ?? op.onZ)
+  const gone = (p: Vec2, d: number): number =>
+    oldDepth > 0 && partly?.near(p) !== true
+      ? Math.max(0, oldDepth - d / Math.tan((op.angle * Math.PI) / 360))
+      : 0
+  const newRoom = (clear: boolean) =>
+    new LevelRoom(
+      tool,
+      around!,
+      { width: op.width, depth: loopChamferDepth(op) },
+      (p) => reach!.beside(p),
+      clear,
+      gone,
+    )
+  let fine: LevelRoom | undefined
+  /** The bevel's metal before its first ring; `clear`: read finely, made once. */
+  const roomFor = (clear: boolean): LevelRoom =>
+    clear ? (fine ??= newRoom(true)).copy() : newRoom(false)
+  /** A ring's fed moves at the heights of its edge. */
+  const movesOf = (ring: Group): Move[] => {
+    const own = new MoveBuilder()
+    own.pass(ring.kind)
+    cutRing(own, ring)
+    return besideEdges(
+      own.build(),
+      reach!,
+      [{ from: 0, line: ring.line }],
+      op.onZ,
+    )[0]!.moves.slice()
+  }
+  /**
+   * The rings of every level; `clear`: each ends where the ones before it leave the V-bit's whole
+   * body room, undefined when one cannot (a slope); `drop`: that one is left out instead.
+   */
+  const ringsMade = (clear: boolean, drop = false): AppResult<RingsMade | undefined> => {
+    // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
+    const groups: Group[][] = []
+    // RE7: what no way in from the air reaches (mm)
+    let lost = 0
+    // DF1167: what each ring really cut, and the corners left without their lift
+    const did: Did[] = []
+    const unlifted: Vec2[] = []
+    // DF1407: where it stays sharp beside what `reach` tells
+    const leftOut: Vec2[][] = []
+    // DF1396: the places of rings that found no room
+    const noRoom: Vec2[][] = []
+    const room = (clear ? asksBody : asksRoom) ? roomFor(clear) : undefined
+    let met = false
+    // where the ring asked before ends: rings are asked in the order they run
+    let end: Vec2 = [0, 0]
+    for (const ring of levels.flat()) {
+      const wallRun = grooveRunOf(input, ring)
+      if (wallRun.isErr()) return Err(wallRun.unwrapErr())
+      const rings =
+        stock || groove !== undefined
+          ? Ok([])
+          : ring.offset === tip / 2
+            ? loops
+            : edgeChamferRings(op, ring.offset, port)
+      if (rings.isErr()) return Err(rings.unwrapErr())
+      const z = op.onZ - ring.depth
+      const lifts = (ring.bevel ? corners : [])
+        .map((c) => liftAt(c, ring, op.width, tip / 2))
+        .filter((l) => {
+          // RE7: a corner whose lift would touch a wall stays round, the rest of the edge is cut
+          const free = reach?.liftClear(l.lift.crease, l.lift.top, ring.depth) !== false
+          if (!free) {
+            lost += dist(l.lift.crease, l.lift.top)
+            unlifted.push(l.lift.top)
+            leftOut.push([l.lift.top])
           }
-          continue
+          return free
+        })
+      const group: Group[] = []
+      const whole: Run[] =
+        groove !== undefined
+          ? [wallRun.unwrap() ?? []].flat()
+          : stock
+            ? stockRuns(op, ring.offset, runOut, held.unwrap())
+            : sideEnds !== undefined
+              ? rings
+                  .unwrap()
+                  .filter((x) => x.length > 0)
+                  .flatMap((r) =>
+                    rough !== undefined
+                      ? roughSideRuns(
+                          r,
+                          (p) => keepIn(p, box) && keep!(p),
+                          edges,
+                          sideEnds,
+                          tip / 2,
+                          ring.offset,
+                          skip,
+                        )
+                      : sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
+                          offset: ring.offset,
+                          runOut,
+                          z,
+                          // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
+                          depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
+                        }),
+                  )
+              : rings
+                  .unwrap()
+                  .filter((x) => x.length > 0)
+                  .flatMap((r) => runsOf(r, box, keep, skip))
+      const runs =
+        reach === undefined
+          ? whole
+          : whole
+              .flatMap((r) => {
+                // a ring inside starts its run-out so far before the corner
+                const clear = tool.diameter / 2 + Math.max(0, tip / 2 - ring.offset)
+                const short = shortRunOuts(reach, r, ring.depth, clear)
+                const airEnds = [r.airIn === true, r.airOut === true] as const
+                const fade = fades && (ring.bevel || inLevels)
+                return reachedRuns(reach, short, ring, fade, op.onZ, airEnds)
+              })
+              .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
+      const cutNow: Seg[] = []
+      const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
+      const groupOf = (run: Run): AppResult<Made> => {
+        const climb = st.direction === 'climb'
+        const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
+        const rampIn = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
+        const post = climb ? run.post : run.pre === undefined ? undefined : reverse3(run.pre)
+        const way = run.closed ? startAtLongest(segs) : segs
+        const items = withLifts(way, lifts)
+        let pre =
+          groove === undefined || run.airIn === true
+            ? rampIn
+            : grooveEntry(way, rampIn, z, op.onZ, groove.rampAngle)
+        // DF1341: a way in that starts below the face in the material steps in from the air
+        let preEntry: Vec2 | undefined
+        const deep = pre?.[0]
+        const inside = groove === undefined && ring.offset < tip / 2 - 1e-9 && run.airIn !== true
+        if (inLevels && inside && deep !== undefined && deep.z0 < op.onZ - 1e-6) {
+          const from = segPoint(deep.seg, 0)
+          preEntry = nearestOn(airRings, from)
+          const depth = op.onZ - deep.z0
+          if (preEntry !== undefined && reach?.clear(preEntry, from, depth, run.line!) === false)
+            pre = preEntry = undefined
         }
+        // EB3b: a stock run starting past a corner starts in the air: no step in. EB3d: nor does a
+        // run-out past a convex corner or a ramp in from the face
+        const airStart =
+          inAir(itemsStart(items)) || (climb ? run.airIn : run.airOut) === true || pre !== undefined
+        const entry =
+          ring.offset < tip / 2 - 1e-9 && !airStart
+            ? nearestOn(airRings, itemsStart(items))
+            : preEntry
+        // RE7: the way in from the air may not enter the part either
+        if (entry !== undefined && entry !== preEntry && reach !== undefined) {
+          const start = itemsStart(items)
+          if (!reach.clear(entry, start, ring.depth, run.line!)) {
+            return Ok(ring.bevel ? { segs, unreached: true } : { segs })
+          }
+        }
+        // DF1123: single sides: where the end mill has no air beside it, the V-bit cuts alone
+        if (
+          rough !== undefined &&
+          (sideEnds !== undefined || (reach !== undefined && reach.sharp >= LEAST_SHARP)) &&
+          !steppedInto(entry, items, tip, ring)
+        )
+          return Ok({ segs })
+        // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
+        // only far off (another loop, a narrow neck) would drag the end mill through material
+        if (rough !== undefined && !airStart && !steppedInto(entry, items, tip, ring)) {
+          const refused = noRoughAir(input, tool.diameter)
+          if (refused.isErr()) return Err(refused.unwrapErr())
+        }
+        const group: Group = {
+          items,
+          kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
+          z,
+          closed: run.closed,
+          offset: ring.offset,
+          ...(entry === undefined ? {} : { entry }),
+          ...(pre === undefined ? {} : { pre }),
+          ...(post === undefined ? {} : { post }),
+          ...(run.line === undefined ? {} : { line: run.line }),
+        }
+        return Ok({ segs, group })
       }
-      // DF1123: single sides: where the end mill has no air beside it, the V-bit cuts alone
-      if (
-        rough !== undefined &&
-        (sideEnds !== undefined || (reach !== undefined && reach.sharp >= LEAST_SHARP)) &&
-        !steppedInto(entry, items, tip, ring)
-      )
-        continue
-      // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
-      // only far off (another loop, a narrow neck) would drag the end mill through material
-      if (rough !== undefined && !airStart && !steppedInto(entry, items, tip, ring)) {
-        const refused = noRoughAir(input, tool.diameter)
-        if (refused.isErr()) return Err(refused.unwrapErr())
+      const wholes: { readonly run: Run; readonly made: Made }[] = []
+      for (const run of runs) {
+        const made = groupOf(run)
+        if (made.isErr()) return Err(made.unwrapErr())
+        wholes.push({ run, made: made.unwrap() })
       }
-      cutNow.push(...segs)
-      group.push({
-        items,
-        kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
-        z,
-        closed: run.closed,
-        offset: ring.offset,
-        ...(entry === undefined ? {} : { entry }),
-        ...(pre === undefined ? {} : { pre }),
-        ...(post === undefined ? {} : { post }),
-        ...(run.line === undefined ? {} : { line: run.line }),
+      const waiting = [...wholes]
+      const cut = new Map<Run, Made>()
+      while (waiting.length > 0) {
+        const next = room === undefined ? 0 : nearestStart(waiting, end)
+        const { run, made } = waiting.splice(next, 1)[0]!
+        let one = made
+        if (
+          room !== undefined &&
+          !met &&
+          one.group !== undefined &&
+          !room.cut(movesOf(one.group))
+        ) {
+          if (!clear) met = true
+          else {
+            let shorter: Made | undefined
+            for (const spare of SPARES) {
+              const short = shortened(
+                room,
+                reach!,
+                run,
+                ring,
+                op.onZ,
+                airRings,
+                st.direction,
+                tip,
+                spare,
+              )
+              if (short === undefined && !drop) return Ok(undefined)
+              if (short?.run === undefined) break
+              const next = groupOf(short.run)
+              if (next.isErr()) return Err(next.unwrapErr())
+              const now = next.unwrap()
+              if (now.group !== undefined && !room.cut(movesOf(now.group))) continue
+              noRoom.push(...short.left)
+              shorter = now
+              break
+            }
+            if (shorter === undefined) {
+              noRoom.push(placesOf(run.segs))
+              continue
+            }
+            one = shorter
+          }
+        }
+        cut.set(run, one)
+        if (room !== undefined && one.group !== undefined) end = groupEnd(one.group)
+      }
+      for (const one of clear ? cut.values() : wholes.flatMap(({ run }) => cut.get(run) ?? [])) {
+        const { segs } = one
+        if (one.unreached === true) {
+          lost += segsLen(segs)
+          leftOut.push([segPoint(segs[0]!, 0), segPoint(segs.at(-1)!, 1)])
+        }
+        if (one.group === undefined) continue
+        cutNow.push(...segs)
+        group.push(one.group)
+      }
+      // DF1299: a groove too short for this ring
+      if (groove !== undefined && ring.bevel && whole.length === 0) lost = reach?.length ?? 0
+      groups.push(group)
+      did.push({
+        segs: cutNow,
+        whole: loopsOf > 0 && group.length === loopsOf && group.every((g) => g.closed),
+        ...(partly?.rings.has(ring) === true ? { only: partly.near } : {}),
       })
     }
-    // DF1299: a groove too short for this ring
-    if (groove !== undefined && ring.bevel && whole.length === 0) lost = reach?.length ?? 0
-    groups.push(group)
-    did.push({
-      segs: cutNow,
-      whole: loopsOf > 0 && group.length === loopsOf && group.every((g) => g.closed),
-      ...(partly?.rings.has(ring) === true ? { only: partly.near } : {}),
+    return Ok({
+      groups,
+      did,
+      unlifted,
+      leftOut,
+      lost,
+      noRoom,
+      met,
+      ...(clear && room !== undefined ? { room } : {}),
     })
   }
+  const asMade = ringsMade(false)
+  if (asMade.isErr()) return Err(asMade.unwrapErr())
+  let ringsNow = asMade.unwrap()!
+  // DF1412: above its cone the V-bit cuts with its listed flutes only. Where metal could stand higher
+  // beside a tip this deep, the rings are asked with the whole body
+  const flutes = fluteAboveCone(cone, op.angle)
+  const outreached = (depth: number) =>
+    asksBody && depth + spanZ(around!) - cuttingHeight(tool) > flutes + 1e-9
+  const look = (): { readonly room: LevelRoom; readonly rubs: boolean } => {
+    const room = roomFor(true)
+    const all = asRun(ringsNow.groups)
+    return { room, rubs: !all.every((g) => room.cut(movesOf(g), flutes)) }
+  }
+  let left: LevelRoom | undefined
+  if (!ringsNow.met && outreached(maxOf(levels.flat().map((r) => r.depth)))) {
+    const { room, rubs } = look()
+    if (!rubs) left = room
+    else {
+      const again = ringsMade(true, true)
+      if (again.isErr()) return Err(again.unwrapErr())
+      ringsNow = again.unwrap()!
+    }
+  }
+  if (ringsNow.met) {
+    // DF1396: the material check would refuse these: all are made again with the body clear. Where
+    // that cannot be they stay as they are, for the check to refuse
+    const again = ringsMade(true)
+    if (again.isErr()) return Err(again.unwrapErr())
+    ringsNow = again.unwrap() ?? ringsNow
+  }
+  const { groups, did, unlifted, leftOut, lost, noRoom } = ringsNow
+  left ??= ringsNow.room
+  // DF1396: rings made with the body clear run in the order asked: each needs the room the ones before
+  // it made
+  const inOrder = new Set(ringsNow.room === undefined ? [] : groups)
+  if (noRoom.length > 0) reach!.leaveSharp(noRoom)
   // DF1344: straight stretches beside a wall nearer than the bevel is wide, from further in the hole
-  const atWalls =
+  const besideWalls =
     reach !== undefined &&
     around !== undefined &&
     st.atWall !== undefined &&
@@ -1124,6 +1357,19 @@ export function generateEdgeChamfer(
     groove === undefined
       ? bevelsAtWalls(around, reach, op, cone, st.atWall, (p) => spots.left?.(p) === true)
       : []
+  // DF1396, DF1412: only where the listed flutes reach all that stands there
+  if (left === undefined && outreached(maxOf([0, ...besideWalls.flatMap((w) => w.depths)])))
+    left = look().room
+  const roomThere = left
+  const atWalls =
+    roomThere === undefined
+      ? besideWalls
+      : withRoom(besideWalls, (w) =>
+          roomThere.copy().cut(
+            w.depths.flatMap((d) => movesOf(wallGroup(w, op.onZ - d, st.direction))),
+            flutes,
+          ),
+        )
   for (let k = 0; k < maxOf([0, ...atWalls.map((w) => w.depths.length)]); k++)
     groups.push(
       atWalls.flatMap((w): Group[] =>
@@ -1149,7 +1395,7 @@ export function generateEdgeChamfer(
   for (const group of groups) {
     // patterns P3: hundreds of cells take a grid of the start points (no golden has that many)
     const index =
-      group.length > NEAREST_GRID_MIN
+      group.length > NEAREST_GRID_MIN && !inOrder.has(group)
         ? new NearestStarts(group.map((r) => itemsStart(r.items)))
         : undefined
     const left = index === undefined ? group : []
@@ -1160,12 +1406,7 @@ export function generateEdgeChamfer(
       let ring: Group
       if (index !== undefined) ring = group[index.take(here)]!
       else {
-        let best = 0
-        left.forEach((r, i) => {
-          if (dist(itemsStart(r.items), here) < dist(itemsStart(left[best]!.items), here) - 1e-12)
-            best = i
-        })
-        ring = left.splice(best, 1)[0]!
+        ring = left.splice(inOrder.has(group) ? 0 : nearestOf(left.map(startOf), here), 1)[0]!
       }
       // one `finish` pass for the one-ring chamfer (E1); rough and finish rings by kind (E4a)
       const k = single ? 'finish' : ring.kind
@@ -1174,45 +1415,7 @@ export function generateEdgeChamfer(
       if (before !== undefined && !stay) b.rapid(at(here, heights.clearanceHeight), 'retract')
       if (k !== kind) b.pass((kind = k))
       if (reach !== undefined) beside.push({ from: b.count, line: ring.line })
-      // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
-      // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
-      // EB3d: a ramp in starts at the face and runs down along the edge to the run
-      const first = ring.pre?.[0]
-      const from = first === undefined ? start : segPoint(first.seg, 0)
-      const down = ring.entry ?? from
-      if (stay) {
-        // over to the air at the depth just cut, then down; or up out of the cut first
-        if (ring.z < before!.z) b.line(at(down, before!.z), cutting.feedRate, 'link')
-        else b.line(at(here, ring.z), cutting.plungeRate, 'link')
-      } else {
-        b.rapid(at(down, heights.clearanceHeight), 'traverse')
-        b.rapid(at(down, retract), 'approach')
-      }
-      if (!stay || ring.z < before!.z)
-        b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
-      if (ring.entry !== undefined && first !== undefined)
-        b.line(at(from, first.z0), cutting.feedRate, 'leadIn')
-      for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
-      if (ring.entry !== undefined || stay) b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
-      let p = start
-      for (const it of ring.items) {
-        if ('seg' in it) {
-          for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate, 'cut')
-          p = segPoint(it.seg, 1)
-          continue
-        }
-        // the corner lift: along the bisector to the crease, up it to the face, back (all `cut`)
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
-        b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
-        b.line(at(p, ring.z), cutting.feedRate, 'cut')
-      }
-      // EB3d: a ramp out along the edge up to the face
-      for (const s of ring.post ?? []) {
-        b.seg(s, cutting.feedRate, 'cut')
-        p = segPoint(s.seg, 1)
-      }
-      here = p
+      here = cutRing(b, ring, stay ? { at: here, z: before!.z } : undefined)
       before = ring
       done++
     }
@@ -1734,6 +1937,120 @@ function reachedRuns(
         ...(whole[1] && run.airOut === true ? { airOut: true } : {}),
       }
     })
+}
+
+/** How much higher one place of the edges is than another (mm). */
+const spanZ = ({ runs }: ChamferEdges): number => {
+  const zs = runs.flat().map((p) => p[2])
+  return maxOf(zs) - minOf(zs)
+}
+
+const startOf = (g: Group): Vec2 => itemsStart(g.items)
+/** Which of `starts` is nearest `here`, the first of equal ones. */
+function nearestOf(starts: readonly Vec2[], here: Vec2): number {
+  let best = 0
+  starts.forEach((p, i) => {
+    if (dist(p, here) < dist(starts[best]!, here) - 1e-12) best = i
+  })
+  return best
+}
+
+/** The ring that runs next from `here`; one that cuts nothing at once. */
+function nearestStart(all: readonly { readonly made: Made }[], here: Vec2): number {
+  const none = all.findIndex((x) => x.made.group === undefined)
+  return none >= 0
+    ? none
+    : nearestOf(
+        all.map((x) => startOf(x.made.group!)),
+        here,
+      )
+}
+
+/** The rings of every group in the order they run. */
+function asRun(groups: readonly (readonly Group[])[]): Group[] {
+  let end: Vec2 = [0, 0]
+  return groups.flatMap((group) => {
+    const left = [...group]
+    return group.map(() => {
+      const next = left.splice(nearestOf(left.map(startOf), end), 1)[0]!
+      end = groupEnd(next)
+      return next
+    })
+  })
+}
+
+/** Where a ring as cut ends. */
+function groupEnd(g: Group): Vec2 {
+  const last = g.post?.at(-1)
+  if (last !== undefined) return segPoint(last.seg, 1)
+  const seg = g.items.findLast((x) => 'seg' in x)
+  return seg === undefined ? startOf(g) : segPoint(seg.seg, 1)
+}
+
+/** The stretches at walls whose way has room; those cut by one way share its start. */
+function withRoom(
+  all: readonly WallStretch[],
+  clear: (w: WallStretch) => boolean,
+): readonly WallStretch[] {
+  const ways = new Set(all.filter((w) => w.depths.length > 0 && clear(w)).map((w) => w.from))
+  return all.filter((w) => ways.has(w.from))
+}
+
+/**
+ * How much sooner than its places ask a ring ends (mm), the first that has room: its ramps and its
+ * way in are read a little lower as moves than as places along it.
+ */
+const SPARES = [0, 0.2, 0.5, 1, 2]
+
+/** Places along `segs`, a tenth of a millimetre apart. */
+const placesOf = (segs: readonly Seg[]): Vec2[] =>
+  segs.flatMap((s) => {
+    const n = Math.max(1, Math.ceil(segLength(s) / 0.1))
+    return Array.from({ length: n + 1 }, (_, i) => segPoint(s, i / n))
+  })
+
+/**
+ * DF1396: `run` as far as the levels above cleared the way of the V-bit's body, and the places along
+ * it that are lost (`run` undefined: all of it). Undefined beside a slope and for a whole loop.
+ */
+function shortened(
+  room: LevelRoom,
+  reach: EdgeReach,
+  run: Run,
+  ring: EdgeChamferRing,
+  onZ: number,
+  airRings: readonly (readonly Seg[])[],
+  direction: CutDirection,
+  tip: number,
+  spare: number,
+): { readonly run: Run | undefined; readonly left: Vec2[][] } | undefined {
+  const { line } = run
+  if (line === undefined || run.closed || reach.sloped(line)) return undefined
+  const inside = ring.offset < tip / 2 - 1e-9
+  const { way, left } = room.fit(
+    { pre: run.pre ?? [], core: flat(run.segs, onZ - ring.depth), post: run.post ?? [] },
+    (p) => reach.heightAt(p, line) - onZ,
+    (p) => (inside ? nearestOn(airRings, p) : undefined),
+    direction !== 'climb',
+    spare,
+  )
+  if (way === undefined) return { run: undefined, left }
+  const { pre: _pre, post: _post, airIn, airOut, ...rest } = run
+  const ends = (i: 0 | 1) => {
+    const [a, b] = [run.segs, way.core.map((x) => x.seg)].map((x) => segPoint(x.at(-i)!, i))
+    return dist(a!, b!) < 1e-6
+  }
+  return {
+    run: {
+      ...rest,
+      segs: way.core.map((x) => x.seg),
+      ...(way.pre.length === 0 ? {} : { pre: way.pre }),
+      ...(way.post.length === 0 ? {} : { post: way.post }),
+      ...(airIn === true && ends(0) ? { airIn } : {}),
+      ...(airOut === true && ends(1) ? { airOut } : {}),
+    },
+    left,
+  }
 }
 
 /**
