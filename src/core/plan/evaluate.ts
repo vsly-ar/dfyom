@@ -5,6 +5,7 @@
  */
 import { flooredPlanOperation } from './passes/floor-tool'
 import { neighbourSlotFindings } from './neighbour-findings'
+import { planeNeighbourFindings } from './plane-neighbours'
 import { None, Option, Some } from '../../shared/result'
 import { partIssueText } from '../design/issue-text'
 import { chamferEdge } from '../design/geometry-input'
@@ -1192,6 +1193,8 @@ function findingsOf(
   out.push(...tilingFindings(plan, { port, toolRadius: (id) => radius.get(id) }))
   // FR5 (DF871): outlines side by side
   out.push(...neighbourSlotFindings(plan, evaluated, port))
+  // DF1452: a cut on a user plane into another part on the stock
+  out.push(...planeNeighbourFindings(plan, port))
   // DF135 C1: docs/modes/cut-state.md#setups-and-work-zero
   out.push(...cutFindings(plan))
   const stock = plan.dto.snapshots.find((x) => x.id === plan.dto.design.part.stock)
