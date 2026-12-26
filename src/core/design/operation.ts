@@ -843,6 +843,20 @@ export function fieldContext(kind: FieldKind, units: UnitSystem): ParseContext {
   return { kind, defaultUnit: units === 'mm' ? 'mm' : 'in' }
 }
 
+/**
+ * UXD-02: the tab thickness (mm) a new profile or Line starts with: the default, in stock under
+ * 3 mm / 3/32" two thirds of it, rounded down. `extent`: the stock along the cut (mm).
+ * Doc: docs/modes/design.md#profile-with-tabs
+ */
+export function defaultTabThickness(units: UnitSystem, extent: number): number {
+  const [size, step] = units === 'inch' ? [25.4 / 16, 25.4 / 128] : [2, 0.1]
+  const room = (extent * 2) / 3
+  if (room > size - 1e-6) return size
+  const n = Math.floor(room / step + 1e-6)
+  // stock thinner than a step: unrounded, still less than all of it
+  return n < 1 ? Number(room.toPrecision(3)) : units === 'inch' ? n * step : n / 10
+}
+
 /** design.md defaults: metric / inch source as entered. */
 export const DEFAULTS = {
   facingDepth: { mm: '0.5 mm', inch: '1/64"' },

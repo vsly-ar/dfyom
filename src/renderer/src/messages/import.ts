@@ -200,7 +200,7 @@ export const importMessages = {
       face: 'Face',
       depth: 'Depth',
       radius: 'Min. inside radius',
-      overcut: 'Cuts into model',
+      overcut: 'Overcut',
     },
     /** What a row would take of the model: a tenth only where it says something. */
     overcut: (mm3: number) => `${mm3 < 10 ? mm3.toFixed(1) : count(Math.round(mm3))} mm³`,
@@ -245,6 +245,8 @@ export const importMessages = {
     adding: 'Adding…',
     /** DF591: the preview on the part. */
     previewing: 'Previewing…',
+    rowRefused: (row: string, why: string | undefined) =>
+      why === undefined ? `${row} was refused.` : `${row}: ${why}.`,
     previewFailed: 'The suggestions could not be previewed.',
     previewKept: 'Preview kept · another change came after it',
     addFailed: 'The operations could not be added.',

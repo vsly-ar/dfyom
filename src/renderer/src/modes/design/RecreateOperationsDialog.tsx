@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { starterTools } from '../../../../core/library/starter-tools'
+import { fieldWords } from '../../../../core/design/issue-text'
 import type { Finding, RecognisedOperation } from '../../../../core/design/reference-operations'
 import { recreateOperations, rowNeeds } from '../../../../core/design/reference-suggest'
 import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
@@ -77,9 +78,29 @@ export type PreviewState =
   | { readonly kind: 'off' }
   | { readonly kind: 'running' }
   | { readonly kind: 'shown'; readonly key: string; readonly n: number }
-  | { readonly kind: 'failed'; readonly key: string; readonly error: AppErrorData }
+  | {
+      readonly kind: 'failed'
+      readonly key: string
+      readonly row: number
+      readonly error: AppErrorData
+    }
   /** A cancel found another commit on top: the preview stays on the part. */
   | { readonly kind: 'kept' }
+
+/** The refused row and why: "1 · Outline profile: tab thickness must be less than …" (UXD-02). */
+function refusedText(
+  rows: readonly RecognisedOperation[],
+  { row, error }: { readonly row: number; readonly error: AppErrorData },
+): string {
+  const role = rows[row]?.role
+  if (role === undefined) return t.previewFailed
+  const issue = error.issues?.[0]
+  const path = issue?.path[0] === 'operations' ? issue.path.slice(2) : (issue?.path ?? [])
+  return t.rowRefused(
+    `${row + 1} · ${t.roles[role] ?? role}`,
+    issue === undefined ? undefined : `${fieldWords(path)} ${issue.message}`.trim(),
+  )
+}
 
 const keyOf = (chosen: ReadonlySet<number>) => [...chosen].sort((a, b) => a - b).join(',')
 
@@ -125,15 +146,22 @@ function useRecreatePreview(rows: readonly RecognisedOperation[], partId: string
         setState({ kind: 'running' })
         const { rows: all, partId: part, call: send } = latest.current
         const gesture = newGestureId()
-        const r = await recreateOperations(all, chosen, part, async (command, args) => {
-          const reply = await send(command, args, { gesture })
-          return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
-        })
+        let row = 0
+        const r = await recreateOperations(
+          all,
+          chosen,
+          part,
+          async (command, args) => {
+            const reply = await send(command, args, { gesture })
+            return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
+          },
+          (i) => (row = i),
+        )
         live.current = { gesture, key }
         if (r.isOk()) return setState({ kind: 'shown', key, n: r.unwrap() })
         // all or nothing: what was sent before the refusal goes again
         if (!(await takeOff())) return setState({ kind: 'kept' })
-        setState({ kind: 'failed', key, error: r.unwrapErr().toJSON() })
+        setState({ kind: 'failed', key, row, error: r.unwrapErr().toJSON() })
       })
       queue.current = job
       return job
@@ -419,7 +447,7 @@ export function RecreateOperationsDialog({
               hint={d.previewHint}
             />
           ) : null}
-          {failed ? <ErrorMessage error={p.error} message={t.previewFailed} /> : null}
+          {failed ? <ErrorMessage error={p.error} message={refusedText(rows, p)} /> : null}
           {kept ? (
             <p className={styles['note']} role="status">
               <Icon name="warning" /> {t.previewKept}

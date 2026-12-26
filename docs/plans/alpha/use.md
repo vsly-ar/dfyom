@@ -135,6 +135,7 @@ sev 6 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 The suggested outline gets the default 2 mm tabs, which must be thinner than the stock. The whole preview is refused and "Add" is disabled, with the reason only under Details.
 Direction: limit the default tab thickness to the stock, or leave tabs out, and name the failing row and its reason.
 Code: `src/core/design/operation.ts:853`, `src/core/design/reference-operations.ts:452`. Source: 01.
+Done 2026-12-26: two thirds of thin stock ([design.md](../../modes/design.md#profile-with-tabs)); the dialog names the refused row and why.
 
 ### UXD-03 · A slope has to be calculated by hand
 

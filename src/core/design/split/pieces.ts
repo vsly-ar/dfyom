@@ -23,6 +23,7 @@ import { isLoopChamfer, type DfmWarning, type OperationGeometry } from '../../ge
 import { toGeometryInput } from '../geometry-input'
 import type { LoadedPart } from '../load'
 import {
+  defaultTabThickness,
   flatDepth,
   fieldContext,
   lineDeepest,
@@ -866,7 +867,7 @@ function outlineOperation(
       : {
           count: { kind: 'scalar', source: '4', defaultUnit: '1', exact: { num: '4', den: '1' } },
           width: literal(L(DEFAULTS_MM.tabWidth[c.units]), c.units),
-          thickness: literal(L(DEFAULTS_MM.tabThickness[c.units]), c.units),
+          thickness: literal(L(defaultTabThickness(c.units, c.T)), c.units),
         },
     ...(outlineDto?.skin === undefined ? {} : { skin: literal(outlineDto.skin, c.units) }),
     ...(reliefs === undefined ? {} : { reliefs }),
@@ -875,10 +876,9 @@ function outlineOperation(
   })
 }
 
-/** Tab defaults in mm (design.md: 6 mm / 1/4", 2 mm / 1/16"). */
+/** Tab defaults in mm (design.md: 6 mm / 1/4"). */
 const DEFAULTS_MM = {
   tabWidth: { mm: 6, inch: 6.35 },
-  tabThickness: { mm: 2, inch: 1.5875 },
 } as const
 
 /** Maps one source operation into a piece; undefined = not in the piece. */
@@ -1142,7 +1142,7 @@ function mapOperation(
           tabs: {
             count: { kind: 'scalar', source: '4', defaultUnit: '1', exact: { num: '4', den: '1' } },
             width: L(DEFAULTS_MM.tabWidth[c.units]),
-            thickness: L(DEFAULTS_MM.tabThickness[c.units]),
+            thickness: L(defaultTabThickness(c.units, c.T)),
           },
         }
       } else if (base.kind === 'pocket') {
