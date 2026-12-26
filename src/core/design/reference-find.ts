@@ -36,6 +36,7 @@ import {
   referenceHeightmapTask,
   referenceHoles,
   referenceLevels,
+  referenceOvercuts,
   referenceSlabs,
   referenceSection,
   type CompareInput,
@@ -48,6 +49,7 @@ import type { LevelOptions, MeshLevels } from './mesh-levels'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { fieldContext } from './operation'
 import type { MeshSlab } from './mesh-slabs'
+import type { Overcuts, SuggestedCut } from './reference-overcut'
 import { ghostMatrix, placedBox, sectionMatrix, type Placement } from './reference'
 import type { ReferenceDTO } from './reference.dto'
 import {
@@ -290,6 +292,23 @@ export async function referenceSlabsOf(
   const r = await ctx.services.workers.run(
     referenceSlabs,
     { path: path.unwrap(), triangles: view.ref.asset.triangles, matrix: view.matrix, depths },
+    { signal: new AbortController().signal, progress: NO_PROGRESS },
+  )
+  return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id })) : r
+}
+
+/** What each cut would take of the body (docs/modes/import.md#cuts-into-the-model). */
+export async function referenceOvercutsOf(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  cuts: readonly SuggestedCut[],
+  where: string,
+): AsyncAppResult<Overcuts> {
+  const path = assetPath(ctx, view.ref, where)
+  if (path.isErr()) return path
+  const r = await ctx.services.workers.run(
+    referenceOvercuts,
+    { path: path.unwrap(), triangles: view.ref.asset.triangles, matrix: view.matrix, cuts },
     { signal: new AbortController().signal, progress: NO_PROGRESS },
   )
   return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id })) : r

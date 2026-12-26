@@ -68,9 +68,11 @@ async function find(
   stock: object = {},
   at: readonly number[] = [0, 0, -T],
   tools: readonly object[] = [],
+  /** Triangles left out: an open mesh. */
+  less = 0,
 ) {
   const path = `/models/body${count++}.stl`
-  const triangles = soup(m)
+  const triangles = soup(m).slice(9 * less)
   SOURCES[path] = binaryStl(triangles)
   const s = await compareSetup({
     name: 'Plate',
@@ -94,13 +96,10 @@ async function find(
 }
 type Setup = Awaited<ReturnType<typeof find>>['s']
 
-async function apply(s: Setup, found: Found) {
+async function apply(s: Setup, found: Found, chosen = [...found.operations.keys()]) {
   expectOk(
-    await recreateOperations(
-      found.operations,
-      new Set(found.operations.keys()),
-      s.partId,
-      async (c, a) => (await s.d.dispatch(c, a, ui)).map((o) => o.value),
+    await recreateOperations(found.operations, new Set(chosen), s.partId, async (c, a) =>
+      (await s.d.dispatch(c, a, ui)).map((o) => o.value),
     ),
   )
 }
@@ -115,6 +114,7 @@ const rows = (f: Found) =>
 async function rebuilt(m: Manifold) {
   const { s, found, triangles } = await find(m)
   expect(found.findings).toEqual([])
+  expect(found.operations.filter((o) => o.overcut !== undefined)).toEqual([])
   expect(found.coverage.unaccountedVolume).toBe(0)
   // round walls are facets in the body and arcs in the sections
   expect(Math.abs(found.coverage.removedVolume - (L * W * T - m.volume()))).toBeLessThan(20)
@@ -383,5 +383,86 @@ describe('nothing is missed silently (DF1377)', () => {
     // half of the wedge lies outside the mid section, half of the part's rest inside it
     expect(found.coverage.unaccountedVolume).toBeCloseTo(3 * 3 * W, -1)
     expect(found.findings).toMatchObject([{ kind: 'nonVerticalWall', volume: 720 }])
+  })
+})
+
+describe('what a suggestion would cut out of the model itself (UXD-01)', () => {
+  const sloped = () => {
+    // from the top at x 60 down to 4 mm at x 90, then flat to the end
+    const cut = wasm.CrossSection.ofPolygons([
+      [
+        [60, 0],
+        [90, -4],
+        [L + 1, -4],
+        [L + 1, 1],
+        [60, 1],
+      ],
+    ])
+      .extrude(W + 2)
+      .rotate([90, 0, 0])
+      .translate([0, W + 1, 0])
+    return body([]).subtract(cut)
+  }
+  const flagged = (f: Found) => f.operations.flatMap((o, i) => (o.overcut ? [i] : []))
+  /** What Compare finds missing of the model after the rows `chosen` are applied. */
+  const missing = async (s: Setup, f: Found, chosen: number[]) => {
+    await apply(s, f, chosen)
+    return (await compare(s)).stats.missingVolume
+  }
+
+  it('a step at a slope’s foot: the volume, and where, as Compare finds it', async () => {
+    const { s, found } = await find(sloped())
+    const [row, ...others] = flagged(found)
+    expect(others).toEqual([])
+    const { role, overcut } = found.operations[row!]!
+    expect(role).toBe('step')
+    // the step starts half way down the slope: a triangle 15 × 2 mm of it is cut
+    expect(overcut!.volume).toBeGreaterThan(0.9 * 15 * W)
+    expect(overcut!.volume).toBeLessThanOrEqual(15 * W)
+    const [[u0], [u1]] = overcut!.bounds
+    expect(u0).toBeCloseTo(75, 0)
+    expect(u1).toBeCloseTo(90, 0)
+    const all = await missing(s, found, [...found.operations.keys()])
+    expect(Math.abs(all - 15 * W)).toBeLessThan(5)
+  })
+
+  it('without that row nothing of the model is missing', async () => {
+    const { s, found } = await find(sloped())
+    const safe = [...found.operations.keys()].filter((i) => !flagged(found).includes(i))
+    expect(safe.length).toBeGreaterThan(0)
+    expect(await missing(s, found, safe)).toBe(0)
+  })
+
+  it('from the bottom: in the frame of the face it is cut from', async () => {
+    const { found } = await find(sloped().rotate([180, 0, 0]).translate([0, W, -T]))
+    const [row] = flagged(found)
+    const { face, shape, overcut } = found.operations[row!]!
+    expect(face).toBe('stock.bottom')
+    // within the row's own shape, which is in that frame
+    for (const k of [0, 1] as const) {
+      expect(overcut!.bounds[0][k]).toBeGreaterThanOrEqual(shape!.bounds[0][k] - 0.1)
+      expect(overcut!.bounds[1][k]).toBeLessThanOrEqual(shape!.bounds[1][k] + 0.1)
+    }
+  })
+
+  it('a hole across the part, seen from neither face', async () => {
+    const slot = body([[30, -5, 40, W + 5, 0, 0, 3]])
+    const hole = wasm.Manifold.cylinder(L + 10, 1, 1, 48, true)
+      .rotate([0, 90, 0])
+      .translate([L / 2, 40, -4.5])
+    const { s, found } = await find(slot.subtract(hole))
+    const cuts = flagged(found)
+    expect(cuts.length).toBeGreaterThan(0)
+    const safe = [...found.operations.keys()].filter((i) => !cuts.includes(i))
+    expect(await missing(s, found, safe)).toBe(0)
+  })
+
+  it('an open mesh: by its sections, about the same volume', async () => {
+    const m = sloped()
+    const whole = await find(m)
+    const open = await find(m, {}, undefined, [], 1)
+    expect(flagged(open.found)).toEqual(flagged(whole.found))
+    const [a, b] = [whole, open].map(({ found }) => found.operations[flagged(found)[0]!]!)
+    expect(Math.abs(a!.overcut!.volume - b!.overcut!.volume)).toBeLessThan(60)
   })
 })

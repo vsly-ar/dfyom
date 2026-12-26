@@ -79,6 +79,7 @@ import {
   BAND_LEVELS,
   bodyDepths,
   referenceLevelsOf,
+  referenceOvercutsOf,
   referenceSlabsOf,
   VOID_MIN_AREA,
   referenceView,
@@ -1759,14 +1760,18 @@ const RecognisedSchema = z.object({
     also: z.array(z.record(z.string(), z.unknown())).optional(),
     clones: z.object({ rows: z.array(z.record(z.string(), z.unknown())) }).optional(),
   }),
+  overcut: z
+    .object({ volume: z.number(), bounds: z.tuple([P2, P2]) })
+    .optional()
+    .describe('It would cut this much (mm³) out of the model: leave it out or change it'),
   note: z.string().optional(),
 })
 const FindingSchema = z.object({
-  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised', 'overcut']),
+  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
   face: z.string(),
   depth: z.number().optional(),
   bounds: z.tuple([P2, P2]),
-  volume: z.number().optional().describe('mm³ left (overcut: too much)'),
+  volume: z.number().optional().describe('mm³ left'),
   note: z.string(),
 })
 
@@ -1839,6 +1844,7 @@ async function recognise(
       section: (face, depth) =>
         fittedSection(ctx, face === 'face' ? view : opposite, depth, fit, where),
       slabs: (depths) => referenceSlabsOf(ctx, view, depths, where),
+      overcuts: (cuts) => referenceOvercutsOf(ctx, view, cuts, where),
       port: port.unwrap(),
     },
   )

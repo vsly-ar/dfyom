@@ -243,6 +243,19 @@
   font-weight: var(--weight-medium);
 }
 
+/* UXD-01: what a suggestion would cut out of the model */
+.cutsInto {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.cutsInto svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--warning);
+}
+
 /* IM9: the model dialog's bodies list */
 .bodies {
   display: grid;

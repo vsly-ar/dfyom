@@ -195,7 +195,17 @@ export const importMessages = {
     reading: 'Reading the model from both faces…',
     failed: 'The model could not be read.',
     operations: 'Suggested operations',
-    columns: { operation: 'Operation', face: 'Face', depth: 'Depth', radius: 'Min. inside radius' },
+    columns: {
+      operation: 'Operation',
+      face: 'Face',
+      depth: 'Depth',
+      radius: 'Min. inside radius',
+      overcut: 'Cuts into model',
+    },
+    /** What a row would take of the model: a tenth only where it says something. */
+    overcut: (mm3: number) => `${mm3 < 10 ? mm3.toFixed(1) : count(Math.round(mm3))} mm³`,
+    overcutHint:
+      'What the operation would cut out of the model itself, compared with the whole model. These rows start unchecked: usually a slope or a cone read as a straight wall, or a hole running through the material beside a cut. Change the operation after adding it, or cut the place another way.',
     roles: {
       outline: 'Outline profile',
       opening: 'Opening',
@@ -220,7 +230,6 @@ export const importMessages = {
       roundOver: 'Round-over',
       notch: 'Notch',
       unrecognised: 'Not recognised',
-      overcut: 'Cuts into the part',
     } as Record<string, string>,
     /** DF591: a label, its meaning under (i). */
     coverage: (recognised: number, removed: number) => {

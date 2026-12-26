@@ -12,6 +12,13 @@ import {
   type MeshLevels,
 } from '../design/mesh-levels'
 import { meshSlabs, MeshSlabsSchema, type MeshSlab } from '../design/mesh-slabs'
+import {
+  overcutsOf,
+  OvercutsSchema,
+  SuggestedCutSchema,
+  type Overcuts,
+  type SuggestedCut,
+} from '../design/reference-overcut'
 import { meshHoles, MeshHolesSchema, type HoleOptions, type MeshHoles } from '../design/mesh-holes'
 import {
   compareBoolean,
@@ -468,6 +475,36 @@ export const referenceSlabs: WorkerTask<SlabsInput, readonly MeshSlab[]> = {
     const read = await referencePositions(path, triangles, ctl, 'reference.slabs')
     if (read.isErr()) return read
     return meshSlabs(read.unwrap(), matrix, depths, ctl.steps)
+  },
+}
+
+export interface OvercutsInput {
+  readonly path: string
+  readonly triangles: number
+  /** Column-major 4 × 4: source units → the face frame (mm), the face at w = 0. */
+  readonly matrix: readonly number[]
+  readonly cuts: readonly SuggestedCut[]
+}
+
+/** What suggested cuts would take of a stored reference (`overcutsOf`, import.md). */
+export const referenceOvercuts: WorkerTask<OvercutsInput, Overcuts> = {
+  name: 'reference.overcuts',
+  lane: 'geometry',
+  input: StlReadSchema.extend({
+    matrix: z.array(z.number()).length(16),
+    cuts: z.array(SuggestedCutSchema),
+  }),
+  output: OvercutsSchema,
+  timeoutMs: 120_000,
+  async run({ path, triangles, matrix, cuts }, ctl) {
+    const read = await referencePositions(path, triangles, ctl, 'reference.overcuts')
+    if (read.isErr()) return read
+    const kernel = await ctl.solids()
+    if (kernel.isErr()) return Err(kernel.unwrapErr())
+    const r = overcutsOf(kernel.unwrap(), read.unwrap(), matrix, cuts, ctl.steps)
+    // a mesh the library refuses is read by its sections, as an open one is
+    if (r.isErr() && r.unwrapErr().code === 'geometry.evaluation') return Ok({ kind: 'open' })
+    return r
   },
 }
 
@@ -1160,6 +1197,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   referenceSection,
   referenceLevels,
   referenceSlabs,
+  referenceOvercuts,
   referenceHoles,
   referenceCompare,
   referenceCompareView,

@@ -127,6 +127,7 @@ sev 7 · gate: safety-before-DFYSM · effort M · breaks no · tracked no · che
 Every suggested row is ticked by default. On a sloped end, one flat step taken from the middle of the band cuts 1.9 mm into the slope; on a bracket, extra pockets remove material that should stay. The finder has a note for a suggestion that cuts into the part, but tests it only against the section in the middle of each band, so a slope escapes it. The dialog shows "Covers 84 %" and no warning.
 Direction: check each suggestion against the model itself, show the volume cut away, and leave such rows unticked. The same number goes to agents.
 Code: `src/renderer/src/modes/design/RecreateOperationsDialog.tsx:216`; `src/core/design/reference-operations.ts:760-790`. Source: 01, 09. The cause on the second real STEP part was not traced.
+Done: every row is compared with the whole model ([import.md](../../modes/import.md#cuts-into-the-model)), the cause traced there.
 
 ### UXD-02 · A 2 mm thick part cannot be recreated
 
