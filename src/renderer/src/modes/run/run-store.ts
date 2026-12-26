@@ -991,7 +991,7 @@ export interface RunState {
    * in since.
    */
   readonly toolOut: boolean
-  /** DF133 (Q190): a tool-change wait began and the work zero Z was not set since. */
+  /** DF133 (Q190), UXR4: in a tool-change wait: its Z was not set since (`job.zUnset`). */
   readonly zUnset: boolean
   /** v0.5 RV5: the Set X/Y zero dialog is open (docs/modes/run-probing.md#set-xy-zero-rv5). */
   readonly xyZeroOpen: boolean
@@ -1458,7 +1458,8 @@ export interface RunState {
   holdSpindle(stop: boolean, opts?: { readonly auto?: boolean }): Promise<void>
   stop(): Promise<void>
   /** `keepTool`: an air pass goes on with the tool and Z zero in the spindle. */
-  continueWait(opts?: { readonly keepTool?: boolean }): Promise<void>
+  /** `zIsRight`: the live Z zero is right for the tool at this tool change (UXR4). */
+  continueWait(opts?: { readonly keepTool?: boolean; readonly zIsRight?: true }): Promise<void>
 }
 
 /** One override change (docs/modes/run-machine.md#overrides-m6): a step or a target % (DF85). */
@@ -1574,8 +1575,6 @@ export function createRunStore(
   /** DF1199: moves on with every cancel, reset, stop and continue: a move's later steps end there. */
   let moveEpoch = 0
   let pastOnceTimer: ReturnType<typeof setTimeout> | undefined
-  /** Q190: the work zero Z at the start of the tool-change wait `key`. */
-  let zWait: { key: string; z: number } | undefined
   /** DF133 RW3: the guard's part of a status push (set up with the store's actions). */
   let onJogStatus: (status: RunStatus) => void = () => {}
   /** The plan or library machine the open serial connection was checked against (DF87). */
@@ -1619,11 +1618,6 @@ export function createRunStore(
         // DF1230: X or Y zeroed again; `zeroAtBeam` says it anew
         if (get().beamZero !== undefined && axes.some((a) => a === 'x' || a === 'y'))
           set({ beamZero: undefined })
-        // DF1199: and for the tool change's wait
-        if (axes.includes('z') && zWait !== undefined) {
-          zWait = { key: zWait.key, z: Number.NaN }
-          set({ zUnset: false })
-        }
       }
       // DF1230: the machine goes somewhere else by itself
       if (r.ok && ENDS_AIM.has(name)) set({ laserAim: SPINDLE_AIM })
@@ -1811,7 +1805,6 @@ export function createRunStore(
       if (!isConnected(status)) {
         queued = undefined
         stopNotice = undefined
-        zWait = undefined
         disarmPastOnce()
         const st = get()
         if (
@@ -1843,24 +1836,16 @@ export function createRunStore(
         if (arrived(status, stopNotice.end)) showStopNotice()
         else if (status.state !== 'Idle' && !status.state.startsWith('Jog')) stopNotice = undefined
       }
-      // Q189 / Q190: the tool of the wait; its Z not set until the work zero Z changes
+      // Q189 / Q190: the tool of the wait; whether its Z is set, as the host knows it (UXR4)
       const job = activeJob(status)
       const tc = job?.phase === 'toolChange' ? job.toolChange : undefined
       const patch: { spindleTool?: number; toolOut?: boolean; zUnset?: boolean } = {}
       if (tc !== undefined && get().toolOut) patch.toolOut = false
       if (job !== undefined && tc !== undefined) {
         if (get().spindleTool !== tc.n) patch.spindleTool = tc.n
-        const key = `${job.jobId}:${tc.n}`
-        if (zWait?.key !== key) {
-          zWait = { key, z: status.workZero[2] }
-          patch.zUnset = true
-        }
       }
-      if (zWait !== undefined && Math.abs(status.workZero[2] - zWait.z) > 1e-6) {
-        // set: the note goes; NaN keeps this wait from raising it again
-        zWait = { key: zWait.key, z: Number.NaN }
-        patch.zUnset = false
-      }
+      const zUnset = tc !== undefined && job?.zUnset !== undefined
+      if (get().zUnset !== zUnset) patch.zUnset = zUnset
       if (Object.keys(patch).length > 0) set(patch)
     }
 
@@ -3244,6 +3229,7 @@ export function createRunStore(
             toolChange: job.toolChange.n,
             line: job.line,
             ...(opts.keepTool === true ? { keepTool: true } : {}),
+            ...(opts.zIsRight === true ? { zIsRight: true } : {}),
           })
         else if (job.phase === 'programPause')
           await call('run.job.continue', {

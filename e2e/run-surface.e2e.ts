@@ -9,7 +9,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogAndWait, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogAndWait, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -162,7 +162,7 @@ test('run: map the stock surface, follow it, run to the end (RV10) @run', async 
     await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   await expect(machine.getByText('Idle')).toBeVisible()

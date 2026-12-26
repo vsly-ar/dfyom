@@ -299,6 +299,7 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     const job = {
       jobId: 'run-1',
       phase: 'toolChange' as const,
+      zUnset: 'tool' as const,
       line: 1,
       startedAt: '2026-11-27T10:00:00Z',
       elapsedSeconds: 1,
@@ -311,7 +312,8 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
       ),
     )
     // Probe Z / Set Z zero: G54 Z changes, the note goes
-    t.push({ workZero: [G54[0], G54[1], G54[2] - 1.5] })
+    const { zUnset: _, ...set } = job
+    t.push({ job: set, workZero: [G54[0], G54[1], G54[2] - 1.5] })
     await waitFor(() => expect(line()).not.toHaveTextContent('Z not set'))
   })
 })

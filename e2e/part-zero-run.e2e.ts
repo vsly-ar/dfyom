@@ -11,7 +11,7 @@ import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { elementShot, expect, homeAndWait, openInspectorGroup, test } from './app.fixture'
+import { elementShot, expect, GO_ON, homeAndWait, openInspectorGroup, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_PF4_SHOTS']
@@ -227,8 +227,7 @@ test('part frame PF4: the Part corner zero; the program moves by the frame; Run 
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         return change.isVisible()
       },
       { timeout: 180_000 },

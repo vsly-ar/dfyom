@@ -61,7 +61,7 @@ async function rimmed(virtualCutMarks: boolean) {
     while (!ended && !at()) {
       expect(await waitFor(() => ended || waits() || at())).toBe(true)
       if (ended || at()) break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => ended || !waits() || at())
     }
     if (stop !== undefined) {
@@ -114,7 +114,7 @@ describe('the edges a run cut (DF1167)', () => {
       expect(await waitFor(waiting)).toBe(true)
       const now = t.status().job
       const there = now?.phase === 'toolChange' && now.planOperationId === edge
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       // at once: the lines after the wait are not acknowledged yet
       if (there) break
       expect(await waitFor(() => !waiting())).toBe(true)

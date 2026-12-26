@@ -6,7 +6,7 @@
 // Doc: docs/architecture/stock-model.md#features-on-a-plane-df405df408
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, samePiece, test } from './app.fixture'
+import { expect, GO_ON, samePiece, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -166,7 +166,7 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   }
   const status = () => call<Status>('run.status.get')
   const continueWaits = async () => {
-    if (await waits().isVisible()) await waits().getByRole('button', { name: 'Continue' }).click()
+    if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
   }
   // the top pocket, then the setup change: the stock laid on the fixture, zeroed at its corner
   const change = page.getByRole('dialog', { name: /^Setup change: setup 2\b/ })
@@ -272,8 +272,7 @@ test('DF410: a plan whose only setup is tilted runs: Start run lays the stock on
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         const s = await status()
         return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
       },

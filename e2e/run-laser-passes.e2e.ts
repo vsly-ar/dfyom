@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -261,7 +261,7 @@ test('DF234 LZ6: a laser line and a laser fill: planned, exported as two files, 
   const goOn = async (): Promise<void> => {
     if (await waits.isVisible())
       await waits
-        .getByRole('button', { name: 'Continue' })
+        .getByRole('button', { name: GO_ON })
         .click({ timeout: 5_000 })
         .catch(() => {})
   }

@@ -77,7 +77,7 @@ async function until(t: T, r: Run, n: number): Promise<void> {
     expect(await waitFor(() => r.over() || waits(t))).toBe(true)
     expect(r.over()).toBe(false)
     if (here()) return
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     await waitFor(() => !waits(t) || r.over())
   }
 }
@@ -140,7 +140,7 @@ describe('a real machine', () => {
     const t = await session(on, { two: true })
     const r = await begin(t, {})
     await until(t, r, 1)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await waitFor(() => tool(on) !== undefined)).toBe(true)
     const first = tool(on)
     expectOk(await finish(t, r))
@@ -155,7 +155,7 @@ describe('a real machine', () => {
     const t = await session(on, { two: true })
     const r = await begin(t, {})
     await until(t, r, 1)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await moving(t)).toBe(true)
     const cutting = tool(on)
     expect(cutting).toBeDefined()
@@ -250,7 +250,7 @@ describe('a real machine', () => {
     // the first run waits (its program has an M0 more than the next one's)
     const r = await begin(t, {})
     expect(await firstWait(t, r)).toBe(1)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await moving(t)).toBe(true)
     await abort(t, r)
     const hash = t.status().operationRecord!.programHash!

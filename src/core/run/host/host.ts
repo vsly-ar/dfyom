@@ -35,6 +35,7 @@ import {
   type SenderEvent,
   type SenderStatus,
   type ToolChangeInfo,
+  toolChangeOnLine,
 } from '../grbl/sender'
 import { envelopeOf, travelFrame, travelRange, type Envelope } from '../grbl/envelope'
 import {
@@ -187,6 +188,8 @@ import {
   type SerialTarget,
   type TargetKind,
   type VirtualTarget,
+  type ZeroOff,
+  type ZUnset,
 } from './protocol'
 
 /**
@@ -228,6 +231,18 @@ interface Job {
   toolChange?: ToolChangeInfo | undefined
   /** DF69: the level (mm, < 0) of the tool run's Z reference surface, from its tool change; 0 = top. */
   level: number
+  /**
+   * UXR4: the tool change waited at (its number and line), whose zero is still live there, and the
+   * zero and stickout of the tool before (DF1217).
+   */
+  change?:
+    | {
+        readonly key: string
+        unset?: ZUnset | undefined
+        readonly before?:
+          { readonly key: number; readonly stickout: number; readonly name: string } | undefined
+      }
+    | undefined
   readonly startedAt: number
   /** The start's checks passed and the sender streams: a stop goes to the sender. */
   streaming: boolean
@@ -272,6 +287,12 @@ interface Job {
 
 /** A work zero read again is the same: below the reports' last digit (mm). */
 const ZERO_KEPT_MM = 5e-4
+
+/**
+ * DF1217: a Z zero farther than this from the expected one is noted (mm): more than a tool set by
+ * eye to the plan's stickout is off, less than a touch on the bed instead of the stock.
+ */
+const ZERO_OFF_MM = 5
 
 interface Connection {
   readonly target: TargetKind
@@ -865,6 +886,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
                 ? { pause: wait.pause }
                 : {}),
               ...(misses.length === 0 ? {} : { zeroMisses: misses }),
+              ...zeroAtWait(conn),
               elapsedSeconds: (conn.clock.now() - job.startedAt) / 1000,
             },
           }),
@@ -884,6 +906,62 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       mpos,
       workArea: areaOf(c),
     })
+  }
+
+  /**
+   * UXR4: a tool change begins: Z is not set for its tool until it is set again. The same wait seen
+   * again (a pause in it) keeps its answer.
+   */
+  function changeBegins(c: Connection, job: Job, tc: ToolChangeInfo): void {
+    const line = c.sender.line ?? 0
+    const key = `${tc.n}:${line}`
+    const was = job.change
+    if (was?.key === key) return
+    let last: ToolChangeInfo | undefined
+    for (let i = line - 1; i > 0 && last === undefined; i--) last = toolChangeOnLine(job.lines, i)
+    job.change = {
+      key,
+      unset: was === undefined && last === undefined ? 'start' : 'tool',
+      // a zero only said to be right is no measure of the next one
+      ...(last?.stickout === undefined || was?.unset !== undefined
+        ? {}
+        : {
+            before: {
+              key: zeroKeyOf(c.workZero[2], last.level ?? 0),
+              stickout: last.stickout,
+              name: last.name,
+            },
+          }),
+    }
+  }
+
+  /**
+   * The virtual machine without practice errors: every tool reaches as far as the last one,
+   * whatever its stickout, so the last zero holds.
+   */
+  const exactOperator = (c: Connection): boolean =>
+    c.target === 'virtual' && c.sim?.practice !== true
+
+  /** UXR4: Z was set, by DFYOM or outside it: the wait's tool has its own zero. */
+  function zeroSet(c: Connection): void {
+    if (c.job?.phase === 'toolChange' && c.job.change !== undefined) c.job.change.unset = undefined
+  }
+
+  /**
+   * UXR4, DF1217: whether Z is still to be set for the tool waited for, else how far the zero lies
+   * from the last tool's plus the difference of the two stickouts
+   * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4).
+   */
+  function zeroAtWait(c: Connection): { zUnset?: ZUnset; zeroOff?: ZeroOff } {
+    const { job } = c
+    if (job?.phase !== 'toolChange' || job.change === undefined) return {}
+    const { unset, before } = job.change
+    if (unset !== undefined) return { zUnset: unset }
+    const stickout = job.toolChange?.stickout
+    if (before === undefined || stickout === undefined || exactOperator(c)) return {}
+    const now = zeroKeyOf(c.workZero[2], c.zeroLevel)
+    const by = now - before.key - (stickout - before.stickout)
+    return Math.abs(by) > ZERO_OFF_MM ? { zeroOff: { by, than: before.name } } : {}
   }
 
   /** DF234 LZ3: the head change the run waits at, for the dialog. */
@@ -1182,6 +1260,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   async function readWorkZero(c: Connection): Promise<AppResult<Vec3>> {
     const r = await c.sender.readWorkZero()
     if (r.isOk()) {
+      if (Math.abs(r.unwrap()[2] - c.workZero[2]) > ZERO_KEPT_MM) zeroSet(c)
       c.workZero = r.unwrap()
       log.debug({ workZero: c.workZero }, 'work zero')
       // the reply should find main's mirror current
@@ -1968,7 +2047,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (began !== undefined) return began
         const set = await c.sender.command(`G21 G10 L20 P1 ${words.join(' ')}`)
         if (set.isErr()) return Err(set.unwrapErr())
-        if (action.axes.includes('z')) c.zeroLevel = c.job?.level ?? 0
+        if (action.axes.includes('z')) {
+          c.zeroLevel = c.job?.level ?? 0
+          zeroSet(c)
+        }
         if (!c.homed) c.workZeroSet = true
         return readWorkZero(c)
       }
@@ -2324,6 +2406,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(contact[2] - a.plateThickness)}`)
     if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
     c.zeroLevel = c.job?.level ?? 0
+    zeroSet(c)
     if (!c.homed) c.workZeroSet = true
     const wz = await readWorkZero(c)
     if (wz.isErr()) return Err(wz.unwrapErr())
@@ -2476,6 +2559,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(z)}`)
     if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
     c.zeroLevel = level
+    zeroSet(c)
     const wz = await readWorkZero(c)
     if (wz.isErr()) return Err(wz.unwrapErr().withContext(where))
     // the reference agrees with the zero it wrote (G54 as read back)
@@ -3823,6 +3907,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           }
           // DF69: the tool run from this tool change on is in its surface's Z
           if (p.phase === 'toolChange') job.level = p.toolChange?.level ?? 0
+          if (p.phase === 'toolChange' && p.toolChange !== undefined)
+            changeBegins(c, job, p.toolChange)
           if (p.phase === 'toolChange') log.debug({ tool: p.toolChange?.n }, 'tool change')
           // DF227 SM8: the operator puts the tool in as the wait begins, so a touch-off during
           // the wait measures it (its practice length)
@@ -4532,6 +4618,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           powerOff?: boolean
           start?: boolean
           line?: number
+          zIsRight?: boolean
         }
       | undefined,
     recorded?: HeadSettings,
@@ -4618,6 +4705,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           // DF1205: set at the wait (a pendant, another sender)
           const offset = noWorkOffset(c.sender.workOffset, machineState(c), 'machineHost.continue')
           if (offset.isErr()) return offset
+          const zero = zeroKnown(c, expect?.zIsRight === true)
+          if (zero.isErr()) return zero
           const misses = missesAtWait(c)
           if (misses.length > 0)
             return refuseMisses(misses, 'machineHost.continue', {
@@ -4646,6 +4735,22 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         else void c.sender.stop()
         return Ok(undefined)
     }
+  }
+
+  /**
+   * UXR4: a tool change goes on only with Z set for its tool, or the word that it is already right
+   * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4).
+   */
+  function zeroKnown(c: Connection, said: boolean): AppResult<void> {
+    const tc = c.job?.toolChange
+    if (said || c.job?.change?.unset === undefined) return Ok(undefined)
+    if (exactOperator(c)) return Ok(undefined)
+    const message = `Z is not set for ${tc?.name ?? 'this tool'}: touch off and set Z zero, or pass zIsRight true if it is already right`
+    return fail('run.state', message, {
+      where: 'machineHost.continue',
+      data: { state: machineState(c), phase: 'toolChange' },
+      issues: [{ path: ['zIsRight'], rule: 'zUnset', message }],
+    })
   }
 
   /** The operator's answer at a head change (docs/modes/run-laser.md#the-dialog). */

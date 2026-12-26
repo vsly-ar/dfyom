@@ -149,7 +149,7 @@ async function start(t: T, args: object, stopIn?: string, nth = -1): Promise<App
       expect(stopIn).toBeUndefined()
       break
     }
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     await waitFor(() => ended || !waits())
   }
   off()

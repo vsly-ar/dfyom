@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -228,7 +228,7 @@ test('DF831: a plate etch: Z0 by the laser leg, the laser file alone, run with n
         if (await waits.isVisible()) {
           stops.push((await waits.textContent().catch(() => '')) ?? '')
           await waits
-            .getByRole('button', { name: 'Continue' })
+            .getByRole('button', { name: GO_ON })
             .click({ timeout: 5_000 })
             .catch(() => {})
         }

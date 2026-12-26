@@ -94,7 +94,7 @@ describe('leftover offsets (DF1205)', () => {
     const r = await begin(t, { file: FILE })
     expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
     port.setOffsets({ g92: [2, 0, 0] })
-    refused(await t.run('run.job.continue', {}, ui))
+    refused(await t.run('run.job.continue', { zIsRight: true }, ui))
     refused(await zero(t))
     expect(t.status()).toMatchObject({
       job: { phase: 'toolChange' },
@@ -102,7 +102,7 @@ describe('leftover offsets (DF1205)', () => {
     })
     expectOk(await clear(t))
     port.setTimeScale(1)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
     // while it cuts: no `$#`, and neither the hold nor its end asks for one
     port.setOffsets({ g92: [2, 0, 0] })

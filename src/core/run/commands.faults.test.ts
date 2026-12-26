@@ -58,7 +58,7 @@ describe('fault injection on a real run (loopback, M8)', () => {
         const job = t.status().job!
         const which =
           job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-        expectOk(await t.run('run.job.continue', which, ui))
+        expectOk(await t.run('run.job.continue', { ...which, zIsRight: true }, ui))
         await waitFor(() => settled !== undefined || t.status().job?.phase === 'streaming')
       }
     }
@@ -73,7 +73,7 @@ describe('fault injection on a real run (loopback, M8)', () => {
       const job = t.status().job!
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', which, ui))
+      expectOk(await t.run('run.job.continue', { ...which, zIsRight: true }, ui))
       expect(settled).toBeUndefined()
     }
     return { t, jobId, result, port, done: () => settled !== undefined, streaming, advance }

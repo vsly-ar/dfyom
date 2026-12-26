@@ -86,7 +86,7 @@ import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToButton } from './GoToButton'
-import { ToolChangeTravel } from './ToolChangeTravel'
+import { ToolChangeTravel, ZeroOffNote } from './ToolChangeTravel'
 import { WorkOffsetNotice } from './WorkOffsetNotice'
 import { GoToDialog } from './GoToDialog'
 import {
@@ -1175,8 +1175,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 </Button>
               </Tooltip>
             ) : null}
+            {/* UXR4: no plain Continue while Z is another tool's */}
             <Button
-              variant="primary"
+              variant={zUnset ? 'default' : 'primary'}
               icon={<Icon name="run" />}
               disabled={continuing || misses.length > 0 || status.workOffset !== undefined}
               aria-describedby={
@@ -1186,9 +1187,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                     ? ids.travel
                     : undefined
               }
-              onClick={() => void a.continueWait()}
+              onClick={() => void a.continueWait(zUnset ? { zIsRight: true } : {})}
             >
-              {m.continue}
+              {zUnset ? m.zIsRight : m.continue}
             </Button>
           </RunDialogFooter>
         }
@@ -1243,6 +1244,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           {misses.length > 0 ? (
             <ToolChangeTravel misses={misses} units={units} id={ids.travel} />
           ) : null}
+          {job.zeroOff === undefined ? null : <ZeroOffNote off={job.zeroOff} units={units} />}
           {/* Continue refused: the lifted moves do not fit under the Z top at this tool's zero */}
           {air && refused?.code === 'run.airPass' ? (
             <ErrorMessage error={refused} {...airPassFailure(refused, units)} sentence="info" />
@@ -1727,11 +1729,11 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
  * on top); continuing stays the operator's deliberate click.
  */
 function ZUnsetLine(): React.JSX.Element | null {
-  const zUnset = useRun((s) => s.zUnset)
-  if (!zUnset) return null
+  const zUnset = useRun((s) => (s.zUnset ? activeJob(s.status)?.zUnset : undefined))
+  if (zUnset === undefined) return null
   return (
-    <p className={styles['hint']} data-tone="warning" data-z-unset="">
-      {runMessages.toolChange.zUnset}
+    <p className={styles['hint']} data-tone="warning" data-z-unset={zUnset}>
+      {runMessages.toolChange.zUnset[zUnset]}
     </p>
   )
 }

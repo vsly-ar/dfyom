@@ -63,3 +63,30 @@ export function ToolChangeTravel({
     </div>
   )
 }
+
+/** DF1217: the zero just set lies far from where the last tool's and the stickouts put it. */
+export function ZeroOffNote({
+  off,
+  units,
+}: {
+  off: NonNullable<NonNullable<RunStatus['job']>['zeroOff']>
+  units: UnitSystem
+}): React.JSX.Element {
+  const m = runMessages.toolChange.zeroOff
+  const by = formatLength(Math.abs(off.by), units)
+  return (
+    <div role="status" className={styles['notice']} data-tone="warning" data-zero-off="">
+      <Icon name="warning" />
+      <div>
+        <LabelInfo
+          className={styles['why']}
+          label={m.about}
+          info={{ what: m.help, more: { article: 'tool-change' } }}
+        >
+          <strong>{m.title}</strong>
+        </LabelInfo>
+        <p>{m.line(by, runMessages.dro.units[units], off.by > 0, off.than)}</p>
+      </div>
+    </div>
+  )
+}

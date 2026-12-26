@@ -146,7 +146,7 @@ Decisions where the doc left room:
 - **Jog past once (Q186).** Arms the next jog (step or hold) or Go to for 30 s; the notice reads "Next jog unguarded." until it is used or expires. A Go to uses it up (it is guarded from RW4 on). The switch, a disconnect and its own expiry disarm it.
 - **The switch (Q186).** "Workholding guard" in the Jog section's menu ("Jog options"), a checked item after "Go to…", shown while the run's setup has items. Off lasts until switched on, a disconnect, or a new setup (`planId:setupId` changes, including a run moving to its next setup). The status line then reads "Workholding guard off." with the warning rule.
 - **The tool (Q189).** The store keeps the last tool-change wait's tool of the connection (`spindleTool`, was a scene ref in RW1), so the scene's ghost and the guard use the same tool even when the scene is not mounted.
-- **The Z note (Q190).** A tool-change wait starts it (`zUnset`); it ends when the work zero Z differs from the one at the wait's start (Probe Z, Set Z zero), or on disconnect. The line reads "Checks the clamps … at the work zero. Z not set for this tool yet: …". The guard stays on meanwhile, with the planned stickout.
+- **The Z note (Q190).** A tool-change wait starts it (`job.zUnset`); it ends when Z is set for the tool ([run.md](run.md#the-z-zero-after-a-tool-change-uxr4)), with the wait, or on disconnect. The line reads "Checks the clamps … at the work zero. Z not set for this tool yet: …". The guard stays on meanwhile, with the planned stickout.
 
 ## Implementation (RW4)
 

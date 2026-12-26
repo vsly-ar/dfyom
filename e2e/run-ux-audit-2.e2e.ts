@@ -18,7 +18,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, selectDockTab, softwareRenderer, test } from './app.fixture'
+import { expect, GO_ON, selectDockTab, softwareRenderer, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 /** Waits until the window has drawn some frames. */
@@ -314,8 +314,7 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         const s = await status()
         return s.state === 'Run' && s.spindle > 0 && (s.job?.line ?? 0) > 20
       },
@@ -496,7 +495,7 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   await expect(wait).toBeVisible({ timeout: 90_000 })
   await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
   await bridgeCall(page, 'run.override.set', { feed: 10 })
-  await wait.getByRole('button', { name: 'Continue' }).click()
+  await wait.getByRole('button', { name: GO_ON }).click()
   await expect(wait).toBeHidden()
   // DF345: the commanded 12000 rpm pressed while it runs
   await expect

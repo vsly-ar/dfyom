@@ -250,7 +250,7 @@ describe('tool changes', () => {
       if (!waits(t)) continue
       // the spindle is switched by hand here: its pause, not a wait at the tool
       expect(t.status().job?.phase).toBe('programPause')
-      expectOk(await t.run('run.job.continue', {}, ui))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
       await waitFor(() => !waits(t))
     }
     expect(kept1.over()).toBe(false)
@@ -761,7 +761,7 @@ describe('Keep this tool (AP2)', () => {
     expectErrCode(await keep(t), 'run.state')
     // zeroed for tool 1 now: kept at the next
     await touch(t, 0)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await atTool(t, 2)).toBe(true)
     expect(t.status().job?.mayKeepTool).toBe(true)
     // set on the lower floor already: for the kept tool it is as for the next one
@@ -783,7 +783,7 @@ describe('Keep this tool (AP2)', () => {
     const r = await begin(t, { ...AIR, fromLine, programHash: c.resume.programHash })
     expect(await atTool(t, 1)).toBe(true)
     expect(t.status().job?.mayKeepTool).toBeUndefined()
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await atTool(t, 2)).toBe(true)
     expect(t.status().job?.mayKeepTool).toBeUndefined()
     expectErrCode(await keep(t), 'run.state')
@@ -816,7 +816,7 @@ describe('Keep this tool (AP2)', () => {
     expect(await atTool(t, 2)).toBe(true)
     expect(t.status().job?.toolChange?.level).toBeCloseTo(-1, 6)
     await touch(t, -1)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await atTool(t, 1)).toBe(true)
     expect(t.status().job?.toolChange?.level ?? 0).toBe(0)
     expect(t.status().job?.mayKeepTool).toBeUndefined()

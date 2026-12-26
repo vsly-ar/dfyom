@@ -55,7 +55,7 @@ describe('Go to at a tool change (DF1199)', () => {
       expect(await waitFor(() => r.over() || waits(t))).toBe(true)
       expect(r.over()).toBe(false)
       if (n() === 2) break
-      expectOk(await t.run('run.job.continue', {}, ui))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
       await waitFor(() => !waits(t))
     }
     expect(t.status().spindle).toBe(0)
@@ -70,7 +70,7 @@ describe('Go to at a tool change (DF1199)', () => {
     const wco = wcoOf(t)
     const { samples, lines } = t.serial!.opened[0]!.emulator.trace
     const [from, sent] = [samples.length, lines.length]
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expect(await waitFor(() => r.over() || waits(t))).toBe(true)
     expectOk(await r.result)
 
@@ -103,7 +103,7 @@ describe('Go to at a tool change (DF1199)', () => {
     await connect(t, 'virtual')
     const r = await begin(t, {})
     expect(await waitFor(() => waits(t))).toBe(true)
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     expectErrCode(
       await t.run('run.machine.jog', { to: [...t.status().mpos], feed: 500 }, ui),
       'run.state',

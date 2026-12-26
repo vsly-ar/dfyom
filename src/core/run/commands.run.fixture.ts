@@ -140,7 +140,7 @@ export async function finish(t: T, r: Run): Promise<AppResult<unknown>> {
   for (;;) {
     expect(await waitFor(() => r.over() || waits(t))).toBe(true)
     if (r.over()) break
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     await waitFor(() => r.over() || !waits(t))
   }
   expect(await waitFor(() => t.status().job === undefined)).toBe(true)
@@ -160,7 +160,7 @@ export async function stopInPocket(t: T): Promise<Run> {
     expect(await waitFor(() => cut.over() || inPocket() || waits(t))).toBe(true)
     expect(cut.over()).toBe(false)
     if (waits(t)) {
-      expectOk(await t.run('run.job.continue', {}, ui))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
       await waitFor(() => !waits(t))
     }
   }
@@ -178,7 +178,7 @@ export async function moving(t: T): Promise<boolean> {
   for (;;) {
     if (!(await waitFor(() => at() || waits(t)))) return false
     if (at()) return true
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     await waitFor(() => !waits(t))
   }
 }

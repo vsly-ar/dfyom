@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, launchApp, openDockTab, revealField, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, launchApp, openDockTab, revealField, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
@@ -334,7 +334,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
     if (await complete.isVisible()) break
     const title = (await wait.getByRole('heading').first().textContent()) ?? ''
     if (title.startsWith('Tool change')) toolChanges.push(title)
-    await wait.getByRole('button', { name: 'Continue' }).click()
+    await wait.getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   expect(toolChanges).toHaveLength(3)

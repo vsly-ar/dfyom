@@ -60,7 +60,7 @@ async function runUntilPocket(t: T, args: object, pocket: string) {
     expect(await waitFor(() => ended !== undefined || waits() || inside())).toBe(true)
     if (ended !== undefined) expectOk(ended as never)
     if (inside()) break
-    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
     await waitFor(() => !waits())
   }
   expectOk(await t.run('job.abort', { jobId }, ui))

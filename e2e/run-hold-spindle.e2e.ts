@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, selectDockTab, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -147,8 +147,7 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         const s = await status()
         return s.state === 'Run' && s.spindle > 0 && (s.job?.line ?? 0) > 20
       },

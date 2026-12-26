@@ -8,7 +8,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, GO_ON, test } from './app.fixture'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -90,7 +90,7 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
     await expect(waits().or(complete)).toBeVisible({ timeout: 60_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   await expect(machine.getByText('Idle')).toBeVisible()

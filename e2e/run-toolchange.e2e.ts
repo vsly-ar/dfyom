@@ -9,6 +9,7 @@
 // dialog minimized to its panel and opened again; DF990: both moved by their title; DF1216: a Z
 // zero too low for the chamfer turns Continue off until it fits; with
 // DFYOM_SHOTS=<dir> both go to <dir>/{toolchange-dialog,run-tools-{closed,open,marked}}-{light,dark}.png.
+// UXR4: no Continue while Z is the last tool's; "Z is already right" stands there.
 // Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -17,7 +18,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot as runShot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -257,7 +258,10 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
       .poll(async () => (await mposOf())[2] - zBefore, { timeout: 30_000 })
       .toBeCloseTo(0, 2)
     await expect(change.getByRole('radio', { name: '10 mm' })).toBeChecked()
-    // DF674: Z is not set for the new tool: Enter never continues
+    // UXR4: Z is not set for the new tool: no Continue, and (DF674) Enter does not go on
+    await expect(change.getByRole('button', { name: 'Continue' })).toHaveCount(0)
+    await expect(change.getByRole('button', { name: 'Z is already right' })).toBeEnabled()
+    await runShot(page, 'toolchange-z-unset')
     await page.keyboard.press('Enter')
     await page.waitForTimeout(300)
     await expect(change).toBeVisible()
@@ -346,6 +350,7 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await shot(page, 'toolchange-travel')
     await zeroAt(status.workZero[2]!)
     await expect(change.getByRole('alert')).toHaveCount(0)
+    await runShot(page, 'toolchange-z-set')
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

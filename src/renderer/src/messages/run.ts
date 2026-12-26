@@ -3101,8 +3101,21 @@ export const runMessages = {
             : `Once ${name} is in and Z is set: the spindle starts and goes back down from the tool-change height (machine Z ${raisedTo}; Machine settings › Tool change sets it).`,
       },
     ],
-    /** DF204: Continue before Z was set for this tool (inline, in the last card). */
-    zUnset: 'Z not set for this tool · set Z zero or probe Z',
+    /** UXR4: Z was not set for this tool (inline, in the last card); `start`: at a run's first tool. */
+    zUnset: {
+      tool: 'Z not set for this tool · set Z zero or probe Z',
+      start: 'Z set before the start · right only for this tool on this stock',
+    },
+    /** UXR4: in place of Continue while Z is not set: the run goes on with the zero it has. */
+    zIsRight: 'Z is already right',
+    /** DF1217: the zero set for this tool against the last tool's and the two stickouts. */
+    zeroOff: {
+      title: 'Z zero not where expected',
+      about: 'About the expected Z zero',
+      line: (by: string, unit: string, higher: boolean, than: string) =>
+        `${by} ${unit} ${higher ? 'higher' : 'lower'} than ${than} and the stickouts give · check the stickout and the touch-off surface`,
+      help: 'DFYOM expects this Z zero at the last tool’s, moved by the difference between the two stickouts in the plan. The stickouts are the plan’s, not measured. A tool set to another stickout is fine once it is touched off, as long as its holder clears the part. A touch on another surface is not: touch off again.',
+    },
     /** DF1216: the program does not fit the travel at the zero set for this tool. */
     travel: {
       title: 'Program outside the travel',

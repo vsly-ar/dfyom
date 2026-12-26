@@ -17,7 +17,7 @@
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -331,8 +331,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         first = await executingLine(list)
         return first
       },
@@ -381,8 +380,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         return summaryLine()
       },
       { timeout: 30_000 },
@@ -437,8 +435,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         return headerLine(panel).catch(() => 0)
       },
       { timeout: 30_000 },
@@ -455,7 +452,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
     await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   // the program stays readable after the run; every line has run

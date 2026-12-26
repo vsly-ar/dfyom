@@ -58,7 +58,7 @@ describe('run commands', () => {
           return 'stopped'
         }
         opts.waits?.push(j)
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       }
     }
@@ -342,7 +342,7 @@ describe('run commands', () => {
           return 'stopped'
         }
         waits?.push(j)
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       }
     }

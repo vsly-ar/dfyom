@@ -21,6 +21,8 @@ import {
   HeadChangeStatusSchema,
   ToolChangeSchema,
   ZeroMissesSchema,
+  ZeroOffSchema,
+  ZUnsetSchema,
   type ConnectedInfo,
   type JobControlAction,
   type ConnectTarget,
@@ -173,6 +175,10 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       pause: z.number().int().exactOptional(),
       /** DF1216: in `toolChange`: why `run.job.continue` would refuse with `run.softLimit`. */
       zeroMisses: ZeroMissesSchema.exactOptional(),
+      /** UXR4: in `toolChange`: Z was not set for this tool; `run.job.continue` needs `zIsRight`. */
+      zUnset: ZUnsetSchema.exactOptional(),
+      /** DF1217: in `toolChange`: Z was set far from what the plan's stickouts say. */
+      zeroOff: ZeroOffSchema.exactOptional(),
       /** ISO time, main's clock. */
       startedAt: z.string(),
       elapsedSeconds: z.number(),
@@ -527,6 +533,8 @@ export interface MachineService {
       readonly headChange?: number
       readonly line?: number
       readonly keepTool?: boolean
+      /** UXR4: the live Z zero is right for the tool at the tool change it waits at. */
+      readonly zIsRight?: boolean
       readonly powerOff?: boolean
       /** DF234 LZ4: Start laser; on the virtual machine also the switch before it. */
       readonly start?: boolean

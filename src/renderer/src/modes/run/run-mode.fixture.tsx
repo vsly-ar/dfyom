@@ -113,7 +113,11 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   const m: Machine = {
     status: closedStatus(),
     push(patch) {
+      const z = m.status.workZero[2]
       m.status = { ...m.status, ...patch }
+      // UXR4: a Z zero set again ends the wait's `zUnset`, as the host has it
+      if (patch.job === undefined && patch.workZero !== undefined && patch.workZero[2] !== z)
+        touchedOff()
       act(() => bridge.emitRunStatus(m.status))
     },
     progress: { done: 0, total: 20, label: 'facing1 · tool 1: Flat 6' },
@@ -129,6 +133,12 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       cut: [],
     }),
   }
+  const touchedOff = () => {
+    const { job: j } = m.status
+    if (j?.zUnset === undefined) return
+    const { zUnset: _, ...rest } = j
+    m.status = { ...m.status, job: rest }
+  }
   const job = (phase: NonNullable<RunStatus['job']>['phase'], extra = {}) => ({
     job: {
       jobId: 'run-1',
@@ -136,6 +146,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       line: m.progress.done + 1,
       startedAt: '2026-11-20T10:00:00Z',
       elapsedSeconds: 65,
+      ...(phase === 'toolChange' ? { zUnset: 'tool' as const } : {}),
       ...extra,
     },
   })
@@ -160,7 +171,10 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   bridge.handle('run.machine.jogCancel', () => ok({}))
   bridge.handle('run.machine.unlock', () => ok({}))
   bridge.handle('run.workZero.set', () => {
-    queueMicrotask(() => m.push({ workZero: m.status.mpos, wpos: [0, 0, 0] }))
+    queueMicrotask(() => {
+      touchedOff()
+      m.push({ workZero: m.status.mpos, wpos: [0, 0, 0] })
+    })
     return ok({ workZero: m.status.mpos })
   })
   bridge.handle('run.job.start', () => {

@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogToStart, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 import { chooseCut } from './run-start'
 
@@ -174,7 +174,7 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   const continueWait = async (): Promise<void> => {
     if (!(await waits().isVisible())) return
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   const list = navigator.getByRole('list', { name: 'Passes' })

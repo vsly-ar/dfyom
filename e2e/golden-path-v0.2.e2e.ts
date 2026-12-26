@@ -21,6 +21,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import {
   expect,
   fitReference,
+  GO_ON,
   launchApp,
   openDockTab,
   openInspectorGroup,
@@ -460,7 +461,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
       await expect(wait.or(complete)).toBeVisible({ timeout: 60_000 })
       if (await complete.isVisible()) break
       const title = (await wait.getByRole('heading').first().textContent()) ?? ''
-      await wait.getByRole('button', { name: 'Continue' }).click()
+      await wait.getByRole('button', { name: GO_ON }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     }
     const next = SETUPS[i + 1]

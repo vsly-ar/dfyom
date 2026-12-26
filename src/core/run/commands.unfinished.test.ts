@@ -74,7 +74,7 @@ async function drive(t: T, args: object, stop?: () => boolean) {
       expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
       return { lines, result: end }
     }
-    expectOk(await t.run('run.job.continue', {}))
+    expectOk(await t.run('run.job.continue', { zIsRight: true }))
     await waitFor(() => ended || !waits())
   }
 }

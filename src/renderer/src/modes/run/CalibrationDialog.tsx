@@ -276,7 +276,12 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
     void bridge.call(
       'run.job.continue',
       job.phase === 'toolChange'
-        ? { jobId, toolChange: job.toolChange?.n }
+        ? {
+            jobId,
+            toolChange: job.toolChange?.n,
+            // UXR4: the button says so
+            ...(job.zUnset === undefined ? {} : { zIsRight: true }),
+          }
         : { jobId, pause: job.pause },
     )
   }
@@ -447,7 +452,7 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
                   {job?.phase === 'toolChange' ? m.waitTool : m.waitPause}
                 </p>
                 <Button size="sm" onClick={continueJob}>
-                  {m.continue}
+                  {job?.zUnset === undefined ? m.continue : runMessages.toolChange.zIsRight}
                 </Button>
               </div>
             ) : null}

@@ -74,7 +74,7 @@ A **Check** (re-probe the tool in the spindle on the setter before changing it, 
 2. The operator changes the tool (the jog pad and cards as today).
 3. **"Re-zero on the tool setter"**: the move to the setter, the DF168 touch, the probe; the host writes `G10 L2 P1 Z<c′ − h + s>` with the tool run's level `s` and records `zeroLevel = s`; the retract.
 4. **Return** to the wait position ([RQ6](#questions-for-the-user)): up to the tool-change height, then X/Y back to where the wait began, so the program continues exactly as written (its next lines are `G0 Z<clearanceZ>` in the new WCS, then the next X/Y).
-5. **Continue** as today; the `zUnset` warning clears as after Probe Z.
+5. **Continue**: the re-zero is this tool's own Z zero ([run.md](run.md#the-z-zero-after-a-tool-change-uxr4)), as after Probe Z.
 
 **Manual control and external files:** the same flows with `s` = 0 and no setup id (the reference belongs to the connection and turns stale on any other G54 Z write). An external file's `M6` wait gets flow B like a plan's tool change.
 

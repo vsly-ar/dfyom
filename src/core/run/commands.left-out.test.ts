@@ -55,7 +55,7 @@ describe('a run from before a chamfer was left out', () => {
       expect(await waitFor(() => ended || waits() || at())).toBe(true)
       expect(ended).toBe(false)
       if (at()) break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => ended || !waits() || at())
     }
     expectOk(await t.run('job.abort', { jobId: first.jobId }))

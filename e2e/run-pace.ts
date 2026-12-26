@@ -9,7 +9,7 @@
 // Doc: docs/conventions/testing.md#ci-e2e-job
 import type { ElectronApplication, Page } from '@playwright/test'
 import { IPC, RUN_STATUS_IPC_CHANNEL } from '../src/shared/preload-api'
-import { expect } from './app.fixture'
+import { expect, GO_ON } from './app.fixture'
 
 /** A command `atProgress` sends; `args: 'job'` sends `{ jobId }` of the running job (`job.pause`). */
 export interface PaceCall {
@@ -116,7 +116,7 @@ export async function untilFired(
       async () => {
         if (await waits().isVisible())
           await waits()
-            .getByRole('button', { name: 'Continue' })
+            .getByRole('button', { name: GO_ON })
             .click()
             .catch(() => undefined)
         return fired()

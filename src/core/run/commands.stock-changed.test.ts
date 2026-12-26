@@ -42,7 +42,7 @@ it('a start names the stock the part has now, and is not refused', async () => {
   void run.result.then(() => (ended = true))
   while (!ended) {
     await waitFor(() => ended || /toolChange|programPause/.test(t.status().job?.phase ?? ''))
-    if (!ended) await t.run('run.job.continue', {})
+    if (!ended) await t.run('run.job.continue', { zIsRight: true })
     await waitFor(() => ended || t.status().job?.phase === 'streaming')
   }
   expect(changed(expectOk(await run.result) as { warnings: PlanWarning[] })).toEqual(

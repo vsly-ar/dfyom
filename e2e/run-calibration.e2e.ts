@@ -7,7 +7,7 @@
 // Docs: docs/modes/run-calibration.md
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogAndWait, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogAndWait, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -148,14 +148,14 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
     await expect(
       waits()
         .or(results)
-        .or(dialog.getByRole('button', { name: 'Continue' })),
+        .or(dialog.getByRole('button', { name: GO_ON })),
     ).toBeVisible({ timeout: 120_000 })
     if (await results.isVisible()) break
     if (await waits().isVisible()) {
       const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-      await waits().getByRole('button', { name: 'Continue' }).click()
+      await waits().getByRole('button', { name: GO_ON }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
-    } else await dialog.getByRole('button', { name: 'Continue' }).click()
+    } else await dialog.getByRole('button', { name: GO_ON }).click()
   }
   await expect(results).toBeVisible({ timeout: 120_000 })
 

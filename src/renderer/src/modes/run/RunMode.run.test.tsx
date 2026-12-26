@@ -353,7 +353,9 @@ describe('Run mode', () => {
     // DF674 (amends DF660): the dialog itself has the first focus, never the jog step; Z not set
     // for the tool yet: no key continues
     await waitFor(() => expect(dialog).toHaveFocus())
-    expect(within(dialog).getByRole('button', { name: 'Continue' })).not.toHaveAttribute(
+    // UXR4: no Continue then; its place says what a click would mean
+    expect(within(dialog).queryByRole('button', { name: 'Continue' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Z is already right' })).not.toHaveAttribute(
       'aria-keyshortcuts',
     )
     await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
@@ -430,6 +432,38 @@ describe('Run mode', () => {
     await waitFor(() =>
       expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }]),
     )
+  })
+
+  // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+  it('tool change: "Z is already right" goes on with the zero there is; a zero far off is noted (UXR4, DF1217)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = { n: 2, name: 'Drill 6' }
+    t.machine.push({ state: 'Idle', ...t.machine.job('toolChange', { toolChange }) })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await t.user.click(within(dialog).getByRole('button', { name: 'Z is already right' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue')).toEqual([
+        { jobId: 'run-1', toolChange: 2, line: 1, zIsRight: true },
+      ]),
+    )
+    // the run's first tool: the zero may well be its own
+    t.machine.push(t.machine.job('toolChange', { toolChange, zUnset: 'start' }))
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-z-unset]')).toHaveTextContent(
+        'Z set before the start · right only for this tool on this stock',
+      ),
+    )
+    const zeroOff = { by: -12, than: 'Flat 6' }
+    t.machine.push(t.machine.job('toolChange', { toolChange, zUnset: undefined, zeroOff }))
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-zero-off]')).toHaveTextContent(
+        '12.000 mm lower than Flat 6 and the stickouts give · check the stickout and the touch-off surface',
+      ),
+    )
+    // a note, never a gate
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled()
+    await expectNoAxeViolations()
   })
 
   // docs/modes/run-goto.md#at-a-tool-or-setup-change-df1199
@@ -519,7 +553,8 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
 
     // a zero that fits: Continue is back
-    t.machine.push({ job: job! })
+    const { zUnset: _, ...set } = job!
+    t.machine.push({ job: set })
     await waitFor(() => expect(travel()).toBeNull())
     expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled()
   })

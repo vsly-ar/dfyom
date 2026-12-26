@@ -11,7 +11,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogAndWait, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogAndWait, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -205,7 +205,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11) @run', 
       await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
       if (await complete.isVisible()) break
       const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-      await waits().getByRole('button', { name: 'Continue' }).click()
+      await waits().getByRole('button', { name: GO_ON }).click()
       await expect(page2.getByRole('dialog', { name: title })).toBeHidden()
     }
     await expect(machine.getByText('Idle')).toBeVisible()

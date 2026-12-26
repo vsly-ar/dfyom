@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 type Root = { document: { documentElement: { setAttribute(n: string, v: string): void } } }
@@ -409,7 +409,7 @@ test('DF1360: a brushed finish from the brush in the library to the run’s pre-
         expect(s.spindle).toBe(0)
         if (await waits.isVisible()) {
           await shot('stop-spindle')
-          await waits.getByRole('button', { name: 'Continue' }).click()
+          await waits.getByRole('button', { name: GO_ON }).click()
         }
         return s.lastRun?.outcome
       },

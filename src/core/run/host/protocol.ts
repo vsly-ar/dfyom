@@ -133,6 +133,21 @@ export const ToolChangeSchema = z.object({
 })
 
 /**
+ * UXR4: at a tool change: whose Z zero the live one still is, while it was not set for the new
+ * tool: `tool`, the last tool's; `start`, from before the job's first wait.
+ * Doc: docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+ */
+export const ZUnsetSchema = z.enum(['start', 'tool'])
+export type ZUnset = z.output<typeof ZUnsetSchema>
+
+/**
+ * DF1217: the Z zero set for the new tool lies `by` mm above (below: negative) where the last
+ * tool's zero and the two stickouts of the plan put it.
+ */
+export const ZeroOffSchema = z.object({ by: Num, than: z.string().max(500) })
+export type ZeroOff = z.output<typeof ZeroOffSchema>
+
+/**
  * DF1216: per axis, how the program from a tool change on misses the travel or the marked area at
  * the live work zero (`zeroMisses`, docs/modes/run.md#the-travel-after-a-tool-change-df1216).
  */
@@ -479,6 +494,9 @@ export const HostStatusSchema = z.object({
       pause: z.number().int().exactOptional(),
       /** DF1216: in `toolChange`: what the program does not reach from here at the live zero. */
       zeroMisses: ZeroMissesSchema.exactOptional(),
+      /** UXR4, DF1217: in `toolChange`: Z not set for this tool, or set far from the expected. */
+      zUnset: ZUnsetSchema.exactOptional(),
+      zeroOff: ZeroOffSchema.exactOptional(),
       elapsedSeconds: Num,
     })
     .exactOptional(),
@@ -1033,6 +1051,8 @@ export const MainMessage = z.discriminatedUnion('type', [
         start: z.boolean().exactOptional(),
         /** The wait's program line: a tool number comes back in a program (DF149). */
         line: z.number().int().exactOptional(),
+        /** UXR4: the live Z zero is already right for the tool at this tool change. */
+        zIsRight: z.boolean().exactOptional(),
       })
       .exactOptional(),
     /**

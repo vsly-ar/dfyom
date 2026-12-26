@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 import { chooseCut } from './run-start'
 
@@ -142,7 +142,7 @@ async function runToTheEnd(page: Page) {
     await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
 

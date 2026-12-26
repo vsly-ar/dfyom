@@ -18,7 +18,7 @@ import type { RunJournal } from '../src/core/run/journal'
 import { PLACE_FROM_ZERO } from '../src/core/run/place-from-zero'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { closeApp, expect, launchApp, test, zeroXyz } from './app.fixture'
+import { closeApp, expect, GO_ON, launchApp, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
@@ -190,7 +190,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
   await expect
     .poll(
       async () => {
-        if (await wait.isVisible()) await wait.getByRole('button', { name: 'Continue' }).click()
+        if (await wait.isVisible()) await wait.getByRole('button', { name: GO_ON }).click()
         return (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.line ?? 0
       },
       { timeout: 60_000 },
@@ -295,7 +295,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
       await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
       if (await complete.isVisible()) break
       const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-      await waits().getByRole('button', { name: 'Continue' }).click()
+      await waits().getByRole('button', { name: GO_ON }).click()
       await expect(p.getByRole('dialog', { name: title })).toBeHidden()
     }
     await expect(mach.getByText('Idle')).toBeVisible()

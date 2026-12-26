@@ -36,6 +36,7 @@ import { DIALOG_TITLES } from '../src/main/dialog-titles'
 import {
   closeDialog,
   expect,
+  GO_ON,
   launchApp,
   makeClones,
   openPartSetup,
@@ -681,7 +682,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     await expect(wait.or(complete)).toBeVisible({ timeout: 90_000 })
     if (await complete.isVisible()) break
     const title = (await wait.getByRole('heading').first().textContent()) ?? ''
-    await wait.getByRole('button', { name: 'Continue' }).click()
+    await wait.getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     waits++
   }

@@ -299,16 +299,15 @@ describe('live clearance and colours (DF133 RW5)', () => {
     const t = await runScene()
     await trusted(t)
     over(t, 3, 40)
-    t.push({
-      job: {
-        jobId: 'run-1',
-        phase: 'toolChange',
-        line: 1,
-        startedAt: '2026-11-27T10:00:00Z',
-        elapsedSeconds: 1,
-        toolChange: { n: 1, name: 'Flat 6' },
-      },
-    })
+    const job = {
+      jobId: 'run-1',
+      phase: 'toolChange' as const,
+      line: 1,
+      startedAt: '2026-11-27T10:00:00Z',
+      elapsedSeconds: 1,
+      toolChange: { n: 1, name: 'Flat 6' },
+    }
+    t.push({ job: { ...job, zUnset: 'tool' } })
     const line = await waitFor(() => {
       const l = screen.getByRole('dialog').querySelector('[data-guard-tool]')
       expect(l).not.toBeNull()
@@ -319,7 +318,7 @@ describe('live clearance and colours (DF133 RW5)', () => {
     )
     await expectNoAxeViolations()
     // Probe Z / Set Z zero: the note goes, the tool stays
-    t.push({ workZero: [-200, -150, -61.5] })
+    t.push({ job, workZero: [-200, -150, -61.5] })
     await waitFor(() => expect(line).not.toHaveTextContent('Z not set'))
     expect(line).toHaveTextContent(/^Jogs here are checked against the clamps with T1 /)
   })

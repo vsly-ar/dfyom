@@ -139,7 +139,9 @@ describe('run commands', () => {
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
       expect(
-        expectOk(await t.run('run.job.continue', { jobId, ...which, line: job.line })),
+        expectOk(
+          await t.run('run.job.continue', { jobId, ...which, line: job.line, zIsRight: true }),
+        ),
       ).toEqual({ jobId, ...which, line: job.line })
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
@@ -248,7 +250,7 @@ describe('run commands', () => {
       const job = t.status().job!
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      expectOk(await t.run('run.job.continue', { jobId, ...which, zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     off()
@@ -299,7 +301,7 @@ describe('run commands', () => {
         expect(job.operation.tool?.n).toBe(job.toolChange!.n)
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      expectOk(await t.run('run.job.continue', { jobId, ...which, zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     off()
@@ -360,7 +362,7 @@ describe('run commands', () => {
       waits.push(job)
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      expectOk(await t.run('run.job.continue', { jobId, ...which, zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     expectOk(await result)
@@ -404,7 +406,7 @@ describe('run commands', () => {
           expect(t.status().homed).toBe(true)
           return 'stopped'
         }
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       }
     }
@@ -532,7 +534,7 @@ describe('run commands', () => {
       const job = t.status().job!
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      expectOk(await t.run('run.job.continue', { jobId, ...which, zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     expectOk(await result)
@@ -586,7 +588,7 @@ describe('run commands', () => {
         const which =
           job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
         // defaults: the run and the wait it is at (llm-api.md#a2-jobwait-at-operator-waits)
-        expect(expectOk(await t.run('run.job.continue', {}))).toEqual({
+        expect(expectOk(await t.run('run.job.continue', { zIsRight: true }))).toEqual({
           jobId,
           ...which,
           line: job.line,
@@ -674,7 +676,7 @@ describe('run commands', () => {
           return finished || p === 'toolChange' || p === 'programPause'
         })
         if (finished) break
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       }
       return expectOk(await result) as { next?: { setupId: string } }
@@ -773,7 +775,7 @@ describe('run commands', () => {
         return finished || p === 'toolChange' || p === 'programPause'
       })
       if (finished) break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     expectOk(await result)
@@ -1605,7 +1607,7 @@ describe('run commands', () => {
         ).toBe(true)
         if (finished) break
         if (t.status().job?.phase === 'toolChange') toolChanges++
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       }
       return { summary: expectOk(await result) as { lines: number }, toolChanges }
@@ -1870,7 +1872,7 @@ describe('run commands', () => {
         true,
       )
       if (t.status().job?.phase === 'toolChange') break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => t.status().job?.phase === 'streaming')
     }
     const waiting = t.status().job!
@@ -1940,7 +1942,7 @@ describe('run commands', () => {
       const job = t.status().job
       if (finished) break
       if (job?.phase === 'toolChange' || job?.phase === 'programPause') {
-        expectOk(await t.run('run.job.continue', {}))
+        expectOk(await t.run('run.job.continue', { zIsRight: true }))
         await waitFor(() => finished || t.status().job?.phase === 'streaming')
       } else await waitFor(() => finished || t.status().job?.phase !== 'streaming', 5_000)
     }
@@ -1972,7 +1974,7 @@ describe('run commands', () => {
       const job = t.status().job!
       const which =
         job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
-      expectOk(await t.run('run.job.continue', { jobId: run.jobId, ...which }))
+      expectOk(await t.run('run.job.continue', { jobId: run.jobId, ...which, zIsRight: true }))
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
     expectOk(await run.result)
@@ -2011,7 +2013,7 @@ describe('run commands', () => {
         true,
       )
       if (t.status().job?.phase === 'toolChange') break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => t.status().job?.phase === 'streaming')
     }
     const stoppedIn = t.status().job!.planOperationId!
@@ -2085,7 +2087,7 @@ describe('run commands', () => {
         true,
       )
       if (t.status().job?.phase === 'toolChange') break
-      expectOk(await t.run('run.job.continue', {}))
+      expectOk(await t.run('run.job.continue', { zIsRight: true }))
       await waitFor(() => t.status().job?.phase === 'streaming')
     }
     const stoppedIn = t.status().job!.planOperationId!

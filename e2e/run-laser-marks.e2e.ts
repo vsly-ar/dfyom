@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, selectDockTab, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -233,7 +233,7 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   const goOn = async (): Promise<void> => {
     if (await waits.isVisible())
       await waits
-        .getByRole('button', { name: 'Continue' })
+        .getByRole('button', { name: GO_ON })
         .click({ timeout: 5_000 })
         .catch(() => {})
   }

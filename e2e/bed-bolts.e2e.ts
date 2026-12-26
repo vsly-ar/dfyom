@@ -20,7 +20,7 @@
 // Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles, #implementation-notes-bh5
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test } from './app.fixture'
+import { expect, GO_ON, openInspectorGroup, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_BH4_SHOTS']
@@ -305,8 +305,7 @@ test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         return change.isVisible()
       },
       { timeout: 180_000 },

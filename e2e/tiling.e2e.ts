@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -242,7 +242,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run 
       await expect(wait.or(end)).toBeVisible({ timeout: 120_000 })
       if (await end.isVisible()) return
       const title = (await wait.getByRole('heading').first().textContent()) ?? ''
-      await wait.getByRole('button', { name: 'Continue' }).click()
+      await wait.getByRole('button', { name: GO_ON }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     }
   }

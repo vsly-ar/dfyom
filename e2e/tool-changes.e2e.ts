@@ -26,7 +26,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test } from './app.fixture'
+import { expect, GO_ON, openInspectorGroup, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -541,7 +541,7 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     await expect(waits()).toBeVisible({ timeout: 90_000 })
     if (await change.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   // DF206: the steps as cards, the important part bold; DF635: labels, not sentences
@@ -610,7 +610,7 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     await expect(waits().or(complete)).toBeVisible({ timeout: 90_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()

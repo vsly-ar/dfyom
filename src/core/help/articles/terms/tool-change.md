@@ -8,6 +8,10 @@ On most hobby routers you change bits by hand. DFYOM's program stops with `M0` a
 
 **The first tool:** DFYOM remembers the last tool you confirmed with **Continue**, also after a restart. When a run starts with another tool, or DFYOM does not know which one is in, the run stops for it before it cuts. A file, a quick cut or a stopped tool change makes it not known.
 
+**Z zero after the change:** every bit sticks out differently, so the last bit's Z zero is wrong for the next one. **Continue** comes once Z is set for the new bit. If this bit was already touched off, **Z is already right** goes on with the zero there is.
+
+**Expected Z zero:** DFYOM compares the new zero with the last bit's and the two [[stickout|stickouts]] in the plan. More than 5 mm apart it says so: the bit is set to another stickout, or it touched another surface.
+
 **Z travel after the change:** DFYOM checks the program up to the next tool change at the zero you set. When it would go past the end of the [[travel]], **Continue** stays off and the dialog says by how much. A bit that sticks out too little puts Z zero too low: pull it out by the length shown and touch off again.
 
 ## Tool-change position

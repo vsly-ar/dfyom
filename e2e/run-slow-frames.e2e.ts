@@ -9,7 +9,7 @@
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { IPC, RUN_STATUS_IPC_CHANNEL } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 /** How much slower the window's CPU is made (DF687 measured its 38 s at 6×). */
@@ -369,8 +369,7 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         const s = (await readMain()).last
         return s?.state === 'Run' && s.phase === 'streaming' && (s.line ?? 0) > 10
       },

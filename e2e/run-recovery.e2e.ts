@@ -12,7 +12,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, GO_ON, test } from './app.fixture'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -103,7 +103,7 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const toolChange = page.getByRole('dialog', { name: 'Tool change 1' })
   await expect(toolChange).toBeVisible({ timeout: 30_000 })
-  await toolChange.getByRole('button', { name: 'Continue' }).click()
+  await toolChange.getByRole('button', { name: GO_ON }).click()
   await expect(toolChange).toBeHidden()
   await expect(machine.getByText('Run')).toBeVisible({ timeout: 30_000 })
   // let it cut a little
@@ -194,7 +194,7 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
     await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   await expect(machine.getByText('Idle')).toBeVisible()

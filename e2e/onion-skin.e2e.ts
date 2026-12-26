@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, openDockTab, openInspectorGroup, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, openDockTab, openInspectorGroup, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -230,7 +230,7 @@ test('onion skin: parts stay in the sheet until the skin pass after its pause @d
     )
     if (skin) break
     const title = (await waits.getByRole('heading').first().textContent()) ?? ''
-    await waits.getByRole('button', { name: 'Continue' }).click()
+    await waits.getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   const at = await status()
@@ -254,7 +254,7 @@ test('onion skin: parts stay in the sheet until the skin pass after its pause @d
   await shots(page, 'pause')
 
   // ── Continue: the skins go ──────────────────────────────────────────────────────────────────
-  await waits.getByRole('button', { name: 'Continue' }).click()
+  await waits.getByRole('button', { name: GO_ON }).click()
   await expect(complete).toBeVisible({ timeout: 180_000 })
   expect(await lowest(page)).toBeLessThanOrEqual(-6 + 1e-3)
   const after = await status()

@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test'
 import { scanProgram } from '../src/core/run/recovery'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogToStart, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -219,7 +219,7 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
     await expect(waits().or(complete)).toBeVisible({ timeout: 120_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   await expect(machine.getByText('Idle')).toBeVisible()

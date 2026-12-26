@@ -7,7 +7,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, GO_ON, test } from './app.fixture'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -75,7 +75,7 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const toolChange = page.getByRole('dialog', { name: 'Tool change 1' })
   await expect(toolChange).toBeVisible({ timeout: 30_000 })
-  await toolChange.getByRole('button', { name: 'Continue' }).click()
+  await toolChange.getByRole('button', { name: GO_ON }).click()
   await expect(toolChange).toBeHidden()
   await expect(machine.getByText('Run')).toBeVisible({ timeout: 30_000 })
 

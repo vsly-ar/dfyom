@@ -8,7 +8,7 @@
 // Docs: docs/modes/alignment.md#check-alignment-rv6
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, GO_ON, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_RV6_SHOTS']
 
@@ -172,7 +172,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
   await expect(statusLine).toHaveText(/^At the front left corner \(1 of 4\)/, { timeout: 30_000 })
   await machineAt(outline[0]![1], outline[0]![2], -58)
   for (const [i, [name, x, y]] of [...outline.slice(1), outline[0]!].entries()) {
-    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await dialog.getByRole('button', { name: GO_ON }).click()
     await expect(statusLine).toHaveText(
       i === 3 ? 'Back at the start: the trace is done.' : new RegExp(`^At the ${name} `),
       { timeout: 60_000 },

@@ -24,6 +24,7 @@ import {
   closeDialog,
   expect,
   fitReference,
+  GO_ON,
   launchApp,
   openPartSetup,
   openReferencePanel,
@@ -792,7 +793,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
       await expect(wait.or(complete)).toBeVisible({ timeout: 90_000 })
       if (await complete.isVisible()) break
       const title = (await wait.getByRole('heading').first().textContent()) ?? ''
-      await wait.getByRole('button', { name: 'Continue' }).click()
+      await wait.getByRole('button', { name: GO_ON }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     }
     // DF563: the run's time beside the plan's estimate

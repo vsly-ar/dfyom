@@ -12,7 +12,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, GO_ON, homeAndWait, test } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -226,7 +226,7 @@ test('run: an air pass to its end, Start the cut, then the cut (AP1) @run', asyn
       async () => {
         if (await waits.isVisible())
           await waits
-            .getByRole('button', { name: 'Continue' })
+            .getByRole('button', { name: GO_ON })
             .click()
             .catch(() => undefined)
         return complete.isVisible()

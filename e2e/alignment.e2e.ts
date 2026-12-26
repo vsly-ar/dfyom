@@ -16,7 +16,15 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openDockTab, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
+import {
+  expect,
+  GO_ON,
+  openDockTab,
+  openInspectorGroup,
+  samePiece,
+  test,
+  zeroXyz,
+} from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -340,7 +348,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
       await expect(wait.or(end)).toBeVisible({ timeout: 120_000 })
       if (await end.isVisible()) return
       const title = (await wait.getByRole('heading').first().textContent()) ?? ''
-      await wait.getByRole('button', { name: 'Continue' }).click()
+      await wait.getByRole('button', { name: GO_ON }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     }
   }

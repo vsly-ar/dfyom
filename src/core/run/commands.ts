@@ -843,6 +843,9 @@ export const runJobContinue = defineCommand({
       // air pass only, when job.mayKeepTool; undescribed (tools/list budget):
       // docs/modes/run-air-pass.md#keep-this-tool-ap2
       keepTool: z.boolean().optional(),
+      // UXR4: undescribed (tools/list budget): the refusal (rule zUnset) names it,
+      // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+      zIsRight: z.literal(true).optional(),
     })
     .refine(
       (a) => a.toolChange === undefined || a.pause === undefined,
@@ -912,6 +915,7 @@ export const runJobContinue = defineCommand({
       ...which,
       ...(args.line === undefined ? {} : { line: args.line }),
       ...(args.keepTool === true ? { keepTool: true } : {}),
+      ...(args.zIsRight === true ? { zIsRight: true } : {}),
       ...('headChange' in which ? { powerOff: true, start: true } : {}),
     }
     return (await m.unwrap().controlJob(job.jobId, 'continue', expect)).map(() => ({

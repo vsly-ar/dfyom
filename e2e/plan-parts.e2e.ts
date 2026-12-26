@@ -23,6 +23,7 @@ import {
   closeApp,
   elementShot,
   expect,
+  GO_ON,
   homeAndWait,
   launchApp,
   openInspectorGroup,
@@ -242,7 +243,7 @@ async function together(
     await expect(waits().or(complete)).toBeVisible({ timeout: 180_000 })
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   const status = await call<RunStatus>('run.status.get')

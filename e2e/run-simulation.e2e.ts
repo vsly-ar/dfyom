@@ -30,7 +30,7 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { elementShot, expect, homeAndWait, samePiece, test } from './app.fixture'
+import { elementShot, expect, GO_ON, homeAndWait, samePiece, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -390,7 +390,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', as
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const continueWait = async (): Promise<void> => {
     if (!(await waits().isVisible())) return
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
   }
   // cutting: the stock loses material
   await expect
@@ -511,7 +511,7 @@ for (const look of [
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
     const continueWait = async (): Promise<void> => {
       if (!(await waits().isVisible())) return
-      await waits().getByRole('button', { name: 'Continue' }).click()
+      await waits().getByRole('button', { name: GO_ON }).click()
     }
     await expect
       .poll(
@@ -635,8 +635,7 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
     await expect
       .poll(
         async () => {
-          if (await waits().isVisible())
-            await waits().getByRole('button', { name: 'Continue' }).click()
+          if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
           const s = await status()
           // Until the new job starts, the status still shows the last one done and Idle: under
           // load setup 2 was read as ended before it began (TT6, 2 workers beside ten `yes`).

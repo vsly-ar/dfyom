@@ -2238,6 +2238,7 @@ export class MachineClient implements MachineService {
       readonly headChange?: number
       readonly line?: number
       readonly keepTool?: boolean
+      readonly zIsRight?: boolean
       readonly powerOff?: boolean
       readonly start?: boolean
     },
@@ -2278,7 +2279,10 @@ export class MachineClient implements MachineService {
       requestId: '',
       jobId,
       action,
-      ...(asked === undefined ? {} : { expect }),
+      ...(asked === undefined
+        ? {}
+        : // a kept tool cuts nothing, and its zero is accounted for (`keepRaises`)
+          { expect: keepTool === true ? { ...expect, zIsRight: true } : expect }),
       ...(recorded === undefined ? {} : { recorded }),
     })
     // refused (the wait it names is over): the tool is asked for as before

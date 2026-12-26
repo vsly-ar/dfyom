@@ -7,7 +7,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi, RunFileOpened } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, GO_ON, test } from './app.fixture'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -97,7 +97,7 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
     if (await complete.isVisible()) break
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
     seen.push(title)
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   expect(seen).toEqual(['Tool change 1', 'Tool change 2'])

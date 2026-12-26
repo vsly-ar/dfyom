@@ -33,7 +33,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
+import { expect, GO_ON, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 import { chooseCut } from './run-start'
 
@@ -289,7 +289,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   const continueWait = async (): Promise<void> => {
     if (!(await waits().isVisible())) return
     const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    await waits().getByRole('button', { name: GO_ON }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   // DF228 RL3: at the top of the navigator, the card above the list
@@ -440,8 +440,7 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
           return 0
         const text =
@@ -503,8 +502,7 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
           return 0
         const text =
@@ -556,7 +554,7 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   for (;;) {
     await expect(waits().or(complete)).toBeVisible({ timeout: 180_000 })
     if (await complete.isVisible()) break
-    const go = (await waits().getByRole('button', { name: 'Continue' }).elementHandle())!
+    const go = (await waits().getByRole('button', { name: GO_ON }).elementHandle())!
     await go.click()
     // this dialog gone before the next one is looked for: a closing one took the click (CI)
     await go.waitForElementState('hidden')
@@ -652,7 +650,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
       async () => {
         if (await waits().isVisible()) {
           const title = (await waits().getByRole('heading').first().textContent()) ?? ''
-          await waits().getByRole('button', { name: 'Continue' }).click()
+          await waits().getByRole('button', { name: GO_ON }).click()
           await expect(page.getByRole('dialog', { name: title })).toBeHidden()
         }
         return (await card.isVisible()) && (await card.getAttribute('data-cutting')) !== null

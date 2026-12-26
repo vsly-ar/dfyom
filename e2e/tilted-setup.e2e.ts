@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, samePiece, test } from './app.fixture'
+import { expect, GO_ON, samePiece, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SM10F_SHOTS'] ?? process.env['DFYOM_SM10E_SHOTS']
@@ -387,8 +387,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         return change.isVisible()
       },
       { timeout: 240_000 },
@@ -448,8 +447,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   await expect
     .poll(
       async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
         const s = await status()
         return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
       },
