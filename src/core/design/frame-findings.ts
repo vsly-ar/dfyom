@@ -5,20 +5,17 @@
  * of a larger stock). A part without a frame has none.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf1
  */
-import { regionArea } from '../geometry/2d/model'
+import { line, regionArea, type Loop } from '../geometry/2d/model'
+import { boxAbove } from '../geometry/plane'
+import { shapeOutline } from '../geometry/outline'
 import type { Region2dPort } from '../geometry/2d/port'
-import {
-  faceFrame,
-  toPartFrame,
-  type Direction,
-  type StockSize,
-} from '../geometry/face'
-import type { DfmWarning, OperationGeometry, PartGeometryInput } from '../geometry/model'
+import { faceFrame, toPartFrame, type Direction, type StockSize } from '../geometry/face'
+import type { DfmWarning, OperationGeometry, PartGeometryInput, Placement } from '../geometry/model'
 import { faceRectangle, type FaceRect } from '../geometry/open-sides'
 import { operationFootprint } from '../toolpath/widen-slot'
 import type { Stock } from '../library/stock'
 import { isThroughLine, type Operation, type Part } from './operation'
-import { cutRect, ofTheStock } from './copies-outside'
+import { cutRect, ofTheStock, sideBottom } from './copies-outside'
 import { outline } from './placed'
 import { overlapOf, type Neighbour, type StockRect } from './shared-stock'
 import { frameBox, isWholeStock } from './workpiece'
@@ -115,7 +112,8 @@ export function frameFindings(
  * else, and for facings and roughing, its bounding box); on a side face, the box it takes into the
  * stock (its outline on the face, down to its depth; through: across the stock). The reach band of
  * a cut open into the waste is not counted: the plan keeps it out of the other frames (PF6,
- * DF917). User planes and Lines on them are not checked. Never refusals. `framed` is the part with
+ * DF917). On a user plane, what it takes is its region down to its floor, along the plane's normal
+ * (DF918). Never refusals. `framed` is the part with
  * its frame; `input` the workpiece's geometry.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6
  */
@@ -153,7 +151,6 @@ export function neighbourFindings(
     })
   }
   for (const g of input.operations) {
-    if (g.plane !== undefined) continue
     for (const n of neighbours) {
       if (!rects.get(n)!.some((r) => cutEnters(g, input.stock, r, region2d))) continue
       out.push({
@@ -178,6 +175,7 @@ function cutEnters(
   rect: StockRect,
   port: Region2dPort | undefined,
 ): boolean {
+  if (g.plane !== undefined) return planeCutEnters(g, g.plane.frame, stock, rect, port)
   const cut = cutRect(g, stock)
   if (cut === undefined || overlapOf(cut, rect) === undefined) return false
   const direction = g.direction ?? '+z'
@@ -189,6 +187,55 @@ function cutEnters(
   return port
     .intersect(footprint.unwrap()!, faceRectangle(rectOnFace(rect, direction, stock)))
     .mapOr(true, (i) => regionArea(i) > TOUCH)
+}
+
+/**
+ * DF918: does a cut on a user plane enter `rect`, over the stock's whole thickness? The part of
+ * that block above the cut's floor, seen along the plane's normal, against the cut's region
+ * (without `port` its box; a whole-plane facing takes all of it).
+ */
+function planeCutEnters(
+  g: OperationGeometry,
+  frame: Placement,
+  stock: StockSize,
+  rect: StockRect,
+  port: Region2dPort | undefined,
+): boolean {
+  const over = boxAbove(
+    frame,
+    {
+      lo: [rect.x, rect.y, -stock.thickness],
+      hi: [rect.x + rect.length, rect.y + rect.width, 0],
+    },
+    sideBottom(g) ?? -Infinity,
+  )
+  if (over.length === 0) return false
+  if (g.kind === 'facing' && g.region === undefined) return true
+  const loop: Loop = {
+    elements: over.map((p, i) => line(p, over[(i + 1) % over.length]!)),
+  }
+  const drawn = g.kind === 'facing' ? shapeOutline(g.region!) : undefined
+  const footprint =
+    drawn?.kind === 'region'
+      ? drawn.region
+      : port === undefined
+        ? undefined
+        : operationFootprint(port, g).unwrapOr(undefined)
+  if (port !== undefined && footprint !== undefined)
+    return port
+      .intersect(footprint, { pieces: [{ outer: loop, holes: [] }] })
+      .mapOr(true, (i) => regionArea(i) > TOUCH)
+  const b = outline(g, stock)
+  const box = {
+    x: Math.min(...over.map((p) => p[0])),
+    y: Math.min(...over.map((p) => p[1])),
+    length: 0,
+    width: 0,
+  }
+  box.length = Math.max(...over.map((p) => p[0])) - box.x
+  box.width = Math.max(...over.map((p) => p[1])) - box.y
+  const own = { x: b.min[0], y: b.min[1], length: b.max[0] - b.min[0], width: b.max[1] - b.min[1] }
+  return overlapOf(own, box) !== undefined
 }
 
 /** A rectangle of the stock's top (stock coordinates) in the face frame of `direction` (±z). */

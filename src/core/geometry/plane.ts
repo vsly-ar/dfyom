@@ -8,6 +8,7 @@
  *
  * Pure float64 helpers, headless.
  */
+import { convexHull } from './hull'
 import { turnFrameBy, type RigidTurn } from '../stock/frames'
 import { faceFrame, localStock, type Direction, type StockSize } from './face'
 import {
@@ -171,6 +172,31 @@ export function sectionPolygon(frame: Placement, stock: StockSize, offset: numbe
   const cu = pts.reduce((s, p) => s + p[0], 0) / pts.length
   const cv = pts.reduce((s, p) => s + p[1], 0) / pts.length
   return pts.sort((p, q) => Math.atan2(p[1] - cv, p[0] - cu) - Math.atan2(q[1] - cv, q[0] - cu))
+}
+
+/**
+ * DF918: the part of `box` (part frame) that stands above w = `floor` of `frame`, seen along the
+ * frame's normal: a convex (u, v) polygon (CCW), empty when none does. A cut on a user plane down
+ * to `floor` takes material of the box where its region meets it.
+ */
+export function boxAbove(frame: Placement, box: FrameBox, floor: number): readonly Vec2[] {
+  const corners: Vec3[] = []
+  for (const x of [box.lo[0], box.hi[0]])
+    for (const y of [box.lo[1], box.hi[1]])
+      for (const z of [box.lo[2], box.hi[2]]) corners.push(unapplyPlacement(frame, [x, y, z]))
+  const at: Vec2[] = []
+  for (let a = 0; a < 8; a++) {
+    const p = corners[a]!
+    if (p[2] > floor) at.push([p[0], p[1]])
+    for (const bit of [1, 2, 4]) {
+      const q = corners[a ^ bit]!
+      if (p[2] >= floor || q[2] <= floor) continue
+      const t = (floor - p[2]) / (q[2] - p[2])
+      at.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])])
+    }
+  }
+  const hull = convexHull(at)
+  return hull.length < 3 ? [] : hull
 }
 
 /**

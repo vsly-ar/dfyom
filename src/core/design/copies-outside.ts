@@ -12,6 +12,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { faceFrame, localStock, toPartFrame, type StockSize } from '../geometry/face'
 import type { OperationGeometry } from '../geometry/model'
 import { outlinesPart } from '../geometry/model'
+import { lineMaxDepth } from '../geometry/line'
 import { Stock } from '../library/stock'
 import type { ProjectDoc } from '../project/document'
 import { enabledPart } from './disabled'
@@ -71,11 +72,11 @@ export function cutRect(
   }
 }
 
-/** How far a cut on a side face goes (face frame w, < 0); undefined: through (or not known). */
-function sideBottom(g: OperationGeometry): number | undefined {
+/** How far a cut goes below its face (its frame's w, < 0); undefined: through (or not known). */
+export function sideBottom(g: OperationGeometry): number | undefined {
   switch (g.kind) {
     case 'pocket':
-      return g.onZ - g.depth
+      return g.through === true ? undefined : g.onZ - g.depth
     case 'drilling': {
       const b = g.bottom
       if (b.kind === 'through') return undefined
@@ -89,6 +90,8 @@ function sideBottom(g: OperationGeometry): number | undefined {
       return g.depth === undefined ? undefined : -g.depth
     case 'facing':
       return -g.depth
+    case 'line':
+      return g.onZ - lineMaxDepth(g)
     default:
       return undefined
   }
