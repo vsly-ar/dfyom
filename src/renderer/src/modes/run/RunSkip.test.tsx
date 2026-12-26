@@ -311,6 +311,8 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
       setupId: 'setup-1',
       from: 'p2',
       piece: 'same',
+      // UXR2: the marked operations were answered for when the stopped run started
+      markedCut: true,
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })

@@ -44,7 +44,8 @@ async function twoPockets(page: Page): Promise<void> {
         diameter,
         fluteLength: '25',
         overallLength: '60',
-        fluteCount: '3',
+        // two flutes: one that clogs in aluminium is never suggested for roughing (TP4)
+        fluteCount: '2',
         toolMaterial: 'carbide',
         presets: [],
       },

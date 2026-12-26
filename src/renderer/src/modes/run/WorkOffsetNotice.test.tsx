@@ -31,7 +31,7 @@ describe('a leftover offset (DF1205)', () => {
     await waitFor(() => expect(notice()).toBeNull())
   })
 
-  it('at a tool change: Continue waits for Clear in the dialog', async () => {
+  it('at a tool change: going on waits for Clear in the dialog', async () => {
     const t = await renderRun()
     await connectAndHome(t)
     t.bridge.handle('run.workOffset.clear', () => ok({}))
@@ -41,7 +41,7 @@ describe('a leftover offset (DF1205)', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Z is already right' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Set Z zero here' })).toBeDisabled()
     await t.user.click(within(dialog).getByRole('button', { name: 'Clear' }))
     expect(t.callsOf('run.workOffset.clear')).toHaveLength(1)

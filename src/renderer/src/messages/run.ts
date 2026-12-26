@@ -2728,7 +2728,7 @@ export const runMessages = {
     uncut: (operation: string, from: number, to: number, z: string | undefined, unit: string) =>
       `Not known to be cut: ${operation}, lines ${from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}` +
       (z === undefined ? '' : ` · the tool goes down to Z ${z} ${unit}`),
-    uncutGate: 'Say that it is cut, or start at the operation.',
+    uncutGate: 'Say that it is cut, or start at the operation',
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
     allCutHint:
@@ -3343,7 +3343,7 @@ export const runMessages = {
       title: (axes: readonly string[]) => `Last setup’s zero: ${axes.join(', ').toUpperCase()}`,
       tick: 'Already right for this setup',
       hint: 'The work zero is still the one of the setup before. Set it again on the stock as it lies now, or tick this when it fits, for example against the same stops.',
-      gate: 'Set the work zero, or say it is already right.',
+      gate: 'Set the work zero, or say it is already right',
     },
     firstTool: 'First tool',
     /** DF831: no tool: the laser's leg takes Z0. */

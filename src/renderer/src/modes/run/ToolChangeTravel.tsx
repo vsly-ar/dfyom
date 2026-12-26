@@ -78,11 +78,7 @@ export function ZeroOffNote({
     <div role="status" className={styles['notice']} data-tone="warning" data-zero-off="">
       <Icon name="warning" />
       <div>
-        <LabelInfo
-          className={styles['why']}
-          label={m.about}
-          info={{ what: m.help, more: { article: 'tool-change' } }}
-        >
+        <LabelInfo className={styles['why']} label={m.about} info={runTip('toolChange', m.help)}>
           <strong>{m.title}</strong>
         </LabelInfo>
         <p>{m.line(by, runMessages.dro.units[units], off.by > 0, off.than)}</p>
