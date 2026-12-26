@@ -72,7 +72,7 @@ import type { Vec3 } from '../toolpath/model'
 import { facingRows, toolpathTool } from '../toolpath/inputs'
 import type { ToolpathCache } from '../toolpath/cache'
 import { cutTest } from '../plan/cut'
-import { failedFinding, overcutAsk, overcutFindings } from '../plan/overcut'
+import { failedFinding, overcutAsk, overcutFindings, overcutHints } from '../plan/overcut'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
   idleSection,
@@ -1474,6 +1474,7 @@ async function programOvercuts(o: {
     setup,
     program.map((x) => x.input),
     r.unwrap(),
+    overcutHints(plan, setup.id, services),
   ).map((f) => ({ ...f, message: `${o.label(f.planOperationId!)} ${f.message}` }))
   const first = findings[0]
   if (first === undefined || o.accept) return Ok(findings)

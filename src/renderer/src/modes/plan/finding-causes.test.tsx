@@ -420,6 +420,40 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'order',
       edits: [{ setupId: 'setup-1', passOrder: 'byTool' }],
     })
+    // DF1440: a tile mark on the part, with and without waste to move it into
+    const mark = (noWaste: object): PlanWarning => ({
+      code: 'plan.overcut',
+      severity: 'error',
+      rule: 'part',
+      message: '',
+      planOperationId: 'op1',
+      params: { into: 0.4, depth: 0.4, x: 1, y: 2, z: 3, count: 1, wall: 0, aid: 1, ...noWaste },
+    })
+    expect(findingText(mark({}), 'mm')).toMatch(/Move it into the waste\.$/)
+    expect(findingText(mark({ noWaste: 1 }), 'mm')).toMatch(
+      /There is no waste here: leave a border round the part, or face it off\.$/,
+    )
+    const stays = { ...mark({ noWaste: 1 }), code: 'plan.tiling' as const, rule: 'markOnPart' }
+    expect(findingTitle(stays)).toBe('Mark on the part · no waste')
+    // DF1439: a facing of the plane, in the design, before what stands on it
+    const PLANE = { planeName: 'Bevel', facePlane: 'plane1', faceBefore: 'line1' }
+    const cone: PlanWarning = {
+      code: 'plan.overcut',
+      severity: 'error',
+      rule: 'part',
+      message: '',
+      planOperationId: 'op1',
+      params: { ...mark({ aid: 0 }).params, ...PLANE },
+    }
+    expect(findingText(cone, 'mm')).toMatch(/Face Bevel before it: the tool widens/)
+    expect(findingFix(cone, [], 'mm')).toEqual({
+      label: 'Face Bevel first',
+      kind: 'facePlane',
+      tip: 'A facing on the plane, before this operation in the design',
+      edits: [{ facePlane: 'plane1', before: 'line1' }],
+    })
+    // a plan that no longer follows its design: said, not offered
+    expect(findingFix({ ...cone, params: { planeName: 'Bevel' } }, [], 'mm')).toBeUndefined()
     // DF988, DF1002: a face cut both ways: a floor pass One way
     expect(
       findingFix(

@@ -30,6 +30,13 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { quarterPoints } from '../geometry/2d/circle'
 import type { MeshLevel } from './mesh-levels'
 import type { MeshSlab } from './mesh-slabs'
+import { flattenRegion } from '../geometry/prism'
+import {
+  CUT_INTO_MIN_MM3,
+  type CutPrism,
+  type Overcuts,
+  type SuggestedCut,
+} from './reference-overcut'
 import type { FittedLoop } from './reference-section'
 import {
   boundsOfRegion,
@@ -57,6 +64,8 @@ export interface RecognitionIO {
   section(face: 'face' | 'opposite', depth: number): AsyncAppResult<readonly FittedLoop[]>
   /** The body's exact volume above each depth below the face, and its section area there. */
   slabs(depths: readonly number[]): AsyncAppResult<readonly MeshSlab[]>
+  /** What each cut would take of the whole body (reference-overcut.ts). */
+  overcuts(cuts: readonly SuggestedCut[]): AsyncAppResult<Overcuts>
   readonly port: Region2dPort
 }
 
@@ -151,18 +160,22 @@ export interface RecognisedOperation {
     readonly also?: readonly Record<string, unknown>[]
     readonly clones?: { readonly rows: readonly Record<string, unknown>[] }
   }
+  /**
+   * It would cut this out of the model itself (mm³, and where): not to be sent as it is. Absent:
+   * checked against the whole model, and it leaves it alone.
+   */
+  readonly overcut?: { readonly volume: number; readonly bounds: Bounds }
   readonly note?: string
 }
 
-export type FindingKind =
-  'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised' | 'overcut'
+export type FindingKind = 'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised'
 
 export interface Finding {
   readonly kind: FindingKind
   readonly face: string
   readonly depth?: number
   readonly bounds: Bounds
-  /** mm³: what the suggestions leave there (`overcut`: take too much). */
+  /** mm³: what the suggestions leave there. */
   readonly volume?: number
   readonly note: string
 }
@@ -340,6 +353,31 @@ const SLOPE_SAMPLES = 8
 /** What one suggestion takes away at a depth below the face; holes `slack` wider in radius. */
 type Removal = (depth: number, slack: number) => Region | undefined
 
+/** A constant part of a suggestion's cut: the region between two depths below the face. */
+interface CutSlab {
+  readonly region: Region
+  readonly a: number
+  readonly b: number
+}
+
+/** A cut whose region changes with the depth (a cone, a chamfer) is read in steps this high (mm). */
+const CUT_STEP = 0.1
+const CUT_STEPS_MAX = 24
+
+/** `a`–`b` in steps; each takes the region at the end where the cut is narrower. */
+function steppedSlabs(
+  a: number,
+  b: number,
+  regionAt: (depth: number) => Region | undefined,
+): CutSlab[] {
+  const n = Math.max(1, Math.min(CUT_STEPS_MAX, Math.ceil((b - a) / CUT_STEP)))
+  return Array.from({ length: n }, (_, k): CutSlab | undefined => {
+    const to = a + ((k + 1) * (b - a)) / n
+    const region = regionAt(to)
+    return region && { region, a: a + (k * (b - a)) / n, b: to }
+  }).filter((s) => s !== undefined)
+}
+
 /** A hole's radius at a depth below the face, as its suggestion drills it (0: not there). */
 function holeRadius(size: HoleGroupIn['size'], z: number): number {
   const r = size.diameter / 2
@@ -355,6 +393,122 @@ function holeRadius(size: HoleGroupIn['size'], z: number): number {
   if (size.bottom !== 'cone') return 0
   const slope = Math.tan(((size.coneAngle ?? 118) * Math.PI) / 360)
   return Math.max(0, r - (z - size.depth) * slope)
+}
+
+/** What a hole group's suggestion bores, from its mouth down (`thickness`: the stock's). */
+function holeSlabs(g: HoleGroupIn, thickness: number): CutSlab[] {
+  const { size } = g
+  const top = size.top ?? 0
+  const end = size.bottom === 'through' || size.depth === undefined ? thickness : size.depth
+  const m = size.mouth
+  const r = size.diameter / 2
+  const discs = (radius: number): Region | undefined =>
+    radius <= 0
+      ? undefined
+      : { pieces: g.holes.map((p) => ({ outer: circleLoop(p, radius), holes: [] })) }
+  // depths where the bore changes: a countersink's end, a counterbore's and the steps' floors
+  const sunk =
+    m?.type === 'countersink' && m.angle !== undefined
+      ? top + (m.diameter / 2 - r) / Math.tan((m.angle * Math.PI) / 360)
+      : top
+  const at = [
+    top,
+    sunk,
+    ...(m?.type === 'counterbore' && m.depth !== undefined ? [m.depth] : []),
+    ...(size.steps ?? []).map((s) => s.depth),
+    end,
+  ]
+    .filter((d) => d >= top && d <= end)
+    .sort((x, y) => x - y)
+  const out: CutSlab[] = []
+  for (let i = 0; i + 1 < at.length; i++) {
+    const [a, b] = [at[i]!, at[i + 1]!]
+    if (b - a <= 1e-6) continue
+    if (b <= sunk) out.push(...steppedSlabs(a, b, (z) => discs(holeRadius(size, z))))
+    else {
+      const region = discs(holeRadius(size, (a + b) / 2))
+      if (region !== undefined) out.push({ region, a, b })
+    }
+  }
+  if (size.bottom === 'cone') {
+    const tip = end + r / Math.tan(((size.coneAngle ?? 118) * Math.PI) / 360)
+    out.push(...steppedSlabs(end, tip, (z) => discs(holeRadius(size, z))))
+  }
+  return out
+}
+
+/**
+ * Writes on each row what it would cut out of the model (docs/modes/import.md#cuts-into-the-model):
+ * the whole mesh as a solid, or for an open mesh the sections at `SLOPE_SAMPLES` depths per band.
+ */
+async function markOvercuts(
+  input: RecognitionInput,
+  operations: RecognisedOperation[],
+  cuts: readonly { readonly row: number; readonly slabs: readonly CutSlab[] }[],
+  bands: readonly Band[],
+  rg: Regions,
+  io: RecognitionIO,
+  limit: number,
+): AsyncAppResult<void> {
+  const prisms = (slabs: readonly CutSlab[]): CutPrism[] =>
+    slabs.map(({ region, a, b }) => ({
+      rings: flattenRegion(region, 'shrink').map((r) => r.points),
+      a,
+      b,
+    }))
+  /** Smaller by the limit at the walls and at both ends. */
+  const tightOf = (slabs: readonly CutSlab[]): CutSlab[] => {
+    const from = minOf(slabs.map((s) => s.a)) + limit
+    const to = maxOf(slabs.map((s) => s.b)) - limit
+    return slabs
+      .map((s) => ({ ...s, a: Math.max(s.a, from), b: Math.min(s.b, to) }))
+      .filter((s) => s.b > s.a)
+      .map((s) => ({ ...s, region: rg.offset(s.region, limit) }))
+      .filter((s) => s.region.pieces.length > 0)
+  }
+  const tight = cuts.map((c) => (c.slabs.length === 0 ? [] : tightOf(c.slabs)))
+  const ready = rg.done(undefined, 'markOvercuts')
+  if (ready.isErr()) return ready
+  const read = await io.overcuts(tight.map(prisms))
+  if (read.isErr()) return Err(read.unwrapErr())
+  const found = read.unwrap()
+  const mark = (row: number, volume: number, at: Bounds) => {
+    // like the row's own shape, in the frame of the face it is cut from
+    const bounds = operations[row]!.face === input.face ? at : mirrored(at, input.toOpposite)
+    operations[row] = {
+      ...operations[row]!,
+      overcut: { volume: Math.max(0.1, Math.round(volume * 10) / 10), bounds: rb(bounds) },
+    }
+  }
+  if (found.kind === 'solid') {
+    for (const [i, c] of cuts.entries()) {
+      const into = found.cuts[i]
+      if (into) mark(c.row, into.volume, into.bounds)
+    }
+    return Ok(undefined)
+  }
+  const into = cuts.map(() => ({ volume: 0, pieces: [] as RegionPiece[] }))
+  for (const band of bands) {
+    const h = (band.b - band.a) / SLOPE_SAMPLES
+    for (let k = 0; k < SLOPE_SAMPLES; k++) {
+      const z = band.a + (k + 0.5) * h
+      if (!tight.some((slabs) => slabs.some((s) => z >= s.a && z <= s.b))) continue
+      const loops = await io.section('face', z)
+      if (loops.isErr()) return Err(loops.unwrapErr())
+      const material = rg.material(loops.unwrap())
+      for (const [i, slabs] of tight.entries())
+        for (const s of slabs) {
+          if (z < s.a || z > s.b) continue
+          const hit = rg.real(rg.and(s.region, material))
+          into[i]!.volume += regionArea(hit) * h
+          into[i]!.pieces.push(...hit.pieces)
+        }
+    }
+  }
+  for (const [i, x] of into.entries())
+    if (x.volume >= CUT_INTO_MIN_MM3)
+      mark(cuts[i]!.row, x.volume, toBounds(boundsOfRegion({ pieces: x.pieces })))
+  return rg.done(undefined, 'markOvercuts')
 }
 
 export async function recogniseOperations(
@@ -386,6 +540,8 @@ export async function recogniseOperations(
   const operations: RecognisedOperation[] = []
   const findings: Finding[] = []
   const removals: Removal[] = []
+  /** What each row removes, for the check against the whole model (a facing only takes air). */
+  const rowCuts: { row: number; slabs: CutSlab[] }[] = []
   if (silhouette.pieces.length === 0)
     return Ok({
       operations,
@@ -451,6 +607,8 @@ export async function recogniseOperations(
     while (first >= 0 && loops[last + 1] !== undefined) last++
     const loop = loops[first]
     outlines.push({ row: operations.length, bounds })
+    const slot = rg.minus(rg.offset(region, -REBATE_SLOT), region)
+    rowCuts.push({ row: operations.length, slabs: [{ region: slot, a: 0, b: T }] })
     operations.push({
       kind: 'profile',
       role: 'outline',
@@ -493,14 +651,18 @@ export async function recogniseOperations(
     },
     note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
   })
+  const addHoles = (g: HoleGroupIn, on: string | undefined) => {
+    rowCuts.push({ row: operations.length, slabs: holeSlabs(g, T) })
+    operations.push(holeRow(g, on))
+  }
   const waiting: HoleGroupIn[] = []
   for (const g of input.holes) {
     const below = g.suggest.note === 'belowFace' && g.size.top !== undefined
     // a Bolt hole whose mouth is the top facing's floor goes on it (its depths are from there)
     if (below && topFacing !== undefined && Math.abs(g.size.top! - top) <= tolB)
-      operations.push(holeRow(g, `$op:${topFacing}.floor`))
+      addHoles(g, `$op:${topFacing}.floor`)
     else if (below) waiting.push(g)
-    else operations.push(holeRow(g, undefined))
+    else addHoles(g, undefined)
     removals.push((z, slack) => {
       const r = holeRadius(g.size, z)
       return r <= 0 || r + slack <= 0
@@ -543,6 +705,11 @@ export async function recogniseOperations(
       side === 'face'
         ? (z) => (z <= lastBand.b ? region : undefined)
         : (z) => (z >= lastBand.a ? region : undefined)
+    /** The next row removes `region` over `height` above `floor` (from the face it is cut from). */
+    const removes = (region: Region, floor: number, height: number) => {
+      const [a, b] = side === 'face' ? [floor - height, floor] : [T - floor, T - floor + height]
+      rowCuts.push({ row: operations.length, slabs: [{ region, a, b }] })
+    }
     const piece = node.region.pieces[0]!
     const loop =
       piece.holes.length > 0
@@ -569,6 +736,7 @@ export async function recogniseOperations(
       if (disc !== undefined && disc.diameter < SMALL_OPENING) {
         // DF1379: a profile's slot would leave a thin loose core: cleared whole
         const p = pocketOn(side, node, bottom)
+        removes(node.region, bottom, p.depth)
         add(node, {
           kind: 'pocket',
           role: 'opening',
@@ -584,6 +752,7 @@ export async function recogniseOperations(
         })
         return
       }
+      removes(node.region, bottom, bottom)
       add(node, {
         kind: 'profile',
         role: 'opening',
@@ -613,7 +782,9 @@ export async function recogniseOperations(
     ) {
       const outer = firstBand.loops.find((l) => l.role === 'outer' && rg.same(loopRegion(l), inner))
       if (outer !== undefined) {
-        removals.push(cut(rg.minus(rg.offset(inner, -REBATE_SLOT), inner)))
+        const slot = rg.minus(rg.offset(inner, -REBATE_SLOT), inner)
+        removals.push(cut(slot))
+        removes(slot, floor, floor)
         walls.push({ region: inner, row: operations.length })
         operations.push({
           kind: 'profile',
@@ -645,6 +816,7 @@ export async function recogniseOperations(
     const shape = voidShape(rg, silhouette, shadow, node.region, node.open)
     removals.push(cut(shape))
     const p = pocketOn(side, node, floor, on)
+    removes(shape, floor, p.depth)
     add(node, {
       kind: 'pocket',
       role: node.open ? 'step' : 'pocket',
@@ -710,7 +882,7 @@ export async function recogniseOperations(
         Math.abs(bands[node.last]!.b - g.size.top!) <= tolB &&
         g.holes.every((p) => io.port.contains(node.region, p)),
     )
-    operations.push(holeRow(g, floor === undefined ? undefined : `$op:${floor[1]}.floor`))
+    addHoles(g, floor === undefined ? undefined : `$op:${floor[1]}.floor`)
   }
 
   // floors no face sees
@@ -739,6 +911,15 @@ export async function recogniseOperations(
   const chamfers: { band: number; size: number; length: number }[] = []
   for (const w of checked.unwrap()) {
     if (w.kind === 'chamfer') {
+      const wall = rg.enclosed(w.loop)
+      const edge = (z: number) => {
+        const inset = w.size - (z - top)
+        if (inset <= 0) return undefined
+        return w.loop.role === 'outer'
+          ? rg.minus(wall, rg.offset(wall, inset))
+          : rg.minus(rg.offset(wall, -inset), wall)
+      }
+      rowCuts.push({ row: operations.length, slabs: steppedSlabs(top, top + w.size, edge) })
       operations.push(w.op)
       chamfers.push(w)
     } else {
@@ -746,6 +927,9 @@ export async function recogniseOperations(
       findings.push(w.finding)
     }
   }
+
+  const marked = await markOvercuts(input, operations, rowCuts, bands, rg, io, tolB)
+  if (marked.isErr()) return Err(marked.unwrapErr())
 
   // the account: what the body lacks against what the suggestions take away, band by band
   const samples = (band: Band) =>
@@ -770,20 +954,6 @@ export async function recogniseOperations(
     for (const cut of removals) {
       const region = cut(z, tolB)
       if (region !== undefined) rest = rg.minus(rest, region)
-      const into = cut(z, -tolB)
-      if (into === undefined) continue
-      for (const p of rg.real(rg.and(into, band.material)).pieces) {
-        const volume = regionArea({ pieces: [p] }) * h
-        if (volume < LEFT_MIN_MM3) continue
-        findings.push({
-          kind: 'overcut',
-          face: input.face,
-          depth: r3(band.a),
-          bounds: rb(toBounds(boundsOfRegion({ pieces: [p] }))),
-          volume: Math.round(volume),
-          note: `A suggestion cuts into the part here from ${r3(band.a)} to ${r3(band.b)} mm (${Math.round(volume)} mm³)`,
-        })
-      }
     }
     for (const p of rg.real(rest).pieces) {
       const region: Region = { pieces: [p] }
@@ -922,6 +1092,8 @@ type Wall =
       readonly size: number
       /** Of its edge (mm). */
       readonly length: number
+      /** The wall it breaks. */
+      readonly loop: FittedLoop
     }
   | { readonly kind: 'finding'; readonly finding: Finding; readonly band: number }
 
@@ -1141,6 +1313,7 @@ async function checkWalls(
             band: index,
             size,
             length: mid.loop.elements.reduce((t, e) => t + elementLength(e), 0),
+            loop: mid,
             op: {
               kind: 'chamfer',
               role: 'edge',

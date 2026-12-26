@@ -2603,6 +2603,9 @@ export const planMessages = {
         `Retract height ${retract}${clearance === undefined ? '' : `, clearance height ${clearance}`}`,
       /** DF984: the setup's default pass order of a `plan.toolOrder` note. */
       order: 'Group by tool',
+      /** DF1439: a facing of the whole plane, put before the Line in the design. */
+      facePlane: (plane: string) => `Face ${plane} first`,
+      facePlaneTip: 'A facing on the plane, before this operation in the design',
       /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
       margin: 'Add margin',
       marginTip: (margin: string, sides: string) => `${margin} at ${sides}`,
@@ -3063,9 +3066,13 @@ export function findingText(
           : `${lengthText(n('depth'), units)} too deep into ${what}`
       const more = n('count') > 1 ? ` (worst of ${n('count')} places)` : ''
       const next =
-        p['aid'] === 1
-          ? 'Move it into the waste.'
-          : 'Change its tool or passes, then generate again.'
+        p['noWaste'] === 1
+          ? 'There is no waste here: leave a border round the part, or face it off.'
+          : p['aid'] === 1
+            ? 'Move it into the waste.'
+            : typeof p['planeName'] === 'string'
+              ? `Face ${p['planeName']} before it: the tool widens the stock left above the plane.`
+              : 'Change its tool or passes, then generate again.'
       return `${how} at X ${lengthText(n('x'), units)}, Y ${lengthText(n('y'), units)}, Z ${lengthText(n('z'), units)}${more}. ${next}`
     }
     case 'plan.neighbourSlot': {
@@ -3758,6 +3765,10 @@ export function findingTitle(w: PlanWarning): string {
         return 'Feed held at the tool max'
       // the plunge clamp's message (feeds-speeds/suggest.ts: "Plunge rate limited to …")
       if (/^plunge/i.test(w.message)) return 'Plunge limited to Z max'
+      break
+    // DF1440: whether there is anywhere else for it
+    case 'plan.tiling':
+      if (w.rule === 'markOnPart' && p['noWaste'] === 1) return 'Mark on the part · no waste'
       break
     // SF4: which value and how far, at a glance
     case 'feeds.farAbove': {

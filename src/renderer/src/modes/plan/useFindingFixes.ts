@@ -1,6 +1,7 @@
 // Hardening DF300: sends a plan finding's fix (finding-fixes.ts): one `plan.operation.update` per
 // operation, a feeds override turned into the cutting pass's edit (`passArgsFor`), all as one
 // gesture (DF984, DF1236: a setup's pass order or heights by `plan.setup.update`) so the fix is one undo step.
+// DF1439: a design facing before a Line is two design commands, for a plan that follows its design.
 // Doc: docs/conventions/ui.md#warnings-and-dfm
 import { useCallback } from 'react'
 import { passArgsFor } from '../../../../core/plan/passes/edit'
@@ -25,6 +26,21 @@ export function useFindingFixes(
           if ('setupId' in e) {
             const r = await call('plan.setup.update', { planId: plan.id, ...e }, { gesture })
             if (!r.ok) break
+            continue
+          }
+          if ('facePlane' in e) {
+            const { partId, part } = plan.design
+            const at = part.operations.findIndex((o) => o.id === e.before)
+            if (at < 0) break
+            const added = await call(
+              'design.facing.add',
+              { partId, on: e.facePlane, depth: '0 mm' },
+              { gesture },
+            )
+            if (!added.ok) break
+            const { operationId } = added.value as { operationId: string }
+            const args = { partId, operationId, toIndex: at }
+            if (!(await call('design.operation.move', args, { gesture })).ok) break
             continue
           }
           const op = allPlanOperations(plan).find((o) => o.id === e.planOperationId)

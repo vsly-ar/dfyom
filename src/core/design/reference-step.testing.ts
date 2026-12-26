@@ -14,6 +14,7 @@ import {
 import { assetPathOf, type AssetFormat, type AssetRef } from '../project/assets'
 import type { ProjectSession } from '../project/storage'
 import { designSetup, type DesignSetup } from './design.fixture'
+import { testKernel } from './reference-compare.testing'
 
 export const region2d = nodeRegion2d()
 
@@ -56,6 +57,7 @@ export async function stepSetup(
     files: memoryFiles(work),
     importWasm: occtWasm,
     region2d: () => Ok(region2d),
+    solids: async () => Ok(await testKernel()),
   })
   const s = await designSetup({
     ...(opts.stock === undefined ? {} : { stock: opts.stock }),

@@ -126,12 +126,6 @@ Found with DF1374 (2026-12-24): "In process" in Plan's 3D view drew what is not 
 
 Doc: [proposal-part-at-step.md](../proposal-part-at-step.md#what-the-tools-do-not-cut-df1401)
 
-### DF1440
-
-Marks for tiled work are placed on the part by default and stay there, 0.41 mm deep in `tiled-passes.test.ts`. The overcut check calls that an error, rightly, with "move it into the waste". Recommended: place them in the waste by default, and ask when there is none.
-
-Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
-
 ### DF1441
 
 `partGeometry` gets no tool snapshots in a plan, so the evaluated part has a 60° groove whatever V-bit the design chose. The overcut check allows for it (`grooveGive`); Metrics and the preview show the wrong width. Recommended: pass the snapshots, then remove the allowance.
@@ -167,6 +161,24 @@ Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-t
 Side-face cuts and region facings; the piece's plan does not say it. Found with alpha SL4 (2026-12-26).
 
 Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
+
+### DF1462
+
+Found with DF1452 (2026-12-26): the design holds the same cut, so the overcut check agrees with it, and Design only warns. Decided: an error naming the part where the cut enters the neighbour's own outline; a shared slot in the waste between two parts stays allowed.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf6)
+
+### DF1463
+
+Measured with DF1451 (2026-12-26): `plan.warning.list` 26 s for 8 parts planned together and 108 s for 20, on a loaded machine and with operations without a tool. Cause not looked for.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf6)
+
+### DF1466
+
+Found with DF1440 (2026-12-26), with a 12 mm tool: the end of the profile's lead can reach the mark's place in the overlap.
+
+Doc: [tiling.md](../../modes/tiling.md)
 
 ### U6
 

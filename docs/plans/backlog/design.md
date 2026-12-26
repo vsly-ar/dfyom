@@ -130,6 +130,12 @@ Found with alpha SP1 (2026-12-26).
 
 Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
 
+### DF1467
+
+Decided with alpha UXD-01 (2026-12-26), so that a sliver does not untick a large step; seen up to 0.41 mm deep on small parts.
+
+Doc: [import.md](../../modes/import.md#cuts-into-the-model)
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

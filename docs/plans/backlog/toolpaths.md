@@ -222,12 +222,6 @@ The refusal of a rapid or a shank in stock beside a region that no tool fits (`r
 
 Doc: [safe-links.md](../../modes/safe-links.md#rapids-at-the-tools-edge-df1388)
 
-### DF1439
-
-The V-bit's cone also widens the stock that still stands above the plane: up to 5.1 mm deep and 2.3 mm wide beside the groove (`recut-faces.test.ts`, "a deeper Line"). With the plane faced first there is no hit. Found by the overcut check, which now stops the export. Recommended: name the missing facing as the next step in the finding, and offer to add it.
-
-Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
-
 ### DF1446
 
 Follow-up of alpha TP1 (2026-12-26): a pocket barely wider than its tool lifts between levels now, but its depth per level is not capped in metal, as the peck of a hole is.
@@ -249,6 +243,24 @@ Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 ### DF1460
 
 Left from alpha SL10 (2026-12-26), which reports the fin: clear them as one region.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1461
+
+Found with alpha SL1 (2026-12-26): with edges 1 nm to 10 µm apart `difference` gave 500 instead of 1000 mm² and `intersect` 0 instead of 1500, without an error. Only the closed edges of a slope are guarded.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1464
+
+Found with DF1455 (2026-12-26): 6.3 mm deep, about 0.8 mm wide (width calculated), from the round corner of the clearing.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1465
+
+Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 

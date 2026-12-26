@@ -10,6 +10,8 @@
 // once added, the dialog is done: Compare is on, the list gives way to the count, the findings of
 // the added operations and, with an empty library, "Add starter tools"; the one button left is
 // Done. The findings are live (DF592): the geometry ones join once the evaluation is done.
+// A row that would cut into the model itself (`overcut`) starts unchecked, with the volume it would
+// take (UXD-01).
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
@@ -65,6 +67,10 @@ export function consistent(
   }
   return out
 }
+
+/** The rows checked at the start: all but those that would cut into the model (UXD-01). */
+const suggested = (rows: readonly RecognisedOperation[]): Set<number> =>
+  new Set([...rows.keys()].filter((i) => rows[i]!.overcut === undefined))
 
 /** The preview's state as the dialog shows it. */
 export type PreviewState =
@@ -180,7 +186,7 @@ export function RecreateOperationsDialog({
     initial === undefined ? { kind: 'reading' } : { kind: 'ready', found: initial },
   )
   const [checked, setChecked] = useState<ReadonlySet<number>>(() =>
-    initial === undefined ? new Set() : new Set(initial.operations.keys()),
+    initial === undefined ? new Set() : suggested(initial.operations),
   )
   const [added, setAdded] = useState<{ readonly n: number } | 'adding' | undefined>(undefined)
   const replica = useReplica()
@@ -203,7 +209,7 @@ export function RecreateOperationsDialog({
         if (!r.ok) return setRead({ kind: 'failed', error: r.error })
         const found = r.value as Recognised
         setRead({ kind: 'ready', found })
-        setChecked(new Set(found.operations.keys()))
+        setChecked(suggested(found.operations))
       })
     return () => {
       live = false
@@ -212,6 +218,7 @@ export function RecreateOperationsDialog({
 
   const rows = read.kind === 'ready' ? read.found.operations : []
   const chosen = consistent(rows, checked)
+  const cutsInto = rows.some((o) => o.overcut !== undefined)
   const chosenKey = keyOf(chosen)
   const preview = useRecreatePreview(rows, partId)
   const { want } = preview
@@ -302,6 +309,17 @@ export function RecreateOperationsDialog({
                     <th scope="col">{t.columns.face}</th>
                     <th scope="col">{t.columns.depth}</th>
                     <th scope="col">{t.columns.radius}</th>
+                    {cutsInto ? (
+                      <th scope="col">
+                        <LabelInfo
+                          as="span"
+                          label={t.columns.overcut}
+                          info={designTip('import', t.overcutHint)}
+                        >
+                          {t.columns.overcut}
+                        </LabelInfo>
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -337,6 +355,16 @@ export function RecreateOperationsDialog({
                             </span>
                           ) : null}
                         </td>
+                        {cutsInto ? (
+                          <td className={styles['number']}>
+                            {o.overcut === undefined ? null : (
+                              <span className={styles['cutsInto']}>
+                                <Icon name="warning" />
+                                {t.overcut(o.overcut.volume)}
+                              </span>
+                            )}
+                          </td>
+                        ) : null}
                       </tr>
                     )
                   })}

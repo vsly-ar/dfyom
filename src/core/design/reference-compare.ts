@@ -1974,7 +1974,7 @@ function ranked(pieces: ComparePiece[]): { pieces: ComparePiece[]; more?: number
 }
 
 /** Volume of a closed indexed mesh (divergence theorem). */
-function meshVolume(m: IndexedMesh): number {
+export function meshVolume(m: IndexedMesh): number {
   let v = 0
   const p = m.positions
   const ix = m.triangles
@@ -1991,7 +1991,7 @@ function meshVolume(m: IndexedMesh): number {
 }
 
 /** A reference with its triangles turned over (an inside-out export). */
-function flipped(m: IndexedMesh): IndexedMesh {
+export function flipped(m: IndexedMesh): IndexedMesh {
   const t = Uint32Array.from(m.triangles)
   for (let i = 0; i < t.length; i += 3) {
     const a = t[i + 1]!

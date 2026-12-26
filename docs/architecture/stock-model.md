@@ -893,7 +893,13 @@ So the noise ends at 0.02 mm across and 0.01 mm in depth (flattened arcs, rounde
 
 **Tabs** are kept although they lie beside the part: a tab cut away by a quarter or more (`OVERCUT_TAB_SHARE`) counts. At a bend the slot's round tool takes the corner of a tab, which holds as before. **A part left out of the plan** on the same stock is guarded by its frame: nothing may be cut in there.
 
-Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-marks-tg-246) or another aid that stays on the finished part (its finding says to move it into the waste).
+Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-marks-tg-246) or another aid that stays on the finished part. Tiling puts its marks into the waste where there is any (DF1440); the finding says to move one there, or that there is no waste for it.
+
+### A Line on an unfaced plane (DF1439)
+
+A Line on a [user plane](#features-on-a-plane-df405df408) that is not faced before it is an overcut too, and rightly: the design draws its groove from the plane down, while the stock above the plane stays, and a V-bit or a ball that reaches the plane has already cut that stock wider than the groove. Measured on a 15° plane with a 60° V-bit: a 1 mm deep Line cuts 1.1 mm into the stock beside it over 4.1 mm of height, a 2 mm deep one 2.3 mm over 5.1 mm; with the plane faced first both are clean.
+
+No other tool or pass cures it, so the finding names what does: "face Plane 1 before it" (`overcutHints`; param `planeName`). A plan in draft, which follows its design, also gets `facePlane` (the plane's id) and `faceBefore` (the first design operation on it), and the finding offers **Face Plane 1 first**: a design facing of the whole plane at depth 0, put before that operation, one undo step. A Line cut by a flat end mill is as wide above the plane as below, so it is not concerned. Nothing is added by itself: a facing takes all the stock above the plane.
 
 ### What it cannot see
 
@@ -906,7 +912,7 @@ Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-mark
 
 ### The finding
 
-`plan.overcut`, one per operation with its deepest place: how deep, or how far into a wall when the place is narrower than deep, and where in X, Y, Z of the setup's work coordinates. `params`: `into` (how far into the part: the smaller of depth and width), `depth`, `width`, `area`, `x`, `y`, `z`, `count` (places), `wall` and `aid` (1 or 0), `setupId`. Rules:
+`plan.overcut`, one per operation with its deepest place: how deep, or how far into a wall when the place is narrower than deep, and where in X, Y, Z of the setup's work coordinates. `params`: `into` (how far into the part: the smaller of depth and width), `depth`, `width`, `area`, `x`, `y`, `z`, `count` (places), `wall` and `aid` (1 or 0), `setupId`, and where they apply `noWaste` ([tile marks](../modes/tiling.md#islands-for-marks-tg-246)) and `planeName`, `facePlane`, `faceBefore` ([above](#a-line-on-an-unfaced-plane-df1439)). Rules:
 
 | Rule        | Severity | Meaning                                                                 |
 | ----------- | -------- | ----------------------------------------------------------------------- |

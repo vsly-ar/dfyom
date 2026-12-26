@@ -483,6 +483,64 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(importCalls(bridge).at(-1)).toMatchObject({ sizeStock: true })
   })
 
+  it('a suggestion that would cut into the model starts unchecked, with its volume (UXD-01)', async () => {
+    const operations = FOUND.operations.map((o, i) =>
+      i === 1
+        ? {
+            ...o,
+            overcut: {
+              volume: 2184.4,
+              bounds: [
+                [10, 10],
+                [20, 20],
+              ] as const,
+            },
+          }
+        : o,
+    )
+    const { bridge, user } = await renderWindow()
+    const body = { ...BODIES[0], referenceId: 'ref-1' }
+    bridge.handle('design.reference.import', () => ({
+      ok: true,
+      value: {
+        referenceId: 'ref-1',
+        referenceIds: ['ref-1'],
+        sourceUnit: 'mm',
+        bodies: [body],
+        warnings: [],
+      },
+      revision: 2,
+    }))
+    bridge.handle('design.reference.find', () => ({
+      ok: true,
+      value: { ...FOUND, operations },
+      revision: 2,
+    }))
+    bridge.handle('design.shape.import', () => ({
+      ok: true,
+      value: { shapeIds: ['sh1'], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
+      revision: 3,
+    }))
+    for (const c of ['design.profile.add', 'design.pocket.add', 'design.chamfer.add'])
+      bridge.handle(c, () => ({ ok: true, value: { operationId: `op-${c}` }, revision: 4 }))
+    bridge.handle('history.undo', () => ({ ok: true, value: { entrySeq: 1 }, revision: 5 }))
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await user.click(await screen.findByRole('button', { name: 'Import and recreate…' }))
+    const ops = await screen.findByRole('region', { name: 'Suggested operations' })
+    const pocket = within(ops).getByRole('checkbox', { name: '2 · Pocket' })
+    expect(pocket).not.toBeChecked()
+    expect(within(ops).getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
+    expect(within(ops).getByRole('columnheader', { name: /Cuts into model/ })).toBeVisible()
+    expect(within(ops).getByText('2 184 mm³')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Add 2 operations' })).toBeVisible()
+    // it may still be chosen
+    await user.click(pocket)
+    expect(pocket).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Add 3 operations' })).toBeVisible()
+    await expectNoAxeViolations()
+  })
+
   it('Recreate operations… lists the suggestions and the findings, and adds the checked ones in one gesture', async () => {
     const { bridge, user } = await renderWindow()
     let n = 0
@@ -559,6 +617,7 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const ops = within(list).getByRole('region', { name: 'Suggested operations' })
     expect(within(ops).getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
     expect(within(ops).getByText('R 3 mm')).toBeVisible()
+    expect(within(ops).queryByText('Cuts into model')).toBeNull()
     expect(within(ops).getByText('Bottom')).toBeVisible()
     const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
     expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()

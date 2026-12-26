@@ -101,6 +101,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1459](backlog/design.md#df1459) · S3 · Design · later · The disabled "Split part…" entry shows its normal tooltip beside the reason
 
+- [DF1467](backlog/design.md#df1467) · S3 · Design · later · Recreate keeps rows ticked that cut less than 0.1 mm³ into the model
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -161,8 +163,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1401](backlog/plan.md#df1401) · S? · Plan · later · "In process" draws necks, corners and tilted tiles as cut
 
-- [DF1440](backlog/plan.md#df1440) · S2 · Plan · alpha 1 · Tile marks on the part now stop the export
-
 - [DF1441](backlog/plan.md#df1441) · S3 · Plan · later · A plan draws every V groove at 60°
 
 - [DF1443](backlog/plan.md#df1443) · S3 · Plan · later · `optimize-job` does not compare its programs with the design
@@ -174,6 +174,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1452](backlog/plan.md#df1452) · S2 · Plan · alpha 1 · Plan does not keep a user-plane cut out of a neighbour's frame
 
 - [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
+
+- [DF1462](backlog/plan.md#df1462) · S1 · Plan · alpha 1 · A flat cut designed into a neighbour part is stopped by nothing
+
+- [DF1463](backlog/plan.md#df1463) · S2 · Plan · alpha 5 · The findings of a plan of many parts take very long
+
+- [DF1466](backlog/plan.md#df1466) · S3 · Plan · later · A tile mark may fall in the cut slot with a large tool
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -271,8 +277,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1438](backlog/toolpaths.md#df1438) · S3 · Toolpaths · open · A refusal beside a slope no tool fits says that a later operation cuts it
 
-- [DF1439](backlog/toolpaths.md#df1439) · S2 · Toolpaths · alpha 1 · A V-bit Line on a tilted plane that is not faced first cuts wider than designed
-
 - [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
 
 - [DF1450](backlog/toolpaths.md#df1450) · S2 · Toolpaths · alpha 1 · A texture pass on a closed region cuts into the wall
@@ -280,6 +284,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1455](backlog/toolpaths.md#df1455) · S2 · Toolpaths · alpha 1, measure first · On a framed part a sloped clearing may stop at the frame and leave the ball full-depth waste
 
 - [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
+
+- [DF1461](backlog/toolpaths.md#df1461) · S1 · Toolpaths · alpha 1 · The 2D library returns wrong areas when two edges almost touch
+
+- [DF1464](backlog/toolpaths.md#df1464) · S3 · Toolpaths · later · A sloped facing leaves the ball a deep sliver where a closed side meets the stock's edge
+
+- [DF1465](backlog/toolpaths.md#df1465) · S3 · Toolpaths · alpha 1, check first · A texture on a facing may keep only its contact radius from clamps
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 

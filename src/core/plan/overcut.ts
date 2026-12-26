@@ -10,6 +10,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import type { Services } from '../commands/context'
 import { sizeGive, wallGive } from '../design/cut-size'
 import type { PartFrame } from '../design/operation'
+import { planeFacedBefore } from '../design/surfaces'
 import { lineCutter } from '../design/tool-choice'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PartEvaluation } from '../geometry/evaluate'
@@ -47,6 +48,7 @@ import { loadPlan, planGeometryInput, type LoadedPlan } from './plan'
 import { partIndexOf } from './plan-parts'
 import type { SetupDTO } from './plan.dto'
 import { currentSetupLinks } from './setup-links'
+import { aidsWithoutWaste } from './tiling'
 
 /**
  * How far plan operation `id` cuts its walls into the nominal design on purpose (mm): a fit's
@@ -354,7 +356,58 @@ export function currentOvercutFindings(
   const state: OvercutState = ask === 'pending' ? { state: 'pending' } : overcut.peek(ask)
   if (state.state === 'pending') return [pendingFinding(setup)]
   if (state.state === 'failed') return [failedFinding(setup, state.error)]
-  return overcutFindings(setup, programOf(current), state.value)
+  return overcutFindings(
+    setup,
+    programOf(current),
+    state.value,
+    overcutHints(plan, setup.id, services),
+  )
+}
+
+/** What the findings can say to do about an operation's overcut beyond the usual. */
+export interface OvercutHints {
+  /** Tile aids whose overlap has no waste to move into (DF1440). */
+  readonly noWaste: ReadonlySet<string>
+  /** The Lines standing on a user plane that is not faced before them (DF1439). */
+  readonly unfaced: ReadonlyMap<string, UnfacedPlane>
+}
+interface UnfacedPlane {
+  /** The plane's id and name. */
+  readonly id: string
+  readonly name: string
+  /** The design operation a facing goes before, where the design can be edited from this plan. */
+  readonly before?: string
+}
+
+export const overcutHints = (
+  plan: LoadedPlan,
+  setupId: string,
+  { region2d }: Pick<Services, 'region2d'>,
+): OvercutHints => {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  const { operations, planes } = plan.part
+  const unfaced = new Map<string, UnfacedPlane>()
+  // a draft follows its design; the operations of several parts are not one design's
+  const follows = plan.dto.status === 'draft' && plan.parts === undefined
+  for (const p of setup?.operations ?? []) {
+    const index = operations.findIndex((o) => p.designOperationIds.includes(o.id))
+    const op = operations[index]
+    // a flat end mill cuts the stock above the plane as wide as the groove
+    if (op?.kind !== 'line' || (designCutter(plan, op.id) ?? lineCutter(op)).kind === 'flat')
+      continue
+    const plane = planes?.find((x) => x.id === op.on)
+    if (plane !== undefined && !planeFacedBefore(plane.id, index, operations))
+      unfaced.set(p.id, {
+        id: plane.id,
+        name: plane.name,
+        // the first one standing on it: one facing for them all
+        ...(follows ? { before: operations.find((o) => o.on === plane.id)!.id } : {}),
+      })
+  }
+  return {
+    noWaste: setup === undefined ? new Set() : aidsWithoutWaste(plan, setup, region2d),
+    unfaced,
+  }
 }
 
 const programOf = (current: Pick<CurrentSetup, 'own' | 'paths'>): PlanOperationInput[] =>
@@ -395,7 +448,12 @@ export async function overcutsOfPlan(
     out.push(
       ...(r.isErr()
         ? [failedFinding(setup, r.unwrapErr())]
-        : overcutFindings(setup, programOf(current), r.unwrap())),
+        : overcutFindings(
+            setup,
+            programOf(current),
+            r.unwrap(),
+            overcutHints(plan, setup.id, services),
+          )),
     )
   }
   return out
@@ -447,12 +505,14 @@ const WHAT = {
 
 /**
  * One error per operation and kind, at its deepest place: how far it cuts in there, and where in
- * the setup's work coordinates. `program[i]` is the operation of toolpath `i`.
+ * the setup's work coordinates. `program[i]` is the operation of toolpath `i`; `hints`
+ * (`overcutHints`) name another next step than the usual.
  */
 export function overcutFindings(
   setup: Pick<SetupDTO, 'id' | 'name'>,
   program: readonly Pick<PlanOperationInput, 'planOperationId' | 'aid'>[],
   { overcuts }: OvercutResult,
+  hints?: OvercutHints,
 ): PlanWarning[] {
   const groups = new Map<string, Overcut[]>()
   for (const o of overcuts) {
@@ -470,7 +530,15 @@ export function overcutFindings(
       : `${mm(worst.depth)} mm too deep into ${WHAT[kind]}`
     const operation = program[worst.toolpath]!
     const aid = operation.aid !== undefined
-    const next = aid ? 'move it into the waste' : 'change its tool or passes and generate again'
+    const stuck = hints?.noWaste.has(operation.planOperationId) === true
+    const plane = kind === 'part' ? hints?.unfaced.get(operation.planOperationId) : undefined
+    const next = aid
+      ? stuck
+        ? 'there is no waste here, leave a border round the part or face it off'
+        : 'move it into the waste'
+      : plane !== undefined
+        ? `face ${plane.name} before it (design facing on ${plane.id}, depth 0), its tool widens the stock left above the plane`
+        : 'change its tool or passes and generate again'
     const more = places.length > 1 ? ` (${places.length} places, this is the worst)` : ''
     return {
       code: 'plan.overcut',
@@ -490,6 +558,15 @@ export function overcutFindings(
         count: places.length,
         wall: wall ? 1 : 0,
         aid: aid ? 1 : 0,
+        ...(aid && stuck ? { noWaste: 1 } : {}),
+        ...(plane === undefined
+          ? {}
+          : {
+              planeName: plane.name,
+              ...(plane.before === undefined
+                ? {}
+                : { facePlane: plane.id, faceBefore: plane.before }),
+            }),
       },
     }
   })
