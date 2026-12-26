@@ -3641,7 +3641,10 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.workholding.breakthrough': { default: 'Breakthrough into the workholding' },
   'plan.workholding.inPart': { default: 'Screw through the part' },
-  'plan.workholding.partLoose': { default: 'Part cut free' },
+  'plan.workholding.partLoose': {
+    default: 'Part cut free',
+    rules: { offcutsLoose: 'Offcuts come loose' },
+  },
   'plan.workholding.cutOffLoose': { default: 'Pieces come loose' },
   'plan.workholding.outOfRange': {
     default: 'Outside the device’s range',
