@@ -47,6 +47,7 @@ import { loadPlan, planGeometryInput, type LoadedPlan } from './plan'
 import { partIndexOf } from './plan-parts'
 import type { SetupDTO } from './plan.dto'
 import { currentSetupLinks } from './setup-links'
+import { aidsWithoutWaste } from './tiling'
 
 /**
  * How far plan operation `id` cuts its walls into the nominal design on purpose (mm): a fit's
@@ -354,7 +355,29 @@ export function currentOvercutFindings(
   const state: OvercutState = ask === 'pending' ? { state: 'pending' } : overcut.peek(ask)
   if (state.state === 'pending') return [pendingFinding(setup)]
   if (state.state === 'failed') return [failedFinding(setup, state.error)]
-  return overcutFindings(setup, programOf(current), state.value)
+  return overcutFindings(
+    setup,
+    programOf(current),
+    state.value,
+    overcutHints(plan, setup.id, services),
+  )
+}
+
+/** What the findings can say to do about an operation's overcut beyond the usual. */
+export interface OvercutHints {
+  /** Tile aids whose overlap has no waste to move into (DF1440). */
+  readonly noWaste: ReadonlySet<string>
+}
+
+export const overcutHints = (
+  plan: LoadedPlan,
+  setupId: string,
+  { region2d }: Pick<Services, 'region2d'>,
+): OvercutHints => {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  return {
+    noWaste: setup === undefined ? new Set() : aidsWithoutWaste(plan, setup, region2d),
+  }
 }
 
 const programOf = (current: Pick<CurrentSetup, 'own' | 'paths'>): PlanOperationInput[] =>
@@ -395,7 +418,12 @@ export async function overcutsOfPlan(
     out.push(
       ...(r.isErr()
         ? [failedFinding(setup, r.unwrapErr())]
-        : overcutFindings(setup, programOf(current), r.unwrap())),
+        : overcutFindings(
+            setup,
+            programOf(current),
+            r.unwrap(),
+            overcutHints(plan, setup.id, services),
+          )),
     )
   }
   return out
@@ -447,12 +475,14 @@ const WHAT = {
 
 /**
  * One error per operation and kind, at its deepest place: how far it cuts in there, and where in
- * the setup's work coordinates. `program[i]` is the operation of toolpath `i`.
+ * the setup's work coordinates. `program[i]` is the operation of toolpath `i`; `hints`
+ * (`overcutHints`) name another next step than the usual.
  */
 export function overcutFindings(
   setup: Pick<SetupDTO, 'id' | 'name'>,
   program: readonly Pick<PlanOperationInput, 'planOperationId' | 'aid'>[],
   { overcuts }: OvercutResult,
+  hints?: OvercutHints,
 ): PlanWarning[] {
   const groups = new Map<string, Overcut[]>()
   for (const o of overcuts) {
@@ -470,7 +500,12 @@ export function overcutFindings(
       : `${mm(worst.depth)} mm too deep into ${WHAT[kind]}`
     const operation = program[worst.toolpath]!
     const aid = operation.aid !== undefined
-    const next = aid ? 'move it into the waste' : 'change its tool or passes and generate again'
+    const stuck = hints?.noWaste.has(operation.planOperationId) === true
+    const next = aid
+      ? stuck
+        ? 'there is no waste here, leave a border round the part or face it off'
+        : 'move it into the waste'
+      : 'change its tool or passes and generate again'
     const more = places.length > 1 ? ` (${places.length} places, this is the worst)` : ''
     return {
       code: 'plan.overcut',
@@ -490,6 +525,7 @@ export function overcutFindings(
         count: places.length,
         wall: wall ? 1 : 0,
         aid: aid ? 1 : 0,
+        ...(aid && stuck ? { noWaste: 1 } : {}),
       },
     }
   })

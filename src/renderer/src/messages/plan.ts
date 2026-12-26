@@ -3063,9 +3063,11 @@ export function findingText(
           : `${lengthText(n('depth'), units)} too deep into ${what}`
       const more = n('count') > 1 ? ` (worst of ${n('count')} places)` : ''
       const next =
-        p['aid'] === 1
-          ? 'Move it into the waste.'
-          : 'Change its tool or passes, then generate again.'
+        p['noWaste'] === 1
+          ? 'There is no waste here: leave a border round the part, or face it off.'
+          : p['aid'] === 1
+            ? 'Move it into the waste.'
+            : 'Change its tool or passes, then generate again.'
       return `${how} at X ${lengthText(n('x'), units)}, Y ${lengthText(n('y'), units)}, Z ${lengthText(n('z'), units)}${more}. ${next}`
     }
     case 'plan.neighbourSlot': {
@@ -3752,6 +3754,10 @@ export function findingTitle(w: PlanWarning): string {
         return 'Feed held at the tool max'
       // the plunge clamp's message (feeds-speeds/suggest.ts: "Plunge rate limited to …")
       if (/^plunge/i.test(w.message)) return 'Plunge limited to Z max'
+      break
+    // DF1440: whether there is anywhere else for it
+    case 'plan.tiling':
+      if (w.rule === 'markOnPart' && p['noWaste'] === 1) return 'Mark on the part · no waste'
       break
     // SF4: which value and how far, at a glance
     case 'feeds.farAbove': {

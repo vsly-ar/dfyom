@@ -375,7 +375,7 @@ export function tileSetup(
   let zero: Vec2 = moved?.at ?? (before === undefined ? [0, 0] : setupZero(plan, before, port))
   for (let k = 0; k + 1 < layout.count; k++) {
     const reach = acrossReach(sized, leader, tile, zero[1 - axisIndex(tile.axis)]!, port)
-    const spots = overlapSpots(sized, leader, tile, k, reach, port, o.clearOfCuts)
+    const { spots } = overlapSpots(sized, leader, tile, k, reach, port, o.clearOfCuts)
     zero = spots[0]
     const ops = spots.map((spot) => {
       counter++
@@ -481,6 +481,7 @@ export function zeroIntoReach(
  * The two spots of the overlap aids between tiles k and k + 1 (setup frame): along the axis
  * `b_k + markShare × overlap`, across one near each edge, from 8 mm in, stepping inward until
  * clear of the part, and within `reach` across (DF197; docs/modes/tiling.md#overlap-aids-t4).
+ * `waste`: each side's spot when it lies in the waste, undefined where the overlap has none.
  */
 function overlapSpots(
   plan: LoadedPlan,
@@ -490,7 +491,10 @@ function overlapSpots(
   reach: readonly [number, number] | undefined,
   port?: Region2dPort,
   clearOfCuts?: (p: Vec2, r: number) => boolean,
-): [[number, number], [number, number]] {
+): {
+  readonly spots: [[number, number], [number, number]]
+  readonly waste: readonly [[number, number] | undefined, [number, number] | undefined]
+} {
   const i = axisIndex(t.axis)
   const j = 1 - i
   const size = setupXY(setup, stockSizeOf(plan))
@@ -499,9 +503,9 @@ function overlapSpots(
   const outline = partOutline(plan, setup, port)
   const r = (t.aids === 'holes' ? AID.holeDiameter : AID.markDiameter) / 2 + REACH_RING
   const spotAt = (c: number): [number, number] => (i === 0 ? [along, c] : [c, along])
-  const inWaste = (c: number) => {
+  const inWaste = (c: number, ring = r) => {
     const p = spotAt(c)
-    if (touchesPart({ a: p, b: p, r }, outline, size)) return false
+    if (touchesPart({ a: p, b: p, r: ring }, outline, size)) return false
     // DF812: a slot is wider than the ring kept around a hole
     return t.aids !== 'holes' || clearOfCuts?.(p, AID.holeDiameter / 2) !== false
   }
@@ -512,20 +516,43 @@ function overlapSpots(
   // 8 mm in, else nearer the edge (down to 4 mm), else further in up to the middle
   const tries = [8, 7, 6, 5, 4]
   for (let d = 9; d <= across / 2; d += 1) tries.push(d)
+  // DF1440: a border too narrow for the ring still takes a mark, 1 mm from the part. The slot cut
+  // beside the part must end before it: only where the profiles' lead stops well short of it
+  const narrow =
+    t.aids !== 'holes' && (TILING.markShare - TILING.leadShare) * t.overlap >= NARROW_LEAD
+      ? NARROW_TRIES
+      : []
+  const narrowRing = AID.markDiameter / 2 + NARROW_RING
   // DF197: the aid with its ring inside the tile's reach across (none without a machine)
   const reachable = (c: number) => reach === undefined || inReach(c, r, reach)
-  const find = (edge: number, dir: 1 | -1): number => {
-    for (const ok of [inWaste, island])
-      for (const d of tries)
-        if (reachable(edge + dir * d) && ok(edge + dir * d)) return edge + dir * d
+  const wasteAt = (edge: number, dir: 1 | -1): number | undefined => {
+    const at = (list: readonly number[], ring: number) =>
+      list.map((d) => edge + dir * d).find((c) => reachable(c) && inWaste(c, ring))
+    return at(tries, r) ?? at(narrow, narrowRing)
+  }
+  const onPart = (edge: number, dir: 1 | -1): number => {
+    for (const d of tries)
+      if (reachable(edge + dir * d) && island(edge + dir * d)) return edge + dir * d
     // neither: 8 mm in (moved into the reach when it has room), `markOnPart` or
     // `markOutsideReach` says so
     const c = edge + dir * 8
     if (reach === undefined || reach[1] - reach[0] < 2 * r) return c
     return Math.min(Math.max(c, Math.ceil(reach[0] + r)), Math.floor(reach[1] - r))
   }
-  return [spotAt(find(0, 1)), spotAt(find(across, -1))]
+  const sides = [wasteAt(0, 1), wasteAt(across, -1)] as const
+  const [a, b] = sides.map((c) => (c === undefined ? undefined : spotAt(c)))
+  return {
+    spots: [a ?? spotAt(onPart(0, 1)), b ?? spotAt(onPart(across, -1))],
+    waste: [a, b],
+  }
 }
+
+/** DF1440: distances from the stock's edge (mm) a mark is tried at in a narrow border. */
+const NARROW_TRIES = [8, 7, 6, 5, 4, 3, 2.5, 2]
+/** The mark's distance from the part there (mm). */
+const NARROW_RING = 1
+/** The mark's distance past the profiles' lead there (mm): a 1/4" slot's end and the mark. */
+const NARROW_LEAD = 4
 
 /** The ring kept around a tile aid inside the reach (mm): as against the part (`touchesPart`). */
 const REACH_RING = 3
@@ -838,6 +865,34 @@ export function onIsland(plan: LoadedPlan, s: SetupDTO, aid: AidDTO, port?: Regi
 }
 
 /**
+ * The waste spot of a tile's aid (DF1440): in its overlap, on its side of the stock (the other side
+ * is the other aid's); undefined where there is none.
+ */
+function wasteFor(
+  plan: LoadedPlan,
+  s: SetupDTO,
+  op: PlanOperationDTO,
+  port?: Region2dPort,
+): [number, number] | undefined {
+  const t = s.tile
+  if (t === undefined || op.aid === undefined || t.index >= t.count - 1) return undefined
+  const across = 1 - axisIndex(t.axis)
+  const reach = acrossReach(plan, s, t, setupZero(plan, s, port)[across]!, port)
+  const { waste } = overlapSpots(plan, s, t, t.index, reach, port)
+  return waste[aidAt(op.aid)[across]! * 2 < setupXY(s, stockSizeOf(plan))[across]! ? 0 : 1]
+}
+
+/** The tile aids of setup `s` that stay on the part and have no waste to go to (DF1440). */
+export function aidsWithoutWaste(
+  plan: LoadedPlan,
+  s: SetupDTO,
+  port?: Region2dPort,
+): ReadonlySet<string> {
+  const ops = s.tile === undefined ? [] : s.operations.filter(isTileAid)
+  return new Set(ops.filter((op) => wasteFor(plan, s, op, port) === undefined).map((op) => op.id))
+}
+
+/**
  * `markOnPart` (docs/modes/tiling.md#islands-for-marks-tg-246) and `markOutsideReach` (DF197,
  * docs/modes/tiling.md#travel-check-per-tile): a tile aid across the axis outside the reach of
  * the tile that cuts it or of the next tile, which jogs to it.
@@ -881,11 +936,19 @@ function markFindings(
       )
     }
     if (!touchesPart(aidFootprint(aid), outline, size) || onIsland(plan, s, aid, port)) continue
+    const waste = wasteFor(plan, s, op, port)
+    // a hole keeps clear of the cuts too (DF812), which only tiling's own search knows
+    const at =
+      waste === undefined || t.aids === 'holes' ? '' : ` at X ${fmt(waste[0])} Y ${fmt(waste[1])}`
+    const how =
+      waste === undefined
+        ? 'there is no waste beside it in the overlap: leave a border round the part, or face it off here'
+        : `move it into the waste${at}`
     out.push(
       warn(
         'markOnPart',
-        `${aid.name} sits on the part where ${next?.name ?? 'the next tile'} does not cut it away: it stays visible; move it into the waste${t.islands === false ? ' or turn on islands' : ''}`,
-        { setupId: s.id },
+        `${aid.name} sits on the part where ${next?.name ?? 'the next tile'} does not cut it away: it stays visible; ${how}${t.islands === false ? ' or turn on islands' : ''}`,
+        { setupId: s.id, ...(waste === undefined ? { noWaste: 1 } : {}) },
         'warning',
         op.id,
       ),

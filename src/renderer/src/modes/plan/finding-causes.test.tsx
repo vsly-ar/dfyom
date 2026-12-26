@@ -420,6 +420,21 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'order',
       edits: [{ setupId: 'setup-1', passOrder: 'byTool' }],
     })
+    // DF1440: a tile mark on the part, with and without waste to move it into
+    const mark = (noWaste: object): PlanWarning => ({
+      code: 'plan.overcut',
+      severity: 'error',
+      rule: 'part',
+      message: '',
+      planOperationId: 'op1',
+      params: { into: 0.4, depth: 0.4, x: 1, y: 2, z: 3, count: 1, wall: 0, aid: 1, ...noWaste },
+    })
+    expect(findingText(mark({}), 'mm')).toMatch(/Move it into the waste\.$/)
+    expect(findingText(mark({ noWaste: 1 }), 'mm')).toMatch(
+      /There is no waste here: leave a border round the part, or face it off\.$/,
+    )
+    const stays = { ...mark({ noWaste: 1 }), code: 'plan.tiling' as const, rule: 'markOnPart' }
+    expect(findingTitle(stays)).toBe('Mark on the part · no waste')
     // DF988, DF1002: a face cut both ways: a floor pass One way
     expect(
       findingFix(

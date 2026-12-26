@@ -30,6 +30,8 @@ Typical: 0.5 mm.
 
 Each overlap gets two aids, cut by the first tile and used by the next to align: [[witness-mark|witness marks]] by default, or [[registration-hole|registration holes]]. They go in the waste, far apart across the stock. **Marks on the part** lets a mark sit on the part where the next tile cuts it away (under a facing or in a deeper pocket).
 
+A border of 3.5 mm round the outline is enough for a mark. **Mark on the part · no waste** means there is none, as on a part without an outline: the mark would stay visible and export asks before it cuts it. Leave a border round the part, or face the stock there.
+
 ## Tile copies
 
 Tile 1 holds the operations; the other tiles hold copies that follow it. An edit to an operation in any tile (tool, feeds, strategy, order) applies in every tile. [[plan-workholding|Workholding]] is each tile's own: tiling copies tile 1's items, and you re-clamp after each push. Alignment aids and touch-off spots are each tile's own too.

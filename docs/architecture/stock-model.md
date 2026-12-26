@@ -893,7 +893,7 @@ So the noise ends at 0.02 mm across and 0.01 mm in depth (flattened arcs, rounde
 
 **Tabs** are kept although they lie beside the part: a tab cut away by a quarter or more (`OVERCUT_TAB_SHARE`) counts. At a bend the slot's round tool takes the corner of a tab, which holds as before. **A part left out of the plan** on the same stock is guarded by its frame: nothing may be cut in there.
 
-Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-marks-tg-246) or another aid that stays on the finished part (its finding says to move it into the waste).
+Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-marks-tg-246) or another aid that stays on the finished part. Tiling puts its marks into the waste where there is any (DF1440); the finding says to move one there, or that there is no waste for it.
 
 ### What it cannot see
 
@@ -906,7 +906,7 @@ Not on that list, so an error: a [tile mark](../modes/tiling.md#islands-for-mark
 
 ### The finding
 
-`plan.overcut`, one per operation with its deepest place: how deep, or how far into a wall when the place is narrower than deep, and where in X, Y, Z of the setup's work coordinates. `params`: `into` (how far into the part: the smaller of depth and width), `depth`, `width`, `area`, `x`, `y`, `z`, `count` (places), `wall` and `aid` (1 or 0), `setupId`. Rules:
+`plan.overcut`, one per operation with its deepest place: how deep, or how far into a wall when the place is narrower than deep, and where in X, Y, Z of the setup's work coordinates. `params`: `into` (how far into the part: the smaller of depth and width), `depth`, `width`, `area`, `x`, `y`, `z`, `count` (places), `wall` and `aid` (1 or 0), `setupId`, and `noWaste` (1) for a [tile mark](../modes/tiling.md#islands-for-marks-tg-246) with no waste to move into. Rules:
 
 | Rule        | Severity | Meaning                                                                 |
 | ----------- | -------- | ----------------------------------------------------------------------- |
