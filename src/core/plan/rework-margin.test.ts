@@ -281,7 +281,10 @@ describe('rework margin (DF246)', () => {
           return a + l
         }, 0)
     expect(above(after)).toBeLessThan(above(ref) * 0.3)
-    expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.6)
+    // the whole pocket is cut without a second pass down its middle since AD3 (1670 -> 1147 mm), so
+    // the same recut is a larger share of it; its own length (715 mm) is held as well
+    expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.65)
+    expect(feedLength(after)).toBeLessThan(720)
   }, 180_000)
 
   // DF249: the user's real sequence – a run cut 16 × 9.82, a second run 15.5 × 9.9 (the recut
