@@ -23,6 +23,7 @@
 //   **Add margin**, the slope pass's margin and sides;
 // - `plan.check` `cutIntoMaterial` of a chamfer with `stepsOf`, `stepsTool` (DF1169): a slope
 //   finish on the sloped operation beside its edge.
+// - `plan.overcut` with `facePlane` (DF1439): a facing of the plane in the design, before the Line.
 // A group's fix sends one command per operation as one gesture (one undo step).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass,
 // docs/modes/rough-suggestion.md#ui
@@ -58,6 +59,8 @@ export type FindingEdit =
       readonly retractHeight: string
       readonly clearanceHeight?: string
     }
+  // DF1439: a design facing of a user plane, moved before the operation standing on it
+  | { readonly facePlane: string; readonly before: string }
 
 export interface FindingFix {
   readonly label: string
@@ -75,6 +78,7 @@ export interface FindingFix {
     | 'plain'
     | 'stepdown'
     | 'heights'
+    | 'facePlane'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -98,6 +102,17 @@ export function findingFix(
   if ((w.code === 'plan.rawTop' && w.rule === 'heightLow') || w.rule === 'retractLow')
     return heightsFix(p, units)
   if (id === undefined) return undefined
+  if (w.code === 'plan.overcut') {
+    const [facePlane, name, before] = [p['facePlane'], p['planeName'], p['faceBefore']]
+    if (typeof facePlane !== 'string' || typeof name !== 'string' || typeof before !== 'string')
+      return undefined
+    return {
+      label: f.facePlane(name),
+      kind: 'facePlane',
+      edits: [{ facePlane, before }],
+      tip: f.facePlaneTip,
+    }
+  }
   if (w.code === 'plan.machine' && w.rule === 'spindleRange') {
     const value = p['spindleSpeed']
     const min = p['min']
