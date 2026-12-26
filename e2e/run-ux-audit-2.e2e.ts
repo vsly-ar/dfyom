@@ -18,7 +18,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, GO_ON, selectDockTab, softwareRenderer, test } from './app.fixture'
+import { expect, GO_ON, INTERRUPTED, selectDockTab, softwareRenderer, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 /** Waits until the window has drawn some frames. */
@@ -515,7 +515,7 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   // DF342: the cable pulled mid-run; after the reconnect the stock keeps its cuts
   const lostAt = (await status()).simulation!.removedVolume
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Run interrupted' })
+  const sheet = page.getByRole('dialog', { name: INTERRUPTED })
   await expect(sheet).toBeVisible()
   await sheet.getByRole('button', { name: 'Later' }).click()
   await expect(navigator.getByText('Reconnected · needs homing')).toBeVisible({ timeout: 40_000 })

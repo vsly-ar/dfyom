@@ -3501,6 +3501,10 @@ export function createRunStore(
       (store.getState().zeroUndo !== undefined || store.getState().virtualStockKey !== undefined)
     )
       store.setState({ zeroUndo: undefined, virtualStockKey: undefined })
+    // alpha UXR5: "The machine is stopped" was said of the last loss, not of the next one
+    const recovery = store.getState().recoveryUi
+    if (recovery?.safe === true && status.connection.state === 'open')
+      store.setState({ recoveryUi: { ...recovery, safe: false } })
     // DF133 RW6: the new setup's zero is set (any G54 change), or the setup change is over
     const was = store.getState().setupChangeZero
     if (

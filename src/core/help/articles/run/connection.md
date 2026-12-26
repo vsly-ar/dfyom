@@ -22,4 +22,4 @@ DFYOM reads the controller's [[settings-dump|$$ settings]] and [[build-options|b
 
 ## Lost connection
 
-If the cable or the controller's power goes during a run, the machine may still move and the spindle may still turn: use the [[emergency-stop|emergency stop]]. DFYOM tries to reconnect by itself for two minutes. Reconnecting restarts the controller, which stops it and switches the spindle output off; it no longer knows its position, so [[homing|home]] again, then [[resume-from-line|resume]].
+If the cable or the controller's power goes during a run, the machine may still move and the spindle may still turn: use the [[emergency-stop|emergency stop]]. **Connection lost** stays in the toolbar until the machine is connected again or you confirm that it stopped. DFYOM tries to reconnect by itself for two minutes. Reconnecting restarts the controller, which stops it and switches the spindle output off; it no longer knows its position, so [[homing|home]] again, then [[resume-from-line|resume]].

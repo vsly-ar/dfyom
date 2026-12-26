@@ -737,6 +737,12 @@ export async function openInspectorGroup(scope: Locator, title: string): Promise
 }
 
 /**
+ * The sheet of an interrupted run: the emergency-stop advice while the connection is lost (alpha
+ * UXR5), "Run interrupted" once it is back.
+ */
+export const INTERRUPTED = /^(May still be moving: use the emergency stop|Run interrupted)$/
+
+/**
  * Hardening DF694: the "Piece" of a pre-flight or setup-change prompt: the one the last run cut is
  * chosen (DF1223). Only where the start counts on that run: the next setup, a resume.
  */

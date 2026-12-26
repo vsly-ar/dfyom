@@ -12,7 +12,8 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, GO_ON, test } from './app.fixture'
+import { expect, GO_ON, INTERRUPTED, test } from './app.fixture'
+import { shot } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -111,8 +112,12 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
 
   // practise: the virtual cable is pulled mid-run
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Run interrupted' })
-  await expect(sheet).toBeVisible()
+  // alpha UXR5: the emergency-stop advice is the headline, and the toolbar says it is lost
+  const sheet = page.getByRole('dialog', { name: INTERRUPTED })
+  await expect(sheet).toHaveAccessibleName('May still be moving: use the emergency stop')
+  await expect(page.locator('[data-state="alarm"]', { hasText: 'Connection lost' })).toBeVisible()
+  await expect(sheet).toHaveCSS('opacity', '1')
+  await shot(page, 'connection-lost')
   await expect(sheet.getByText(/^The USB connection dropped at/)).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'The run stopped with an error' })).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Show the steps' }).click()

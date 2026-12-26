@@ -493,9 +493,12 @@ describe('Recovery panel (DF129 RC5)', () => {
     await within(inspector).findByText(plan.name)
   }
 
+  /** The sheet's headline: the emergency-stop advice while the connection is lost (alpha UXR5). */
+  const SHEET = /^(May still be moving: use the emergency stop|Run interrupted)$/
+
   /** The sheet, then its "Show the steps": the recovery panel in the Inspector. */
   async function showSteps(t: Awaited<ReturnType<typeof renderRun>>) {
-    const sheet = await screen.findByRole('dialog', { name: 'Run interrupted' })
+    const sheet = await screen.findByRole('dialog', { name: SHEET })
     await t.user.click(within(sheet).getByRole('button', { name: 'Show the steps' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
@@ -532,7 +535,10 @@ describe('Recovery panel (DF129 RC5)', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     await interrupted(t)
     // the failure dialog is the short, calm sheet
-    const sheet = await screen.findByRole('dialog', { name: 'Run interrupted' })
+    // (alpha UXR5: its headline is the advice while the machine may still move)
+    const sheet = await screen.findByRole('dialog', {
+      name: 'May still be moving: use the emergency stop',
+    })
     expect(within(sheet).getByText(/23 min into the run/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /stopped with an error/ })).toBeNull()
     const { inspector, panel, steps } = await showSteps(t)
@@ -568,6 +574,27 @@ describe('Recovery panel (DF129 RC5)', () => {
       'true',
     )
     expect(panel).toHaveTextContent('Reconnected · spindle output off')
+  })
+
+  it('"Connection lost" stays in the toolbar until connected again or confirmed stopped (alpha UXR5)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await interrupted(t)
+    const { panel } = await showSteps(t)
+    const badge = () => screen.queryByText('Connection lost', { selector: '[data-state="alarm"]' })
+    expect(badge()).toBeVisible()
+    // an attempt under way: still lost
+    const { connection } = t.machine.status
+    t.machine.push({ connection: { ...connection, state: 'connecting' } })
+    expect(badge()).toBeVisible()
+    t.machine.push({ connection })
+    await t.user.click(within(panel).getByRole('button', { name: 'The machine is stopped' }))
+    expect(badge()).toBeNull()
+    // said of this loss only
+    reconnected(t)
+    t.machine.push({ connection })
+    await waitFor(() => expect(badge()).toBeVisible())
   })
 
   it('reconnected, one step at a time: check, home, the work zero, resume near where it stopped', async () => {

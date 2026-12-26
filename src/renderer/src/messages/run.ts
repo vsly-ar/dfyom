@@ -336,6 +336,8 @@ export const runMessages = {
   state: {
     offline: 'Not connected',
     connecting: 'Connecting…',
+    /** Alpha UXR5: the toolbar's badge until the machine is connected again or confirmed stopped. */
+    lost: 'Connection lost',
     idle: 'Idle',
     running: 'Running',
     jogging: 'Jogging',
@@ -3726,8 +3728,9 @@ export const runMessages = {
     nextPlan: 'Nothing moved. Fix the plan in Plan, then start the run again.',
     showInPlan: 'Show in Plan',
     /** A real connection lost during the run (run-machine.md#lost-connection-m2). */
-    lostTitle: 'Connection to the machine lost',
-    lostText: 'It may still be moving and the spindle may still be on: use the emergency stop.',
+    /** Alpha UXR5: the advice is the headline, of an interrupted run's sheet too. */
+    lostTitle: 'May still be moving: use the emergency stop',
+    lostText: 'Connection to the machine lost. The spindle may still be on.',
     lostNext:
       'Check the cable and the controller’s power, then connect again and home the machine before the next run.',
     close: 'Close',

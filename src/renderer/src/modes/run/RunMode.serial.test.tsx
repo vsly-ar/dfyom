@@ -698,11 +698,20 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
         lost: { target: 'serial', port: { path: PORT, baud: 115_200 } },
       },
     })
-    const dialog = await screen.findByRole('dialog', { name: 'Connection to the machine lost' })
-    expect(within(dialog).getByText(/use the emergency stop/)).toBeInTheDocument()
+    // alpha UXR5: the advice is the dialog's headline, the toolbar keeps a red badge
+    const dialog = await screen.findByRole('dialog', {
+      name: 'May still be moving: use the emergency stop',
+    })
+    const badge = () => document.querySelector('[role="group"][aria-label="Machine"] [data-state]')
+    expect(badge()).toHaveTextContent('Connection lost')
+    expect(badge()).toHaveAttribute('data-state', 'alarm')
+    expect(within(dialog).getByText(/spindle may still be on/)).toBeInTheDocument()
     expect(within(dialog).getByText(/connect again and home the machine/)).toBeInTheDocument()
     await t.user.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(badge()).toHaveTextContent('Connection lost')
+    // no Stop beside it: none would reach the machine
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     // the navigator keeps the warning until the next connect
     expect(within(t.nav()).getByRole('alert')).toHaveTextContent(
       'Connection to the machine lost. It may still be moving',

@@ -88,10 +88,18 @@ export const positionKnown = (s: RunStatus): boolean => isConnected(s) && s.home
  * the window waits for a setup change between two setups' runs (task E2); shown like a tool change
  * while the machine is idle.
  */
+/**
+ * Alpha UXR5: the connection was lost, not closed, and none is open again: the machine may still
+ * run its buffer, the spindle may be on (docs/modes/run.md#6-lost-connection-disconnect-and-reconnect).
+ */
+export const connectionLost = (s: RunStatus): boolean =>
+  s.connection.state !== 'open' && s.connection.lost !== undefined
+
 export function machineView(
   s: RunStatus,
-  opts: { readonly setupChange?: boolean } = {},
+  opts: { readonly setupChange?: boolean; readonly lost?: boolean } = {},
 ): { state: MachineState; label: string } {
+  if (opts.lost === true) return { state: 'alarm', label: m.state.lost }
   if (s.connection.state === 'closed') return { state: 'offline', label: m.state.offline }
   if (s.connection.state === 'connecting') return { state: 'offline', label: m.state.connecting }
   const job = activeJob(s)

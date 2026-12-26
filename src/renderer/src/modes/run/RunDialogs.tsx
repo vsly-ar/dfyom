@@ -41,6 +41,7 @@ import {
   actionText,
   actionTitle,
   activeJob,
+  connectionLost,
   formatLength,
   runGates,
   spotText,
@@ -1628,9 +1629,9 @@ function PlanFailure({
 }
 
 /**
- * DF129 RC5: replaces the failure dialog of an interrupted run: what happened in one line, the
- * safety line while a real machine may still be moving, and "Show the steps" (Run mode, where the
- * recovery panel is). Calm: an info title, no error styling but the safety line.
+ * DF129 RC5: replaces the failure dialog of an interrupted run: what happened in one line and
+ * "Show the steps" (Run mode, where the recovery panel is). Calm, but while the machine may still
+ * be moving its headline is the emergency-stop advice (alpha UXR5).
  */
 function InterruptedSheet({
   open,
@@ -1645,15 +1646,16 @@ function InterruptedSheet({
 }): React.JSX.Element {
   const { ui } = useShell()
   const m = runMessages.recovery
-  const mayMove = status.connection.state !== 'open' && status.connection.lost?.target === 'serial'
+  // alpha UXR5: the advice first; the virtual machine shows the same and says it is practice
+  const mayMove = connectionLost(status)
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
         if (!o) onClose()
       }}
-      title={m.title}
-      description={m.sheetDescription}
+      title={mayMove ? runMessages.failure.lostTitle : m.title}
+      {...(mayMove ? {} : { description: m.sheetDescription })}
       footer={
         <RunDialogFooter>
           <DialogClose>
@@ -1673,7 +1675,6 @@ function InterruptedSheet({
         </RunDialogFooter>
       }
     >
-      <p className={styles['why']}>{reasonText(interruption)}</p>
       {mayMove ? (
         <div className={styles['notice']} data-tone="danger" role="alert">
           <Icon name="warning" />
@@ -1681,7 +1682,14 @@ function InterruptedSheet({
             <p className={styles['why']}>{runMessages.failure.lostText}</p>
           </div>
         </div>
+      ) : interruption.reason === 'connectionLost' || interruption.reason === 'hostExit' ? (
+        // connected again: the reset does not stop a router switched by hand
+        <p>{m.safe.handSpindle}</p>
       ) : null}
+      <p className={styles['why']}>
+        {reasonText(interruption)}
+        {status.connection.lost?.target === 'virtual' ? ` ${m.practiceHint}` : null}
+      </p>
     </Dialog>
   )
 }

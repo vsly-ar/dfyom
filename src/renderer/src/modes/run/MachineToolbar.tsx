@@ -29,6 +29,7 @@ import {
 import {
   activeJob,
   canResume,
+  connectionLost,
   holdSpindleAutoDue,
   holdSpindleView,
   isHeld,
@@ -108,7 +109,12 @@ export function MachineToolbar(): React.JSX.Element {
   }, [firing, store])
 
   const setupChange = useRun((s) => s.setupChange !== undefined)
-  const view = machineView(status, { setupChange })
+  // alpha UXR5: "Connection lost" stays until connected again or "The machine is stopped"
+  const stopped = useRun(
+    (s) => s.recoveryUi?.safe === true && s.recoveryUi.jobId === s.status.lastRun?.jobId,
+  )
+  const lost = connectionLost(status) && !stopped
+  const view = machineView(status, { setupChange, lost })
   const open = status.connection.state !== 'closed'
   const { ui, settings } = useShell()
   useProbeBeep()
@@ -126,7 +132,7 @@ export function MachineToolbar(): React.JSX.Element {
   const badge = <MachineStateBadge state={view.state} label={view.label} />
   return (
     <>
-      {open ? (
+      {open || lost ? (
         <div className={styles['machine']} role="group" aria-label={runMessages.machineRegion}>
           <span aria-live="polite" className={styles['machineState']}>
             {reopen === undefined ? (
@@ -231,7 +237,8 @@ export function MachineToolbar(): React.JSX.Element {
               onClick={() => settings.getState().update({ probeToneMuted: !toneMuted })}
             />
           ) : null}
-          <RunStop />
+          {/* without a connection no Stop reaches the machine */}
+          {open ? <RunStop /> : null}
         </div>
       ) : null}
       {/* DF227 SM1: the run dialogs carry "Simulated" beside their titles while simulating */}

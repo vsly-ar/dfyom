@@ -146,7 +146,7 @@ On a serial connection the pre-flight ([ui.md](../conventions/ui.md#run-mode-saf
 
 `RunStatus.connection.lost?: { target, port? }` is set when the host reports the connection lost (port closed, status watchdog, controller silent) or the host exits while a connection is open; the next connect clears it. It tells the windows that the machine was let go of without a reset ([run.md § Safety 6](run.md#6-lost-connection-disconnect-and-reconnect)):
 
-- A run that failed with `machine.connection` on a real connection opens the failure dialog titled **"Connection to the machine lost"** with "It may still be moving and the spindle may still be on: use the emergency stop." and the next step "Check the cable and the controller's power, then connect again and home the machine before the next run."
+- A run that failed with `machine.connection` on a real connection opens the failure dialog titled **"May still be moving: use the emergency stop"** (alpha UXR5, [run.md](run.md#6-lost-connection-disconnect-and-reconnect)) with "Connection to the machine lost. The spindle may still be on." and the next step "Check the cable and the controller's power, then connect again and home the machine before the next run."
 - Without a run (jogging, idle), the navigator shows the same warning at its end ([DF34](run.md#messages-never-move-controls-repeated-jog-clicks-df34)) until the next connect.
 - A lost virtual connection (the host crashed) keeps the existing texts: no hardware moved.
 
