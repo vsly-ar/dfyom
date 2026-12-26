@@ -52,8 +52,8 @@ interface Metal {
   copy(): Metal
   /** Cuts `m` from `at`. */
   cut(at: Vec3 | undefined, m: Move): void
-  /** The highest metal within `radius` of the way a–b. */
-  highest(a: Vec3, b: Vec3, radius: number): number
+  /** Whether metal stands higher than `z` within `radius` of the way a–b. */
+  over(a: Vec3, b: Vec3, radius: number, z: number): boolean
 }
 
 /** As the material check holds it: a cell is as high as its farthest corner. */
@@ -69,8 +69,8 @@ class CheckedMetal implements Metal {
   cut(at: Vec3 | undefined, m: Move): void {
     this.field.cut(this.tool, at, [m], -Infinity)
   }
-  highest(a: Vec3, b: Vec3, radius: number): number {
-    return travelTop(this.field, { radius, under: () => 0 }, a, b, false)
+  over(a: Vec3, b: Vec3, radius: number, z: number): boolean {
+    return travelTop(this.field, { radius, under: () => 0 }, a, b, false) > z
   }
 }
 
@@ -168,21 +168,28 @@ class FineMetal implements Metal {
   cut(at: Vec3 | undefined, m: Move): void {
     const R = this.tool.diameter / 2
     for (const p of piecesOf(at, m))
-      this.near([p.ax, p.ay], [p.bx, p.by], R, (k, d) => {
+      this.near([p.ax, p.ay], [p.bx, p.by], R, p.z, (k, d) => {
         const z = p.z + this.surface(d)
         if (z < this.top[k]!) this.top[k] = z
+        return false
       })
   }
-  highest(a: Vec3, b: Vec3, radius: number): number {
-    let most = -Infinity
-    this.near([a[0], a[1]], [b[0], b[1]], radius, (k) => {
-      if (this.top[k]! > most) most = this.top[k]!
-    })
-    return most
+  over(a: Vec3, b: Vec3, radius: number, z: number): boolean {
+    return this.near([a[0], a[1]], [b[0], b[1]], radius, z, () => true)
   }
 
-  /** Every cell whose middle is within `radius` of a–b, and how far off it is. */
-  private near(a: Vec2, b: Vec2, radius: number, each: (k: number, d: number) => void): void {
+  /**
+   * Every cell higher than `z` whose middle is within `radius` of a–b, and how far off it is, until
+   * `each` says true; whether it did. The height is asked first: on a slope a ring is thousands of
+   * short steps, and most cells under the body are lower.
+   */
+  private near(
+    a: Vec2,
+    b: Vec2,
+    radius: number,
+    z: number,
+    each: (k: number, d: number) => boolean,
+  ): boolean {
     const { cell: c, lo, nx, ny } = this.grid
     const from = (v: number, k: 0 | 1) => Math.max(0, Math.floor((v - radius - lo[k]) / c))
     const to = (v: number, k: 0 | 1, n: number) =>
@@ -194,12 +201,14 @@ class FineMetal implements Metal {
     for (let j = j0; j <= j1; j++) {
       const py = lo[1] + (j + 0.5) * c - a[1]
       for (let i = i0; i <= i1; i++) {
+        if (!(this.top[j * nx + i]! > z)) continue
         const px = lo[0] + (i + 0.5) * c - a[0]
         const t = l2 > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / l2)) : 0
         const d2 = (px - t * dx) ** 2 + (py - t * dy) ** 2
-        if (d2 <= radius * radius) each(j * nx + i, Math.sqrt(d2))
+        if (d2 <= radius * radius && each(j * nx + i, Math.sqrt(d2))) return true
       }
     }
+    return false
   }
 }
 
@@ -323,7 +332,7 @@ export class LevelRoom {
   /** Whether metal stands higher than `flutes` over the cone beside the way a–b. */
   private over(metal: Metal, a: Vec3, b: Vec3, flutes?: number): boolean {
     const radius = this.radius - (flutes === undefined ? 0 : RIM_INSET)
-    return metal.highest(a, b, radius) > a[2] + this.height + (flutes ?? 0) + this.slack
+    return metal.over(a, b, radius, a[2] + this.height + (flutes ?? 0) + this.slack)
   }
 
   /** DF1418: the first of `places` where the body has no room. */
