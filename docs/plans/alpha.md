@@ -25,11 +25,11 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 
 ## Stage 0 · Groundwork
 
-1. Review and merge the local branches run-proof, compare-cost, bevel-wall, op6-optimize. On op6 the narrow pockets are fixed ([AD3](../modes/plan-v0.1.md#the-middle-of-a-narrow-pocket-ad3)) and its gains measured again; its wider default ring stepover (0.4 to 0.5 of the diameter, DF1426) is switched off and needs the developer's OK.
+1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; 0.5 waits for the developer's OK (DF1426).
 2. Rewrite the history, once, after these merges and with no other branch in work: scope agreed first, full backup, then the rewrite. Commit ids in the docs are mapped to the new ones.
-3. Process: no version bump per commit, builds show their commit (DP3, DU11); full suites in CI on the branch before the merge (DP2); a queue and a run-and-wait script (DP1, DP4); old worktrees removed by script after a look at untracked files (DP10); five to ten quick speed tests in the normal checks (PF8, DF1176).
+3. Process: no version bump per commit, builds show their commit (DP3, DU11), one queue for full suites that waits and reruns failed files (DP1, DP4), nine quick speed tests in the normal checks (PF8): **done 2026-12-26** ([versioning](../conventions/versioning.md), [testing](../conventions/testing.md)). Open: full suites in CI on the branch before the merge (DP2: prepared, not yet run on GitHub); old worktrees removed with `npm run worktrees` after a look at untracked files (DP10); DF1176, its cause known.
 4. Plans: short next.md, one-line backlog, machine checks, monthly log, archive; size limits in the docs lint; the closed "v0.7 plan workbench" loses the 0.7 name.
-5. Safety becomes principle 1.
+5. Safety is [principle 1](../principles.md#1-safety): **done 2026-12-26**.
 
 **Done when:** the four branches are on main, the history is rewritten, a merge no longer touches a version file, next.md is under 6 KB.
 
@@ -38,7 +38,7 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 No file changes; all of it goes into DFYSM. The first item comes first because it guards all later work.
 
 - **1a A program may not cut into the designed part:** compare the simulated result with the design after generation; error above a small limit, with Continue anyway (SL2, AI12). It reuses the stock the setup check already simulates, so it adds little time.
-- **1b Cuts in the wrong place:** slope finish past closed edges (SL1); a neighbour's copies (DIR1) and user planes beside a neighbour (DF918); splitting a framed part refused (SP1, SP3), as is splitting across a slope (SL4) and adding a line that would move plans to another piece (SP4); the valley of two slopes is reported (SL10).
+- **1b Cuts in the wrong place:** slope finish past closed edges (SL1); a neighbour's copies (DIR1) and user planes beside a neighbour (DF918); splitting a framed part refused (SP1, SP3), as is splitting across a slope (SL4) and adding a line that would move plans to another piece (SP4); the valley of two slopes is reported (SL10); a V-bit's rapids and body in stock beside a sloped wall or on a ledge (DF1418).
 - **1c Run:** Shift jogging (UXR1); marks from the last piece (UXR2, DF1242, DF695); work zero at a setup change (UXR3); Z after a tool change (UXR4, SF2, DF1217); Feed hold behind a dialog (UXR9); lost connection (UXR5); start at a line (SF6).
 - **1d Tools and feeds:** holes barely larger than the end mill (TP1); six-flute roughing advice in aluminium (TP4, SF10); typed feeds far beyond the suggestion (SF4); rubbing feed of tapered balls (DF955); outline trace with a pass's larger tool (DF994).
 - **1e Warnings that must be heard:** dismissals end when the facts change (SF3); part or offcut loose after the last cut (UXP3); margin follows the outline slot (UXD-10, SP2, FT10); outline that does not match the part (UXD-05); the Stock dialog keeps a wrong value (UXD-06); homing note in exported programs (SF1).
