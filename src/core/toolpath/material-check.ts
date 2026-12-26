@@ -45,6 +45,7 @@ import {
   rimContact,
   shankContact,
   type RimContact,
+  type Shank,
   wayIsClear,
   type StockHistory,
   type TravelWay,
@@ -110,6 +111,8 @@ export interface UncutEdges {
 /** One toolpath of the setup in machining order, in the setup's WCS. */
 export interface MaterialOperation {
   readonly tool: ToolpathTool
+  /** DF1436: the radius of an end mill's shank (mm); absent: its edge is not asked. */
+  readonly shank?: number
   readonly toolpath: Toolpath
   /** Already cut (DF135) or not in the program: it lowers the field, it is not checked. */
   readonly skip?: boolean
@@ -153,6 +156,8 @@ export interface MaterialHit {
   readonly deep?: { readonly depth: number; readonly planned: number }
   /** DF1388: a rapid into stock at the tool's edge, so deep (mm), and how many rapids do so. */
   readonly rim?: { readonly depth: number; readonly moves: number }
+  /** DF1436: an end mill's shank meets it at its edge: how long the flutes under it are (mm). */
+  readonly flutes?: number
   /** DF1314: only there when the run before left more than its mark says for certain. */
   readonly unsure?: true
 }
@@ -263,6 +268,13 @@ export function fluteHeight(tool: ToolpathTool): number {
   return cuttingHeight(tool) + fluteAboveCone({ diameter, tipDiameter, angle, fluteLength }, angle)
 }
 
+/** What of an operation's tool may not meet stock at its edge (DF1418, DF1436). */
+function shankOf({ tool, shank }: MaterialOperation): Shank | undefined {
+  if (tool.type === 'chamferMill') return { flutes: fluteHeight(tool), radius: tool.diameter / 2 }
+  if (shank === undefined || !(tool.fluteLength > 0)) return undefined
+  return { flutes: tool.fluteLength, radius: shank }
+}
+
 /** DF1418: where the shank meets stock at its edge on a fed move; the field's word first. */
 function shankIn(
   f: StockHeights,
@@ -270,17 +282,20 @@ function shankIn(
   tool: ToolpathTool,
   from: Vec3,
   m: Move,
-  flutes: number,
+  shank: Shank,
 ): RimContact | undefined {
+  const { flutes, radius } = shank
+  // the flutes reach over the stock's top
+  if (Math.min(from[2], moveEnd(m)[2]) + flutes >= 0) return undefined
   const pieces: Parameters<typeof feedPieces>[2] = []
   feedPieces(from, m, pieces)
   const stands = pieces.some(
     (p) =>
-      highest(f, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], tool.diameter / 2 + f.cell) >
+      highest(f, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], radius + f.cell) >
       p.zMin + flutes + SLACK,
   )
   if (!stands) return undefined
-  const c = shankContact(f, h, tool, from, m, flutes)
+  const c = shankContact(f, h, tool, from, m, shank)
   return c === 'unknown' ? undefined : c
 }
 
@@ -788,8 +803,25 @@ export function* checkingMaterial(
             clear: (way) => wayIsClear(f, history, op.tool, { ...way, inner: R, slack: SLACK }),
           }
     const height = cuttingHeight(op.tool)
-    const flutes = op.tool.type === 'chamferMill' ? fluteHeight(op.tool) : undefined
+    const above = shankOf(op)
     let shank: MaterialHit | undefined
+    // DF1418: the shank at its edge, which the field does not show, before the move cuts
+    const askShank = (role: MoveRole, from: Vec3 | undefined, m: Move) => {
+      if (history === undefined || above === undefined || from === undefined) return
+      if (cutting !== undefined || shank !== undefined) return
+      const c = shankIn(f, history, op.tool, from, m, above)
+      if (c === undefined) return
+      shank = {
+        index,
+        kind: 'cut',
+        role,
+        rapid: false,
+        at: c.at,
+        material: c.material,
+        limit: c.material - c.depth,
+        ...(op.tool.type === 'chamferMill' ? {} : { flutes: above.flutes }),
+      }
+    }
     let region: StockHeights | undefined
     if (moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))) {
       const r = yield* removalRegion(f, op.tool, moves, index)
@@ -864,25 +896,14 @@ export function* checkingMaterial(
           rimOf(role, from, p)
           for (const x of expandDrill(m)) {
             if (x.kind === 'rapid') rimOf(role, p, x.to)
-            else history.cuts.add(op.tool, p, [x])
+            else {
+              askShank(role, p, x)
+              history.cuts.add(op.tool, p, [x])
+            }
             p = x.to
           }
         } else {
-          // DF1418: the shank at its edge, which the field does not show, before the move cuts
-          const c =
-            cutting === undefined && flutes !== undefined && at !== undefined
-              ? shankIn(f, history, op.tool, at, m, flutes)
-              : undefined
-          if (c !== undefined)
-            shank ??= {
-              index,
-              kind: 'cut',
-              role,
-              rapid,
-              at: c.at,
-              material: c.material,
-              limit: c.material - c.depth,
-            }
+          askShank(role, at, m)
           history.cuts.add(op.tool, at, [m])
         }
       }

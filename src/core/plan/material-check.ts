@@ -67,6 +67,7 @@ import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 import { setupDirection } from './setups'
 import { setupFloors, standingFinding } from './standing-material'
 import { unevenFace } from './z-reference'
+import { SHANK_WIDER } from './workholding/envelope'
 
 type Frame = PlanOperationInput['setup']
 
@@ -526,6 +527,7 @@ export function materialRequest(
     const old = olds.get(i)
     return {
       tool: toolpathTool(input.tool, input.toolSnapshotId),
+      ...shankRadius(input.tool),
       toolpath: path ?? generated[i]!,
       ...(path === undefined
         ? { skip: true }
@@ -583,6 +585,19 @@ export function materialRequest(
       ? {}
       : { rims: true }),
   }
+}
+
+const END_MILLS: ReadonlySet<string> = new Set(['flatEndMill', 'bullNoseEndMill', 'ballEndMill'])
+
+/**
+ * DF1436: the radius of an end mill's shank, for the check at its edge; an unknown shank is as wide
+ * as the cutter. A wider one is the holder check's (`stockEnvelope`).
+ */
+function shankRadius(tool: PlanOperationInput['tool']): { shank?: number } {
+  const D = tool.diameter.canonical
+  const shank = tool.shankDiameter.mapOr(D, (s) => s.canonical)
+  if (!END_MILLS.has(tool.type) || shank > D + SHANK_WIDER) return {}
+  return { shank: Math.min(shank, D) / 2 }
 }
 
 /**
@@ -819,7 +834,8 @@ export function currentSetup(
     own.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     before.map((b) => b.input.inputHash),
     claims === undefined ? null : claims.key,
-    // DF1331: the stock's flatness is in no input hash
+    // in no input hash: a tool's shank (DF1436), the stock's flatness (DF1331)
+    own.map((i) => shankRadius(i.tool).shank ?? null),
     unevenFace(plan, setup) ?? null,
     // what a chamfer or Line cut for the difference is judged by: its run mark (DF1314, DF1315)
     own.some((i) => i.material !== undefined || i.materials !== undefined)
@@ -870,7 +886,10 @@ export function currentSlopeMarginFixes(
 ): ReadonlyMap<number, SlopeMarginFix> {
   const none = new Map<number, SlopeMarginFix>()
   if (port === undefined) return none
-  const hits = check.hits.filter((h) => h.kind === 'cut' && isSlopeFinish(inputs, setup, h.index))
+  // DF1436: the pass alone over the field does not show whether a margin clears the shank
+  const hits = check.hits.filter(
+    (h) => h.kind === 'cut' && h.flutes === undefined && isSlopeFinish(inputs, setup, h.index),
+  )
   if (hits.length === 0) return none
   const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
   if (c === undefined) return none
@@ -941,6 +960,8 @@ export function materialMessage(h: MaterialHit, steps = false, heights?: TravelH
     return `the tool cuts ${mm(h.deep.depth)} mm deep at ${where(h.at)}, planned for ${mm(h.deep.planned)} mm: ${h.later} is cut later and its material still stands over this edge. Cut ${h.later} first`
   if (h.kind === 'cut' && h.later !== undefined && !steps)
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${h.later} is cut later and lowers this edge. Cut ${h.later} first`
+  if (h.flutes !== undefined)
+    return `the shank above the ${mm(h.flutes)} mm flutes meets stock up to Z ${round(h.material)} at ${where(h.at)}: use a tool with longer flutes, or cut that stock first`
   if (h.kind === 'cut')
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
   if (h.rim !== undefined) return rimMessage(h, h.rim)
@@ -1058,6 +1079,7 @@ export function materialParams(
           needed: round(needed),
         }),
     ...(h.rim === undefined ? {} : { depth: round(h.rim.depth), moves: h.rim.moves }),
+    ...(h.flutes === undefined ? {} : { fluteLength: round(h.flutes) }),
     ...(h.later === undefined ? {} : { later: h.later }),
     ...(h.deep === undefined ? {} : { depth: mm(h.deep.depth), planned: mm(h.deep.planned) }),
   }

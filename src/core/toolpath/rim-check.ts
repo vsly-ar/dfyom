@@ -346,10 +346,16 @@ export function rimDepth(
   return c === undefined || c === 'unknown' ? 0 : c.depth
 }
 
+/** What a tool has above its flutes: from `flutes` above the tip on, `radius` wide (mm). */
+export interface Shank {
+  readonly flutes: number
+  readonly radius: number
+}
+
 /**
  * DF1418: the deepest contact, on a fed move from `from`, of stock with the shank: what stands at
- * the tool's edge over its flutes, `flutes` above the tip. `h` holds the moves before this one. A
- * place meets the shank where the tool's front comes to it: from then on the flutes keep it low.
+ * its edge over the flutes. `h` holds the moves before this one. A place meets the shank where the
+ * tool's front comes to it: from then on the flutes keep it low.
  */
 export function shankContact(
   f: StockHeights,
@@ -357,16 +363,20 @@ export function shankContact(
   tool: ToolpathTool,
   from: Vec3,
   m: Move,
-  flutes: number,
+  { flutes, radius }: Shank,
 ): RimContact | 'unknown' | undefined {
   if (Math.min(moveEnd(m)[2], from[2]) + flutes >= 0) return undefined
   const steep = tool.angle === undefined ? 1 : 1 / Math.tan((tool.angle * Math.PI) / 360)
   const least = SHANK_DEPTH * Math.max(1, steep)
-  const edge = new EdgeRead(f, h, tool.diameter / 2, () => flutes, least)
+  const edge = new EdgeRead(f, h, radius, () => flutes, least)
   const pieces = chords(from, m)
   if (pieces.length > 0) edge.disc(from)
   for (const [a, b] of pieces) {
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) continue
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) {
+      // DF1436: an end mill goes straight down beside a wall too
+      if (tool.angle === undefined && b[2] < a[2]) edge.disc(b)
+      continue
+    }
     if (Math.abs(b[2] - a[2]) < EPS) {
       edge.sides(a, b)
       edge.front(b, a, b)

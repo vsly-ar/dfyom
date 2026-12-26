@@ -223,6 +223,7 @@ const Material = z.strictObject({
   ops: z.array(
     z.strictObject({
       tool: ToolpathToolSchema,
+      shank: z.number().exactOptional(),
       toolpath: ToolpathRef,
       skip: z.boolean().exactOptional(),
       runs: z.literal(true).exactOptional(),
@@ -411,6 +412,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         raw: Raw.exactOptional(),
         later: z.string().exactOptional(),
         deep: z.strictObject({ depth: z.number(), planned: z.number() }).exactOptional(),
+        flutes: z.number().exactOptional(),
         unsure: z.literal(true).exactOptional(),
         rim: z.strictObject({ depth: z.number(), moves: z.number() }).exactOptional(),
       }),

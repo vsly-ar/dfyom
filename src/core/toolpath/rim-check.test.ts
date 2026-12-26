@@ -217,4 +217,63 @@ describe('rapids at the edge of the tool (DF1388)', () => {
     expect(hits(2.83, 0.4, -2.08)).toEqual([])
     expect(hits(2.83, 0.4, -2.2)).toEqual([['cut', 0]])
   })
+
+  // Doc: docs/modes/safe-links.md#the-shank-of-an-end-mill-df1436
+  describe('the shank of an end mill at its edge (DF1436)', () => {
+    /** Hits of a Ø 4 mill with `flutes` whose edge goes `into` mm into the 4 mm wall of the groove. */
+    const hits = (
+      into: number,
+      { flutes = 2, shank = 2, moves }: { flutes?: number; shank?: number; moves?: Move[] } = {},
+    ) => {
+      const { field, history } = cut(mill, groove)
+      const y = 31 + into
+      const own = moves ?? [rapid(30, y, 5), line(30, y, -4), line(60, y, -4)]
+      const tool = { ...flat(4), fluteLength: flutes }
+      const ops = [{ tool, shank, toolpath: path(own) }]
+      return expectOk(finish(checkingMaterial(field, ops, { history }))).hits
+    }
+
+    it('as wide as the cutter: metal it stands in is a contact, a wall it touches is none', () => {
+      expect(hits(0.4)).toMatchObject([{ kind: 'cut', material: 0, limit: -2, flutes: 2 }])
+      expect(hits(0)).toEqual([])
+      expect(hits(0.03)).toEqual([])
+      // the flutes reach over the stock
+      expect(hits(0.4, { flutes: 4 })).toEqual([])
+    })
+
+    it('narrower: only what reaches in as far as the shank', () => {
+      expect(hits(0.4, { shank: 1.5 })).toEqual([])
+      expect(hits(0.8, { shank: 1.5 })).toHaveLength(1)
+    })
+
+    it('a wall cut in levels no deeper than the flutes is only touched', () => {
+      const y = 31.4
+      const levels = [-1.5, -3, -4].flatMap((z) => [line(30, y, z), line(60, y, z), line(30, y, z)])
+      expect(hits(0.4, { moves: [rapid(30, y, 5), ...levels] })).toEqual([])
+    })
+
+    it('a ball needs flutes for its radius and a level: the level above is narrower', () => {
+      const ball: ToolpathTool = { ...flat(4, 2), type: 'ballEndMill' }
+      const levels = [-1.2, -2.4, -3.6].flatMap((z) => [
+        line(30, 30, z),
+        line(60, 30, z),
+        line(30, 30, z),
+      ])
+      const contacts = (fluteLength: number, shank: number) => {
+        const { field, history } = cut(mill, [])
+        const toolpath = path([rapid(30, 30, 5), ...levels])
+        const ops = [{ tool: { ...ball, fluteLength }, shank, toolpath }]
+        return expectOk(finish(checkingMaterial(field, ops, { history }))).hits.length
+      }
+      expect(contacts(2, 2)).toBe(1)
+      expect(contacts(3.2, 2)).toBe(0)
+      expect(contacts(2, 1.5)).toBe(0)
+    })
+
+    it('straight down beside a wall it meets it too', () => {
+      const down = [rapid(30, 31.4, 5), line(30, 31.4, -4)]
+      expect(hits(0.4, { moves: down })).toHaveLength(1)
+      expect(hits(0, { moves: [rapid(30, 31, 5), line(30, 31, -4)] })).toEqual([])
+    })
+  })
 })
