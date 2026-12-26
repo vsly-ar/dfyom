@@ -299,8 +299,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF994](backlog/run.md#df994) · S3 · Run · alpha 1 · The outline trace does not count a pass's own larger tool
 
-- [DF1252](backlog/run.md#df1252) · S? · Run · stage 6 · After Stop in a pocket, Resume run once never offered the near point
-
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing

@@ -58,14 +58,6 @@ User (TG #1129): run only one operation or pass: a mode beside Air pass when a r
 
 Found with DF968 (2026-12-20): the outline trace's largest tool (`setupLargestToolDiameter` in `plan-info.ts`) reads the stored operations, so a pass's own larger tool (a Flat 6 roughing a Flat 4 pocket) does not count and the trace runs closer to the part than that tool needs; read in the code, not reproduced. Recommended: read the machined plan as `resumePoints` does.
 
-### DF1252
-
-Seen once in an e2e run at load ~50 (`run-piece.e2e.ts:149`, 2026-12-23; passed in 3 reruns): after Stop in a pocket, Resume run offered "Pocket 1 · tool 1 (stopped here)" and never "Near where it stopped · line N" within 60 s. The start offered is the earlier one, so nothing is skipped. Seen again in a full run at load ~35 (2026-12-26), then 3 passes alone.
-
-Cause: the test, not the app. Within 3 s and 10 mm of the start of a depth level there is no near point on purpose, and the pass start is offered. In a 30 × 20 mm pocket that is 68 % of the time, and at 10× a pause that comes late lands there. Recommended: the test stops where a level is long (a larger pocket, or 1× before the pause).
-
-Doc: [run-recovery.md](../../modes/run-recovery.md#near-where-it-stopped-hardening-df1222)
-
 ### DF1444
 
 Found in alpha 1c (SF6, 2026-12-26): it shows both "The line starts in the material at Z -1.500", the level at the line, and "Not known to be cut … Z −2.000", the level the tool goes on to. Recommended: one notice. The older one and the lead-in steps also write a hyphen for the minus sign.

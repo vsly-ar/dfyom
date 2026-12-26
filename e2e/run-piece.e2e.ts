@@ -35,7 +35,11 @@ async function shots(page: Page, name: string): Promise<void> {
   await page.emulateMedia({ colorScheme: null })
 }
 
-/** A 2 mm facing and a pocket in the faced surface, both for one end mill, and the plan. */
+/**
+ * A 2 mm facing and a pocket in the faced surface, both for one end mill, and the plan. The pocket
+ * is cleared in one level (DF1252): near a level's start there is no near point, and by the
+ * programmed feeds this one has one from 14 s to 76 s of its 80 s.
+ */
 async function facedPocketPlan(page: Page): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
@@ -64,7 +68,7 @@ async function facedPocketPlan(page: Page): Promise<void> {
           spindleSpeed: '18000',
           feedRate: '600',
           plungeRate: '150',
-          stepdown: '0.5',
+          stepdown: '3',
           stepover: '2.4',
         },
       ],
@@ -92,8 +96,8 @@ async function facedPocketPlan(page: Page): Promise<void> {
     shape: {
       kind: 'rectangle',
       center: ['30', '20'],
-      length: '30',
-      width: '20',
+      length: '50',
+      width: '30',
       cornerRadius: '4',
     },
     depth: '3',
@@ -126,7 +130,11 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   await zeroXyz(page)
 
   // ── a first start has no piece; stopped in the pocket ───────────────────────────────────────
-  const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.5, [
+  // ≈ 20 s into the clearing real time, ≈ 24 s the pause: each may come 2 s late (DF1252)
+  await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.25, [
+    { name: 'run.timeScale.set', args: { scale: 1 } },
+  ])
+  const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.3, [
     { name: 'job.pause', args: 'job' },
   ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
