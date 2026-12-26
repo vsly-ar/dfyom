@@ -151,6 +151,13 @@ A test skips only when it **cannot run here** (a capability), always with a fixe
 - **A limit that fails is reported and planned, never raised to make it pass.** A known one is marked `it.fails` with its id; the fix removes the mark, and forgetting it fails the test.
 - Keep each test under about a second on an idle machine.
 
+## Leftover worktrees and branches
+
+`npm run worktrees` ([`scripts/worktrees.mjs`](../../scripts/worktrees.mjs)) lists every worktree and local branch and says why each one stays. It removes nothing; `npm run worktrees -- --remove` removes the safe ones, and only a person decides to run that.
+
+- A **worktree** is safe when its commit is in `main`, it has no changed or untracked files, no ignored files but those a build makes again (`node_modules`, `out/`, `release/`, caches), no process works in it, it is not locked, and git last touched it over a day ago.
+- A **branch** is safe when its commit is in `main` and no worktree that stays has it checked out. The list names the commit, so a branch can be made again.
+
 ## End-to-end
 
 The [v0.1 exit criteria](../plans/v0.1.md#exit-criteria) as tests (task 3.11). **Headless (done):** `src/main/cli/exit-criteria.fixture.ts` holds the flow once, with an assertion per criterion; two transports run it against the bundled CLI (`node_modules/.cache`, built by the Vitest global setup) with a temp `--data-dir`:
