@@ -11,7 +11,7 @@ import {
   type Loop,
   type Region,
 } from '../geometry/2d/model'
-import { circle, dumbbell, hole, rect, star } from '../geometry/2d/testing/fixtures'
+import { bulgeLoop, circle, dumbbell, hole, rect, star } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { maxOffsetError } from '../geometry/2d/testing/oracles'
 import { aborted } from '../workers/steps'
@@ -227,6 +227,99 @@ const treeOf = (region: Region, stepover = 2.4, allowance = 0) =>
   ).unwrap()
 
 const leavesOf = (t: RingNode[]) => [...walkTree(t)].filter((n) => n.children.length === 0)
+
+/**
+ * The rough floors a toolpath reaches between its returns to the retract plane; rapids below the
+ * top end at least 0.5 mm above the last floor.
+ */
+function bitesOf(tp: Toolpath): number[] {
+  const bites: number[] = []
+  let floor = 0
+  let low = 0
+  for (const m of tp.passes.filter((p) => p.kind === 'rough').flatMap((p) => p.moves)) {
+    if (!('to' in m)) continue
+    const z = m.to[2]
+    if (m.kind === 'rapid' && z < 0) expect(z).toBeGreaterThanOrEqual(low + 0.5 - 1e-9)
+    if (z >= HEIGHTS.retractHeight - 1e-9 && low < floor) {
+      bites.push(floor - low)
+      floor = low
+    }
+    low = Math.min(low, z)
+  }
+  if (low < floor) bites.push(floor - low)
+  return bites
+}
+
+/** A slot with round ends, `length` × `width` over all. */
+const obround = (length: number, width: number): Loop => {
+  const [h, r] = [(length - width) / 2, width / 2]
+  return bulgeLoop([
+    [-h, -r, 0],
+    [h, -r, 1],
+    [h, r, 0],
+    [-h, r, 1],
+  ])
+}
+
+// Doc: docs/modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1
+describe('a piece barely wider than the tool (DF1445)', () => {
+  const sum = (xs: readonly number[]) => xs.reduce((x, y) => x + y, 0)
+  it.each([
+    ['circle 6.05', circle(0, 0, 3.025), {}],
+    ['circle 6.4', circle(0, 0, 3.2), {}],
+    ['circle 6.4, no allowance', circle(0, 0, 3.2), { finishAllowance: 0 }],
+    ['circle 6.4, adaptive', circle(0, 0, 3.2), { clearing: 'adaptive' }],
+    ['circle 7.4 with a small helix', circle(0, 0, 3.7), { finishAllowance: 0 }],
+    ['slot 7 × 6.4', obround(7, 6.4), {}],
+    ['slot 7 × 6.4, plunge', obround(7, 6.4), { entry: 'plunge' }],
+  ] as [string, Loop, Partial<PocketStrategy>][])(
+    '%s lifts out between its levels',
+    (_, loop, over) => {
+      const { region } = placed([loop])
+      const args = input(region, { depth: 8, stepdown: 1.5, strategy: over })
+      const bites = bitesOf(generateRegionPocket(args, port).unwrap())
+      expect(sum(bites)).toBeCloseTo(8, 9)
+      expect(Math.max(...bites)).toBeLessThanOrEqual(1.5 + 1e-9)
+    },
+  )
+
+  it('every piece of a region on its own; a wide pocket stays down', () => {
+    const { region } = placed([circle(0, 0, 3.2), circle(20, 0, 3.2)])
+    const two = generateRegionPocket(input(region, { depth: 8, stepdown: 1.5 }), port).unwrap()
+    // 6 levels in each of the two: 12 ways down from the retract plane
+    const z = two.passes
+      .filter((p) => p.kind === 'rough')
+      .flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[2]] : [])))
+    const top = HEIGHTS.retractHeight - 1e-9
+    expect(z.filter((q, i) => i > 0 && q < top && z[i - 1]! >= top)).toHaveLength(12)
+    const wide = placed([circle(0, 0, 12)]).region
+    expect(
+      bitesOf(generateRegionPocket(input(wide, { depth: 8, stepdown: 1.5 }), port).unwrap()),
+    ).toHaveLength(1)
+  })
+
+  it('a long slot stays down: its chips leave along it', () => {
+    const { region } = placed([obround(30, 6.4)])
+    const args = input(region, { depth: 8, stepdown: 1.5 })
+    expect(bitesOf(generateRegionPocket(args, port).unwrap())).toHaveLength(1)
+  })
+
+  it.each([
+    [1, false, 6],
+    [1, true, 1],
+    [24, false, 1],
+  ])('a centre-line slot %d mm long, open %s: %d bites', (length, open, count) => {
+    const args = input({ pieces: [] }, { depth: 8, stepdown: 1.5 })
+    const slot = { a: [50, 50] as Vec2, b: [50 + length, 50] as Vec2, openA: open, openB: false }
+    const tp = generateRegionPocket(
+      { ...args, operation: { ...args.operation, slots: [slot] } },
+      port,
+    ).unwrap()
+    const bites = bitesOf(tp)
+    expect(sum(bites)).toBeCloseTo(8, 9)
+    expect(bites).toHaveLength(count)
+  })
+})
 
 describe('clearing step (T-G, T-H)', () => {
   it('is min(stepover, flat radius), clamped above it', () => {

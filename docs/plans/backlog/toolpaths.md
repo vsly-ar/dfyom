@@ -228,12 +228,6 @@ The V-bit's cone also widens the stock that still stands above the plane: up to 
 
 Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
 
-### DF1445
-
-Found with alpha TP1 (2026-12-26): a hole, circle or rectangle barely wider than its end mill now lifts out between levels, so that the chips leave. Pockets drawn as general shapes use the region generator, and whether they do the same is not checked.
-
-Doc: [plan-v0.1.md](../../modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1)
-
 ### DF1446
 
 Follow-up of alpha TP1 (2026-12-26): a pocket barely wider than its tool lifts between levels now, but its depth per level is not capped in metal, as the peck of a hole is.

@@ -261,8 +261,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1439](backlog/toolpaths.md#df1439) · S2 · Toolpaths · alpha 1 · A V-bit Line on a tilted plane that is not faced first cuts wider than designed
 
-- [DF1445](backlog/toolpaths.md#df1445) · S3 · Toolpaths · alpha 1, check first · A small pocket drawn as a general shape may plunge level after level without lifting
-
 - [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
