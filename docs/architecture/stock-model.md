@@ -887,7 +887,7 @@ So the noise ends at 0.02 mm across and 0.01 mm in depth (flattened arcs, rounde
 | The finishing allowance                                             | Leaves material, never takes it                                                                                                                                                                                                           |
 | [Fits](../modes/fits.md): limits and size adjustment                | The operation's walls may go that much further (`fitGive`)                                                                                                                                                                                |
 | A decorative pass                                                   | Its floor may go its Max depth further                                                                                                                                                                                                    |
-| A bottom bevel's ends at the tabs                                   | The design ends the bevel square, the cone in a [taper](../modes/edge-chamfers.md#implementation-e4b): a ring round each tab, not the tab itself (`tabTapers`)                                                                            |
+| A bottom bevel's ends at the tabs                                   | The design ends the bevel square, the cone in a [taper](../modes/edge-chamfers.md#implementation-e4b): a ring round each tab, not the tab itself, wider with a [tip offset](../modes/edge-chamfers.md) (`tabTapers`)                      |
 | A Line's groove, wider than drawn                                   | The plan's part draws every V groove with the default V-bit. It may be as wide as the design's own tool makes it, or without one as the plan's tool does ([DF1404](../modes/plan-v0.2.md#a-v-bit-of-another-angle-df1404)) (`grooveGive`) |
 | Air passes, laser marks, brushing                                   | Cut nothing                                                                                                                                                                                                                               |
 
@@ -929,7 +929,13 @@ It blocks no generation: the toolpaths exist and are shown. It cannot be dismiss
 
 `npm run perf`, `src/main/workers/overcut.perf.ts`; per setup, in the worker, the main thread free:
 
-TIMES
+| Plan of one setup                      | Generate | Export | The check adds |
+| -------------------------------------- | -------- | ------ | -------------- |
+| 4 operations, 100 × 80 mm, 0.1 mm cell | 0.7 s    | 0.07 s | 0.3 s          |
+| 18 operations, 250 × 200 mm, 0.2 mm    | 2.0 s    | 0.5 s  | 0.8 s          |
+| 56 operations, 400 × 300 mm, 0.3 mm    | 7.3 s    | 1.9 s  | 1.0 s          |
+
+Once per program: an export after a generation reads the answer kept. The longest step between two looks at the cancel was 0.15 s.
 
 ### Continue anyway
 
