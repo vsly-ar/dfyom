@@ -60,6 +60,7 @@ import { isLaserMark } from './aids'
 import { keepsDerived } from './kept-plan'
 import { cutterBefore } from './line-tools'
 import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
+import { keepOutFrames, plannedCopies } from './planned-copies'
 import {
   planEarlierCuts,
   planGeometry,
@@ -687,12 +688,15 @@ function computeInputs(
   const recut = recutAsCut(plan.dto.design.part)
   // PF6: the frames of the parts planned together and of those left out (only when there are any,
   // so every other plan keeps its hashes)
+  const beside = plannedCopies(plan, port)
   const frames =
     plan.dto.design.parts === undefined && plan.dto.design.others === undefined
       ? undefined
       : {
           parts: plan.dto.design.parts?.map((p) => p.taken.frame ?? null),
           others: plan.dto.design.others,
+          // DF1451: only when a planned part has copies, as above
+          ...(beside.every((c) => c.length === 0) ? {} : { copies: beside }),
         }
   // DF971: cut operations in a setup after work still to be cut: skins there count them as gone
   const isCut = cutTest(plan.dto.design.part)
@@ -964,8 +968,9 @@ function computeInputs(
     const edgeSlot = e.kind === 'chamfer' ? wallSlot(plan, e.ops[0]) : undefined
     const bevelRough = e.kind === 'chamfer' ? bevelRoughOf(plan, op, port) : undefined
     // PF6: its part's frame in a plan of several parts, the other parts' frames as keep-outs
+    // (DF1451: and their copies)
     const framed =
-      frames === undefined ? undefined : operationFrames(plan, op.designOperationIds[0] ?? '')
+      frames === undefined ? undefined : keepOutFrames(plan, op.designOperationIds[0] ?? '', port)
     // DF998: what a facing over the part frame may lift; later setups, so not in the chain
     const after =
       e.kind === 'facing' &&

@@ -10,6 +10,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { Toolpath } from '../toolpath/model'
 import { overcutApp } from './overcut.fixture'
 import { loadPlan } from './plan'
+import { partIndexOf } from './plan-parts'
 import { planSetup } from './plan.fixture'
 import { planStale } from './snapshot'
 
@@ -97,6 +98,24 @@ describe('a part planned alone beside a neighbour’s copies (DIR1)', () => {
       const R = plan.tools.get(toolpath.tool)!.diameter.canonical / 2
       expect(depthIn(toolpath, R)).toBe(0)
     }
+  })
+
+  it('planned together: each part keeps out of the other’s copies too (DF1451)', async () => {
+    const s = await sheet()
+    const planId = await s.create({ machineLibraryItemId: s.machineId, parts: [s.partId, s.lid] })
+    const app = overcutApp(s.d.doc, s.library, planId)
+    const result = await app.generate()
+    const plan = loadPlan(app.d.doc, planId, 'test').unwrap()
+    const bracket = plan.operations.filter((o) => partIndexOf(o.designOperationIds[0]!) === 0)
+    expect(bracket.length).toBeGreaterThanOrEqual(2)
+    for (const o of bracket) {
+      const { toolpath } = app.d
+        .query('plan.toolpath.get', { planId, planOperationId: o.id }, { kind: 'ui' } as never)
+        .unwrap().value as { toolpath: Toolpath }
+      const R = plan.tools.get(toolpath.tool)!.diameter.canonical / 2
+      expect(depthIn(toolpath, R)).toBe(0)
+    }
+    expect(result).toEqual({ failed: [], overcuts: [] })
   })
 
   it('copies made later make the neighbour’s plan out of date', async () => {

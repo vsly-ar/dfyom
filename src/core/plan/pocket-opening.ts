@@ -40,7 +40,8 @@ import {
   type FrameWaste,
 } from '../toolpath/requests/waste'
 import { roughingIdOf } from '../design/operation'
-import { operationFrames, type LoadedPlan } from './plan'
+import type { LoadedPlan } from './plan'
+import { keepOutFrames } from './planned-copies'
 import type { ResolvedStrategy } from './strategy'
 import {
   planEarlierCuts,
@@ -74,7 +75,7 @@ function planFrameWaste(
   g: OperationGeometry,
   port: Region2dPort | undefined,
 ): { frame: FaceRect; stock: StockGeometry; waste: FrameWaste | undefined } | undefined {
-  const frames = operationFrames(plan, g.id)
+  const frames = keepOutFrames(plan, g.id, port)
   if (frames.frame === undefined) return undefined
   const direction = g.direction ?? '+z'
   const frame = partFace(frames.frame, plan.stock, direction)
@@ -126,7 +127,7 @@ export function planFacingClosed(
 /**
  * FP1: facing `id` as its toolpath sees it: its outline and depth in the face frame, the stock
  * face, the part frame its overshoot runs past into the waste (`frame`; undefined: it does not),
- * and the frames of the other parts. Undefined without its geometry.
+ * and the frames and copies of the other parts. Undefined without its geometry.
  */
 export function planFacingFace(
   plan: LoadedPlan,
@@ -146,7 +147,7 @@ export function planFacingFace(
   const on = planFrameWaste(plan, g, port)
   const whole = on?.stock ?? localStock(g.direction ?? '+z', stockSize(plan))
   const stock = faceRectangle(whole)
-  const others = operationFrames(plan, id).others.flatMap((f) => {
+  const others = keepOutFrames(plan, id, port).others.flatMap((f) => {
     const r = partFace(f, plan.stock, g.direction ?? '+z')
     return r === undefined ? [] : [faceRectangle(r)]
   })

@@ -231,7 +231,8 @@ export function loadPlanDTO(
 /**
  * PF6: the frame of the part design operation `id` belongs to (a plan of several parts: its
  * part's; else the plan's part's), and the frames of every other part on the stock (the other
- * planned parts and those left out): where its toolpath may not go.
+ * planned parts and those left out). Where its toolpath may not go is more: `keepOutFrames`
+ * (planned-copies.ts) adds the planned parts' copies.
  */
 export function operationFrames(
   plan: Pick<LoadedPlan, 'part' | 'parts' | 'others' | 'dto'>,
