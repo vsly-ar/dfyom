@@ -47,6 +47,24 @@ describe('asideCache (DF1155)', () => {
     expect(shared.generated('trial') || shared.has('t4') || shared.failed('f')).toBe(false)
     expect(shared.content('c')).toBeUndefined()
   })
+
+  it('in another mode (`aside`, DF1121) it reads that mode of the shared cache and still writes to itself', () => {
+    const shared = createToolpathCache()
+    const trusted = tp('op', 3)
+    shared.aside(true).set('plan', 'op', 'a', trusted)
+    const { version, bytes } = shared
+    const trials = asideCache(shared.pinned())
+    const aside = trials.aside(true)
+    expect([aside.trustSetup, trials.trustSetup]).toEqual([true, false])
+    expect(aside.get('a')).toBe(trusted)
+    expect(trials.get('a')).toBeUndefined()
+    aside.set('plan', 'op', 'b', tp('op', 2))
+    aside.remember('plan', 'op', 'a')
+    expect([aside.has('b'), trials.has('b')]).toEqual([true, false])
+    expect(trials.last('plan', 'op')).toBeUndefined()
+    expect(shared.aside(true).has('b')).toBe(false)
+    expect([shared.version, shared.bytes]).toEqual([version, bytes])
+  })
 })
 
 describe('ToolpathCache', () => {

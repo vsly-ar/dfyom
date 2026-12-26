@@ -82,12 +82,20 @@ export function toolpathBytes(tp: Toolpath): number {
  * toolpaths out nor leave anything behind. In `shared`'s mode.
  */
 export function asideCache(shared: ToolpathCache, maxBytes?: number): ToolpathCache {
-  const own = createToolpathCache(maxBytes, () => shared.trustSetup)
+  return layered(
+    createToolpathCache(maxBytes, () => shared.trustSetup),
+    shared,
+  )
+}
+
+/** Reads `own`, then `shared`; writes to `own` alone, in every mode (`aside`). */
+function layered(own: ToolpathCache, shared: ToolpathCache): ToolpathCache {
   const view: ToolpathCache = {
     get trustSetup() {
       return own.trustSetup
     },
     pinned: () => view,
+    aside: (trusted) => layered(own.aside(trusted), shared.aside(trusted)),
     get: (hash) => own.get(hash) ?? shared.get(hash),
     set: (planId, id, hash, toolpath) => own.set(planId, id, hash, toolpath),
     remember(planId, id, hash) {
