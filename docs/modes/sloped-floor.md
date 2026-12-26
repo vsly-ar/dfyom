@@ -116,7 +116,7 @@ A facing's region may end at standing material. The tool's centre ran to that ed
 | Waste outside the part's frame or outline                  | Goes up to the edge, but not where its tip would cut a tab or a skin; other parts are walls |
 | Waste that another face's outline holds the part in        | A wall: its tabs lie at this face                                                           |
 
-It reads the design, not what is cut so far, so the order of the operations changes nothing. A hole, a step or a Line beside the region counts as wall: the safe side. At a closed edge the slope keeps the tool's round, as at a pocket's wall. The pass margin counts from the tool-centre area, so from the wall plus the radius. Tests: `slope.closed.test.ts`.
+It reads the design, not what is cut so far, so the order of the operations changes nothing. The line where a wall is as high as the slope is cut a few µm off its place: the 2D library drops whole pieces, without an error, where two edges lie 1 nm to 10 µm apart, and a slope that starts at its region's edge has its line there. So a region that also reached the stock's edge lost a wall and the ball cut 2.9 mm into it; the two sides of the cut are now added up, and a cut that does not add up keeps the tool out of the whole surface (2026-12-26). A hole, a step or a Line beside the region counts as wall: the safe side. At a closed edge the slope keeps the tool's round, as at a pocket's wall. The pass margin counts from the tool-centre area, so from the wall plus the radius. Tests: `slope.closed.test.ts`.
 
 ### One way, climb (DF982)
 

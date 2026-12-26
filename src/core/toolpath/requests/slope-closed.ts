@@ -56,7 +56,17 @@ interface Surface {
 
 const level = (z: number): SlopeFloor => ({ gradient: [0, 0], z0: z })
 
-/** `region` where `a` lies more than `by` mm above `b`. */
+/**
+ * How far (of `SEAM`) the line of equal height is moved, in turn: the 2D library drops whole pieces,
+ * without an error, where two edges lie 1e-9 to 1e-5 mm apart, as the line of a slope that starts
+ * at its region's edge does.
+ */
+const MOVED = [1, 1.7, 2.6]
+
+/**
+ * `region` where `a` lies more than `by` mm above `b`, to `MOVED` of the line where it does. The
+ * whole of it when no cut's two sides make up the region: too much is kept out, never too little.
+ */
 function higher(
   port: Region2dPort,
   region: Region,
@@ -69,7 +79,19 @@ function higher(
     z0: a.z0 - b.z0,
   }
   if (slopeUphill(d).g < 1e-9) return Ok(d.z0 > by ? region : { pieces: [] })
-  return port.difference(region, below(d, by))
+  const { g } = slopeUphill(d)
+  const whole = regionArea(region)
+  for (const k of MOVED) {
+    const under = below(d, by + k * SEAM * g)
+    const parts = port
+      .difference(region, under)
+      .andThen((over) => port.intersect(region, under).map((rest) => ({ over, rest })))
+    if (parts.isErr()) return Err(parts.unwrapErr())
+    const { over, rest } = parts.unwrap()
+    if (Math.abs(regionArea(over) + regionArea(rest) - whole) <= 1e-6 * whole + LEAST_AREA)
+      return Ok(over)
+  }
+  return Ok(region)
 }
 
 /**

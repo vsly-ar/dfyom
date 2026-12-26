@@ -84,6 +84,17 @@ describe('a sloped facing beside standing material (SL1)', () => {
         expect(Math.abs(f.at(u, v) - (-0.5 - tan(20) * (u - 20)))).toBeLessThan(0.08)
   })
 
+  it('beside a region that runs out at the stock’s edge', async () => {
+    for (const [at, hinge] of [
+      [[55, 25, 50, 30], 'uMin'],
+      [[25, 25, 50, 30], 'uMax'],
+      [[40, 15, 30, 30], 'vMax'],
+    ] as const) {
+      const p = await facings([{ at, depth: '0', slope: [hinge, '10'] }])
+      expect(await p.overcuts()).toEqual([])
+    }
+  })
+
   it('on the bottom of the part too', async () => {
     const p = await facings([
       { at: [40, 25, 40, 30], depth: '0.5', slope: ['uMin', '20'], on: 'stock.bottom' },
