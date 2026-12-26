@@ -273,8 +273,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1439](backlog/toolpaths.md#df1439) · S2 · Toolpaths · alpha 1 · A V-bit Line on a tilted plane that is not faced first cuts wider than designed
 
-- [DF1445](backlog/toolpaths.md#df1445) · S3 · Toolpaths · alpha 1, check first · A small pocket drawn as a general shape may plunge level after level without lifting
-
 - [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
 
 - [DF1450](backlog/toolpaths.md#df1450) · S2 · Toolpaths · alpha 1 · A texture pass on a closed region cuts into the wall

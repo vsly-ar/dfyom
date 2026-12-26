@@ -56,6 +56,7 @@ import {
   type Seg,
 } from './path'
 import { clipLine, flattenRegion } from './decor-geometry'
+import { helixPlunges } from './drilling'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { toolRoom } from '../geometry/2d/tool-room'
 import { blendLink, LEAD_FRACTIONS, leadOptions, tangentAt, tangentEnd, type Pose } from './leads'
@@ -1287,6 +1288,34 @@ function cutRegionPocket(
     input.maxFeedRate === undefined
       ? feed
       : Math.max(feed, Math.min(input.maxFeedRate[0], input.maxFeedRate[1]))
+  // TP1, DF1445 (docs/modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1): a piece whose tool
+  // centre has less than R/4 of room in every direction leaves the chips no way out: each of its
+  // levels is entered from the retract plane
+  const boxRoom = (box: Bounds2) => Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1])
+  const tight = (op.centres ?? wall).pieces.flatMap((p) => {
+    const box = chainBounds(p.outer.elements)
+    return box !== undefined && helixPlunges(tool.diameter + boxRoom(box), tool.diameter)
+      ? [box]
+      : []
+  })
+  const isTight = (n: RingNode): boolean => {
+    if (tight.length === 0) return false
+    const box = chainBounds(n.region.pieces.flatMap((p) => p.outer.elements))
+    return (
+      box !== undefined &&
+      tight.some(
+        (t) =>
+          box.min[0] >= t.min[0] - TOOL_FIT_TOLERANCE &&
+          box.min[1] >= t.min[1] - TOOL_FIT_TOLERANCE &&
+          box.max[0] <= t.max[0] + TOOL_FIT_TOLERANCE &&
+          box.max[1] <= t.max[1] + TOOL_FIT_TOLERANCE,
+      )
+    )
+  }
+  const liftOut = () => {
+    const pos = b.position
+    if (pos !== undefined && pos[2] < retract) b.rapid([pos[0], pos[1], retract], 'retract')
+  }
   /** Enter a leaf at level z from `top`; returns the loop index and the started ring. */
   const enter = (n: RingNode, z: number, top: number): { loop: number; ring: Seg[] } => {
     const leaf = leaves.get(n)!
@@ -1309,6 +1338,7 @@ function cutRegionPocket(
       b.line(at(edge.to, z), feed, 'cut')
       return { loop: edge.loop, ring: ringFrom(all[edge.loop]!, edge.index, edge.u) }
     }
+    if (isTight(n)) liftOut()
     // DF241 stay-down: from inside the level (or the level above), up to the level above if
     // needed, then a ramp in one leg along a straight way to a point of the leaf's rings (the
     // nearest, else the next nearest of their segments' ends and middles) when that way is at
@@ -1805,11 +1835,12 @@ function cutRegionPocket(
           }
       const sl = left.splice(pick, 1)[0]!
       const [from, to, open] = fromA ? [sl.a, sl.b, sl.openA] : [sl.b, sl.a, sl.openB]
+      const slotLen = Math.hypot(sl.b[0] - sl.a[0], sl.b[1] - sl.a[1])
+      if (!sl.openA && !sl.openB && helixPlunges(tool.diameter + slotLen, tool.diameter)) liftOut()
       if (here === undefined || best > 1e-9) goTo(from)
       const above = Math.min(retract, top + SLOT_CLEARANCE)
       const pz = b.position![2]
       if (pz > above + 1e-9) b.rapid(at(from, above), 'approach')
-      const slotLen = Math.hypot(to[0] - from[0], to[1] - from[1])
       if (open || !allowed.includes('ramp') || slotLen < tool.diameter - EPSILON || top - z <= 0)
         b.line(at(from, z), cutting.plungeRate, 'plunge')
       else {

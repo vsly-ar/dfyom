@@ -392,7 +392,9 @@ Alpha stage 1d, review finding TP1. A hole whose helix radius ρ = (Ø − DC)/2
 
 **Pockets.** A circle or rectangle pocket whose tool centre has less than R/4 of room in every direction had the same fault: it plunged from level to level without a lift. It now goes out to the retract plane after every level and rapids back to 0.5 mm above the last floor. Its levels stay the pocket's stepdown.
 
-Code: `generatePocket` (`pecks`), `generateDrilling`, `peckedBore` (`strategy.ts`). Tests: `drilling.test.ts`, `pocket.test.ts`, `src/core/plan/pecked-bore.test.ts`.
+**Region pockets (DF1445).** A general shape had it too: a Ø 6.4 outline, a 7 × 6.4 slot and a short slot as wide as its Ø 6 tool went 8 mm down without a lift. The same rule holds per piece of the region: where the tool-centre region at the wall is less than R/4 of room in every direction (the longer side of its box below R/2), every level is entered from the retract plane, whatever the entry. A slot cut along its centre line (H1, DF164) counts the length of that line, if both ends are closed. A longer slot stays down: its chips leave along the slot.
+
+Code: `generatePocket` (`pecks`), `generateRegionPocket` (`liftOut`), `generateDrilling`, `peckedBore` (`strategy.ts`). Tests: `drilling.test.ts`, `pocket.test.ts`, `region-pocket.test.ts`, `src/core/plan/pecked-bore.test.ts`.
 
 #### A spot with a V-bit (DF1294)
 
