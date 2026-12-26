@@ -15,9 +15,12 @@ import { Field } from './passes/slope.fixture'
 // OP6 (DF1155), DF1426: docs/plans/proposal-optimal-paths.md#optimize-op6
 
 /** What the export refuses beside its own reasons (none: undefined). */
-const refuse = vi.hoisted(() => ({
-  when: undefined as ((doc: ProjectDoc, planId: string) => boolean) | undefined,
-}))
+const refuse = vi.hoisted(() => {
+  // T1 shares one module graph per worker: a file before this one may have loaded the real export,
+  // and the mock below would then not reach it
+  vi.resetModules()
+  return { when: undefined as ((doc: ProjectDoc, planId: string) => boolean) | undefined }
+})
 vi.mock('../post/plan-export', async (original) => {
   const real = await original<typeof planExportModule>()
   const exportPlan: typeof real.exportPlan = (doc, planId, ...rest) =>
