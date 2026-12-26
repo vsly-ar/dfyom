@@ -14,6 +14,7 @@ import type { ToolpathTool, Vec2 } from './model'
 import type { StockHeights } from './stock-heights'
 import { toolProfile } from './tool-profile'
 import { finish, type Stepped } from '../workers/steps'
+import type { Valley } from './valley'
 
 /** Height slack (mm): the field's and a tool deflection's worth, below which nothing stands. */
 export const STANDING_SLACK = 0.2
@@ -47,6 +48,8 @@ export interface FloorTarget {
   readonly blocked?: (x: number, y: number, grow: number) => boolean
   /** Whether a point of the region is this program's to cut (the stock, a tile's range, a pass margin). */
   readonly within: (x: number, y: number) => boolean
+  /** SL10: on a slope finish, the lines where this floor meets another one in a valley. */
+  readonly valley?: Valley
 }
 
 /** Material standing after an operation. */
@@ -55,9 +58,10 @@ export interface MaterialStanding {
   readonly index: number
   /**
    * `clearing`: more than one stepdown above what a clearing leaves (an error); `floor`: above the
-   * designed floor after the last pass; `noCut`: the pass cuts nothing though material stands.
+   * designed floor after the last pass; `noCut`: the pass cuts nothing though material stands;
+   * SL10 `valley`: a slope finish cuts this deep into the fin between two floors.
    */
-  readonly kind: 'clearing' | 'floor' | 'noCut'
+  readonly kind: 'clearing' | 'floor' | 'noCut' | 'valley'
   /** Whether it stops the program (a tool meets far more than planned, or a large area). */
   readonly blocks: boolean
   /** The most material above the designed floor (mm) and where (WCS; z the material's top). */

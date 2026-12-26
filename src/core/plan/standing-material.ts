@@ -30,6 +30,7 @@ import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
 import { findingScope, placeToken } from './finding-key'
 import type { FloorData } from './floor-target'
+import { valleysOf, type CutFloor } from './valleys'
 import type { PlanOperationInput } from './inputs'
 import { maxOf, minOf } from '../../shared/long-arrays'
 
@@ -78,6 +79,7 @@ export function setupFloors(
   const out = new Map<number, SetupFloors>()
   if (port === undefined) return out
   const recut = recutUnits(part)
+  const cut: CutFloor[] = []
   const owners = all.map((x) => new Set(shapesFloor(x) ? x.operations.map(ownerOf) : []))
   for (const [i, input] of all.entries()) {
     if (input.cut === true || owners[i]!.size === 0) continue
@@ -103,10 +105,24 @@ export function setupFloors(
         // a recut starts from the claims, which hold the old cut `REWORK_MARGIN` high
         rework: recut.size > 0 && recut.has(unitOfOperation(part, o.id)) ? REWORK_MARGIN : 0,
       })
-      return t === undefined ? [] : [t]
+      if (t === undefined) return []
+      if (roughingOwnerId(o) === undefined)
+        cut.push({
+          index: i,
+          owner: o.id,
+          floor: t,
+          finish: input.decor?.type === 'slope',
+          tool: toolpathTool(input.tool, input.toolSnapshotId).diameter,
+        })
+      return [t]
     })
     if (floors.length > 0)
       out.set(i, { floors, cuts: own.some((j) => cutsMaterial(paths[j] ?? generated[j]!)) })
+  }
+  // SL10: how deep a slope finish cuts into the fin where its floor meets another one
+  for (const [i, { floor, valley }] of valleysOf(cut)) {
+    const at = out.get(i)!
+    out.set(i, { ...at, floors: at.floors.map((f) => (f === floor ? { ...f, valley } : f)) })
   }
   return out
 }
@@ -228,6 +244,7 @@ const RULES = {
   clearing: 'materialStanding',
   noCut: 'nothingCut',
   floor: 'floorStanding',
+  valley: 'valleyCut',
 } as const
 
 /** The rule of what stands, the same in Plan's findings and the export's issues. */
@@ -263,6 +280,8 @@ export function standingMessage(
   const where = `${setup === undefined ? '' : ` in ${setup}`} at X ${p['x']} Y ${p['y']}, over ${p['sizeX']} × ${p['sizeY']} mm`
   const left = `${p['height']} mm above the floor${where}`
   if (s.kind === 'noCut') return `the ${pass} cuts nothing; material stands up to ${left}`
+  if (s.kind === 'valley')
+    return `the ${pass} cuts up to ${p['height']} mm deep into the fin where two floors meet${where}: ${p['excess']} mm more than one stepdown`
   if (s.kind === 'clearing')
     return `the ${pass} leaves material up to ${left}: ${p['excess']} mm more than one stepdown`
   return `the ${pass} leaves material up to ${left}, within the tool's reach`

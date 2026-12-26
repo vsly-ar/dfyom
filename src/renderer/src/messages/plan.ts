@@ -3144,6 +3144,11 @@ export function findingText(
       // DF1337: a chamfer before the cut that lowers its edge
       if (w.rule === 'cutTooDeep' && typeof p['depth'] === 'number')
         return `Cuts ${lengthText(p['depth'], units)} deep, planned for ${typeof p['planned'] === 'number' ? lengthText(p['planned'], units) : '?'}: ${String(p['later'])} is cut later and its material still stands over this edge. Move it before the chamfer.`
+      // SL10: how deep the slope finish cuts into the fin of a valley
+      if (w.rule === 'valleyCut') {
+        const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
+        return `The slope finish cuts up to ${mm('height')} deep into the fin where two floors meet, over ${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}: ${mm('excess')} more than one stepdown. Lower its feed rate, or clear these slopes with a smaller tool.`
+      }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -3301,6 +3306,7 @@ export const FINDING_TITLES: Readonly<
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',
+      valleyCut: 'Deep cut where slopes meet',
       nothingCut: 'Pass cuts nothing',
       regionTooLarge: 'Moves too far apart to check',
       travel: 'Past the travel',

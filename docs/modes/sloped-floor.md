@@ -144,6 +144,17 @@ The pass takes the steps itself (hardening DF904, option (b) of the row):
 - **Feeds:** the pass's own (rated at its stock to leave, [DF880](../architecture/feeds-speeds.md#cones-on-decorative-and-slope-passes-hardening-df880)); a layer takes at most `c` (0.5 mm on the clamp) of a step's corner, a small section beside the finish's full-cone band.
 - **Tests:** `plan/passes/slope.layers.test.ts` (a Ø12 90° V-bit behind an entered 4 mm stepdown: layers in equal bites of at most half a millimetre, the same finishing rows, no hit; refused without the layers; the stepdown kept; DF983: on the stock no layer row in air and none meeting more than `c`, also over a slope half cut away before), `plan/slope-margin-fix.test.ts` (the clamp as it stands and with the calculator's stepdown: no refusal, no margin, the note, the setup exports; an entered 6 mm stepdown: refused, Add margin 4 mm at Front clears it).
 
+### The valley of two slopes (SL10)
+
+Two floors that end at one line and rise from it, at least one of them a slope, are cleared one by one. Each flat tool stops above its own slope, so a **fin** stands along the line: about one stepdown plus the tool's radius times the gradient. What becomes of it:
+
+| Floors                                 | The fin                                                                                                                                                                             | Finding (warning)                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Facings (each finish runs to the line) | The first finish that reaches it takes it in one go: 7.2 mm at a 50° slope, Ø6 ball, 1.8 mm stepdown. The finish's own layers do not help: they only keep the cut within the flutes | `valleyCut`: how deep the finish cuts, over what, where, and how much more than one stepdown |
+| Pockets (each finish stays inside)     | It stays on the part                                                                                                                                                                | `floorStanding` ([DF1115](safe-links.md#standing-material-df1115)): its height and place     |
+
+`valleysOf` (`src/core/plan/valleys.ts`) finds the lines from the design's regions and floors; `ValleyMeter` (`src/core/toolpath/valley.ts`) reads the finish's own moves against the setup's stock, so it holds whatever the order of the operations. It gives the depth reached over `STANDING_AREA` or more: the slivers the clearing leaves at the ends of the line stand higher over less, and are not told. The field holds each cell at its highest, so the number errs up to 1 mm high. A valley the finish cuts within one stepdown is silent. A slope without a clearing of its own is all finish, valley or not, and is not told here. Clearing touching slopes as one region comes later. Tests: `valleys.test.ts`.
+
 ### Pass margin (DF891)
 
 The pass can stop short of chosen sides of its region and leave them to a later operation (hardening DF891, user TG #1048; [proposal-pass-margins.md](../plans/proposal-pass-margins.md), PMQ1–PMQ4 (a)):
