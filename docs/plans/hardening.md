@@ -91,6 +91,16 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1423](backlog/design.md#df1423) · S3 · Design · later · Compare reports a match although the reference has a closed hollow inside
 
+- [DF1453](backlog/design.md#df1453) · S3 · Design · later · A copy's cut on a user plane outside its outline gives no keep-out box
+
+- [DF1454](backlog/design.md#df1454) · S3 · Design · later · Parts nested into each other's bounding boxes are refused
+
+- [DF1457](backlog/design.md#df1457) · S3 · Design · alpha 4, with C3 · A piece's chosen blank still follows its number
+
+- [DF1458](backlog/design.md#df1458) · S3 · Design · alpha 4, with C3 · "Add line at X" picks the position itself, and may then be refused
+
+- [DF1459](backlog/design.md#df1459) · S3 · Design · later · The disabled "Split part…" entry shows its normal tooltip beside the reason
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -118,8 +128,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF892](backlog/plan.md#df892) · S? · Plan · stage 7 · Stock size apart from part size; PF7 is done, PF8 later
 
 - [DF893](backlog/plan.md#df893) · S? · Plan · stage 6 · The Plan UI revamp (PR1–PR9 built)
-
-- [DF918](backlog/plan.md#df918) · S? · Plan · alpha 1 · `dfm.cutsOtherPart` does not check a cut on a user plane
 
 - [DF920](backlog/plan.md#df920) · S3 · Plan · stage 6 · A finding's subject is link-styled text
 
@@ -162,6 +170,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1443](backlog/plan.md#df1443) · S3 · Plan · later · `optimize-job` does not compare its programs with the design
 
 - [DF1447](backlog/plan.md#df1447) · S3 · Plan · later · A drill's entered peck depth is not compared with a suggestion
+
+- [DF1451](backlog/plan.md#df1451) · S2 · Plan · alpha 1 · Parts planned together do not keep out of each other's copies
+
+- [DF1452](backlog/plan.md#df1452) · S2 · Plan · alpha 1 · Plan does not keep a user-plane cut out of a neighbour's frame
+
+- [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -264,6 +278,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1445](backlog/toolpaths.md#df1445) · S3 · Toolpaths · alpha 1, check first · A small pocket drawn as a general shape may plunge level after level without lifting
 
 - [DF1446](backlog/toolpaths.md#df1446) · S3 · Toolpaths · later · A tight pocket keeps its preset's stepdown in metal
+
+- [DF1450](backlog/toolpaths.md#df1450) · S2 · Toolpaths · alpha 1 · A texture pass on a closed region cuts into the wall
+
+- [DF1455](backlog/toolpaths.md#df1455) · S2 · Toolpaths · alpha 1, measure first · On a framed part a sloped clearing may stop at the frame and leave the ball full-depth waste
+
+- [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 

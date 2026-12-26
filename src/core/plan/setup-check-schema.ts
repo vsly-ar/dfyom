@@ -205,6 +205,9 @@ const Floor = z.strictObject({
   keepOut: z
     .strictObject({ footprints: z.array(FootprintSchema), margin: z.number() })
     .exactOptional(),
+  valley: z
+    .strictObject({ at: z.array(Vec2Schema), reach: z.number(), bite: z.number() })
+    .exactOptional(),
 })
 
 const Material = z.strictObject({
@@ -424,7 +427,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
     standing: z.array(
       z.strictObject({
         index: z.number(),
-        kind: z.enum(['clearing', 'floor', 'noCut']),
+        kind: z.enum(['clearing', 'floor', 'noCut', 'valley']),
         blocks: z.boolean(),
         height: z.number(),
         at: Vec3Schema,

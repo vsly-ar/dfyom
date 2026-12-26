@@ -98,11 +98,25 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 
 ### Passes
 
-- The **tool-centre area**: a pocket's outline inset by the tool's radius (the tool never touches a wall); a facing's region grown by the radius on its open (stock-edge) sides so the contact reaches the edge.
+- The **tool-centre area**: a pocket's outline inset by the tool's radius (the tool never touches a wall); a facing's region, up to its open edges so the contact reaches them, and off its [closed edges](#closed-edges-of-a-facing-sl1).
 - Across: lines along the hinge, from the shallowest to the deepest; along: lines along the fall. Where the area is wider in one part than in another (a deeper pocket cut across the slope gives the tool room there), a row runs along each straight side the walls set, and the rest are spread between them, so the narrower part keeps its outermost row (DF1207: rows spread over the full width left up to 2 mm there). Every row runs the same way, in climb milling ([§ One way, climb](#one-way-climb-df982)).
 - Entry of each row: rapids to the retract height, across, and down to 1 mm over the material the truth before the pass holds under the tool (`clearTip`; without a truth the retract height), then a feed down to the row at the plunge rate. No rapid in material.
 - **Breakout** (SF8): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: the pass leaves out the axis positions whose tip, resting on the plane, would go lower (the area loses the half-plane where `plane + rest offset` is below that; the clearing cut through there). Chosen over running those positions at the clamp height: simpler, no moves in air, and the same surface, since a tool held at the clamp cannot reach lower on the plane either. Left at the foot of the bevel: the plane within `R(1 − cos θ)` (a ball's) of the clamp, i.e. up to `R(1 − cos θ) − 0.5` mm above the stock bottom (a Ø6 ball on 45°: 0.38 mm; a Ø3 ball or a V-bit whose flank matches: none).
 - **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet; documented, not a finding.
+
+### Closed edges of a facing (SL1)
+
+A facing's region may end at standing material. The tool's centre ran to that edge as to an open one, so the ball cut up to its radius into the part, as deep as the slope (3.1 × 14.9 mm in a 20° slope 40 mm long). Now each place the centre may stand is checked against the **design** beside the region (`closedCentres`, `requests/slope-closed.ts`):
+
+| Beside the edge                                            | The tool's centre                                                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Nothing of the design cut there: a wall up to the face     | Stays its radius off, as in a pocket                                                        |
+| A flat floor, or another slope that rises there (a valley) | Goes on as long as the tool, resting on this slope, does not reach into it                  |
+| The design is lower there (a ridge), or the stock ends     | Goes up to the edge                                                                         |
+| Waste outside the part's frame or outline                  | Goes up to the edge, but not where its tip would cut a tab or a skin; other parts are walls |
+| Waste that another face's outline holds the part in        | A wall: its tabs lie at this face                                                           |
+
+It reads the design, not what is cut so far, so the order of the operations changes nothing. A hole, a step or a Line beside the region counts as wall: the safe side. At a closed edge the slope keeps the tool's round, as at a pocket's wall. The pass margin counts from the tool-centre area, so from the wall plus the radius. Tests: `slope.closed.test.ts`.
 
 ### One way, climb (DF982)
 
@@ -129,6 +143,17 @@ The pass takes the steps itself (hardening DF904, option (b) of the row):
 - **Noted:** info `slopeLayers` on the slope operation ("Slope steps taken in layers"), param `layers` (how many), from its current toolpath (`Toolpath.slopeLayers`).
 - **Feeds:** the pass's own (rated at its stock to leave, [DF880](../architecture/feeds-speeds.md#cones-on-decorative-and-slope-passes-hardening-df880)); a layer takes at most `c` (0.5 mm on the clamp) of a step's corner, a small section beside the finish's full-cone band.
 - **Tests:** `plan/passes/slope.layers.test.ts` (a Ø12 90° V-bit behind an entered 4 mm stepdown: layers in equal bites of at most half a millimetre, the same finishing rows, no hit; refused without the layers; the stepdown kept; DF983: on the stock no layer row in air and none meeting more than `c`, also over a slope half cut away before), `plan/slope-margin-fix.test.ts` (the clamp as it stands and with the calculator's stepdown: no refusal, no margin, the note, the setup exports; an entered 6 mm stepdown: refused, Add margin 4 mm at Front clears it).
+
+### The valley of two slopes (SL10)
+
+Two floors that end at one line and rise from it, at least one of them a slope, are cleared one by one. Each flat tool stops above its own slope, so a **fin** stands along the line: about one stepdown plus the tool's radius times the gradient. What becomes of it:
+
+| Floors                                 | The fin                                                                                                                                                                             | Finding (warning)                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Facings (each finish runs to the line) | The first finish that reaches it takes it in one go: 7.2 mm at a 50° slope, Ø6 ball, 1.8 mm stepdown. The finish's own layers do not help: they only keep the cut within the flutes | `valleyCut`: how deep the finish cuts, over what, where, and how much more than one stepdown |
+| Pockets (each finish stays inside)     | It stays on the part                                                                                                                                                                | `floorStanding` ([DF1115](safe-links.md#standing-material-df1115)): its height and place     |
+
+`valleysOf` (`src/core/plan/valleys.ts`) finds the lines from the design's regions and floors; `ValleyMeter` (`src/core/toolpath/valley.ts`) reads the finish's own moves against the setup's stock, so it holds whatever the order of the operations. It gives the depth reached over `STANDING_AREA` or more: the slivers the clearing leaves at the ends of the line stand higher over less, and are not told. The field holds each cell at its highest, so the number errs up to 1 mm high. A valley the finish cuts within one stepdown is silent. A slope without a clearing of its own is all finish, valley or not, and is not told here. Clearing touching slopes as one region comes later. Tests: `valleys.test.ts`.
 
 ### Pass margin (DF891)
 

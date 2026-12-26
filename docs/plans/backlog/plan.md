@@ -52,10 +52,6 @@ User TG #1050 (2026-12-18): separate the stock size from the part size: today's 
 
 User TG #1055 (2026-12-18): rethink Plan mode's UI on a wide screen: warnings yellow and dismissed ones out of every count, pass stats tucked away, an Operations tree with a plan row and collapsible setups, machine actions in a menu, pass order by drag and drop grouped by operation, "Tools" with its change count, Rotation in On the machine, the side panel's background past the first screen, the dock's layout and overall polish. [Proposal](../proposal-plan-ui-revamp.md) (accepted; PR1–PR9 built on a branch, PR8 per TG #1057: no Plan dock, PR9 polish and UX audit: DF896–DF900)
 
-### DF918
-
-Left from PF5, narrowed by PF6 ([proposal](../proposal-stock-and-part.md#implementation-pf6), 2026-12-19): `dfm.cutsOtherPart` now checks a top or bottom cut's footprint and a side-face cut's box down to its depth; a cut on a user plane (and a Line on one) is still not checked. Check it by its region on the plane's footprint on the stock
-
 ### DF920
 
 Found with [U9 batch 2](../../research/2026-12-19-design-review-plan-revamp.md) (F13, S3): a finding's subject is link-styled text ("Pocket 1" dotted underline, "4 operations ›") in the plan's, an operation's and the status bar's lists, against ui.md decision 29 (a desktop app). Option: a quiet subject button or chip that selects, as a navigator row
@@ -157,6 +153,24 @@ Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
 Follow-up of alpha SF4 (2026-12-26): entered values over twice the suggestion warn, but the peck depth has no sourced limit to compare with. Recommended: find one per material first.
 
 Doc: [feeds-speeds.md](../../architecture/feeds-speeds.md#entered-values-far-above-the-suggestion-sf4)
+
+### DF1451
+
+Found with alpha DIR1 (2026-12-26): they keep out of each other's frames only. The overcut check stops the export.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
+
+### DF1452
+
+Found with DF918 (2026-12-26): Design warns and the overcut check stops the export, but the toolpath is not kept out.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
+
+### DF1456
+
+Side-face cuts and region facings; the piece's plan does not say it. Found with alpha SL4 (2026-12-26).
+
+Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
 
 ### U6
 

@@ -31,6 +31,8 @@ export interface FaceWaste {
   covers(p: Vec2, clearance: number): boolean
   /** Whether a region lies wholly in waste (its overlap with the part has no area); false when the port fails or is absent. */
   holds(region: Region): boolean
+  /** The part's area on the face, its openings left out; null when the port fails or is absent. */
+  part(): Region | null
 }
 
 /** Off-outline slack (mm): a point on the loop is on the part. */
@@ -124,5 +126,6 @@ export function faceWaste(
       if (r === null) return false
       return port!.intersect(region, r).mapOr(false, (x) => regionArea(x) <= OVERLAP_AREA)
     },
+    part: partRegion,
   }
 }

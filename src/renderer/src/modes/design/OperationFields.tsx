@@ -69,6 +69,7 @@ import { PlaceTabsDialog } from './PlaceTabsDialog'
 import { TabPositions } from './TabsFields'
 import { profileTabs, type ProfileTabs } from './tabs-model'
 import styles from './Design.module.css'
+import { refusalWords } from './split-refusal'
 import {
   axisNames,
   defaultUnit,
@@ -226,9 +227,12 @@ export function placeErrors(
 /**
  * The sentence of a refused change, behind its "Change not applied" title's (i) (DF228 RL10):
  * each issue no field shows, its item by name ("Section 20 mm item 1 shape id: no such shape in
- * the part.", X2-7); none: the code's own message (`undefined`).
+ * the part.", X2-7), or why a split part does not take it; none: the code's own message
+ * (`undefined`).
  */
 export function refusalText(summary: AppErrorData, part: PartDTO): string | undefined {
+  const split = refusalWords(summary)
+  if (split !== undefined) return split.message
   const why = summary.issues
     .filter((i) => ITEM_PATHS.has(i.path[0]))
     .map((i) => sentence(partIssueText(part, i)).replace(/([^.])$/, '$1.'))

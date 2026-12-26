@@ -27,6 +27,7 @@ import { keyPoint, type Key } from './keys'
 import { lapLength } from './laps'
 import { DOWEL_WALL_MIN } from '../dowel'
 import { planPieces, splitFinding, type PiecesResult } from './pieces'
+import { splitRefusal } from './refusals'
 
 /** A glue face narrower than this is thin (split-parts.md § DFM; butt joints have no joint tool). */
 export const THIN_JOINT_MM = 10
@@ -815,7 +816,12 @@ export function splitWarnings(
   const geo = geometricOf(loaded, split, port)
   if (geo === undefined) return []
   const { planned, g } = geo
+  // a split from before the refusal: its pieces are wrong, and nothing else says so
+  const refused = splitRefusal(loaded)
   return [
+    ...(refused === undefined
+      ? []
+      : [splitFinding(split.id, refused.rule, 'warning', refused.message)]),
     ...planned.findings,
     ...(g === undefined
       ? []

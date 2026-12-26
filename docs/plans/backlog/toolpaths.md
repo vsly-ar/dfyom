@@ -240,6 +240,24 @@ Follow-up of alpha TP1 (2026-12-26): a pocket barely wider than its tool lifts b
 
 Doc: [plan-v0.1.md](../../modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1)
 
+### DF1450
+
+Found with alpha SL1 (2026-12-26): 1.30 mm with a Ø6 ball at 5 mm depth, since `src/core/toolpath/requests/decor.ts` insets only the contact radius. The overcut check stops the export.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1455
+
+Suspected while building alpha SL1 (2026-12-26), not measured.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1460
+
+Left from alpha SL10 (2026-12-26), which reports the fin: clear them as one region.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
 ### KI1
 
 Feeds F10 has no published chart; power check over-estimates cone cuts (v0.4 C1)

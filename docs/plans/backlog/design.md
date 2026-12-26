@@ -100,6 +100,36 @@ Found in the review of DF1409 (2026-12-26), older: a hollow wholly inside the re
 
 Doc: [reference-tools.md](../../modes/reference-tools.md#one-region-per-deviation-df1398)
 
+### DF1453
+
+Left from alpha DIR1 (2026-12-26).
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
+
+### DF1454
+
+Found with alpha DIR1 (2026-12-26): frames and copies are kept as boxes.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
+
+### DF1457
+
+Left from alpha SP4 (2026-12-26): only plans and names are guarded.
+
+Doc: [split-parts.md](../../modes/split-parts.md#a-piece-keeps-its-plans)
+
+### DF1458
+
+Found with alpha SP4 (2026-12-26): with two equal pieces and piece 2 planned, the refusal leaves no way to choose another position.
+
+Doc: [split-parts.md](../../modes/split-parts.md#a-piece-keeps-its-plans)
+
+### DF1459
+
+Found with alpha SP1 (2026-12-26).
+
+Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

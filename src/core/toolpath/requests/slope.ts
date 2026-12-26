@@ -7,15 +7,7 @@
  * docs/modes/sloped-floor.md#finishing-the-slope-pass
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
-import {
-  chainBounds,
-  line,
-  regionArea,
-  regionLoops,
-  reverseLoop,
-  signedArea,
-  type Region,
-} from '../../geometry/2d/model'
+import { chainBounds, line, regionArea, regionLoops, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { faceRectangle, ON_EDGE, openRegion, opensStock } from '../../geometry/open-sides'
@@ -59,10 +51,9 @@ import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
+import { below, closedCentres, FAR } from './slope-closed'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
 
-/** Far enough to stand for the half-plane's open sides (mm). */
-const FAR = 1e5
 /** DF904: a layer depth below this (mm) cannot take a step: no layers. */
 const LEAST_LAYER = 0.05
 /** A level's region smaller than this (mm²) after the tool's inset clears nothing. */
@@ -142,18 +133,6 @@ export function offsetOnly<S extends { readonly clearing?: 'adaptive' }>(
 ): Omit<S, 'clearing'> {
   const { clearing: _, ...rest } = s
   return rest
-}
-
-/** The half-plane `slope(p) ≤ z` as a large rectangle (face frame). */
-function below(slope: SlopeFloor, z: number): Region {
-  const { g, up } = slopeUphill(slope)
-  // slope(p) = z0 + g (up · p): the half-plane is up · p ≤ (z − z0) / g
-  const edge = (z - slope.z0) / g
-  const along: Vec2 = [-up[1], up[0]]
-  const at = (s: number, d: number): Vec2 => [along[0] * s + up[0] * d, along[1] * s + up[1] * d]
-  const p = [at(-FAR, edge - FAR), at(FAR, edge - FAR), at(FAR, edge), at(-FAR, edge)]
-  const loop = { elements: p.map((a, i) => line(a, p[(i + 1) % 4]!)) }
-  return { pieces: [{ outer: signedArea(loop) > 0 ? loop : reverseLoop(loop), holes: [] }] }
 }
 
 /** DF1196: material less than this (mm) above the surface is no step (the truth's own height). */
@@ -840,7 +819,7 @@ export function slopeRoughRequest(
 
 /**
  * DF280: the slope finish pass's request: the tool-centre area (a pocket's outline inset by the
- * tool radius; a facing's face, whose edges the tool may run past) and the sloped floor.
+ * tool radius; a facing's face, whose open edges the tool may run past) and the sloped floor.
  */
 export function slopeRequest(
   ctx: RequestContext,
@@ -858,8 +837,14 @@ export function slopeRequest(
   const where = slopeRegion(ctx, port, op, tool.diameter / 2, 0)
   if (where.isErr()) return Err(where.unwrapErr())
   const { region, onZ } = where.unwrap()
-  // a pocket: the tool never touches a wall; a facing's centre covers its face
-  const own = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  // a pocket: the tool never touches a wall; a facing's centre covers its face, but where the
+  // design stands higher past an edge (SL1)
+  const own =
+    op.kind === 'pocket'
+      ? port.offset(region, tool.diameter / 2)
+      : closedCentres(ctx, port, op, region).andThen((no) =>
+          no === undefined ? Ok(region) : port.difference(region, no),
+        )
   // slice 3 (WH-D): the tool keeps out of the workholding that reaches down to the slope (its
   // keep-out zones grown by the tool's radius); the clearing reports what is left there
   const keepOut = ctx.input.keepOut
@@ -942,7 +927,7 @@ export function slopeRequest(
   // DF1194: named on the source; a mirrored instance's lie opposite
   const flip = slopeFlipOf(ctx.input.operations.find((o) => o.id === op.id))
   const sides = (s.marginSides ?? []).map((x) => flippedSide(x, flip))
-  const bounds = sides.length === 0 ? undefined : boxOf(op.kind === 'pocket' ? centre : Ok(region))
+  const bounds = sides.length === 0 ? undefined : boxOf(centre)
   if (bounds?.isErr()) return Err(bounds.unwrapErr())
   const b = bounds?.unwrap()
   const box = marginBox(b, s.margin, sides)

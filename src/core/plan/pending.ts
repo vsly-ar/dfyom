@@ -265,7 +265,7 @@ export const draftPlanPending: PendingSource = {
         (p) =>
           p.status === 'draft' &&
           ![...parts].some((x) => planFollowsPart(p, doc, x)) &&
-          designChanged(p, doc) &&
+          designChanged(p, doc, ctx.services.region2d) &&
           rebuildBlocker(p, doc, ctx.services.region2d) === undefined,
       )
       .map((p) => ({

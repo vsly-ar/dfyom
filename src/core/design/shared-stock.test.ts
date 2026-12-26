@@ -58,7 +58,7 @@ describe('shared stock PF5', () => {
     expect(lid.workpiece).toBe(bracket.workpiece)
     expect(lid.stock).toBe(bracket.stock)
     const l = loadPart(s.d.doc, s.lid, 'test').unwrap()
-    expect(l.neighbours).toEqual([
+    expect(l.neighbours).toMatchObject([
       { id: s.partId, name: 'Bracket', rect: { x: 5, y: 10, length: 40, width: 40 } },
     ])
     expect(neighboursOf(s.d.doc, { id: 'x' }, l.stock)).toEqual([])
@@ -205,6 +205,8 @@ describe('shared stock PF5', () => {
       },
     })
     expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([['pocket3', s.lid]])
+    // (left there, that pocket would be Bracket's own place outside its frame, DIR1)
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket3' })
     // an outside profile on Lid's border: its 6 mm slot stays in the 10 mm of waste, a 12 mm one
     // reaches Bracket
     await s.run('design.profile.add', {
@@ -285,5 +287,63 @@ describe('shared stock PF5', () => {
     expect(freeSpot(60, 100, [a], [40, 40], 5)).toEqual([5, 50])
     expect(freeSpot(100, 60, [], [40, 40], 5)).toEqual([5, 5])
     expect(freeSpot(60, 60, [a], [40, 40], 5)).toBeUndefined()
+  })
+
+  it('a cut on a user plane counts by its region along the plane’s normal (DF918)', async () => {
+    const s = await sheet()
+    // a plane falling 10° from the stock's left edge towards Lid (its frame starts at x = 55)
+    await s.run('design.plane.set', { partId: s.partId, hinge: 'uMin', angle: '10°' })
+    const warned = async () => codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')
+    const pocket = (u: string, v = '30') => ({
+      partId: s.partId,
+      on: 'plane1',
+      shape: {
+        kind: 'rectangle',
+        center: [u, v],
+        length: '10',
+        width: '8',
+        cornerRadius: '1',
+      },
+      depth: '2',
+    })
+    // along the plane u = x / cos 10° at its surface: u 20…30 is over Bracket, 55…65 over Lid
+    await s.run('design.pocket.add', pocket('25'))
+    expect(await warned()).toEqual([])
+    await s.run('design.pocket.add', pocket('60'))
+    expect(await warned()).toEqual([['pocket2', s.lid]])
+    // beside Lid's frame (y 10…50): in the waste in front of it
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket2' })
+    await s.run('design.pocket.add', pocket('60', '4'))
+    expect(await warned()).toEqual([])
+    // a hole on the plane leans towards Lid with its depth: u 50 starts 5 mm left of the frame
+    await s.run('design.drilling.add', {
+      partId: s.partId,
+      on: 'plane1',
+      center: ['50', '30'],
+      diameter: '4',
+      bottom: 'flat',
+      depth: '3',
+    })
+    expect(await warned()).toEqual([])
+    // a Line on the plane, across the gap into Lid
+    const { shapeId } = (await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'Scribe',
+      items: [
+        {
+          kind: 'path',
+          closed: false,
+          start: ['0', '0'],
+          segments: [{ kind: 'line', to: ['32', '0'] }],
+        },
+      ],
+    })) as { shapeId: string }
+    await s.run('design.line.add', {
+      partId: s.partId,
+      on: 'plane1',
+      paths: [{ shapeId, center: ['46', '30'] }],
+      depth: '0.5',
+    })
+    expect(await warned()).toEqual([['line1', s.lid]])
   })
 })

@@ -7,6 +7,7 @@
  * workpiece-geometry.ts.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf5
  */
+import type { Region2dPort } from '../geometry/2d/port'
 import type { Stock } from '../library/stock'
 import type { ProjectDoc } from '../project/document'
 import { frameFromDTO } from './operation'
@@ -26,7 +27,15 @@ export interface Neighbour {
   readonly id: string
   readonly name: string
   readonly rect: StockRect
+  /** DIR1: where the part is outside its frame, by its Clones (copies-outside.ts); absent: nowhere. */
+  readonly copies?: (port?: Region2dPort) => readonly StockRect[]
 }
+
+/** The rectangles `neighbours` take of the stock: each one's frame and its copies outside it. */
+export const neighbourRects = (
+  neighbours: readonly Neighbour[],
+  port?: Region2dPort,
+): readonly StockRect[] => neighbours.flatMap((n) => [n.rect, ...(n.copies?.(port) ?? [])])
 
 /** The parts on workpiece `workpieceId`, in document order. */
 export function partsOnWorkpiece(

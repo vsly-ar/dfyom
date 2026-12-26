@@ -4,7 +4,7 @@
  * edit), the `design.splitFollow` document and apply hooks, and the read-only rule for pieces.
  * Doc: docs/modes/split-parts.md#model, docs/modes/split-parts.md#agent-api
  */
-import type { Draft } from 'immer'
+import { isDraft, original, type Draft } from 'immer'
 import { z } from 'zod'
 import type { Issue } from '../../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
@@ -16,6 +16,7 @@ import {
 } from '../../commands/define'
 import { freshId, type CommandContext } from '../../commands/context'
 import { deepEqual } from '../../library/snapshot'
+import type { Region2dPort } from '../../geometry/2d/port'
 import type { DfmWarning } from '../../geometry/model'
 import type { SnapshotDTO } from '../../library/snapshot'
 import type { ProjectDoc, UnitSystem } from '../../project/document'
@@ -30,6 +31,9 @@ import { dropUnusedToolSnapshot } from '../tool-args'
 import { DfmWarningSchema } from '../warnings'
 import { lengthDTO, pieceName, pieceRecord, planPieces, type PiecePlan } from './pieces'
 import { splitWarnings } from './findings'
+import type { Cell } from './layout'
+import { movedPieces } from './moved'
+import { splitRefusal } from './refusals'
 import { derivedPartError } from './derived'
 import { completeDowels } from './dowels'
 import { blankValues, libraryStockOptions, resolveBlank, type ResolvedBlank } from './blanks'
@@ -67,9 +71,12 @@ export interface SplitOutcome {
 const mmOf = (q: { exact: { num: string; den: string } }) =>
   Number(BigInt(q.exact.num)) / Number(BigInt(q.exact.den))
 
+/** "<source> · <n>": the name a piece gets, not one the user gave it. */
+const isDefaultName = (name: string): boolean => /^.* · \d+$/.test(name)
+
 /** A kept name when the user renamed the piece; the default "<source> · <n>" follows the source. */
 function keptName(prev: PartDTO | undefined, plan: PiecePlan): string {
-  if (prev === undefined || /^.* · \d+$/.test(prev.name)) return plan.name
+  if (prev === undefined || isDefaultName(prev.name)) return plan.name
   return prev.name
 }
 
@@ -158,6 +165,67 @@ function removePieces(
 }
 
 /**
+ * SP4: refuses a change that would give the number of a piece with plans or a name of its own to
+ * another piece (moved.ts). The pieces as they are come from the document before the command.
+ */
+function keepsPieces(
+  draft: Draft<ProjectDoc>,
+  sourceId: string,
+  existing: readonly PartDTO[],
+  now: readonly Cell[],
+  port: Region2dPort,
+  where: string,
+): AppResult<void> {
+  const plans = Object.values(draft.plans)
+  const owned = existing.filter(
+    (p) => !isDefaultName(p.name) || plans.some((q) => plansPart(q, p.id)),
+  )
+  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
+  if (owned.length === 0 || doc === undefined || !Object.hasOwn(doc.parts, sourceId))
+    return Ok(undefined)
+  const before = loadEnabledPart(doc, sourceId, where)
+  if (before.isErr()) return before
+  const was = before.unwrap()
+  if (was.dto.split === undefined) return Ok(undefined)
+  const cells = planPieces(was, was.dto.split, port)
+  if (cells.isErr()) return cells
+  const moved = new Set(
+    movedPieces(
+      port,
+      cells.unwrap().layout.cells,
+      now,
+      owned.map((p) => p.derivedFrom!.index),
+    ),
+  )
+  const hit = owned.filter((p) => moved.has(p.derivedFrom!.index))
+  if (hit.length === 0) return Ok(undefined)
+  const theirs = plans.filter((q) => hit.some((p) => plansPart(q, p.id)))
+  const named = hit.filter((p) => !isDefaultName(p.name))
+  const names = (of: readonly { readonly name: string }[]) => of.map((x) => x.name).join(', ')
+  const what = [
+    ...(theirs.length === 0 ? [] : [`the plans ${names(theirs)}`]),
+    ...(named.length === 0 ? [] : [`the names ${names(named)}`]),
+  ].join(' and ')
+  const next = [
+    ...(theirs.length === 0 ? [] : ['remove those plans']),
+    ...(named.length === 0
+      ? []
+      : ['give those pieces their default name ("<part> · <number>") back']),
+  ].join(' and ')
+  return invalid(
+    [
+      {
+        path: ['split'],
+        rule: 'piecesMove',
+        message: `this renumbers the pieces and would move ${what} to another piece: ${next} first`,
+        params: { plans: theirs.map((p) => p.name), pieces: named.map((p) => p.name) },
+      },
+    ],
+    where,
+  )
+}
+
+/**
  * Regenerates the pieces of `sourceId` from its split (none when it has no split) in the draft:
  * a piece keeps its id, blank snapshot id, a renamed name and its generated operations' tool
  * fields by its number; records are written only when they change.
@@ -200,6 +268,15 @@ export function regeneratePieces(
   })
   if (planned.isErr()) return Err(planned.unwrapErr().withContext(where))
   const { pieces } = planned.unwrap()
+  const kept = keepsPieces(
+    draft,
+    sourceId,
+    existing,
+    planned.unwrap().layout.cells,
+    port.unwrap(),
+    where,
+  )
+  if (kept.isErr()) return kept
   const gone = existing.filter((p) => !pieces.some((q) => q.n === p.derivedFrom!.index))
   const removed = removePieces(draft, gone, confirm, where)
   if (removed.isErr()) return removed
@@ -332,6 +409,8 @@ const splitSet = defineCommand({
     const target = draft.parts[args.partId]!
     if (args.split === null) delete target.split
     else {
+      const refused = splitRefusal(l)
+      if (refused !== undefined) return invalid([refused], where)
       const parsed = parseSplit(args.split, l, baseOf(target).split)
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
       const port = requirePort(ctx.services.region2d, where)
@@ -629,6 +708,33 @@ function checkChosenBlank(
 }
 
 /**
+ * An edit may not make a split part one that cannot be split (refusals.ts). One that already was
+ * so (a project from before the refusal) keeps its pieces and stays editable; `splitWarnings`
+ * says it.
+ */
+function newlyRefused(draft: Draft<ProjectDoc>, id: string, where: string): AppResult<void> {
+  const now = loadPart(draft as ProjectDoc, id, where)
+  if (now.isErr()) return now
+  const refused = splitRefusal(now.unwrap())
+  if (refused === undefined) return Ok(undefined)
+  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
+  if (doc !== undefined && Object.hasOwn(doc.parts, id) && doc.parts[id]!.split !== undefined) {
+    const before = loadPart(doc, id, where)
+    if (before.isOk() && splitRefusal(before.unwrap())?.rule === refused.rule) return Ok(undefined)
+  }
+  return invalid(
+    [
+      {
+        ...refused,
+        message: `${refused.message}, or remove its split`,
+        params: { ...refused.params, split: true },
+      },
+    ],
+    where,
+  )
+}
+
+/**
  * Regenerates the pieces of every split source whose record or stock this command changed (an
  * unchanged source is a committed document's frozen record); removes orphan pieces. `refuse`:
  * a design command on a piece fails (`derivedPart`).
@@ -677,6 +783,8 @@ export function followSplits(
       ? baseOf(draft.snapshots[part.stock])
       : undefined
     if (isFrozenRecord(record) && isFrozenRecord(stock) && !touched.has(id)) continue
+    const blocked = newlyRefused(draft, id, where)
+    if (blocked.isErr()) return blocked
     const r = regeneratePieces(draft, id, ctx, false, where)
     if (r.isErr()) return r
   }

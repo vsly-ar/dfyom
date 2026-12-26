@@ -84,6 +84,10 @@ Each non-empty cell is a **piece**: a part record with `derivedFrom: { partId, s
 
 **Recommended: derived, kept in sync** (SP-A, Q109), with Detach as a later option. It follows the feature rule (A1–A2): the expansion is **materialized** (pieces are stored parts, so Plan, export, geometry and DFM work on them unchanged) and **regenerated in the same command** as the source edit (an instant reaction, [apply.md § Rules for new reactions](../architecture/apply.md#rules-for-new-reactions)); piece plans follow by Apply like any design change. A piece keeps, by its index: its name, its blank choice ([§ Nesting](#nesting)) and its operations' tool fields. When a line change removes a piece that has plans, the UI confirms first ("Piece 4 has 1 plan; removing the line removes both"); the command removes them in one undo step.
 
+#### A piece keeps its plans
+
+Pieces are known by their number, and a line, a level or an edit of the part can give a number to another piece (SP4). When that piece has plans or a name of its own, the change is refused (`model.invariant`, rule `piecesMove`, with the plans and names it would move): remove those plans first, or put the default name back. A piece stays itself when most of it comes from the piece of its number, or most of that one went to it (`movedPieces`, `src/core/design/split/moved.ts`): cutting a piece in two and moving a line are free. Lasting ids for lines and pieces come with stage 4.
+
 ### Mapping the source into a piece
 
 The piece frame is its blank's front-left top corner; the piece holds `offset` (source part frame → piece frame). Piece operations hold **resolved values** (no expressions; the source keeps them) and keep the source operation ids, so plans read "Pocket 1", not a new name.
@@ -142,6 +146,18 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in      | 4b    |
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut   | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear    | 4b-2  |
+
+| `splitFramed` | The part is smaller than its stock and was split before that was refused: its pieces are wrong | SP1 |
+| `splitSlope` | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned | SL4 |
+
+### What cannot be split yet
+
+`design.split.set` refuses these parts (`model.invariant`), and so does an edit that would make a split part one of them, with its reason and the way out. `splitRefusal` (`src/core/design/split/refusals.ts`) decides; the Split menu entry is off with the same reason. Removing a split (`split: null`) always works. A project from before the refusal opens, keeps its pieces and can be edited; the finding of the same name says that they are wrong.
+
+| Rule          | The part                                                                                                                     | Why                                                                                                                                                               | Way out                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `splitFramed` | Its part frame is not the whole stock (SP1, SP3)                                                                             | The mapping places a piece's outline from the stock's corner and its other operations from the part's: they do not meet                                           | Set the part length and width to the stock's; positions then count from the stock's corner |
+| `splitSlope`  | An enabled operation has a [sloped floor](sloped-floor.md) or stands on a user plane (SL4, SP13); unused planes do not count | A piece names the slope's plane but does not have it, so its plan failed with a message about the stock copy; a cut standing on a plane is left out of the pieces | Disable those cuts, or design the pieces as parts of their own                             |
 
 ## Nesting
 

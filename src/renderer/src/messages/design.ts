@@ -1717,6 +1717,37 @@ export const designMessages = {
   /** Split parts 4a (ui.md § Split part): the split editor, its preview and read-only pieces. */
   split: {
     title: 'Split',
+    /** Why a part cannot be split (core split/refusals.ts), by rule: title, sentence, menu reason. */
+    refused: {
+      splitFramed: {
+        title: 'Part smaller than its stock',
+        description:
+          'A part smaller than its stock cannot be split yet. In Stock, set the part length and width to the stock’s.',
+        /** The part was split already: the edit is refused. */
+        editDescription:
+          'This part is split, so it has to be as large as its stock. Keep its size, or remove the split first.',
+      },
+      splitSlope: {
+        title: 'Part with a slope',
+        description:
+          'A part with cuts on a slope cannot be split yet: pieces do not take them. Disable those cuts, or design the pieces as parts of their own.',
+        editDescription:
+          'This part is split, and its pieces do not take cuts on a slope yet. Remove the split first, or keep the cut flat.',
+      },
+      /** SP4: the plans (or own names) that a new numbering would give to another piece. */
+      piecesMove: {
+        title: 'Pieces change their numbers',
+        description: (plans: string, pieces: string) =>
+          [
+            ...(plans === '' ? [] : [`${plans} would then be for another piece: remove it first.`]),
+            ...(pieces === ''
+              ? []
+              : [
+                  `${pieces} would then name another piece: give the piece its default name back first.`,
+                ]),
+          ].join(' '),
+      },
+    },
     action: 'Split part…',
     actionDescription: 'Cut this part from several blanks: pieces follow the part.',
     lines: 'Lines',

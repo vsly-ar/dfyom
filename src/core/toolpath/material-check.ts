@@ -58,7 +58,13 @@ import {
   StockHeights,
   type FieldExtent,
 } from './stock-heights'
-import { findingStanding, type FloorTarget, type MaterialStanding } from './standing-material'
+import {
+  findingStanding,
+  STANDING_AREA,
+  type FloorTarget,
+  type MaterialStanding,
+} from './standing-material'
+import { ValleyMeter } from './valley'
 import { reachSurface, toolProfile } from './tool-profile'
 
 /**
@@ -820,6 +826,10 @@ export function* checkingMaterial(
       }
     }
     let at: Vec3 | undefined
+    // SL10: how deep a slope finish cuts into the fin of a valley
+    const valleys = (op.floors ?? []).flatMap(({ valley, within }) =>
+      valley === undefined ? [] : [new ValleyMeter(f, op.tool, valley, within)],
+    )
     const deep =
       op.uncut === undefined ? undefined : yield* edgeDepth(f, op.tool, op.uncut, op.toolpath)
     const finishing = new Set(
@@ -902,6 +912,7 @@ export function* checkingMaterial(
         continue
       }
       sides?.cut(op.tool, at, m)
+      if (m.kind !== 'drill') for (const v of valleys) v.cut(at, m)
       if (op.measure === true) {
         const r = op.tool.diameter / 2
         const inside = r - Math.min(FOOTPRINT_INSET, r / 2)
@@ -964,6 +975,10 @@ export function* checkingMaterial(
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
     else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
+    for (const v of valleys) {
+      const found = v.found(STANDING_AREA)
+      if (found !== undefined) standing.push({ index, ...found })
+    }
     yield* stands(index, op)
   }
   return Ok({

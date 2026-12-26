@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { isDisabled, operationOfSurface } from '../../../../core/design/disabled'
 import { partGeometryInput } from '../../../../core/design/load'
+import { neighbourRects } from '../../../../core/design/shared-stock'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
 import { placedBox } from '../../../../core/design/reference'
@@ -259,7 +260,14 @@ export function useDesignScene(active: boolean): SceneProps {
     return {
       stock: { length: L, width: W, thickness: st.thickness.canonical },
       rect,
-      ...(framePart.neighbours === undefined ? {} : { neighbours: framePart.neighbours }),
+      ...(framePart.neighbours === undefined
+        ? {}
+        : {
+            // DIR1: and their copies beside their frames
+            neighbours: framePart.neighbours.flatMap((n) =>
+              neighbourRects([n], port).map((r) => ({ id: n.id, name: n.name, rect: r })),
+            ),
+          }),
       editable: frameEditable,
       grid: snapOn ? snapGridMm(gridSetting, units) : null,
       onCommit: (d) =>
@@ -276,7 +284,7 @@ export function useDesignScene(active: boolean): SceneProps {
           ),
       },
     }
-  }, [rect, framePart, partId, frameEditable, snapOn, gridSetting, units, call, announceUi])
+  }, [rect, framePart, partId, frameEditable, snapOn, gridSetting, units, call, announceUi, port])
 
   const ops = part?.loaded?.part.operations
   // DF106: a disabled item is not in the 3D view: no outline, axes, tab markers or clones
@@ -686,7 +694,9 @@ export function useDesignScene(active: boolean): SceneProps {
                 ),
             partFrame?.neighbours === undefined
               ? undefined
-              : designMessages.partFrame.neighbours(partFrame.neighbours.map((n) => n.name)),
+              : designMessages.partFrame.neighbours([
+                  ...new Set(partFrame.neighbours.map((n) => n.name)),
+                ]),
             slot === null ? undefined : designMessages.slotTravel(slot.label),
             editedUsers === null || editedName === undefined
               ? undefined
