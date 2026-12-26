@@ -58,10 +58,6 @@ Found with [U9 batch 2](../../research/2026-12-19-design-review-plan-revamp.md) 
 
 User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
 
-### DF994
-
-Found with DF968 (2026-12-20): the outline trace's largest tool (`setupLargestToolDiameter` in `plan-info.ts`) reads the stored operations, so a pass's own larger tool (a Flat 6 roughing a Flat 4 pocket) does not count and the trace runs closer to the part than that tool needs; read in the code, not reproduced. Recommended: read the machined plan as `resumePoints` does.
-
 ### DF1217
 
 Follow-up of DF1216 (2026-12-22): a tool's Z zero that differs clearly from what its stickout predicts, against the tools touched off before it in the run, could be noted at the tool change (a tool set too short, a touch on the wrong surface). Not built: the program's stickout is the recommended one, not the measured one, so the note would often be wrong. Recommended: only once the operator can enter or measure the stickout. Doc: [The travel after a tool change](../../modes/run.md#the-travel-after-a-tool-change-df1216)

@@ -80,10 +80,6 @@ Left from PF6 (2026-12-19): a plan of several parts lists its operations in one 
 
 Left from PF6 ([proposal](../proposal-stock-and-part.md#implementation-pf6), 2026-12-19): a reference is not compared with a plan of several parts (`design.reference.compare { source: plan }` and Simulation colours refuse it, `otherPart`; the Deviation panel offers no reference): its simulated cut is in stock coordinates. Compare the part's region of it, moved into its frame
 
-### DF955
-
-Left from DF951 (2026-12-19): a tapered ball end mill's chip load scales by its groove width (F11) without a least chip, and its minimum with it, so a shallow Line in aluminium can get a rubbing feed and no `feeds.rubbing`. Recommended: the same floor and limit, the strength from the ball's and the taper's section ([feeds-speeds.md](../../architecture/feeds-speeds.md#chamfer-mills-v04))
-
 ### DF967
 
 Found with DF945 TS2 (2026-12-19): Design and Plan disagree about a 33 mm deep hole: Design says no drill in the library reaches it, Plan picks the Flat 4 to bore it, with a `shankRub` warning (since DF945 a bore deeper than the flutes is no `reach` error). Recommended: one rule for both: Design also names the end mill that bores it, with the same warning.
@@ -155,6 +151,12 @@ Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
 It runs without evaluations, so the overcut check has no part to compare with. The export of the result does check.
 
 Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
+
+### DF1447
+
+Follow-up of alpha SF4 (2026-12-26): entered values over twice the suggestion warn, but the peck depth has no sourced limit to compare with. Recommended: find one per material first.
+
+Doc: [feeds-speeds.md](../../architecture/feeds-speeds.md#entered-values-far-above-the-suggestion-sf4)
 
 ### U6
 
