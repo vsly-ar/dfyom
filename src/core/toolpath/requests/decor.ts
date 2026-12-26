@@ -3,7 +3,8 @@
  * surface it decorates (a blind pocket's floor, a facing's face) and the tool-centre area: the
  * floor inset by the tool radius, the floor's fillet and the boundary offset (a pocket: the tool
  * never touches a wall), a faced area inset by the contact radius at the max depth and the
- * boundary offset (the strokes stay off the stock's edges); workholding kept out as a facing's.
+ * boundary offset (the strokes stay off the stock's edges) and, beside a region, off what stands
+ * higher (`closedAround`, DF1450); workholding kept out as a facing's.
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14 (PW15: the new patterns' keys)
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
@@ -17,6 +18,7 @@ import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { faceAngleOf, faceVectorOf } from '../wcs'
 import { cutting, WHERE, type RequestContext } from './context'
+import { closedAround } from './slope-closed'
 
 /**
  * DF1359: `area` (tool centres) without the places where the tool would touch a wall of the floor
@@ -115,7 +117,14 @@ export function decorRequest(
   const area =
     op.kind === 'surfaceFinish'
       ? inside.andThen((r) => clearOf(ctx, port, op, material.unwrap(), surface - s.depthMax, r))
-      : inside
+      : op.kind === 'facing' && op.region !== undefined
+        ? // DF1450: off the walls beside the region
+          inside.andThen((r) =>
+            closedAround(ctx, port, op, material.unwrap(), surface, s.depthMax).andThen((walls) =>
+              walls.pieces.length === 0 ? Ok(r) : port.difference(r, walls),
+            ),
+          )
+        : inside
   if (area.isErr()) return Err(area.unwrapErr())
   // DF671: angles from X and the centre's X/Y offset are the machine's; the generator works in
   // the face frame, which the setup's turn takes onto the machine
