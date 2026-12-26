@@ -557,13 +557,18 @@
   margin: 0 0 var(--space-3);
 }
 
-.exportUncut > p {
+.exportUncut > p,
+.exportOpen {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   margin: 0 0 var(--space-1);
   color: var(--text);
   font-weight: 500;
+}
+
+.exportOpen {
+  margin: var(--space-2) 0 0;
 }
 
 /* the exported file's folder on one line (DF48), the full path as its tooltip */

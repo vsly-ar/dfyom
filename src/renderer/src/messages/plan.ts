@@ -1265,6 +1265,8 @@ export const planMessages = {
     uncut: (n: number) =>
       `${plural(n, 'place', 'places')} of the design ${n === 1 ? 'stays' : 'stay'} uncut`,
     noWarnings: 'No machine warnings.',
+    /** SF5: the plan's open warnings the program's list does not repeat. */
+    openInPlan: (n: number) => `${plural(n, 'open warning', 'open warnings')} in the plan`,
     close: 'Close',
     /** DF45: Export works with outdated toolpaths; its hint says it regenerates them. */
     /** RL10: "Generates 3 first"; `generatesFirstHint` is its (i) and Export's description. */

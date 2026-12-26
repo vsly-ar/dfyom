@@ -342,6 +342,10 @@ The user's cut (TG #242) had files named `enclosure-hardwood-250x100x40_setup1-u
 
 Examples: "enclosure-hardwood-250x100x40-two-setups" (one plan, two setups) → `enclosure-hardwood-s1`, `enclosure-hardwood-s2`; "Bracket" (one plan, one setup) → `bracket`. Unique per setup within a project; two projects with the same name prefix can share names (the folder tells them apart).
 
+### The plan's open warnings (SF5)
+
+`warnings` holds what the program itself says. A plan with open power, chip load or loose piece warnings so exported with an empty list, and an agent took it for clean. `plan.export` therefore also returns `planWarnings: { count, rules }`: the warnings and errors `plan.warning.list` still has for the exported setup or the whole plan, less those `warnings` repeats, the dismissed ones and the notes. `rules` counts them per `code:rule`; the list itself has the sentences. `run.job.check` returns the same when there are any ([`open-warnings.ts`](../../src/core/post/open-warnings.ts)). They never block. The export dialog says "7 open warnings in the plan" under its own list (per setup when all are exported), so "No machine warnings." is not read as "no warnings".
+
 ### What stays uncut (DF1399)
 
 The warnings that material of the design stays were in `plan.warning.list` only, so an agent or a person who read just the export took the part for complete. The export now carries those of its setup: `plan.restMaterial` (whole regions, necks, at the part frame, a drawing's cells), `plan.workholding.unmachined` and what the [standing-material check](../modes/safe-links.md#standing-material-df1115) leaves as a warning. They never block, and dismissed ones stay out.

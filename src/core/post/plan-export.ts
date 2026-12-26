@@ -92,6 +92,7 @@ import {
   type ProgramExport,
   type TravelFit,
 } from './export'
+import { openWarnings, OpenWarningsSchema } from './open-warnings'
 import { gcodeFileStem } from './file-name'
 import type { PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
@@ -2267,6 +2268,7 @@ export const planExport = defineCommand({
       .describe(
         'plan.stockChanged (the program is for another stock than the part now has), plan.restMaterial and plan.workholding.unmachined (what stays uncut), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown, rapidIntoRim) findings; they never block the export',
       ),
+    planWarnings: OpenWarningsSchema.optional(),
     softLimitChecked: z
       .boolean()
       .describe('Whether the soft-limit check ran (needs the work zero of a connected machine)'),
@@ -2344,6 +2346,8 @@ export const planExport = defineCommand({
     if (second?.isErr() === true) return Err(second.unwrapErr())
     const plan = doc.plans[args.planId]
     const uncut = plan === undefined ? undefined : uncutSummary(plan, e.warnings)
+    // SF5: the toolpaths are current now, so the plan says all it has to
+    const open = openWarnings(doc, args.planId, e.setupId, ctx, e.warnings)
     return Ok({
       ...(uncut === undefined ? {} : { uncut }),
       filePath: written.unwrap().filePath,
@@ -2362,6 +2366,7 @@ export const planExport = defineCommand({
       lines: out.lines.length,
       stats: out.stats,
       warnings: [...e.warnings],
+      ...(open === undefined ? {} : { planWarnings: open }),
       softLimitChecked: e.softLimitChecked,
       ...(e.softLimitChecked
         ? {}

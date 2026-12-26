@@ -636,6 +636,7 @@ describe('Plan mode', () => {
             params: { operation: 'pocket1', count: 4, diameter: 6, places: '10,5;20,5;30,5' },
           },
         ],
+        planWarnings: { count: 7, rules: { 'feeds.powerExceeded:power': 7 } },
         softLimitChecked: false,
         regenerated: [],
         linksNote: 'Links between operations run low over the stock (minimum retraction).',
@@ -669,6 +670,8 @@ describe('Plan mode', () => {
     expect(t.bridge.shownInFolder).toEqual(['/out/Plan 1.nc'])
     expect(within(dialog).getByText('1234 lines')).toBeInTheDocument()
     expect(within(dialog).getByText('About 12 min 5 s without tool changes')).toBeInTheDocument()
+    // SF5, UXP17: the plan's own open warnings are counted beside the program's
+    expect(within(dialog).getByText('7 open warnings in the plan')).toBeVisible()
     // DF1399: what stays uncut comes first, with its count and places, and is not said again below
     expect(within(dialog).getByRole('alert')).toHaveTextContent('4 places of the design stay uncut')
     const uncut = within(dialog).getByRole('list', { name: '4 places of the design stay uncut' })

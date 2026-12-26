@@ -168,6 +168,7 @@ function ExportOutcome(): React.JSX.Element | null {
                 <li>{m.lines(f.result.lines)}</li>
                 <li>{m.time(f.result.stats.estimatedSeconds)}</li>
                 <li>{m.toolChanges(f.result.stats.toolChanges)}</li>
+                {openCount(f.result) > 0 ? <li>{m.openInPlan(openCount(f.result))}</li> : null}
               </ul>
               {f.result.laserFile === undefined ? null : (
                 <LaserFile
@@ -273,6 +274,12 @@ function ExportOutcome(): React.JSX.Element | null {
           )}
           empty={m.noWarnings}
         />
+        {openCount(r) > 0 ? (
+          <p className={styles['exportOpen']}>
+            <Icon name="warning" />
+            {m.openInPlan(openCount(r))}
+          </p>
+        ) : null}
       </section>
     </Dialog>
   )
@@ -386,6 +393,9 @@ function LaserFile({
     </section>
   )
 }
+
+/** SF5, UXP17: what the plan still says beside the program's own warnings. */
+const openCount = (r: PlanExportResult): number => r.planWarnings?.count ?? 0
 
 /** The file's name without its folder. */
 function fileName(path: string): string {
