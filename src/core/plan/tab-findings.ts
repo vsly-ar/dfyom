@@ -5,7 +5,6 @@
  * Doc: docs/modes/design.md#tabs-that-merge-df811
  */
 import { withToolSlot } from '../geometry/line-profile'
-import { toGeometryInput } from '../design/geometry-input'
 import type { Region2dPort } from '../geometry/2d/port'
 import { SKIN_BY_HAND_MAX } from '../geometry/dfm'
 import { localStock } from '../geometry/face'
@@ -16,6 +15,7 @@ import type { UnitSystem } from '../project/document'
 import { toolpathTool } from '../toolpath/inputs'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
+import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import { planSkinsGone, planTabLifts, planTabsGone } from './through'
 import { holdsOnSurface } from './workholding/items'
@@ -138,9 +138,9 @@ export function tabFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[
   const mine = plan.operations.filter((op) => op.designOperationIds.some((id) => tabbed.has(id)))
   if (mine.length === 0) return []
   // a mapping failure is the toolpath job's to report
-  const geometry = toGeometryInput(plan.part, plan.stock, port)
-  if (geometry.isErr()) return []
-  const { operations, stock } = geometry.unwrap()
+  const geometry = partGeometry(plan, port)
+  if (geometry === undefined) return []
+  const { operations, stock } = geometry
   return mine.flatMap((op): PlanWarning[] => {
     const e = evaluateOperation(plan, op, undefined, undefined, undefined, port)
     if ((e.kind !== 'profile' && e.kind !== 'line') || e.tool.isNone()) return []

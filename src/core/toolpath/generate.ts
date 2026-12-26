@@ -69,7 +69,9 @@ import { capToolFeeds } from './tool-cap'
 import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
-import { roughTrials, trialInputs } from '../plan/rough-suggestion'
+import { roughTrialSteps, trialInputs } from '../plan/rough-suggestion'
+import { inSlices } from '../plan/slices'
+import { warmFindings } from '../plan/warm-findings'
 import {
   FLAT_MIN_SECONDS,
   secondsOf,
@@ -692,7 +694,7 @@ export const SLOPE_TRIALS_LABEL = 'Cuts compared'
  * FR3, DF1159: generates the toolpaths of plan `planId`'s trials into the cache, after the plan's
  * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
  * `FLAT_MIN_SECONDS`), the plain passes beside slow adaptive ones (DF1279, `plainTrials`), then the
- * roughing suggestions' (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
+ * roughing suggestions' (`roughTrialSteps`). A trial that fails is left (no finding), an abort aborts.
  * Nobody waits for them (DF1352): background tasks. `signal`: theirs, not only the job's;
  * `before`: the operations the job's progress has counted.
  * Docs: docs/modes/rough-suggestion.md#generating-the-best-one,
@@ -710,6 +712,12 @@ async function generateTrials(
   const region2d = ctx.services.region2d
   const tools =
     ctx.services.library?.list('tool').items.filter((i) => i.values instanceof Tool) ?? []
+  // DF1260: which roughing trials there are takes a while: a slice at a time
+  const rough = await inSlices(
+    roughTrialSteps(doc, planId, { cache, tools, region2d }),
+    () => signal.aborted,
+  )
+  if (rough === 'aborted') return 'aborted'
   const pairs = slopeTrials(doc, planId)
   const own = pairs.some((t) => t.flat === true)
     ? planOperationInputs(doc, planId, undefined, region2d).unwrapOr([])
@@ -734,7 +742,7 @@ async function generateTrials(
       inputs: () => plainTrialInputs(t, region2d),
       done: (inputs: readonly PlanOperationInput[]) => keepPlain(t, cache, inputs),
     })),
-    ...roughTrials(doc, planId, { cache, tools, region2d }).map((t) => ({
+    ...rough.value.map((t) => ({
       ...t,
       label: ROUGH_TRIALS_LABEL,
       inputs: () => trialInputs(t, region2d),
@@ -912,6 +920,15 @@ export const toolpathGenerateJob = defineCommand({
       ctx.progress({ done: total, total, label }),
     )
     if (checked === 'aborted') return abortedJob()
+    // DF1260: and what the findings compute themselves, a slice at a time
+    const warm = await warmFindings(
+      doc,
+      args.planId,
+      cache.unwrap(),
+      ctx.services.region2d,
+      ctx.signal,
+    )
+    if (warm === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))

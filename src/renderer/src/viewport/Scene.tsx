@@ -517,6 +517,31 @@ function SteppedPart(
   )
 }
 
+/**
+ * The render buffers of a mesh and its feature edges, kept with it: Design, Plan and Run show
+ * meshes of their own, and each switch between them made both again (DF1433). Never written to.
+ */
+const expandedOf = new WeakMap<ViewportMesh, ReturnType<typeof expandMesh>>()
+const edgesOf = new WeakMap<ViewportMesh, Float32Array>()
+
+function expanded(mesh: ViewportMesh): ReturnType<typeof expandMesh> {
+  let b = expandedOf.get(mesh)
+  if (b === undefined) expandedOf.set(mesh, (b = expandMesh(mesh)))
+  return b
+}
+
+/** `geometry`: the one made of `mesh`. */
+function featureEdges(mesh: ViewportMesh, geometry: BufferGeometry): Float32Array {
+  let found = edgesOf.get(mesh)
+  if (found === undefined) {
+    const e = new EdgesGeometry(geometry, CREASE_ANGLE_DEG)
+    found = e.getAttribute('position').array as Float32Array
+    e.dispose()
+    edgesOf.set(mesh, found)
+  }
+  return found
+}
+
 function PartMesh({
   mesh,
   geometry: solid,
@@ -534,7 +559,7 @@ function PartMesh({
   const tint = useMemo(() => (waste === null ? {} : wasteShader(waste)), [waste])
   // One BufferGeometry per evaluation (geometry.md#worker-and-renderer); replaced ones are disposed.
   const geometry = useMemo(() => {
-    const b = expandMesh(mesh)
+    const b = expanded(mesh)
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(b.positions, 3))
     g.setAttribute('normal', new BufferAttribute(b.normals, 3))
@@ -544,7 +569,11 @@ function PartMesh({
   }, [mesh])
   useEffect(() => () => geometry.dispose(), [geometry])
 
-  const edges = useMemo(() => new EdgesGeometry(geometry, CREASE_ANGLE_DEG), [geometry])
+  const edges = useMemo(() => {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(featureEdges(mesh, geometry), 3))
+    return g
+  }, [mesh, geometry])
   useEffect(() => () => edges.dispose(), [edges])
 
   // the surface colours, and over them the compare map (DF60 P5) fading in with each result

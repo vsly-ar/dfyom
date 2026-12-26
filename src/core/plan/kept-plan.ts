@@ -15,8 +15,11 @@ import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 
-/** Loaded plans held: the shown plan and its baseline, each with and without its views, twice. */
-export const KEPT_PLANS = 8
+/**
+ * Loaded plans held: the shown plan and its baseline, each with and without its views, and the
+ * roughing trials of both (rough-suggestion.ts), twice.
+ */
+export const KEPT_PLANS = 16
 
 const views = new WeakSet<PlanDTO>()
 
@@ -37,6 +40,14 @@ interface Entry {
 /** Most recently used first. */
 let kept: readonly Entry[] = []
 const settled = new WeakSet<LoadedPlan>()
+
+/** Plans as `loadPlanDTO` made them: their models follow from their record alone. */
+const loaded = new WeakSet<LoadedPlan>()
+export const markLoaded = (plan: LoadedPlan): LoadedPlan => (loaded.add(plan), plan)
+export const isLoaded = (plan: LoadedPlan): boolean => loaded.has(plan)
+
+/** `plan`, a view of a settled plan that its maker keeps, is as settled (unheld.ts). */
+export const settleLoaded = (plan: LoadedPlan): void => void settled.add(plan)
 
 /** The code-level flag the derived values of a loaded plan read (tests switch it). */
 const keyOf = (units: string): string => `${units}:${regionStackFlag.bands}`

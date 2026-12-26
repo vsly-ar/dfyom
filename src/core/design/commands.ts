@@ -87,7 +87,8 @@ import { carryReferences } from './reference-follow'
 import { frameBox } from './workpiece'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
-import { baseOf } from './frozen-memo'
+import { baseOf, isFrozenRecord } from './frozen-memo'
+import { keepUnlessTrapped } from '../geometry/2d/traps'
 import { VariableTable } from './variables'
 import {
   AnchorDtoSchema,
@@ -3352,6 +3353,39 @@ function choosesAgain(
   return out
 }
 
+interface KeptWarnings {
+  readonly doc: ProjectDoc
+  readonly from: readonly unknown[]
+  readonly warnings: ReturnType<typeof partWarnings>
+}
+let keptWarnings: readonly KeptWarnings[] = []
+/** Parts held: an open project's few, and those of the last undo. */
+const KEPT_WARNINGS = 8
+
+/**
+ * DF1260: a part's own checks, kept while nothing of the document but its plans changes: every
+ * Apply after a plan edit asks for them. Only for a committed document, whose records never change.
+ */
+function keptBesidePlans(
+  doc: ProjectDoc,
+  from: readonly unknown[],
+  port: Region2dPort | undefined,
+  compute: () => KeptWarnings['warnings'],
+): KeptWarnings['warnings'] {
+  if (!isFrozenRecord(doc)) return compute()
+  const fields = (Object.keys(doc) as (keyof ProjectDoc)[]).filter((k) => k !== 'plans')
+  const known = keptWarnings.find(
+    (k) =>
+      fields.every((f) => k.doc[f] === doc[f]) &&
+      Object.keys(k.doc).length === Object.keys(doc).length &&
+      k.from.every((x, i) => x === from[i]),
+  )
+  if (known !== undefined) return known.warnings
+  return keepUnlessTrapped(port, compute, (warnings) => {
+    keptWarnings = [{ doc, from, warnings }, ...keptWarnings].slice(0, KEPT_WARNINGS)
+  })
+}
+
 const warningList = defineQuery({
   name: 'design.warning.list',
   summary:
@@ -3385,16 +3419,20 @@ const warningList = defineQuery({
     const { part, stock, units, features, dto, neighbours } = loaded.unwrap()
     const state = ctx.services.evaluations?.state(doc, args.partId) ?? { status: 'pending' }
     const again = choosesAgain(doc.parts[args.partId]!, args.partId, ctx.apply?.pending() ?? [])
-    return partWarnings(
-      part,
-      stock,
-      units,
-      libraryTools(library),
-      doc.snapshots,
-      ctx.services.region2d,
-      features,
-      dto.shapes,
-      neighbours,
+    const port = ctx.services.region2d
+    const from = [args.partId, library, library.version, port]
+    return keptBesidePlans(doc, from, port, () =>
+      partWarnings(
+        part,
+        stock,
+        units,
+        libraryTools(library),
+        doc.snapshots,
+        port,
+        features,
+        dto.shapes,
+        neighbours,
+      ),
     )
       .map((warnings) => {
         const r = warningsWithEvaluation(doc, args.partId, warnings, state)

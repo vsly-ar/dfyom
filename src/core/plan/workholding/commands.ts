@@ -649,11 +649,10 @@ export const workholdingSet = defineCommand({
     const plan = loaded.unwrap()
     const h = setupWorkholding(after, plan)
     const copies = plainCopy(draft.plans[args.planId]!.snapshots) as PlanDTO['snapshots']
-    const updated = {
-      ...plan,
-      dto: { ...plan.dto, snapshots: copies },
-      setups: plan.setups.map((s) => (s.id === after.id ? after : s)),
-    }
+    // read from the plain document, so that what no clamp changes is found again (unheld.ts)
+    const edited = baseOf(draft as ProjectDoc)
+    const updated = loadPlanDTO(edited.plans[args.planId]!, units, where)
+    if (updated.isErr()) return updated
     return Ok({
       items: h.items.map((i) => {
         const prisms = h.prisms.filter((p) => p.itemId === i.id)
@@ -681,12 +680,13 @@ export const workholdingSet = defineCommand({
       clearanceHeight: projectLength(h.clearance, units),
       // DF90: the export's move check on the toolpaths still current (a profile or drilling does
       // not depend on the items; a facing or pocket keeps out of them and regenerates)
-      ...setFindings(baseOf(draft as ProjectDoc), updated, after, ctx.services),
+      ...setFindings(edited, updated.unwrap(), after, ctx.services),
     })
   },
 })
 
-const plainCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+/** A draft is read as its plain record first: writing it through its proxies takes many times longer. */
+const plainCopy = <T>(v: T): T => JSON.parse(JSON.stringify(baseOf(v))) as T
 
 /** The set result's findings of `setup` and the operations whose moves wait for toolpaths. */
 function setFindings(
