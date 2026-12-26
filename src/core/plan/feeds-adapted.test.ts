@@ -191,7 +191,9 @@ describe('resolveFeeds: recommended presets adapted to the plan machine (DF139 A
     const r = resolveFeeds(x3Input(t, { overrides: { stepdown: ap } }))
     expect(r.fields.stepdown.unwrap().source).toBe('override')
     const w = r.warnings.find((x) => x.code === 'feeds.powerExceeded')
-    expect(w?.message).toBe('Cutting power exceeds the spindle: reduce stepdown, stepover or feed.')
+    expect(w?.message).toMatch(
+      /^Cutting power exceeds the spindle by \d+ %: reduce stepdown, stepover or feed\.$/,
+    )
   })
 
   it('power above the budget at the chip-load floor keeps a warning that says so', () => {
@@ -204,7 +206,9 @@ describe('resolveFeeds: recommended presets adapted to the plan machine (DF139 A
     expect(r.fields.feedRate.unwrap()).toEqual({ value: 2743, unit: 'mm/min', source: 'preset' })
     const w = r.warnings.filter((x) => x.code === 'feeds.powerExceeded')
     expect(w.map((x) => x.message)).toEqual([
-      'Cutting power exceeds the spindle even with the preset adapted: use a smaller tool or a shallower cut.',
+      expect.stringMatching(
+        /^Cutting power exceeds the spindle (by \d+ %|[\d.]+ times) even with the preset adapted: use a smaller tool or a shallower cut\.$/,
+      ),
     ])
   })
 

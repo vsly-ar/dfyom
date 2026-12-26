@@ -165,6 +165,8 @@ export const PLAN_WARNING_CODES = [
   'feeds.noData',
   'feeds.manyFlutes',
   'feeds.lockInactive',
+  // SF4: docs/architecture/feeds-speeds.md#entered-values-far-above-the-suggestion-sf4
+  'feeds.farAbove',
 ] as const
 export type PlanWarningCode = (typeof PLAN_WARNING_CODES)[number]
 

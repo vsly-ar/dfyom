@@ -1157,6 +1157,10 @@ export const loadLimit = (row: MaterialRow): number =>
 const speedPos = (c: Ctx): number =>
   c.row.chart === 'machining' ? 1 : RIGIDITY_FACTORS[c.rigidity].rangePos
 
+/** SF4: how far a value is over its limit, in words: "by 20 %", from twice the limit "7.1 times". */
+export const overBy = (ratio: number): string =>
+  ratio < 2 ? `by ${Math.max(1, Math.round((ratio - 1) * 100))} %` : `${ratio.toFixed(1)} times`
+
 /** `feeds.powerExceeded` params: Pc and the power allowed (and the load limit when below 1). */
 const powerParams = (row: MaterialRow, pc: number, budget: number): Record<string, number> =>
   loadLimit(row) < 1
@@ -1759,12 +1763,12 @@ function chipLoadWarnings(
       isDrill
         ? warn(
             'feeds.chipLoadHigh',
-            'Feed per revolution is above the data maximum: the drill may break.',
+            `Feed per revolution exceeds the data maximum ${overBy(actual / range.max)}: the drill may break.`,
             { feedPerRev: actual, maximum: range.max },
           )
         : warn(
             'feeds.chipLoadHigh',
-            'Chips are thicker than the data maximum: the tool may break or chatter.',
+            `Chip load exceeds the data maximum ${overBy(actual / range.max)}: the tool may break or chatter.`,
             { chipLoad: actual, maximum: range.max },
           ),
     ]
@@ -1808,6 +1812,8 @@ export const plungedEdge = (e: Engagement): number | undefined =>
 /** A final-value warning on the field to change. */
 export interface CheckWarning extends CuttingWarning {
   readonly field: 'feedRate' | 'stepdown' | 'plungeRate'
+  /** SF4 `powerFarExceeded`: over twice the available power; else the code is the rule. */
+  readonly rule?: string
 }
 
 /**
@@ -1924,11 +1930,13 @@ export function checkCutting(
       out.push({
         ...warn(
           'feeds.powerExceeded',
-          m.plunged
-            ? `Cutting power exceeds ${spindleWords(m.row)}: reduce the plunge rate.`
-            : `Cutting power exceeds ${spindleWords(m.row)}: reduce stepdown, stepover or feed.`,
+          `Cutting power exceeds ${spindleWords(m.row)} ${overBy(pc / budget)}: ${
+            pc > 2 * budget ? 'the spindle stalls or the tool breaks. Reduce' : 'reduce'
+          } ${m.plunged ? 'the plunge rate' : 'stepdown, stepover or feed'}.`,
           powerParams(m.row, pc, budget),
         ),
+        // SF4: a finding of its own, so a dismissed small excess does not hide a large one
+        ...(pc > 2 * budget ? { rule: 'powerFarExceeded' } : {}),
         field: m.plunged ? 'plungeRate' : m.fixedAp === undefined ? 'stepdown' : 'feedRate',
       })
   })

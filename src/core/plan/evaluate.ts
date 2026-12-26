@@ -33,6 +33,7 @@ import {
 } from './checks'
 import {
   calculatorNoData,
+  farAbove,
   FEED_FIELD_LABEL,
   pickPreset,
   resolvePassFeeds,
@@ -100,6 +101,7 @@ import {
   type OperationSettings,
 } from './passes/persisted'
 import {
+  defaultHelixPitch,
   materialBelow,
   METALS,
   peckedBore,
@@ -974,6 +976,18 @@ function evaluated(
     const f = shankFinding(t, h)
     if (f !== undefined) push(f, 'plan.holder.shankTooLarge', 'warning')
   })
+  // SF4: an entered helix pitch (or a pecked bore's peck) against the one it replaces
+  const pitch =
+    strategy.kind === 'drilling' && strategy.cycle === 'helix' && t.type !== 'drill'
+      ? farAbove('helixPitch', strategy.helixPitch, defaultHelixPitch(sctx, t.diameter.canonical))
+      : undefined
+  if (pitch !== undefined)
+    findings.push({
+      ...pitch,
+      planOperationId: op.id,
+      field: 'strategy.helixPitch',
+      rule: pitch.code,
+    })
   for (const w of feeds.warnings) {
     findings.push({
       code: w.code,
