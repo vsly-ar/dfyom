@@ -109,10 +109,10 @@ test('clones mirror: a linear row, then Mirror about the part’s centre in X @d
   // the viewport: the mirror line's label and the mirrored instances' markers
   await expect(page.locator('[data-mirror-line]')).toHaveText('Mirror · part centre')
   await expect(
-    page.getByRole('button', { name: /^Clone 3 at u 70\.00 mm, v 30\.00 mm$/ }),
+    page.getByRole('button', { name: /^Clone 3 at u 62\.00 mm, v 30\.00 mm$/ }),
   ).toBeVisible()
   await expect(
-    page.getByRole('button', { name: /^Clone 4 at u 55\.00 mm, v 30\.00 mm$/ }),
+    page.getByRole('button', { name: /^Clone 4 at u 47\.00 mm, v 30\.00 mm$/ }),
   ).toBeVisible()
   await inspector.getByRole('button', { name: /^Row 2: Mirror/ }).click()
   await expect(inspector.getByRole('combobox', { name: 'About' })).toBeVisible()
@@ -124,7 +124,7 @@ test('clones mirror: a linear row, then Mirror about the part’s centre in X @d
   await expect(flip).not.toBeChecked()
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 on the line · 0 skipped')
   await expect(
-    page.getByRole('button', { name: /^Clone 3 at u 70\.00 mm, v 30\.00 mm$/ }),
+    page.getByRole('button', { name: /^Clone 3 at u 62\.00 mm, v 30\.00 mm$/ }),
   ).toBeVisible()
   await shoot(page, 'fl3-flip-off')
   await flip.click()
@@ -138,7 +138,7 @@ test('clones mirror: a linear row, then Mirror about the part’s centre in X @d
   await expect(instances.getByRole('button', { name: 'Clone 3, mirrored' })).toBeVisible()
   await instances.getByRole('button', { name: 'Clone 4, mirrored' }).click()
   await expect(inspector.getByText('Clone 4 of Pocket 1 clones')).toBeVisible()
-  await expect(inspector.getByText('u 55.00 mm, v 30.00 mm')).toBeVisible()
+  await expect(inspector.getByText('u 47.00 mm, v 30.00 mm')).toBeVisible()
   await expect(inspector.getByText('In u (+X)')).toBeVisible()
   await shoot(page, 'm2-instance')
 

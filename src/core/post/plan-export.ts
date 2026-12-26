@@ -2220,7 +2220,7 @@ const ProgramStatsSchema = z.object({
 /**
  * SF1: the note on an exported file with a `G53` lift: another sender runs it on a machine that
  * was not homed too. DFYOM's own runs are homed.
- * Doc: docs/architecture/grbl.md#tool-change-position-hardening-df166
+ * Doc: docs/architecture/grbl.md#tool-change-position-hardening-df169
  */
 const HOMING_NOTE =
   'The program lifts in machine coordinates at each stop. Home the machine before running it in another sender: unhomed, the lift can go down into the stock.'

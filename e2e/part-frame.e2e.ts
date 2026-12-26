@@ -1,5 +1,5 @@
 // Stock and part PF2 in the built app, hidden like every window: a new part in the Stock dialog
-// starts 5 mm in from each side of its stock (PFQ4); shrunk there to 60 × 40 at a corner; a hole
+// starts 9 mm in from each side of its stock (UXD-10); shrunk there to 60 × 40 at a corner; a hole
 // drilled at (10, 10) from part zero. In the Top view, with the part itself selected, its move
 // grip drags the frame across the stock: one undo step, the hole follows it in stock coordinates
 // (`design.measure`), its stored centre stays (10, 10). The navigator names the part's size.
