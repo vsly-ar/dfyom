@@ -35,6 +35,7 @@
     "lint": "node scripts/eslint.mjs",
     "lint:fix": "node scripts/eslint.mjs --fix",
     "check": "node scripts/check.mjs",
+    "queued": "node scripts/queued.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "icon": "node scripts/app-icon.mjs"
   },
