@@ -4,7 +4,7 @@
  * floor inset by the tool radius, the floor's fillet and the boundary offset (a pocket: the tool
  * never touches a wall), a faced area inset by the contact radius at the max depth and the
  * boundary offset (the strokes stay off the stock's edges) and, beside a region, off what stands
- * higher (`closedAround`, DF1450); workholding kept out as a facing's.
+ * higher (`closedAround`, DF1450); workholding kept out by the tool's whole width (DF1465).
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14 (PW15: the new patterns' keys)
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
@@ -14,7 +14,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import type { SurfaceFinishGeometry } from '../../geometry/model'
 import type { DerivedPass, DecorType, PassOfType } from '../../plan/passes/model'
 import { contactRadius } from '../decorative'
-import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
+import { facingRegion, keepOutRegion, overKeepOut, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { faceAngleOf, faceVectorOf } from '../wcs'
 import { cutting, WHERE, type RequestContext } from './context'
@@ -104,8 +104,9 @@ export function decorRequest(
       data: { planOperationId: ctx.id },
     })
   if (material.isErr()) return Err(material.unwrapErr())
-  // WH-D: around workholding, the area keeps out of the clamps as a facing's does; DF1359: a
-  // surface finish's by the tool's whole width (`clearOf`), and names what stays bare
+  // WH-D: around workholding, the area keeps out of the clamps; DF1359, DF1465: on a face, whose
+  // inset is only the tool's contact, by the tool's whole width (`clearOf`, `offClamps`); a
+  // surface finish names what stays bare
   const kept =
     input.keepOut === undefined
       ? Ok(undefined)
@@ -113,8 +114,15 @@ export function decorRequest(
   if (kept.isErr()) return Err(kept.unwrapErr())
   const finish = op.kind === 'surfaceFinish'
   const around = kept.unwrap()
-  const inside = port.offset(finish || !around ? material.unwrap() : around.region, inset)
-  const area =
+  const pocket = op.kind === 'pocket' && around !== undefined
+  const inside = port.offset(pocket ? around.region : material.unwrap(), inset)
+  const offClamps = (r: Region): AppResult<Region> => {
+    if (op.kind !== 'facing' || input.keepOut === undefined) return Ok(r)
+    return overKeepOut(port, input.keepOut, surface - s.depthMax, tool.diameter / 2, wcs).andThen(
+      (zone) => (zone === undefined ? Ok(r) : port.difference(r, zone)),
+    )
+  }
+  const open =
     op.kind === 'surfaceFinish'
       ? inside.andThen((r) => clearOf(ctx, port, op, material.unwrap(), surface - s.depthMax, r))
       : op.kind === 'facing' && op.region !== undefined
@@ -125,6 +133,7 @@ export function decorRequest(
             ),
           )
         : inside
+  const area = open.andThen(offClamps)
   if (area.isErr()) return Err(area.unwrapErr())
   // DF671: angles from X and the centre's X/Y offset are the machine's; the generator works in
   // the face frame, which the setup's turn takes onto the machine

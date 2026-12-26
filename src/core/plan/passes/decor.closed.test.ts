@@ -18,7 +18,11 @@ beforeAll(async () => {
 type At = readonly [u: number, v: number, length: number, width: number]
 
 /** Facings (centre, size, depth; the stock is 80 × 50 × 20), the first with a pass of `type`. */
-async function faced(list: readonly { at: At; depth: string }[], type = 'texture') {
+async function faced(
+  list: readonly { at: At; depth: string }[],
+  type = 'texture',
+  items: readonly object[] = [],
+) {
   const p = await sloped([], [ball('6')], async (s) => {
     for (const { at, depth } of list)
       await s.run('design.facing.add', {
@@ -29,6 +33,13 @@ async function faced(list: readonly { at: At; depth: string }[], type = 'texture
   })
   const op = p.ops().find((o) => o.designOperationIds.includes('facing1'))!.id
   await p.update(op, { passes: [{ type }] })
+  if (items.length > 0)
+    await p.s.run('plan.workholding.set', {
+      planId: p.planId,
+      setupId: p.s.plan(p.planId).setups[0]!.id,
+      margin: '3',
+      items,
+    })
   const app = overcutApp(p.s.d.doc, p.s.library, p.planId)
   const { failed, overcuts } = await app.generate()
   expect(failed).toEqual([])
@@ -44,7 +55,13 @@ async function faced(list: readonly { at: At; depth: string }[], type = 'texture
     Math.min(...cuts.map((c) => c[k])),
     Math.max(...cuts.map((c) => c[k])),
   ]
-  return { overcuts: overcuts.map((o) => o.message), u: range(0), v: range(1) }
+  const { warnings } = p.s.query('plan.warning.list', { planId: p.planId }) as {
+    warnings: { code: string; planOperationId?: string; message: string }[]
+  }
+  const collisions = warnings.filter(
+    (w) => w.code === 'plan.workholding.collision' && w.planOperationId === op,
+  )
+  return { collisions, cuts, overcuts: overcuts.map((o) => o.message), u: range(0), v: range(1) }
 }
 
 describe('a decorative pass on a region facing (DF1450)', () => {
@@ -57,6 +74,25 @@ describe('a decorative pass on a region facing (DF1450)', () => {
       expect(r.v[0]).toBeGreaterThanOrEqual(13 - 1e-6)
       expect(r.v[1]).toBeLessThanOrEqual(37 + 1e-6)
     })
+
+  it('DF1465: keeps the whole tool, not only its contact, off a clamp on the faced top', async () => {
+    const block = {
+      kind: 'block',
+      name: 'Stop',
+      center: ['8', '25'],
+      length: '16',
+      width: '50',
+      bottom: '0',
+      top: '6',
+    }
+    const r = await faced([{ at: [40, 25, 80, 50], depth: '1' }], 'texture', [block])
+    expect(r.collisions).toEqual([])
+    // the block ends at 16; 3 mm of margin and the ball's radius of 3
+    expect(r.u[0]).toBeGreaterThanOrEqual(22 - 0.02)
+    expect(r.u[0]).toBeLessThan(24)
+    // the free edges as before: only the contact stays inside
+    expect(r.u[1]).toBeGreaterThan(77.5)
+  })
 
   it('reaches the stock’s edge and a deeper floor as before', async () => {
     // walls right and behind; the stock's edge in front; a deeper floor at the left

@@ -168,6 +168,12 @@ Found with DF1462 (2026-12-26). A cut up to one slot width inside the frame of a
 
 Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#a-cut-on-a-face-into-another-part-df1462)
 
+### DF1471
+
+Found with UXP3 (2026-12-26). The warning asks for tabs, which are set in Design; a button that opens the Hold group of the outline there would save the search.
+
+Doc: [workholding.md](../../modes/workholding.md#held-pieces-and-screws-in-the-part-w5)
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

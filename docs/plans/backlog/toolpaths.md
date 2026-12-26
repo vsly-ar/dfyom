@@ -234,12 +234,6 @@ Found with DF1455 (2026-12-26): 6.3 mm deep, about 0.8 mm wide (width calculated
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
-### DF1465
-
-Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
 ### DF1468
 
 Measured with DF1436 (2026-12-26): the material check of 50 pockets takes 10.6 instead of 4.8 s when all are deeper than 3 mm flutes, 3.1 instead of 2.3 s for 30 pockets deeper than 6 mm flutes.
