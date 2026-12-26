@@ -308,8 +308,8 @@ export interface ResolvedFeeds {
   readonly finish: Option<FinishingFeed>
   /**
    * A helical bore's circles (DF166, F13): the feed programmed at the tool centre so the edge at
-   * the wall makes the planned chip. None for other operations, DF159 orbits (plunge-held) and
-   * plunges. Doc: docs/architecture/feeds-speeds.md#formulas
+   * the wall makes the planned chip. None for other operations and pecked bores.
+   * Doc: docs/architecture/feeds-speeds.md#formulas
    */
   readonly arc: Option<ArcFeed>
   /**
@@ -355,8 +355,8 @@ export interface ConcaveArcsFeed {
 }
 
 /**
- * The helix circles' feed of a bore of Ø `wall` (DF166): None when the circle is a DF159 orbit
- * (ρ < R/4, held by the plunge rate) or a plunge (ρ < `HELIX_MIN_RADIUS`).
+ * The helix circles' feed of a bore of Ø `wall` (DF166): None for a pecked bore
+ * (`helixPlunges`).
  */
 export function arcFeedOf(
   wall: number,

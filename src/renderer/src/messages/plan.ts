@@ -1869,7 +1869,7 @@ export const planMessages = {
           more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
         },
         helixPitch: {
-          what: 'Depth per turn when an end mill bores the hole on a helix.',
+          what: 'Depth per turn when an end mill bores the hole on a helix; the peck in a hole barely wider than the tool.',
           typical: 'The preset stepdown, else 0.25 × D (default): 1.5 mm on 6 mm',
           more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
         },

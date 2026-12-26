@@ -15,7 +15,7 @@ import { SPOT_ANGLE, spotDepth } from '../design/spot'
 import { edgeRunsOf } from './edge-runs'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
-import { helixDescent, helixPlunges } from '../toolpath/drilling'
+import { helixDescent } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
 import type { FlatWork } from '../feeds-speeds/flat-time'
 import type { SlopeWork } from '../feeds-speeds/slope-time'
@@ -99,7 +99,13 @@ import {
   targetOf,
   type OperationSettings,
 } from './passes/persisted'
-import { materialBelow, METALS, strategyIssues, type ResolvedStrategy } from './strategy'
+import {
+  materialBelow,
+  METALS,
+  peckedBore,
+  strategyIssues,
+  type ResolvedStrategy,
+} from './strategy'
 
 export type { EvaluatedOperation } from './operation-cut'
 
@@ -468,19 +474,12 @@ function evaluated(
       calculatorNoData({ kind, tool: t, materialClass, machine }, data).isNone(),
     )
   const preset: Option<CuttingPreset> = autoOn ? None : named
-  // DF166 R2: auto mode on a metal row caps the default helix pitch, unless every hole plunges
-  // (DF159 orbits: the end face cuts, held by the plunge rate)
+  // DF166 R2: auto mode on a metal row caps the default helix pitch; TP1: a bore that is pecked
+  // has its peck capped with a preset too (its stepdown is for a cut that clears its chips)
   const pitchCap: Option<number> =
-    autoOn && kind === 'drilling'
+    kind === 'drilling'
       ? tool
-          .filter((t) =>
-            ops.some(
-              (o) =>
-                t.type !== 'chamferMill' &&
-                o.kind === 'drilling' &&
-                !helixPlunges(o.diameter.canonical, t.diameter.canonical),
-            ),
-          )
+          .filter((t) => t.type !== 'chamferMill' && (autoOn || peckedBore(ops, t)))
           .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
       : None
   const cut = operationCut(plan, op, base, tool, wallsPort, { preset, helixPitchCap: pitchCap })

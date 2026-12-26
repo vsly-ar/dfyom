@@ -4,7 +4,7 @@ import { offsetContour } from '../geometry/contour'
 import { CHORD_TOLERANCE, type AnalyticContour as Contour } from '../geometry/model'
 import type { PocketOperation, ToolpathTool } from './model'
 import { generatePocket, inradius, ringOffsets } from './pocket'
-import { bullNose, endMill, pocketInput } from './testing/fixtures'
+import { bullNose, endMill, HEIGHTS, pocketInput } from './testing/fixtures'
 import { Heightmap, insideDistance, samples, steps } from './testing/oracles'
 import { reachSurface, toolProfile } from './tool-profile'
 import { expectToolpathGolden } from './testing/golden'
@@ -119,6 +119,35 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
 }
 
 describe('generatePocket', () => {
+  // Doc: docs/modes/plan-v0.1.md#a-bore-barely-wider-than-its-tool-tp1
+  it.each([
+    [{ kind: 'circle', radius: 3.025 } as const, 0.2],
+    [{ kind: 'circle', radius: 3.2 } as const, 0.2],
+    [{ kind: 'circle', radius: 3.2 } as const, 0],
+    [rect(6.4, 7, 3.1), 0.2],
+  ])('TP1: %o barely wider than the tool lifts out between its levels', (contour, allowance) => {
+    const base = pocketInput(stock, pocket(contour, 8), endMill(6))
+    const tp = generatePocket({
+      ...base,
+      strategy: { ...base.strategy, finishAllowance: allowance },
+    }).unwrap()
+    let floor = 0
+    let low = 0
+    const bites: number[] = []
+    for (const m of tp.passes.filter((p) => p.kind === 'rough').flatMap((p) => p.moves)) {
+      if (!('to' in m)) continue
+      const z = m.to[2]
+      if (m.kind === 'rapid' && z < 0) expect(z).toBeGreaterThanOrEqual(low + 0.5 - 1e-9)
+      if (z >= HEIGHTS.retractHeight - 1e-9 && low < floor) {
+        bites.push(floor - low)
+        floor = low
+      }
+      low = Math.min(low, z)
+    }
+    expect(floor).toBeCloseTo(-8, 9)
+    expect(Math.max(...bites)).toBeLessThanOrEqual(base.cutting.stepdown + 1e-9)
+  })
+
   it('golden: circle, helix entry, finishing pass', async () => {
     const input = pocketInput(stock, pocket({ kind: 'circle', radius: 8 }, 3), endMill(6))
     await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-circle-helix.txt')

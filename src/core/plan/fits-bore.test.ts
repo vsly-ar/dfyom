@@ -221,7 +221,10 @@ describe('the walls pass of a bore', () => {
     expect(f?.params).toMatchObject({ allowance: 0.2 })
     expect((f?.params as { lap: number }).lap).toBeCloseTo(0.105, 9)
     const tp = toolpath(s, planId, opId)
-    expect(Math.max(...fedPoints(tp, 'rough').map(radius))).toBeCloseTo(0, 9)
+    // TP1: it pecks down the axis, and no lap opens the bore before the walls pass
+    const rough = tp.passes.filter((p) => p.kind === 'rough').flatMap((p) => p.moves)
+    expect(rough.map((m) => m.kind)).toContain('drill')
+    expect(fedPoints(tp, 'rough')).toEqual([])
     for (const w of lapWall(tp, 6)) expect(Math.abs(w - 6.21)).toBeLessThanOrEqual(0.001)
   })
 })
