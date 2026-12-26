@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-11-16
 
 ## Context
 
-[Principle 1](../principles.md#1-llm-first) requires that everything a user can do, an agent can do too: headless, from multiple instances, and while observing a user's actions in a visible window. Wiring UI handlers, agent tools and CLI commands separately would let them drift apart and would make undo/redo, action logging and permission checks inconsistent.
+[Principle 2](../principles.md#2-llm-first) requires that everything a user can do, an agent can do too: headless, from multiple instances, and while observing a user's actions in a visible window. Wiring UI handlers, agent tools and CLI commands separately would let them drift apart and would make undo/redo, action logging and permission checks inconsistent.
 
 ## Decision
 

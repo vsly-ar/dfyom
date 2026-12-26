@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-11-16
 
 ## Context
 
-Data enters the app from files, IPC, agent tool calls and external devices. Casting it (`raw as Dto`) would let malformed data reach models and fail in confusing ways. Model invariants ([ADR 0002](0002-oxide-ts-result-option.md)) check domain rules but assume correctly typed input. The LLM-first agent API ([principles.md §1](../principles.md#1-llm-first)) also needs JSON Schemas describing every command's arguments.
+Data enters the app from files, IPC, agent tool calls and external devices. Casting it (`raw as Dto`) would let malformed data reach models and fail in confusing ways. Model invariants ([ADR 0002](0002-oxide-ts-result-option.md)) check domain rules but assume correctly typed input. The LLM-first agent API ([principles.md §2](../principles.md#2-llm-first)) also needs JSON Schemas describing every command's arguments.
 
 ## Decision
 

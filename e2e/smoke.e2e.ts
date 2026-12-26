@@ -9,7 +9,14 @@ import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { answerMessageBoxes, askedMessageBoxes, expect, launchApp, test } from './app.fixture'
+import {
+  answerMessageBoxes,
+  askedMessageBoxes,
+  builtVersion,
+  expect,
+  launchApp,
+  test,
+} from './app.fixture'
 import type { Page } from '@playwright/test'
 
 /** One call through the window's bridge, as the UI makes it (docs/architecture/llm-api.md). */
@@ -190,9 +197,9 @@ test('the shell switches the three modes and applies the theme setting @shell @d
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
-  // DF962: the real version, also in the packaged app
+  // DF962: the real version, also in the packaged app, with its commit (versioning.md)
   const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string }
-  await expect(settings.locator('[data-app-version]')).toHaveText(`DFYOM ${version}`)
+  await expect(settings.locator('[data-app-version]')).toHaveText(builtVersion(version, 'DFYOM '))
   await settings.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   // the tokens follow: Jet background

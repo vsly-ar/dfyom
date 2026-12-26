@@ -2,7 +2,7 @@
 
 Status: implemented (locked inputs and final-value check: task 3.14; chamfer mills F10: v0.4 task C1; tapered ball end mills F11: hardening DF124 T2; hobby metal cutting: hardening DF131; recommended presets on the plan machine: hardening DF139; plunged chamfers F12: hardening DF141; small-tool bores F13: hardening DF166; wall corner engagement: hardening DF241; feed by engagement: hardening DF165; tool max feed: hardening DF860) · Code: [`src/core/feeds-speeds/`](../../src/core/feeds-speeds/suggest.ts) · Used by: [plan-v0.1.md](../modes/plan-v0.1.md#feeds-and-speeds) · Presets: [library.md](library.md#feeds-and-speeds-presets) · Values: [quantities.md](quantities.md) · Terms: [glossary.md](../glossary.md) · Task: [v0.1 plan](../plans/v0.1.md) 1.15 (code: 2.12)
 
-The calculator recommends the feeds of a plan operation in [auto mode](../modes/plan-v0.1.md#locks-and-auto-mode) (entered value → **calculator** → strategy fallback; outside auto mode a tool preset gives fixed values). It suggests `spindleSpeed`, `feedRate`, `plungeRate`, `stepdown` and `stepover` for one plan operation from the tool, the stock's material class, the strategy's engagement and the machine, and explains every number ([principles §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
+The calculator recommends the feeds of a plan operation in [auto mode](../modes/plan-v0.1.md#locks-and-auto-mode) (entered value → **calculator** → strategy fallback; outside auto mode a tool preset gives fixed values). It suggests `spindleSpeed`, `feedRate`, `plungeRate`, `stepdown` and `stepover` for one plan operation from the tool, the stock's material class, the strategy's engagement and the machine, and explains every number ([principles §6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical)).
 
 ## Formulas
 
@@ -823,7 +823,7 @@ helixPitchCap(input): Option<number> // DF166 R2: 2 × the slot stepdown on a me
 ```
 
 - `CuttingInput = { tool, materialClass, engagement, machine: Option<MachineLimits>, locked?, stickout? }` (`stickout` since [DF877](#long-stickout-hardening-df877-df884)) with `engagement` `slot {}`, `stepover { ae }` (the strategy's stepover), `helix { ap }` (pitch), `drill {}`, (v0.4) `chamfer { depth, plunge?: { edgeDiameter } }` (`plunge` since DF141) or (DF124) `taper { depth }`. Inputs are already-valid models, so the function cannot fail; unsupported combinations return `None` fields with `feeds.noData`.
-- Query `feedsSpeeds.suggest { toolLibraryItemId, materialClass, engagement, locked?: { spindleSpeed?, feedRate?, stepdown?, stepover? }, machineLibraryItemId? }` exposes it to MCP/CLI ([LLM-first](../principles.md#1-llm-first)) for "what-if" use outside a plan.
+- Query `feedsSpeeds.suggest { toolLibraryItemId, materialClass, engagement, locked?: { spindleSpeed?, feedRate?, stepdown?, stepover? }, machineLibraryItemId? }` exposes it to MCP/CLI ([LLM-first](../principles.md#2-llm-first)) for "what-if" use outside a plan.
 - Plan mode maps its strategy to `engagement` in `src/core/plan/feeds.ts` (resolution order and table above).
 
 ## Files

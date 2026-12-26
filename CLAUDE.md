@@ -22,5 +22,6 @@ Guidance for AI agents working in this repo. Keep it short; link to docs instead
 ## Commands
 
 - `npm run check` – typecheck + lint + format check + tests; run before committing (CI runs it too, see `docs/conventions/testing.md`).
+- `npm run queued -- <command>` – for every full suite (`npm run check`, `npm test`, `npm run e2e`) on a machine shared with other agents: waits its turn, blocks, prints a short result (`docs/conventions/testing.md#full-suites-one-at-a-time`).
 - `npm run dev` / `npm run build`.
-- Commits touching app code auto-bump the patch version via `.githooks/pre-commit` (`docs/conventions/versioning.md`); commits touching code run test tier T1 first (bypass `--no-verify`). `npm run test:plan` lists the tiers a change needs (`docs/conventions/testing.md#when-each-tier-runs`).
+- Commits touching code run test tier T1 first via `.githooks/pre-commit` (bypass `--no-verify`). No commit changes the version, only a release does; other builds show their commit (`docs/conventions/versioning.md`). `npm run test:plan` lists the tiers a change needs (`docs/conventions/testing.md#when-each-tier-runs`).

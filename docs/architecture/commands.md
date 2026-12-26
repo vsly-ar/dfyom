@@ -194,7 +194,7 @@ A script run by `execute` ([llm-api.md § Code mode](llm-api.md#amendment-code-m
 
 ## Action log
 
-Observable stream of everything dispatched, for attached agents ([principles §1](../principles.md#1-llm-first)), the UI history panel and tests.
+Observable stream of everything dispatched, for attached agents ([principles §2](../principles.md#2-llm-first)), the UI history panel and tests.
 
 ```ts
 // src/core/commands/action-log.ts

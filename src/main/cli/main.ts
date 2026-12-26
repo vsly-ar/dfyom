@@ -57,7 +57,15 @@ const VALUE_OPTIONS = new Set([
   '--tools',
   '--timeout',
 ])
-const FLAGS = new Set(['--json', '--no-save', '--confirm', '--no-wait', '--help', '--read'])
+const FLAGS = new Set([
+  '--json',
+  '--no-save',
+  '--confirm',
+  '--no-wait',
+  '--help',
+  '--version',
+  '--read',
+])
 /** Options whose value is optional: only `--x=v`, or `--x v` when `v` looks like one. */
 const OPTIONAL_VALUE: Record<string, RegExp> = {
   '--connect': /^[0-9A-Za-z][0-9A-Za-z-]{7,63}$/,
@@ -79,6 +87,7 @@ export const USAGE = `Usage:
   dfyom tools [--json] [<name>]
   dfyom api [<name>]
   dfyom help [<id>]
+  dfyom --version
 Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.
 With --project, a changed project is saved to its file at the end (no project.save needed);
 --no-save discards the changes and leaves the file as it was.`
@@ -138,6 +147,10 @@ export async function runCli(
   }
   const p = parsed.unwrap()
   const [command, ...rest] = p.positionals
+  if (p.opts.has('--version')) {
+    io.stdout.write(`${APP_VERSION}\n`)
+    return EXIT.ok
+  }
   if (command === undefined || p.opts.has('--help')) {
     io.stderr.write(`${USAGE}\n`)
     return command === undefined && !p.opts.has('--help') ? EXIT.input : EXIT.ok

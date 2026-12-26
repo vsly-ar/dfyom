@@ -1,6 +1,6 @@
 # 0003 – Automatic patch version bump on app-code commits
 
-Status: accepted · Date: 2026-11-16
+Status: superseded by [ADR 0025](0025-version-only-at-a-release.md) · Date: 2026-11-16
 
 ## Context
 

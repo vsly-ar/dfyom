@@ -10,6 +10,7 @@
 //   … --json                                    the plan as JSON, for tools
 //   … --has <step>                              exit 0 if the plan has the step, else print why not
 //                                               and exit 1 (2 on an error)
+//   … --docs-only                               exit 0 if only documents changed (CI), else 1
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
@@ -61,7 +62,7 @@ const IN_CHECK = ['format:check', 'docs-lint', 'lint']
 const TIERS = ['t1', 't2', 't3']
 const TIERS_E2E = [...TIERS, 'e2e']
 
-/** Scripts the build or packaging runs (`package`, `install:local`, `wasm:cavalier`): full T4. */
+/** Scripts the build or packaging runs (`build`, `package`, `install:local`, `wasm:cavalier`): full T4. */
 const BUILD_SCRIPTS = [
   'scripts/third-party-notices.mjs',
   'scripts/install-local.mjs',
@@ -69,6 +70,7 @@ const BUILD_SCRIPTS = [
   'scripts/smoke-packaged.mjs',
   'scripts/app-icon.mjs',
   'scripts/build-cavalier-wasm.mjs',
+  'scripts/build-version.ts',
 ]
 
 /** Repo-wide inputs: every tier and e2e. */
@@ -94,7 +96,7 @@ const isTest = (p) => /\.test\.[cm]?[jt]sx?$/.test(p)
 export const CATEGORIES = [
   {
     id: 'version',
-    label: 'version bump only',
+    label: 'version only',
     match: () => false, // assigned by `classify` from `versionOnly`
     steps: [],
   },
@@ -437,8 +439,8 @@ export function plan(paths, opts = {}) {
 }
 
 /**
- * Whether a package.json or package-lock.json changed only in its own version (the automatic
- * patch bump, docs/conventions/versioning.md), so it does not ask for every tier.
+ * Whether a package.json or package-lock.json changed only in its own version (a
+ * release, docs/conventions/versioning.md), so it does not ask for every tier.
  * @param {string} path
  * @param {string | null} before text at the base, null if new
  * @param {string | null} after text now, null if deleted
@@ -459,6 +461,19 @@ export function versionOnlyChange(path, before, after) {
   return a !== null && a === strip(after)
 }
 
+/**
+ * Whether the paths are documents alone, which no build or test reads but the docs lint: Markdown
+ * and pictures under docs/ and design/, Markdown at the top. Narrower than the `docs` category:
+ * the help articles under src/ ship in the app, and tests read some other files of docs/.
+ * @param {string[]} paths
+ */
+export function docsOnly(paths) {
+  return (
+    paths.length > 0 &&
+    paths.every((p) => /^(docs|design)\/.*\.(md|png)$/.test(p) || /^[^/]+\.md$/.test(p))
+  )
+}
+
 /** @param {string[]} argv */
 export function parseArgs(argv) {
   const opts = {
@@ -467,6 +482,7 @@ export function parseArgs(argv) {
     run: false,
     json: false,
     has: /** @type {string | null} */ (null),
+    docsOnly: false,
     help: false,
     paths: /** @type {string[]} */ ([]),
   }
@@ -475,6 +491,7 @@ export function parseArgs(argv) {
     if (a === '--staged') opts.staged = true
     else if (a === '--run') opts.run = true
     else if (a === '--json') opts.json = true
+    else if (a === '--docs-only') opts.docsOnly = true
     else if (a === '--help' || a === '-h') opts.help = true
     else if (a === '--since' || a === '--has') {
       const v = argv[++i]
@@ -518,7 +535,7 @@ export function format(p, source) {
     lines.push(`     ${s.reason}`)
   })
   if (!p.steps.some((s) => s.id === 't3')) {
-    lines.push('Merging or pushing to main still needs `npm run check`.')
+    lines.push('Before main moves the branch is green in CI, or `npm run check` passes.')
   }
   return lines.join('\n')
 }
@@ -631,6 +648,12 @@ async function main() {
   }
   process.chdir(git('rev-parse', '--show-toplevel').trim())
   const c = changes(opts)
+  if (opts.docsOnly) {
+    const only = docsOnly(c.paths)
+    console.log(only ? 'documents only' : 'more than documents')
+    process.exitCode = only ? 0 : 1
+    return
+  }
   const p = plan(c.paths, { deleted: c.deleted, versionOnly: c.versionOnly })
   if (opts.has) {
     if (p.steps.some((s) => s.id === opts.has)) return

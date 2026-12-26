@@ -154,7 +154,7 @@ export function programGenerator(appVersion: string | undefined): string {
 
 /**
  * gCode with its `Generator:` header line reduced to `DFYOM` (no version), so golden files stay
- * stable across version bumps (tests only compare programs this way).
+ * the same for every version and commit (tests only compare programs this way).
  */
 export function withoutAppVersion(gcode: string): string {
   return gcode.replace(/^\(Generator: DFYOM [^)]*\)$/m, `(Generator: ${PROGRAM_GENERATOR})`)

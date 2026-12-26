@@ -1,10 +1,8 @@
 #!/bin/sh
-# Pre-commit: tier T1 when the staged files touch code, then the automatic version bump.
-# T1: docs/conventions/testing.md#when-each-tier-runs; bump: docs/conventions/versioning.md.
-# Bypass both: git commit --no-verify. T1 only: SKIP_T1=1 git commit …
+# Pre-commit: tier T1 when the staged files touch code.
+# Doc: docs/conventions/testing.md#when-each-tier-runs.
+# Bypass: SKIP_T1=1 git commit …, or git commit --no-verify
 
-# T1 first: a failing T1 aborts the commit before the bump stages package.json, so the next
-# attempt does not bump twice.
 if [ "${SKIP_T1:-}" = "1" ]; then
   echo "[pre-commit] T1 skipped: SKIP_T1=1"
 elif [ ! -f scripts/test-plan.mjs ]; then
@@ -39,6 +37,3 @@ else
       ;;
   esac
 fi
-
-# Auto-bump the app version when app code is committed. See docs/conventions/versioning.md
-node scripts/bump-version.mjs || exit 1

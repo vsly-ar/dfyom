@@ -1,6 +1,6 @@
 # Logging
 
-Status: implemented · Principle: [principles.md §6](../principles.md#6-performance-and-stability) · Decision: [ADR 0009](../decisions/0009-pino-for-logging.md) · Errors: [boundaries.md](error-handling/boundaries.md#entry-points-ui-agent-cli-automation)
+Status: implemented · Principle: [principles.md §7](../principles.md#7-performance-and-stability) · Decision: [ADR 0009](../decisions/0009-pino-for-logging.md) · Errors: [boundaries.md](error-handling/boundaries.md#entry-points-ui-agent-cli-automation)
 
 Diagnostic logs for developers, support and agents debugging the app: structured JSON via **pino** (v10, MIT), one file per app instance, on by default at `info`.
 
@@ -35,7 +35,7 @@ pino's own fields (`level`, `time`, `msg`, `pid`) plus:
 | ---------- | --------------------------- | ------------------------------------------------------------------------------------------ |
 | `proc`     | Root logger of each process | `main`, `utility`, `renderer`, `worker`, `cli`                                             |
 | `instance` | Root logger                 | Instance id (same as in the [lock](../architecture/persistence.md#lock))                   |
-| `app`      | Root logger                 | App version                                                                                |
+| `app`      | Root logger                 | App version, [commit included](versioning.md)                                              |
 | `scope`    | `child({ scope })`          | `persist.save`, `commands.dispatcher`                                                      |
 | `win`      | Renderer root               | Window id                                                                                  |
 | `source`   | Dispatcher child            | `{ kind: 'agent', id: 'mcp-3' }` ([commands.md](../architecture/commands.md#stale-writes)) |

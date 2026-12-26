@@ -122,7 +122,7 @@ export interface Services {
    */
   readonly region2d?: Region2dPort
   /**
-   * The app's version (package.json at runtime), for the gCode header's `Generator:` line
+   * The app's version (`APP_VERSION`, src/shared/app-version.ts), for the gCode header's `Generator:` line
    * (docs/architecture/grbl.md#plan-export-command); absent (core tests) = `DFYOM` alone.
    */
   readonly appVersion?: string

@@ -1,6 +1,6 @@
 # Proposal: test tiers, faster checks, conditional skips
 
-Status: implemented (2026-12-10: TT0–TT8 done; the CI e2e job red on Linux is left to hardening DF437) · accepted (2026-12-09: the user accepted TQ1–TQ5 on the recommendations and asked for the implementation; the living plan of the test-tier work, this table owns the slices' status) · was draft (2026-12-09) · Convention: [testing.md](../conventions/testing.md) · Principle: [principles.md §2](../principles.md#2-testability)
+Status: implemented (2026-12-10: TT0–TT8 done; the CI e2e job red on Linux is left to hardening DF437) · accepted (2026-12-09: the user accepted TQ1–TQ5 on the recommendations and asked for the implementation; the living plan of the test-tier work, this table owns the slices' status) · was draft (2026-12-09) · Convention: [testing.md](../conventions/testing.md) · Principle: [principles.md §3](../principles.md#3-testability)
 
 Three goals: faster local testing; skipping blocks of tests where running them makes no sense; tiers with rules for when each runs. Tier 1 is the fastest, always runs and holds the low-level (core) tests.
 

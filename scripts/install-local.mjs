@@ -10,7 +10,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -58,7 +57,11 @@ renameSync(staging, TARGET)
 
 if (process.platform === 'linux') installDesktopEntry()
 
-const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+// what was built in, commit included (docs/conventions/versioning.md)
+const launcher = spawnSync(join(TARGET, app.resources, 'bin', 'dfyom'), ['--version'], {
+  encoding: 'utf8',
+})
+const version = launcher.status === 0 ? launcher.stdout.trim() : '(version unknown)'
 console.log(`install:local: DFYOM ${version} installed at ${TARGET}`)
 
 /**

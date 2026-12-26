@@ -42,7 +42,7 @@ Child issues come back as `chamfers.1.angleDeg`, `chamfers.1.sizeMm` – directl
 1. Form state holds **raw props** (strings/numbers as typed).
 2. On change (debounced) or submit: `Model.create(props)`.
 3. `Ok` → enable apply, render the live preview from the model.
-4. `Err` with `code === 'model.invariant'` → map `issues` by `path.join('.')` to field messages; use `params` for the recommended-range hint and the dynamic illustration ([principles.md §5](../../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
+4. `Err` with `code === 'model.invariant'` → map `issues` by `path.join('.')` to field messages; use `params` for the recommended-range hint and the dynamic illustration ([principles.md §6](../../principles.md#6-user-friendly-beginner-friendly-highly-graphical)).
 5. Any other code → generic error banner via the boundary reporter.
 
 The same `create()` serves the UI form, the agent API and file loading – there is one validation path.

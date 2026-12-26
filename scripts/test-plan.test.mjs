@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AREAS } from './e2e-areas.mjs'
 import {
   classify,
+  docsOnly,
   commandLine,
   format,
   importGraph,
@@ -207,6 +208,19 @@ describe('test-plan helpers', () => {
     const lock = (v) => JSON.stringify({ version: v, packages: { '': { version: v }, a: {} } })
     expect(versionOnlyChange('package-lock.json', lock('0.5.1'), lock('0.5.2'))).toBe(true)
     expect(versionOnlyChange('src/x.json', '{}', '{}')).toBe(false)
+  })
+
+  it('tells a change of documents only, for CI (DP12)', () => {
+    expect(docsOnly(['docs/plans/alpha.md', 'docs/images/run.png', 'CLAUDE.md'])).toBe(true)
+    // shipped in the app, or read by tests
+    for (const p of [
+      'src/core/help/articles/terms/web.md',
+      'docs/conventions/ui-design-system.html',
+      'docs/guides/assets/enclosure-sections.svg',
+      'package.json',
+    ])
+      expect(docsOnly(['docs/plans/alpha.md', p]), p).toBe(false)
+    expect(docsOnly([])).toBe(false)
   })
 
   it('parses the options', () => {

@@ -258,7 +258,7 @@ Per-kind, like operations, so each has a typed schema for agents ([commands.md ย
 ## UI (sketch)
 
 - **Navigator:** a feature row (feature icon, name, rolled-up warning badge) with its owned operations nested below, collapsed by default, as plan operations nest under setups ([ui.md ยง Design and plan controls (v0.2)](../conventions/ui.md#design-and-plan-controls-v02)). "Add operation" becomes "Add" with two groups: Operations and Features.
-- **Feature inspector:** its parameters with dynamic illustrations ([principle 5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical): a counterbore section drawn with the entered sizes, a bolt circle preview). Selecting an owned operation shows its fields read-only with "Edited through Hole 1" (a link), except its tool field; it has no remove action of its own.
+- **Feature inspector:** its parameters with dynamic illustrations ([principle 6](../principles.md#6-user-friendly-beginner-friendly-highly-graphical): a counterbore section drawn with the entered sizes, a bolt circle preview). Selecting an owned operation shows its fields read-only with "Edited through Hole 1" (a link), except its tool field; it has no remove action of its own.
 - **Viewport:** selecting a feature highlights all owned operations; clicking a surface selects the owned operation, a second click (or the breadcrumb) its feature.
 
 ## Implementation (F1)

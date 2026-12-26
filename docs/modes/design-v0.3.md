@@ -222,7 +222,7 @@ Names per [commands.md § Naming](../architecture/commands.md#naming); `document
 | `design.<pocket\|profile>.add/update`             | as v0.2, plus `shape: { kind: 'named', shapeId, center, rotation?, mirror? }`, `rotation` on rectangles, profile `side: 'on'`, `depth`, `tabs.positions` | as v0.2                                                                                 |
 | `design.shape.list`, `design.shape.get` (queries) | `{ partId, shapeId? }`                                                                                                                                   | definition, resolved loops (elements in mm), area, bounding box, smallest inside radius |
 
-- Agents get the resolved loops from `design.shape.get`, so they can check a shape without the viewport ([principle 1](../principles.md#1-llm-first)).
+- Agents get the resolved loops from `design.shape.get`, so they can check a shape without the viewport ([principle 2](../principles.md#2-llm-first)).
 - The `tools/list` budget (100 K, [llm-api.md](../architecture/llm-api.md#implementation-task-310)) must hold these; the item union is defined once (`$defs`).
 
 ## Apply and pending changes
