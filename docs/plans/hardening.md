@@ -187,13 +187,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1471](backlog/plan.md#df1471) · S3 · Plan · later · "Part cut free" in Plan has no way to the tabs
 
-- [DF1501](backlog/plan.md#df1501) · S3 · Plan · alpha 5 · Selecting an operation of 41 copies still takes 1.6 to 2.5 s
-
-- [DF1503](backlog/plan.md#df1503) · S3 · Plan · alpha 5 · The question whether earlier cuts leave air takes 3.7 s per generation of 41 copies
-
-- [DF1504](backlog/plan.md#df1504) · S3 · Plan · alpha 5 · Plan statistics start from scratch after every change
-
-- [DF1505](backlog/plan.md#df1505) · S3 · Plan · alpha 5 · A change to the first operation takes longer than generating from scratch
+- [DF1501](backlog/plan.md#df1501) · S3 · Plan · alpha 5 · Selecting a drilling operation of 41 copies takes 0.7 to 0.8 s
 
 - [DF1515](backlog/plan.md#df1515) · S3 · Plan · later · Plan has its own copy of the held-toolpaths logic
 
