@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import type { ToolsMode } from '../../core/agent/code-tools'
+import { APP_NAME } from '../../shared/identity'
 import type { Logger } from '../../shared/logging'
 import type { InstanceRecord } from '../host/discovery'
 import { LOOPBACK, MCP_PATH } from './http'
@@ -85,7 +86,8 @@ export async function runBridge(o: {
             drained = r
             setTimeout(r, o.drainMs ?? BRIDGE_DRAIN_MS).unref()
           })
-        if (pending.size > 0) answerPending('the DFYOM instance did not answer before the end')
+        if (pending.size > 0)
+          answerPending(`the ${APP_NAME} instance did not answer before the end`)
         await http.terminateSession().catch(() => undefined)
         await http.close().catch(() => undefined)
         await stdio.close().catch(() => undefined)
@@ -103,7 +105,7 @@ export async function runBridge(o: {
             .send({
               jsonrpc: '2.0',
               id,
-              error: { code: -32603, message: 'the DFYOM instance could not be reached' },
+              error: { code: -32603, message: `the ${APP_NAME} instance could not be reached` },
             })
             .catch(() => undefined)
         }
@@ -119,7 +121,7 @@ export async function runBridge(o: {
     stdio.onclose = () => close(true)
     // The instance went away (quit, HTTP switched off): answer what is pending, end.
     http.onclose = () => {
-      if (!closing) answerPending('the DFYOM instance closed the connection')
+      if (!closing) answerPending(`the ${APP_NAME} instance closed the connection`)
       close(false)
     }
     http.onerror = (e) => log.warn({ err: e }, 'instance connection error')

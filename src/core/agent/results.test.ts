@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
 import { ERROR_CODES, type ErrorCode } from '../../shared/errors/codes'
+import { APP_ID } from '../../shared/identity'
 import { Err, Ok } from '../../shared/result'
 import { EXIT, exitCodeOf } from './exit-codes'
 import { resultText, TEXT_FULL_CHARS, toToolResult } from './results'
@@ -112,7 +113,7 @@ describe('tool results', () => {
         ?.text
     expect(text('run.notConnected')).toContain('Next: run_connection_open { target: "virtual"')
     expect(text('op.timeout')).toContain('Next: job_get')
-    expect(text('persist.locked')).toContain('dfyom mcp --connect')
+    expect(text('persist.locked')).toContain(`${APP_ID} mcp --connect`)
     expect(text('input.malformed')).toBe('input.malformed: m')
   })
 })

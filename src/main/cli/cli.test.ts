@@ -12,6 +12,7 @@ import { testStock } from '../../core/design/design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from '../../core/design/enclosure-sections.testing'
 import { ENCLOSURE_STL } from '../../core/design/stl.testing'
 import { fixtureFontBytes } from '../../core/text/font.fixture'
+import { APP_ID, APP_NAME } from '../../shared/identity'
 import { tempDir } from '../host/host.fixture'
 import { INITIALIZE, INITIALIZED, spawnCli, toolCall } from './cli.fixture'
 
@@ -388,7 +389,7 @@ return (await dfyom.design.part.get({ partId: parts[0].id })).part.name`
     // --connect takes an instance id only if one follows; none is running here
     const connect = await cli(['project.list', '--connect'])
     expect(connect.code).toBe(2)
-    expect(connect.stderr).toContain('no running DFYOM instance')
+    expect(connect.stderr).toContain(`no running ${APP_NAME} instance`)
     const denied = await cli(['run.machine.unlock', '{}', '--project', file])
     expect(denied.code).toBe(4)
     expect(denied.stdout).toBe('')
@@ -409,7 +410,7 @@ return (await dfyom.design.part.get({ partId: parts[0].id })).part.name`
 
   it('stderr carries the code: message line only; --log-level adds the log copy', async () => {
     const plain = await cli(['nope.x.y'])
-    expect(plain.stderr).toBe('command.unknown: unknown tool nope.x.y; see dfyom tools\n')
+    expect(plain.stderr).toBe(`command.unknown: unknown tool nope.x.y; see ${APP_ID} tools\n`)
     const logged = await cli(['design.part.list', '--log-level', 'warn'])
     expect(logged.stderr).toMatch(/"level":40/)
     expect(logged.stderr).toContain('input.malformed: design.part.list: no project is bound')

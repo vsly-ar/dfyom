@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { APP_NAME } from '../shared/identity'
 import {
   libraryWindowStart,
   revealSteps,
@@ -12,9 +13,9 @@ const right = { x: 1920, y: 0, width: 2560, height: 1440 }
 
 describe('windowTitle', () => {
   it('adds the app name and version to the document title', () => {
-    expect(windowTitle('DFYOM', '0.0.64')).toBe('DFYOM 0.0.64')
-    expect(windowTitle('', '0.0.64')).toBe('DFYOM 0.0.64')
-    expect(windowTitle('Bracket — Edited', '0.0.64')).toBe('Bracket — Edited — DFYOM 0.0.64')
+    expect(windowTitle(APP_NAME, '0.0.64')).toBe(`${APP_NAME} 0.0.64`)
+    expect(windowTitle('', '0.0.64')).toBe(`${APP_NAME} 0.0.64`)
+    expect(windowTitle('Bracket — Edited', '0.0.64')).toBe(`Bracket — Edited — ${APP_NAME} 0.0.64`)
   })
 })
 

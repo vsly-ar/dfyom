@@ -11,7 +11,7 @@ import { APP_NAME } from '../shared/identity'
 import { IPC, type MenuAction } from '../shared/preload-api'
 import { chordAccelerator, hotkeyChords, type HotkeyId } from '../shared/hotkeys'
 
-/** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), DFYOM Help the Help window, About the system's panel. */
+/** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), the app's Help the Help window, About the system's panel. */
 const WITHOUT_WINDOW: readonly MenuAction[] = [
   'project.new',
   'project.open',
@@ -261,7 +261,7 @@ export function menuTemplate(
         // F1: the focused window opens the Help window on its focused field's article
         // (docs/conventions/ui.md#help-window-df229); without a window, on the index
         {
-          label: 'DFYOM Help',
+          label: `${APP_NAME} Help`,
           accelerator: 'F1',
           click: () => sendMenuAction('help.open', () => hooks.openHelp?.(), hooks.target),
         },

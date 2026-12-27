@@ -219,11 +219,9 @@ export const shellMessages = {
 
   connectAgent: {
     title: 'Connect an agent',
-    description:
-      'Run one of these lines in a terminal to give Claude Code the DFYOM tools. Other MCP clients take the same command.',
+    description: `Run one of these lines in a terminal to give Claude Code the ${APP_NAME} tools. Other MCP clients take the same command.`,
     connectTitle: 'Work in this app',
-    connectHint:
-      'Recommended. The agent works on the projects open here, while you watch; DFYOM must be running.',
+    connectHint: `Recommended. The agent works on the projects open here, while you watch; ${APP_NAME} must be running.`,
     localAgentsOff: '“Allow local agents to connect” is off, so this line cannot connect yet.',
     openSettings: 'Open settings',
     headlessTitle: 'Without the app',
@@ -554,7 +552,7 @@ export const shellMessages = {
     allowAgentsTip: (port: number | undefined): HelpTip => ({
       what:
         port === undefined
-          ? 'Off: agents on this computer cannot connect to DFYOM.'
+          ? `Off: agents on this computer cannot connect to ${APP_NAME}.`
           : `Agents on this computer can connect (port ${port}).`,
       why: 'They act through the same commands as you; turning it off disconnects them.',
       more: settingsAt('agents'),
@@ -563,8 +561,7 @@ export const shellMessages = {
 
   close: {
     unsavedTitle: (name: string) => `Close “${name}” with unsaved changes?`,
-    unsavedDescription:
-      'The changes are not in the project file. They stay recoverable: DFYOM offers to restore them when you open the project again.',
+    unsavedDescription: `The changes are not in the project file. They stay recoverable: ${APP_NAME} offers to restore them when you open the project again.`,
     confirm: 'Close without saving',
     refusedTitle: 'The project cannot be closed now',
     ok: 'Back to the project',

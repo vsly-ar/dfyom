@@ -2,6 +2,7 @@
 // `claude mcp add` lines, shell-quoted.
 // Doc: docs/conventions/ui.md#connect-an-agent-hardening-a4
 import { describe, expect, it } from 'vitest'
+import { APP_ID } from '../shared/identity'
 import { connectInfo, launcher, shellQuote, type Installation } from './connect-agent'
 
 const PACKAGED_MAC: Installation = {
@@ -15,7 +16,7 @@ const PACKAGED_MAC: Installation = {
 describe('launcher', () => {
   it('the packaged macOS app runs bin/dfyom in its Resources', () => {
     expect(launcher(PACKAGED_MAC)).toEqual({
-      argv: ['/Users/ana/Applications/DFYOM.app/Contents/Resources/bin/dfyom'],
+      argv: [`/Users/ana/Applications/DFYOM.app/Contents/Resources/bin/${APP_ID}`],
       env: {},
     })
   })
@@ -29,7 +30,7 @@ describe('launcher', () => {
         execPath: '/home/ana/.local/opt/dfyom/dfyom',
         mainDir: '/home/ana/.local/opt/dfyom/resources/app.asar/out/main',
       }),
-    ).toEqual({ argv: ['/home/ana/.local/opt/dfyom/resources/bin/dfyom'], env: {} })
+    ).toEqual({ argv: [`/home/ana/.local/opt/dfyom/resources/bin/${APP_ID}`], env: {} })
   })
 
   it('another packaged platform runs the binary as Node on the CLI entry', () => {
@@ -73,10 +74,10 @@ describe('shellQuote', () => {
 
 describe('connectInfo', () => {
   it('gives the connect, headless and command-line lines of the installed app', () => {
-    const bin = '/Users/ana/Applications/DFYOM.app/Contents/Resources/bin/dfyom'
+    const bin = `/Users/ana/Applications/DFYOM.app/Contents/Resources/bin/${APP_ID}`
     expect(connectInfo(PACKAGED_MAC, true)).toEqual({
-      connect: `claude mcp add --scope user dfyom -- ${bin} mcp --connect`,
-      headless: `claude mcp add --scope user dfyom -- ${bin} mcp`,
+      connect: `claude mcp add --scope user ${APP_ID} -- ${bin} mcp --connect`,
+      headless: `claude mcp add --scope user ${APP_ID} -- ${bin} mcp`,
       cli: bin,
       development: false,
       localAgents: true,
@@ -89,7 +90,7 @@ describe('connectInfo', () => {
       false,
     )
     expect(i.connect).toBe(
-      "claude mcp add --scope user dfyom -- '/Volumes/Work Disk/DFYOM.app/Contents/Resources/bin/dfyom' mcp --connect",
+      `claude mcp add --scope user ${APP_ID} -- '/Volumes/Work Disk/DFYOM.app/Contents/Resources/bin/${APP_ID}' mcp --connect`,
     )
     expect(i.localAgents).toBe(false)
   })
@@ -106,8 +107,9 @@ describe('connectInfo', () => {
       true,
     )
     expect(i.headless).toMatch(
-      /^claude mcp add --scope user dfyom -e ELECTRON_RUN_AS_NODE=1 -- C:\/DFYOM\/DFYOM\.exe .*cli\.js mcp$/,
+      /^claude mcp add --scope user \S+ -e ELECTRON_RUN_AS_NODE=1 -- C:\/DFYOM\/DFYOM\.exe .*cli\.js mcp$/,
     )
+    expect(i.headless).toContain(` user ${APP_ID} -e `)
     expect(i.cli).toMatch(/^ELECTRON_RUN_AS_NODE=1 C:\/DFYOM\/DFYOM\.exe /)
   })
 
@@ -118,7 +120,7 @@ describe('connectInfo', () => {
     )
     expect(i.development).toBe(true)
     expect(i.headless).toBe(
-      'claude mcp add --scope user dfyom -- node /src/dfyom/out/main/cli.js mcp',
+      `claude mcp add --scope user ${APP_ID} -- node /src/dfyom/out/main/cli.js mcp`,
     )
   })
 })

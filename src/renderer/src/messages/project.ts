@@ -1,6 +1,7 @@
 // User-facing strings of the project file UI (New / Open / Save, recovery, locks) and the
 // keyboard shortcut list (task 3.6). Doc: docs/conventions/ui.md#project-files, #keyboard-shortcuts
 import type { UnitSystem } from '../../../core/project/document'
+import { APP_NAME } from '../../../shared/identity'
 import type { HelpTip } from '../ui/info/help-tip'
 
 const MINUTE = 60_000
@@ -38,7 +39,7 @@ export const projectMessages = {
         more: { article: 'projects', anchor: 'recent-projects' },
       },
       recover: {
-        what: 'Changes a project had when DFYOM last closed without saving them.',
+        what: `Changes a project had when ${APP_NAME} last closed without saving them.`,
         why: 'Restore opens it with them, Discard drops them. After a crash both wait up to 30 s.',
         more: { article: 'projects', anchor: 'unsaved-changes' },
       },
@@ -109,7 +110,7 @@ export const projectMessages = {
   crashed: {
     title: 'The project is not free yet',
     description: (file: string) =>
-      `DFYOM closed without closing “${file}”. It opens by itself in a moment.`,
+      `${APP_NAME} closed without closing “${file}”. It opens by itself in a moment.`,
   },
   /** EX4: Save found another version of the file on disk than the one opened or last saved. */
   changed: {
@@ -117,7 +118,7 @@ export const projectMessages = {
     description: (at: number | undefined, keepable: boolean) =>
       `Another program or another DFYOM saved it${at === undefined ? '' : ` on ${new Date(at).toLocaleString('en-GB')}`}, after you opened or last saved it here. ${
         keepable
-          ? 'Replace overwrites it and keeps a copy of that version in DFYOM’s save history. Save as leaves it as it is.'
+          ? `Replace overwrites it and keeps a copy of that version in ${APP_NAME}’s save history. Save as leaves it as it is.`
           : 'It is not a valid project now, so Replace overwrites it without keeping a copy. Save as leaves it as it is.'
       }`,
     replace: 'Replace',
