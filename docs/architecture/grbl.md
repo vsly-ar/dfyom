@@ -393,6 +393,7 @@ A stale program on the machine is far worse than a slow dialog. Therefore:
 - **Used only while its toolpaths are cached.** Otherwise the export generates them again. `regenerated` of a kept program is empty.
 - **What is not in the program is asked every time:** the machine's state, its settings, the soft limits against the zero in force, the spindle's tool, the plan's open warnings.
 - **Bounded:** the last 4 programs of the open project, 64 million characters with their keys. The trials of **Optimize operation** do not take part.
+- **What only the lines say is read once** (DF1502, [program-reads.ts](../../src/core/run/program-reads.ts)): the resume points, and the outline for one machine position and work zero. Opening "Start run?" again reads neither anew; the findings against the machine, the work zero and the plan are made each time.
 - `plan.export` asks with other options (split files), so a saved file is made by an export of its own.
 
 **Tests:** `kept-programs.test.ts` changes each value of a document and each option, and expects a new key each time (a new option has to be named there); compares kept programs with new ones over edits and undo; and compares the hash of the program a run streams with the one that was checked, before and after an edit. A test may turn the keeping off with `keptAnswers.on = false`.

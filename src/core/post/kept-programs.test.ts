@@ -3,7 +3,7 @@
 // worse than a slow dialog, so every input is changed here, one by one: each value of the document,
 // each option, the app's build and mode, the part's evaluation and the services.
 // Doc: docs/architecture/grbl.md#a-program-is-made-once-alpha-pf3
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -12,6 +12,7 @@ import type { PartEvaluationState } from '../design/evaluation'
 import type { ProjectDoc } from '../project/document'
 import { closeClients, region2d, setup, ui, unfacedPart, waitFor } from '../run/commands.fixture'
 import { programHash } from '../run/recovery'
+import { keptAnswers } from '../plan/kept-by-content'
 import { createToolpathCache } from '../toolpath/cache'
 import {
   createKeptPrograms,
@@ -21,6 +22,28 @@ import {
   type KeptPrograms,
 } from './kept-programs'
 import { exportPlan, type PlanExportOptions } from './plan-export'
+
+const reads = vi.hoisted(() => ({ scans: 0, outlines: 0 }))
+vi.mock('../run/recovery', async (original) => {
+  const m = await original<typeof import('../run/recovery')>()
+  return {
+    ...m,
+    scanProgram: (...a: Parameters<typeof m.scanProgram>) => {
+      reads.scans++
+      return m.scanProgram(...a)
+    },
+  }
+})
+vi.mock('../run/outline-trace', async (original) => {
+  const m = await original<typeof import('../run/outline-trace')>()
+  return {
+    ...m,
+    programOutline: (...a: Parameters<typeof m.programOutline>) => {
+      reads.outlines++
+      return m.programOutline(...a)
+    },
+  }
+})
 
 afterEach(closeClients)
 
@@ -295,4 +318,55 @@ it('Start runs the program that was checked, and never the one before an edit', 
   const again = await start()
   expect(again).not.toBe(ran)
   expect(again).toBe(await programHash((await check()).program.lines))
+})
+
+it('DF1502: a check again reads the program once, and says what is true now', async () => {
+  const t = await plan()
+  expectOk(await t.open({ prepare: true }))
+  const check = async () =>
+    expectOk(await t.run('run.job.check', { planId: t.planId, program: true }))
+  /** What a check that keeps nothing says. */
+  const fresh = async () => {
+    keptAnswers.on = false
+    try {
+      return await check()
+    } finally {
+      keptAnswers.on = true
+    }
+  }
+  const first = await check()
+  reads.scans = reads.outlines = 0
+  expect(await check()).toEqual(first)
+  expect(reads).toEqual({ scans: 0, outlines: 0 })
+
+  // the machine stands elsewhere: the outline is read from there
+  const at = t.status().mpos[0]
+  expectOk(await t.run('run.machine.jog', { by: [-5, 0, 0], feed: 1000 }, ui))
+  expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[0] !== at)).toBe(true)
+  const moved = await check()
+  expect(reads).toEqual({ scans: 0, outlines: 1 })
+  expect(moved).toEqual(await fresh())
+
+  // another work zero, too close to the end of the travel: the check finds it
+  expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [0, 0, 0] }, ui))
+  const zeroed = await check()
+  expect(zeroed).toEqual(await fresh())
+  expect((zeroed as { findings: unknown[] }).findings).not.toEqual([])
+
+  // an operation changed
+  const { id } = t.d.doc.plans[t.planId]!.setups.at(-1)!.operations[0]!
+  expectOk(
+    await t.run(
+      'plan.operation.update',
+      {
+        planId: t.planId,
+        planOperationId: id,
+        passes: [{ feeds: { overrides: { spindleSpeed: '3210' } } }],
+      },
+      ui,
+    ),
+  )
+  const edited = await check()
+  expect(edited).toEqual(await fresh())
+  expect(edited).not.toEqual(zeroed)
 })

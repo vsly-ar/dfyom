@@ -98,6 +98,23 @@ import { simFrameKey } from './sim-zero'
 import { simStockBox } from '../../viewport/sim-surface'
 import { simDesignTexture } from '../../viewport/sim-colours'
 import { toolpathsMade } from '../../state/generation'
+import { heldToolpaths } from '../../state/held-toolpaths'
+
+/** The setup's toolpaths as last read, in machining order. */
+interface ReadToolpaths {
+  readonly toolpaths: readonly Toolpath[]
+  /** The plan operation of each toolpath (DF137: the cut ones are left out after linking). */
+  readonly ids: readonly string[]
+  readonly current: boolean
+  /** An operation that is cut has no toolpath. */
+  readonly missing: boolean
+}
+
+const sameRead = (a: ReadToolpaths, b: ReadToolpaths): boolean =>
+  a.current === b.current &&
+  a.missing === b.missing &&
+  a.toolpaths.length === b.toolpaths.length &&
+  a.toolpaths.every((t, i) => t === b.toolpaths[i] && a.ids[i] === b.ids[i])
 
 export function useRunScene(mode: AppMode): RunScene | null {
   const { bridge, replica: events } = useShell()
@@ -128,14 +145,9 @@ export function useRunScene(mode: AppMode): RunScene | null {
     () => (plan ? setupPlacement(plan, setupId, units)?.frame : undefined),
     [plan, setupId, units],
   )
-  const [read, setRead] = useState<{
-    toolpaths: Toolpath[]
-    /** The plan operation of each toolpath (DF137: the cut ones are left out after linking). */
-    ids: string[]
-    current: boolean
-    /** An operation that is cut has no toolpath. */
-    missing: boolean
-  } | null>(null)
+  const [read, setRead] = useState<ReadToolpaths | null>(null)
+  // DF1502: a start reads them again; unchanged ones stay the same objects, and so do their lines
+  const toolpathOf = useMemo(() => heldToolpaths(bridge), [bridge])
   // toolpaths generated meanwhile (the recovery's generation below, Plan mode, another window)
   const [generated, setGenerated] = useState(0)
   // DF64 L3 / DF225: the setup's lowered links and raised runs (their edits)
@@ -149,19 +161,11 @@ export function useRunScene(mode: AppMode): RunScene | null {
       return
     }
     let live = true
-    void Promise.all(
-      operations.map((planOperationId) =>
-        bridge.call('plan.toolpath.get', { planId, planOperationId }),
-      ),
-    ).then((replies) => {
+    void Promise.all(operations.map((id) => toolpathOf(planId, id))).then((replies) => {
       if (!live) return
-      const got = replies.flatMap((r, i) =>
-        r.ok
-          ? [{ id: operations[i]!, ...(r.value as { toolpath: Toolpath | null; stale: boolean }) }]
-          : [],
-      )
+      const got = replies.flatMap((r, i) => (r === undefined ? [] : [{ id: operations[i]!, ...r }]))
       const drawn = got.flatMap((r) => (r.toolpath === null ? [] : [r]))
-      setRead({
+      const next: ReadToolpaths = {
         toolpaths: drawn.map((r) => r.toolpath!),
         ids: drawn.map((r) => r.id),
         missing: got.length < operations.length || got.some((r) => r.toolpath === null && r.stale),
@@ -170,12 +174,13 @@ export function useRunScene(mode: AppMode): RunScene | null {
           got.length === operations.length &&
           got.every((r) => r.toolpath !== null || !r.stale) &&
           got.every((r) => !r.stale),
-      })
+      }
+      setRead((last) => (last !== null && sameRead(last, next) ? last : next))
     })
     return () => {
       live = false
     }
-  }, [active, bridge, planId, operations, jobId, generated])
+  }, [active, toolpathOf, planId, operations, jobId, generated])
   useEffect(
     () =>
       events.onEvent((e) => {

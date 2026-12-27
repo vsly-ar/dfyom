@@ -26,6 +26,7 @@ import { toolpathLines, type RunScene } from '../../viewport'
 import { usePlanScene } from '../plan/usePlanScene'
 import { planRunInfo, resumePoints } from './plan-info'
 import { guardTool } from './run-workholding'
+import { useRunStore, type RunStore } from './run-store'
 import { useRunScene } from './useRunScene'
 
 vi.mock('@react-three/fiber', () => ({
@@ -49,14 +50,20 @@ const nodeRegion2d = () =>
     'the vendored 2D module loads',
   )
 
-const probe: { plan: RunScene | null; run: RunScene | null } = { plan: null, run: null }
+const probe: { plan: RunScene | null; run: RunScene | null; store: RunStore | null } = {
+  plan: null,
+  run: null,
+  store: null,
+}
 function SceneProbe(): null {
+  const store = useRunStore()
   const plan = usePlanScene('plan')
   const run = useRunScene('run')
   useEffect(() => {
     probe.plan = plan
     probe.run = run
-  }, [plan, run])
+    probe.store = store
+  }, [plan, run, store])
   return null
 }
 
@@ -127,6 +134,23 @@ describe('Run with an already-cut operation (DF137)', () => {
     const bridge = createFakeBridge()
     bridge.bind(s.d)
     bridge.handle('run.status.get', () => ok(closedStatus()))
+    // each reply is a copy, as over IPC, with main's tag of the toolpath (src/main/toolpath-tags.ts)
+    const tags = new Map<unknown, string>()
+    const inner = bridge.call.bind(bridge)
+    const sent: boolean[] = []
+    bridge.call = async (name, args, opts) => {
+      const r = await inner(name, args, opts)
+      if (name !== 'plan.toolpath.get' || !r.ok) return r
+      const value = r.value as { toolpath: Toolpath | null }
+      if (value.toolpath === null) return r
+      const tag = tags.get(value.toolpath) ?? `tp${tags.size}`
+      tags.set(value.toolpath, tag)
+      const kept = tag === opts?.toolpathTag
+      sent.push(!kept)
+      return kept
+        ? { ...r, value: { ...value, toolpath: null }, toolpathTag: tag, toolpathKept: true }
+        : { ...r, value: structuredClone(value), toolpathTag: tag }
+    }
     const shell = createShell(bridge)
     shell.ui.getState().setMode('plan')
     renderUi(
@@ -147,5 +171,14 @@ describe('Run with an already-cut operation (DF137)', () => {
     expect(run.segments).toBeLessThanOrEqual(all.segments - pocketOnly.segments + 1)
     expect(run.segments).toBe(planned.segments)
     expect([...run.positions]).toEqual([...planned.positions])
+
+    // DF1502: a start reads the toolpaths again; the same ones are drawn as the same lines
+    await waitFor(() => expect(sent.length).toBeGreaterThan(0))
+    sent.length = 0
+    act(() => probe.store!.setState({ jobId: 'job-next' }))
+    await waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(setup.operations.length))
+    await act(() => new Promise((done) => setTimeout(done, 20)))
+    expect(sent).not.toContain(true)
+    expect(probe.run!.lines).toBe(run)
   })
 })
