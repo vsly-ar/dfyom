@@ -436,8 +436,11 @@ export interface PartStepRequest {
   /** Its edges too, for picking them (docs/architecture/geometry.md#edges-of-a-step). */
   readonly edges?: boolean
   /** Who in the window asks, when not its 3D view: each has a request of its own. */
-  readonly asker?: 'inspector'
+  readonly asker?: PartStepAsker
 }
+/** `later`: the edges after the edge break being picked for, beside those before it (UXD-07). */
+export type PartStepAsker = 'inspector' | 'later' | 'inspectorLater'
+
 export type PartStepReply =
   | { readonly ok: true; readonly mesh: EvaluationMesh; readonly edges?: StepEdges }
   | { readonly ok: false; readonly error: AppErrorData }

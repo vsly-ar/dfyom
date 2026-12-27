@@ -8,6 +8,7 @@ import { engravingMessages } from '../../messages/engraving'
 import { featureKind, featureSpan, ownerOf } from '../../../../core/design/feature'
 import { textLines } from '../../../../core/text/font'
 import { featurePath, type Clones } from '../../../../core/design/clones/clones'
+import { copySource } from '../../../../core/design/clones/copies'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { partBoxStock } from '../../../../core/design/workpiece'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
@@ -201,6 +202,28 @@ export function ownedBlock(part: Pick<DesignPart, 'dto' | 'loaded'>, id: string)
     ownedIds: new Set([id, ...owned.map((o) => o.id)]),
     index: unit?.ownedStart ?? part.dto.operations.length,
   }
+}
+
+/**
+ * UXD-07: the operations after the owned block of edge break `id`, which it moves below when one of
+ * their edges is picked (core `arrange`), but for the copies of an earlier source: that is picked
+ * itself. `clones`: the Clones whose source the edge break is in, which it cannot leave.
+ */
+export function laterOperations(
+  part: Pick<DesignPart, 'dto' | 'loaded'>,
+  id: string,
+): { readonly ids: ReadonlySet<string>; readonly clones?: string } {
+  const units = operationUnits(part)
+  const own = findUnit(units, id)
+  if (own?.kind !== 'feature' || own.ops.length === 0) return { ids: new Set() }
+  const later = part.dto.operations.slice(own.ownedStart + own.ops.length).map((o) => o.id)
+  const ids = new Set(later)
+  for (const x of later) {
+    const source = copySource(x)
+    if (source !== undefined && !ids.has(source)) ids.delete(x)
+  }
+  const holder = units.find((u) => u.id !== id && u.kind === 'feature' && findUnit(u.nested, id))
+  return { ids, ...(holder?.kind === 'feature' ? { clones: holder.feature.name } : {}) }
 }
 
 /** The disclosure key of a Clones row's instance group (ui store `expandedFeatures`). */

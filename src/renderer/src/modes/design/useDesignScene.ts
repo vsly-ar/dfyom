@@ -59,7 +59,7 @@ import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
-import { useDesignStep, useFilterEdges } from './useDesignStep'
+import { useDesignStep, useFilterEdges, useLaterEdges } from './useDesignStep'
 import { useSplitScene } from './useSplitScene'
 import { selectedSide, sideUp } from './sides'
 import { slotDimension } from './slot-dimension'
@@ -536,7 +536,12 @@ export function useDesignScene(active: boolean): SceneProps {
           .join(' ')
 
   // EB3 Pick edges: an edge break's loops, toggled by clicks
-  const edgePick = useEdgePick(part, selected, at?.picture.edges)
+  const edgePick = useEdgePick(
+    part,
+    selected,
+    at?.picture.edges,
+    useLaterEdges(part, evaluation, pick?.edgeBreak, !active),
+  )
   // corner reliefs: the corners of a pocket or profile, toggled by clicks (corner-reliefs.md § UI)
   const cornerPick = useCornerPick(part, selected)
   // EB4: the Edges filter's loops, selected by clicks (a field's pick wins while it lasts)

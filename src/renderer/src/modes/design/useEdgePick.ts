@@ -25,6 +25,8 @@ export function useEdgePick(
   selected: string | null,
   /** RE5: the part's edges before the edge break; undefined until they are read. */
   edges: StepEdges | undefined,
+  /** UXD-07: those after it, at the end of the design. */
+  later: StepEdges | undefined,
 ): EdgePickScene | undefined {
   const pick = useUi((s) => s.pick)
   const setPick = useUi((s) => s.setPick)
@@ -45,7 +47,7 @@ export function useEdgePick(
   return useMemo(() => {
     if (part === undefined || feature === undefined || !isEdgeBreak(feature)) return undefined
     // no edge is offered before it is known where it is
-    const candidates = edges === undefined ? [] : pickCandidates(part, feature, port, edges)
+    const candidates = edges === undefined ? [] : pickCandidates(part, feature, port, edges, later)
     const byKey = new Map(candidates.map((c) => [c.key, c]))
     return {
       loops: {
@@ -70,5 +72,5 @@ export function useEdgePick(
         candidates.filter((c) => c.state === 'picked').length,
       ),
     }
-  }, [part, feature, port, edges, call])
+  }, [part, feature, port, edges, later, call])
 }

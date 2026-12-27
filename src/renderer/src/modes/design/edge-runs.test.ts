@@ -10,7 +10,7 @@ import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
 import { evaluatePart } from '../../../../core/geometry/evaluate'
 import { loadManifold } from '../../../../core/geometry/manifold'
 import { partAtStep } from '../../test/step-edges'
-import { edgeStep } from './design-step'
+import { edgeStep, laterEdgeStep } from './design-step'
 import { edgeCandidates } from './edge-break-view'
 import {
   faceTargets,
@@ -52,7 +52,12 @@ const breakOf = (s: DesignSetup): FeatureDTO =>
 async function offered(s: DesignSetup): Promise<PickCandidate[]> {
   const ids = edgeStep(part(s), breakOf(s).id).operationIds
   const { edges } = await partAtStep(s.d.doc, s.partId, ids, region2d)
-  return pickCandidates(part(s), breakOf(s), region2d, edges)
+  const end = laterEdgeStep(part(s), breakOf(s).id)
+  const later =
+    end === undefined
+      ? undefined
+      : (await partAtStep(s.d.doc, s.partId, end.operationIds, region2d)).edges
+  return pickCandidates(part(s), breakOf(s), region2d, edges, later)
 }
 const named = (list: readonly PickCandidate[], label: string) => {
   const found = list.find((c) => c.label === label)
@@ -444,5 +449,98 @@ describe('Select edges (RE5)', () => {
     const { edges } = await partAtStep(s.d.doc, s.partId, operationIds, region2d)
     const list = selectCandidates(part(s), [], region2d, edges)
     expect(heights(named(list, 'Pocket 1 · rim'))).toEqual([-1])
+  })
+})
+
+describe('edges of operations after the edge break (UXD-07)', () => {
+  const outline = (more: object = {}): [string, Args] => [
+    'profile.add',
+    { shape: rect(50, 30, 80, 40), side: 'outside', tabs: { count: '0' }, ...more },
+  ]
+  const order = (s: DesignSetup) => part(s).dto.operations.map((o) => o.id)
+  const RIM: [string, Args] = ['edgeBreak.add', { targets: [{ edgeOf: 'pocket1' }] }]
+
+  it('the outline below it is offered, and a click moves the edge break after it', async () => {
+    const s = await setup(pocket(5, rect(50, 30, 20, 20)), RIM, outline())
+    expect(order(s)).toEqual(['pocket1', 'edgeBreak1_edge1', 'profile1'])
+    const list = await offered(s)
+    const c = list.find((x) => x.label.startsWith('Profile 1 · outline') && x.narrow !== true)!
+    expect(c.label).toBe(`Profile 1 · outline · moves ${breakOf(s).name} below`)
+    expect(c.state).toBe('free')
+    expect(heights(c)).toEqual([0])
+    expect(named(list, 'Pocket 1 · rim').state).toBe('picked')
+    await click(s, c.label)
+    expect(order(s)).toEqual(['pocket1', 'profile1', 'edgeBreak1_edge1', 'edgeBreak1_edge2'])
+    expect((await evaluate(s)).breaks.map((b) => b.operation)).toEqual([
+      'edgeBreak1_edge1',
+      'edgeBreak1_edge2',
+    ])
+    // now one of its own edges, in its place
+    expect(named(await offered(s), 'Profile 1 · outline').state).toBe('picked')
+    // one step back restores both
+    await s.run('history.undo', {})
+    expect(order(s)).toEqual(['pocket1', 'edgeBreak1_edge1', 'profile1'])
+    expect(breakOf(s)['targets']).toHaveLength(1)
+  })
+
+  it('Add edge lists it alike', async () => {
+    const s = await setup(pocket(5, rect(50, 30, 20, 20)), RIM, outline())
+    const list = await offered(s)
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+    expect(options.find((o) => o.value === 'profile1')).toEqual({
+      value: 'profile1',
+      label: `Profile 1 · outline · moves ${breakOf(s).name} below`,
+      top: true,
+    })
+  })
+
+  it('a later edge the finished part does not have, or one that is broken, is not offered', async () => {
+    const s = await setup(
+      pocket(5, rect(50, 30, 20, 20)),
+      RIM,
+      pocket(3, rect(20, 30, 5, 5)),
+      pocket(4, rect(20, 30, 15, 15)),
+      outline(),
+      ['edgeBreak.add', { targets: [{ edgeOf: 'profile1' }] }],
+    )
+    const first = part(s).dto.features!.find((f) => f.kind === 'edgeBreak')!
+    const { edges } = await partAtStep(
+      s.d.doc,
+      s.partId,
+      edgeStep(part(s), first.id).operationIds,
+      region2d,
+    )
+    const end = await partAtStep(
+      s.d.doc,
+      s.partId,
+      laterEdgeStep(part(s), first.id)!.operationIds,
+      region2d,
+    )
+    const list = pickCandidates(part(s), first, region2d, edges, end.edges)
+    expect(list.filter((c) => c.edgeOf === 'pocket2')).toEqual([])
+    expect(list.find((c) => c.edgeOf === 'pocket3')?.state).toBe('free')
+    expect(list.find((c) => c.edgeOf === 'profile1')).toMatchObject({ state: 'taken' })
+  })
+
+  it('in the source of a Clones: dimmed, with the reason', async () => {
+    const s = await setup(pocket(5, rect(30, 30, 10, 10)), RIM)
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'], featureIds: ['edgeBreak1'] },
+      rows: [{ kind: 'offset', count: 2, du: '20', dv: '0' }],
+    })
+    await s.run('design.profile.add', { partId: s.partId, ...outline()[1] })
+    const c = (await offered(s)).find((x) => x.edgeOf === 'profile1' && x.narrow !== true)!
+    expect(c).toMatchObject({
+      state: 'dimmed',
+      label: 'Profile 1 · outline · Chamfer 1 is in Pocket 1 + Chamfer 1 clones',
+    })
+  })
+
+  it('nothing later: no second request', async () => {
+    const s = await setup(pocket(5, rect(50, 30, 20, 20)), outline(), RIM)
+    expect(laterEdgeStep(part(s), breakOf(s).id)).toBeUndefined()
   })
 })

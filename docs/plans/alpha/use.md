@@ -197,6 +197,7 @@ sev 4 · gate: alpha · effort M · breaks no · tracked no (stage 0b covers cha
 The picker offers edges of the raw stock, or leaves the outer edge out, and gives no reason. Moving the outline up cures it.
 Direction: offer the edge and move the operation, or show it disabled with the reason.
 Source: 01.
+Done 2026-12-27: the edge is offered and a click moves the edge break below its operation ([ui.md](../../conventions/ui.md#pick-edges-eb3)).
 
 ### UXD-11 · A new pocket can land inside another and cut nothing, without a word
 
