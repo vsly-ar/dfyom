@@ -153,6 +153,7 @@ export async function startHeadless(o: HeadlessOptions): AsyncAppResult<Headless
     fonts: createFontCatalog(),
     region2d: region2d.unwrap().port,
     sandbox: createScriptSandbox({ entryPath: o.entries.script }),
+    toolsOnDemand: true,
   })
   if (host.isErr()) {
     workers.terminate()
