@@ -15,7 +15,7 @@ const SETTING_NAMES: Record<keyof AppSettings, string> = {
   reduceMotion: 'reduce motion',
   showWhy: 'show why',
   allowLocalAgents: 'local agents',
-  layouts: 'panel sizes',
+  panelSizes: 'panel sizes',
   defaultAnchor: 'default anchor',
   libraryUnits: 'library units',
   snapGrid: 'snap grid',

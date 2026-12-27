@@ -8,16 +8,17 @@
 // toolbar, list, view and inspector; other menu items go to the project window (main routes them).
 // DF320: the list and the inspector are resizable panels (a drag on their inner edge, arrows on
 // the focused handle, a double-click resets); the layout is kept in the settings
-// (`layouts['shape-editor']`), as the project window keeps its own.
+// (`panelSizes['shape-editor']`), as the project window keeps its own.
 // Doc: docs/conventions/ui.md#shape-editor-window-df94, #shape-editor
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ShapeEditorTarget } from '../../../../shared/preload-api'
 import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
 import { shellMessages } from '../../messages/shell'
 import { undoEdit, useHistorySteps } from '../../shell/hooks'
 import { isKeyEcho, noteKeyAction } from '../../shell/key-echo'
-import { useReplica, useSettings, useShell, useUi } from '../../shell/ShellContext'
+import { useReplica, useShell, useUi } from '../../shell/ShellContext'
+import { usePanelSizes } from '../../shell/usePanelSizes'
 import {
   cycleRegion,
   IS_MAC,
@@ -32,12 +33,12 @@ import {
   Panel,
   PanelGroup,
   PanelResizeHandle,
+  usePanelRef,
   Toast,
   ToastAnchor,
   ToastRegion,
   Toolbar,
   UndoRedo,
-  type PanelGroupLayout,
   VariablesProvider,
 } from '../../ui'
 import { MachineToolbar } from '../run'
@@ -59,33 +60,12 @@ export const SHAPE_EDITOR_PANELS = {
   inspector: { default: '20rem', min: '16rem', max: '55%' },
   view: { min: '16rem' },
 } as const
-/** The settings key of the window's layout (ui.md#remembered-window-state-and-dialog-folders). */
+/** The settings key of the window's panel sizes (ui.md#remembered-window-state-and-dialog-folders). */
 export const SHAPE_EDITOR_LAYOUT = 'shape-editor'
-/** Saved layouts wait this long after the last resize (as the project window's). */
-const LAYOUT_SAVE_MS = 400
-
-/** The remembered layout and its saver: only layouts the user made are written. */
-function useShapeEditorLayout(): {
-  layout: PanelGroupLayout | undefined
-  onLayoutChanged: (layout: PanelGroupLayout, byUser: boolean) => void
-} {
-  const { settings } = useShell()
-  const layout = useSettings((s) => s.settings.layouts[SHAPE_EDITOR_LAYOUT])
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const onLayoutChanged = useCallback(
-    (next: PanelGroupLayout, byUser: boolean) => {
-      if (!byUser) return
-      clearTimeout(timer.current)
-      timer.current = setTimeout(
-        () => settings.getState().update({ layouts: { [SHAPE_EDITOR_LAYOUT]: next } }),
-        LAYOUT_SAVE_MS,
-      )
-    },
-    [settings],
-  )
-  return { layout, onLayoutChanged }
-}
+const PANEL_DEFAULTS = {
+  list: SHAPE_EDITOR_PANELS.list.default,
+  inspector: SHAPE_EDITOR_PANELS.inspector.default,
+} as const
 
 /** Follows main's target: the part and shape to show; the view takes the focus on each. */
 function useShapeEditorTarget(): void {
@@ -172,7 +152,9 @@ export function ShapeEditorWindow(): React.JSX.Element {
   const removedEdit = useUi((s) => s.removedToastEdit)
   const setRemovedToast = useUi((s) => s.setRemovedToast)
   const partId = useUi((s) => s.designPart)
-  const { layout, onLayoutChanged } = useShapeEditorLayout()
+  const panelSizes = usePanelSizes(SHAPE_EDITOR_LAYOUT, PANEL_DEFAULTS)
+  const listPanel = usePanelRef()
+  const inspectorPanel = usePanelRef()
   // DF481: a refused edit is not in the history; Undo first discards it (the field, its error
   // and the view's marker go back to the stored state) instead of undoing the edit before it
   const refused = useUi((s) => s.shapeIssues?.refused === true)
@@ -248,13 +230,13 @@ export function ShapeEditorWindow(): React.JSX.Element {
           </header>
           <PanelGroup
             id={SHAPE_EDITOR_LAYOUT}
-            defaultLayout={layout}
-            onLayoutChanged={onLayoutChanged}
+            onSizesChanged={panelSizes.onSizesChanged}
             className={styles['workspace']}
           >
             <Panel
               id="list"
-              defaultSize={SHAPE_EDITOR_PANELS.list.default}
+              panelRef={listPanel}
+              defaultSize={panelSizes.start.list}
               minSize={SHAPE_EDITOR_PANELS.list.min}
               maxSize={SHAPE_EDITOR_PANELS.list.max}
               fixedOnResize
@@ -270,7 +252,10 @@ export function ShapeEditorWindow(): React.JSX.Element {
                 )}
               </nav>
             </Panel>
-            <PanelResizeHandle label={w.resizeList} />
+            <PanelResizeHandle
+              label={w.resizeList}
+              onReset={() => panelSizes.reset('list', (size) => listPanel.current?.resize(size))}
+            />
             <Panel id="view" minSize={SHAPE_EDITOR_PANELS.view.min}>
               <main aria-label={w.view} className={styles['view']}>
                 {shape === undefined ? <div className={styles['empty']}>{empty}</div> : null}
@@ -278,10 +263,16 @@ export function ShapeEditorWindow(): React.JSX.Element {
                 <ToastAnchor />
               </main>
             </Panel>
-            <PanelResizeHandle label={w.resizeInspector} />
+            <PanelResizeHandle
+              label={w.resizeInspector}
+              onReset={() =>
+                panelSizes.reset('inspector', (size) => inspectorPanel.current?.resize(size))
+              }
+            />
             <Panel
               id="inspector"
-              defaultSize={SHAPE_EDITOR_PANELS.inspector.default}
+              panelRef={inspectorPanel}
+              defaultSize={panelSizes.start.inspector}
               minSize={SHAPE_EDITOR_PANELS.inspector.min}
               maxSize={SHAPE_EDITOR_PANELS.inspector.max}
               fixedOnResize

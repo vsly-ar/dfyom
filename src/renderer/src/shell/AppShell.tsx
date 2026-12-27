@@ -25,7 +25,6 @@ import {
   UndoRedo,
   useFieldLabelWidth,
   usePanelRef,
-  type PanelGroupLayout,
 } from '../ui'
 import { ApplyControl } from './ApplyControl'
 import styles from './AppShell.module.css'
@@ -49,6 +48,7 @@ import { DamageDialog } from './DamageDialog'
 import { useAppCommands } from './useAppCommands'
 import { useProjectView } from './useProjectView'
 import { sidePanelsOf, useModePanels } from './useModePanels'
+import { usePanelSizes } from './usePanelSizes'
 
 /** Below this width the inspector overlays the viewport (ui.md#app-shell). */
 export const WIDE_QUERY = '(min-width: 1280px)'
@@ -60,13 +60,11 @@ export const WIDE_QUERY = '(min-width: 1280px)'
  */
 export const SIDE_MIN = { navigator: '12rem', inspector: '16rem' } as const
 /**
- * The side panels' default widths (a saved layout wins). The inspector's 24 rem leaves its field
+ * The side panels' default widths (the user's own win, `usePanelSizes`). The inspector's 24 rem leaves its field
  * lists over the Field's 20 rem narrow rule, so they lay out label | value on one row, a CAD
  * property grid (PRQ4, docs/plans/proposal-plan-ui-revamp.md; ui.md#panels-and-inspectors).
  */
 export const SIDE_DEFAULT = { navigator: '16rem', inspector: '24rem' } as const
-/** Saved layouts wait this long after the last resize. */
-const LAYOUT_SAVE_MS = 400
 
 /** F6 target: marked, and focusable itself when it has no control yet. */
 const region = { [REGION_ATTR]: '', tabIndex: -1 }
@@ -79,7 +77,6 @@ export function AppShell(): React.JSX.Element {
   const mode = useUi((s) => s.mode)
   const setMode = useUi((s) => s.setMode)
   const openSettings = useUi((s) => s.setSettingsOpen)
-  const layouts = useSettings((s) => s.settings.layouts)
   // DF1518: in Run Ctrl/Cmd+Shift+Z goes to work Z zero; Redo there is Ctrl+Y (macOS: no key)
   useSettings((s) => s.settings.hotkeys)
   const measuring = useUi((s) => s.measuring)
@@ -104,6 +101,8 @@ export function AppShell(): React.JSX.Element {
     redoTaken: (e) => runKeyTakes(e, { ui, settings }),
   })
 
+  // DF1525: the user's panel sizes, in px
+  const { start, sizeOf, reset, onSizesChanged } = usePanelSizes('shell', SIDE_DEFAULT)
   const startTools = useRef<HTMLDivElement>(null)
   const navigator = usePanelRef()
   const inspector = usePanelRef()
@@ -129,45 +128,45 @@ export function AppShell(): React.JSX.Element {
     [fitOverlayLabels, overlayWidthRef],
   )
 
-  // Save a layout the user made (drag, keyboard, toggles), not the one restored at mount; wide
-  // and narrow windows keep their own (different panel sets).
-  const groupId = wide ? 'shell-wide' : 'shell-narrow'
-  const userLayout = useRef(false)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(saveTimer.current), [])
-  const onLayoutChanged = useCallback(
-    (layout: PanelGroupLayout, byUser: boolean) => {
-      if (!byUser && !userLayout.current) return
-      userLayout.current = false
-      clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(
-        () => settings.getState().update({ layouts: { [groupId]: layout } }),
-        LAYOUT_SAVE_MS,
-      )
-    },
-    [settings, groupId],
-  )
   const toggle = (ref: typeof navigator, open: boolean) => {
-    userLayout.current = true
+    const side = ref === navigator ? 'navigator' : 'inspector'
     if (open) ref.current?.collapse()
-    else ref.current?.expand()
+    else ref.current?.resize(sizeOf(side))
     // remembered for this mode (DF30); the narrow window's inspector overlay is not a panel
     const current = sidePanelsOf(settings.getState().settings, mode)
-    const side = ref === navigator ? 'navigator' : 'inspector'
     settings.getState().update({ sidePanels: { [mode]: { ...current, [side]: !open } } })
   }
   // the side panels' content follows the mode with a slide, and each mode opens its panels (DF30)
+  const showSide = (side: 'navigator' | 'inspector', open: boolean) => {
+    const panel = (side === 'navigator' ? navigator : inspector).current
+    const collapsed = panel?.isCollapsed()
+    if (!panel || collapsed === undefined) return
+    if (open && collapsed) panel.resize(sizeOf(side))
+    else if (!open && !collapsed) panel.collapse()
+  }
   const { panelMode, phase, onAnimationEnd } = useModePanels(mode, (shown) => {
     const want = sidePanelsOf(settings.getState().settings, shown)
-    const apply = (ref: typeof navigator, open: boolean) => {
-      const collapsed = ref.current?.isCollapsed()
-      if (collapsed === undefined) return
-      if (open && collapsed) ref.current?.expand()
-      else if (!open && !collapsed) ref.current?.collapse()
-    }
-    apply(navigator, want.navigator)
-    if (wide) apply(inspector, want.inspector)
+    showSide('navigator', want.navigator)
+    if (wide) showSide('inspector', want.inspector)
   })
+  // DF1525: the inspector became a panel (the window opened narrow and a tiling window manager
+  // widened it, or the user did): the user's sizes, and closed where the mode hides it
+  const widened = useRef(wide)
+  useEffect(() => {
+    if (widened.current === wide) return
+    widened.current = wide
+    if (!wide) return
+    // after the group has taken the new panel in
+    const t = setTimeout(() => {
+      showSide('inspector', sidePanelsOf(settings.getState().settings, panelMode).inspector)
+      for (const [side, ref] of [
+        ['navigator', navigator],
+        ['inspector', inspector],
+      ] as const)
+        if (ref.current?.isCollapsed() === false) ref.current.resize(sizeOf(side))
+    }, 0)
+    return () => clearTimeout(t)
+  }, [wide]) // only when the width class changes
   const slide = (side: 'navigator' | 'inspector') => ({
     'data-side': side,
     ...(phase === null ? {} : { 'data-phase': phase }),
@@ -185,8 +184,8 @@ export function AppShell(): React.JSX.Element {
   useEffect(() => {
     if (inspectorRequest === expandedFor.current) return
     expandedFor.current = inspectorRequest
-    if (wide && inspector.current?.isCollapsed()) inspector.current.expand()
-  }, [inspectorRequest, wide, inspector])
+    if (wide && inspector.current?.isCollapsed()) inspector.current.resize(sizeOf('inspector'))
+  }, [inspectorRequest, wide, inspector, sizeOf])
 
   const onMode = (next: AppMode) => setMode(next)
   // Enter in a field, Cmd/Ctrl+Enter, Edit → Apply changes and the button (apply.md#ui)
@@ -337,10 +336,10 @@ export function AppShell(): React.JSX.Element {
 
         <div className={styles['workspace']}>
           {/* one group across widths, so the viewport is never remounted (no WebGL churn) */}
-          <PanelGroup id="shell" defaultLayout={layouts[groupId]} onLayoutChanged={onLayoutChanged}>
+          <PanelGroup id="shell" onSizesChanged={onSizesChanged}>
             <Panel
               id="navigator"
-              defaultSize={SIDE_DEFAULT.navigator}
+              defaultSize={start.navigator}
               minSize={SIDE_MIN.navigator}
               maxSize="40%"
               collapsible
@@ -359,7 +358,10 @@ export function AppShell(): React.JSX.Element {
                 <ModeNavigator mode={panelMode} doc={doc} onMode={onMode} />
               </nav>
             </Panel>
-            <PanelResizeHandle label={m.resize.navigator} />
+            <PanelResizeHandle
+              label={m.resize.navigator}
+              onReset={() => reset('navigator', (size) => navigator.current?.resize(size))}
+            />
             <Panel id="viewport" minSize="20rem">
               <main aria-label={m.regions.viewport} className={styles['viewport']} {...region}>
                 <ShellViewport mode={mode} insetRight={!wide && overlayOpen ? overlayWidth : 0} />
@@ -367,10 +369,13 @@ export function AppShell(): React.JSX.Element {
             </Panel>
             {wide ? (
               <>
-                <PanelResizeHandle label={m.resize.inspector} />
+                <PanelResizeHandle
+                  label={m.resize.inspector}
+                  onReset={() => reset('inspector', (size) => inspector.current?.resize(size))}
+                />
                 <Panel
                   id="inspector"
-                  defaultSize={SIDE_DEFAULT.inspector}
+                  defaultSize={start.inspector}
                   minSize={SIDE_MIN.inspector}
                   maxSize="45%"
                   collapsible

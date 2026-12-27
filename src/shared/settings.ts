@@ -30,9 +30,8 @@ export type JogKeyStyle = (typeof JOG_KEY_STYLES)[number]
 /** DF140: the `jogFeed` / `jogStep` key while no library machine is known. */
 export const NO_MACHINE_KEY = '*'
 
-/** Panel layout of one panel group: panel id → size in % of the group (react-resizable-panels). */
-export const PanelLayoutSchema = z.record(z.string(), z.number().min(0).max(100))
-export type PanelLayout = z.output<typeof PanelLayoutSchema>
+/** The side panels of one panel group the user resized: panel id → width in px (DF1525). */
+export const PanelSizesSchema = z.record(z.string(), z.number().positive().max(10_000))
 
 /**
  * Hardening DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#36-persistence):
@@ -206,8 +205,11 @@ const fields = {
   showWhy: z.boolean(),
   /** Serve agents over local HTTP (llm-api.md#local-http); default on. */
   allowLocalAgents: z.boolean(),
-  /** Last panel layout per panel group id; new windows start from it. */
-  layouts: z.record(z.string(), PanelLayoutSchema),
+  /**
+   * Side panel widths per panel group id (`shell`, `shape-editor`), written when the user resizes
+   * one; new windows start from them (DF1525, docs/conventions/ui.md#app-shell).
+   */
+  panelSizes: z.record(z.string(), PanelSizesSchema),
   /**
    * Placement anchor of new positioned operations made in the UI (design-v0.2.md#placement-anchors);
    * the window passes it as `anchor` (agents pass their own or get the centre).
@@ -405,7 +407,7 @@ export const AppSettingsSchema = z.object({
   reduceMotion: fields.reduceMotion.default(false),
   showWhy: fields.showWhy.default(false),
   allowLocalAgents: fields.allowLocalAgents.default(true),
-  layouts: fields.layouts.default({}),
+  panelSizes: fields.panelSizes.catch({}).default({}),
   defaultAnchor: fields.defaultAnchor.default({ u: 'centre', v: 'centre' }),
   libraryUnits: fields.libraryUnits.default('mm'),
   snapGrid: fields.snapGrid.default({ mm: 1, inch: 1 / 16 }),
@@ -445,7 +447,7 @@ export const AppSettingsSchema = z.object({
 
 export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
 
-/** A partial update (no defaults); `layouts` entries replace the named groups only. */
+/** A partial update (no defaults); `panelSizes` entries change the named panels only. */
 export const AppSettingsPatchSchema = z.object(fields).partial().strict()
 export type AppSettingsPatch = Readonly<z.input<typeof AppSettingsPatchSchema>>
 
@@ -532,7 +534,7 @@ export function readSettings(raw: unknown): {
 export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({})
 
 /**
- * Applies a validated patch: plain fields replace, `layouts`, `sidePanels`, `jogFeed`,
+ * Applies a validated patch: plain fields replace, `panelSizes` merges by panel, and `sidePanels`, `jogFeed`,
  * `cuttingJogFeed`, `jogStep`,
  * `inspectorGroups`, `inspectorTabs`, `homingRepeatability`, `calibration`, `surfaceMaps`,
  * `bedMaps`, `quickSlots` and `dockLayouts` merge by key (a null `surfaceMaps` or `bedMaps` entry removes that map).
@@ -546,7 +548,15 @@ export function mergeSettings(
     reduceMotion: patch.reduceMotion ?? current.reduceMotion,
     showWhy: patch.showWhy ?? current.showWhy,
     allowLocalAgents: patch.allowLocalAgents ?? current.allowLocalAgents,
-    layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
+    panelSizes: {
+      ...current.panelSizes,
+      ...Object.fromEntries(
+        Object.entries(patch.panelSizes ?? {}).map(([group, sizes]) => [
+          group,
+          { ...current.panelSizes[group], ...sizes },
+        ]),
+      ),
+    },
     defaultAnchor: patch.defaultAnchor ?? current.defaultAnchor,
     libraryUnits: patch.libraryUnits ?? current.libraryUnits,
     snapGrid: patch.snapGrid ?? current.snapGrid,

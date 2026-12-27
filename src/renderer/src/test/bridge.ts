@@ -540,7 +540,15 @@ export function createFakeBridge(
         current = {
           ...current,
           ...patch,
-          layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
+          panelSizes: {
+            ...current.panelSizes,
+            ...Object.fromEntries(
+              Object.entries(patch.panelSizes ?? {}).map(([group, sizes]) => [
+                group,
+                { ...current.panelSizes[group], ...sizes },
+              ]),
+            ),
+          },
           // merged by key, as main does (mergeSettings)
           inspectorGroups: { ...current.inspectorGroups, ...(patch.inspectorGroups ?? {}) },
           inspectorTabs: { ...current.inspectorTabs, ...(patch.inspectorTabs ?? {}) },
