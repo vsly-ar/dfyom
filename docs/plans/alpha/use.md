@@ -394,6 +394,7 @@ sev 5 · gate: before-DFYSM · effort M · breaks no · tracked no · checked ye
 Run draws in machine coordinates and all modes share one camera, so the part is out of sight until Fit. `docs/conventions/ui.md:346` promises one camera per mode.
 Direction: keep the same view of the part when the coordinates change, or one camera per mode as written.
 Code: `src/renderer/src/viewport/Scene.tsx` (`FrameOnce`). Source: 15.
+Done 2026-12-26 ([mode switching](../../conventions/ui.md#mode-switching)).
 
 ### UXP13 · QL3 · No way from a plan operation to its design operation, or back
 

@@ -201,6 +201,11 @@ export function meshBounds(mesh: ViewportMesh): Box | undefined {
   return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] }
 }
 
+/** Whether the boxes share no point. */
+export function boxesApart(a: Box, b: Box): boolean {
+  return [0, 1, 2].some((k) => a.max[k]! < b.min[k]! || b.max[k]! < a.min[k]!)
+}
+
 /** The smallest box containing both (either may be missing). */
 export function unionBox(a: Box | undefined, b: Box | undefined): Box | undefined {
   if (!a) return b

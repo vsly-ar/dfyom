@@ -3,9 +3,9 @@
 // Doc: docs/conventions/ui.md#testing
 import { NO_CLASS_STATS } from '../../../core/toolpath/stats'
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { Vector3 } from 'three'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../test/css'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { sampleMesh, SAMPLE_PICK_ELIGIBLE, SAMPLE_STOCK } from './sample-mesh'
@@ -640,5 +640,82 @@ describe('Viewport', () => {
     renderUi(<Viewport mesh={mesh} operationDrag={drag} measuring />)
     expect(screen.queryByTestId('move-hint')).toBeNull()
     expect(sceneProps.last['operationDrag']).toBeNull()
+  })
+})
+
+describe('one camera per mode (QL2)', () => {
+  const at = { p: new Vector3(100, -100, 100), t: new Vector3(0, 0, 0) }
+  const real = { p: controls.getPosition, t: controls.getTarget }
+  beforeEach(() => {
+    at.p.set(100, -100, 100)
+    at.t.set(0, 0, 0)
+    // the stand-in goes where it is sent
+    controls.setLookAt.mockImplementation((...v: number[]) => {
+      at.p.set(v[0]!, v[1]!, v[2]!)
+      at.t.set(v[3]!, v[4]!, v[5]!)
+    })
+    controls.getPosition = (v) => v.set(at.p.x, at.p.y, at.p.z)
+    controls.getTarget = (v) => v.set(at.t.x, at.t.y, at.t.z)
+  })
+  afterEach(() => {
+    controls.setLookAt.mockReset()
+    controls.getPosition = real.p
+    controls.getTarget = real.t
+  })
+  const FAR = { min: [-500, -400, -90] as const, max: [-300, -200, -50] as const }
+  const far = { ...SAMPLE_STOCK, min: [...FAR.min], max: [...FAR.max] } as typeof SAMPLE_STOCK
+
+  /** Renders one Viewport whose props the returned function changes. */
+  const renderViews = (first: ReactElement<ComponentProps<typeof Viewport>>) => {
+    let set: (e: typeof first) => void = () => {}
+    const Host = () => {
+      const [shown, setShown] = useState(first)
+      set = setShown
+      return shown
+    }
+    renderUi(<Host />)
+    return (next: typeof first) => act(() => set(next))
+  }
+
+  it('a mode gets its camera back, at once', () => {
+    const rerender = renderViews(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    rerender(<Viewport view="plan" mesh={mesh} stock={SAMPLE_STOCK} />)
+    // the first visit keeps the view
+    expect(controls.setLookAt).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('region'), { key: '1', code: 'Digit1' })
+    const top = at.p.toArray()
+    expect(top).not.toEqual([100, -100, 100])
+    rerender(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    expect(controls.setLookAt.mock.lastCall).toEqual([100, -100, 100, 0, 0, 0, false])
+    rerender(<Viewport view="plan" mesh={mesh} stock={SAMPLE_STOCK} />)
+    expect(at.p.toArray()).toEqual(top)
+  })
+
+  it('a scene elsewhere is framed on the first visit; going back shows the part', () => {
+    const rerender = renderViews(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    rerender(<Viewport view="run" mesh={null} stock={far} />)
+    expect(at.t.x).toBeLessThan(-250)
+    rerender(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    expect(at.t.toArray()).toEqual([0, 0, 0])
+    expect(at.p.toArray()).toEqual([100, -100, 100])
+  })
+
+  it('what moved in Run after the visit (connecting) does not take the part out of sight', () => {
+    const run = (simFrame: string) => ({ lines: null, done: 0, tool: null, simFrame })
+    const rerender = renderViews(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    rerender(<Viewport view="run" mesh={mesh} stock={SAMPLE_STOCK} />)
+    rerender(<Viewport view="run" mesh={null} stock={far} run={run('a')} />)
+    expect(at.t.x).toBeLessThan(-250)
+    const there = at.p.toArray()
+    rerender(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    expect(at.p.toArray()).toEqual([100, -100, 100])
+    // back in Run: its camera, not framed anew
+    rerender(<Viewport view="run" mesh={null} stock={far} run={run('a')} />)
+    expect(at.p.toArray()).toEqual(there)
+    // a new work zero meanwhile is framed
+    rerender(<Viewport view="design" mesh={mesh} stock={SAMPLE_STOCK} />)
+    const calls = controls.setLookAt.mock.calls.length
+    rerender(<Viewport view="run" mesh={null} stock={far} run={run('b')} />)
+    expect(controls.setLookAt.mock.calls.length).toBe(calls + 2)
   })
 })
