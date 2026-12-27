@@ -13,7 +13,7 @@ import { isDecorType } from '../../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
-import { planMessages } from '../../../messages/plan'
+import { passRefusal, planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
@@ -169,7 +169,9 @@ export function OperationEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldRequest, view, shown?.id])
 
-  const failure = failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null
+  const failure = failed ? (
+    <ErrorMessage error={failed} title={t.commandFailed} {...passRefusal(failed)} />
+  ) : null
   const noTool = (
     <LabelInfo
       className={styles['muted']}

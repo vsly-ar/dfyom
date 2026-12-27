@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { machiningDTO } from './passes/roughing'
 import type { PlanDTO } from './plan.dto'
+import { addRoughPass } from './plan.fixture'
 import { rect, skinSheet } from './skin.fixture'
 import { tileGaps } from './tile-gaps'
 import { addMachine, addVBit } from './tiling-oracle.testing'
@@ -30,7 +31,7 @@ describe('a pass missing in a later tile (DF1373)', () => {
     const tiling = { overlap: '50 mm' }
     await s.run('plan.setup.update', { planId, setupId: setup.id, tiling })
     const planOperationId = setup.operations[0]!.id
-    await s.run('plan.operation.update', { planId, planOperationId, passes: [{ type: 'rough' }] })
+    await addRoughPass(s, planId, [planOperationId])
     const view = machiningDTO(s.plan(planId))
     const gaps = (v: PlanDTO) => v.setups.map((x) => tileGaps(v, x.id).map((g) => g.label))
     expect(gaps(view)).toEqual([[], [], []])

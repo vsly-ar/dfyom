@@ -46,6 +46,7 @@ import {
   type WarningView,
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
+import { ShowInPlan, useShowInPlan, withShow } from '../design-plan-link'
 import styles from './Design.module.css'
 import { featureOfWarning, operationUnits, ownerFeature } from './feature-view'
 import { FeatureInspector, OwnedOperationInspector, useFixIn, type FixIn } from './FeatureInspector'
@@ -396,6 +397,7 @@ function PartInspector({
   }
   const apply = (w: DfmWarning, source: string) => void applyWarning(call, part, w, source)
   const fixIn = useFixIn(part)
+  const inPlan = useShowInPlan(part)
   return (
     <div className={styles['inspector']}>
       <PanelHeader
@@ -473,7 +475,9 @@ function PartInspector({
         <InspectorGroup title={dfmMessages.listTitle}>
           <WarningList
             labels={warningLabels}
-            items={warnings.warnings.map((w) => warningView(w, part, apply, select, fixIn))}
+            items={warnings.warnings.map((w) =>
+              withShow(warningView(w, part, apply, select, fixIn), 'plan', inPlan(w.operation)),
+            )}
             empty={dfmMessages.none}
             {...(warnings.evaluation === 'pending' ? { note: dfmMessages.checksPending } : {})}
           />
@@ -852,6 +856,7 @@ function OperationInspector({
       <PanelHeader
         title={op.name}
         itemId={op.id}
+        actions={<ShowInPlan part={part} id={op.id} />}
         // DF234 LZ7: the laser draws a mark (design-mark.md § UI)
         {...(op.kind === 'mark'
           ? { meta: <StatusChip tone="laser">{t.mark.laser}</StatusChip> }

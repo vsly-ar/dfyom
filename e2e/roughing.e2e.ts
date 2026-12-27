@@ -144,7 +144,7 @@ test('roughing: a Plan pass of the pocket, its own tool and stock, export @plan 
   // its clearing values: the Clearing pass's fields
   await expect(
     dock
-      .getByRole('region', { name: 'Clearing' })
+      .getByRole('region', { name: 'Roughing' })
       .getByRole('radiogroup', { name: 'Cut direction' }),
   ).toBeVisible()
   const radial = dock

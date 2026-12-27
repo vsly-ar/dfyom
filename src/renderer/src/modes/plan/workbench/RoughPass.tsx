@@ -75,7 +75,7 @@ export function RoughPass({
   pass: PassDTO
   units: UnitSystem
   readOnly: boolean
-  /** The clearing group's title (the Clearing pass's name). */
+  /** The field group's title: the pass's own name (UXP9). */
   title: string
   findings: readonly PlanWarning[]
   onPasses: (passes: readonly PassArg[]) => void

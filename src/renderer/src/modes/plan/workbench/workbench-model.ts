@@ -20,7 +20,7 @@ import {
   type StrategyKey,
 } from '../../../../../core/plan/passes/fields'
 import { planOpLabel } from '../../../../../core/plan/labels'
-import { joinTarget, sameCutOf } from '../../../../../core/plan/passes/share'
+import { share } from '../../../../../core/plan/passes/share'
 import { isLaserType, type PassType } from '../../../../../core/plan/passes/model'
 import {
   operationPasses,
@@ -30,6 +30,7 @@ import {
 } from '../../../../../core/plan/passes/persisted'
 import type { OperationKind } from '../../../../../core/design/part.dto'
 import { passField } from '../operation-fields'
+import { shareContextOf } from '../share-context'
 import type { DockSizeClass, DockTabSpec } from '../../../shell/dock-layout'
 import type { Placement } from '../../../../../core/geometry/model'
 import type { Box } from '../../../viewport/mesh'
@@ -100,6 +101,11 @@ export interface PassRow {
    * only cutting pass not (`plan.pass` `lastCut`: switch the operation off instead).
    */
   readonly toggles: boolean
+  /**
+   * It may be removed from the operation: not its cutting pass (the operation is switched off
+   * instead), a surface finish's one pass, nor a skin pass (it comes with the profile).
+   */
+  readonly removable: boolean
 }
 
 /** The passes only a surface finish of Design brings (surface-finish.md § Plan). */
@@ -121,6 +127,8 @@ export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): P
     toggles: isCutType(p.type)
       ? !p.enabled || cuts > 1
       : !isFinishPass(p.type) || passes.length > 1,
+    removable:
+      !isCutType(p.type) && p.type !== 'skin' && !isFinishPass(p.type) && passes.length > 1,
   }))
 }
 
@@ -353,10 +361,11 @@ export interface ShareChoice {
 /**
  * PW8: the passes of `op`'s setup its pass `row` may join (`plan.operation.update { passes: [{ id,
  * join }] }`): of the same type, shareable, cutting operations of the same kind with the same tool,
- * the operation's own values fitting as overrides. The command checks the order rules.
+ * the operation's own values fitting as overrides, and the join keeping the order rules (`share`,
+ * UXP4: the command's own check, so nothing it would refuse is offered).
  */
 export function shareChoices(
-  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  plan: Pick<PlanDTO, 'setups' | 'design' | 'snapshots'>,
   op: PlanOperationDTO,
   row: PassRow,
 ): ShareChoice[] {
@@ -365,19 +374,16 @@ export function shareChoices(
   const own = setup?.passes.find((p) => p.id === row.id)
   if (setup === undefined || own === undefined || !SHAREABLE[own.type] || op.aid !== undefined)
     return []
-  const sameCut = sameCutOf(plan)
+  const others = setup.passes.filter(
+    (p) => p.id !== own.id && p.type === own.type && targetOf(p, id) === undefined,
+  )
+  const context = others.length === 0 ? undefined : shareContextOf(plan, setup)
+  if (context === undefined) return []
   const name = (o: string) => {
     const x = setup.operations.find((q) => q.id === o)
     return x === undefined ? o : planOpLabel(plan.design.part, x)
   }
-  return setup.passes
-    .filter(
-      (p) =>
-        p.id !== own.id &&
-        p.type === own.type &&
-        targetOf(p, id) === undefined &&
-        p.targets.every((t) => sameCut(t.op, id)) &&
-        joinTarget(own, p, id) !== undefined,
-    )
+  return others
+    .filter((p) => 'ok' in share(setup.passes, own, p, id, context))
     .map((p) => ({ passId: p.id, label: p.targets.map((t) => name(t.op)).join(', ') }))
 }

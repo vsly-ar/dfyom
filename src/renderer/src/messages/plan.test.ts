@@ -6,6 +6,7 @@ import {
   FINDING_TITLES,
   findingText,
   findingTitle,
+  passRefusal,
   planMessages,
   UNKNOWN_FINDING_TITLE,
 } from './plan'
@@ -21,6 +22,17 @@ const finding = (over: Partial<PlanWarning>): PlanWarning =>
     params: {},
     ...over,
   }) as PlanWarning
+
+it('UXP4: a refused pass change names its cause; an unknown one leaves it to the caller', () => {
+  const refused = (rule: string) => ({
+    code: 'plan.pass' as const,
+    issues: [{ path: ['passes', 0, 'join'], rule, message: 'code text' }],
+  })
+  expect(passRefusal(refused('wallsBeforeCut'))?.title).toBe('Walls would come first')
+  expect(passRefusal(refused('dependency'))?.message).toMatch(/Pass order/)
+  expect(passRefusal(refused('unknownPass'))).toBeUndefined()
+  expect(passRefusal({ ...refused('dependency'), code: 'plan.aid' })).toBeUndefined()
+})
 
 describe('plan finding texts', () => {
   it('drops the operation name the core puts in front for agents (D4): the finding sits at it', () => {

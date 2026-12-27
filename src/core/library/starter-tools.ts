@@ -3,8 +3,8 @@
  * the tool library is empty, as `library.tool.add` command input (quantity strings in `units`):
  * the common hobby set a first plan needs: a 6 mm and a 3 mm two-flute flat end mill (¼″ and ⅛″),
  * a 6 mm (¼″) 118° drill and a 12 mm (½″) 90° V-bit. Carbide; auto mode's calculator gives the end
- * mills' and the V-bit's feeds. The calculator has no drill data (feeds-speeds.md § Gaps), so the
- * drill carries presets for the hobby router materials (hardening DF540, UX audit 3 H4a).
+ * mills' and the V-bit's feeds. The drill carries presets for the hobby router materials (hardening DF540, UX
+ * audit 3 H4a); in the others the calculator gives its feeds (UXP1).
  * Added only when the user asks; the library still starts empty (nothing seeded).
  * Doc: docs/architecture/library.md#starter-tools-df310
  */
@@ -31,7 +31,7 @@ const flat = (name: string, d: string, lcf: string, oal: string, maxStickout?: s
  * Hardening DF540: the starter drill's presets, conservative for a hobby router (6000 rpm, a
  * manual spindle's low dial; 4000 in plastic so the chip does not melt) at a feed per revolution of
  * 0.08–0.1 mm for a 6 mm carbide twist drill, the drilling feed also the plunge (F8: `vf = fn · n`).
- * No metal presets: a 6 mm drill in aluminium on a hobby router is the user's own preset.
+ * No metal presets: the calculator's drill rows give them (UXP1).
  * Doc: docs/architecture/library.md#starter-tools-df310
  */
 const DRILL_PRESETS: readonly (readonly [string, string, number, number])[] = [

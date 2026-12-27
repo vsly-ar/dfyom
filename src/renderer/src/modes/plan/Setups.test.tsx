@@ -16,7 +16,12 @@ import {
   machineValues,
   num,
 } from '../../../../core/library/library.fixture'
-import { planSetup, roomForHoles, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import {
+  drillingsWithoutFeeds,
+  planSetup,
+  roomForHoles,
+  type PlanSetup,
+} from '../../../../core/plan/plan.fixture'
 import { setupFrame } from '../../../../core/toolpath/wcs'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
@@ -124,6 +129,7 @@ async function openMenu(t: { user: { keyboard: (k: string) => Promise<void> } },
 describe('Setup panel', () => {
   it('lists the setups in machining order with direction, WCS corner and rotation, operations nested', async () => {
     const t = await renderSetups()
+    await act(() => drillingsWithoutFeeds(t.s, t.planId))
     const [bottom, top] = t.setupRows()
     expect(bottom).toHaveTextContent('1. Bottom')
     expect(bottom).toHaveTextContent('G54 back left · 0°')

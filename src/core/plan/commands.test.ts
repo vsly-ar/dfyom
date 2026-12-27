@@ -16,6 +16,7 @@ import {
   expectUndoRedo,
   flat6,
   opsOf,
+  drillingsWithoutFeeds,
   planSetup,
   src,
   stale,
@@ -932,12 +933,13 @@ describe('queries', () => {
   it('plan.warning.list: unresolved feeds are plan.check errors; machine checks are warnings', async () => {
     const s = await planSetup()
     const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await drillingsWithoutFeeds(s, planId)
     const w = (
       s.query('plan.warning.list', { planId }) as {
         warnings: { code: string; severity: string; field?: string; rule: string }[]
       }
     ).warnings
-    // the drill has no preset and no calculator data
+    // the drilling's tool has no preset and no calculator data
     expect(w).toContainEqual(
       expect.objectContaining({
         code: 'plan.check',

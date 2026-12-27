@@ -10,7 +10,12 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { testStock } from '../../../../core/design/design.fixture'
-import { flatPassArgs, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import {
+  drillingsWithoutFeeds,
+  flatPassArgs,
+  planSetup,
+  type PlanSetup,
+} from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -379,8 +384,17 @@ describe('Plan mode', () => {
     await expectNoAxeViolations()
   })
 
-  it('assigns a tool from the picker; a drill without cutting data shows errors until overridden', async () => {
-    const t = await renderPlan()
+  it('assigns a tool from the picker; a tool without cutting data shows errors until overridden', async () => {
+    let unknown = ''
+    const t = await renderPlan({
+      setup: async (s) => {
+        const planId = Object.keys(s.d.doc.plans)[0]!
+        const [op] = await drillingsWithoutFeeds(s, planId)
+        const plan = s.plan(planId)
+        const tool = plan.setups[0]!.operations.find((o) => o.id === op)!.tool
+        unknown = plan.snapshots.find((x) => x.id === tool)!.libraryItemId ?? ''
+      },
+    })
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
     const drillRow = [...t.rows()].find((b) => /^Drilling 1/.test(b.textContent ?? ''))!
     await t.user.click(drillRow)
@@ -394,12 +408,14 @@ describe('Plan mode', () => {
         ),
       )
     }
-    // helical boring with the 4 mm end mill, then back to the drill
-    await assign(/^Flat 4/, t.s.tools.flat4)
+    // helical boring with the 4 mm end mill, then back to the one of unknown material
+    await assign(/^Flat 4(?! unknown)/, t.s.tools.flat4)
     await waitFor(() =>
-      expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveTextContent(/^Flat 4/),
+      expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveTextContent(
+        /^Flat 4(?! unknown)/,
+      ),
     )
-    await assign(/^Drill 6/, t.s.tools.drill6)
+    await assign(/^Flat 4 unknown/, unknown)
     // no preset and no calculator data: the fields say so (Plan dock, PW5); Generate skips it (DF305)
     const feeds = await openDockTab('Feeds')
     await within(feeds).findAllByText(/No value: enter one/)
@@ -439,15 +455,7 @@ describe('Plan mode', () => {
   it('S5: a finding about a field reveals it – the inspector’s feeds field from Checks and from the plan list', async () => {
     const t = await renderPlan({
       setup: async (s) => {
-        const planId = Object.keys(s.d.doc.plans)[0]!
-        const drill = s.d.doc.plans[planId]!.setups[0]!.operations.find((o) =>
-          o.designOperationIds.includes('drill1'),
-        )!
-        await s.run('plan.tool.assign', {
-          planId,
-          planOperationId: drill.id,
-          toolLibraryItemId: s.tools.drill6,
-        })
+        await drillingsWithoutFeeds(s, Object.keys(s.d.doc.plans)[0]!)
       },
     })
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
@@ -892,18 +900,9 @@ describe('Plan mode', () => {
 
   it('shows an operation’s findings first in its inspector; a row’s count focuses them (DF67)', async () => {
     const t = await renderPlan({
-      // a drill without cutting data: the drilling has errors (no feeds values)
+      // a tool without cutting data: the drilling has errors (no feeds values)
       setup: async (s) => {
-        const planId = Object.keys(s.d.doc.plans)[0]!
-        const op = s
-          .plan(planId)
-          .setups.flatMap((x) => x.operations)
-          .find((o) => o.designOperationIds[0] === 'drill1')!
-        await s.run('plan.tool.assign', {
-          planId,
-          planOperationId: op.id,
-          toolLibraryItemId: s.tools.drill6,
-        })
+        await drillingsWithoutFeeds(s, Object.keys(s.d.doc.plans)[0]!)
       },
     })
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))

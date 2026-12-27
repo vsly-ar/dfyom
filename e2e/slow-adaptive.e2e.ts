@@ -116,10 +116,16 @@ test('slow adaptive: the note with both times goes back to the offset passes @pl
     'plan.operation.list',
     { planId },
   )
+  // the only end mill, named: Auto takes only a tool larger than the profile's own (UXP9)
+  const tools = await bridgeCall<{ items: { id: string; name: string }[] }>(
+    page,
+    'library.tool.list',
+  )
+  const tool = tools.items.find((t) => t.name === 'Flat 6')!.id
   await bridgeCall(page, 'plan.operation.update', {
     planId,
     planOperationId: operations[0]!.id,
-    passes: [{ type: 'rough', params: { clearing: 'adaptive' } }],
+    passes: [{ type: 'rough', tool, params: { clearing: 'adaptive' } }],
   })
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })

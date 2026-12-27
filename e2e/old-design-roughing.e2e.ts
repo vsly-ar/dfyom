@@ -145,7 +145,7 @@ test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Pl
   // the Roughing pass: its tool, its stock and the Clearing pass's fields
   await passes.getByRole('button', { name: /^Roughing/ }).click()
   await expect(dock.getByRole('combobox', { name: 'Roughing tool' })).toHaveText(/Flat 8/)
-  const clearing = dock.getByRole('region', { name: 'Clearing' })
+  const clearing = dock.getByRole('region', { name: 'Roughing' })
   await expect(clearing.getByRole('radiogroup', { name: 'Cut direction' })).toBeVisible()
   await expect(clearing.getByRole('radiogroup', { name: 'Entry' })).toBeVisible()
   await clearing.getByRole('radio', { name: 'Conventional' }).click()

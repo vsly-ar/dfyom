@@ -51,7 +51,7 @@ export const bull6 = () => ({
   type: 'bullNoseEndMill' as const,
   cornerRadius: len('2'),
 })
-/** 6 mm 118° drill, no tool material (no calculator data). */
+/** 6 mm 118° drill, no tool material (the calculator takes it as HSS). */
 export const drill6 = () => ({
   name: 'Drill 6',
   type: 'drill' as const,
@@ -129,6 +129,26 @@ export async function planSetup(
     },
     failWith: async (name, args, code) => expectErrCode(await s.d.dispatch(name, args, ui), code),
   }
+}
+
+/**
+ * Gives the operations of the 6 mm drill a 4 mm end mill whose material is not set: the calculator has no
+ * data for it, so their feeds stay unresolved until entered (a drill has data since UXP1).
+ * Returns their plan operation ids.
+ */
+export async function drillingsWithoutFeeds(s: PlanSetup, planId: string): Promise<string[]> {
+  const { toolMaterial: _, ...values } = flat4()
+  const { id } = (await s.run('library.tool.add', {
+    values: libraryInput({ ...values, name: 'Flat 4 unknown' }),
+  })) as { id: string }
+  const drill = s.plan(planId).snapshots.find((x) => x.libraryItemId === s.tools.drill6)?.id
+  const ops = s
+    .plan(planId)
+    .setups.flatMap((x) => x.operations)
+    .filter((o) => drill !== undefined && o.tool === drill)
+  for (const op of ops)
+    await s.run('plan.tool.assign', { planId, planOperationId: op.id, toolLibraryItemId: id })
+  return ops.map((o) => o.id)
 }
 
 /**
@@ -248,7 +268,8 @@ export async function expectUndoRedo(s: PlanSetup, name: string, args: object): 
 
 /**
  * PW8: roughing as a `rough` pass on plan operations `ops` (the first's pass, the others
- * joining it), its tool the auto choice; `margins` as Design's former `roughing` arg (true, or
+ * joining it), its tool the auto choice, or, where no larger one fits (UXP5), the operation's own
+ * end mill as a user may choose it; `margins` as Design's former `roughing` arg (true, or
  * `{ wall, floor }`: the pass's stock to leave). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
 export async function addRoughPass(
@@ -274,6 +295,22 @@ export async function addRoughPass(
     if (passOf(op) === undefined)
       await s.run('plan.operation.update', { planId, planOperationId: op, passes: [entry] })
   const id = passOf(ops[0]!)!.id
+  // UXP9: no larger tool fits: the first operation's own end mill, on every pass alike so they join
+  const own = s
+    .plan(planId)
+    .setups.flatMap((x) => x.operations)
+    .find((o) => o.id === ops[0])?.tool
+  const copy = s.plan(planId).snapshots.find((x) => x.id === own)
+  if (copy?.kind === 'tool' && copy.values.type.endsWith('EndMill'))
+    for (const op of ops) {
+      const pass = passOf(op)!
+      if (pass.tool === undefined)
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: op,
+          passes: [{ id: pass.id, tool: copy.libraryItemId }],
+        })
+    }
   for (const op of ops.slice(1))
     if (passOf(op)!.id !== id)
       await s.run('plan.operation.update', {

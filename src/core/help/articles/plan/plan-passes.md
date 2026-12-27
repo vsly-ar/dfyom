@@ -41,6 +41,10 @@ A pocket a run already cut and that was edited since (wider, deeper) is cut agai
 
 **Add pass** offers the default passes the operation no longer has and the optional floor pass, grouped as **Machining**, **Finishing**, **Decorative** and **Drilling**, each pass type with its own icon. A machine with a laser head also has **Laser**. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
 
+## Removing a pass
+
+Right-click a pass and choose **Remove pass**, or press Delete on it. The operation's cutting pass, a surface finish's only pass and the skin pass stay. A shared pass is removed from this operation only; the others keep it. **Add pass** brings the pass back with default values, and undo with its own.
+
 ## Pass order
 
 The setup's **Pass order** lists every pass of the setup in the order the program cuts them. **Move earlier** and **Move later** (Alt+↑ and Alt+↓) move the selected pass, and with it the passes of its operation that must stay after (or before) it, such as a clearing's walls; **By operation** returns to the order of the operations, separating shared passes that stand in the way; the split button on a shared row separates that pass; **Share where safe** joins passes of the same type and tool where the order allows ([[shared-passes#share-where-safe|shared passes]]). A move is refused when a walls or floor pass would come before the cut it finishes, or before the passes of an operation it starts from ("Needs … first").

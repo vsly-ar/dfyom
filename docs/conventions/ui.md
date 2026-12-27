@@ -351,6 +351,13 @@ As built (3.3b):
 - **Side panels per mode** (DF30): each mode remembers whether its navigator and inspector are shown; the panel toggles (buttons, View menu) write it for the current mode (`sidePanels` in the [settings](#settings), so it is kept for the next start), and switching to a mode opens or closes the panels to its state when its content comes in. A mode never toggled shows both. The narrow window's inspector overlay is not a panel: it starts closed in every mode as before. Dragging a panel shut is a layout change, not a per-mode choice.
 - Agents never switch the user's mode or steal focus (nor does a window an agent opens, [project files](#project-files)); their edits appear in place ([undo](#undo-and-redo)).
 
+### Between Design and Plan (UXP13)
+
+- **Show in Design** on a plan operation and **Show in Plan** on a design operation or feature open the other mode with the matching item selected. They are an icon button (the mode's icon) at the end of the inspector's header, the first entry of a plan row's menu, an entry of a design row's menu, and a link on each finding's card in the part's, the plan's and the status bar's lists. An operation's own Checks have the header above them, and a card over several operations has no link: its list names each.
+- The match is by id (`core/plan/design-link.ts`), through the part the operation belongs to, so a plan of several parts opens the right part. An operation owned by a feature opens the feature; a Clones copy opens its source.
+- Show in Plan takes the plan that Plan shows, else the first other plan that cuts the item. A plan operation of several design operations opens the first, or the copy chosen in its list.
+- Without a match (removed in Design, not in any plan, switched off, an alignment aid) there is no control.
+
 ### Panels and inspectors
 
 Group headers, accordions, tabs, field order and the per-inspector target layouts (DF110): [inspector-layout.md](inspector-layout.md#inspector-structure-df110). Every inspector and library form group is the one `InspectorGroup` (`ui/InspectorGroup`, with `collapsible` and `InspectorGroup.More`); no screen draws its own group heading ([S2 notes](inspector-layout.md#s2-implementation-notes)).

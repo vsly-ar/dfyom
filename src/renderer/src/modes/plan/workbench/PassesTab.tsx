@@ -14,6 +14,7 @@
 // sketches (learning.tsx).
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // #implementation-pw8
+import { useEffect, useRef, useState } from 'react'
 import { useRequestedMenu } from '../../../shell/useRequestedMenu'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
@@ -34,6 +35,7 @@ import {
   isContextMenuKey,
   LabelInfo,
   Menu,
+  type MenuEntry,
   openContextMenu,
   type GroupSeverity,
   StatusChip,
@@ -186,6 +188,17 @@ export function PassesTab({
   const learning = usePassLearning({ plan, op, view, shown, units })
   // QoL DF368: Edit › Add… (Cmd/Ctrl+Shift+A) opens Add pass while Plan is the shown mode
   const [addOpen, setAddOpen] = useRequestedMenu('add', 'plan')
+  // UXP5: a removed pass's row held the focus: it goes to the pass shown next
+  const listRef = useRef<HTMLUListElement>(null)
+  const [removing, setRemoving] = useState<string | undefined>(undefined)
+  const gone = removing !== undefined && !rows.some((r) => r.id === removing)
+  const remove = (id: string) => {
+    setRemoving(id)
+    onPasses([{ id, remove: true }])
+  }
+  useEffect(() => {
+    if (gone) listRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus()
+  }, [gone])
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
   // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
   const rework =
@@ -215,7 +228,7 @@ export function PassesTab({
   )
   const list = (
     <>
-      <ul className={styles['passList']} aria-label={w.passList}>
+      <ul ref={listRef} className={styles['passList']} aria-label={w.passList}>
         {rows.map((r) => {
           const name = passName(r.type, kind, variant)
           const selected = r.id === shown?.id
@@ -225,7 +238,24 @@ export function PassesTab({
             ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
             : opTool
           const isCut = cut.has(r.id)
-          const items = cutPassItems(plan, op.id, r.id, (e) => onPasses(e.passes))
+          const marks = cutPassItems(plan, op.id, r.id, (e) => onPasses(e.passes))
+          const removable = r.removable && !readOnly && !isCut
+          const items: MenuEntry[] = [
+            ...marks,
+            // UXP5: only from this operation: a shared pass goes on cutting its others
+            ...(removable
+              ? [
+                  ...(marks.length > 0 ? (['separator'] as const) : []),
+                  {
+                    label: w.removePass,
+                    icon: <Icon name="delete" />,
+                    danger: true,
+                    ...(r.targets > 1 ? { description: w.removeSharedPass } : {}),
+                    onSelect: () => remove(r.id),
+                  },
+                ]
+              : []),
+          ]
           const row = (
             <li
               key={r.id}
@@ -254,8 +284,15 @@ export function PassesTab({
                 type="button"
                 className={styles['passButton']}
                 aria-current={selected ? 'true' : undefined}
-                aria-keyshortcuts={items.length > 0 ? 'Shift+F10' : undefined}
+                aria-keyshortcuts={
+                  items.length === 0 ? undefined : removable ? 'Shift+F10 Delete' : 'Shift+F10'
+                }
                 onKeyDown={(e) => {
+                  if (removable && e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    e.preventDefault()
+                    remove(r.id)
+                    return
+                  }
                   if (items.length === 0 || !isContextMenuKey(e)) return
                   e.preventDefault()
                   openContextMenu(e.currentTarget)
@@ -436,7 +473,7 @@ export function PassesTab({
               pass={passOf(plan, shown.id)!}
               units={units}
               readOnly={locked}
-              title={passName('clear', kind, variant)}
+              title={passName('rough', kind, variant)}
               findings={findings}
               onPasses={onPasses}
               onCancelGesture={onCancelGesture}

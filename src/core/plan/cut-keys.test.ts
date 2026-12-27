@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { cutKeys } from './cut-keys'
-import { planSetup } from './plan.fixture'
+import { drillingsWithoutFeeds, planSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 
@@ -12,15 +12,19 @@ describe('cutKeys (DF691)', () => {
   it('names the operations an edit leaves as the same cut', async () => {
     const s = await planSetup()
     const planId = await s.create()
+    await drillingsWithoutFeeds(s, planId)
     const keys = (id: string) => cutKeys(s.d.doc, id, region2d)
     const all = s.plan(planId).setups.flatMap((x) => x.operations)
     const feeds = { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } }
-    // the fixture's drills have no speeds: an error of theirs, not of the others
+    // the drillings have no speeds: an error of theirs, not of the others
     expect(keys(planId).size).toBeGreaterThan(0)
     expect(keys(planId).size).toBeLessThan(all.length)
     const some = keys(planId)
-    for (const o of all.filter((x) => !some.has(x.id)))
-      await s.run('plan.operation.update', { planId, planOperationId: o.id, passes: [{ feeds }] })
+    for (const { id: planOperationId } of all.filter((x) => !some.has(x.id))) {
+      const toolLibraryItemId = s.tools.drill6
+      await s.run('plan.tool.assign', { planId, planOperationId, toolLibraryItemId })
+      await s.run('plan.operation.update', { planId, planOperationId, passes: [{ feeds }] })
+    }
     const ids = all.map((o) => o.id)
     expect([...keys(planId).keys()]).toEqual(ids)
     const { planId: copy } = (await s.run('plan.duplicate', { planId })) as { planId: string }

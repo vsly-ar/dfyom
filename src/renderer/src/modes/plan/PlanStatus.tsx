@@ -8,7 +8,8 @@ import { applyMessages } from '../../messages/apply'
 import { planMessages } from '../../messages/plan'
 import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
-import { isError, isWarning } from './model'
+import { useShowInDesign, withShow } from '../design-plan-link'
+import { allPlanOperations, isError, isWarning } from './model'
 import { fieldLabel } from './operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { bySeverity, planWarningLabels, planWarningViews } from './plan-warnings'
@@ -38,6 +39,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
   const [open, setOpen] = useState(false)
   // DF893 PR2: the plan's dismissed findings, behind the disclosure "n dismissed"; out of the count
   const dismissal = usePlanDismissal(plan, undefined, doc.unitSystem)
+  const inDesign = useShowInDesign(doc, plan)
   if (plan === undefined) return null
   const warnings = data?.warnings ?? []
   const errors = warnings.filter(isError).length
@@ -71,6 +73,8 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
                     store.getState().revealField(id, w.field)
                 },
                 units: doc.unitSystem,
+                link: (v, id) =>
+                  withShow(v, 'design', inDesign(allPlanOperations(plan).find((o) => o.id === id))),
               })}
               empty={planMessages.warnings.none}
               dismissal={dismissal}

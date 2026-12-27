@@ -308,6 +308,7 @@ sev 5 · gate: alpha · effort M · breaks no · tracked no (DF540 fixed the sta
 The feeds calculator has no drill data, a documented gap, so a new drill gives three errors and no suggestion.
 Direction: careful drill values by diameter and material, marked as estimated. TP7 (prefer the matching drill) should come after this.
 Code: `docs/architecture/feeds-speeds.md` (Gaps), `src/core/feeds-speeds/data.ts:192`. Source: 02.
+Done 2026-12-27: careful values by diameter and material, their source in Show calculation ([feeds-speeds.md](../../architecture/feeds-speeds.md#drills-uxp1)).
 
 ### UXP4 · "Share with" offers a choice that the app then refuses
 
@@ -315,6 +316,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 The menu checks type, tool and parameters and leaves the order to the command, whose refusal is code text under Details.
 Direction: use the order rule in the menu, and give the refusal a short cause.
 Code: `src/renderer/src/modes/plan/workbench/workbench-model.ts:358`. Source: 02.
+Done 2026-12-27: only joins the order allows, a refusal says its cause ([proposal-plan-workbench.md](../proposal-plan-workbench.md#implementation-pw8)).
 
 ### UXP5 · UXP9 · Added passes cannot be removed, and the roughing pass is titled "Clearing"
 
@@ -322,6 +324,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 An added pass can only be switched off, although a warning tells the user to remove it and the command exists. The roughing group has the same heading as the next pass, so the wrong one is easily edited. Added roughing picks the operation's own tool and then warns about it.
 Direction: Remove in the pass menu, the pass's own name as title, a larger fitting tool or none preselected. More passes of one type (DIR7) need this first.
 Code: `src/renderer/src/modes/plan/workbench/PassesTab.tsx:439`. Source: 02.
+Done 2026-12-27: Remove pass in the row menu and on Delete, the group titled Roughing ([proposal-plan-workbench.md](../proposal-plan-workbench.md#implementation-pw8)), only a larger tool chosen by itself ([roughing.md](../../modes/roughing.md#tool-automatic-or-the-users-choice)).
 
 ### UXP6 · Ctrl+Enter presses the focused button instead of applying
 
@@ -329,6 +332,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 After a pass is added, focus is on "+", so Ctrl+Enter opens the menu again and the change stays pending.
 Direction: menu and select triggers ignore Enter with Ctrl or Cmd.
 Code: `src/renderer/src/shell/useAppCommands.ts:179-185`. Source: 02.
+Done 2026-12-27: Ctrl/Cmd+Enter on a menu or select trigger applies, except in Run and in dialogs ([apply.md](../../architecture/apply.md#keyboard)).
 
 ### UXP7 · "New tool…" does not start from the tool the operation needs
 
@@ -398,6 +402,7 @@ sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no
 A plan error that is cured in Design has no link there, although Design has a one-click fix for the same pocket. The plan's copy is read-only in a draft and does not say where to edit.
 Direction: "Show in Design" and "Show in Plan" on every operation and finding, by id, so that it also works from a placed copy later.
 Source: 02, 15.
+Done 2026-12-27: Show in Design and Show in Plan in the header, row menu and finding lists ([ui.md](../../conventions/ui.md#between-design-and-plan-uxp13)).
 
 ### QL4 · QL8 · The selected operation is lost at mode changes and after reopening
 

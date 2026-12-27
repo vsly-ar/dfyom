@@ -56,6 +56,7 @@ import {
   type GroupSeverity,
   type StepKind,
 } from '../../ui'
+import { ShowInPlan } from '../design-plan-link'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
 import { EngravingPresetsDialog, MotifPreview } from './EngravingPresetsDialog'
@@ -439,7 +440,11 @@ export function EngravingInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={feature.name} itemId={feature.id} />
+      <PanelHeader
+        title={feature.name}
+        itemId={feature.id}
+        actions={<ShowInPlan part={part} id={feature.id} />}
+      />
       <div className={styles['fields']}>
         {summary ? (
           <ErrorMessage

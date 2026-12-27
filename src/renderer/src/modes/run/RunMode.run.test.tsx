@@ -1021,7 +1021,7 @@ describe('Run mode', () => {
 
   // DF292: docs/modes/run.md#plan-checks-before-a-run-df292
   it('Start run? lists the setup’s open Plan checks; a subject opens Plan on it', async () => {
-    const t = await renderRun()
+    const t = await renderRun({ spindleOver: true })
     const [bottom] = t.plan().setups
     // the plan's own findings, as Plan lists them: the setup's errors and warnings
     const all = (

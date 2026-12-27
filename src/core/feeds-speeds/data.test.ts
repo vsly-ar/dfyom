@@ -1,8 +1,17 @@
 // Spec: docs/architecture/feeds-speeds.md#material-data, #machine-rigidity-presets (task 2.12)
 import { describe, expect, it } from 'vitest'
 import { RIGIDITY_PRESETS } from '../library/machine.dto'
-import { bandOf, lintMaterialData, MATERIAL_DATA, pick, RIGIDITY_FACTORS } from './data'
-import { testRow } from './data.fixture'
+import {
+  bandOf,
+  drillFeedRange,
+  findDrillRow,
+  findRow,
+  lintMaterialData,
+  MATERIAL_DATA,
+  pick,
+  RIGIDITY_FACTORS,
+} from './data'
+import { testDrillRow, testRow } from './data.fixture'
 
 describe('material data lint', () => {
   it('the shipped table passes: every row cited, ranges ordered, bands 0–25 mm without gaps', () => {
@@ -23,10 +32,9 @@ describe('material data lint', () => {
       'aluminum×carbide: apSlot has no source and is not estimated',
       'aluminum×carbide: kPlunge has no source and is not estimated',
       'aluminum×carbide: u has no source and is not estimated',
-      'aluminum×carbide: fn has no source and is not estimated',
     ])
     const estimated = testRow({
-      sources: [{ ref: 'x', fields: ['vc', 'apSlot', 'kPlunge', 'fz', 'fn'] }],
+      sources: [{ ref: 'x', fields: ['vc', 'apSlot', 'kPlunge', 'fz'] }],
       estimated: ['u'],
     })
     expect(lintMaterialData([estimated])).toEqual([])
@@ -51,6 +59,50 @@ describe('material data lint', () => {
       'aluminum×carbide: vc range must be 0 < min ≤ max',
       'aluminum×carbide: bands must be 3, 6, 12, 25 mm in order (0–25 mm without gaps)',
       'aluminum×carbide: duplicate row',
+    ])
+  })
+})
+
+describe('drill rows (UXP1)', () => {
+  const classes = ['softwood', 'hardwood', 'sheetGood', 'plastic', 'aluminum', 'brass', 'steel']
+  // Viking Drill & Tool, feed by drill diameter (inch/rev): the top of each band
+  const printed = [
+    [0.125, 0.001, 0.003],
+    [0.25, 0.002, 0.006],
+    [0.5, 0.004, 0.01],
+    [1, 0.007, 0.015],
+  ] as const
+
+  it('every material has an HSS and a carbide row, within the printed feeds at each band', () => {
+    for (const c of classes)
+      for (const m of ['hss', 'carbide']) {
+        const row = findDrillRow(MATERIAL_DATA, c as 'steel', m)!
+        expect(row, `${c} ${m}`).toBeDefined()
+        for (const [d, lo, hi] of printed) {
+          const r = drillFeedRange(row, d * 25.4)!
+          expect(r.min / 25.4).toBeGreaterThanOrEqual(lo - 1e-9)
+          expect(r.max / 25.4).toBeLessThanOrEqual(hi + 1e-9)
+          expect(r.min).toBeLessThanOrEqual(r.max)
+        }
+      }
+  })
+
+  it('an end mill never gets a drill row, a drill of unset material the HSS one', () => {
+    expect(findRow(MATERIAL_DATA, 'aluminum', 'hss')).toBeUndefined()
+    expect(findRow(MATERIAL_DATA, 'aluminum', 'carbide')?.drillFeedShare).toBeUndefined()
+    expect(findDrillRow(MATERIAL_DATA, 'aluminum', 'other')?.toolMaterial).toBe('hss')
+  })
+
+  it('no data over 1 inch', () => {
+    const row = findDrillRow(MATERIAL_DATA, 'steel', 'hss')!
+    expect(drillFeedRange(row, 25.4)).toBeDefined()
+    expect(drillFeedRange(row, 26)).toBeUndefined()
+  })
+
+  it('the lint wants a source for its feed', () => {
+    const row = testDrillRow({ sources: [{ ref: 'x', fields: ['vc'] }] })
+    expect(lintMaterialData([row])).toEqual([
+      'aluminum×carbide drill: fn has no source and is not estimated',
     ])
   })
 })

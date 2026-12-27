@@ -15,9 +15,10 @@ import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { isLaserWorkType } from '../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { planMessages } from '../../messages/plan'
+import { passRefusal, planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { ShowInDesign } from '../design-plan-link'
 import { usePlanDismissal } from './usePlanDismissal'
 import {
   ErrorMessage,
@@ -234,6 +235,7 @@ export function OperationInspector({
       <PanelHeader
         title={name}
         itemId={op.aid === undefined ? op.designOperationIds.join(', ') : planMessages.aid.title}
+        actions={<ShowInDesign doc={doc} plan={plan} op={op} />}
       />
       {/* DF1352: a compared cut's note arrives late: the fields under the Checks stay put */}
       <KeepStill
@@ -259,7 +261,9 @@ export function OperationInspector({
             {m.tiling.copy}
           </LabelInfo>
         )}
-        {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
+        {failed ? (
+          <ErrorMessage error={failed} title={t.commandFailed} {...passRefusal(failed)} />
+        ) : null}
 
         {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup

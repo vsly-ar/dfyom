@@ -1,6 +1,6 @@
 // Hardening DF310: the starter tools are valid library tools in both unit systems, and a first
 // plan made with an empty tool library gets its tools from them on a rebuild. DF540: the starter
-// drill's presets give a drilling its feeds in the wood and plastic classes (no calculator data).
+// drill's presets give a drilling its feeds in the wood and plastic classes.
 // Doc: docs/architecture/library.md#starter-tools-df310
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'

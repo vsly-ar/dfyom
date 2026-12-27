@@ -2,26 +2,27 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { planOperationInputs } from './inputs'
-import { planSetup } from './plan.fixture'
+import { drillingsWithoutFeeds, planSetup } from './plan.fixture'
 
 describe('planOperationInputs (seam for 2.9/2.10)', () => {
   it('fails with plan.check while an operation has error findings; then resolves every input', async () => {
     const s = await planSetup()
     const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const drills = await drillingsWithoutFeeds(s, planId)
     const e = expectErrCode(planOperationInputs(s.d.doc, planId), 'plan.check')
     expect(e.issues.some((i) => i.rule === 'unresolved')).toBe(true)
-    // the 6 mm drill has no data: give its operations speeds
-    const drills = s
-      .plan(planId)
-      .setups[0]!.operations.filter((o) => o.designOperationIds[0]!.startsWith('drill'))
-    for (const op of drills)
+    // the drill back, with entered speeds
+    for (const planOperationId of drills) {
+      const toolLibraryItemId = s.tools.drill6
+      await s.run('plan.tool.assign', { planId, planOperationId, toolLibraryItemId })
       await s.run('plan.operation.update', {
         planId,
-        planOperationId: op.id,
+        planOperationId,
         passes: [
           { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
         ],
       })
+    }
     const inputs = expectOk(planOperationInputs(s.d.doc, planId))
     expect(inputs.map((i) => i.kind)).toEqual([
       'facing',

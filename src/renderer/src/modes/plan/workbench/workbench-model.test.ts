@@ -3,6 +3,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw5
 import { describe, expect, it } from 'vitest'
 import { translation } from '../../../../../core/geometry/model'
+import { uiSource } from '../../../../../core/commands/testing'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
 import type { PassDTO } from '../../../../../core/plan/plan.dto'
 import {
@@ -25,6 +26,7 @@ import {
   roughClearingKeys,
   roughPassArgs,
   roughPassValues,
+  shareChoices,
   shownPass,
   stepPass,
   TOOLPATH_FOCUS_MIN_MM,
@@ -40,6 +42,7 @@ const row = (id: string, type: PassRow['type'] = 'clear'): PassRow => ({
   targetIds: [id],
   overridden: [],
   toggles: true,
+  removable: true,
 })
 
 /** Two toolpaths: segments 0–1 (a 10 mm line in X, then up) and 2 (a point-sized move). */
@@ -129,9 +132,9 @@ describe('passes', () => {
     const plan = s.plan(planId)
     const pocket = opsOf(plan).find((o) => o.designOperationIds[0] === 'pocket1')!
     const rows = passRows(plan, pocket)
-    expect(rows.map((r) => [r.type, r.toggles])).toEqual([
-      ['clear', false],
-      ['walls', true],
+    expect(rows.map((r) => [r.type, r.toggles, r.removable])).toEqual([
+      ['clear', false, false],
+      ['walls', true, true],
     ])
     expect(passOfField(rows, 'pocket', 'strategy.finishAllowance')).toBe(rows[1]!.id)
     expect(passOfField(rows, 'pocket', 'feedRate')).toBeUndefined()
@@ -144,13 +147,54 @@ describe('passes', () => {
     await s.run('project.apply', {})
     const plan = s.plan(await s.create({ machineLibraryItemId: s.machineId }))
     const of = (id: string) => opsOf(plan).find((o) => o.designOperationIds[0] === id)!
-    expect(passRows(plan, of('finish1')).map((r) => [r.type, r.toggles])).toEqual([
-      ['perlee', false],
+    expect(passRows(plan, of('finish1')).map((r) => [r.type, r.toggles, r.removable])).toEqual([
+      ['perlee', false, false],
     ])
     expect(addablePassTypes(plan, of('finish1'))).toEqual([])
     const facing = addablePassTypes(plan, of('facing1'))
     expect(facing).toContain('raster')
     expect(facing).not.toContain('perlee')
+  })
+
+  it('UXP4: Share with offers no pass whose place the order rules refuse', async () => {
+    const s = await planSetup()
+    // a second pocket of the first one's size: the same tool, one setup
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '30'],
+        length: '20',
+        width: '12',
+        cornerRadius: '4',
+      },
+      depth: '3',
+      floorRadius: '2',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const plan = s.plan(planId)
+    let offered = 0
+    let refused = 0
+    for (const op of opsOf(plan))
+      for (const row of passRows(plan, op)) {
+        if (row.targets > 1) continue
+        const choices = new Set(shareChoices(plan, op, row).map((c) => c.passId))
+        const others = plan.setups
+          .find((x) => x.operations.some((o) => o.id === op.id))!
+          .passes.filter((p) => p.type === row.type && p.id !== row.id)
+        for (const p of others) {
+          // the command itself is the judge of every offer
+          const args = { planId, planOperationId: op.id, passes: [{ id: row.id, join: p.id }] }
+          const ok = (await s.d.dispatch('plan.operation.update', args, uiSource())).isOk()
+          expect([row.id, p.id, choices.has(p.id)]).toEqual([row.id, p.id, ok])
+          if (ok) await s.undo()
+          if (ok) offered++
+          else refused++
+        }
+      }
+    expect(offered).toBeGreaterThan(0)
+    expect(refused).toBeGreaterThan(0)
   })
 
   it('shows the chosen pass while listed, else the first; [ and ] stop at the ends', () => {

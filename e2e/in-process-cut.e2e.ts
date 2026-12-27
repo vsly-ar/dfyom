@@ -280,10 +280,16 @@ test('DF1402: a clearing its roughing leaves nothing says Nothing to cut @plan',
   const op = (await setupsOf(page, planId))[0]!.operations.find((o) =>
     o.designOperationIds.includes('pocket1'),
   )!
+  // the pocket's own size, named: Auto takes only a larger tool (UXP9), and the library has none
+  const tools = await bridgeCall<{ items: { id: string; name: string }[] }>(
+    page,
+    'library.tool.list',
+  )
+  const tool = tools.items.find((t) => t.name === 'Flat 6')!.id
   await bridgeCall(page, 'plan.operation.update', {
     planId,
     planOperationId: op.id,
-    passes: [{ type: 'rough', params: { stockRadial: '0.2', stockAxial: '0' } }],
+    passes: [{ type: 'rough', tool, params: { stockRadial: '0.2', stockAxial: '0' } }],
   })
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()

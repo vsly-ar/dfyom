@@ -135,7 +135,8 @@ Curated, versioned TypeScript data in `src/core/feeds-speeds/data.ts` (code, not
 | Key                                           | Values                                                                                                          |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `materialClass × toolMaterial`                | `vc` range (m/min) or `n` range (rpm, router charts); `apSlot` (× D); `kPlunge`; `u` (W·s/mm³); `source` (URLs) |
-| `… × diameter band` (≤ 3, ≤ 6, ≤ 12, ≤ 25 mm) | `fz` range (mm) for end mills; `fn` range (mm/rev) for drills                                                   |
+| `… × diameter band` (≤ 3, ≤ 6, ≤ 12, ≤ 25 mm) | `fz` range (mm) for end mills                                                                                   |
+| `materialClass × toolMaterial`, drills        | `vc` range (m/min) and `fn` as a share of the Ø ([Drills](#drills-uxp1))                                        |
 
 - Every row cites its source; a lint test fails on a row without one. Ranges, not points: the [rigidity preset](#machine-rigidity-presets) picks the position within each range.
 - **Multi-vendor:** each row combines several public vendor charts. Metals from Harvey Tool ([HT3], [HT4]) and unit power [MMS]; wood, sheet goods and plastics from router-bit chip-load charts ([ON], [AM1], [AM2]). Unit power for wood/plastic is poorly published: a conservative estimate, marked `estimated` ([Material data (v0.1)](#material-data-v01)).
@@ -143,7 +144,7 @@ Curated, versioned TypeScript data in `src/core/feeds-speeds/data.ts` (code, not
 
 ### Material data (v0.1)
 
-**Scope: carbide end mills only** (flat, bull-nose, ball; one row per material class applies to all three). There are **no HSS rows and no drill `fn` bands** yet: those calls return `feeds.noData` and plan mode falls back to the tool preset or the strategy fallback ([resolution order](../modes/plan-v0.1.md#feeds-and-speeds)). Every value is in [`data.ts`](../../src/core/feeds-speeds/data.ts) with its source and the exact table in the row's `sources`.
+**Scope: carbide end mills** (flat, bull-nose, ball; one row per material class applies to all three), and since UXP1 [drills](#drills-uxp1) in rows of their own. There are **no HSS end mill rows** yet: those calls return `feeds.noData` and plan mode falls back to the tool preset or the strategy fallback ([resolution order](../modes/plan-v0.1.md#feeds-and-speeds)). Every value is in [`data.ts`](../../src/core/feeds-speeds/data.ts) with its source and the exact table in the row's `sources`.
 
 **Rules used to turn charts into rows:**
 
@@ -178,7 +179,34 @@ Curated, versioned TypeScript data in `src/core/feeds-speeds/data.ts` (code, not
 - **`u` for wood, sheet goods and plastic = 0.25 × 2.73 = 0.6825 W·s/mm³**, the [MMS] aluminium value. No public chart gives unit power for these materials; wood, MDF and thermoplastics are far weaker than aluminium alloys, so aluminium's unit power is an upper bound and the power check errs towards a shallower stepdown.
 - **`kPlunge`:** Amana's charts give "Ramp Down: Feed Rate IPM / # of flutes", i.e. `plungeRate = vf / z`. One row cannot hold `z`, so router rows use 0.5 (the rule for the 2-flute bits the chip loads are printed for; a 1-flute bit gets half the Amana value) and metal rows 0.25 (the rule for 4 flutes; conservative for `z ≤ 4`). Tools with more flutes than that plunge faster than the Amana rule (known issue; F9 could use `1/z` later).
 
-**Gaps:** HSS end mills (all classes), drills (`fn` and drill `vc`), end mills under 1 mm in any material ([Small end mills](#small-end-mills-hardening-df39); chamfer mills at De < 3.175 mm scale the 1/8″ value) and tools > 25 mm, stainless/tool steels, high-silicon aluminium castings and material class `other` → `feeds.noData`.
+**Gaps:** HSS end mills (all classes), drills over 1″, end mills under 1 mm in any material ([Small end mills](#small-end-mills-hardening-df39); chamfer mills at De < 3.175 mm scale the 1/8″ value) and tools > 25 mm, stainless/tool steels, high-silicon aluminium castings and material class `other` → `feeds.noData`.
+
+### Drills (UXP1)
+
+Status: **built** (2026-12-27). Until then a drill had no data, so every drill without a preset blocked the plan with three errors.
+
+Source: Viking Drill & Tool, [Drill Feeds and Speeds](http://www.vikingdrill.com/viking-Drill-FeedandSpeed.php) (Norseman prints the same table): the speeds of HSS drills per material, and one table of feeds by drill diameter: .001–.003″/rev under 1/8″, .002–.006″ to 1/4″, .004–.010″ to 1/2″, .007–.015″ to 1″. It is a starting point for metal on a drill press or a mill. Here the careful end is used: a drill that is fed too slowly wears, one that is fed too fast breaks.
+
+| Class               | `vc` HSS (SFM)      | `fn` (share of Ø) |
+| ------------------- | ------------------- | ----------------- |
+| softwood, sheetGood | 300–400 (estimated) | 1–2 % (estimated) |
+| hardwood            | 200–400 (estimated) | 1–2 % (estimated) |
+| plastic             | 100–300             | 1–2 % (estimated) |
+| aluminum            | 200–300             | 0.8–1.5 %         |
+| brass               | 150–300             | 0.8–1.5 %         |
+| steel               | 70–80               | 0.8–1.5 %         |
+
+- **Feed.** Read at the top of each band, the printed feeds are 0.7–0.8 % to 1.5–2.4 % of the diameter. A share of the diameter has no steps between the bands and gets smaller with the drill, so a 1 mm drill is not fed like a 3 mm one. `fn` never exceeds .015″ (0.381 mm). The [rigidity preset](#machine-rigidity-presets) picks the position, as for end mills.
+- **Speed.** Always the low end: a faster drill only gets hotter. When the spindle's minimum is above it, the drill runs at that minimum; `feeds.rpmBelowMachine` warns only above the **top** of the range.
+- **Carbide** starts at the HSS speed too. The top of its range is twice that of HSS (estimated), which only moves that warning. **No tool material set** counts as HSS, the slower one.
+- **Estimated** values are marked in the calculation. No drill maker's chart lists wood; the speeds are close to the starter drill's presets (6 mm at 6000 rpm = 371 SFM), and a hardwood starts slower because it burns. Steel is mild and carbon steel (0.4–0.5 % C), not hardened.
+- **Deep holes.** The source halves feed and speed beyond 4 diameters. The calculator does not know the depth; it starts well below the printed top, and holes deeper than 3 diameters are [pecked](../modes/plan-v0.1.md#drilling).
+- **Rubbing** (`feeds.rubbing`) is reported below 95 % of the range's low end, so a feed rounded for a preset does not trip it.
+- **Presets win** as before ([resolution order](../modes/plan-v0.1.md#feeds-and-speeds)): the calculator fills in only a drill without a preset for the stock, and entered values stay.
+
+Examples without a machine (lowest rigidity), a 3 mm drill: plywood 9702 rpm and 291 mm/min; walnut 6468 rpm and 194 mm/min; 6063 aluminium 6468 rpm and 155 mm/min.
+
+Tests: `data.test.ts`, `suggest.test.ts` (Drills), `plan/drill-feeds.test.ts`.
 
 ### Small end mills (hardening DF39)
 
@@ -885,7 +913,7 @@ Where this doc was silent, the implementation chose:
 - **Row speed `vc` or `n`** (type extension): `vc` became optional and `n` (rpm range) was added; exactly one is set. With `n` the speed derivation is a `data` step for `n` instead of F1.
 - **Engagement** is a discriminated union: `slot {}`, `stepover { ae }`, `helix { ap }` (pitch), `drill {}`; lengths are mm numbers. A fixed stepdown is `locked.ap` since task 3.14 (it was `ap` on the engagement, with a power excess that only warned; see [Locked inputs](#locked-inputs)). A drill engagement needs a `drill` tool and vice versa, else `feeds.noData`.
 - **Chip-thinning cap:** the product RCTF × ACTF is capped at ×3 (so each factor is too). `ae` above `D` counts as `D`.
-- **Drills** use the row's `vc` (one `vc` per `materialClass × toolMaterial`), F8 for `feedRate` = `plungeRate`, clamped to `maxFeedRate.z` (rpm lowered to keep `fn` while ≥ `minSpeed`); no power check (F6/F7 are milling formulas).
+- **Drills** use rows of their own ([Drills](#drills-uxp1)), F8 for `feedRate` = `plungeRate`, clamped to `maxFeedRate.z` (rpm lowered to keep `fn` while ≥ `minSpeed`); no power check (F6/F7 are milling formulas).
 - **Plunge rate** (F9) is clamped to `maxFeedRate.z` with `feeds.feedClamped`.
 - **Power reduction** scales the calculator-owned `ap` by `Pavail / Pc` (× 0.999) until `Pc ≤ Pavail` (≤ 30 iterations; Pc is near-linear in `ap`).
 - **Output values** are float64 numbers in canonical units (`rpm`, `mm/min`, `mm`), not quantities: "Save as preset" (with the plan UI) turns them into quantities. Derivation steps are `{ step, formula, inputs, result, unit, sources? }` with `step` = `F1`…`F9`, `data`, `rigidity`, `fluteLength`, `power`, `rpmClamp`, `feedClamp` or `cap`; clamp and cap steps appear only when they apply. Display values: `dCalc`, actual `vc`, actual `fz` (drills: `fn`), `chipThinning`, `Q`, `Pc`, `spindleLoad` (Q/Pc `None` for drills).

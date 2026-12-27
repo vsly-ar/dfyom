@@ -171,11 +171,12 @@ describe('resolveFeeds: resolution order and source', () => {
     expect(other.fields.stepdown.unwrap()).toMatchObject({ value: 0.5, source: 'strategy' })
   })
 
-  it('drilling: no stepdown/stepover; a drill has no data (preset or nothing); an end mill bores a helix', () => {
+  it('drilling: no stepdown/stepover; a drill keeps its preset; an end mill bores a helix', () => {
     const d = tool(drill6())
     const bare = resolveFeeds(input({ kind: 'drilling', tool: d }))
     expect(bare.applicable).toEqual(['spindleSpeed', 'feedRate', 'plungeRate'])
-    expect(bare.fields.spindleSpeed.isNone() && bare.fields.stepdown.isNone()).toBe(true)
+    expect(src(bare.fields.spindleSpeed)).toBe('calculator')
+    expect(bare.fields.stepdown.isNone()).toBe(true)
     expect(bare.engagement).toEqual({ kind: 'drill' })
     const withPreset = tool({ ...drill6(), presets: [drillPreset()] })
     const r = resolveFeeds(

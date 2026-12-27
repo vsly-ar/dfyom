@@ -18,12 +18,13 @@ import {
   classFactors,
   DEFAULT_RIGIDITY,
   DIAMETER_BANDS,
+  drillFeedRange,
+  findDrillRow,
   findRow,
   MATERIAL_DATA,
   pick,
   RIGIDITY_FACTORS,
   speedOf,
-  type BandData,
   type MaterialRow,
   type Range,
 } from './data'
@@ -539,6 +540,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
     })
   if (materialClass === 'other') return none('no data for the material class "other"', {})
   const toolMaterial = tool.toolMaterial.unwrapOr('other')
+  if (isDrill) return drillContext(input, data, none)
   if (toolMaterial === 'other')
     return none('tool material is not set (carbide or HSS needed)', { toolMaterial })
   const row = findRow(data, materialClass, toolMaterial)
@@ -565,7 +567,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
         ? taperStep(tool, engagement.depth)
         : undefined
   const D = chamfer?.result ?? tool.diameter.canonical
-  if (!isDrill && chamfer === undefined && D > 0 && D < MIN_END_MILL_DIAMETER)
+  if (chamfer === undefined && D > 0 && D < MIN_END_MILL_DIAMETER)
     return none(`end mills under ${MIN_END_MILL_DIAMETER} mm need entered values`, {
       diameter: D,
     })
@@ -573,16 +575,15 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
   // fz scaled by the diameter (fzScale; feeds-speeds.md#small-end-mills-hardening-df39). A row
   // without a 1/16" value (metal, QoL DF371) scales its 1/8" value for end mills in the empty
   // ≤ 3 mm band only: 3–3.175 mm keep the 1/8" value as before
-  const emptySmall = !isDrill && chamfer === undefined && row.bands[0]?.fz === undefined
+  const emptySmall = chamfer === undefined && row.bands[0]?.fz === undefined
   const chartD =
     chamfer !== undefined || (emptySmall && D <= DIAMETER_BANDS[0])
       ? CHART_MIN_DIAMETER
       : SMALL_CHART_DIAMETER
-  const scaled = !isDrill && D > 0 && D < chartD && (!emptySmall || D <= DIAMETER_BANDS[0])
+  const scaled = D > 0 && D < chartD && (!emptySmall || D <= DIAMETER_BANDS[0])
   const band = bandOf(row, scaled ? chartD : D)
-  const chart = band === undefined ? undefined : isDrill ? band.fn : band.fz
-  if (band === undefined || chart === undefined)
-    return none(`no ${isDrill ? 'fn' : 'fz'} data for a ${D} mm tool`, { diameter: D })
+  const chart = band?.fz
+  if (chart === undefined) return none(`no fz data for a ${D} mm tool`, { diameter: D })
   const factor = D / chartD
   const fzScale = scaled ? { chart, factor, chartDiameter: chartD } : undefined
   const byDiameter =
@@ -610,7 +611,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
   const locked = input.locked ?? {}
   // DF981, DF993: a mill in metal at a held feed may take a thinner chip for the torque
   const torqueChip =
-    row.chart === 'machining' && !isDrill && plungedEdge(engagement) === undefined
+    row.chart === 'machining' && plungedEdge(engagement) === undefined
       ? isChamfer
         ? Math.min(chart.min, CHIP_FLOOR)
         : Math.min(rubbing, bandOf(row, CHART_MIN_DIAMETER)?.fz?.min ?? rubbing)
@@ -620,7 +621,6 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
       input,
       row,
       speed,
-      band,
       range,
       rubbing,
       rigidity,
@@ -633,6 +633,40 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
     },
   }
 }
+
+/** A drill's data at its Ø (docs/architecture/feeds-speeds.md#drills-uxp1). */
+function drillContext(
+  input: CuttingInput,
+  data: readonly MaterialRow[],
+  none: (reason: string, params: Record<string, number | string>) => Lookup,
+): Lookup {
+  const { tool, materialClass } = input
+  const D = tool.diameter.canonical
+  const row = findDrillRow(data, materialClass, tool.toolMaterial.unwrapOr('other'))
+  const speed = row && speedOf(row)
+  if (row === undefined || speed === undefined)
+    return none(
+      `no drill data in ${materialClass === 'other' ? 'this material' : MATERIAL_CLASS_WORDS[materialClass]}`,
+      { materialClass },
+    )
+  const range = drillFeedRange(row, D)
+  if (range === undefined) return none(`no data for a ${D} mm drill`, { diameter: D })
+  return {
+    ctx: {
+      input,
+      row,
+      speed,
+      range,
+      rubbing: range.min * DRILL_RUBBING_SHARE,
+      rigidity: input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity),
+      D,
+      locked: input.locked ?? {},
+    },
+  }
+}
+
+/** A drill's feed may round below the range's low end by this much before it is said to rub. */
+const DRILL_RUBBING_SHARE = 0.95
 
 /**
  * The least chip load (mm/tooth) suggested for a chamfer mill (DF951) or tapered ball (DF955): the
@@ -799,8 +833,7 @@ interface Ctx {
   readonly row: MaterialRow
   /** Row speed: surface speed `vc` (F1) or chart spindle speed `n`. */
   readonly speed: { readonly field: 'vc' | 'n'; readonly range: Range }
-  readonly band: BandData
-  /** `fz` (end mill) or `fn` (drill) range of the band. */
+  /** `fz` range of the band (end mill), or a drill's `fn` range at its Ø. */
   readonly range: Range
   /** The chip below which `feeds.rubbing` fires: the range's minimum, or DF951's limit above it. */
   readonly rubbing: number
@@ -1621,7 +1654,11 @@ function millAt(
   }
 }
 
-/** Drilling: F1 with the drill diameter, F8, plungeRate = feedRate; no power check. */
+/**
+ * Drilling: F1 with the drill diameter at the low end of the speed range (a faster drill only heats
+ * more), F8, plungeRate = feedRate; no power check.
+ * Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+ */
 function drill(c: Ctx): CuttingSuggestion {
   const { machine } = c.input
   const { D, row, locked: L } = c
@@ -1641,9 +1678,19 @@ function drill(c: Ctx): CuttingSuggestion {
     ]
     n = clampToSpindle(n0, machine, nSteps)
   } else {
-    const speed = dataSpeed(c, speedPos(c), D, undefined)
+    const speed = dataSpeed(c, 0, D, undefined)
     nSteps = speed.steps
-    n = clampRpm(speed.n0, machine, nSteps, warnings)
+    // the spindle's minimum is too fast only above the top of the speed range
+    const tooFast: CuttingWarning[] = []
+    n = clampRpm(speed.n0, machine, nSteps, tooFast)
+    if (surfaceSpeed(n, D) > c.speed.range.max * (1 + EPS))
+      warnings.push(
+        ...tooFast.map((w) => ({
+          ...w,
+          message:
+            'Spindle speed below the machine minimum: the drill turns too fast (heat, wear). Consider a smaller drill, or a helical bore with an end mill.',
+        })),
+      )
   }
   let vf: number
   let vfSteps: DerivationStep[]
@@ -1707,7 +1754,7 @@ function drill(c: Ctx): CuttingSuggestion {
     }
   }
   const fnActual = vf / n
-  warnings.push(...chipLoadWarnings(fnActual, c.range, true))
+  warnings.push(...chipLoadWarnings(fnActual, c.range, true, c.rubbing))
   const derivation = [...nSteps, ...vfSteps]
   const feed: Suggested = { value: vf, unit: 'mm/min', derivation }
   return {
@@ -2115,12 +2162,17 @@ function dataSpeed(
   if (field === 'n') return { n0: value, steps: [dataStep(c.row, 'n', value, 'rpm', range)] }
   const n0 = spindleSpeed(value, dCalc)
   const steps = [
-    c.row.chart === 'machining'
+    c.row.drillFeedShare !== undefined
       ? {
           ...dataStep(c.row, 'vc', value, 'm/min', range),
-          formula: 'vc = max (the top of the range)',
+          formula: 'vc = min (the low end of the range)',
         }
-      : dataStep(c.row, 'vc', value, 'm/min', range),
+      : c.row.chart === 'machining'
+        ? {
+            ...dataStep(c.row, 'vc', value, 'm/min', range),
+            formula: 'vc = max (the top of the range)',
+          }
+        : dataStep(c.row, 'vc', value, 'm/min', range),
   ]
   if (f4 !== undefined) steps.push(f4)
   steps.push({

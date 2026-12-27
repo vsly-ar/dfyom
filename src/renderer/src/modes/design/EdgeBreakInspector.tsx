@@ -48,6 +48,7 @@ import {
   wallFilletSection,
 } from '../../viewport/chamfer-section'
 import { SketchView } from '../../viewport/SketchView'
+import { ShowInPlan } from '../design-plan-link'
 import {
   chamferDepthOf,
   chamferSectionValues,
@@ -362,7 +363,11 @@ export function EdgeBreakInspector({
         }
       }}
     >
-      <PanelHeader title={feature.name} itemId={feature.id} />
+      <PanelHeader
+        title={feature.name}
+        itemId={feature.id}
+        actions={<ShowInPlan part={part} id={feature.id} />}
+      />
       <div className={styles['fields']}>
         {summary ? (
           <ErrorMessage
