@@ -210,38 +210,45 @@ describe('split lines as shapes (4e)', () => {
     expect(coversOnce(s, disc(), 9)).toBeLessThan(1e-3)
   })
 
-  it('keys on the straight segments of a polyline only; a joint along arcs only is `curved`', async () => {
-    const s = await table()
-    const r = await split(s, { lines: [{ shape: 'shape1' }, TABLE_LINE], joint: 'puzzle' })
-    expect(r.pieces).toHaveLength(4)
-    expect(byRule(r, 'outsideTravel')).toEqual([])
-    const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
-    const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
-    const keys = planned.keys.keys
-    // on the curve: on its straight runs (x = 605), every key's frame along ±Y
-    const curve = keys.filter((k) => k.line === 0)
-    expect(curve.length).toBeGreaterThanOrEqual(3)
-    for (const k of curve) {
-      expect(k.shape).toBe('shape1')
-      expect(Math.abs(k.frame!.t[0])).toBeLessThan(1e-9)
-      const y = k.frame!.o[1] + k.u * k.frame!.t[1]
-      expect(y < 300 || y > 540, `${y}`).toBe(true)
-    }
-    // on the straight line: keys too, the lower piece male
-    expect(keys.filter((k) => k.line === 1).length).toBeGreaterThanOrEqual(2)
-    expect(byRule(r, 'keyFit').filter((f) => f.params['reason'] !== 'near')).toEqual([])
-    // every piece valid on its blank, its outline's inside corners for the Ø6 tool
-    for (const p of pieces(s)) {
-      const fit = checkPartFits(p, s.d.doc.snapshots[p.stock]!, 'test', region2d)
-      expect(fit.isOk() ? 'ok' : fit.unwrapErr().issues, p.name).toBe('ok')
-      // as in keys.test.ts: the waste around the piece, its inside corners the tool's
-      expect(smallestInsideRadius(around(outlineBack(s, p))) ?? Infinity).toBeGreaterThanOrEqual(
-        3 - 1e-6,
-      )
-    }
-    // the four outlines reassemble the disc up to the clearance band of the keys
-    expect(coversOnce(s, disc(), 5)).toBeLessThan(0.002)
-  })
+  // 1 to 4 s alone, all of it computing (a four-piece split with keys, then each outline checked):
+  // too short for the `heavy` tag, but past 15 s three times in the pre-commit hook on a machine
+  // at a load over 50. The longer limit is only for that.
+  it(
+    'keys on the straight segments of a polyline only; a joint along arcs only is `curved`',
+    { timeout: 60_000 },
+    async () => {
+      const s = await table()
+      const r = await split(s, { lines: [{ shape: 'shape1' }, TABLE_LINE], joint: 'puzzle' })
+      expect(r.pieces).toHaveLength(4)
+      expect(byRule(r, 'outsideTravel')).toEqual([])
+      const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+      const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
+      const keys = planned.keys.keys
+      // on the curve: on its straight runs (x = 605), every key's frame along ±Y
+      const curve = keys.filter((k) => k.line === 0)
+      expect(curve.length).toBeGreaterThanOrEqual(3)
+      for (const k of curve) {
+        expect(k.shape).toBe('shape1')
+        expect(Math.abs(k.frame!.t[0])).toBeLessThan(1e-9)
+        const y = k.frame!.o[1] + k.u * k.frame!.t[1]
+        expect(y < 300 || y > 540, `${y}`).toBe(true)
+      }
+      // on the straight line: keys too, the lower piece male
+      expect(keys.filter((k) => k.line === 1).length).toBeGreaterThanOrEqual(2)
+      expect(byRule(r, 'keyFit').filter((f) => f.params['reason'] !== 'near')).toEqual([])
+      // every piece valid on its blank, its outline's inside corners for the Ø6 tool
+      for (const p of pieces(s)) {
+        const fit = checkPartFits(p, s.d.doc.snapshots[p.stock]!, 'test', region2d)
+        expect(fit.isOk() ? 'ok' : fit.unwrapErr().issues, p.name).toBe('ok')
+        // as in keys.test.ts: the waste around the piece, its inside corners the tool's
+        expect(smallestInsideRadius(around(outlineBack(s, p))) ?? Infinity).toBeGreaterThanOrEqual(
+          3 - 1e-6,
+        )
+      }
+      // the four outlines reassemble the disc up to the clearance band of the keys
+      expect(coversOnce(s, disc(), 5)).toBeLessThan(0.002)
+    },
+  )
 
   it('an arc-only line takes no key: `curved`', async () => {
     const s = await table()
