@@ -321,6 +321,34 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     )
   })
 
+  it('DF1480: the last port is selected again after Refresh; another path is marked', async () => {
+    const ch340 = (path: string) => ({ path, vendorId: '1a86', productId: '7523', usb: true })
+    const built = { path: '/dev/ttyS0', usb: false }
+    const t = await renderRun({
+      plate: '10',
+      lastPort: { path: '/dev/ttyUSB0', baud: 115_200, vendorId: '1a86', productId: '7523' },
+    })
+    let ports: object[] = [built]
+    t.bridge.handle('run.ports.scan', () => ok({ ports }))
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    const select = nav.getByRole('combobox', { name: 'Serial port' })
+    // not there: nothing is selected in its place, and the select names what is missing
+    await waitFor(() => expect(select).toHaveTextContent('ttyUSB0 not found'))
+    expect(nav.getByRole('button', { name: 'Connect' })).toBeDisabled()
+    ports = [ch340('/dev/ttyUSB0'), built]
+    await t.user.click(nav.getByRole('button', { name: 'Refresh ports' }))
+    await waitFor(() => expect(select).toHaveTextContent('/dev/ttyUSB0'))
+    expect(nav.queryByText('Other port than last time')).toBeNull()
+    ports = [ch340('/dev/ttyUSB1'), built]
+    await t.user.click(nav.getByRole('button', { name: 'Refresh ports' }))
+    await waitFor(() => expect(select).toHaveTextContent('/dev/ttyUSB1'))
+    expect(select).toHaveAccessibleDescription('Other port than last time')
+    // selecting never connects
+    expect(t.callsOf('run.connection.open')).toEqual([])
+    await expectNoAxeViolations(t.container)
+  })
+
   it('picks a USB port, connects, warns about differing settings and confirms the first Home', async () => {
     const t = await renderRun()
     scriptSerial(t, false)

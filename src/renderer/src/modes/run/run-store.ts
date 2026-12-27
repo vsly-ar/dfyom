@@ -10,7 +10,7 @@ import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
-import { matchPort } from '../../../../core/run/host/reconnect'
+import { matchPort, sameKind } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
 import {
   stopResumePoint,
@@ -315,35 +315,79 @@ function nextReveal(last: DockReveal | undefined): DockReveal {
   return { tab: 'gcode', seq: (last?.seq ?? 0) + 1 }
 }
 
-/** What a connection emulates or is checked against: the chosen plan, else the library machine. */
 /**
- * DF363: the port (and baud) to show: the window's own choice if its port is still there, else the
- * machine's last port when present, else the port shown before if still there, else the first USB
- * port. Without a scan yet only a remembered port's baud applies.
+ * DF1480: why the selected port may not be the machine's, shown under the port select: the same kind
+ * of adapter under another path, or several of that kind without serial numbers to tell them apart.
+ */
+export type PortNote = 'otherPath' | 'severalAlike'
+
+export interface PortChoice {
+  readonly portPath: string | undefined
+  readonly baud: number
+  /** The port chosen in the window, while it is there: a scan without it drops the choice. */
+  readonly chosenPort: string | undefined
+  readonly portNote: PortNote | undefined
+}
+
+/**
+ * DF363, DF1480: the port (and baud) to show: the window's own choice while its port is there, else
+ * the machine's last port. Without a serial number it is known by its path and kind (VID:PID); under
+ * another path only as the one adapter of that kind, with a note. A machine whose last port is not
+ * there gets no port (never another device in its place). A machine without memory: the port shown
+ * before if still there, else the first USB port, else none (a PC's built-in ports are never it).
+ * Without a scan yet nothing changes. Selecting never connects.
  */
 export function portChoice(s: {
   readonly ports: readonly SerialPortInfo[] | undefined
   readonly portPath: string | undefined
   readonly baud: number
   readonly rememberedPort: RememberedPort | undefined
-  readonly portChosen: boolean
-}): { portPath: string | undefined; baud: number } {
-  const ports = s.ports
-  if (ports === undefined) return { portPath: s.portPath, baud: s.baud }
-  const present = ports.some((p) => p.path === s.portPath)
-  if (s.portChosen && present) return { portPath: s.portPath, baud: s.baud }
-  const remembered = s.rememberedPort === undefined ? undefined : matchPort(ports, s.rememberedPort)
-  if (remembered !== undefined)
+  readonly chosenPort: string | undefined
+  readonly baudChosen: boolean
+}): PortChoice {
+  const { ports, rememberedPort: last } = s
+  if (ports === undefined)
     return {
-      portPath: remembered,
-      baud: s.portChosen ? s.baud : (s.rememberedPort?.baud ?? s.baud),
+      portPath: s.portPath,
+      baud: s.baud,
+      chosenPort: s.chosenPort,
+      portNote: undefined,
     }
-  return {
-    portPath: present ? s.portPath : (ports.find((p) => p.usb) ?? ports[0])?.path,
-    baud: s.baud,
-  }
+  const there = (path: string | undefined): boolean => ports.some((p) => p.path === path)
+  if (s.chosenPort !== undefined && there(s.chosenPort))
+    return {
+      portPath: s.chosenPort,
+      baud: s.baud,
+      chosenPort: s.chosenPort,
+      portNote: undefined,
+    }
+  const none = { chosenPort: undefined, portNote: undefined }
+  if (last === undefined)
+    return {
+      ...none,
+      portPath: there(s.portPath) ? s.portPath : ports.find((p) => p.usb)?.path,
+      baud: s.baud,
+    }
+  const baud = s.baudChosen ? s.baud : last.baud
+  // the ports that could be it, when nothing but the kind tells
+  const alike =
+    last.serialNumber !== undefined || last.vendorId === undefined || last.productId === undefined
+      ? []
+      : ports.filter((p) => p.usb && p.vendorId !== undefined && sameKind(p, last))
+  const own = matchPort(ports, last)
+  if (own !== undefined)
+    return {
+      ...none,
+      portPath: own,
+      baud,
+      portNote: alike.length > 1 ? 'severalAlike' : undefined,
+    }
+  return alike.length === 1
+    ? { ...none, portPath: alike[0]!.path, baud, portNote: 'otherPath' }
+    : { ...none, portPath: undefined, baud }
 }
 
+/** What a connection emulates or is checked against: the chosen plan, else the library machine. */
 function connectWhat(
   planId: string | undefined,
   machineId: string | undefined,
@@ -830,8 +874,12 @@ export interface RunState {
   readonly portMachine: string | undefined
   /** DF363: `portMachine`'s last serial port (app state), once read. */
   readonly rememberedPort: RememberedPort | undefined
-  /** DF363: the port or baud was chosen in this window for `portMachine`: it wins over memory. */
-  readonly portChosen: boolean
+  /** DF363: the port chosen in this window for `portMachine`: it wins over memory while it is there. */
+  readonly chosenPort: string | undefined
+  /** DF363: the baud was chosen in this window for `portMachine`: it wins over memory. */
+  readonly baudChosen: boolean
+  /** DF1480: the selected port may not be the machine's: say so under the select. */
+  readonly portNote: PortNote | undefined
   /** Last `run.ports.scan`; `undefined` = not scanned yet. */
   readonly ports: readonly SerialPortInfo[] | undefined
   /** The serial connection's settings check (`run.connection.open`), until it closes. */
@@ -1922,7 +1970,9 @@ export function createRunStore(
       baud: DEFAULT_BAUD,
       portMachine: undefined,
       rememberedPort: undefined,
-      portChosen: false,
+      chosenPort: undefined,
+      baudChosen: false,
+      portNote: undefined,
       ports: undefined,
       settingsCheck: undefined,
       jogStep: undefined,
@@ -2164,8 +2214,8 @@ export function createRunStore(
         // choosing the serial port lists the ports again (one plugged in meanwhile shows)
         if (connectTo === 'serial') void get().scanPorts()
       },
-      setPort: (portPath) => set({ portPath, portChosen: true }),
-      setBaud: (baud) => set({ baud, portChosen: true }),
+      setPort: (portPath) => set({ portPath, chosenPort: portPath, portNote: undefined }),
+      setBaud: (baud) => set({ baud, baudChosen: true }),
       async scanPorts() {
         const r = await call('run.ports.scan')
         if (!r.ok) return
@@ -2174,7 +2224,13 @@ export function createRunStore(
       },
       async followPortMachine(machineId) {
         if (machineId === get().portMachine) return
-        set({ portMachine: machineId, rememberedPort: undefined, portChosen: false })
+        set({
+          portMachine: machineId,
+          rememberedPort: undefined,
+          chosenPort: undefined,
+          baudChosen: false,
+          portNote: undefined,
+        })
         if (machineId === undefined) return
         const remembered = (await bridge.run.lastPort(machineId)) ?? undefined
         if (get().portMachine !== machineId) return
@@ -2544,7 +2600,8 @@ export function createRunStore(
           ...(info?.vendorId === undefined ? {} : { vendorId: info.vendorId }),
           ...(info?.productId === undefined ? {} : { productId: info.productId }),
         }
-        set({ rememberedPort: port })
+        // DF1480: connected, the memory takes over from the choice (it knows the device's kind too)
+        set({ rememberedPort: port, chosenPort: undefined, portNote: undefined })
         void bridge.run.rememberPort(machine, port)
       },
       disconnect: async () => void (await call('run.connection.close')),

@@ -57,6 +57,14 @@ describe('matchPort', () => {
     const bare = { path: '/dev/ttyUSB0' }
     expect(matchPort([usb('/dev/ttyUSB0')], bare)).toBe('/dev/ttyUSB0')
     expect(matchPort([usb('/dev/ttyUSB1', 'A1')], bare)).toBeUndefined()
+    // DF1480: another kind of device took the path
+    expect(
+      matchPort([usb('/dev/ttyUSB0', undefined, { vendorId: '1a86', productId: '7523' })], {
+        ...bare,
+        vendorId: '2341',
+        productId: '0043',
+      }),
+    ).toBeUndefined()
     // the OS reports no serial number at the path: still the path
     expect(matchPort([usb('/dev/cu.usbmodem1101')], lost)).toBe('/dev/cu.usbmodem1101')
   })

@@ -28,24 +28,26 @@ export interface LostDevice {
 const same = (a: string | undefined, b: string | undefined): boolean =>
   a === undefined || b === undefined || a.toLowerCase() === b.toLowerCase()
 
+/** Not known to be another kind of device: the same VID:PID, or one of the two reports none. */
+export const sameKind = (p: SerialPortInfo, lost: LostDevice): boolean =>
+  same(p.vendorId, lost.vendorId) && same(p.productId, lost.productId)
+
 /**
  * The port to try for `lost` among `ports`, or undefined (not there: wait). Its own path, unless the
- * OS reports another serial number there (another device took the path); else the port with its
- * serial number (and VID:PID when both are known). Never another device.
+ * OS reports another serial number or VID:PID there (another device took the path, DF1480); else the
+ * port with its serial number (and VID:PID when both are known). Never another device.
  */
 export function matchPort(ports: readonly SerialPortInfo[], lost: LostDevice): string | undefined {
   const sn = lost.serialNumber
   const own = ports.find((p) => p.path === lost.path)
   if (
     own !== undefined &&
+    sameKind(own, lost) &&
     (sn === undefined || own.serialNumber === undefined || own.serialNumber === sn)
   )
     return own.path
   if (sn === undefined) return undefined
-  return ports.find(
-    (p) =>
-      p.serialNumber === sn && same(p.vendorId, lost.vendorId) && same(p.productId, lost.productId),
-  )?.path
+  return ports.find((p) => p.serialNumber === sn && sameKind(p, lost))?.path
 }
 
 /** Where auto-reconnect is (`RunStatus.connection.reconnect`). */

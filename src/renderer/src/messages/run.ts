@@ -837,6 +837,19 @@ export const runMessages = {
     serialPort: 'Serial port',
     port: 'Serial port',
     portPlaceholder: 'Choose a port',
+    /** DF1480: the machine's last port is not in the list: nothing is selected in its place. */
+    lastPortMissing: (port: string) => `${port} not found`,
+    /** DF1480: the selected port may be another device (`portChoice`). */
+    portNote: {
+      otherPath: 'Other port than last time',
+      severalAlike: 'Several alike',
+    },
+    portNoteInfo: {
+      otherPath:
+        'The port this machine was last connected on is not there. This is the only adapter of the same kind; it has no serial number, so it could belong to another machine. Check it before you connect.',
+      severalAlike:
+        'Several adapters of the same kind are plugged in and they have no serial numbers, so the port of this machine cannot be told apart. Check it before you connect.',
+    },
     noPortsShort: 'No serial ports',
     noPorts: 'No serial ports found. Connect the controller by USB and refresh.',
     refresh: 'Refresh ports',

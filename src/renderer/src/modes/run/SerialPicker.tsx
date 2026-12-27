@@ -2,12 +2,14 @@
 // virtual machine) with the port and baud selects, and the settings-check warning of an open
 // serial connection.
 // Doc: docs/modes/run-machine.md#ports-and-the-port-picker, #settings-check
+import { useId } from 'react'
 import type { SettingsCheck } from '../../../../core/run/settings-check'
 import { BAUD_RATES, type SerialPortInfo } from '../../../../core/run/serial'
 import { LibraryLink } from '../../library/LibraryLink'
 import { runMessages, runTip } from '../../messages/run'
-import { Icon, IconButton, Info, SegmentedControl, Select } from '../../ui'
-import type { ConnectTo } from './run-store'
+import { Icon, IconButton, Info, SegmentedControl, Select, StatusChip } from '../../ui'
+import { serialPortName } from './machine-state'
+import type { ConnectTo, PortNote } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.serial
@@ -20,6 +22,8 @@ export function SerialPicker({
   connectTo,
   ports,
   portPath,
+  portNote,
+  lastPort,
   baud,
   scanning,
   disabled,
@@ -31,6 +35,10 @@ export function SerialPicker({
   connectTo: ConnectTo
   ports: readonly SerialPortInfo[] | undefined
   portPath: string | undefined
+  /** DF1480: the selected port may be another device: said under the select. */
+  portNote: PortNote | undefined
+  /** DF1480: the machine's last port, named when no port is selected because it is not there. */
+  lastPort: string | undefined
   baud: number
   scanning: boolean
   disabled: boolean
@@ -39,6 +47,7 @@ export function SerialPicker({
   onBaud: (baud: number) => void
   onScan: () => void
 }): React.JSX.Element {
+  const noteId = useId()
   const none = ports !== undefined && ports.length === 0
   return (
     <>
@@ -58,10 +67,18 @@ export function SerialPicker({
           <div className={styles['portRow']}>
             <Select
               aria-label={m.port}
-              placeholder={none ? m.noPortsShort : m.portPlaceholder}
+              placeholder={
+                none
+                  ? m.noPortsShort
+                  : ports !== undefined && lastPort !== undefined
+                    ? m.lastPortMissing(serialPortName(lastPort))
+                    : m.portPlaceholder
+              }
               disabled={disabled || ports === undefined || none}
               options={(ports ?? []).map((p) => ({ value: p.path, label: portLabel(p) }))}
-              {...(portPath === undefined ? {} : { value: portPath })}
+              // '' shows the placeholder (and keeps the select controlled)
+              value={portPath ?? ''}
+              {...(portNote === undefined ? {} : { 'aria-describedby': noteId })}
               onValueChange={onPort}
             />
             <IconButton
@@ -77,6 +94,20 @@ export function SerialPicker({
               </Info>
             ) : null}
           </div>
+          {portNote === undefined ? null : (
+            <p className={styles['labelInfo']} data-port-note={portNote}>
+              <span id={noteId}>
+                <StatusChip tone="warning">{m.portNote[portNote]}</StatusChip>
+              </span>
+              <Info
+                label={runMessages.about(m.portNote[portNote])}
+                align="start"
+                testId="port-note-info"
+              >
+                {runTip('connection', m.portNoteInfo[portNote])}
+              </Info>
+            </p>
+          )}
           <div className={styles['row']}>
             <span className={styles['rowLabel']} aria-hidden="true">
               {m.baud}

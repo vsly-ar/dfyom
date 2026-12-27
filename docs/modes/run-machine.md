@@ -49,8 +49,29 @@ The [v0.1 decisions](run-v0.1.md#decisions) these change; the others hold for re
 
 - **Command `run.ports.scan {}`** (an `effect` with `machine: false`, not a query: queries are synchronous and the OS is asked each time; nothing is opened) → `{ ports: [{ path, manufacturer?, serialNumber?, vendorId?, productId?, usb }] }`, answered by the machine host (spawned for the scan if none runs; it stays for the next connect). `usb` is true when the OS reports a USB vendor id; USB ports sort first, then by path. No `serialport` in the process → `machine.connection`, "serial ports are not available here". Every source may scan.
 - **UI:** the Run navigator's Connection section gets a **Connect to** choice: "Serial port" (first and chosen by default since hardening DF101, the ports listed as Run opens; the choice is not remembered across launches, the port and baud are per machine, below) or "Virtual machine". For a serial port it shows a port select (USB ports first, labelled `path · manufacturer`), a refresh button and a baud select (115200 default; 250000, 230400, 57600, 38400, 19200, 9600); the time-scale select is shown for the virtual machine only. The chosen port and baud are kept per window while the app runs. The connect button reads "Connect to machine" for a serial port. Connected, the machine badge's chip reads "Serial · usbmodem1101" (the port's short name: the path's last segment without macOS's `cu.`/`tty.`; the full path in its tooltip; capped at the simulation chip's width with "…", hardening DF360) instead of "Simulation · 1×".
-- **Remembered per machine (hardening DF363):** a serial connect remembers its port path, baud and USB identity (serial number, vendor and product id) for the connection's library machine (the chosen machine, or the one the plan's machine copy came from) in app state ([ui.md § Remembered window state](../conventions/ui.md#remembered-window-state-and-dialog-folders); not in the project or the library). When Run shows that machine again, also after a relaunch, the scan preselects that port and its baud when it is present (found again by serial number when the OS renamed it, [`matchPort`](../../src/core/run/host/reconnect.ts)); a port or baud chosen in the window for that machine wins; an absent port leaves today's order (the port shown before, else the first USB port). The Connect to choice (serial or simulation) stays per window.
+- **Remembered per machine (hardening DF363):** a serial connect remembers its port path, baud and USB identity (serial number, vendor and product id) for the connection's library machine (the chosen machine, or the one the plan's machine copy came from) in app state ([ui.md § Remembered window state](../conventions/ui.md#remembered-window-state-and-dialog-folders); not in the project or the library). When Run shows that machine again, also after a relaunch, the scan preselects that port and its baud when it is present (found again by serial number when the OS renamed it, [`matchPort`](../../src/core/run/host/reconnect.ts)); a port or baud chosen in the window for that machine wins while it is there; an absent port selects [nothing in its place](#the-last-port-after-refresh-df1480). The Connect to choice (serial or simulation) stays per window.
 - No port: the select says "No serial ports found. Connect the controller by USB and refresh."
+
+### The last port after Refresh (DF1480)
+
+Status: implemented · Code: `portChoice` in [`run-store.ts`](../../src/renderer/src/modes/run/run-store.ts)
+
+After the first scan and after every Refresh the machine's last port is selected when it is there. Selecting never connects.
+
+**What went wrong.** A PC lists its built-in ports (`/dev/ttyS0` …) all the time. With the machine switched off, Refresh put the first of them in the place of the missing adapter. A port chosen once in the list counted as the window's choice for good, so that built-in port kept its place after the adapter came back.
+
+| In the list                                                             | Selected                       | On screen                                 |
+| ----------------------------------------------------------------------- | ------------------------------ | ----------------------------------------- |
+| the port chosen in this window                                          | that port                      |                                           |
+| the last port (path and kind; by serial number also under another path) | that port                      |                                           |
+| the last path, and more adapters of its kind without a serial number    | the last path                  | "Several alike"                           |
+| not the last path, one adapter of the same kind without a serial number | that adapter                   | "Other port than last time"               |
+| not the last path, several of that kind, or only other devices          | none, Connect waits            | the select reads "ttyUSB0 not found"      |
+| a machine without a last port                                           | the port shown, else first USB | "Choose a port" when there is no USB port |
+
+- "Kind" is the USB vendor and product id. An adapter without a serial number (CH340) cannot be told from another of its kind: hence the notes, with the reason behind their (i).
+- A choice in the list lasts while its port is there and until it connects; then the memory has it.
+- Another kind of device at the last path is not the last port. This holds for the [auto-reconnect](run-recovery.md#auto-reconnect) too.
 
 ## Connect
 
