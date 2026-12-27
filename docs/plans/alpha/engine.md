@@ -88,11 +88,6 @@ The finder offers only the outline and describes the slope as a notch for a tape
 sev 4 · gate: alpha · effort M · breaks no · tracked DF1156 (both ways), DF1031 (clearing) · checked no
 By an own replay, 53 % of the finishing time was rapids and lifts, and about two thirds of the lifts were not needed (clamps ignored). Cutting one way only is deliberate (DF982), but the high lift is not: the project's own proposal already asks for a return 1 mm above the row. Build that low return first; it needs no test cut. `docs/plans/proposal-optimal-paths.md` (Links) · 04
 
-### SL6 · A sloped pocket that starts at the surface leaves a strip along its top edge
-
-sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-The tool stays one radius away from an edge that has no wall. A strip of 0.2 to 0.3 mm remains at ordinary angles, and 2 mm at 70°, without a finding. This is the opposite mistake to SL1: decide "wall" or "open" per edge from the material beside it, and fix both together. · 04
-
 ### SL9 · Material left at the foot of a slope is reported only sometimes
 
 sev 4 · gate: alpha · effort M · breaks no · tracked no · checked no

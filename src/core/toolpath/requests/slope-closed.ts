@@ -16,11 +16,11 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, StockGeometry, Vec2 } from '../../geometry/model'
 import { faceRectangle } from '../../geometry/open-sides'
 import { pocketRegion, profileOutlines, regionPocket } from '../../geometry/outline'
-import { slopeUphill, type SlopeFloor } from '../../geometry/slope'
+import { regionRange, slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import { tabOutline } from '../../geometry/tab-hold'
 import { faceWaste } from '../../geometry/waste'
 import { contactRadius } from '../decorative'
-import { restOffset } from '../slope-finish'
+import { contactReach, restOffset } from '../slope-finish'
 import { toolProfile } from '../tool-profile'
 import type { RequestContext } from './context'
 import { frameWaste, keptFromOthers } from './waste'
@@ -127,6 +127,45 @@ export function closedCentres(
     all = sum.unwrap()
   }
   return Ok(all)
+}
+
+/**
+ * SL6: the tool-centre positions over the sloped pocket `op` nearer to its outline than the tool's
+ * radius, where the floor runs up to the surface `onZ` and no wall stands: past that edge the plane
+ * lies above the surface, so a tool that rests on it cuts nothing there. The other edges, and what
+ * the design keeps higher, hold it off by its radius. `room`: the region and what the tool stands
+ * over past it. Undefined where every edge has a wall.
+ */
+export function openTop(
+  ctx: RequestContext,
+  port: Region2dPort,
+  op: OperationGeometry & { readonly slope: SlopeFloor },
+  region: Region,
+  onZ: number,
+): AppResult<{ readonly centre: Region; readonly room: Region } | undefined> {
+  const { gradient, z0 } = op.slope
+  const { g, up } = slopeUphill(op.slope)
+  const R = ctx.tool.diameter / 2
+  // the floor's highest point lies under its surface: a wall all round
+  if (g < 1e-9 || z0 + g * regionRange(region, up)[1] < onZ - g * SEAM) return Ok(undefined)
+  const past = below({ gradient: [-gradient[0], -gradient[1]], z0: -z0 }, g * SEAM - onZ)
+  const room = port
+    .offset(region, -2 * R)
+    .andThen((near) => port.intersect(near, past))
+    .andThen((beyond) => port.union(region, beyond))
+  if (room.isErr()) return Err(room.unwrapErr())
+  // no farther than the tool needs to touch the floor at its edge
+  const last = below(op.slope, onZ - g * contactReach(toolProfile(ctx.tool), g))
+  return port
+    .offset(room.unwrap(), R)
+    .andThen((c) => port.intersect(c, region))
+    .andThen((c) => port.intersect(c, last))
+    .andThen((c) =>
+      closedCentres(ctx, port, op, region).andThen((no) =>
+        no === undefined ? Ok(c) : port.difference(c, no),
+      ),
+    )
+    .map((centre) => ({ centre, room: room.unwrap() }))
 }
 
 /**

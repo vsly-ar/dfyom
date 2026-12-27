@@ -1,8 +1,9 @@
 // @module-tag heavy
 // Shallow slopes: a slope whose whole fall is less than a stepdown or two is cleared in levels all
-// the same, so the slope finish does not do the roughing (SL7).
+// the same, so the slope finish does not do the roughing (SL7); a sloped pocket that starts at its
+// surface is finished up to its top edge (SL6).
 // One file of the slope*.test.ts family; the plan, the height field and the tools: slope.fixture.ts.
-// Spec: docs/modes/sloped-floor.md#shallow-slopes-sl7
+// Spec: docs/modes/sloped-floor.md#shallow-slopes-sl7, #a-top-edge-without-a-wall-sl6
 import { describe, expect, it } from 'vitest'
 import { ball, Field, sloped } from './slope.fixture'
 
@@ -47,5 +48,64 @@ describe('a slope that falls less than a stepdown (SL7)', () => {
     const inputs = (p.chain(true)[0]!.request as { inputs: readonly unknown[] }).inputs
     // 10.9 mm of fall at the stepdown of the tool
     expect(inputs.length).toBeGreaterThan(3)
+  })
+})
+
+describe('a sloped pocket that starts at its surface (SL6)', () => {
+  it.each([
+    ['12°', false],
+    ['25°', false],
+    ['25°', true],
+  ] as const)('is finished up to its top edge (%s, truth %s)', async (angle, truth) => {
+    const a = parseFloat(angle)
+    const { f } = await swept(
+      { center: ['40', '20'], length: '50', width: '24', depth: '0', angle },
+      truth,
+      0.1,
+    )
+    let high = -Infinity
+    let low = Infinity
+    for (let v = 8.35; v < 26; v += 0.1)
+      for (const u of [30.05, 40.05, 50.05]) {
+        const over = f.at(u, v) + tan(a) * (v - 8)
+        high = Math.max(high, over)
+        low = Math.min(low, over)
+      }
+    expect(high).toBeLessThan(0.08)
+    expect(low).toBeGreaterThan(-0.05)
+    // nothing of the surface around it is cut
+    let around = 0
+    for (let u = 5.05; u < 75; u += 0.1)
+      for (const v of [2.05, 5.05, 7.85, 32.15, 35.05]) around = Math.min(around, f.at(u, v))
+    for (let v = 2.05; v < 48; v += 0.1)
+      for (const u of [14.85, 65.15]) around = Math.min(around, f.at(u, v))
+    expect(around).toBeGreaterThan(-1e-3)
+  })
+
+  it('stays off a wall that stands at its top edge', async () => {
+    // on the floor of a pocket 3 deep whose wall stands along the slope's top edge
+    const p = await sloped(
+      [{ center: ['40', '25'], length: '60', width: '40', depth: '3' }],
+      [ball('6')],
+      async (s) => {
+        await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '15°' })
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          on: 'pocket1.floor',
+          shape: {
+            kind: 'rectangle',
+            center: ['40', '17'],
+            length: '40',
+            width: '24',
+            cornerRadius: '4',
+          },
+          depth: '0',
+          slope: 'plane1',
+        })
+      },
+    )
+    const f = new Field(0.2, [80, 50])
+    for (const c of p.chain(true)) f.sweep(c.tp, c.cutter)
+    for (let u = 22.1; u < 58; u += 0.2) expect(f.at(u, 4.7)).toBeGreaterThan(-1e-3)
   })
 })

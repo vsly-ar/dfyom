@@ -51,7 +51,7 @@ import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
-import { below, closedCentres, FAR } from './slope-closed'
+import { below, closedCentres, FAR, openTop } from './slope-closed'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
 import { facingOpening, keptFromOthers, wasteBand } from './waste'
 
@@ -882,9 +882,15 @@ export function slopeRequest(
   const { region, onZ } = where.unwrap()
   // a pocket: the tool never touches a wall; a facing's centre covers its face, but where the
   // design stands higher past an edge (SL1)
+  // SL6: nor stays a radius off an edge without one
+  const edge = op.kind === 'pocket' ? openTop(ctx, port, op, region, onZ) : Ok(undefined)
+  if (edge.isErr()) return Err(edge.unwrapErr())
+  const top = edge.unwrap()
   const own =
     op.kind === 'pocket'
-      ? port.offset(region, tool.diameter / 2)
+      ? port
+          .offset(region, tool.diameter / 2)
+          .andThen((c) => (top === undefined ? Ok(c) : port.union(c, top.centre)))
       : closedCentres(ctx, port, op, region).andThen((no) =>
           no === undefined ? Ok(region) : port.difference(region, no),
         )
@@ -914,7 +920,10 @@ export function slopeRequest(
   if (beside.isErr()) return Err(beside.unwrapErr())
   const wider = beside.unwrap()
   const centre = wider === undefined ? own : own.andThen((c) => port.union(c, wider.centre))
-  const room = wider?.room ?? region
+  const beyond = wider?.room ?? region
+  const over = top === undefined ? Ok(beyond) : port.union(beyond, top.room)
+  if (over.isErr()) return Err(over.unwrapErr())
+  const room = over.unwrap()
   const whole =
     keepOut === undefined
       ? centre
