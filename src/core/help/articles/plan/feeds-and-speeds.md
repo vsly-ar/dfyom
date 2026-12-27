@@ -122,6 +122,14 @@ Facing, pockets and profiles cleared by offset feed each stretch of a cut by how
 
 A facing's or pocket's offset clearing is checked against the stock as the earlier operations of the plan leave it (earlier setups, tilted ones and operations already cut included). Where a stretch of a pass would cut only air (with at least 1 mm beside the tool and 0.5 mm below its tip), it is crossed as a fast link at the same depth: one straight move where that is in the air too, else along the pass. Nothing retracts, the final stock is the same, and the toolpath is changed only if it gets faster. The Feeds tab shows **Air trimmed** with the time saved. It keeps the workholding margin from every clamp, vise or screw of the setup. Adaptive clearing, finishing passes, ball-nose tools, side setups and stock a through cut freed are left as they are; so is an operation whose feed rate is entered or locked.
 
+## Optimize
+
+**Optimize**, under a pocket's time, searches quicker values: the other clearing strategy, a ramp as entry, other stepovers and, on a slope, more and shallower levels. Each try is a generated toolpath, timed with its roughing and its slope finish and checked as the plan is. One that adds a warning or that the export would refuse is left out. The result reads as time now → time found; **Apply** sets the values as one undo step and generates, **Discard** drops them. Nothing changes before Apply.
+
+- Values you entered stay, and so does a proven preset's pair: then only the entry is tried.
+- **Cancel** keeps the best found so far. A change of the plan ends the search and takes its result away.
+- The times are the planner's estimate, not measured on the machine.
+
 ## Finishing passes
 
 A walls [[plan-passes|pass]] takes its own spindle speed and feed; a floor pass also its own plunge rate and stepover. A finishing pass has no preset, auto mode or locks of its own: it starts from the operation's values. When its spindle speed differs, the program sets the new speed before that pass.

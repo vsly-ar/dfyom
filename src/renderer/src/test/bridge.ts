@@ -16,6 +16,7 @@ import type { JogHoldBy, JogLeaseState, JogLeaseStep } from '../../../core/run/h
 import type { SimTiles } from '../../../core/run/sim/tiles'
 import type { AppLine } from '../../../core/run/host/protocol'
 import { agentError } from '../../../core/agent/results'
+import { splitExpectedRevision } from '../../../core/agent/session'
 import { inProcessStock, type CutToolpathEntry } from '../../../core/plan/in-process-stock'
 import { planInProcessStock } from '../../../core/plan/in-process-stock-view'
 import { cutIds } from '../../../core/plan/cut'
@@ -510,8 +511,14 @@ export function createFakeBridge(
       // queries first (as the session routes them); an unknown query is a command
       const q = await d.queryAsync(name, args ?? {}, WINDOW_SOURCE)
       if (q.isOk() || q.unwrapErr().code !== 'command.unknown') return toReply(Promise.resolve(q))
+      const split = splitExpectedRevision(args ?? {})
+      if (split.isErr()) return toReply(Promise.resolve(split))
+      const { args: own, expectedRevision } = split.unwrap()
       return toReply(
-        d.dispatch(name, args ?? {}, WINDOW_SOURCE, gesture === undefined ? {} : { gesture }),
+        d.dispatch(name, own, WINDOW_SOURCE, {
+          ...(gesture === undefined ? {} : { gesture }),
+          ...(expectedRevision === undefined ? {} : { expectedRevision }),
+        }),
       )
     },
     project: {
