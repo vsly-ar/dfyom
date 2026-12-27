@@ -266,27 +266,25 @@ function GoToOpen({
 
   const [frame, setFrame] = useState<GoToFrame>(unhomed ? 'work' : request.frame)
   const [mode, setMode] = useState<GoToMode>('absolute')
-  /** The texts the fields were last filled with (Escape in an edited field restores them). */
-  // DF140: "→0" fills the axis's work zero; the exact point counts until a field is edited (the
-  // texts are rounded to the display precision, which must not turn "Z only" into an X/Y move)
-  const [zero] = useState<{ target: Vec3; texts: Texts } | undefined>(() => {
+  // What the fields were last filled with: the point, and its texts (Escape in an edited field
+  // restores them). The texts are rounded to the display, 0.0001 in and so up to 0.0013 mm off: a
+  // field that still has its text counts as the point's exact value, so an axis nobody touched
+  // does not move (DF1507; "→0" stays "Z only", DF140)
+  const [start] = useState<Vec3>(() => {
     // DF217/DF242: a quick position slot's machine X and Y, in the work frame; Z as "→0" X/Y
-    if (request.xy !== undefined) {
-      const target = goToXYTarget({ wpos: positionIn(status, 'work'), wco, xy: request.xy, safeZ })
-      return { target, texts: textsOf(target, units) }
-    }
-    if (request.zero === undefined) return undefined
-    const target = goToZeroTarget({
-      wpos: positionIn(status, 'work'),
-      wco,
-      axis: request.zero === 'xy' ? 'xy' : request.axis,
-      safeZ,
-    })
-    return { target, texts: textsOf(target, units) }
+    if (request.xy !== undefined)
+      return goToXYTarget({ wpos: positionIn(status, 'work'), wco, xy: request.xy, safeZ })
+    if (request.zero !== undefined)
+      return goToZeroTarget({
+        wpos: positionIn(status, 'work'),
+        wco,
+        axis: request.zero === 'xy' ? 'xy' : request.axis,
+        safeZ,
+      })
+    return positionIn(status, unhomed ? 'work' : request.frame)
   })
-  const [filled, setFilled] = useState<Texts>(
-    () => zero?.texts ?? textsOf(positionIn(status, unhomed ? 'work' : request.frame), units),
-  )
+  const [filledPoint, setFilledPoint] = useState(start)
+  const [filled, setFilled] = useState<Texts>(() => textsOf(start, units))
   const [texts, setTexts] = useState<Texts>(filled)
   const [phase, setPhase] = useState<Phase>({ kind: 'editing' })
   const fields = useRef<(HTMLInputElement | null)[]>([])
@@ -304,26 +302,25 @@ function GoToOpen({
     [opener],
   )
 
-  const fill = (next: Texts) => {
+  const fill = (point: Vec3, next: Texts = textsOf(point, units)) => {
+    setFilledPoint(point)
     setFilled(next)
     setTexts(next)
   }
   /** Fills the fields; an empty one stays empty (DF1479: its axis stays where it is). */
-  const refill = (next: Texts) =>
-    fill(next.map((t, i) => (hold[i] === true ? '' : t)) as unknown as Texts)
-  const values = texts.map((t) => parseGoToField(t, units))
+  const refill = (point: Vec3) =>
+    fill(
+      point,
+      textsOf(point, units).map((t, i) => (hold[i] === true ? '' : t)) as unknown as Texts,
+    )
+  const values = texts.map((t, i) =>
+    t.trim() !== '' && t === filled[i] ? filledPoint[i] : parseGoToField(t, units),
+  )
   // DF1479: an empty field keeps its axis where it is: left out of the move, not sent rounded
   const hold = texts.map((t) => t.trim() === '') as unknown as readonly [boolean, boolean, boolean]
   const nothing = hold.every((h) => h)
   const valid = values.every((v, i) => hold[i] === true || v !== undefined)
-  const exact =
-    zero !== undefined &&
-    frame === 'work' &&
-    mode === 'absolute' &&
-    texts.every((t, i) => t === zero.texts[i])
-  const target = exact
-    ? zero.target
-    : ((valid ? values.map((v) => v ?? 0) : [0, 0, 0]) as unknown as Vec3)
+  const target = (valid ? values.map((v) => v ?? 0) : [0, 0, 0]) as unknown as Vec3
   const plannedFrom: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
   const planned = valid
     ? goToMoves({
@@ -491,18 +488,18 @@ function GoToOpen({
         next === 'work'
           ? [machinePt[0] - wco[0], machinePt[1] - wco[1], machinePt[2] - wco[2]]
           : machinePt
-      refill(textsOf(pt, units))
+      refill(pt)
     }
     setFrame(next)
   }
   const changeMode = (next: GoToMode) => {
     if (next === mode) return
-    if (next === 'relative') refill(textsOf([0, 0, 0], units))
+    if (next === 'relative') refill([0, 0, 0])
     else {
       // keep the target: the position plus the typed distance
       const pos = positionIn(status, frame)
       const d = valid ? target : ([0, 0, 0] as const)
-      refill(textsOf([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]], units))
+      refill([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]])
     }
     setMode(next)
   }
@@ -510,7 +507,7 @@ function GoToOpen({
   const shortcut = (to: GoToFrame, pt: (cur: Vec3) => Vec3) => {
     setMode('absolute')
     setFrame(to)
-    fill(textsOf(pt(positionIn(status, to)), units))
+    fill(pt(positionIn(status, to)))
   }
 
   const fieldMessages = (i: number): FieldMessage[] => {
