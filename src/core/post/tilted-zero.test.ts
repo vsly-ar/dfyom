@@ -126,6 +126,7 @@ describe('Z0 in and beside a tilted setup, exported and replayed (DF1562)', () =
     expect(text).toContain("(Set Z0 on the plane: 34.20 below the stock's highest point)")
     expect(text).toMatch(/M0 ;.*install T2 .* zero Z on the plane/)
     expect(text).not.toContain('Z0 for tool')
+    expect(text).not.toContain('Raw stock')
   }, 120_000)
 
   it('counts the plane from the highest point earlier cuts left', async () => {
@@ -140,6 +141,8 @@ describe('Z0 in and beside a tilted setup, exported and replayed (DF1562)', () =
     expect(r.of('plane1').text).toContain(
       `(Z0 on the plane: ${left.toFixed(3)} mm below the stock's highest point)`,
     )
+    // the height left may be too small: what must stay over the stock counts from the raw one
+    expect(r.of('plane1').text).toContain('(Raw stock: 34.202 mm above the plane)')
   }, 120_000)
 
   it('takes a floor on the plane itself for the tools after it', async () => {

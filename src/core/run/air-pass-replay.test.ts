@@ -73,7 +73,26 @@ const cases: readonly {
       await two(run, partId, 'plane1')
       await drill(run, partId, 'plane1', '80')
     },
-    top: 33.262,
+    // the raw stock, not the 33.262 left: that one is only sure not to be too large
+    top: 34.202,
+  },
+  {
+    name: 'a corner that stands inside the box round an earlier cut',
+    planes: [
+      { hinge: 'vMin', angle: 5 },
+      { hinge: 'uMax', angle: 8 },
+    ],
+    design: async (run, partId) => {
+      // round, past the edge: both corners of the stock's highest edge stay
+      await run('design.pocket.add', {
+        ...{ partId, on: 'plane1', depth: '5' },
+        shape: { kind: 'circle', center: ['30', '30'], diameter: '62' },
+      })
+      const small = { ...rect('6', '6', '10'), cornerRadius: '3' }
+      await run('design.pocket.add', { partId, on: 'plane2', shape: small, depth: '4' })
+      await two(run, partId, 'plane2')
+    },
+    top: 13.917,
   },
 ]
 
@@ -82,7 +101,9 @@ describe('an air pass cuts nothing (DF1557)', () => {
     '$name',
     async ({ planes, design, top }) => {
       const t = await planned(planes, design)
-      const { id } = t.setups().find((s) => (s.plane !== undefined) === planes.length > 0)!
+      const { id } = t
+        .setups()
+        .find((s) => s.plane === (planes.length === 0 ? undefined : `plane${planes.length}`))!
       const text = expectOk(await t.file(id))
       expect(text).toContain('(Z0 for tool ')
       expect(taken(t, id, text)).toBeGreaterThan(1000)

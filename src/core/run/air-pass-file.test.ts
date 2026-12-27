@@ -3,7 +3,7 @@
 // stay up refused with its line. The result is read by a reader of its own, not the app's parser.
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { liftFile, type AirPassFileOptions } from './air-pass-file'
+import { fileStockTop, liftFile, type AirPassFileOptions } from './air-pass-file'
 import { prepareGcodeFile } from './gcode-file'
 
 type V3 = [number, number, number]
@@ -349,5 +349,30 @@ describe('liftFile', () => {
     expect(rules).toEqual(
       new Set(['airPassRelative', 'airPassBelow', 'airPassStart', 'airPassNoRoom']),
     )
+  })
+})
+
+describe('fileStockTop (DF1557)', () => {
+  const tilt = '(Tilt: Bevel, 15 deg about the front edge of the top face)'
+  const left = "(Z0 on the plane: 8.947 mm below the stock's highest point)"
+  const hinge = '(Z0 on the plane: at the height of the hinge edge)'
+  const marker = '(DFYOM TOOL CHANGE 1: Flat 6)'
+  it.each([
+    ['no tilted setup', [], 0],
+    ['the whole height', [tilt, left], 8.947],
+    [
+      'the raw height, not the one left',
+      [tilt, left, '(Raw stock: 13.917 mm above the plane)'],
+      13.917,
+    ],
+    ['only the hinge edge named', [tilt, hinge, '(Raw stock: 0.5 in above the plane)'], 12.7],
+    ['nothing said', [tilt, hinge], undefined],
+    [
+      'said after the header',
+      [tilt, hinge, marker, '(Raw stock: 9 mm above the plane)'],
+      undefined,
+    ],
+  ] as const)('%s', (_, header, top) => {
+    expect(fileStockTop([...header, marker, 'G0 Z10'])).toBe(top)
   })
 })

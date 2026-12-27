@@ -36,6 +36,7 @@ const EPS = 1e-6
 /** The header lines of a tilted setup (GrblPost: `Tilt:`, `planeZero`) and the end of the header. */
 const TILTED = /^\(Tilt: .* deg about the /
 const PLANE_ZERO = /^\(Z0 on the plane: ([\d.]+) (mm|in) below the stock's highest point\)/
+const RAW_STOCK = /^\(Raw stock: ([\d.]+) (mm|in) above the plane\)/
 const MARKER_LINE = /^\(DFYOM TOOL CHANGE /
 /** How far a position carried by relative moves may be off the lift (mm): rounding only. */
 const CARRIED = 0.01
@@ -129,18 +130,23 @@ export function zeroLevels(lines: readonly string[]): readonly number[] {
 
 /**
  * How far the stock reaches above the setup's Z0 by the file's header (mm): 0 but for a tilted
- * setup, whose Z0 is on the plane with stock above it. Undefined: tilted, and the file does not say
+ * setup, whose Z0 is on the plane with stock above it. The whole stock's height where the file says
+ * it: the one earlier cuts left is a lower bound, for setting Z0. Undefined: tilted, and the file does not say
  * how far (docs/modes/run-air-pass.md#zeros-on-other-surfaces-df1557).
  */
 export function fileStockTop(lines: readonly string[]): number | undefined {
+  const mm = (said: RegExpExecArray) => Number(said[1]) * (said[2] === 'in' ? MM_PER_INCH : 1)
   let tilted = false
+  let left: number | undefined
   for (const l of lines) {
+    const raw = RAW_STOCK.exec(l)
+    if (raw !== null) return mm(raw)
     const said = PLANE_ZERO.exec(l)
-    if (said !== null) return Number(said[1]) * (said[2] === 'in' ? MM_PER_INCH : 1)
+    if (said !== null) left = mm(said)
     if (TILTED.test(l)) tilted = true
     if (MARKER_LINE.test(l)) break
   }
-  return tilted ? undefined : 0
+  return left ?? (tilted ? undefined : 0)
 }
 
 /** The deepest point the file reaches by its own absolute Z (mm above the stock top's zero). */
