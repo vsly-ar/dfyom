@@ -68,7 +68,7 @@ import {
   type StepKind,
 } from '../../ui'
 import { ShowInPlan } from '../design-plan-link'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import { ReliefKindField, ReliefWallField } from './CornerReliefFields'
 import { ownedBlock, warningFeatureField } from './feature-view'

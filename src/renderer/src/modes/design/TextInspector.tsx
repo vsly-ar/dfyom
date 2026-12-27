@@ -37,7 +37,7 @@ import {
 } from '../../ui'
 import { ShowInPlan } from '../design-plan-link'
 import { CutField } from './CutField'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import { ownedBlock, warningFeatureField } from './feature-view'
 import { FontPicker, type FontChoice } from './FontPicker'

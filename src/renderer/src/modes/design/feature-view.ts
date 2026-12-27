@@ -428,7 +428,9 @@ export function unitWarnings(unit: OperationUnit, warnings: readonly DfmWarning[
  */
 export function rolledUpCount(unit: OperationUnit, warnings: readonly DfmWarning[]): number {
   const counted = unitWarnings(unit, warnings).filter(countsAsWarning)
-  if (unit.kind === 'operation') return counted.length
+  // UXD-15: one message per parameter and code, as its inspector shows them
+  if (unit.kind === 'operation')
+    return new Set(counted.map((w) => `${w.code}:${w.parameter ?? ''}`)).size
   const roleOf = (id: string) => unit.ops.find((o) => o.id === id)?.featureRole ?? id
   // a role `<instance>_<step>` repeats its step: one finding per step, code and parameter
   const step = (role: string) => /^[1-9]\d*_(.+)$/.exec(role)?.[1] ?? role

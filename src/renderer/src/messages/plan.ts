@@ -2575,10 +2575,12 @@ export const planMessages = {
   warnings: {
     title: 'Plan checks',
     none: 'No errors or warnings',
-    count: (errors: number, warnings: number) =>
-      errors > 0
-        ? `${plural(errors, 'error', 'errors')}${warnings > 0 ? `, ${plural(warnings, 'warning', 'warnings')}` : ''}`
-        : plural(warnings, 'warning', 'warnings'),
+    count: (errors: number, warnings: number, notes = 0) =>
+      errors === 0 && warnings === 0 && notes > 0
+        ? plural(notes, 'note', 'notes')
+        : errors > 0
+          ? `${plural(errors, 'error', 'errors')}${warnings > 0 ? `, ${plural(warnings, 'warning', 'warnings')}` : ''}`
+          : plural(warnings, 'warning', 'warnings'),
     severity: { soft: 'Note', hard: 'Warning', error: 'Error' } satisfies Record<
       WarningTier,
       string

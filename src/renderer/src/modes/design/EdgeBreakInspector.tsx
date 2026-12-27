@@ -56,7 +56,7 @@ import {
   isLoopEdge,
   wallSectionValues,
 } from './chamfer-view'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import own from './ChamferInspector.module.css'
 import list from './EdgeBreakInspector.module.css'

@@ -28,7 +28,7 @@ import {
   type StepKind,
 } from '../../ui'
 import { ShowInPlan } from '../design-plan-link'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import { CutField } from './CutField'
 import { ownedBlock, warningFeatureField } from './feature-view'

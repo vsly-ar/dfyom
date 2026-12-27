@@ -24,7 +24,7 @@ import { useCall } from '../../shell/hooks'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { Button, Icon, WarningList } from '../../ui'
 import { usePlanStore } from '../plan/plan-store'
-import { planWarningLabels, planWarningViews } from '../plan/plan-warnings'
+import { planWarningCount, planWarningLabels, planWarningViews } from '../plan/plan-warnings'
 import { useRunStore } from './run-store'
 import styles from './Run.module.css'
 import { findingsMade } from '../../state/generation'
@@ -181,8 +181,9 @@ export function PlanChecksRow({
   findings: readonly PlanWarning[] | undefined
 }): React.JSX.Element {
   const show = useShowInPlan(plan.id)
-  const errors = findings?.filter((w) => w.severity === 'error').length ?? 0
-  const warnings = (findings?.length ?? 0) - errors
+  // DF803: the cards of the list below, not the findings
+  const { errors, warnings, notes } = planWarningCount(findings ?? [], plan)
+  const tone = errors > 0 ? 'error' : warnings > 0 ? 'warning' : 'info'
   return (
     <>
       <dt>{m.planChecks}</dt>
@@ -193,8 +194,8 @@ export function PlanChecksRow({
           ) : findings.length === 0 ? (
             m.planChecksNone
           ) : (
-            <span data-tone={errors > 0 ? 'error' : 'warning'}>
-              <Icon name={errors > 0 ? 'error' : 'warning'} /> {m.planChecksCount(errors, warnings)}
+            <span data-tone={tone}>
+              <Icon name={tone} /> {m.planChecksCount(errors, warnings, notes)}
             </span>
           )}
           <Button

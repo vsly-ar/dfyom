@@ -235,6 +235,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked partly DF803 · checked
 The status bar says "0 warnings" beside a panel with two rows. Twelve pockets with one problem give 24 cards in Design and one card in Plan, and the fix must be clicked twelve times.
 Direction: one count and one order everywhere, and Plan's grouped card with "fix all" in Design and in the recreate result.
 Source: 01, 15.
+Done 2026-12-27: a count is its list's cards ([ui.md](../../conventions/ui.md#warnings-and-dfm)).
 
 ### UXD-08 · Deleted operations leave warnings from an "Unknown operation"
 
@@ -242,6 +243,7 @@ sev 3 · gate: alpha · effort S · breaks no · tracked no · checked no
 Three rows stay in the part panel until it is reopened; the core's list is right. Duplicate list keys are suspected, not proven.
 Direction: unique keys. Fix it with UXD-15.
 Source: 01.
+Done 2026-12-27.
 
 ### UXD-18 · UI14 · Apply does not say what is pending
 

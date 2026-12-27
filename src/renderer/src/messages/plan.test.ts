@@ -10,6 +10,7 @@ import {
   planMessages,
   UNKNOWN_FINDING_TITLE,
 } from './plan'
+import { runMessages } from './run'
 
 const finding = (over: Partial<PlanWarning>): PlanWarning =>
   ({
@@ -438,6 +439,13 @@ describe('plan status texts', () => {
       'Top · G54 front left · 90°',
     )
     expect(planMessages.setup.rowMeta('bottom', undefined, 0)).toBe('Bottom · 0°')
+  })
+
+  it('names the notes only when there is nothing else (UXD-15)', () => {
+    expect(planMessages.warnings.count(0, 0, 2)).toBe('2 notes')
+    expect(planMessages.warnings.count(0, 1, 2)).toBe('1 warning')
+    expect(runMessages.preflight.planChecksCount(0, 0, 1)).toBe('1 note')
+    expect(runMessages.preflight.planChecksCount(1, 2, 3)).toBe('1 error · 2 warnings')
   })
 
   it('counts errors and warnings, never notes', () => {

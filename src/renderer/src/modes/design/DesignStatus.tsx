@@ -8,19 +8,21 @@ import { dfmMessages } from '../../messages/dfm'
 import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
 import { useShowInPlan, withShow } from '../design-plan-link'
-import { warningLabels, warningView } from './DesignInspector'
+import {
+  designWarningCount,
+  designWarningViews,
+  useSuggestedFixes,
+  warningLabels,
+} from './design-warnings'
 import { useFixIn } from './FeatureInspector'
-import { countsAsWarning } from './feature-view'
 import styles from './Design.module.css'
 import { failingOperation } from './model'
 import {
-  useCommand,
   useDesignEvaluation,
   useDesignPart,
   useDesignSelection,
   useDesignWarnings,
 } from './useDesign'
-import { updateArgs } from './model'
 
 function useLate(on: boolean): boolean {
   const [late, setLate] = useState(false)
@@ -40,7 +42,7 @@ export function DesignStatus(): React.JSX.Element | null {
   const evaluation = useDesignEvaluation(part)
   const warnings = useDesignWarnings(part)
   const [, select] = useDesignSelection()
-  const call = useCommand()
+  const apply = useSuggestedFixes(part)
   const [open, setOpen] = useState(false)
   const fixIn = useFixIn(part)
   const inPlan = useShowInPlan(part)
@@ -51,9 +53,9 @@ export function DesignStatus(): React.JSX.Element | null {
   const failedAt =
     status === 'failed' && evaluation?.error ? failingOperation(evaluation.error, ids) : undefined
   const failedName = part.dto.operations.find((o) => o.id === failedAt)?.name
-  // errors and hard warnings only: notes (core `info`) are listed, never counted (ui.md § Warnings
-  // and DFM, Severity); warnings Apply may change wait for it (apply.md#stale-derived-results)
-  const n = warnings.warnings.filter(countsAsWarning).length
+  // UXD-15: the cards of the list it opens; notes (core `info`) are no warnings and are named only
+  // when there is nothing else (ui.md § Warnings and DFM, Severity)
+  const { warnings: n, notes } = designWarningCount(warnings.warnings, part)
 
   return (
     <>
@@ -89,34 +91,18 @@ export function DesignStatus(): React.JSX.Element | null {
           <div className={styles['statusWarnings']}>
             <WarningList
               labels={warningLabels}
-              items={warnings.warnings.map((w) =>
-                withShow(
-                  warningView(
-                    w,
-                    part,
-                    (warning, source) => {
-                      const op = part.dto.operations.find((o) => o.id === warning.operation)
-                      if (op === undefined || op.featureId !== undefined) return
-                      if (warning.parameter === undefined) return
-                      void call(`design.${op.kind}.update`, {
-                        partId: part.dto.id,
-                        operationId: op.id,
-                        ...updateArgs(op, warning.parameter, source),
-                      })
-                    },
-                    (id) => {
-                      select(id)
-                      setOpen(false)
-                    },
-                    (w) => {
-                      const fix = fixIn(w)
-                      return fix && { ...fix, onApply: () => (fix.onApply(), setOpen(false)) }
-                    },
-                  ),
-                  'plan',
-                  inPlan(w.operation),
-                ),
-              )}
+              items={designWarningViews(warnings.warnings, part, {
+                apply,
+                onSelect: (id) => {
+                  select(id)
+                  setOpen(false)
+                },
+                fixIn: (w) => {
+                  const fix = fixIn(w)
+                  return fix && { ...fix, onApply: () => (fix.onApply(), setOpen(false)) }
+                },
+                link: (v, w) => withShow(v, 'plan', inPlan(w.operation)),
+              })}
               empty={dfmMessages.none}
               {...(warnings.evaluation === 'pending' ? { note: dfmMessages.checksPending } : {})}
             />
@@ -124,8 +110,12 @@ export function DesignStatus(): React.JSX.Element | null {
         }
       >
         <button type="button" className={styles['statusChipButton']}>
-          <Icon name="warning" className={styles['statusIcon']} data-on={n > 0 || undefined} />
-          {dfmMessages.count(n)}
+          <Icon
+            name={n === 0 && notes > 0 ? 'info' : 'warning'}
+            className={styles['statusIcon']}
+            data-on={n > 0 || undefined}
+          />
+          {dfmMessages.count(n, notes)}
         </button>
       </Popover>
     </>

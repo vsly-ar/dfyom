@@ -3182,3 +3182,9 @@
   flex: 1 1 100%;
   min-width: 0;
 }
+
+/* UXD-15: the sentences of one card over several operations (as Plan's) */
+.findingTexts {
+  margin: 0;
+  padding-left: var(--space-4);
+}
