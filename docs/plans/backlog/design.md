@@ -148,9 +148,9 @@ Since the 9 mm margin (UXD-10, 2026-12-26) two parts 40 mm wide no longer fit si
 
 Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf5)
 
-### DF1486
+### DF1493
 
-Found by the closing check of alpha stage 1 (2026-12-26). A slot of 8 mm with the default margin, or 6 mm with a margin of 7 mm, leaves a frame of 1.0 mm without a finding. A slot of 12 mm with a margin of 5 mm leaves the piece loose: Plan warns, the split does not.
+The margin starts at 9 mm whatever the tool, so with an 8 mm slot a new split starts with the finding `thinFrame` (DF1486). `outlineMargin` already takes a diameter; the split does not give it one.
 
 Doc: [split-parts.md](../../modes/split-parts.md)
 
