@@ -14,6 +14,7 @@ import {
   flatDepth,
   isInlinePath,
   type InlineLinePath,
+  type NamedPlacement,
   type Operation,
   type Part,
   type Shape,
@@ -23,10 +24,9 @@ import { slopeHinge } from '../../../../core/design/plane'
 import { runOutDistance } from '../../../../core/design/slope-depth'
 import { hingeDistance } from '../../../../core/geometry/slope'
 import { stockSide } from '../../../../core/geometry/stock-edge'
-import { placeShape } from '../../../../core/design/placement'
+import { placedEngraving, placeShape } from '../../../../core/design/placement'
 import { shapeChains } from '../../../../core/design/shape'
 import { inlineBounds, inlineElement } from '../../../../core/design/line-inline'
-import { resolveEngraving } from '../../../../core/design/engraving/resolve'
 import type { EngravingRecord } from '../../../../core/design/shape.dto'
 import type { Element, Loop, Region } from '../../../../core/geometry/2d/model'
 import { chamferDepth, unapplyPlacement } from '../../../../core/geometry/model'
@@ -109,19 +109,20 @@ function generalLoops(shape: Shape, w: number, ctx: ShapeContext): OutlineLoop[]
 }
 
 /**
- * An engraved pattern's lines (engraved-patterns.md E3) at height `w`, moved by `at` (the owned
- * Line's path centre: [0, 0], a Clones copy's offset): closed lines as loops, open ones marked.
+ * An engraved pattern's lines (engraved-patterns.md E3) at height `w` where `p` places them
+ * (the owned Line leaves them, a Clones copy moves, mirrors and turns them): closed lines as loops, open ones marked.
  */
 function engravingLoops(
   rec: EngravingRecord,
-  at: readonly [number, number],
+  p: NamedPlacement,
   w: number,
   ctx: ShapeContext,
 ): OutlineLoop[] {
-  const r = resolveEngraving(rec, ctx.shapes, ctx.port)
+  const r = placedEngraving(ctx.port, p, rec, ctx.shapes)
   if (r.isErr()) return []
+  const at = [p.center[0].canonical, p.center[1].canonical] as const
   const pt = (u: number, v: number): Vec3 => [at[0] + u, at[1] + v, w]
-  return r.unwrap().lines.flatMap((l): OutlineLoop[] => {
+  return r.unwrap().flatMap((l): OutlineLoop[] => {
     const c = l.shape.contour
     if (c.kind === 'path') {
       const els = c.path.elements
@@ -816,11 +817,11 @@ export function operationOutline(
         op.paths.flatMap((p) => {
           // DF147 SL2: an inline Straight / Arc is one open line
           if (isInlinePath(p)) return inlineLoops(p, face.w)
-          // an engraved pattern's owned shape (E3): its resolved lines, moved by the path centre
+          // an engraved pattern's owned shape (E3): its resolved lines as the path places them
           const rec = ctx?.shapes?.get(p.shapeId)?.engraving
           return rec === undefined
             ? shapeLoops(p, face.w, ctx)
-            : engravingLoops(rec, [p.center[0].canonical, p.center[1].canonical], face.w, ctx!)
+            : engravingLoops(rec, p, face.w, ctx!)
         }),
       )
     case 'chamfer': {

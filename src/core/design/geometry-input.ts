@@ -14,7 +14,6 @@ import type { Rational } from '../quantity/rational'
 import { definitionOf, requirePort, shapeChains } from './shape'
 import { pathLevelProfile } from './shape-items'
 import type { EngravingRecord, ShapeItem } from './shape.dto'
-import { resolveEngraving } from './engraving/resolve'
 import type {
   Contour,
   LinePathLevels,
@@ -96,7 +95,7 @@ import { chamferTipLimit } from './chamfer-tip-limit'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
 import { filletRays } from '../geometry/fillet-rays'
-import { placeShape } from './placement'
+import { placedEngraving, placeShape } from './placement'
 import { cutShapeOf, type CutShape } from './cut-size'
 import { relieved } from './relief-tools'
 import { inlineGeometry } from './line-inline'
@@ -1032,8 +1031,8 @@ function textPaths(
 
 /**
  * An engraved pattern's owned shape on a Line path (engraved-patterns.md E3): its lines placed in
- * the face frame (engraving/resolve.ts), moved by the path's centre (the owned Line's is [0, 0];
- * a Clones copy's is its offset), each with its levels.
+ * the face frame (engraving/resolve.ts), as the path places them (the owned Line's leaves them; a
+ * Clones copy moves, mirrors and turns them), each with its levels.
  */
 function engravingPaths(
   p: NamedPlacement,
@@ -1041,15 +1040,9 @@ function engravingPaths(
   shapes: Part['shapes'],
   port: Region2dPort | undefined,
 ): AppResult<{ shape: ShapeGeometry; levels: LinePathLevels | null }[]> {
-  const at: Vec2 = [p.center[0].canonical, p.center[1].canonical]
-  return resolveEngraving(rec, shapes, port)
+  return placedEngraving(port, p, rec, shapes)
     .mapErr((e) => e.prefixIssues('shapes', p.shapeId))
-    .map((r) =>
-      r.lines.map((l) => ({
-        shape: at[0] === 0 && at[1] === 0 ? l.shape : { ...l.shape, center: at },
-        levels: l.levels,
-      })),
-    )
+    .map((lines) => lines.map(({ shape, levels }) => ({ shape, levels })))
 }
 
 /**
