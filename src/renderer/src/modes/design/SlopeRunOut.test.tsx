@@ -74,6 +74,13 @@ async function renderPocket() {
 }
 
 describe('a sloped floor with a negative depth (DF1196)', () => {
+  it('Edit plane opens the plane the floor lies on (UXD-09)', async () => {
+    const { user } = await renderPocket()
+    await user.click(within(insp()).getByRole('button', { name: 'Edit plane' }))
+    expect(await within(insp()).findByRole('heading', { name: 'Plane 1' })).toBeInTheDocument()
+    expect(insp().querySelector('[data-plane-inspector="plane1"]')).not.toBeNull()
+  })
+
   it('takes a minus, reads where it runs out, and stays when Flat is refused', async () => {
     const { user, pocket } = await renderPocket()
     const readout = () => insp().querySelector('[data-run-out]')

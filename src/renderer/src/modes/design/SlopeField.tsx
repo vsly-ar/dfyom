@@ -18,6 +18,7 @@ import { slopeHinge } from '../../../../core/design/plane'
 import { designMessages } from '../../messages/design'
 import { lengthSource } from '../../messages/dfm'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
+import { faceSelectionId } from './face-selection'
 import styles from './Design.module.css'
 import type { OperationFieldsContext } from './OperationFields'
 import { surfaceDirection } from './model'
@@ -123,7 +124,11 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
             <Button size="sm" disabled={ctx.readOnly} onClick={() => void create()}>
               {p.newPlane}
             </Button>
-            <Button size="sm" disabled={ctx.readOnly} onClick={() => select(slope)}>
+            <Button
+              size="sm"
+              disabled={ctx.readOnly}
+              onClick={() => select(faceSelectionId(slope))}
+            >
               {p.editPlane}
             </Button>
           </div>

@@ -225,6 +225,7 @@ sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 The button selects the bare plane id, while planes are selected by a face id.
 Direction: use `faceSelectionId`, with a test.
 Code: `src/renderer/src/modes/design/SlopeField.tsx:126`. Source: 01.
+Done 2026-12-26.
 
 ### UXD-15 · UI2 · Warnings are counted, ordered and grouped differently in each place
 
