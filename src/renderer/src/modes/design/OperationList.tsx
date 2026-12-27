@@ -201,6 +201,7 @@ export function OperationList({
   const readOnly = part.dto.derivedFrom !== undefined
   const multi = useDesignMulti(part)
   const selectMany = useUi((s) => s.selectDesignMany)
+  const rowSelection = useUi((s) => s.rowSelection)
 
   // a selected owned or nested operation (viewport click, breadcrumb, undo) shows inside its open
   // feature(s), every level of a nested Clones (DF40)
@@ -439,7 +440,7 @@ export function OperationList({
       const toggle = e.metaKey || e.ctrlKey
       // nested rows and a piece's rows select alone (ui.md § Multi-select)
       if (readOnly || !top.includes(id) || (!toggle && !e.shiftKey))
-        return select(selected === id && multi === null ? null : id)
+        return select(multi === null ? rowSelection('design', id) : id)
       if (e.shiftKey) {
         const from = anchor(id)
         const range = rangeOf(top, from, id)

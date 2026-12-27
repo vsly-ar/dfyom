@@ -162,6 +162,13 @@ describe('Plan-only edits', () => {
     await t.user.keyboard('{Control>}2{/Control}')
     expect(ui()).toMatchObject({ mode: 'plan', selection: { plan: opOf(facingId(t.s)) } })
 
+    // the first click on the row carried over keeps it, the next deselects it
+    const facingRow = () => [...t.rows()].find((b) => b.textContent?.startsWith('Facing 1'))!
+    await t.user.click(facingRow())
+    expect(ui().selection.plan).toBe(opOf(facingId(t.s)))
+    await t.user.click(facingRow())
+    expect(ui().selection.plan).toBeNull()
+
     // nothing chosen anew: each mode keeps its own (a setup has no design item)
     const setup = t.s.plan(t.planId).setups[0]!.id
     act(() => ui().select('plan', setup))

@@ -86,7 +86,7 @@ export function useSwitchMode(): (mode: AppMode) => void {
                 ? planTarget(part, planOperationsByDesign(plan, part.dto.id), from)
                 : undefined
             if (to !== undefined) {
-              u.select('plan', to)
+              u.carry('plan', to)
               store.getState().remember(to)
               store.getState().previewZRef(undefined)
             }
@@ -98,7 +98,7 @@ export function useSwitchMode(): (mode: AppMode) => void {
             if (to !== undefined) {
               // first the part: changing it clears the design selection
               if (designPart(r.doc, u.designPart)?.dto.id !== to.partId) u.setDesignPart(to.partId)
-              u.select('design', to.id)
+              u.carry('design', to.id)
             }
           }
         }

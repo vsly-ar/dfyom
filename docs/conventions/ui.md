@@ -365,6 +365,7 @@ Until 2026-12-27 each mode kept its own selection, which lost the feature one wo
 
 - **The mode switch** (the mode buttons, Ctrl/Cmd+1/2/3) selects in the mode it opens what was selected in the other one of Design and Plan **since the last switch**, matched as [above](#between-design-and-plan-uxp13), in the plan that Plan shows only: no switch changes the plan. A way through Run keeps it.
 - **Else the mode keeps its own selection:** nothing chosen anew, nothing selected, several items, or no match (a setup, a sketch, an operation of another plan). So a glance at the other mode loses nothing.
+- **The first click on the row carried over keeps it selected** (a click on a selected row deselects it otherwise): who switches and clicks the operation means to choose it.
 - Run's own list is not part of it. The app's own switches (Show in Design, Show in Plan, opening a file) set what they show themselves.
 
 Code: `useSwitchMode` (`modes/design-plan-link.tsx`). Tests: `PlanCopy.test.tsx`.
