@@ -293,6 +293,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.scratch.why.tracing, r.moving, 'busy'],
     [m.scratch.why.noTool, m.scratch.reason.noTool, 'warning'],
     [m.scratch.why.noStock, m.scratch.reason.noStock, 'warning'],
+    [m.scratch.why.noFeeds, m.scratch.reason.noFeeds, 'warning'],
     [m.scratch.why.invalid, m.scratch.reason.invalid, 'warning'],
     [m.scratch.why.zeroUnset, m.scratch.reason.zeroUnset, 'warning'],
     [m.scratch.why.checking, m.scratch.reason.checking, 'busy'],

@@ -205,6 +205,30 @@ describe('Scratch outline dialog (SO4)', () => {
     expect(t.callsOf('feedsSpeeds.suggest')).toHaveLength(0)
   })
 
+  it('a plan without a machine: no suggestion, Scratch names the missing feeds, typed ones start it (DF1509)', async () => {
+    const t = await renderRun()
+    expect(t.s.plan(t.store().getState().planId!).machine).toBeUndefined()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const go = within(d).getByRole('button', { name: 'Scratch' })
+    const suggest = within(d).getByRole('button', { name: 'Suggest feeds' })
+    expect(suggest).toBeDisabled()
+    expect(suggest).toHaveAccessibleDescription(/spindle speed and feed limits/)
+    expect(within(d).getByText('No machine')).toBeVisible()
+    const fields = ['Spindle (rpm)', 'Feed', 'Plunge'].map((name) =>
+      within(d).getByRole('textbox', { name }),
+    )
+    // the tool's own preset still fills them
+    for (const field of fields) expect(field).not.toHaveValue('')
+    for (const field of fields) await t.user.clear(field)
+    expect(within(d).getByText('No feeds')).toBeVisible()
+    expect(go).toBeDisabled()
+    expect(go).toHaveAccessibleDescription('Enter the spindle speed, feed and plunge first.')
+    for (const [i, value] of ['12000', '500', '150'].entries()) await t.user.type(fields[i]!, value)
+    await waitFor(() => expect(go).toBeEnabled())
+    expect(t.callsOf('feedsSpeeds.suggest')).toHaveLength(0)
+  })
+
   it('stays inside its width: the feeds on one row, footers that wrap beside Stop (DF632)', async () => {
     // UX audit 2026-12-12 H3: the dialog grew past the window; jsdom has no layout, so the
     // structure and the rules that keep it narrow (the e2e measures it at 1280 × 800)

@@ -73,6 +73,8 @@ async function renderPanel(...tools: object[]) {
     ...r,
     planId,
     machineId: s.machineId,
+    remove: (kind: string, id: string) =>
+      s.run(`library.${kind}.remove`, { id, confirm: true, revision: 1 }),
     bridge,
     push,
     callsOf,
@@ -252,6 +254,26 @@ describe('Quick cuts panel (DF219)', () => {
     await waitFor(() => expect(suggest()).toBeEnabled())
     await t.user.click(suggest())
     await waitFor(() => expect(asked()).toMatchObject({ materialClass: 'plastic' }))
+  })
+
+  // docs/modes/run-quick-cuts.md#tool-and-feeds
+  it('a plan’s machine the library no longer has: its copy’s limits are used (DF1509)', async () => {
+    const t = await renderPanel()
+    act(() => t.store().getState().setPlan(t.planId))
+    await act(async () => {
+      await t.remove('machine', t.machineId)
+    })
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
+    const flat = (await screen.findAllByRole('option')).find((o) => /flat/i.test(o.textContent))!
+    await t.user.click(flat)
+    const suggest = within(t.panel()).getByRole('button', { name: 'Suggest feeds' })
+    await waitFor(() => expect(suggest).toBeEnabled())
+    await type(t, 'Spindle', '1')
+    await t.user.click(suggest)
+    // the machine's 30 000 rpm at most
+    await waitFor(() => expect(Number(t.field('Spindle').getAttribute('value'))).toBeGreaterThan(1))
+    expect(Number(t.field('Spindle').getAttribute('value'))).toBeLessThanOrEqual(30_000)
+    expect(within(t.panel()).queryByText('No machine')).toBeNull()
   })
 
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
