@@ -46,6 +46,8 @@ Found with DF718: after a start at a line, an air pass never offers Keep this to
 
 Found with DF690 (2026-12-18): after DF690 a status push still re-renders every visible component that reads the whole `status` (about 40 `useRun((s) => s.status)`; the Run inspector, the 3D view's scene, the closed Start run? dialog, which computes its checks per push): about 150 ms a render in a window slowed 6×, now paced (half the window's time) but still the DRO's lag there (up to ~0.7 s). Narrow them to the fields they show; CI's DRO lag 3.2 s (run 50419585094), so `run-slow-frames` bounds the DRO at 5 s until this is done
 
+Partly done 2026-12-26 (with PF4): the closed Start run? dialog no longer computes per push and the path search no longer walks the whole remaining path. Measured on a 42-pocket sheet, slowed 3×, over 10 s: frames 70 → 134 and 142, longest wait for a push 288 → 152 and 110 ms, DRO lag about 0.55 → 0.25 s; Feed hold and Stop reached main within 10 ms before and after, so PF4's 1.9 to 3.0 s was not reproduced. Left: about 70 readers of the whole `status` in 49 files (counted by search, shares not measured); narrow those always on screen first: `RunInspector`, `useRunScene`, `RunNavigator`. The 5 s bound stays until then.
+
 ### DF992
 
 User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
@@ -115,6 +117,18 @@ Doc: [run-machine.md § Library machine differs](../../modes/run-machine.md#libr
 From reading the code with DF1483 (2026-12-26), not tried: on a controller built with parking, an open door lifts Z. At an M0 whose prompt has not shown yet, the position then looks as if the program had not arrived, and Resume could pass the M0. Parking is off in standard GRBL, and the emulator does not model it.
 
 Doc: [run.md § A pause that meets a program pause](../../modes/run.md#a-pause-that-meets-a-program-pause-df683)
+
+### DF1497
+
+Quick cuts: with no machine chosen no spindle limit applies, so Suggest feeds gave a 1 mm tool 97 021 rpm. The automatic fill waits for a machine since UXR13; the button does not. Refuse, or say that no limit is known. Found with UXR13 (2026-12-26).
+
+### DF1499
+
+SF8 shows in Start run? how far the program goes below the stock, for untilted setups only. Also untested: that it stays silent for an air pass.
+
+### DF1500
+
+Seen while testing the Run items of alpha stage 2 (2026-12-26), not investigated.
 
 ### X1
 

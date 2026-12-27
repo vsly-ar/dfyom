@@ -24,6 +24,10 @@ T1 shares modules between files, so a `vi.mock` is ignored when another file loa
 
 Doc: [testing.md](../../conventions/testing.md#when-each-tier-runs)
 
+### DF1498
+
+DF1484: the ownership rule has unit tests for another plan and a restart; a reconnect and a gCode file opened in between have none.
+
 ### 1.3
 
 [llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)

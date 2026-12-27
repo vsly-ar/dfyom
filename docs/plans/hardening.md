@@ -325,7 +325,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
 
-- [DF906](backlog/run.md#df906) · S? · Run · alpha 2 · A status push re-renders every component that reads the whole status
+- [DF906](backlog/run.md#df906) · S3 · Run · alpha 6 · A status push re-renders every component that reads the whole status
 
 - [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
 
@@ -350,6 +350,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
 
 - [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
+
+- [DF1497](backlog/run.md#df1497) · S2 · Run · alpha 5 · Suggest feeds without a machine gives a speed no spindle has
+
+- [DF1499](backlog/run.md#df1499) · S3 · Run · later · The depth below the stock is not shown for tilted setups
+
+- [DF1500](backlog/run.md#df1500) · S3 · Run · later · Progress read after a feed hold is lower than the value that triggered it
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -442,6 +448,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1241](backlog/tests.md#df1241) · S4 · Tests · open · The dock tabs e2e test fails when run with `DFYOM_SHOTS`
 
 - [DF1448](backlog/tests.md#df1448) · S3 · Tests · any · No check finds a mocked module in a test that T1 runs without isolation
+
+- [DF1498](backlog/tests.md#df1498) · S3 · Tests · later · No app test for a zero of another setup after a reconnect or a gCode file
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 
