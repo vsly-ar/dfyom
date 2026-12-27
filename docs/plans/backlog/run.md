@@ -92,6 +92,10 @@ Found with DF1514 (2026-12-27). The machine host dies with the main process (mea
 
 Direction: send a hold as short queued jogs instead of one long one.
 
+### DF1551
+
+After "Start at line 76 where it stopped" the note reads "From the start of pass 2 of Pocket 1 (line 76), where it stopped", though the pass starts at line 74. Only the text is wrong: the start line is the chosen one. Seen 2026-12-27 in `run-recovery-launch.e2e.ts`; `StopNote` in `src/renderer/src/modes/run/StartAt.tsx`.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

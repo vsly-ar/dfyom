@@ -389,9 +389,11 @@ test('after a stopped run and a restart: the stopped pass and Resume from where 
     )
     await resume(p).click()
     const preflight = p.getByRole('dialog', { name: 'Start run?' })
-    await preflight
-      .getByRole('button', { name: /^Start at line [\d,]+ where it stopped$/ })
-      .click({ timeout: 60_000 })
+    // the stop line itself is a click away, unless it stopped right on a pass's first line
+    const note = preflight.locator('[data-stop-note]')
+    await expect(note).toBeVisible({ timeout: 60_000 })
+    if (!/, where it stopped\.$/.test((await note.locator('p').textContent()) ?? ''))
+      await note.getByRole('button', { name: /^Start at line [\d,]+ where it stopped$/ }).click()
     // the dialog's own Start: a stop inside a ramp also offers "Start at line …", the ramp's first
     await expect(
       preflight

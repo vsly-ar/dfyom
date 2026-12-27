@@ -349,6 +349,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1517](backlog/run.md#df1517) · S2 · Run · later · A held jog goes on when the app's main process dies
 
+- [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
