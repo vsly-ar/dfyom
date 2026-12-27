@@ -46,7 +46,7 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 
 **Done when:** each item has a test that failed before the fix; exported programs of a fixed set of projects are replayed against the design; a second agent repeats the walks for Run, slopes and splitting.
 
-**Closing check 2026-12-26:** no exported program of 13 projects and 25 slope variants cut into its part or went through stock in rapid. Still open before the stage counts as done: DF1482 to DF1486.
+**Closing check 2026-12-26:** no exported program of 13 projects and 25 slope variants cut into its part or went through stock in rapid. Still open before the stage counts as done: DF1482 and DF1484 to DF1486.
 
 ## Stage 2 · Worth having in DFYSM
 

@@ -349,9 +349,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
 
-- [DF1483](backlog/run.md#df1483) · S1 · Run · alpha 1 · After a tool change away from the program's X/Y, the prompt of the next M0 is lost
-
 - [DF1484](backlog/run.md#df1484) · S2 · Run · alpha 1 · A second setup can start on the zero of the first without the question
+
+- [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
