@@ -2,6 +2,7 @@
 // The machine host on a serial target, over loopback ports (a GRBL emulator behind a USB-like byte
 // stream) with fake wall timers. Spec: docs/modes/run-machine.md#testing, docs/modes/run.md#safety
 import { describe, expect, it } from 'vitest'
+import { sortPorts } from '../serial'
 import { fromWire, type AppResult } from '../../../shared/result'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { parseWith } from '../../../shared/parse'
@@ -53,6 +54,18 @@ function harness(opts: LoopbackOptions = {}) {
     out.filter((m): m is Extract<HostMessage, { type: T }> => m.type === type)
   return { w, out, ports, pump, request, connect, of }
 }
+
+describe('sortPorts', () => {
+  it('USB ports first, then by the number in the path', () => {
+    const port = (path: string, usb = false) => ({ path, usb })
+    const listed = [port('/dev/ttyS10'), port('/dev/ttyS2'), port('/dev/ttyUSB1', true)]
+    expect(sortPorts(listed).map((p) => p.path)).toEqual([
+      '/dev/ttyUSB1',
+      '/dev/ttyS2',
+      '/dev/ttyS10',
+    ])
+  })
+})
 
 describe('machine host: serial target (loopback)', () => {
   it('lists ports USB first', async () => {
