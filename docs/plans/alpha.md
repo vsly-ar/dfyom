@@ -89,7 +89,7 @@ Files break here, once.
 - **Run, wishes of 2026-12-26:** library values written to the machine (DF1481), last port selected (DF1480), work zero edited in place (DF1476), empty field in Go to (DF1479), positions off by 0.001 explained (DF1478), adjustments in Quick cuts (DF1475), hotkeys that never move the machine (DF1477): **built 2026-12-27**, not tried on a real machine. Second round: keys for the jog steps, jog feed and axis zeros (DF1518), orange set zero buttons (DF1519), a held jog ends when the window hangs (DF1514): **built 2026-12-27**. Left: the main process dying in a held jog (DF1517).
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
 - **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27** (left: DF1501 for drilling); then PF6, PF7, PF10. The release notes name the comfortable size.
-- **Built 2026-12-27 (App, Run):** panel widths, start screen, Close project, Settings tabs, library groups, variables dialog (DF1525 to DF1530, DF1534); the 3 s limit of a jog by key (DF1513); the tool record of two app copies (DF1536).
+- **Built 2026-12-27 (App, Run):** panel widths, start screen, Close project, Settings tabs, library groups, variables dialog (DF1525 to DF1530, DF1534); the tool record of two app copies (DF1536).
 - **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
 - **If there is room:** the other rows with gate `alpha`.
 

@@ -607,9 +607,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   let lostHead: { readonly machineKey: string; readonly settings: HeadSettings } | undefined
   let connecting = false
   /** DF1514: the windows' held jogs (docs/modes/run-machine.md#a-hold-is-leased-df1514). */
-  const leases = createJogLeases(timers, (lease, why) => {
-    if (why === 'silent') log.warn({ lease }, 'held jog cancelled: its window does not answer')
-    else if (why === 'limit') log.info({ lease }, 'held jog cancelled: the longest hold by key')
+  const leases = createJogLeases(timers, (lease, expired) => {
+    if (expired) log.warn({ lease }, 'held jog cancelled: its window does not answer')
     else log.debug({ lease }, 'held jog ended')
     void machine({ kind: 'jogCancel' })
   })
@@ -4995,7 +4994,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           ? leasedJog(m.action, m.action.lease)
           : machine(m.action)
       case 'jogLease':
-        return Ok(leases.step(m.lease, m.step, m.by))
+        return Ok(leases.step(m.lease, m.step))
       case 'jobStart':
         return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true, m.laserTest)
       case 'laserStep':

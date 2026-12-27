@@ -227,17 +227,7 @@ A held jog is one long `$J` to the travel edge (or the guard's stop point): GRBL
 - **Not leased:** clicked steps, Go to and every other jog of a set length, and what agents, the command line and scripts send. The lease goes beside the command's arguments (`DispatchOptions.jogLease`), so no tool shows it.
 - **In the window**, if it lives on: "Stopped: window not responding" in the guard's notice line, without one beside "Stop jog" (the pad never moves), until the next jog. Nothing starts again by itself while the button is still down; the next press jogs as ever.
 - **Why 1.5 s:** measured as the time between two of the window's messages at main during a hold, a plan with 41 copies in the 3D view: at most 0.28 s at full speed, 0.8 s with the window's CPU slowed 4×, 1.15 s slowed 6× with 300 ms frames ([DF690](run-v0.1.md#the-windows-pace-df690)), the longest right after the press. With 1 s such a computer would break off a jog now and then. A window that stands for longer could not take the release either. Timers are throttled only in a hidden window, where a hold has ended already. A host that was busy itself reads the renewals that wait before it judges.
-- **Not covered:** a key whose release never reaches the computer: the window lives and renews ([below](#a-hold-by-key-is-limited-df1513)). And a main process that dies takes the host and the port with it: nobody is left to send the cancel.
-
-### A hold by key is limited (DF1513)
-
-A wireless keyboard whose link drops while a jog key is down may never send the release. So a hold **by key** ends by itself after **3 s** (`JOG_KEY_HOLD_MS`; decided by the user, 2026-12-27), at the default 2000 mm/min within 100 mm. A hold by the pointer has no limit.
-
-- **The machine host** counts, from the start of the lease; no renewal moves the end, a second start of the same lease neither, and a host that was busy gives no grace. The end is the normal jog cancel (`0x85`).
-- **The window says what holds the jog** when it starts the lease: `pointer` for a press on a pad button, `key` for the jog keys and for Space or Enter on a pad button. Anything else, or nothing, has the limit.
-- **To go on**, release the key and press it again. Auto-repeat starts nothing, nor does a second key that is down: one press counts at a time, and it lasts until its release. If the release was lost, the first press afterwards only makes up for it and the next one jogs.
-- **Notice:** "Stopped: key held for 3 s", where the lease's notice stands. A hold that the workholding guard had stopped before keeps the guard's notice. A key released in the same moment gives none.
-- **Not affected:** steps and other jogs of a set length. A jog feed changed during a hold counts for the next one.
+- **Not covered:** a key whose release never reaches the computer (a wireless keyboard that lost its link, DF1513): the window lives and renews, and the jog runs to the travel edge or the guard's stop point. No time limit for it: the user's decision (2026-12-27; a limit of 3 s was built and taken out again). And a main process that dies takes the host and the port with it: nobody is left to send the cancel.
 
 ### After a hard limit (DF134)
 
