@@ -451,12 +451,7 @@ export function toolFindings(
           break
         }
         const through = op.bottom === 'through'
-        // a through hole over material an earlier setup cleared: what is left below `on` (DF61)
-        const left = through ? i.throughDepths?.get(op.id) : undefined
-        const depth =
-          left === undefined
-            ? holeDepth(op, part.operations, stock, part.planes)
-            : left - belowTop(table, op.on)
+        const depth = holeLength(op, i, table)
         const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
         // DF409: through the stock above an unfaced plane first
         const above = aboveOf(op, part, table)
@@ -694,6 +689,38 @@ const pocketFloor = (
   belowTop(table, `${op.id}.floor`)
 
 /**
+ * A hole's own depth below its `on` surface (mm), without breakthrough and tip: a through hole over
+ * material an earlier setup cleared goes through what is left there (DF61).
+ */
+const holeLength = (
+  op: Extract<Operation, { kind: 'drilling' }>,
+  i: Pick<ToolCheckInput, 'part' | 'stock' | 'throughDepths'>,
+  table: SurfaceTable,
+): number => {
+  const left = op.bottom === 'through' ? i.throughDepths?.get(op.id) : undefined
+  return left === undefined
+    ? holeDepth(op, i.part.operations, i.stock, i.part.planes)
+    : left - belowTop(table, op.on)
+}
+
+/**
+ * DF1539: the deepest hole of a drilling (mm), with the stock an unfaced plane leaves above it
+ * (DF409): one speed and feed cut them all.
+ * Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+ */
+export function deepestHole(
+  i: Pick<ToolCheckInput, 'ops' | 'part' | 'stock' | 'throughDepths'>,
+): number {
+  const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
+  return Math.max(
+    0,
+    ...i.ops.map((o) =>
+      o.kind === 'drilling' ? aboveOf(o, i.part, table) + holeLength(o, i, table) : 0,
+    ),
+  )
+}
+
+/**
  * The depth of each cut below the stock face the `reach` rule compares with the stickout (mm):
  * pocket floor, hole (with breakthrough), profile cut, chamfer tip, facing depth.
  */
@@ -714,11 +741,7 @@ function reachDepth(
       )
     case 'drilling': {
       const through = op.bottom === 'through'
-      const left = through ? i.throughDepths?.get(op.id) : undefined
-      const depth =
-        left === undefined
-          ? holeDepth(op, part.operations, stock, part.planes)
-          : left - belowTop(table, op.on)
+      const depth = holeLength(op, i, table)
       const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
       return aboveOf(op, part, table) + belowTop(table, op.on) + depth + breakthrough
     }

@@ -27,6 +27,7 @@ import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
 import { InDialogContext } from './in-dialog'
+import { noteUntouched, UNTOUCHED } from './untouched'
 import { DIALOG_FOOTER_ATTR, inJogOverlay, onSafetyControl, useModalStack } from './modal-stack'
 import {
   DIALOG_PRIMARY_KEY_SHORTCUTS,
@@ -219,7 +220,10 @@ export function Dialog({
   const setContent = useCallback(
     (el: HTMLDivElement | null) => {
       content.current = el
-      if (el !== null) noteDialogArmTime(el, performance.now() + armDelay)
+      if (el !== null) {
+        noteDialogArmTime(el, performance.now() + armDelay)
+        noteUntouched(el)
+      }
       moveRef(el)
     },
     [moveRef, armDelay],
@@ -247,6 +251,7 @@ export function Dialog({
         />
         <RadixDialog.Content
           ref={setContent}
+          {...UNTOUCHED}
           onPointerDown={movable.onPointerDown}
           className={styles['content']}
           {...(modal ? focusGuard : {})}

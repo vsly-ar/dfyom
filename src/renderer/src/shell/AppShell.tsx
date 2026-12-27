@@ -47,6 +47,7 @@ import { AboutDialog } from './AboutDialog'
 import { DamageDialog } from './DamageDialog'
 import { useAppCommands } from './useAppCommands'
 import { useProjectView } from './useProjectView'
+import { useSwitchMode } from '../modes/design-plan-link'
 import { sidePanelsOf, useModePanels } from './useModePanels'
 import { usePanelSizes } from './usePanelSizes'
 
@@ -76,6 +77,8 @@ export function AppShell(): React.JSX.Element {
   const dirty = replica.status === 'open' && isDirty(replica)
   const mode = useUi((s) => s.mode)
   const setMode = useUi((s) => s.setMode)
+  // QL4: the user's own switch takes the selection along
+  const switchMode = useSwitchMode()
   const openSettings = useUi((s) => s.setSettingsOpen)
   // DF1518: in Run Ctrl/Cmd+Shift+Z goes to work Z zero; Redo there is Ctrl+Y (macOS: no key)
   useSettings((s) => s.settings.hotkeys)
@@ -95,7 +98,7 @@ export function AppShell(): React.JSX.Element {
   // DF362: a project file opens in the mode and plan it was left in
   useProjectView()
   useShellShortcuts({
-    onMode: setMode,
+    onMode: switchMode,
     onUndo: () => history.step('undo'),
     onRedo: () => history.step('redo'),
     redoTaken: (e) => runKeyTakes(e, { ui, settings }),
@@ -169,6 +172,9 @@ export function AppShell(): React.JSX.Element {
     // only when the width class changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide])
+  // UI1: Run's panels scroll inside themselves (`Run.module.css` `.panel`)
+  const ownScroll = panelMode === 'run'
+  const sideClass = `${styles['sidePanel']}${ownScroll ? '' : ` ${styles['sideScroll']}`}`
   const slide = (side: 'navigator' | 'inspector') => ({
     'data-side': side,
     ...(phase === null ? {} : { 'data-phase': phase }),
@@ -189,12 +195,12 @@ export function AppShell(): React.JSX.Element {
     if (wide && inspector.current?.isCollapsed()) inspector.current.resize(sizeOf('inspector'))
   }, [inspectorRequest, wide, inspector, sizeOf])
 
-  const onMode = (next: AppMode) => setMode(next)
+  const onMode = (next: AppMode) => switchMode(next)
   // Enter in a field, Cmd/Ctrl+Enter, Edit → Apply changes and the button (apply.md#ui)
   const apply = useCallback(() => void pending.apply(), [pending])
   // native menu items and the file shortcuts (task 3.6)
   useAppCommands({
-    onMode: setMode,
+    onMode: switchMode,
     onUndo: () => history.step('undo'),
     onRedo: () => history.step('redo'),
     onToggleNavigator: () => toggle(navigator, navOpen),
@@ -348,7 +354,7 @@ export function AppShell(): React.JSX.Element {
               fixedOnResize
               panelRef={navigator}
               onCollapsedChange={(c) => setNavOpen(!c)}
-              className={styles['sidePanel']}
+              className={sideClass}
             >
               <nav
                 aria-label={m.regions.navigator}
@@ -384,7 +390,7 @@ export function AppShell(): React.JSX.Element {
                   fixedOnResize
                   panelRef={inspector}
                   onCollapsedChange={(c) => setInspectorOpen(!c)}
-                  className={styles['sidePanel']}
+                  className={sideClass}
                 >
                   <aside
                     ref={fitLabels}
@@ -404,7 +410,11 @@ export function AppShell(): React.JSX.Element {
             <aside
               ref={overlayRef}
               aria-label={m.regions.inspector}
-              className={[styles['side'], styles['overlay']].join(' ')}
+              className={[
+                styles['side'],
+                styles['overlay'],
+                ownScroll ? '' : styles['sideScroll'],
+              ].join(' ')}
               {...region}
               {...slide('inspector')}
             >

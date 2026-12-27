@@ -32,6 +32,7 @@ import { Info } from '../info/Info'
 import { InfoSlot, useInfoSlotHost } from '../info/infoSlot'
 import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
 import { GrblCode, tipParts } from '../info/HelpTipView'
+import { inUntouchedDialog } from '../Dialog/untouched'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { isClipped, TruncatedText } from '../TruncatedText/TruncatedText'
 import { isFocusVisible } from '../focus-visible'
@@ -342,6 +343,8 @@ export function Field({
             // focus inside a portal the control opened (a Select's listbox) reaches here
             // through React, not the DOM: no tip over the open list, so Escape closes the list
             if (!e.currentTarget.contains(e.target)) return
+            // DF1542: nor for the focus a dialog opens with
+            if (inUntouchedDialog(e.target)) return
             const from = e.relatedTarget
             const fromInside = from instanceof Node && e.currentTarget.contains(from)
             if (!fromInside && !pointerPressed() && isFocusVisible(e.target)) {

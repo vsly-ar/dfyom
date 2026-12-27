@@ -2,7 +2,6 @@
 // finding (title, its sentence, the operation or setup it is about, its repeat group), used by the
 // plan summary, the operation's Checks block, the setup inspector, the status bar and export.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/features.md#findings-of-clone-groups-hardening-df182
-import { createElement } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { dismissible, findingKey } from '../../../../core/plan/finding-key'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
@@ -12,9 +11,8 @@ import { vBitPair, vBitPairFinding } from '../../../../core/plan/vbit-angle'
 import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
 import { groupRows, type WarningListLabels, type WarningTier, type WarningView } from '../../ui'
-import { withSourceFinding } from './fieldMessages'
+import { causeKey, sentences, withSourceFinding } from './fieldMessages'
 import { passField, passLabel } from './operation-fields'
-import styles from './Plan.module.css'
 import { findingFix, groupFix, type FindingEdit, type FindingFix } from './finding-fixes'
 import { allPlanOperations, findingNames, planOperationName, type PlanOperationView } from './model'
 
@@ -129,14 +127,6 @@ function repeatGroup(
   }
 }
 
-/** The collapsed sentence of several findings: each one's own, as a list. */
-const sentences = (items: readonly { key: string; text: string }[]) =>
-  createElement(
-    'ul',
-    { className: styles['findingTexts'] },
-    items.map(({ key, text }) => createElement('li', { key }, text)),
-  )
-
 /**
  * The views of one plan operation's findings (its Checks block), in their order. Hardening DF761:
  * one cause in several places of a design operation ("Material left uncut" in each letter of a
@@ -155,10 +145,7 @@ export function operationWarningViews(
   const byCause = new Map<string, number[]>()
   views.forEach((v, i) => {
     if (repeated.has(v)) return
-    const w = withSourceFinding(findings[i]!, plan.design.part)
-    const about = w.params?.['operation']
-    const cause = [v.tier, w.code, w.rule, w.field ?? '', v.title ?? '', String(about ?? '')]
-    const key = ['place', ...cause].join('\u0000')
+    const key = `place\u0000${causeKey(findings[i]!, plan.design.part)}`
     byCause.set(key, [...(byCause.get(key) ?? []), i])
   })
   for (const [key, at] of byCause) {
@@ -181,6 +168,20 @@ export const findingCards = (
   findings.length < 2
     ? findings.length
     : groupRows(operationWarningViews(findings, plan, units), true).length
+
+/**
+ * UXD-15, DF803: the one count of a list of plan findings: the cards `planWarningViews` makes of
+ * them, by tier. Every number beside such a list is this one.
+ */
+export function planWarningCount(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  units: UnitSystem = 'mm',
+): { readonly errors: number; readonly warnings: number; readonly notes: number } {
+  const rows = groupRows(planWarningViews(warnings, plan, { units }), true)
+  const of = (t: WarningTier) => rows.filter((r) => r.item.tier === t).length
+  return { errors: of('error'), warnings: of('hard'), notes: of('soft') }
+}
 
 export interface PlanWarningViewOptions {
   /** A subject selects its plan operation (the finding it came from, for a field to reveal). */
@@ -227,15 +228,17 @@ export function planWarningViews(
   })
   // DF654: a repeat group of one finding (one finding about a whole clone group's operation, as
   // the spindle range) collapses nothing: it joins its cause's card like any operation's finding
+  // (counted per tier, as `groupRows` collapses them: a note is no repeat of a warning)
   const repeats = new Map<string, number>()
+  const repeat = (v: WarningView): string => `${v.tier}\u0000${v.group?.key ?? ''}`
   for (const v of views)
-    if (v.group !== undefined) repeats.set(v.group.key, (repeats.get(v.group.key) ?? 0) + 1)
+    if (v.group !== undefined) repeats.set(repeat(v), (repeats.get(repeat(v)) ?? 0) + 1)
   const byCause = new Map<string, number[]>()
   views.forEach((v, i) => {
     const w = warnings[i]!
     // DF1411: with one pair of V-bits the clones of a Line are of the other operations' cause
     const pair = vBitPair(w)
-    const repeated = pair === undefined && v.group !== undefined && repeats.get(v.group.key)! > 1
+    const repeated = pair === undefined && v.group !== undefined && repeats.get(repeat(v))! > 1
     if (repeated || w.planOperationId === undefined) return
     const key = ['cause', v.tier, w.code, v.title ?? w.rule, pair ?? ''].join('\u0000')
     byCause.set(key, [...(byCause.get(key) ?? []), i])

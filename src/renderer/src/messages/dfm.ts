@@ -967,6 +967,14 @@ export const dfmMessages = {
   },
   show: 'Show',
   hide: 'Hide',
-  count: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),
+  /** A list's count: its warnings; with none, its notes (UXD-15: "0 warnings" over two rows). */
+  count: (n: number, notes = 0) =>
+    n === 0 && notes > 0
+      ? notes === 1
+        ? '1 note'
+        : `${notes} notes`
+      : n === 1
+        ? '1 warning'
+        : `${n} warnings`,
   severity: { soft: 'Note', hard: 'Warning', error: 'Error' } satisfies Record<WarningTier, string>,
 } as const

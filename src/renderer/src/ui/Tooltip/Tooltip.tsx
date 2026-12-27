@@ -15,6 +15,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { inUntouchedDialog } from '../Dialog/untouched'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Tooltip.module.css'
 
@@ -124,6 +125,8 @@ export function Tooltip({
   const shown = open ?? inner
   // the trigger was pressed: no tooltip until a new hover or focus on another control (DF48)
   const pressed = useRef(false)
+  // the pointer is on it: else what opens it is the focus
+  const hovered = useRef(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const opened = useRef<Offsets>(new Map())
   useLayoutEffect(() => {
@@ -131,6 +134,8 @@ export function Tooltip({
   }, [shown])
   const change = (o: boolean) => {
     if (o && pressed.current) return
+    // DF1542: not for the focus a dialog opens with
+    if (o && !hovered.current && inUntouchedDialog(trigger.current)) return
     // Radix does not say why it closes: the event being dispatched does
     if (!o && scrolledBefore(window.event, opened.current)) return
     setInner(o)
@@ -162,6 +167,10 @@ export function Tooltip({
         }}
         onPointerEnter={() => {
           pressed.current = false
+          hovered.current = true
+        }}
+        onPointerLeave={() => {
+          hovered.current = false
         }}
         onBlur={(e) => {
           // focus went to another control, not into the menu or dialog the trigger opened

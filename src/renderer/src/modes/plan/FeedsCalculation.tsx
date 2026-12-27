@@ -34,7 +34,12 @@ export interface FeedsExplanation {
     readonly diameter: number
     readonly fluteCount: number
     readonly cornerRadius: number
-    readonly engagement: { readonly kind: string; readonly ae?: number; readonly ap?: number }
+    readonly engagement: {
+      readonly kind: string
+      readonly ae?: number
+      readonly ap?: number
+      readonly depth?: number
+    }
     readonly rigidity: string
     readonly spindlePower: number | null
   } | null
@@ -172,7 +177,7 @@ function Explanation({
       : g.kind === 'helix' && g.ap !== undefined
         ? c.engagements.helix(`${calcNumber(g.ap)} mm`)
         : g.kind === 'drill'
-          ? c.engagements.drill
+          ? c.engagements.drill(g.depth === undefined ? null : `${calcNumber(g.depth)} mm`)
           : c.engagements.slot
   const u = e.used
   return (

@@ -61,7 +61,7 @@ import {
   type Readout,
   type RowArg,
 } from './clones-view'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import { findUnit, operationUnits, unitOperations } from './feature-view'
 import { NameField } from './NameField'

@@ -24,7 +24,7 @@ import { useCall } from '../../shell/hooks'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { Button, Icon, WarningList } from '../../ui'
 import { usePlanStore } from '../plan/plan-store'
-import { planWarningLabels, planWarningViews } from '../plan/plan-warnings'
+import { planWarningCount, planWarningLabels, planWarningViews } from '../plan/plan-warnings'
 import { useRunStore } from './run-store'
 import styles from './Run.module.css'
 import { findingsMade } from '../../state/generation'
@@ -181,8 +181,9 @@ export function PlanChecksRow({
   findings: readonly PlanWarning[] | undefined
 }): React.JSX.Element {
   const show = useShowInPlan(plan.id)
-  const errors = findings?.filter((w) => w.severity === 'error').length ?? 0
-  const warnings = (findings?.length ?? 0) - errors
+  // DF803: the cards of the list below, not the findings
+  const { errors, warnings, notes } = planWarningCount(findings ?? [], plan)
+  const tone = errors > 0 ? 'error' : warnings > 0 ? 'warning' : 'info'
   return (
     <>
       <dt>{m.planChecks}</dt>
@@ -193,8 +194,8 @@ export function PlanChecksRow({
           ) : findings.length === 0 ? (
             m.planChecksNone
           ) : (
-            <span data-tone={errors > 0 ? 'error' : 'warning'}>
-              <Icon name={errors > 0 ? 'error' : 'warning'} /> {m.planChecksCount(errors, warnings)}
+            <span data-tone={tone}>
+              <Icon name={tone} /> {m.planChecksCount(errors, warnings, notes)}
             </span>
           )}
           <Button
@@ -241,13 +242,14 @@ export function PlanChecksList({
 }
 
 /**
- * DF1235, DF1236: whether a finding is about an uneven raw top that a followed surface map makes up
- * for: every move below the clearance height follows the measured top. The clearance height does
+ * DF1235, DF1236, DF1237: whether a finding is about an uneven raw top that a followed surface map
+ * makes up for: every move below the clearance height follows the measured top. The clearance height does
  * not, so one that is too low stays.
  * Doc: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
  */
 export function surfaceMapCovers(w: PlanWarning): boolean {
-  if (w.code !== 'plan.rawTop') return false
+  // (the map does not move the laser, DF1237)
+  if (w.code !== 'plan.rawTop' || w.rule === 'laserUneven') return false
   const { clearanceHeight, needed } = w.params
   return !(
     typeof clearanceHeight === 'number' &&

@@ -93,7 +93,7 @@ The calculator's chip load per tooth for flat end mills, by tool diameter. The m
 
 Wood and plastic rows assume a router spindle at 18,000 rpm. Aluminium runs at a surface speed of 150–300 m/min. Small tools in metal have no data, so the calculator gives no value there.
 
-A drill feeds by the turn: 1–2 % of its diameter in wood and plastic, 0.8–1.5 % in metal, at the low end of the speed for the material. These are careful values; the ones for wood are estimates. Try a hole in scrap first and enter your own when the chips allow more.
+A drill feeds by the turn: 1–2 % of its diameter in wood and plastic, 0.8–1.5 % in metal, at the low end of the speed for the material. These are careful values; the ones for wood are estimates. In a hole deeper than 4 diameters the drill turns half as fast and feeds half as much per turn, because chips and heat leave it badly; an operation takes the values of its deepest hole. Try a hole in scrap first and enter your own when the chips allow more.
 
 ## Feeds level
 

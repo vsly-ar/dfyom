@@ -997,8 +997,13 @@ export function resolveStrategy(
       }
     }
     case 'drilling': {
-      const op = c.ops[0]
-      const depth = op?.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock, c.planes) : 0
+      // the deepest hole decides on pecking (DF1539): the group may start on different surfaces
+      const depth = Math.max(
+        0,
+        ...c.ops.map((op) =>
+          op.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock, c.planes) : 0,
+        ),
+      )
       const isDrill = c.tool.mapOr(true, (t) => t.type === 'drill')
       // DF1294: a V-bit spots, one plunge
       const spots = c.tool.mapOr(false, (t) => t.type === 'chamferMill')

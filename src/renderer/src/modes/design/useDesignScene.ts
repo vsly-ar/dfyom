@@ -54,7 +54,8 @@ import { useEdgeSelect } from './useEdgeSelect'
 import { useReferenceCompare } from './useReferenceCompare'
 import { deviationView, worstRegion } from './reference-compare-state'
 import { lengthSource } from './reference-view'
-import { countsAsWarning, outlineOnlyOperations } from './feature-view'
+import { designWarningCount } from './design-warnings'
+import { outlineOnlyOperations } from './feature-view'
 import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
@@ -689,7 +690,7 @@ export function useDesignScene(active: boolean): SceneProps {
           summary: [
             designMessages.viewportSummary({
               operations: part.dto.operations.length,
-              warnings: warnings.filter(countsAsWarning).length,
+              warnings: designWarningCount(warnings, part).warnings,
               status,
             }),
             overlays?.describe,

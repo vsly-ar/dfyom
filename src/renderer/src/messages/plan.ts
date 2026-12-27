@@ -2192,7 +2192,7 @@ export const planMessages = {
         slot: 'Slot (full width)',
         stepover: (ae: string) => `Stepover ${ae}`,
         helix: (ap: string) => `Helix, pitch ${ap}`,
-        drill: 'Drilling',
+        drill: (depth: string | null) => (depth === null ? 'Drilling' : `Drilling, ${depth} deep`),
       },
       rigidity: 'Machine rigidity',
       spindlePower: 'Spindle power',
@@ -2575,10 +2575,12 @@ export const planMessages = {
   warnings: {
     title: 'Plan checks',
     none: 'No errors or warnings',
-    count: (errors: number, warnings: number) =>
-      errors > 0
-        ? `${plural(errors, 'error', 'errors')}${warnings > 0 ? `, ${plural(warnings, 'warning', 'warnings')}` : ''}`
-        : plural(warnings, 'warning', 'warnings'),
+    count: (errors: number, warnings: number, notes = 0) =>
+      errors === 0 && warnings === 0 && notes > 0
+        ? plural(notes, 'note', 'notes')
+        : errors > 0
+          ? `${plural(errors, 'error', 'errors')}${warnings > 0 ? `, ${plural(warnings, 'warning', 'warnings')}` : ''}`
+          : plural(warnings, 'warning', 'warnings'),
     severity: { soft: 'Note', hard: 'Warning', error: 'Error' } satisfies Record<
       WarningTier,
       string
@@ -2898,6 +2900,18 @@ export function findingText(
         return `Faces ${mm('depth')} deep, but the raw top may be ${off} lower in places than where Z0 is set: raw spots may stay. ${p['over'] === 1 ? 'Face deeper than the top is uneven.' : `Face at least ${mm('flatness')} deep.`}`
       if (w.rule === 'firstPassDeep')
         return `The first pass goes ${mm('first')} deep, but the raw top may stand ${off} higher in places than where Z0 is set: there it cuts ${p['over'] === 1 ? 'more than ' : ''}${mm('reach')}, and the feeds are for ${mm('allowed')}. Use a smaller stepdown.${typeof p['more'] === 'number' ? ` The same goes for ${p['more']} more ${p['more'] === 1 ? 'operation' : 'operations'} of this setup.` : ''}`
+      // DF1237
+      const others =
+        typeof p['more'] === 'number'
+          ? ` The same goes for ${p['more']} more ${p['more'] === 1 ? 'operation' : 'operations'} of this setup.`
+          : ''
+      if (w.rule === 'laserUneven')
+        return `The raw top may be ${off} higher or lower in places than where Z0 is set: the laser is out of focus there, and its lines get wider and paler. Face the top first; a surface map does not move the laser.${others}`
+      if (w.rule === 'grooveUneven' || w.rule === 'holeUneven') {
+        const [key, what] = 'width' in p ? ['width', 'wide'] : ['depth', 'deep']
+        const least = p['least'] === 0 ? 'nothing' : mm('least')
+        return `${mm(key)} ${what} where Z0 is set, but the raw top may be ${off} higher or lower in places: there it comes out from ${least} to ${mm('most')} ${what}${p['over'] === 1 ? ', or more off' : ''}. Face the top first, or follow a surface map in Run.${others}`
+      }
       const [clearance, needed] = [p['clearanceHeight'], p['needed']]
       const low =
         typeof clearance === 'number' && typeof needed === 'number' && clearance < needed - 1e-6
@@ -3479,6 +3493,9 @@ export const FINDING_TITLES: Readonly<
       heightLow: 'Travel low over the raw top',
       facingShallow: 'Facing may leave raw spots',
       firstPassDeep: 'First pass may cut too deep',
+      grooveUneven: 'Groove width uneven on the raw top',
+      holeUneven: 'Hole size uneven on the raw top',
+      laserUneven: 'Laser out of focus on the raw top',
     },
   },
   'plan.machine': {
