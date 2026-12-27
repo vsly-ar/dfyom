@@ -222,8 +222,8 @@ function RecoveryDialog({
         onOpenChange={(o) => {
           if (!o) setConfirmDiscard(false)
         }}
-        title={m.recovery.discardTitle}
-        description={m.recovery.discardDescription}
+        title={m.recovery.discardTitle(file)}
+        description={m.recovery.discardDescription(file !== null)}
         confirmLabel={m.recovery.discard}
         destructive
         onConfirm={() => void files.getState().recover(keyName, 'discard')}
@@ -323,6 +323,25 @@ function LockedDialog({
   }, [retryAt])
   if (dialog?.kind !== 'locked') return null
   const waiting = retryAt === undefined ? undefined : Math.max(0, Math.ceil((retryAt - now) / 1000))
+  if (dialog.crashed)
+    return (
+      <Dialog
+        open
+        onOpenChange={onOpenChange}
+        title={m.crashed.title}
+        description={m.crashed.description(dialog.file.split(/[\\/]/).pop() ?? dialog.file)}
+        footer={
+          <>
+            <DialogClose>
+              <Button>{m.locked.cancel}</Button>
+            </DialogClose>
+            <Button variant="primary" icon={<Icon name="rotate-ccw" />} disabled>
+              {m.start.recoverReadyIn(Math.max(1, waiting ?? 0))}
+            </Button>
+          </>
+        }
+      />
+    )
   return (
     <Dialog
       open

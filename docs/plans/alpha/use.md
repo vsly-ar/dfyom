@@ -377,6 +377,7 @@ sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 A dead app's lock counts as live until its last sign of life is 30 seconds old, and the start screen asks only once. Whoever restarts at once believes the work is lost; it is not. Once offered, every unsaved project is called "Untitled project" beside a red Discard, so with two entries the choice is a guess.
 Direction: ask again while the start screen is open, and show the project's name, time and number of parts.
 Code: `src/renderer/src/shell/project/StartPanel.tsx:40` and `:97`; `src/main/persistence/lock.ts:27`. Source: 15.
+Done: listed at once and asked for again ([persistence.md](../../architecture/persistence.md#crash-recovery)), with name, last change and parts ([ui.md](../../conventions/ui.md#project-files)).
 
 ### QL2 · After connecting in Run, Design and Plan show an empty view
 

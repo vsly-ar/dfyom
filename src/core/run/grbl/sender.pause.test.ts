@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { clockTimers, VirtualClock } from '../clock'
+import { resumeProgram } from '../recovery'
 import type { EmulatorOptions } from './emulator/emulator'
 import { endPointAt } from './program-pause'
 import { GrblSender, REALTIME, type PhaseChange } from './sender'
@@ -141,6 +142,91 @@ describe('Pause in the motion before an M0', () => {
     expect(r.emu.status().mpos[0]).toBeCloseTo(10, 3)
     expectOk(r.sender.continueProgram())
     expectOk(await drive(r.clock, p))
+  })
+})
+
+// DF1483: the operator jogs, touches off or sets a new zero at a tool change; the program then moves
+// only Z before the spindle's `M0`, so X and Y say nothing about where that `M0` is.
+describe('an M0 after a tool change', () => {
+  const CHANGE = ['(DFYOM TOOL CHANGE 2: 3 mm flat)', 'M0 ;Install T2 3 mm flat, then zero Z']
+  const PROGRAM = [
+    HEAD,
+    'G0 Z5',
+    'G0 X30 Y20',
+    ...CHANGE,
+    'G0 Z10',
+    'M3 S18000',
+    M0,
+    'G0 X31 Y21',
+    'M30',
+  ]
+  const atChange: [string, readonly string[]][] = [
+    ['nothing done', []],
+    ['X/Y jogged', ['$J=G21G91X-15Y-10F6000']],
+    ['jogged and Z zeroed', ['$J=G21G91X-15Y-10Z-3F6000', 'G21 G10 L20 P1 Z0']],
+    ['X/Y zeroed', ['G21 G10 L20 P1 X0 Y0']],
+  ]
+  async function changed(
+    commands: readonly string[],
+    options: EmulatorOptions,
+    lines: readonly string[] = PROGRAM,
+  ) {
+    const r = await connected(machine(options))
+    const p = start(r, lines)
+    await reaches(r, () => r.sender.phase === 'toolChange' || r.sender.phase === 'headChange')
+    for (const c of commands) {
+      expectOk(await drive(r.clock, r.sender.command(c)))
+      await reaches(r, () => r.emu.status().state === 'Idle')
+      expect((await drive(r.clock, r.sender.freshStatus()))?.state).toBe('Idle')
+    }
+    expectOk(r.sender.continueProgram())
+    return { r, p }
+  }
+
+  it.each(atChange)('%s: the M0 prompts by itself, no hold is shown', async (_n, commands) => {
+    for (const options of [{}, withBuffer]) {
+      const { r, p } = await changed(commands, options)
+      await reaches(r, () => r.emu.status().state === 'Hold:0')
+      await wait(r, 1000)
+      expect(r.phases.at(-1)).toEqual(PROMPT)
+      expect(starts(r)).toBe(0)
+      expectOk(r.sender.continueProgram())
+      expect(expectOk(await drive(r.clock, p))).toMatchObject({ pauses: 1, toolChanges: 1 })
+      expect(names(r)).not.toContain('held')
+    }
+  })
+
+  it.each(atChange)('%s at a head change, or at a start at a line: it prompts', async (_n, c) => {
+    const head = PROGRAM.flatMap((l) =>
+      l === CHANGE[0] ? ['(DFYOM HEAD CHANGE 1: spindle)'] : l === CHANGE[1] ? [] : [l],
+    )
+    const body = [HEAD, 'M3 S18000', 'G0 Z5', 'G0 X30 Y20', 'G1 Z-1 F300', 'G1 X40', 'M30']
+    const manual = { topZ: 20, spinUpSeconds: 3, spindleControl: 'manual' } as const
+    const resumed = expectOk(resumeProgram({ lines: body, sections: [] }, 6, manual)).program.lines
+    for (const lines of [head, resumed]) {
+      const { r, p } = await changed(c, {}, lines)
+      await reaches(r, () => r.emu.status().state === 'Hold:0')
+      await wait(r, 1000)
+      expect(r.phases.at(-1)).toEqual(PROMPT)
+      expectOk(r.sender.continueProgram())
+      expect(expectOk(await drive(r.clock, p))).toMatchObject({ pauses: 1 })
+    }
+  })
+
+  it.each(atChange)('%s: a hold in the Z move before it stays a hold', async (_n, commands) => {
+    const slow = PROGRAM.map((l) => (l === 'G0 Z10' ? 'G1 Z10 F300' : l))
+    const { r, p } = await changed(commands, {}, slow)
+    const z = r.emu.status().mpos[2]
+    await reaches(r, () => r.emu.status().mpos[2] > z + 2)
+    expectOk(r.sender.hold())
+    await reaches(r, () => r.sender.status?.state === 'Hold:0')
+    await wait(r, 1000)
+    expect(r.sender.phase).toBe('held')
+    expectOk(r.sender.resume())
+    await reaches(r, () => r.sender.phase === 'programPause')
+    expect(r.sender.status?.wpos[2]).toBeCloseTo(10, 3)
+    expectOk(r.sender.continueProgram())
+    expect(expectOk(await drive(r.clock, p))).toMatchObject({ pauses: 1 })
   })
 })
 
@@ -300,6 +386,11 @@ describe('endPointAt', () => {
     expect([end[0], end[2]]).toEqual([1, undefined])
     expect(at('G90', 'G0 X1')[0]).toBeUndefined()
     expect(at('G21', 'G0 X1')[0]).toBeUndefined()
+  })
+  it('knows only the axes moved since the operator could jog or zero (DF1483)', () => {
+    const lines = ['G21 G90', 'G0 X1 Y2 Z3', '(change)', 'G0 Z4', M0]
+    expect(endPointAt(lines, 4, 2)).toEqual([undefined, undefined, 4])
+    expect(endPointAt(lines, 4)).toEqual([1, 2, 4])
   })
   it.each(['G91', 'G92 X0', 'G10 L20 P1 X0', 'G28', 'G55', 'G43.1 Z1', 'G93', '$H', 'X1 ?'])(
     '%s: no evidence',

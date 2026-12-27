@@ -100,6 +100,21 @@ export interface RecoverableProject {
   readonly savedRevision: number | null
 }
 
+/** A recoverable project as listed: with what tells it from another (QL9). */
+export interface RecoverableListing extends RecoverableProject {
+  /** The project's name in the working folder; `null` when it cannot be read. */
+  readonly name: string | null
+  /** How many parts it holds; `null` when it cannot be read. */
+  readonly parts: number | null
+  /** When the unsaved changes were last written (ISO 8601); `null` when not known. */
+  readonly changedAt: string | null
+  /**
+   * How long (ms) the lock of an instance that is gone still counts as live (QL1): until then
+   * `recover` answers `persist.locked`. 0: free now.
+   */
+  readonly lockedForMs: number
+}
+
 export type OpenOutcome =
   | { readonly kind: 'opened'; readonly project: OpenedProject }
   /** The working folder holds unsaved changes: resolve with `recover` first. */
@@ -115,8 +130,11 @@ export interface ProjectStorage {
    * the open with `plan.incompatible` unless `resetPlans` (the user confirmed, PW4).
    */
   open(filePath: string, opts?: { readonly resetPlans?: boolean }): AsyncAppResult<OpenOutcome>
-  /** Projects with unsaved changes in their working folder and no live lock. */
-  listRecoverable(): AsyncAppResult<readonly RecoverableProject[]>
+  /**
+   * Projects with unsaved changes in their working folder that no live instance has open; one
+   * whose instance just died is listed at once, with the time its lock still holds.
+   */
+  listRecoverable(): AsyncAppResult<readonly RecoverableListing[]>
   /**
    * `restore`: open the working folder as a dirty project. `discard`: delete the working folder,
    * then open the project file (`undefined` for an untitled project). Callers confirm first:
@@ -142,7 +160,7 @@ export const RecoverArgsSchema = z.object({
 /** `project.recovery.list`: projects with unsaved changes left by a crash or close. */
 export function listRecovery(
   storage: ProjectStorage,
-): AsyncAppResult<readonly RecoverableProject[]> {
+): AsyncAppResult<readonly RecoverableListing[]> {
   return storage.listRecoverable()
 }
 

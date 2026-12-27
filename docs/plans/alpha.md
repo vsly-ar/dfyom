@@ -25,7 +25,7 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 
 ## Stage 0 · Groundwork
 
-1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; 0.5 waits for the developer's OK (DF1426).
+1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; decided by the developer 2026-12-26 (DF1426).
 2. Rewrite the history, once, after these merges and with no other branch in work: scope agreed first, full backup, then the rewrite. Commit ids in the docs are mapped to the new ones.
 3. Process: no version bump per commit, builds show their commit (DP3, DU11), one queue for full suites that waits and reruns failed files (DP1, DP4), nine quick speed tests in the normal checks (PF8): **done 2026-12-26** ([versioning](../conventions/versioning.md), [testing](../conventions/testing.md)). Open: full suites in CI on the branch before the merge (DP2: prepared, not yet run on GitHub); old worktrees removed with `npm run worktrees` after a look at untracked files (DP10); DF1176, its cause known.
 4. Plans: short next.md, one-line [backlog](hardening.md), machine checks and size limits in the docs lint, monthly log, archive; the closed Plan workbench plan has lost the 0.7 name: **done 2026-12-26**.
@@ -45,6 +45,8 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 - **1f Recreate:** no suggestion that cuts into the model is ticked (UXD-01, FT9): **built 2026-12-26** ([how](../modes/import.md#cuts-into-the-model)).
 
 **Done when:** each item has a test that failed before the fix; exported programs of a fixed set of projects are replayed against the design; a second agent repeats the walks for Run, slopes and splitting.
+
+**Closing check 2026-12-26:** no exported program of 13 projects and 25 slope variants cut into its part or went through stock in rapid. Still open before the stage counts as done: DF1482 and DF1484 to DF1486.
 
 ## Stage 2 · Worth having in DFYSM
 
@@ -81,6 +83,7 @@ Files break here, once.
 ## Stage 5 · Polish
 
 - **In:** drill feeds (UXP1); Share with, removing passes, Ctrl+Enter (UXP4, UXP5, UXP6); links between the modes and kept selection (UXP13, QL3, QL4); plane from a model's face (UXD-03, DIR8); chamfer on the outer edge (UXD-07); slot width for thin aluminium (TP3), order of cells (TP5); one count of warnings (UXD-15, DF803, DF804); scroll bars (UI1); hidden SVG overlaps (DF1265); uneven stock top (DF1237); Optimize button (DF1155).
+- **Run, wishes of 2026-12-26:** library values written to the machine (DF1481), last port selected (DF1480), work zero edited in place (DF1476), empty field in Go to (DF1479), positions off by 0.001 (DF1478), adjustments in Quick cuts (DF1475), more hotkeys (DF1477).
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
 - **Speed:** Start run? (PF3), selecting in Plan (PF2), regenerating after one change (PF5), then PF6, PF7, PF10. The release notes name the comfortable size.
 - **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
