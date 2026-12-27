@@ -2,7 +2,7 @@
 // 80 × 40 block with one region, the field cut by hand (no generator involved).
 // Spec: docs/modes/safe-links.md#standing-material-df1115
 import { describe, expect, it } from 'vitest'
-import { standingMaterial, type FloorTarget } from './standing-material'
+import { nearEdge, standingMaterial, type FloorTarget } from './standing-material'
 import { StockHeights } from './stock-heights'
 import type { Vec2 } from './model'
 import { endMill } from './testing/fixtures'
@@ -142,5 +142,53 @@ describe('standing material (DF1115)', () => {
     const uncut = field(() => 0)
     expect(standingMaterial(uncut, D6, target({ blocked: () => true }), true)).toBeUndefined()
     expect(standingMaterial(uncut, D6, target({ within: () => false }), true)).toBeUndefined()
+  })
+})
+
+describe('near an edge (PF1)', () => {
+  it('says the same as the distance to every edge', () => {
+    // a long slanted triangle, a small square, a sliver and an edge of no length
+    const rings: Vec2[][] = [
+      [
+        [-20.3, 4.1],
+        [61.7, 33.2],
+        [12.4, 58.9],
+      ],
+      [
+        [20, 20],
+        [23, 20],
+        [23, 23],
+        [20, 23],
+      ],
+      [
+        [40, 0],
+        [40, 0],
+        [40.0000000001, 9],
+      ],
+    ]
+    const distance = (x: number, y: number) =>
+      Math.min(
+        ...rings.flatMap((r) =>
+          r.map((a, k) => {
+            const b = r[(k + 1) % r.length]!
+            const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+            const l2 = dx * dx + dy * dy
+            const u =
+              l2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / l2))
+            return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)
+          }),
+        ),
+      )
+    for (const limit of [0.18, 0.9, 3.4]) {
+      const near = nearEdge(rings, limit)
+      let hits = 0
+      for (let x = -26; x < 68; x += 0.37)
+        for (let y = -5; y < 64; y += 0.41) {
+          const want = distance(x, y) < limit
+          if (want) hits++
+          if (near(x, y) !== want) expect.fail(`(${x}, ${y}) within ${limit}: ${!want}`)
+        }
+      expect(hits).toBeGreaterThan(100)
+    }
   })
 })

@@ -226,16 +226,6 @@ The stepover in wood is too narrow for shapes other than rectangles. "Both ways"
 
 ## 6. Warnings and export
 
-### SF5 · AI10 · The export returns an empty warning list for plans that have warnings
-
-sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-Open power, chip-load and loose-piece warnings are missing from the result, so an agent or script sees a clean plan. Further cases are eight "finishing pass rubs" warnings and a touch-off warning. Return the count and codes of all open warnings with every export and check. The contradiction in the export dialog (UXP17) has the same cure. `src/core/post/plan-export.ts:2233` · 06, 13
-
-### SF7 · Recommended stickouts are refused by the app's own laser-module check
-
-sev 5 · gate: before-DFYSM · effort M · breaks no · tracked no · checked no
-With the laser fitted, a plain part with all defaults could not be exported. Most other profiles carried a milder form of the warning, which teaches people to skip it. Include the module's height in the recommendation and show one finding per setup. · 06
-
 ### SF8 · SF9 · Two facts are missing from the pre-flight
 
 sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no

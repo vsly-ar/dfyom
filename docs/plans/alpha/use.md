@@ -281,18 +281,11 @@ Plan warns about a loose piece only when another operation follows the cut that 
 Direction: repeat the design's finding on the outline in Plan, unless the setup is held on a surface such as tape. Offer tabs only where a frame is left to hold them. The fields themselves may move to Plan with the new model.
 Code: `src/core/plan/order.ts:1007-1058`. Source: 02. Root of the test case: UXD-10.
 
-### UXP2 · Only the finished export says that the tool cannot reach the bottom
-
-sev 5 · gate: before-DFYSM · effort M · breaks no · tracked no (DF68 built the check) · checked yes
-Plan checks the top of the Z travel but leaves the lowest point to the export, because it needs the toolpath. The file is written first and the warning comes after. DFYOM's own sender does refuse such a run.
-Direction: run both checks (depth, feed above the machine's maximum) as plan findings once toolpaths exist, and show export findings before writing.
-Code: `src/core/plan/evaluate.ts:1229`. Source: 02.
-
 ### UXP17 · The export summary contradicts the plan
 
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked no
-"No machine warnings." stands beside a plan with seven open warnings. Tool changes and times differ between setup, plan and export.
-Direction: one source for both numbers, and the plan's open warnings in the same line. Do it together with SF5.
+Tool changes and times differ between setup, plan and export (the plan's open warnings are counted in it since SF5).
+Direction: one source for both numbers.
 Source: 02.
 
 ### UXP12 · What stays uncut has a number but no picture, and the number can be negative
@@ -566,13 +559,6 @@ sev 5 · gate: alpha · effort S · breaks no · tracked no · checked yes (the 
 A read gives `depth: 5`; sending it back fails, also in the documented recipe for reference suggestions. FT12 lists the same case among others.
 Direction: accept a number in the unit the output uses. Decide first what it means in an inch project.
 Code: `src/core/agent/primer.ts` (Quantities). Source: 13.
-
-### AI3 · An operation's time leaves out its roughing pass
-
-sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes (partly)
-One pocket showed 51 s instead of about 963 s, so comparing strategies points the wrong way. The time comes from the operation's own path only; roughing is listed beside it without a time.
-Direction: total time per operation and time per pass.
-Code: `src/core/agent/shape.ts:486` and `:551`. Source: 13.
 
 ### AI12 · A design without a reference cannot be proven, and one plan proof reports a false error
 

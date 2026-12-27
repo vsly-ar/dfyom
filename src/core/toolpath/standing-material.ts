@@ -80,15 +80,21 @@ export interface MaterialStanding {
 function regionMask(f: StockHeights, t: FloorTarget): Uint8Array {
   const mask = new Uint8Array(f.nx * f.ny)
   const c = f.cell
-  for (let j = 0; j < f.ny; j++) {
-    const y = (f.j0 + j + 0.5) * c
-    const xs: number[] = []
-    for (const r of t.rings)
-      for (let k = 0; k < r.length; k++) {
-        const a = r[k]!
-        const b = r[(k + 1) % r.length]!
-        if (a[1] > y !== b[1] > y) xs.push(a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]))
+  // PF1: each edge gives its crossings to the rows it spans
+  const rows = Array.from({ length: f.ny }, (): number[] => [])
+  const row = (y: number) => y / c - 0.5 - f.j0
+  for (const r of t.rings)
+    for (let k = 0; k < r.length; k++) {
+      const a = r[k]!
+      const b = r[(k + 1) % r.length]!
+      const j1 = Math.min(f.ny - 1, Math.ceil(row(Math.max(a[1], b[1]))))
+      for (let j = Math.max(0, Math.floor(row(Math.min(a[1], b[1])))); j <= j1; j++) {
+        const y = (f.j0 + j + 0.5) * c
+        if (a[1] > y !== b[1] > y)
+          rows[j]!.push(a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]))
       }
+    }
+  for (const [j, xs] of rows.entries()) {
     xs.sort((p, q) => p - q)
     for (let k = 0; k + 1 < xs.length; k += 2) {
       const i0 = Math.max(0, Math.ceil(xs[k]! / c - 0.5) - f.i0)
@@ -99,23 +105,58 @@ function regionMask(f: StockHeights, t: FloorTarget): Uint8Array {
   return mask
 }
 
-/** Squared distance from (x, y) to the nearest of the rings' edges. */
-function edgeDistance2(rings: FloorTarget['rings'], x: number, y: number): number {
-  let best = Infinity
+/**
+ * Whether a point lies nearer than `limit` to an edge of the rings (PF1). The edges are kept in
+ * squares of the plane, each in every square it comes within `limit` of, so a point asks only those
+ * of its own square: a pattern of a thousand cells has tens of thousands of edges.
+ */
+export function nearEdge(
+  rings: FloorTarget['rings'],
+  limit: number,
+): (x: number, y: number) => boolean {
+  const size = Math.max(limit, 1)
+  const at = (v: number) => Math.floor(v / size)
+  const squares = new Map<number, Map<number, number[]>>()
   for (const r of rings)
     for (let k = 0; k < r.length; k++) {
       const a = r[k]!
       const b = r[(k + 1) % r.length]!
       const dx = b[0] - a[0]
       const dy = b[1] - a[1]
-      const l2 = dx * dx + dy * dy
-      let u = l2 > 0 ? ((x - a[0]) * dx + (y - a[1]) * dy) / l2 : 0
-      u = u < 0 ? 0 : u > 1 ? 1 : u
-      const ex = x - a[0] - u * dx
-      const ey = y - a[1] - u * dy
-      best = Math.min(best, ex * ex + ey * ey)
+      const i1 = at(Math.max(a[0], b[0]) + limit)
+      for (let i = at(Math.min(a[0], b[0]) - limit); i <= i1; i++) {
+        // the part of the edge that comes within `limit` of this column
+        const [u, v] = [(i * size - limit - a[0]) / dx, ((i + 1) * size + limit - a[0]) / dx]
+        const [from, to] =
+          Math.abs(dx) < 1e-9 ? [0, 1] : [Math.max(0, Math.min(u, v)), Math.min(1, Math.max(u, v))]
+        const [y0, y1] = [a[1] + from * dy, a[1] + to * dy]
+        let column = squares.get(i)
+        if (column === undefined) squares.set(i, (column = new Map()))
+        const j1 = at(Math.max(y0, y1) + limit)
+        for (let j = at(Math.min(y0, y1) - limit); j <= j1; j++) {
+          const own = column.get(j)
+          if (own === undefined) column.set(j, [a[0], a[1], b[0], b[1]])
+          else own.push(a[0], a[1], b[0], b[1])
+        }
+      }
     }
-  return best
+  return (x, y) => {
+    const e = squares.get(at(x))?.get(at(y))
+    if (e === undefined) return false
+    for (let k = 0; k < e.length; k += 4) {
+      const ax = e[k]!
+      const ay = e[k + 1]!
+      const dx = e[k + 2]! - ax
+      const dy = e[k + 3]! - ay
+      const l2 = dx * dx + dy * dy
+      let u = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0
+      u = u < 0 ? 0 : u > 1 ? 1 : u
+      const ex = x - ax - u * dx
+      const ey = y - ay - u * dy
+      if (ex * ex + ey * ey < limit * limit) return true
+    }
+    return false
+  }
 }
 
 type Standing = Omit<MaterialStanding, 'index'>
@@ -156,7 +197,7 @@ export function* findingStanding(
   const slack = STANDING_SLACK + t.smear
   const least = t.leave + slack + (cuts && !t.last ? t.step : t.scallop)
   const high: number[] = []
-  const wall = t.wall + c * Math.SQRT1_2
+  const near = nearEdge(t.rings, t.wall + c * Math.SQRT1_2)
   for (let j = 0; j < ny; j++) {
     yield
     for (let i = 0; i < nx; i++) {
@@ -165,7 +206,7 @@ export function* findingStanding(
       const x = X(i)
       const y = Y(j)
       if (!t.within(x, y) || t.blocked?.(x, y, tool.diameter) === true) continue
-      if (edgeDistance2(t.rings, x, y) < wall * wall) continue
+      if (near(x, y)) continue
       high.push(k)
     }
   }

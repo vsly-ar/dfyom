@@ -125,9 +125,8 @@ describe('speed', { timeout: 120_000 }, () => {
     expect(times).toBeLessThan(3 * more) // 0.9–1 × more
   })
 
-  // PF1 (docs/plans/alpha/performance.md): every cell at a wall is measured against every edge of
-  // the pattern. Whoever fixes it drops `.fails`.
-  it.fails('the check for standing material grows with the pattern', async () => {
+  // PF1: every cell at a wall was measured against every edge of the pattern
+  it('the check for standing material grows with the pattern', async () => {
     const check = (n: number) => {
       const pitch = 8
       const size = n * pitch
