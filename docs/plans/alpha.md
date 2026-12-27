@@ -54,8 +54,8 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 - Plan: depth beyond the Z travel shown before export (UXP2); export returns the plan's warnings (SF5, AI10); roughing counted in an operation's time (AI3); stickout against the module check (SF7): **built 2026-12-26**.
 - Design: thin parts can be recreated (UXD-02); engraved 6, 8, 9 (TP2); empty pattern, pattern off the edge (FT5, FT4); refused Add (UXD-13); Edit plane (UXD-09): **built 2026-12-26**.
 - Slopes: shallow clearing (SL7), strip at the top edge (SL6), messages (SL11, SL12): **built 2026-12-26**.
-- Speed and trust: pattern generation (PF1: **built 2026-12-26**); late Feed hold and Stop in large jobs (PF4: **built 2026-12-26**; the rest of DF906 is speed, stage 6); Compare never reports a match for a model it could not measure (PF9: **built 2026-12-26**).
-- Whole app: unsaved work after a crash (QL1, QL9); the view stays when changing modes (QL2: **built 2026-12-26**, [how](../conventions/ui.md#mode-switching)).
+- Speed and trust: pattern generation (PF1: **built 2026-12-26**); late Feed hold and Stop in large jobs (PF4: **built 2026-12-26**; the rest of DF906 is speed, stage 5); Compare never reports a match for a model it could not measure (PF9: **built 2026-12-26**).
+- Whole app: unsaved work after a crash (QL1, QL9: **built 2026-12-26**, [how](../conventions/ui.md)); the view stays when changing modes (QL2: **built 2026-12-26**, [how](../conventions/ui.md#mode-switching)).
 
 If this stage drags on, DFYSM is frozen without its rest.
 

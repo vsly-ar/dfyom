@@ -325,7 +325,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
 
-- [DF906](backlog/run.md#df906) · S3 · Run · alpha 6 · A status push re-renders every component that reads the whole status
+- [DF906](backlog/run.md#df906) · S3 · Run · alpha 5 · A status push re-renders every component that reads the whole status
 
 - [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
 
