@@ -244,6 +244,20 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       slopes: slopedFloors(here, selected, passChoice, cut),
     }
   }, [plan, setup, selected, passChoice, simView, simTilted, simTime, sim])
+  // SM-10e: a tilted setup's fixture under the stock, and the pose. Kept while the simulation
+  // plays: the viewport frames and checks its view again for a new one, so one made at every frame
+  // ran into React's update limit (DF1562)
+  const { fixture, posed } = useMemo((): {
+    fixture?: ReturnType<typeof fixtureGlyph>
+    posed?: ReturnType<typeof setupPose>
+  } => {
+    if (doc === undefined || plan === undefined || setup === undefined) return {}
+    const size = planStockSize(doc, plan)
+    return {
+      fixture: size === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, size),
+      posed: setupPose(plan, setup, size),
+    }
+  }, [doc, plan, setup])
   // DF1212: the lines are made again only when a drawn toolpath changed
   const [linesOf] = useState(keptToolpathLines)
   const [fadedLinesOf] = useState(keptToolpathLines)
@@ -288,11 +302,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       simView || drawingCovers
         ? undefined
         : holderOverlay({ doc, plan, setup, selected, preview, data, units, port: region2d })
-    // SM-10e: a tilted setup's fixture under the stock
-    const stockSize = planStockSize(doc, plan)
-    const fixture =
-      stockSize === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, stockSize)
-    const posed = setupPose(plan, setup, stockSize)
     // SV4: the Simulation view draws the scope's toolpath (split at the playhead) and, by the
     // Show switches, the setup's other toolpaths faded beside it; until its job is ready, the
     // setup's as elsewhere
@@ -370,6 +379,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   }, [
     linesOf,
     fadedLinesOf,
+    fixture,
+    posed,
     decor,
     laser,
     simMarks,
