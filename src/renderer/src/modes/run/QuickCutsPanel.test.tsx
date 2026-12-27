@@ -394,7 +394,13 @@ describe('Quick cuts panel (DF219)', () => {
       // no plan and no machine: no spindle limit to suggest within, so nothing is filled
       act(() => t.store().setState({ planId: NO_PLAN, machineId: undefined }))
       await waitFor(() => expect(t.field(F)).toHaveValue(''))
+      // DF1497: nor on request, and the button says what it waits for
+      const suggest = within(t.panel()).getByRole('button', { name: 'Suggest feeds' })
+      expect(suggest).toBeDisabled()
+      expect(suggest).toHaveAccessibleDescription(/^Choose a library machine first/)
+      expect(within(t.panel()).getByText('No machine')).toBeVisible()
       act(() => t.store().setState({ machineId: 'other' }))
+      await waitFor(() => expect(suggest).toBeEnabled())
       await waitFor(() => expect(t.field(F)).toHaveValue('90'))
       expect(t.callsOf('feedsSpeeds.suggest').at(-1)).toMatchObject({
         machineLibraryItemId: 'other',

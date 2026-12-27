@@ -4148,6 +4148,8 @@ export const runMessages = {
     info: {
       about:
         'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+      noMachine:
+        'Choose a library machine first: a suggestion keeps to its spindle speed and feed limits.',
       kind: {
         surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
         drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
@@ -4203,6 +4205,8 @@ export const runMessages = {
     plunge: 'Plunge',
     material: 'Material',
     suggest: 'Suggest feeds',
+    /** DF1497: beside Suggest feeds, disabled without a machine. */
+    noMachine: 'No machine',
     safeZ: 'Safe Z',
     preview: 'Preview',
     start: 'Start',

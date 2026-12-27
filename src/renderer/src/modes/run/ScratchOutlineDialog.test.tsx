@@ -25,7 +25,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { runStoreOf } from './run-store'
+import { NO_PLAN, runStoreOf } from './run-store'
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = { travel: [800, 600, 100] as const, homingMask: 0, pullOff: 1, softLimits: true }
@@ -112,6 +112,7 @@ async function renderRun(opts: { zero?: boolean } = {}) {
   return {
     ...r,
     s,
+    bridge,
     setupId,
     nav,
     dock,
@@ -181,6 +182,27 @@ describe('Scratch outline dialog (SO4)', () => {
     expect((t.callsOf('run.quickCut.start')[0] as { cut: Cut }).cut).toEqual(lastCut(t))
     expect(await within(d).findByRole('button', { name: 'Scratch again' })).toBeVisible()
     expect(within(d).getByText('Done')).toBeVisible()
+  })
+
+  it('without a machine the feeds are the preset’s: the calculator is not asked (DF1497)', async () => {
+    const t = await renderRun()
+    await act(async () => {
+      expectOk(
+        await t.s.d.dispatch(
+          'library.machine.remove',
+          { id: t.s.machineId, confirm: true, revision: 1 },
+          { kind: 'ui', id: 'test' },
+        ),
+      )
+      t.bridge.emitLibraryChange({ kind: 'machine', id: t.s.machineId, change: 'removed' })
+    })
+    act(() => t.store().setState({ planId: NO_PLAN, machineId: undefined }))
+    await waitFor(() => expect(t.store().getState().machineId).toBeUndefined())
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    await t.user.click(within(dialog()).getByRole('combobox', { name: 'Tool' }))
+    await t.user.click((await screen.findAllByRole('option', { name: /flat/i }))[0]!)
+    expect(within(dialog()).getByRole('textbox', { name: 'Feed' })).not.toHaveValue('')
+    expect(t.callsOf('feedsSpeeds.suggest')).toHaveLength(0)
   })
 
   it('stays inside its width: the feeds on one row, footers that wrap beside Stop (DF632)', async () => {

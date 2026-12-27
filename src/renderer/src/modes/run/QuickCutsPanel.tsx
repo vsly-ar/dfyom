@@ -7,12 +7,13 @@
 // inspector's Quick cuts tab. Labels, not sentences (DF228 RL4): the summary is label: value rows
 // and the status a reason chip; the sentences are behind (i)s and in Start's description.
 // Doc: docs/modes/run-quick-cuts.md
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { quantityFromSource } from '../../../../core/expression/quantity'
 import { UNITS, type UnitId } from '../../../../core/quantity/units'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { machineTopZ } from '../../../../core/run/goto'
 import {
   OUTLINE_ONLY_TOOL_TYPES,
@@ -74,6 +75,16 @@ type Direction = 'climb' | 'conventional' | 'both'
 const FEED_FIELDS = ['spindle', 'feed', 'plunge', 'stepdown'] as const
 type FeedField = (typeof FEED_FIELDS)[number]
 type Feeds = Partial<Record<FeedField, string>>
+
+/**
+ * The library machine that cuts, whose limits the calculator keeps to: the plan's, without a plan
+ * the one chosen in the navigator. Undefined: no machine, so nothing is suggested (DF1497).
+ */
+export const cuttingMachine = (
+  plan: PlanDTO | undefined,
+  chosen: string | undefined,
+): string | undefined =>
+  plan === undefined ? chosen : plan.snapshots.find((s) => s.id === plan.machine)?.libraryItemId
 
 /** The panel's fields as typed (the Run unit; feeds per minute in it). */
 interface Draft {
@@ -426,11 +437,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   const guardOff = useRun((s) => s.guardOff)
   const wh = useRunWorkholding()
   // whose limits the calculator keeps to: the plan's machine, without a plan the chosen one
-  const planDto = wh?.plan.dto
-  const machineId =
-    planDto === undefined
-      ? chosenMachine
-      : planDto.snapshots.find((s) => s.id === planDto.machine)?.libraryItemId
+  const machineId = cuttingMachine(wh?.plan.dto, chosenMachine)
   const tools = useLibraryTools()
 
   const [draft, setDraftState] = useState<Draft>(() =>
@@ -451,6 +458,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   const [ended, setEnded] = useState<'done' | 'stopped' | undefined>()
   const [confirm, setConfirm] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const noMachineId = useId()
   /** The fields whose typed text does not read: the cut waits. */
   const [unread, setUnread] = useState<readonly string[]>([])
   const onInvalid = (field: string, invalid: boolean) =>
@@ -593,7 +601,8 @@ export function QuickCutsPanel(): React.JSX.Element {
 
   /** What the calculator suggests for the tool, material and cut shown; undefined: refused. */
   const askFeeds = async (): Promise<Result<Feeds, AppErrorData> | undefined> => {
-    if (tool === undefined) return undefined
+    // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
+    if (tool === undefined || machineId === undefined) return undefined
     const D = tool.diameter
     const stepover = num(draft.stepover) ?? 40
     const pitch = (num(draft.pitch) ?? 0.5) * (units === 'inch' ? MM_PER_INCH : 1)
@@ -610,7 +619,7 @@ export function QuickCutsPanel(): React.JSX.Element {
       toolLibraryItemId: tool.id,
       materialClass: material,
       engagement,
-      ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
+      machineLibraryItemId: machineId,
     })
     setSuggesting(false)
     if (!r.ok) return Err(r.error)
@@ -653,7 +662,6 @@ export function QuickCutsPanel(): React.JSX.Element {
           }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the plan's stock changes it too
     setDraft({ filledFor: wanted, ...refilled(draft, preset) })
-    // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
     if (machineId === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
     void askFeeds().then((answer) => {
       // another tool or material was chosen meanwhile: its own answer comes. A refusal leaves
@@ -964,10 +972,27 @@ export function QuickCutsPanel(): React.JSX.Element {
               />
             </Field>
             <Tooltip content={m.suggest} line={runMessages.controlTips.suggest}>
-              <Button size="sm" disabled={busy || suggesting} onClick={() => void suggest()}>
+              <Button
+                size="sm"
+                disabled={busy || suggesting || machineId === undefined}
+                {...(machineId === undefined ? { 'aria-describedby': noMachineId } : {})}
+                onClick={() => void suggest()}
+              >
                 {m.suggest}
               </Button>
             </Tooltip>
+            {/* DF1497: no speeds without the machine's spindle limit */}
+            {machineId === undefined ? (
+              <span className={styles['quickCutsFact']} data-no-machine="">
+                <StatusChip tone="neutral">{m.noMachine}</StatusChip>
+                <Info label={runMessages.about(m.suggest)} align="start">
+                  {runTip('quickCuts', m.info.noMachine)}
+                </Info>
+                <span id={noMachineId} hidden>
+                  {m.info.noMachine}
+                </span>
+              </span>
+            ) : null}
           </div>
         )}
       </div>
