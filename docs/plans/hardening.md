@@ -367,8 +367,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
 
-- [DF1570](backlog/run.md#df1570) · S2 · Run · alpha 5 · "Z is right" is accepted although the app knows Z0 is on a lower surface
-
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

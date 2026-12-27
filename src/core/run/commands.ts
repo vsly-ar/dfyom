@@ -79,6 +79,7 @@ import {
   LaserMoveSchema,
   LaserReadingSchema,
   type LaserStep,
+  ZeroAnywaySchema,
 } from './host/protocol'
 import { overrideCap, overrideLimits } from './override'
 import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
@@ -823,36 +824,27 @@ export const runMachineReset = defineCommand({
 export const runJobContinue = defineCommand({
   kind: 'effect',
   name: 'run.job.continue',
-  summary:
-    'Continue a run waiting at a tool change (after the new tool is zeroed) or at an M0 pause.',
+  summary: 'Continue a run waiting at a tool change (new tool zeroed) or an M0 pause.',
   title: () => 'Continue run',
   machine: true,
   args: z
     .object({
-      jobId: z.string().min(1).optional().describe('Id from run.job.start; default: the run'),
-      toolChange: z
-        .number()
-        .int()
-        .optional()
-        .describe('Tool change number (job.toolChange.n); default current wait'),
-      pause: z
-        .number()
-        .int()
-        .optional()
-        .describe('Program pause (M0) number (job.pause); default current wait'),
+      jobId: z.string().min(1).optional().describe('Default: the run'),
+      toolChange: z.number().int().optional().describe('job.toolChange.n; default current wait'),
+      pause: z.number().int().optional().describe('M0 pause (job.pause), likewise'),
       line: z
         .number()
         .int()
         .optional()
-        .describe(
-          "Wait's program line (job.line): a late retry naming it never ends a later wait at same tool",
-        ),
+        .describe("Wait's line (job.line): a retry naming it never ends a later wait"),
       // air pass only, when job.mayKeepTool; undescribed (tools/list budget):
       // docs/modes/run-air-pass.md#keep-this-tool-ap2
       keepTool: z.boolean().optional(),
       // UXR4: undescribed (tools/list budget): the refusal (rule zUnset) names it,
       // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
       zIsRight: z.literal(true).optional(),
+      // DF1570: undescribed too: the refusal (rule zAnyway) gives the value to pass
+      zAnyway: ZeroAnywaySchema.optional(),
     })
     .refine(
       (a) => a.toolChange === undefined || a.pause === undefined,
@@ -923,6 +915,7 @@ export const runJobContinue = defineCommand({
       ...(args.line === undefined ? {} : { line: args.line }),
       ...(args.keepTool === true ? { keepTool: true } : {}),
       ...(args.zIsRight === true ? { zIsRight: true } : {}),
+      ...(args.zAnyway === undefined ? {} : { zAnyway: args.zAnyway }),
       ...('headChange' in which ? { powerOff: true, start: true } : {}),
     }
     return (await m.unwrap().controlJob(job.jobId, 'continue', expect)).map(() => ({

@@ -104,10 +104,6 @@ Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch pla
 
 Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them.
 
-### DF1570
-
-Left from DF1558 (2026-12-27): at the wait of a start at a line, Continue is refused until Z zero is set, but "Z is right" takes the zero as it is, even when the app knows that it lies on a floor. It should name both surfaces and ask.
-
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

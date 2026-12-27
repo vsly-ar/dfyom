@@ -43,6 +43,7 @@ import type {
   LaserMove,
   LaserReading,
   LaserStep,
+  ZeroAnyway,
 } from '../../../../core/run/host/protocol'
 import {
   aimAfter,
@@ -1591,8 +1592,15 @@ export interface RunState {
   holdSpindle(stop: boolean, opts?: { readonly auto?: boolean }): Promise<void>
   stop(): Promise<void>
   /** `keepTool`: an air pass goes on with the tool and Z zero in the spindle. */
-  /** `zIsRight`: the live Z zero is right for the tool at this tool change (UXR4). */
-  continueWait(opts?: { readonly keepTool?: boolean; readonly zIsRight?: true }): Promise<void>
+  /**
+   * `zIsRight`: the live Z zero is right for the tool at this tool change (UXR4); `zAnyway`: though
+   * it is on another surface than the tool needs, as shown (DF1570).
+   */
+  continueWait(opts?: {
+    readonly keepTool?: boolean
+    readonly zIsRight?: true
+    readonly zAnyway?: ZeroAnyway
+  }): Promise<void>
 }
 
 /** One override change (docs/modes/run-machine.md#overrides-m6): a step or a target % (DF85). */
@@ -3483,6 +3491,7 @@ export function createRunStore(
             line: job.line,
             ...(opts.keepTool === true ? { keepTool: true } : {}),
             ...(opts.zIsRight === true ? { zIsRight: true } : {}),
+            ...(opts.zAnyway === undefined ? {} : { zAnyway: opts.zAnyway }),
           })
         else if (job.phase === 'programPause')
           await call('run.job.continue', {

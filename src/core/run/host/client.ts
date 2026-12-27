@@ -84,7 +84,7 @@ import {
 } from '../spindle-tool'
 import {
   followZeroLevel,
-  keptFor,
+  knownZeros,
   startZero,
   zeroRightFor,
   type KeptZeroLevel,
@@ -141,6 +141,7 @@ import {
   type SimulatedInput,
   type MainMessage,
   type TargetKind,
+  type ZeroAnyway,
 } from './protocol'
 
 /** A running host process or thread, as main sees it. */
@@ -600,10 +601,12 @@ export class MachineClient implements MachineService {
   private readonly heads: HeadKeeper
   /** DF172 TS3: the open connection's host reported a setter reference (gone after it: Clear). */
   private setterSeen = false
-  /** DF1558: the machines whose Z zero is on a lower surface; the virtual ones in memory only. */
+  /** DF1558: the surface of each machine's Z zero; the virtual ones in memory only. */
   private readonly zeroLevels: { [K in TargetKind]: readonly KeptZeroLevel[] }
   /** DF1558: the host has the kept level (or there is none): its status is followed from now on. */
   private zeroLevelSent = false
+  /** DF1571: the newest record of its Z zero in any copy of the app, when it was connected. */
+  private zeroSeen: string | undefined
   private timeScale: TimeScale = 1
   private readonly listeners = new Set<(s: RunStatus) => void>()
   /** DF227 SM4: the simulated stock's tile messages' listeners (the windows' push). */
@@ -618,7 +621,7 @@ export class MachineClient implements MachineService {
     this.log = (opts.log ?? noopLogger).child({ scope: 'run.client' })
     this.now = opts.now ?? (() => Date.now())
     this.spindles = { serial: undefined, virtual: undefined }
-    this.zeroLevels = { serial: opts.zeroLevel?.kept ?? [], virtual: [] }
+    this.zeroLevels = { serial: [], virtual: [] }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
@@ -704,6 +707,9 @@ export class MachineClient implements MachineService {
             job: {
               ...job,
               startedAt: this.job.startedAt,
+              ...(job.zeroOther !== undefined && this.sameTool(this.job)
+                ? { zeroOther: { ...job.zeroOther, sameTool: true as const } }
+                : {}),
               ...this.aboutJob(this.job, job.line),
               ...programmedAt(this.job, job.line),
               ...(executing === undefined ? {} : { executing }),
@@ -873,6 +879,12 @@ export class MachineClient implements MachineService {
     this.recordSetter()
   }
 
+  /** DF1570: the tool this wait asks for was in the spindle when it began. */
+  private sameTool(job: Job | undefined): boolean {
+    const asked = job?.asked?.tool?.key
+    return asked !== undefined && job?.waiting?.before?.key === asked
+  }
+
   /** DF1558: the open connection's machine, as the kept zero levels name it. */
   private zeroOwner(): { target: TargetKind; machine: SpindleMachine } | undefined {
     const o = this.spindleOwner()
@@ -885,25 +897,33 @@ export class MachineClient implements MachineService {
     const o = this.zeroLevelSent ? this.zeroOwner() : undefined
     if (o === undefined) return
     const was = this.zeroLevels[o.target]
-    const next = followZeroLevel(was, o.machine, h, new Date(this.now()).toISOString())
+    const next = followZeroLevel(was, o.machine, h, this.now(), this.zeroSeen)
     if (next === was) return
     this.zeroLevels[o.target] = next
     if (o.target === 'serial') this.opts.zeroLevel?.save(next)
   }
 
   /**
-   * DF1558: hands the kept level to the host of a new connection. `newZero`: the connect sets its
-   * own work zero (a virtual machine's), so the old one is no guide.
+   * DF1558: hands what is known of the Z zero to the host of a new connection. `newZero`: the
+   * connect sets its own work zero (a virtual machine's), so the old one is no guide.
    */
   private async sendZeroLevel(newZero: boolean): Promise<void> {
     const o = this.zeroOwner()
-    const kept = o === undefined ? undefined : keptFor(this.zeroLevels[o.target], o.machine)
-    if (kept !== undefined && !newZero) {
-      const { workZeroZ, level, surface } = kept
-      const action = {
-        ...({ kind: 'keptZeroLevel', workZeroZ, level } as const),
+    if (o === undefined) return
+    const port = o.target === 'serial' ? this.opts.zeroLevel : undefined
+    // read again at every connection: another copy of the app may have set Z zero meanwhile
+    const sources = (await port?.recall()) ?? [{ machines: this.zeroLevels[o.target] }]
+    const { records, lost } = knownZeros(sources, o.machine)
+    // an own record that is not the newest says nothing any more: what is known next is written
+    const own = sources[0]?.machines ?? []
+    this.zeroLevels[o.target] = own.filter((k) => k === records[0] || !records.includes(k))
+    this.zeroSeen = records[0]?.at
+    if ((records.length > 0 || lost) && !newZero) {
+      const said = records.map(({ workZeroZ, level, surface }) => ({
+        ...{ workZeroZ, level },
         ...(surface === undefined ? {} : { surface }),
-      }
+      }))
+      const action = { kind: 'keptZeroLevel', records: said, lost } as const
       const sent = await this.request({ type: 'machine', requestId: '', action })
       if (sent.isErr())
         return this.log.warn({ err: sent.unwrapErr() }, 'zero level not sent to the host')
@@ -2319,6 +2339,7 @@ export class MachineClient implements MachineService {
       readonly line?: number
       readonly keepTool?: boolean
       readonly zIsRight?: boolean
+      readonly zAnyway?: ZeroAnyway
       readonly powerOff?: boolean
       readonly start?: boolean
     },
@@ -2364,7 +2385,9 @@ export class MachineClient implements MachineService {
         : // a kept tool cuts nothing, and its zero is accounted for (`keepRaises`)
           {
             expect:
-              keepTool === true ? { ...expect, zIsRight: true, keptTool: true as const } : expect,
+              keepTool === true
+                ? { ...expect, zIsRight: true, keptTool: true as const }
+                : { ...expect, ...(this.sameTool(job) ? { sameTool: true as const } : {}) },
           }),
       ...(recorded === undefined ? {} : { recorded }),
     })

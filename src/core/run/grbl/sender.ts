@@ -269,11 +269,15 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
   let lift: string | undefined
   for (let k = Math.max(0, i - ZREF_LOOKBACK); k < i; k++) {
     const line = lines[k] ?? ''
+    if (MARKER.test(line)) {
+      // another tool change in between: what came before it is that tool's
+      zero = spot = lift = undefined
+      if (onMarker === undefined) stickout = undefined
+      continue
+    }
     zero = readZeroLine(lines, k, i) ?? zero
     spot = SPOT_LINE.exec(line)?.[1] ?? spot
-    // another tool change in between: what came before it is that tool's
-    if (onMarker === undefined)
-      stickout = MARKER.test(line) ? undefined : (parseStickoutLine(line) ?? stickout)
+    if (onMarker === undefined) stickout = parseStickoutLine(line) ?? stickout
     lift = LIFT_LINE.exec(line.trim())?.[1] ?? lift
   }
   const surface = zero?.surface
@@ -325,7 +329,9 @@ function spotWords(at: readonly [number, number], k: number): string {
  * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in).
  */
 export function touchOffLines(lines: readonly string[], line: number): string[] {
-  const from = Math.max(0, line - 1 - ZREF_LOOKBACK)
+  // not those of another tool change in between
+  const marker = lines.slice(0, line - 1).findLastIndex((l) => MARKER.test(l))
+  const from = Math.max(marker + 1, line - 1 - ZREF_LOOKBACK)
   return lines.slice(from, line - 1).flatMap((l, k) => {
     // DF1552: one cut short is written whole, for its lead-in has no other line to read it by
     const zero = readZeroLine(lines, from + k, line - 1)

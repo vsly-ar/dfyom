@@ -9,6 +9,8 @@ import { limitSwitches } from '../../../../core/run/grbl/status'
 import { homeFromPressed } from '../../../../core/run/back-off'
 import { machineTopZ } from '../../../../core/run/goto'
 import type { RunStatus } from '../../../../core/run/service'
+import type { ZeroOther } from '../../../../core/run/host/protocol'
+import { zeroOtherGate } from '../../../../core/run/zero-level'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { TouchOffPlace } from '../../../../core/plan/touch-off'
 import { lengthSource } from '../../messages/dfm'
@@ -454,6 +456,23 @@ export function stopGate(s: SettledStatus, pending: readonly string[] = []): Gat
   if (pending.includes('run.laser.move')) return null
   if (activeJob(s) !== undefined || s.console === true) return null
   return /^(Jog|Home|Run|Hold|Door)/.test(s.state) ? null : m.why.nothingToStop
+}
+
+/**
+ * DF1570: "Z is already right" at a tool change whose zero is on another surface than its tool
+ * needs: the button and what it sends; `refused`: only a new Z zero helps. Undefined: no such zero.
+ * Doc: docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+ */
+export function zeroWord(o: ZeroOther | undefined) {
+  if (o === undefined) return undefined
+  const gate = zeroOtherGate(o)
+  const args = { zIsRight: true as const }
+  if (gate !== 'ask') return { label: m.toolChange.zIsRight, args, refused: gate === 'refused' }
+  const zAnyway = {
+    ...(o.level === undefined ? {} : { level: o.level }),
+    needed: o.needed,
+  }
+  return { label: m.toolChange.zAnyway, args: { ...args, zAnyway }, refused: false }
 }
 
 /** The navigator's text for a refused action; `undefined` = the code's own message. */

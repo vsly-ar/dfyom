@@ -54,6 +54,7 @@ import {
   surfaceName,
   topPlace,
   withMinus,
+  zeroWord,
 } from './machine-state'
 import {
   cutPassMarks,
@@ -1272,6 +1273,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
   // while Z is not set for this tool no key continues (heights may be off by the tool length)
   const zUnset = useRun((s) => s.zUnset)
+  const wrongZ = useId()
   const going = useRun((s) => s.goTo !== undefined)
   const ownSession = useRun((s) => s.laserSession)
   const key = waitKey(status)
@@ -1314,6 +1316,8 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       zUnset && refused?.code !== 'run.softLimit'
         ? []
         : (job.zeroMisses ?? []).filter((x) => !(air && x.axis === 'z' && x.end !== 'low'))
+    // DF1570: a zero on another surface than this tool needs
+    const zWord = zUnset ? zeroWord(job.zeroOther) : undefined
     // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
     const dialog = (
       <Dialog
@@ -1345,17 +1349,24 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             <Button
               variant={zUnset ? 'default' : 'primary'}
               icon={<Icon name="run" />}
-              disabled={continuing || misses.length > 0 || status.workOffset !== undefined}
+              disabled={
+                continuing ||
+                misses.length > 0 ||
+                status.workOffset !== undefined ||
+                zWord?.refused === true
+              }
               aria-describedby={
                 status.workOffset !== undefined
                   ? ids.offset
                   : misses.length > 0
                     ? ids.travel
-                    : undefined
+                    : zWord !== undefined
+                      ? wrongZ
+                      : undefined
               }
-              onClick={() => void a.continueWait(zUnset ? { zIsRight: true } : {})}
+              onClick={() => void a.continueWait(zWord?.args ?? (zUnset ? { zIsRight: true } : {}))}
             >
-              {zUnset ? m.zIsRight : m.continue}
+              {zWord?.label ?? (zUnset ? m.zIsRight : m.continue)}
             </Button>
           </RunDialogFooter>
         }
@@ -1439,7 +1450,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
               .map((c) =>
                 c.tool === true ? { ...c, extra: <ToolFacts tc={tc} units={units} /> } : c,
               )}
-            last={<ZUnsetLine />}
+            last={<ZUnsetLine id={wrongZ} />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           />
         </ChangeLayout>
@@ -1918,12 +1929,15 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
  * DF204: Continue before Z was set for this tool: a warning inside the last card (never a dialog
  * on top); continuing stays the operator's deliberate click.
  */
-function ZUnsetLine(): React.JSX.Element | null {
+function ZUnsetLine({ id }: { id: string }): React.JSX.Element | null {
   const zUnset = useRun((s) => (s.zUnset ? activeJob(s.status)?.zUnset : undefined))
+  const other = useRun((s) => activeJob(s.status)?.zeroOther)
   if (zUnset === undefined) return null
   return (
-    <p className={styles['hint']} data-tone="warning" data-z-unset={zUnset}>
-      {runMessages.toolChange.zUnset[zUnset]}
+    <p id={id} className={styles['hint']} data-tone="warning" data-z-unset={zUnset}>
+      {other === undefined
+        ? runMessages.toolChange.zUnset[zUnset]
+        : runMessages.toolChange.zeroOther(other.surface, other.neededSurface)}
     </p>
   )
 }

@@ -116,4 +116,73 @@ describe('the Z zero after a tool change (UXR4)', () => {
     expectOk(await next(t, {}, agent))
     expectOk(await r.result)
   })
+
+  // DF1570: the zero a tool left on a lower surface, at the wait of a tool that needs a higher one
+  describe('"Z is already right" with the zero on another surface', () => {
+    const FLOOR = '(Z0 for tool 2: Pocket 1 floor, 3.00 below the stock top)'
+    const ON = 'Pocket 1 floor, 3.00 below the stock top'
+    /** Tool 2 on the floor, then `third` on the stock top; waits at the third change. */
+    async function atThird(third: string, target: Target = 'serial') {
+      const lines = LINES.flatMap((l) =>
+        l.startsWith('(DFYOM TOOL CHANGE 2')
+          ? [FLOOR, l]
+          : [l.startsWith('(DFYOM TOOL CHANGE 3') ? third : l],
+      )
+      const t = await part(kept(), false, false, true, new Map([[FILE, lines.join('\n')]]))
+      await connect(t, target)
+      const r = await begin(t, { file: FILE })
+      await atTool(t, 2)
+      return { t, r }
+    }
+    const OTHER = LINES.find((l) => l.startsWith('(DFYOM TOOL CHANGE 3'))!
+
+    it('higher than needed: goes on; lower: only with a word that names both', async () => {
+      const { t, r } = await atThird(OTHER)
+      // the stock top, 3 mm above the floor: too shallow at worst
+      expect(t.status().job?.zeroOther).toEqual({
+        ...{ level: 0, surface: 'the stock top', needed: -3, neededSurface: ON },
+      })
+      expectOk(await next(t, { zIsRight: true }))
+      await waitFor(() => t.status().job?.toolChange?.n === 3)
+      await atTool(t, 3)
+      expect(t.status().job?.zeroOther).toEqual({
+        ...{ level: -3, surface: ON, needed: 0, neededSurface: 'the stock top' },
+      })
+      const e = expectErrCode(await next(t, { zIsRight: true }), 'run.state')
+      expect(e.issues[0]).toMatchObject({ path: ['zAnyway'], rule: 'zAnyway' })
+      expect(e.message).toContain(ON)
+      expect(e.message).toContain('the stock top')
+      // the word for another zero, or alone, is none for this one
+      for (const zAnyway of [{ level: -2, needed: 0 }, { needed: 0 }, { level: -3, needed: -3 }])
+        expectErrCode(await next(t, { zIsRight: true, zAnyway }), 'run.state')
+      expectErrCode(await next(t, { zAnyway: { level: -3, needed: 0 } }), 'run.state')
+      expect(t.status().job?.phase).toBe('toolChange')
+      expectOk(await next(t, { zIsRight: true, zAnyway: { level: -3, needed: 0 } }))
+      expectOk(await r.result)
+      expect(t.status().zeroLevel, 'said to be the stock top').toBeUndefined()
+    })
+
+    it('Z set at the wait: no word needed', async () => {
+      const { t, r } = await atThird(OTHER)
+      await touchOff(t, -3)
+      expect(t.status().job?.zeroOther).toBeUndefined()
+      expectOk(await next(t))
+      await waitFor(() => t.status().job?.toolChange?.n === 3)
+      await atTool(t, 3)
+      await touchOff(t, 3)
+      expect(t.status().job?.zeroOther).toBeUndefined()
+      expectOk(await next(t))
+      expectOk(await r.result)
+    })
+
+    it('the exact virtual machine: its tools all reach alike, nothing is asked', async () => {
+      const { t, r } = await atThird(OTHER, 'virtual')
+      expect(t.status().job?.zeroOther).toBeUndefined()
+      expectOk(await next(t))
+      await waitFor(() => t.status().job?.toolChange?.n === 3)
+      await atTool(t, 3)
+      expectOk(await next(t))
+      expectOk(await r.result)
+    })
+  })
 })
