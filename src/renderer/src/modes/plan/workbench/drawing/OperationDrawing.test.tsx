@@ -21,6 +21,7 @@ import { App } from '../../../../App'
 import { createShell, ShellProvider } from '../../../../shell/ShellContext'
 import { createFakeBridge } from '../../../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../../../test/render'
+import { segmentsPath } from './segments-path'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -31,6 +32,11 @@ vi.mock('../../../../viewport/Scene', () => ({
   Scene: () => null,
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
+
+vi.mock('./segments-path', async (original) => {
+  const real = await original<typeof import('./segments-path')>()
+  return { ...real, segmentsPath: vi.fn(real.segmentsPath) }
+})
 
 const fs = (
   globalThis as unknown as {
@@ -114,6 +120,34 @@ async function renderDrawing(o: { adaptive?: boolean; generate?: boolean; unfit?
 }
 
 describe('Plan operation drawing (v0.7 PW9)', () => {
+  it('makes a path again only for other moves or another scale (alpha PF2)', async () => {
+    const t = await renderDrawing()
+    const texts = vi.mocked(segmentsPath)
+    const cut = () => t.sheet.querySelector('[data-testid="drawing-pass"] [data-group="cut"]')!
+    expect(cut().getAttribute('d')).toMatch(/^M.*L/)
+    const place = cut().getAttribute('transform')
+    texts.mockClear()
+    // a dimension selected and dragged: the sheet renders, its paths stay
+    const dim = t.sheet.querySelector('g[data-dim]')!
+    fireEvent.pointerDown(dim, { button: 0, clientX: 100, clientY: 100 })
+    const frame = within(t.sheet).getByRole('group', { name: 'Plan and section' })
+    for (const x of [110, 120, 130]) fireEvent.pointerMove(frame, { clientX: x, clientY: 100 })
+    fireEvent.keyDown(frame, { key: 'Escape' })
+    expect(texts).not.toHaveBeenCalled()
+    // a pan moves them
+    fireEvent.pointerDown(t.sheet.querySelector('svg > rect')!, {
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+    })
+    fireEvent.pointerMove(frame, { clientX: 140, clientY: 120 })
+    fireEvent.pointerUp(frame)
+    expect(cut().getAttribute('transform')).not.toBe(place)
+    expect(texts).not.toHaveBeenCalled()
+    await t.user.click(within(t.sheet).getByRole('button', { name: 'Zoom in' }))
+    expect(texts).toHaveBeenCalled()
+  })
+
   it('DF302: without a toolpath the sheet offers Generate, and draws once it ran; axe', async () => {
     const t = await renderDrawing({ generate: false })
     const empty = within(t.sheet).getByTestId('drawing-empty')

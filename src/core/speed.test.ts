@@ -18,6 +18,8 @@ import type { Vec2 } from './geometry/model'
 import { nodeRegion2d } from './geometry/2d/testing/node-wasm'
 import { importSvg } from './import/svg/import'
 import { queryPlan, ui } from './plan/plan-queries.fixture'
+import { createKeptPrograms } from './post/kept-programs'
+import { exportPlan } from './post/plan-export'
 import { analyseGcodeFile } from './run/gcode-file-analysis'
 import { simulateStock } from './stock/simulate-stock'
 import { generateRegionPocket } from './toolpath/region-pocket'
@@ -216,6 +218,25 @@ describe('speed', { timeout: 120_000 }, () => {
     }, 2)
     log('plan queries', units)
     expect(units).toBeLessThan(180) // 55–60
+  })
+
+  it('the program Start runs, once it is checked', async () => {
+    const p = await queryPlan({ pockets: 12, drills: 4, length: 200, width: 150 })
+    // (the fixture's clamps stand in the outline)
+    await p.run('plan.workholding.set', { planId: p.planId, setupId: p.setupId, items: [] })
+    await p.generate()
+    const { doc } = p.d
+    const kept = { ...p.services, programs: createKeptPrograms() }
+    const lines = async (services: typeof kept | typeof p.services) =>
+      expectOk(await exportPlan(doc, p.planId, services, { setupId: p.setupId })).lines.length
+    expect(await lines(kept)).toBe(await lines(p.services))
+    const times = await timesAsLong(
+      () => lines(kept),
+      () => lines(p.services),
+    )
+    log('kept program / export', times)
+    expect(kept.programs.hits).toBeGreaterThan(0)
+    expect(times).toBeLessThan(0.05) // 0.003
   })
 
   it('the stock model against the plain cut map', async () => {

@@ -174,7 +174,6 @@ export function passMoves(toolpath: Toolpath, keep: (p: Pass) => boolean): PassM
   }
 }
 
-/** The moves of one plan pass (`Pass.passId`); all of them for `undefined`. */
 /**
  * A `keep` for `passMoves`: the toolpath passes cut by the plan pass of `type` (a toolpath pass's
  * `passId` is the pass type, `tagPasses`; an untagged one follows the pass before it, as
@@ -189,28 +188,85 @@ export function ofPassType(type: string, others = false): (p: Pass) => boolean {
   }
 }
 
+/** Segments kept with the toolpaths drawn last (about 100 bytes each). */
+const KEPT_SEGMENTS = 1_000_000
+
+interface Kept {
+  readonly parts: Map<string, PassMoves>
+  segments: number
+}
+
+const keptMoves = new WeakMap<Toolpath, Kept>()
+/** Whose moves are kept, the one made last at the end. */
+let drawnLast: WeakRef<Toolpath>[] = []
+
+/**
+ * `make`'s moves of a toolpath, kept while it is one of the last drawn (alpha PF2: the drawing and
+ * the pass's (i) ask on each render). A toolpath is never changed in place; a new one is another
+ * object.
+ */
+function movesOf(toolpath: Toolpath, part: string, make: () => PassMoves): PassMoves {
+  let kept = keptMoves.get(toolpath)
+  const known = kept?.parts.get(part)
+  if (known !== undefined) return known
+  if (kept === undefined) keptMoves.set(toolpath, (kept = { parts: new Map(), segments: 0 }))
+  const made = make()
+  kept.parts.set(part, made)
+  kept.segments += made.segments.length
+  const others = drawnLast.filter((r) => r.deref() !== toolpath)
+  let total = kept.segments
+  drawnLast = []
+  for (const r of others.reverse()) {
+    const t = r.deref()
+    const k = t === undefined ? undefined : keptMoves.get(t)
+    if (t === undefined || k === undefined) continue
+    total += k.segments
+    if (total > KEPT_SEGMENTS) keptMoves.delete(t)
+    else drawnLast.unshift(r)
+  }
+  drawnLast.push(new WeakRef(toolpath))
+  return made
+}
+
 /** The moves of the plan pass of `type`, or the whole toolpath (undefined). */
 export const movesOfPass = (toolpath: Toolpath, type: string | undefined): PassMoves =>
-  passMoves(toolpath, type === undefined ? () => true : ofPassType(type))
+  type === undefined
+    ? movesOf(toolpath, 'all', () => passMoves(toolpath, () => true))
+    : movesOf(toolpath, `pass ${type}`, () => passMoves(toolpath, ofPassType(type)))
+
+/** The moves of every other pass than the plan pass of `type`. */
+export const movesBeside = (toolpath: Toolpath, type: string): PassMoves =>
+  movesOf(toolpath, `beside ${type}`, () => passMoves(toolpath, ofPassType(type, true)))
 
 /** What a walls pass's dimensions measure: its laps, not the levels it cuts through (DF1213). */
-export function wallMoves(toolpath: Toolpath): PassMoves {
-  const walls = ofPassType('walls')
-  return passMoves(toolpath, (p) => walls(p) && p.kind !== 'through')
+export const wallMoves = (toolpath: Toolpath): PassMoves =>
+  movesOf(toolpath, 'laps', () => {
+    const walls = ofPassType('walls')
+    return passMoves(toolpath, (p) => walls(p) && p.kind !== 'through')
+  })
+
+/** `make`, asked once per moves: they are kept (`movesOfPass`), so what is read of them is too. */
+export function oncePer<T>(make: (moves: PassMoves) => T): (moves: PassMoves) => T {
+  const kept = new WeakMap<PassMoves, { readonly made: T }>()
+  return (moves) => {
+    let k = kept.get(moves)
+    if (k === undefined) kept.set(moves, (k = { made: make(moves) }))
+    return k.made
+  }
 }
 
 const isCutting = (s: DrawSegment): boolean => s.group === 'cut'
 const level = (s: DrawSegment): boolean => isCutting(s) && Math.abs(s.a[2] - s.b[2]) < EPS
 
 /** The Z levels of the pass's horizontal cutting moves, highest first (one per `SAME` band). */
-export function cutLevels(moves: PassMoves): number[] {
+export const cutLevels = oncePer((moves): readonly number[] => {
   const zs = moves.segments.filter(level).map((s) => s.a[2])
   for (const d of moves.drills) zs.push(d.bottom)
   zs.sort((a, b) => b - a)
   const out: number[] = []
   for (const z of zs) if (out.length === 0 || out[out.length - 1]! - z > SAME) out.push(z)
   return out
-}
+})
 
 /** The box of a path's coordinates. */
 function boxOf(us: readonly number[], vs: readonly number[]): Box2 | undefined {
@@ -219,7 +275,7 @@ function boxOf(us: readonly number[], vs: readonly number[]): Box2 | undefined {
 }
 
 /** The plan-view box of the moves that touch material (cutting, entry, leads; drill holes). */
-export function planBox(moves: PassMoves): Box2 | undefined {
+export const planBox = oncePer((moves): Box2 | undefined => {
   const xs: number[] = []
   const ys: number[] = []
   for (const s of moves.segments)
@@ -232,10 +288,10 @@ export function planBox(moves: PassMoves): Box2 | undefined {
     ys.push(d.at[1])
   }
   return boxOf(xs, ys)
-}
+})
 
 /** The section box (X, Z) of the same moves, with the stock top Z0 and the drills' retracts. */
-export function sectionBox(moves: PassMoves): Box2 | undefined {
+export const sectionBox = oncePer((moves): Box2 | undefined => {
   const xs: number[] = []
   const zs: number[] = [0]
   for (const s of moves.segments)
@@ -248,7 +304,7 @@ export function sectionBox(moves: PassMoves): Box2 | undefined {
     zs.push(d.bottom, d.retract)
   }
   return boxOf(xs, zs)
-}
+})
 
 export function unionBox(boxes: readonly (Box2 | undefined)[]): Box2 | undefined {
   const bs = boxes.filter((b): b is Box2 => b !== undefined)

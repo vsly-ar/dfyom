@@ -13,6 +13,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9,
 // docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
@@ -81,10 +82,9 @@ import {
   EXT_OVERRUN_PX,
   resetPosition,
   sectionScale,
+  movesBeside,
   movesOfPass,
-  ofPassType,
   passDimensions,
-  passMoves,
   placeDimensions,
   planBox,
   ruleOffsets,
@@ -103,6 +103,7 @@ import {
 } from './drawing-model'
 import { useDrawingToolpaths } from './useDrawingToolpaths'
 import { EXPLAIN_ENTRIES, explainMarks, type ExplainMarks } from './explain-overlay'
+import { segmentsPath } from './segments-path'
 import styles from './OperationDrawing.module.css'
 
 /** A press that moves less than this (px) is a click (ui.md). */
@@ -186,17 +187,23 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const decorLib = decorTool === undefined ? undefined : loaded?.tools.get(decorTool)
   const relief = useDecorRelief(decorTool === undefined ? undefined : shownTp, decorLib, decorTool)
   const others = tps.others
-  const model = sheetModel({
-    shownTp,
-    own,
-    roughing,
-    passId,
-    passType,
-    cuttingType: passes.find((p) => p.id === cuttingId)?.type,
-    others,
-    radius,
-    opRadius,
-  })
+  const cuttingType = passes.find((p) => p.id === cuttingId)?.type
+  // alpha PF2: made again only when something of it changes, not with each render
+  const model = useMemo(
+    () =>
+      sheetModel({
+        shownTp,
+        own,
+        roughing,
+        passId,
+        passType,
+        cuttingType,
+        others,
+        radius,
+        opRadius,
+      }),
+    [shownTp, own, roughing, passId, passType, cuttingType, others, radius, opRadius],
+  )
 
   // ── layout: the plan view over the section strip ─────────────────────────────────────────
   const rootRef = useRef<HTMLDivElement>(null)
@@ -230,10 +237,20 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   // run past the strip (then the strip's, labelled)
   const zs = sectionScale(v.scale, depth, sectionHeight, SECTION_PAD)
   const scales: ViewScales = { plan: [v.scale, v.scale], section: [v.scale, zs.scale] }
-  const toScreenIn = (where: DrawingView, p: Pt): Pt =>
-    where === 'plan'
-      ? [v.ox + p[0] * v.scale, v.oy - p[1] * v.scale]
-      : [v.ox + p[0] * v.scale, secTop + SECTION_PAD + (zTop - p[1]) * zs.scale]
+  const place: Readonly<Record<DrawingView, Place>> = {
+    plan: { view: 'plan', x0: v.ox, y0: v.oy, sx: v.scale, sy: v.scale },
+    section: {
+      view: 'section',
+      x0: v.ox,
+      y0: secTop + SECTION_PAD + zTop * zs.scale,
+      sx: v.scale,
+      sy: zs.scale,
+    },
+  }
+  const toScreenIn = (where: DrawingView, p: Pt): Pt => {
+    const { x0, y0, sx, sy } = place[where]
+    return [x0 + p[0] * sx, y0 - p[1] * sy]
+  }
 
   // ── dimensions: rule or stored offset, a live drag ───────────────────────────────────────
   const update = useOperationUpdate(plan, op, view?.kind)
@@ -364,7 +381,10 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const [engagementOn, setEngagementOn] = useState(overlayOn)
   const limit = model.shown.engagementLimit
   const overlay = engagementOn && limit !== undefined && shownTp !== undefined
-  const shares = overlay ? engagementShares(model.shown) : undefined
+  const shares = useMemo(
+    () => (overlay ? engagementShares(model.shown) : undefined),
+    [overlay, model.shown],
+  )
   // ── PW16: the explain overlay ────────────────────────────────────────────────────────────
   const showWhy = useShowWhy()
   const [explainShown, setExplainShown] = useState(
@@ -376,7 +396,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     setExplainFrom(showWhy)
     setExplainShown(showWhy)
   }
-  const marks = explainShown && shownTp !== undefined ? explainMarks(model.shown) : undefined
+  const explained = explainShown && shownTp !== undefined
+  const marks = useMemo(
+    () => (explained ? explainMarks(model.shown) : undefined),
+    [explained, model.shown],
+  )
   const menuDim = placed.find((p) => p.dimension.key === menuKey)
   const menuItems: MenuItem[] =
     menuDim === undefined
@@ -506,28 +530,17 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <FlatGrid view={v} size={planSize} units={units} className={styles['grid']} />
             {!nothing ? (
               <g key={pass?.id} className={styles['layer']} data-testid="drawing-plan">
-                <path
+                <MovesPath
+                  {...place.plan}
                   className={styles['swept']}
-                  d={segmentsPath(
-                    model.operation.segments,
-                    (s) => s.group !== 'nonCutting',
-                    (p) => toScreenIn('plan', p),
-                    'plan',
-                  )}
+                  moves={model.operation}
+                  of="touching"
                   strokeWidth={Math.max(1, 2 * opRadius * v.scale)}
                 />
-                <path
-                  className={styles['rest']}
-                  d={segmentsPath(
-                    model.rest.segments,
-                    (s) => s.group === 'cut',
-                    (p) => toScreenIn('plan', p),
-                    'plan',
-                  )}
-                />
+                <MovesPath {...place.plan} className={styles['rest']} moves={model.rest} of="cut" />
                 {model.others.map((o, i) => (
                   <g key={i} className={styles['dimmed']} data-testid="drawing-shared-target">
-                    {roleLayers(o, (p) => toScreenIn('plan', p), 'plan')}
+                    <RoleLayers moves={o} place={place.plan} />
                     {holes(o)}
                   </g>
                 ))}
@@ -552,23 +565,19 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                   data-testid="drawing-pass"
                   className={overlay || relief !== undefined ? styles['quiet'] : undefined}
                 >
-                  {roleLayers(model.shown, (p) => toScreenIn('plan', p), 'plan')}
+                  <RoleLayers moves={model.shown} place={place.plan} />
                 </g>
                 {overlay ? (
                   <g data-testid="drawing-engagement">
                     {ENGAGEMENT_BANDS.map((band) => (
-                      <path
+                      <MovesPath
                         key={band}
+                        {...place.plan}
                         className={styles[`eng-${band}`]}
                         data-band={band}
-                        d={segmentsPath(
-                          model.shown.segments,
-                          (s) =>
-                            s.engagement !== undefined &&
-                            engagementBand(s.engagement, limit) === band,
-                          (p) => toScreenIn('plan', p),
-                          'plan',
-                        )}
+                        moves={model.shown}
+                        of={band}
+                        limit={limit}
                       />
                     ))}
                   </g>
@@ -626,22 +635,19 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                     </>
                   )
                 })()}
-                <path
+                <MovesPath
+                  {...place.section}
                   className={styles['rest']}
-                  d={segmentsPath(
-                    model.rest.segments,
-                    (s) => s.group === 'cut',
-                    (p) => toScreenIn('section', p),
-                    'section',
-                  )}
+                  moves={model.rest}
+                  of="cut"
                 />
                 {model.others.map((o, i) => (
                   <g key={i} className={styles['dimmed']}>
-                    {roleLayers(o, (p) => toScreenIn('section', p), 'section')}
+                    <RoleLayers moves={o} place={place.section} />
                     {drillCycles(o)}
                   </g>
                 ))}
-                {roleLayers(model.shown, (p) => toScreenIn('section', p), 'section')}
+                <RoleLayers moves={model.shown} place={place.section} />
                 {drillCycles(model.shown)}
               </g>
             ) : null}
@@ -889,21 +895,17 @@ function sheetModel({
   opRadius: number
 }) {
   const shown =
-    shownTp === undefined
-      ? EMPTY
-      : roughing
-        ? passMoves(shownTp, () => true)
-        : movesOfPass(shownTp, passType)
+    shownTp === undefined ? EMPTY : movesOfPass(shownTp, roughing ? undefined : passType)
   const operation = own === undefined ? EMPTY : movesOfPass(own, undefined)
   const rest =
     own === undefined
       ? EMPTY
-      : passMoves(own, roughing || passType === undefined ? () => true : ofPassType(passType, true))
+      : roughing || passType === undefined
+        ? movesOfPass(own, undefined)
+        : movesBeside(own, passType)
   const cutting =
     own === undefined || cuttingType === undefined ? undefined : movesOfPass(own, cuttingType)
-  const drawnOthers = others.map((t) =>
-    roughing ? passMoves(t.toolpath, () => true) : movesOfPass(t.toolpath, passType),
-  )
+  const drawnOthers = others.map((t) => movesOfPass(t.toolpath, roughing ? undefined : passType))
   const dims =
     passId === undefined || passType === undefined || shownTp === undefined || isLaserType(passType)
       ? []
@@ -1245,17 +1247,70 @@ function ExplainLegend({ marks }: { marks: ExplainMarks }): React.JSX.Element {
   )
 }
 
+/** Where a view lies on the sheet: its origin and px per mm (its second axis points up). */
+interface Place {
+  readonly view: DrawingView
+  readonly x0: number
+  readonly y0: number
+  readonly sx: number
+  readonly sy: number
+}
+
+/** Which moves a path draws: a role group, an engagement band, or all that touch the material. */
+type PathOf = DrawSegment['group'] | EngagementBand | 'touching'
+
+const drawnBy = (of: PathOf, limit: number): ((s: DrawSegment) => boolean) =>
+  of === 'touching'
+    ? (s) => s.group !== 'nonCutting'
+    : (ENGAGEMENT_BANDS as readonly PathOf[]).includes(of)
+      ? (s) => s.engagement !== undefined && engagementBand(s.engagement, limit) === of
+      : (s) => s.group === of
+
+/**
+ * One path of a pass's moves. Its text is made again only for other moves or another scale (alpha
+ * PF2): not with a render of the sheet, nor by a pan, which moves it.
+ */
+const MovesPath = memo(function MovesPath({
+  moves,
+  of,
+  limit = 0,
+  view,
+  x0,
+  y0,
+  sx,
+  sy,
+  ...path
+}: Place & {
+  moves: PassMoves
+  of: PathOf
+  /** The pass's engagement limit, for a band. */
+  limit?: number
+  className: string | undefined
+  strokeWidth?: number
+  'data-group'?: string
+  'data-band'?: string
+}): React.JSX.Element {
+  const d = useMemo(
+    () =>
+      segmentsPath(
+        moves.segments,
+        drawnBy(of, limit),
+        view,
+        { x: sx, y: sy },
+        // (dashed)
+        of === 'nonCutting',
+      ),
+    [moves, of, limit, view, sx, sy],
+  )
+  return <path {...path} transform={`translate(${x0} ${y0})`} d={d} />
+})
+
 /** The moves of a pass in four role layers (cut, entry, leads and links, non-cutting dashed). */
-function roleLayers(moves: PassMoves, scr: (p: Pt) => Pt, view: DrawingView): React.JSX.Element {
+function RoleLayers({ moves, place }: { moves: PassMoves; place: Place }): React.JSX.Element {
   return (
     <>
       {(['nonCutting', 'leadLink', 'entry', 'cut'] as const).map((g) => (
-        <path
-          key={g}
-          className={styles[g]}
-          data-group={g}
-          d={segmentsPath(moves.segments, (s) => s.group === g, scr, view)}
-        />
+        <MovesPath key={g} {...place} className={styles[g]} data-group={g} moves={moves} of={g} />
       ))}
     </>
   )
@@ -1265,27 +1320,6 @@ function roleLayers(moves: PassMoves, scr: (p: Pt) => Pt, view: DrawingView): Re
 const textWidth = (text: string): number => text.length * 6.6 + 8
 
 const f = (n: number): string => (Math.round(n * 10) / 10).toString()
-
-/** One path of the segments `keep` accepts, in a view (plan: X, Y; section: X, Z). */
-function segmentsPath(
-  segments: readonly DrawSegment[],
-  keep: (s: DrawSegment) => boolean,
-  scr: (p: Pt) => Pt,
-  view: DrawingView,
-): string {
-  const parts: string[] = []
-  let last: Pt | undefined
-  for (const s of segments) {
-    if (!keep(s)) continue
-    const a = scr(view === 'plan' ? [s.a[0], s.a[1]] : [s.a[0], s.a[2]])
-    const b = scr(view === 'plan' ? [s.b[0], s.b[1]] : [s.b[0], s.b[2]])
-    if (last === undefined || Math.abs(last[0] - a[0]) > 0.05 || Math.abs(last[1] - a[1]) > 0.05)
-      parts.push(`M${f(a[0])} ${f(a[1])}`)
-    parts.push(`L${f(b[0])} ${f(b[1])}`)
-    last = b
-  }
-  return parts.join('')
-}
 
 /** A box grown by `by` (mm), as a closed path. */
 /** PW14b: the relief image's screen box from its corners in the toolpath's frame. */

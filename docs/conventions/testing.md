@@ -144,7 +144,7 @@ A test skips only when it **cannot run here** (a capability), always with a fixe
 
 ## Quick speed tests
 
-[`src/core/speed.test.ts`](../../src/core/speed.test.ts) runs nine short speed tests in the normal checks (T1 up), so work that became several times slower shows the same day. The budgets in milliseconds stay in `*.perf.ts` (`npm run perf`, T5).
+[`src/core/speed.test.ts`](../../src/core/speed.test.ts) runs ten short speed tests in the normal checks (T1 up), so work that became several times slower shows the same day; the drawing's own is in `segments-path.test.ts`. The budgets in milliseconds stay in `*.perf.ts` (`npm run perf`, T5).
 
 - **No milliseconds.** A test counts work (calls of the 2D port), compares with a fixed workload run in turn with it (`timesUnit`, [`speed.ts`](../../src/shared/testing/speed.ts)), or compares a large job with a small one (`timesAsLong`: four times the cells may not take sixteen times as long). A slow or loaded machine changes both sides alike, and the shortest of several runs counts.
 - **Limits** are about three times the value measured when they were set, written behind each. They catch several times slower, not 30 %: that is what `npm run perf` is for.

@@ -140,6 +140,10 @@ describe('design model', () => {
         o.id === 'pocket1' ? { ...o, name: 'Facing 1' } : o,
       ),
     }
+    // asked by every field of an operation: one answer per part and place, never another's
+    const asked = referenceChoices(part.dto, part.table!, 2)
+    expect(referenceChoices(part.dto, part.table!, 2)).toBe(asked)
+    expect(referenceChoices(part.dto, part.table!, 1)).not.toEqual(asked)
     const labels = onChoices(twins, part.table!, 2, 'drilling').map((c) => c.label)
     expect(labels.slice(0, 3)).toEqual([
       'Stock top',

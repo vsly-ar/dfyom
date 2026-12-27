@@ -3,7 +3,7 @@
 // pass (PW8) each target's machining operation `<op>_rough`, read here as the store lists only the
 // stored operations. Re-read with the plan data (a revision, a generation).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { hasOwnTool } from '../../../../../../core/plan/passes/fields'
 import type { PassType } from '../../../../../../core/plan/passes/model'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
@@ -46,7 +46,7 @@ export function useDrawingToolpaths(
 ): DrawingToolpaths {
   const { bridge } = useShell()
   const pending = data?.pendingApply === true
-  const own = drawn(data?.toolpaths[opId], pending)
+  const own = useMemo(() => drawn(data?.toolpaths[opId], pending), [data, opId, pending])
   // PW14: a decorative pass (and a skin pass) is drawn as a roughing pass is: its targets'
   // `<op>_<type>` operations
   const type = pass?.type
@@ -76,18 +76,21 @@ export function useDrawingToolpaths(
     }
     // the plan data object changes with each revision and generation: read again then
   }, [bridge, planId, targetKey, roughing, type, data, pending])
-  const others = targets.filter((t) => t !== opId)
-  if (roughing) {
-    const byOp = rough.key === `${planId}:${type}:${targetKey}` ? rough.byOp : new Map()
+  // the same answer until something of it changes (alpha PF2): the drawing keeps its sheet by it
+  return useMemo(() => {
+    const others = targetKey.split('|').filter((t) => t !== '' && t !== opId)
+    if (roughing) {
+      const byOp = rough.key === `${planId}:${type}:${targetKey}` ? rough.byOp : new Map()
+      return {
+        own,
+        rough: byOp.get(opId),
+        others: others.flatMap((t) => byOp.get(t) ?? []),
+      }
+    }
     return {
       own,
-      rough: byOp.get(opId),
-      others: others.flatMap((t) => byOp.get(t) ?? []),
+      rough: undefined,
+      others: others.flatMap((t) => drawn(data?.toolpaths[t], pending) ?? []),
     }
-  }
-  return {
-    own,
-    rough: undefined,
-    others: others.flatMap((t) => drawn(data?.toolpaths[t], pending) ?? []),
-  }
+  }, [own, rough, roughing, data, pending, planId, type, targetKey, opId])
 }

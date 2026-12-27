@@ -582,19 +582,29 @@ export interface ReferenceChoice {
   readonly label: string
 }
 
+/** The last answer per table: every field of an operation asks for the same (alpha PF2). */
+const lastReferences = new WeakMap<
+  SurfaceTable,
+  { readonly part: PartDTO; readonly index: number; readonly made: readonly ReferenceChoice[] }
+>()
+
 /** Face positions a formula of an operation at `index` may reference, every direction. */
 export function referenceChoices(
   part: PartDTO,
   table: SurfaceTable,
   index: number,
-): ReferenceChoice[] {
+): readonly ReferenceChoice[] {
+  const last = lastReferences.get(table)
+  if (last?.part === part && last.index === index) return last.made
   const choices = table
     .before(index)
     // SM-10b: a plane's surfaces lie on no part-frame axis (no formula name)
     .filter((e) => e.plane === undefined)
     .toSorted((a, b) => DIRECTIONS.indexOf(a.direction) - DIRECTIONS.indexOf(b.direction))
     .map((e) => ({ id: coordinateName(e), surface: e.id, label: surfaceLabel(part, e.id) }))
-  return disambiguate(part, choices, (c) => c.surface)
+  const made = disambiguate(part, choices, (c) => c.surface)
+  lastReferences.set(table, { part, index, made })
+  return made
 }
 
 /** What picking a surface for an operation's Depth gives (DF115, ui.md#depth-pick-df115). */

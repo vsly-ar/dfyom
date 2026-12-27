@@ -36,7 +36,7 @@ import { usePlanData } from '../plan-store'
 import {
   cutLevels,
   movesOfPass,
-  passMoves,
+  oncePer,
   sectionBox,
   type PassMoves,
 } from './drawing/drawing-model'
@@ -237,7 +237,7 @@ const PATH_KIND: Readonly<Record<string, PassPath['kind']>> = {
 }
 
 /** The moves as runs of one kind in machining order (plan view); drill cycles as their holes. */
-export function motionPaths(moves: PassMoves): PassPath[] {
+export const motionPaths = oncePer((moves): readonly PassPath[] => {
   const out: { kind: PassPath['kind']; points: [number, number][] }[] = []
   for (const s of moves.segments) {
     const kind = s.rapid ? 'rapid' : (PATH_KIND[s.role] ?? 'cut')
@@ -259,7 +259,14 @@ export function motionPaths(moves: PassMoves): PassPath[] {
       ],
     })
   return out
-}
+})
+
+/** The cuts of a shared pass's other target, as pairs of points. */
+const cutPairs = oncePer((moves) =>
+  moves.segments
+    .filter((s) => s.group === 'cut')
+    .flatMap((s) => [[s.a[0], s.a[1]] as const, [s.b[0], s.b[1]] as const]),
+)
 
 /**
  * PW16: the pass's (i) on its field group: its motion and levels from its toolpath (when
@@ -295,9 +302,7 @@ export function usePassLearning({
   const moves =
     tp === undefined || type === undefined
       ? undefined
-      : roughing
-        ? passMoves(tp, () => true)
-        : movesOfPass(tp, type)
+      : movesOfPass(tp, roughing ? undefined : type)
   const levels = moves === undefined ? [] : cutLevels(moves)
   const stepdown =
     view?.feeds.stepdown?.value ?? (levels.length >= 1 ? Math.max(1e-3, -levels[0]!) : undefined)
@@ -317,20 +322,16 @@ export function usePassLearning({
         : w.passTypes[type]
   const views: ActiveView[] = []
   if (moves !== undefined && (moves.segments.length > 0 || moves.drills.length > 0)) {
-    const others = tps.others.map((o) =>
-      (roughing ? passMoves(o.toolpath, () => true) : movesOfPass(o.toolpath, type)).segments
-        .filter((s) => s.group === 'cut')
-        .flatMap((s) => [[s.a[0], s.a[1]] as const, [s.b[0], s.b[1]] as const]),
-    )
-    const paths = motionPaths(moves)
     views.push({
       kind: 'anim',
       label: v.passMotion,
       render: () => (
         <PassMotionAnim
           input={{
-            paths,
-            others,
+            paths: motionPaths(moves),
+            others: tps.others.map((o) =>
+              cutPairs(movesOfPass(o.toolpath, roughing ? undefined : type)),
+            ),
             toolDiameter: tool?.tool.diameter ?? 0,
             targets: targets.length,
             levels: levels.length,
