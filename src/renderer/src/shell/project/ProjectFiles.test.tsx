@@ -207,6 +207,23 @@ describe('project files', () => {
     )
   })
 
+  it('File › Close project goes back to the start panel, from Run too (DF1527)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    renderApp(bridge)
+    await screen.findByRole('button', { name: 'New project' })
+    // nothing to close
+    act(() => bridge.emitMenu('project.close'))
+    expect(bridge.closeProjectCalls.count).toBe(0)
+    act(() => bridge.bind(fixtureDispatcher('Bracket'), 'p1'))
+    await waitFor(() => expect(document.title).toBe('Bracket'))
+    act(() => bridge.emitMenu('mode.run'))
+    act(() => bridge.emitMenu('project.close'))
+    expect(await screen.findByRole('button', { name: 'New project' })).toBeVisible()
+    expect(bridge.closeProjectCalls.count).toBe(1)
+    expect(screen.getByRole('radio', { name: 'Design' })).toBeChecked()
+  })
+
   it('shows a project whose DFYOM just crashed at once, and frees it when its lock lets go (QL1)', async () => {
     const bridge = createFakeBridge()
     const freeAt = Date.now() + 1500
