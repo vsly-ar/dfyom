@@ -23,8 +23,9 @@ describe('a slope across a tile boundary (SL11)', () => {
     await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '2°' })
     await s.run('design.pocket.add', {
       partId: s.partId,
-      shape: { ...rect([100, 60], 180, 70), cornerRadius: '4 mm' },
-      depth: '3.1 mm', // walls no lower than the ball's radius
+      shape: { ...rect([100, 60], 180, 80), cornerRadius: '4 mm' },
+      // walls lower than the ball's radius: it leaves its round at their foot
+      depth: '0.5 mm',
       slope: 'plane1',
     })
     await s.planIt({ machineLibraryItemId: await addMachine(s, { x: '120', y: '300' }) })

@@ -194,6 +194,7 @@ const Floor = z.strictObject({
   step: z.number(),
   scallop: z.number(),
   smear: z.number(),
+  offWalls: z.literal(true).exactOptional(),
   later: z.boolean(),
   last: z.boolean(),
   wcs: Wcs,

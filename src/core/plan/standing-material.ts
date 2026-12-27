@@ -215,6 +215,7 @@ function floorTarget(
     step: finish ? 0 : stepdownOf(input),
     scallop: finish ? (input.decor?.params.scallop ?? 0) * Math.sqrt(1 + rise * rise) : 0,
     smear: STOCK_CELL * rise,
+    ...(finish ? { offWalls: true as const } : {}),
     later,
     // a slope without a finish keeps the clearing's steps, and says so (`slopeSteps`)
     last: last && (finish || slope === undefined),

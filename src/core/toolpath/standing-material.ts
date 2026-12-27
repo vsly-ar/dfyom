@@ -5,7 +5,8 @@
  * Doc: docs/modes/safe-links.md#standing-material-df1115
  *
  * A cell counts only where the tool could have cut lower: over a tool position where nothing but
- * material of the operation's own region is in the way (`reach`), so corners, necks, the foot of a
+ * material of the operation's own region is in the way (`reach`; a slope finish keeps its radius
+ * off the walls, `offWalls`), so corners, necks, the foot of a
  * slope at a closed wall and what workholding covers are no findings. The field is an upper bound
  * of the material and a cell is read only when it lies wholly in the region, both of which err
  * towards no finding at a wall.
@@ -50,6 +51,11 @@ export interface FloorTarget {
   readonly within: (x: number, y: number) => boolean
   /** SL10: on a slope finish, the lines where this floor meets another one in a valley. */
   readonly valley?: Valley
+  /**
+   * A slope finish: its pass keeps the tool's radius off every wall beside the region, also off
+   * one lower than the round of its tool, whose rim the tool could stand over.
+   */
+  readonly offWalls?: true
 }
 
 /** Material standing after an operation. */
@@ -226,13 +232,29 @@ export function* findingStanding(
       disc.push({ di, dj, s, out: p.surface(Math.max(0, rho - t.wall)) })
     }
   disc.sort((a, b) => a.di * a.di + a.dj * a.dj - (b.di * b.di + b.dj * b.dj))
+  // a slope finish: nearer to a wall than its radius the tool does not stand
+  const R = tool.diameter / 2
+  const beside = t.offWalls === true ? nearEdge(t.rings, R - 0.01) : undefined
+  const m = Math.ceil(R / c) + 1
+  const atWall = (i: number, j: number): boolean => {
+    if (beside?.(X(i), Y(j)) !== true) return false
+    for (let b = Math.max(0, j - m); b <= Math.min(ny - 1, j + m); b++)
+      for (let a = Math.max(0, i - m); a <= Math.min(nx - 1, i + m); a++)
+        if (
+          mask[b * nx + a] === 0 &&
+          Math.hypot(a - i, b - j) * c <= R + c &&
+          f.top[b * nx + a]! > floor(a, b) + slack
+        )
+          return true
+    return false
+  }
   const tips = new Map<number, number>()
   const tipAt = (i: number, j: number): number => {
     const key = (j + n) * (nx + 2 * n) + i + n
     const hit = tips.get(key)
     if (hit !== undefined) return hit
     let tip = -Infinity
-    if (t.blocked?.(X(i), Y(j), p.radius) === true) tip = Infinity
+    if (t.blocked?.(X(i), Y(j), p.radius) === true || atWall(i, j)) tip = Infinity
     else
       for (const d of disc) {
         const a = i + d.di
