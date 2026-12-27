@@ -877,6 +877,16 @@ describe('crash recovery', () => {
     expect(r?.session.dirty).toBe(false)
   })
 
+  it('discard with open: false deletes work/ and leaves the project closed and free (DF1526)', async () => {
+    await crashWithChanges()
+    const s = restarted()
+    const args = { key: 'project-x', action: 'discard', confirm: true, open: false }
+    expect(expectOk(await resolveRecovery(s, args))).toBeUndefined()
+    expect(expectOk(await s.listRecoverable())).toEqual([])
+    // not left open here: another discard finds nothing to discard, not a locked project
+    expectErrCode(await s.recover('project-x', 'discard'), 'input.malformed')
+  })
+
   it('discard of an untitled project removes its folder and opens nothing', async () => {
     const u = expectOk(await storage(A).create(newProjectDoc({ name: 'U', unitSystem: 'mm' })))
     const du = run(u)

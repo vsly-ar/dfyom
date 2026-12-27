@@ -157,9 +157,10 @@ export const RecoverArgsSchema = z.object({
   key: z
     .string()
     .regex(PROJECT_KEY, 'not a project folder key')
-    .describe('Project folder key from project.recovery.list'),
+    .describe('Key from project.recovery.list'),
   action: z.enum(['restore', 'discard']),
-  confirm: z.boolean().default(false).describe('true to discard: deletes unsaved changes for good'),
+  confirm: z.boolean().default(false).describe('true to discard for good'),
+  open: z.boolean().default(true).describe('false: discard only'),
 })
 
 /** `project.recovery.list`: projects with unsaved changes left by a crash or close. */
@@ -176,7 +177,7 @@ export async function resolveRecovery(
 ): AsyncAppResult<OpenedProject | undefined> {
   const args = parseWith(RecoverArgsSchema, rawArgs, 'project.recovery.resolve')
   if (args.isErr()) return Err(args.unwrapErr())
-  const { key, action, confirm } = args.unwrap()
+  const { key, action, confirm, open } = args.unwrap()
   if (action === 'discard' && !confirm)
     return fail('input.malformed', 'discarding unsaved changes needs confirmation', {
       where: 'project.recovery.resolve',
@@ -184,7 +185,11 @@ export async function resolveRecovery(
         { path: ['confirm'], rule: 'confirmRequired', message: 'set confirm: true to discard' },
       ],
     })
-  return storage.recover(key, action)
+  const opened = await storage.recover(key, action)
+  if (open || action === 'restore' || opened.isErr() || opened.unwrap() === undefined) return opened
+  // the discard loads the project file first, so a broken one never costs the changes: opened, then
+  // closed before anything uses it (DF1526)
+  return (await storage.close(key)).map(() => undefined)
 }
 
 /**

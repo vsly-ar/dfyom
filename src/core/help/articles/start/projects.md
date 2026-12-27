@@ -22,7 +22,7 @@ If another program or another DFYOM saved the file while it was open here, Save 
 
 ## Unsaved changes
 
-DFYOM keeps your unsaved changes aside while you work. When it closed without saving them (a crash, a power cut), the start panel lists those projects under **Unsaved changes from an earlier session**: **Restore** opens the project with them, **Discard** drops them after asking. Each project shows its name, when it was last changed and how many parts it has. Right after a crash the buttons wait up to 30 seconds ("Ready in 24 s"), until DFYOM is sure that no other copy has the project open. Opening such a project waits in the same way and asks the same question.
+DFYOM keeps your unsaved changes aside while you work. When it closed without saving them (a crash, a power cut), the start panel lists those projects under **Unsaved changes from an earlier session**: **Restore** opens the project with them, **Discard** drops them after asking and leaves the project closed. Each project shows its name, when it was last changed and how many parts it has. Right after a crash the buttons wait up to 30 seconds ("Ready in 24 s"), until DFYOM is sure that no other copy has the project open. Opening such a project waits in the same way and asks the same question.
 
 ## The project is open elsewhere
 

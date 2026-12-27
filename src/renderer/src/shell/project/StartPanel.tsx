@@ -158,7 +158,7 @@ export function StartPanel(): React.JSX.Element {
             setDiscard(undefined)
             void files
               .getState()
-              .recover(key, 'discard')
+              .recover(key, 'discard', { open: false })
               .then(() => files.getState().refreshRecoverable())
           }}
         />

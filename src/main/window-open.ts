@@ -31,7 +31,7 @@ export interface OpenRequest {
   readonly openKey: string | undefined
   /** Every window's bound project, the asking window's included. */
   readonly windowKeys: readonly (string | undefined)[]
-  /** `project.recovery.resolve` with `discard` binds no project. */
+  /** `project.recovery.resolve` with `discard` opens no other window. */
   readonly bindsNone: boolean
 }
 

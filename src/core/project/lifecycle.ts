@@ -62,7 +62,7 @@ export interface HostPort {
   close(key: string, confirm: boolean): AsyncAppResult<void>
   list(): readonly OpenProjectInfo[]
   listRecovery(): AsyncAppResult<readonly RecoverableListing[]>
-  /** `restore` opens the project; `discard` opens the project file (nothing for an untitled one). */
+  /** `restore` opens the project; `discard` its file (nothing for an untitled one or `open: false`). */
   resolveRecovery(
     args: z.output<typeof RecoverArgsSchema>,
     source: Source,
@@ -202,7 +202,7 @@ const RecoverableSchema = z.object({
 export const projectRecoveryList = defineCommand({
   kind: 'effect',
   name: 'project.recovery.list',
-  summary: 'List projects with unsaved changes left by a crash or a close without saving.',
+  summary: 'List projects with unsaved changes left by a crash or close.',
   title: () => 'List recoverable projects',
   machine: false,
   readOnly: true,
@@ -217,7 +217,7 @@ export const projectRecoveryList = defineCommand({
 export const projectRecoveryResolve = defineCommand({
   kind: 'effect',
   name: 'project.recovery.resolve',
-  summary: "Restore a recoverable project's unsaved changes (opens it), or discard them (confirm).",
+  summary: "Restore a project's unsaved changes (opens it) or discard them.",
   title: (a) => (a.action === 'restore' ? 'Restore project' : 'Discard unsaved changes'),
   machine: false,
   args: RecoverArgsSchema,

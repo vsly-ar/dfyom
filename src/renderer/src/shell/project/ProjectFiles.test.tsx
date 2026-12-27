@@ -194,6 +194,17 @@ describe('project files', () => {
     expect(
       await screen.findByRole('alertdialog', { name: /unsaved changes of “Lid”/ }),
     ).toHaveTextContent('the project file stays as it was saved')
+    // DF1526: discarding clears the list; the project stays closed
+    bridge.handle('project.recovery.resolve', () => ok({ key: null, revision: null }))
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() =>
+      expect(bridge.calls.find((c) => c.name === 'project.recovery.resolve')?.args).toEqual({
+        key: 'b',
+        action: 'discard',
+        confirm: true,
+        open: false,
+      }),
+    )
   })
 
   it('shows a project whose DFYOM just crashed at once, and frees it when its lock lets go (QL1)', async () => {

@@ -108,7 +108,8 @@ export interface FilesState {
   saveAs(): Promise<boolean>
   /** "Replace" in the changed dialog (EX4): saves over the version on disk. */
   replaceChanged(): Promise<boolean>
-  recover(key: string, action: 'restore' | 'discard'): Promise<void>
+  /** `open: false`: a discard leaves the project closed (the start screen's, DF1526). */
+  recover(key: string, action: 'restore' | 'discard', opts?: { open?: boolean }): Promise<void>
   /** "Discard and start fresh" (confirmed): `project.open { file, reset: true }`. */
   resetFile(file: string): Promise<void>
   /** Retry the locked open now, or schedule it after `LOCK_RETRY_MS`. */
@@ -310,7 +311,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         set({ dialog: null })
         return saveTo(d.target, true)
       },
-      async recover(key, action) {
+      async recover(key, action, opts) {
         const d = get().dialog
         const file = d?.kind === 'recovery' ? d.file : null
         await opening('recover', file, () =>
@@ -318,6 +319,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
             key,
             action,
             ...(action === 'discard' ? { confirm: true } : {}),
+            ...(opts?.open === false ? { open: false } : {}),
           }),
         )
       },
