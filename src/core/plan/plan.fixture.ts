@@ -268,7 +268,8 @@ export async function expectUndoRedo(s: PlanSetup, name: string, args: object): 
 
 /**
  * PW8: roughing as a `rough` pass on plan operations `ops` (the first's pass, the others
- * joining it), its tool the auto choice; `margins` as Design's former `roughing` arg (true, or
+ * joining it), its tool the auto choice, or, where no larger one fits (UXP5), the operation's own
+ * end mill as a user may choose it; `margins` as Design's former `roughing` arg (true, or
  * `{ wall, floor }`: the pass's stock to leave). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
 export async function addRoughPass(
@@ -294,6 +295,19 @@ export async function addRoughPass(
     if (passOf(op) === undefined)
       await s.run('plan.operation.update', { planId, planOperationId: op, passes: [entry] })
   const id = passOf(ops[0]!)!.id
+  if (passOf(ops[0]!)!.tool === undefined) {
+    const own = s
+      .plan(planId)
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.id === ops[0])?.tool
+    const copy = s.plan(planId).snapshots.find((x) => x.id === own)
+    if (copy?.kind === 'tool' && copy.values.type.endsWith('EndMill'))
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: ops[0]!,
+        passes: [{ id, tool: copy.libraryItemId }],
+      })
+  }
   for (const op of ops.slice(1))
     if (passOf(op)!.id !== id)
       await s.run('plan.operation.update', {

@@ -100,6 +100,11 @@ export interface PassRow {
    * only cutting pass not (`plan.pass` `lastCut`: switch the operation off instead).
    */
   readonly toggles: boolean
+  /**
+   * It may be removed from the operation: not its cutting pass (the operation is switched off
+   * instead), a surface finish's one pass, nor a skin pass (it comes with the profile).
+   */
+  readonly removable: boolean
 }
 
 /** The passes only a surface finish of Design brings (surface-finish.md § Plan). */
@@ -121,6 +126,8 @@ export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): P
     toggles: isCutType(p.type)
       ? !p.enabled || cuts > 1
       : !isFinishPass(p.type) || passes.length > 1,
+    removable:
+      !isCutType(p.type) && p.type !== 'skin' && !isFinishPass(p.type) && passes.length > 1,
   }))
 }
 

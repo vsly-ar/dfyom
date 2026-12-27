@@ -2,7 +2,8 @@
  * PW8: the tool a `rough` pass gets when it is added without one (proposal § Implementation
  * (PW8)): the first library tool, in Design's auto-choice order, that fits every target's
  * roughing operation (R1's fit rules: within 0.6 × the narrowest width, a hex recess's within
- * 0.8 × across flats, HX-E); a hex recess's hole end mill first when it fits (HX-C).
+ * 0.8 × across flats, HX-E) and is larger than an operation's own tool, else it saves nothing
+ * (UXP5); a hex recess's hole end mill first when it fits (HX-C).
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
@@ -77,9 +78,23 @@ export function roughingTool(
     if (f === undefined) return undefined
     // HX-C: a hex recess is roughed with its hole's end mill when it fits
     if (f.hexCopy !== undefined) return { kind: 'copy', snapshotId: f.hexCopy }
-    const found = f.items.find((i) => clears(i.values as Tool))
+    // UXP5: one no larger than every target's own tool would only add a tool change
+    const own = smallestOwnTool(plan, targets)
+    const found = f.items.find((i) => {
+      const t = i.values as Tool
+      return clears(t) && t.diameter.canonical > own + 1e-9
+    })
     return found === undefined ? undefined : { kind: 'library', item: found }
   })
+}
+
+/** The smallest Ø (mm) among the targets' own tools; 0 while none has one. */
+function smallestOwnTool(plan: PlanDTO, targets: readonly string[]): number {
+  const own = plan.setups
+    .flatMap((s) => s.operations)
+    .filter((o) => targets.includes(o.id))
+    .flatMap((o) => planTool(plan, o.tool)?.diameter.canonical ?? [])
+  return own.length === 0 ? 0 : Math.min(...own)
 }
 
 /**

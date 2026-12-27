@@ -77,6 +77,26 @@ describe('rough passes (PW8)', () => {
     expect((copy.values as { name: string }).name).toBe('Flat 8')
   })
 
+  it('UXP5: auto takes only a tool larger than the operation’s; none: it waits for one', async () => {
+    const { s, planId, pocket, big } = await lid()
+    // the operation cuts with the largest mill itself: nothing larger is left
+    await s.run('plan.tool.assign', { planId, planOperationId: pocket.id, toolLibraryItemId: big })
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ type: 'rough' }],
+    })
+    const pass = s.plan(planId).setups[0]!.passes.find((p) => p.type === 'rough')!
+    expect(pass.tool).toBeUndefined()
+    const found = warnings(s, planId).filter((w) => w.code.startsWith('plan.roughing'))
+    expect(found).toEqual([
+      expect.objectContaining({
+        code: 'plan.roughingNoTool',
+        params: { passId: pass.id, larger: 1 },
+      }),
+    ])
+  })
+
   it('a chosen tool not larger than the operation’s warns; auto (null) chooses again', async () => {
     const { s, planId, pocket } = await lid()
     const passId = await addRoughPass(s, planId, [pocket.id])

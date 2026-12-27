@@ -10,7 +10,7 @@ Pockets, patterns, inside or outside profiles and chamfers along an edge can hav
 
 ## Roughing tool
 
-The roughing pass has its own tool. **Auto** picks the largest flat or bull-nose end mill in the Library that fits: at most 0.6 × the narrowest width of every operation the pass cuts, since a tool that barely fits only clears a thin line. A roughing tool not larger than the operation's own tool saves nothing, and the plan says so.
+The roughing pass has its own tool. **Auto** picks the largest flat or bull-nose end mill in the Library that fits: at most 0.6 × the narrowest width of every operation the pass cuts, since a tool that barely fits only clears a thin line, and larger than the operation's own tool, since any other saves nothing. With none in the Library the pass has no tool and cuts nothing: choose one, or [[plan-passes#removing-a-pass|remove the pass]]. A smaller tool you choose yourself is kept, and the plan says that it saves nothing.
 
 Typical: Ø 6 mm roughing for a pocket finished with Ø 3 mm.
 

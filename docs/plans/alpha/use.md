@@ -323,6 +323,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 An added pass can only be switched off, although a warning tells the user to remove it and the command exists. The roughing group has the same heading as the next pass, so the wrong one is easily edited. Added roughing picks the operation's own tool and then warns about it.
 Direction: Remove in the pass menu, the pass's own name as title, a larger fitting tool or none preselected. More passes of one type (DIR7) need this first.
 Code: `src/renderer/src/modes/plan/workbench/PassesTab.tsx:439`. Source: 02.
+Done 2026-12-27: Remove pass in the row menu and on Delete, the group titled Roughing ([proposal-plan-workbench.md](../proposal-plan-workbench.md#implementation-pw8)), only a larger tool chosen by itself ([roughing.md](../../modes/roughing.md#tool-automatic-or-the-users-choice)).
 
 ### UXP6 · Ctrl+Enter presses the focused button instead of applying
 

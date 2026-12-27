@@ -2317,6 +2317,9 @@ export const planMessages = {
     aboutPass: (pass: string) => `About the ${pass} pass`,
     /** A facing operation's clearing pass. */
     facing: 'Facing',
+    /** UXP5: a pass's row menu. */
+    removePass: 'Remove pass',
+    removeSharedPass: 'From this operation only',
     /** The enable box's accessible name. */
     passOn: (pass: string) => `${pass} on`,
     /** PW6: a finishing pass's own feeds group in the Feeds tab ("Walls feeds"). */
@@ -2991,7 +2994,7 @@ export function findingText(
     }
     // PW8: a roughing pass without a tool, or with one no larger than the operation's
     case 'plan.roughingNoTool':
-      return 'No library tool fits the roughing: it cuts nothing. Choose its tool, or remove the roughing pass.'
+      return `No ${p['larger'] === 1 ? 'larger ' : ''}library tool fits the roughing: it cuts nothing. Choose its tool, or remove the roughing pass.`
     case 'plan.roughingNoGain': {
       const [d, own] = [p['diameter'], p['operationDiameter']]
       if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)

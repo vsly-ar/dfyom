@@ -40,6 +40,7 @@ const row = (id: string, type: PassRow['type'] = 'clear'): PassRow => ({
   targetIds: [id],
   overridden: [],
   toggles: true,
+  removable: true,
 })
 
 /** Two toolpaths: segments 0–1 (a 10 mm line in X, then up) and 2 (a point-sized move). */
@@ -129,9 +130,9 @@ describe('passes', () => {
     const plan = s.plan(planId)
     const pocket = opsOf(plan).find((o) => o.designOperationIds[0] === 'pocket1')!
     const rows = passRows(plan, pocket)
-    expect(rows.map((r) => [r.type, r.toggles])).toEqual([
-      ['clear', false],
-      ['walls', true],
+    expect(rows.map((r) => [r.type, r.toggles, r.removable])).toEqual([
+      ['clear', false, false],
+      ['walls', true, true],
     ])
     expect(passOfField(rows, 'pocket', 'strategy.finishAllowance')).toBe(rows[1]!.id)
     expect(passOfField(rows, 'pocket', 'feedRate')).toBeUndefined()
@@ -144,8 +145,8 @@ describe('passes', () => {
     await s.run('project.apply', {})
     const plan = s.plan(await s.create({ machineLibraryItemId: s.machineId }))
     const of = (id: string) => opsOf(plan).find((o) => o.designOperationIds[0] === id)!
-    expect(passRows(plan, of('finish1')).map((r) => [r.type, r.toggles])).toEqual([
-      ['perlee', false],
+    expect(passRows(plan, of('finish1')).map((r) => [r.type, r.toggles, r.removable])).toEqual([
+      ['perlee', false, false],
     ])
     expect(addablePassTypes(plan, of('finish1'))).toEqual([])
     const facing = addablePassTypes(plan, of('facing1'))

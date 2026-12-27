@@ -507,6 +507,10 @@ export function roughPassFindings(
       if (p.type !== 'rough' || !p.enabled) continue
       const own = p.tool === undefined ? undefined : tools.get(p.tool)?.diameter.canonical
       for (const t of p.targets) {
+        const target = s.operations.find((o) => o.id === t.op)
+        const design = plan.design.part.operations.find(
+          (o) => o.id === target?.designOperationIds[0],
+        )
         if (own === undefined) {
           out.push({
             code: 'plan.roughingNoTool',
@@ -515,15 +519,15 @@ export function roughPassFindings(
             planOperationId: t.op,
             field: 'passes.rough.tool',
             rule: 'roughingNoTool',
-            params: { passId: p.id },
+            // UXP5: `larger`: it must also be larger than the operation's own tool
+            params: {
+              passId: p.id,
+              ...(design?.kind !== 'chamfer' && target?.tool !== undefined ? { larger: 1 } : {}),
+            },
           })
           continue
         }
-        const target = s.operations.find((o) => o.id === t.op)
         // DF601: a bevel's roughing relieves the V-bit, whatever their sizes
-        const design = plan.design.part.operations.find(
-          (o) => o.id === target?.designOperationIds[0],
-        )
         if (design?.kind === 'chamfer') continue
         const theirs = target?.tool === undefined ? undefined : tools.get(target.tool)
         if (theirs === undefined || own > theirs.diameter.canonical + 1e-9) continue

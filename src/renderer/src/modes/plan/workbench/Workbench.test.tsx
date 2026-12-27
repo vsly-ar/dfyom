@@ -568,7 +568,9 @@ describe('Plan workbench (v0.7 PW5)', () => {
     const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
     await t.user.click(await within(list).findByRole('button', { name: /^Roughing\b/ }))
     expect(within(tab).getByRole('combobox', { name: 'Roughing tool' })).toBeInTheDocument()
-    const group = await within(tab).findByRole('region', { name: 'Clearing' })
+    // UXP9: titled as the pass, not as the Clearing pass after it
+    expect(within(tab).queryByRole('region', { name: 'Clearing' })).toBeNull()
+    const group = await within(tab).findByRole('region', { name: 'Roughing' })
     const direction = within(group).getByRole('radiogroup', { name: 'Cut direction' })
     expect(within(group).getByRole('radiogroup', { name: 'Entry' })).toBeInTheDocument()
     // U9: the roughing pass's own fields (tool, stock to leave) lead its group, under its title
@@ -594,6 +596,36 @@ describe('Plan workbench (v0.7 PW5)', () => {
     // the target's own clearing pass keeps its direction
     const clear = operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!
     expect(clear.params['direction']).not.toBe('conventional')
+  })
+
+  it('UXP5: Remove pass in the row menu and on Delete; never the cutting pass', async () => {
+    const t = await renderWorkbench()
+    await addRoughPass(t.s, t.planId, [t.pocket().id])
+    await t.select('Pocket 1')
+    await openDockTab('Passes')
+    const row = (name: RegExp) => within(t.passList()).findByRole('button', { name })
+    const types = () => operationPasses(t.s.plan(t.planId), t.pocket()).map((p) => p.type)
+    expect(types()).toEqual(['rough', 'clear', 'walls'])
+
+    fireEvent.contextMenu(await row(/^Roughing\b/))
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Remove pass' }))
+    await waitFor(() => expect(types()).toEqual(['clear', 'walls']))
+    await waitFor(() => expect(within(t.passList()).getAllByRole('button')).toHaveLength(2))
+
+    // the cutting pass: no Remove, and Delete does nothing
+    const clearing = await row(/^Clearing\b/)
+    fireEvent.contextMenu(clearing)
+    expect(screen.queryByRole('menuitem', { name: 'Remove pass' })).toBeNull()
+    await t.user.keyboard('{Escape}')
+    fireEvent.keyDown(clearing, { key: 'Delete' })
+
+    const walls = await row(/^Walls\b/)
+    walls.focus()
+    await t.user.keyboard('{Delete}')
+    await waitFor(() => expect(types()).toEqual(['clear']))
+    // the focus stays in the list, on the pass shown now
+    await waitFor(() => expect(within(t.passList()).getByRole('button')).toHaveFocus())
+    await expectNoAxeViolations()
   })
 
   it('DF601: a loop chamfer adds a Roughing pass: a flat end mill and the stock on the bevel only', async () => {
