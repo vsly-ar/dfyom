@@ -23,6 +23,7 @@ import type { LastRun } from '../run/service'
 import { machiningDTO } from './passes/roughing'
 import { loadPlan, planGeometryInput } from './plan'
 import { planSetup } from './plan.fixture'
+import { designItemOf, planOperationsByDesign } from './design-link'
 import { idsByPart, PART_ID_STEP, partPlanView, renamePartIds } from './plan-parts'
 import type { PlanDTO } from './plan.dto'
 
@@ -378,6 +379,28 @@ describe('stock and part PF6: planning together or separately', () => {
     expect(s.plan(together).design.parts![1]!.taken.frame!.at![0].source).toBe('56')
     expect(s.plan(alone).design.others![0]!.frame!.at![0].source).toBe('56')
   }, 240_000)
+
+  it('UXP13: every operation leads to its own part’s design item and back, by id', async () => {
+    const s = await sheet(10, true)
+    const planId = await s.create({ parts: [s.partId, s.lid], machineLibraryItemId: s.machineId })
+    const p = s.plan(planId)
+    const back = new Map([s.partId, s.lid].map((id) => [id, planOperationsByDesign(p, id)]))
+    const seen = new Set<string>()
+    for (const o of p.setups.flatMap((x) => x.operations))
+      for (const id of o.designOperationIds) {
+        const item = designItemOf(s.d.doc, p, id)!
+        const op = s.d.doc.parts[item.partId]!.operations.find((x) => x.id === item.id)!
+        // the merged part's copy of it is named after the same part
+        const copy = p.design.part.operations.find((x) => x.id === id)!
+        expect(copy.kind).toBe(op.kind)
+        expect(back.get(item.partId)!.get(op.id)).toBe(o.id)
+        seen.add(`${item.partId} ${item.id}`)
+      }
+    // both parts have a pocket1: each is its own
+    expect(seen).toContain(`${s.partId} pocket1`)
+    expect(seen).toContain(`${s.lid} pocket1`)
+    expect(designItemOf(s.d.doc, p, 'pocket99')).toBeUndefined()
+  })
 
   it('a plan-only edit and a switch-off in a plan of several parts', async () => {
     const s = await sheet(10)

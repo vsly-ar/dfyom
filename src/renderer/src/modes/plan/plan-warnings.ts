@@ -186,6 +186,8 @@ export interface PlanWarningViewOptions {
   /** A subject selects its plan operation (the finding it came from, for a field to reveal). */
   readonly onSelect?: ((planOperationId: string, w: PlanWarning) => void) | undefined
   readonly units?: UnitSystem
+  /** UXP13: the card with its way to Design (`design-plan-link.tsx`). */
+  readonly link?: ((view: WarningView, planOperationId: string) => WarningView) | undefined
   /** The operations' views (feeds), for the fixes that read them. */
   readonly operations?: readonly PlanOperationView[] | undefined
   /** Sends a fix's edits (one command per operation, one undo step); without it, no fixes. */
@@ -218,7 +220,10 @@ export function planWarningViews(
       units,
     )
     const fix = fixes[i]
-    return fix === undefined || apply === undefined ? v : { ...v, fix: fixView(fix, apply) }
+    const card = fix === undefined || apply === undefined ? v : { ...v, fix: fixView(fix, apply) }
+    return o.link === undefined || w.planOperationId === undefined
+      ? card
+      : o.link(card, w.planOperationId)
   })
   // DF654: a repeat group of one finding (one finding about a whole clone group's operation, as
   // the spindle range) collapses nothing: it joins its cause's card like any operation's finding

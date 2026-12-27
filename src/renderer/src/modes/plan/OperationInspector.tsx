@@ -18,6 +18,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { passRefusal, planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { ShowInDesign } from '../design-plan-link'
 import { usePlanDismissal } from './usePlanDismissal'
 import {
   ErrorMessage,
@@ -234,6 +235,7 @@ export function OperationInspector({
       <PanelHeader
         title={name}
         itemId={op.aid === undefined ? op.designOperationIds.join(', ') : planMessages.aid.title}
+        actions={<ShowInDesign doc={doc} plan={plan} op={op} />}
       />
       {/* DF1352: a compared cut's note arrives late: the fields under the Checks stay put */}
       <KeepStill

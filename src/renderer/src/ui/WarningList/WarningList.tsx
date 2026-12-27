@@ -230,6 +230,8 @@ export function WarningItem({
   const text = grouped && item.group!.text !== undefined ? item.group!.text : item.text
   // a group over operations shows only a fix for all of them (one member's would fix one)
   const fix = ops !== undefined && shownMembers.length > 1 ? item.group!.fix : item.fix
+  // UXP13: nor a link that leads to one member's item
+  const more = ops !== undefined && shownMembers.length > 1 ? undefined : item.moreFixes
   const listed = !grouped || shownMembers.length > 1
   // DF583 (UX audit 3 L15): a group over several operations says its count once: the subject
   // ("4 operations", "Pocket 1, Pocket 2") is itself the disclosure, no "Show the 4 operations"
@@ -352,7 +354,7 @@ export function WarningItem({
                 </Tooltip>
               )
             ) : null}
-            {item.moreFixes?.map((f) => {
+            {more?.map((f) => {
               const button = (
                 <Button
                   key={f.label}

@@ -22,6 +22,7 @@ import {
 } from '../../ui'
 import { NameField } from '../design/NameField'
 import { blankText } from '../../messages/shape'
+import { useShowInDesign, withShow } from '../design-plan-link'
 import { DeviationPanel } from './DeviationPanel'
 import { PlanMetricsGroup } from './Metrics'
 import { allPlanOperations, editable, pieceBlank, planStockSize, snapshotName } from './model'
@@ -65,6 +66,7 @@ export function PlanSummary({
   const apply = useFindingFixes(editable(plan) ? plan : undefined)
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const ops = allPlanOperations(plan)
+  const inDesign = useShowInDesign(doc, plan)
   const machine = snapshotName(plan, plan.machine)
   const stock = planStockSize(doc, plan)
   return (
@@ -138,6 +140,7 @@ export function PlanSummary({
               },
               units,
               operations: data?.operations,
+              link: (v, id) => withShow(v, 'design', inDesign(ops.find((o) => o.id === id))),
               apply,
             })}
             empty={m.warnings.none}

@@ -28,6 +28,7 @@ import {
   ReadOnlyReason,
   WarningList,
 } from '../../ui'
+import { ShowInPlan } from '../design-plan-link'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
 import {
@@ -175,7 +176,7 @@ export function OwnedOperationInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={op.name} itemId={op.id} />
+      <PanelHeader title={op.name} itemId={op.id} actions={<ShowInPlan part={part} id={op.id} />} />
       <div className={styles['fields']}>
         <nav aria-label={f.breadcrumb}>
           <ol className={styles['breadcrumb']}>
@@ -306,7 +307,11 @@ export function FeatureInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={feature.name} itemId={feature.id} />
+      <PanelHeader
+        title={feature.name}
+        itemId={feature.id}
+        actions={<ShowInPlan part={part} id={feature.id} />}
+      />
       <div className={styles['fields']}>
         {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
         <NameField

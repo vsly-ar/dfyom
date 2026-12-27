@@ -5,7 +5,7 @@
 // turns the pattern's chamfer on (patterns P3). A row that is off (DF106) offers nothing that
 // builds on it: no Chamfer, no Make Clones…. Mark as already cut / not cut on top-level rows
 // (DF135, docs/modes/cut-state.md#marking); a refused mark or switch is said under the list (DF236
-// follow-up). The same entries open by right-click, Shift+F10 / the
+// follow-up). Show in Plan (UXP13) where a plan cuts the item. The same entries open by right-click, Shift+F10 / the
 // Menu key and the row's actions (…) button; only applicable items are listed.
 // Doc: docs/conventions/ui.md#feature-rows-and-add (Row menu), #clones,
 // docs/modes/design.md#disabling-operations-and-features-df106
@@ -17,6 +17,7 @@ import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
 import { Icon, newGestureId, type MenuEntry, type MenuItem } from '../../ui'
+import { showItem, useShowInPlan } from '../design-plan-link'
 import { isChamferEdge, isFilletEdge, isWallEdge } from './chamfer-view'
 import { DRAFT_STARTS, draftState, ROW_ICON } from './clones-view'
 import { useLeaveClonesDraft } from './ClonesInspector'
@@ -64,6 +65,7 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   const duplicate = useDuplicate(part, onRefused)
   const cancelGesture = useCancelGesture()
   const partId = part.dto.id
+  const inPlan = useShowInPlan(part)
 
   // Chamfer (EB2): a new edge break with the core defaults (width 0.5 mm / 1/64″, 90°) and this
   // edge as its one target, then its inspector. EB3: a groove's too (a Line, a profile `on`: its
@@ -156,6 +158,7 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   return (id, remove) => {
     const items: MenuEntry[] = []
     const off = disabledOf(part)
+    const show = showItem('plan', inPlan(id))
     const toggle =
       remove === undefined
         ? []
@@ -238,8 +241,8 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
           },
         })),
       })
-    if (remove === undefined) return items
-    return [...items, ...cut, ...toggle, 'separator', removeItem(remove)]
+    if (remove === undefined) return [...items, ...show]
+    return [...items, ...show, ...cut, ...toggle, 'separator', removeItem(remove)]
   }
 }
 

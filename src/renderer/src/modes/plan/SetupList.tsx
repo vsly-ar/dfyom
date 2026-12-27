@@ -33,6 +33,7 @@ import {
 } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import { cutIds } from '../../../../core/plan/cut'
+import { showItem, useShowInDesign, type Show } from '../design-plan-link'
 import { markedPasses } from './cut-pass-menu'
 import { edgeBreakGroup, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -170,6 +171,7 @@ export function SetupList({
   const chosen = usePlanState((s) => s.instanceChosen)
   const rows = useRef(new Map<string, HTMLButtonElement>())
   const canMove = allows(plan, 'plan.operation.move')
+  const inDesign = useShowInDesign(doc, plan)
   // DF135: operations already cut (marked in Design) are muted, with a check
   const cut = cutIds(plan)
   // DF1187: passes marked as cut in the plan: the row's Cut marker once all are, else their names
@@ -566,6 +568,10 @@ export function SetupList({
                               m.operations.disabledInPlan(planOperationName(plan, op)),
                             )
                     })()}
+                    onShowInDesign={inDesign(
+                      op,
+                      chosen?.planOperationId === op.id ? chosen.designOperationId : undefined,
+                    )}
                     onMoveTo={(target) =>
                       void call('plan.operation.move', {
                         planId: plan.id,
@@ -730,6 +736,7 @@ function OperationRow({
   onMove,
   onSplit,
   onMoveTo,
+  onShowInDesign,
   onDisable,
 }: {
   plan: PlanDTO
@@ -777,6 +784,8 @@ function OperationRow({
   onMoveTo: (setup: SetupDTO) => void
   /** "Disable in this plan" (DF106); absent for an alignment aid or a read-only plan. */
   onDisable?: (() => void) | undefined
+  /** UXP13: opens Design at what the operation cuts; absent without a match. */
+  onShowInDesign: Show
 }): React.JSX.Element {
   const name = planOperationName(plan, op)
   const edges =
@@ -804,7 +813,8 @@ function OperationRow({
   const [opened, setOpened] = useState(open)
   if (open && !opened) setOpened(true)
   const chevron = useChevronPress()
-  const menu: MenuEntry[] = [
+  const showItems = showItem('design', onShowInDesign)
+  const editItems: MenuEntry[] = [
     {
       label: m.operations.moveUpItem,
       icon: <Icon name="arrow-up" />,
@@ -838,9 +848,13 @@ function OperationRow({
           { label: m.operations.disableInPlan, icon: <Icon name="eye-off" />, onSelect: onDisable },
         ] satisfies MenuEntry[])),
   ]
+  // UXP13: a read-only plan's row has the way to Design alone
+  const menu: MenuEntry[] = canMove
+    ? [...showItems, ...(showItems.length > 0 ? ['separator' as const] : []), ...editItems]
+    : showItems
   return (
     <RowMenu
-      enabled={canMove}
+      enabled={menu.length > 0}
       label={m.operations.actions(name)}
       onClose={onMenuClose}
       items={menu}
@@ -848,7 +862,7 @@ function OperationRow({
       <li
         {...reorder.itemProps(index)}
         className={styles['op']}
-        data-row-menu={canMove ? '' : undefined}
+        data-row-menu={menu.length > 0 ? '' : undefined}
         data-selected={selected ? '' : undefined}
         data-aid={op.aid === undefined ? undefined : op.aid.kind}
         data-off={stale === 'offInDesign' ? '' : undefined}

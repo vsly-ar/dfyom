@@ -40,6 +40,7 @@ import {
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
 import type { ClonePathData } from '../../viewport/clone-path'
+import { ShowInPlan } from '../design-plan-link'
 import { CloneRowList, type AxisNames, type MirrorContext } from './CloneRowList'
 import {
   addableFeatures,
@@ -593,7 +594,11 @@ export function ClonesInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={feature.name} itemId={feature.id} />
+      <PanelHeader
+        title={feature.name}
+        itemId={feature.id}
+        actions={<ShowInPlan part={part} id={feature.id} />}
+      />
       <div className={styles['fields']}>
         {summary ? (
           <ErrorMessage
@@ -742,7 +747,11 @@ export function CloneInstanceInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={c.instanceTitle(n, feature.name)} itemId={instanceId(feature.id, n)} />
+      <PanelHeader
+        title={c.instanceTitle(n, feature.name)}
+        itemId={instanceId(feature.id, n)}
+        actions={<ShowInPlan part={part} id={feature.id} />}
+      />
       <div className={styles['fields']}>
         <nav aria-label={f.breadcrumb}>
           <ol className={styles['breadcrumb']}>

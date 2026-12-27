@@ -7,7 +7,7 @@
 // construction surface of the plan's part shows the design inspector's note in the plan copy.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/conventions/ui.md#design-and-plan-controls-v02
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
@@ -59,7 +59,7 @@ async function renderPlan(setup?: (s: PlanSetup, planId: string) => Promise<void
     // v0.7 PW5: the plan copy is a closed accordion of the operation inspector
     return openInspectorGroup(r.user, inspector(), 'Part (plan copy)')
   }
-  return { ...r, s, planId, bridge, nav, inspector, callsOf, rows, facingCopy }
+  return { ...r, shell, s, planId, bridge, nav, inspector, callsOf, rows, facingCopy }
 }
 
 describe('Plan-only edits', () => {
@@ -107,6 +107,53 @@ describe('Plan-only edits', () => {
       ),
     ).toBeInTheDocument()
     expect(within(group).getByLabelText('Depth', { selector: 'input' })).toHaveAttribute('readonly')
+  })
+
+  it('UXP13: Show in Design and Show in Plan select the matching item, from header and row menu', async () => {
+    const t = await renderPlan()
+    await t.facingCopy()
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'Show in Design' }))
+    expect(t.shell.ui.getState()).toMatchObject({ mode: 'design' })
+    expect(t.shell.ui.getState().selection.design).toBe(facingId(t.s))
+    await within(t.inspector()).findByRole('heading', { name: 'Facing 1' })
+
+    // back from another operation: the plan's own operation, not the one left selected there
+    act(() => t.shell.ui.getState().select('design', 'pocket1'))
+    await within(t.inspector()).findByRole('heading', { name: 'Pocket 1' })
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'Show in Plan' }))
+    const pocket = t.s
+      .plan(t.planId)
+      .setups[0]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+    expect(t.shell.ui.getState()).toMatchObject({ mode: 'plan' })
+    expect(t.shell.ui.getState().selection.plan).toBe(pocket.id)
+    await within(t.inspector()).findByRole('heading', { name: 'Pocket 1' })
+    await expectNoAxeViolations()
+
+    fireEvent.contextMenu([...t.rows()].find((b) => b.textContent?.startsWith('Facing 1'))!)
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Show in Design' }))
+    expect(t.shell.ui.getState().selection.design).toBe(facingId(t.s))
+  })
+
+  it('UXP13: no way to Design once the operation is gone there; none to a plan without it', async () => {
+    const t = await renderPlan(async (s, planId) => {
+      await s.toStatus(planId, 'settledDesign')
+      const { partId } = s
+      await s.run('design.operation.remove', { partId, operationId: 'profile1' })
+      await s.run('design.facing.add', { partId, on: 'stock.bottom', depth: '0.5' })
+      await s.run('project.apply', {})
+    })
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
+    await t.user.click([...t.rows()].find((b) => b.textContent?.startsWith('Profile 1'))!)
+    await within(t.inspector()).findByRole('heading', { name: 'Profile 1' })
+    expect(within(t.inspector()).queryByRole('button', { name: 'Show in Design' })).toBeNull()
+
+    const added = t.s.part().operations.at(-1)!
+    act(() => {
+      t.shell.ui.getState().setMode('design')
+      t.shell.ui.getState().select('design', added.id)
+    })
+    await within(t.inspector()).findByRole('heading', { name: added.name })
+    expect(within(t.inspector()).queryByRole('button', { name: 'Show in Plan' })).toBeNull()
   })
 
   it('confirms a rebuild that discards plan-only edits, naming their count', async () => {

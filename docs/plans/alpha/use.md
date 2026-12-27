@@ -401,6 +401,7 @@ sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no
 A plan error that is cured in Design has no link there, although Design has a one-click fix for the same pocket. The plan's copy is read-only in a draft and does not say where to edit.
 Direction: "Show in Design" and "Show in Plan" on every operation and finding, by id, so that it also works from a placed copy later.
 Source: 02, 15.
+Done 2026-12-27: Show in Design and Show in Plan in the header, row menu and finding lists ([ui.md](../../conventions/ui.md#between-design-and-plan-uxp13)).
 
 ### QL4 · QL8 · The selected operation is lost at mode changes and after reopening
 

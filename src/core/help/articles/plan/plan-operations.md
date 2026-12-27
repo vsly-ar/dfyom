@@ -10,6 +10,8 @@ A plan operation is one design operation (or several equal ones) as the plan cut
 
 Each setup lists its operations in machining order: the order the program cuts them. Each row shows the tool and a marker when the operation has findings. Select a row to open its [[plan-tool|tool]], [[feeds-and-speeds|feeds and speeds]] and [[plan-passes|passes]].
 
+**Show in Design**, in the inspector's header and in the row's menu, opens the design operation or feature that a plan operation cuts. **Show in Plan** in Design leads back.
+
 ## Clone groups
 
 A copy made by [[clones]] in Design is cut as its group: the instance's row stands for the whole group, so edit the group's operation to change them all. Equal holes and chamfers share one plan operation in the same way.
@@ -28,7 +30,7 @@ A marked pass is locked. When the design, the stock, the tool or the finishing a
 
 ## Checks
 
-The plan checks each setup and operation: the travel and feed limits of the [[plan-mode#machine|machine]], tools that fit, workholding collisions, [[plan-setups#alignment-points|alignment points]], [[tool-changes#z-reference|Z references]] and more. An error blocks the setup's [[plan-mode#export|export]]; a warning or a note does not. Each finding names what to change.
+The plan checks each setup and operation: the travel and feed limits of the [[plan-mode#machine|machine]], tools that fit, workholding collisions, [[plan-setups#alignment-points|alignment points]], [[tool-changes#z-reference|Z references]] and more. An error blocks the setup's [[plan-mode#export|export]]; a warning or a note does not. Each finding names what to change; **Show in Design** on it opens the operation where its shape is edited.
 
 ## Time by move class
 
