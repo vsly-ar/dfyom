@@ -10,6 +10,7 @@
 import { Ok, type AppResult } from '../../shared/result'
 import { elementPointAt } from './2d/measure'
 import {
+  regionArea,
   arcRadius,
   arcSweep,
   chainBounds,
@@ -17,6 +18,7 @@ import {
   type Bounds2,
   type Loop,
   type Region,
+  type RegionPiece,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from './2d/traps'
@@ -24,7 +26,14 @@ import { translateRegion } from './2d/place'
 import { findRestMaterial, movedPiece, type RestPiece } from './2d/rest-material'
 import { NOTHING_UNCUT, UNCUT_UNKNOWN, uncutOf, type Uncut } from './2d/uncut'
 import type { OperationGeometry, Vec2 } from './model'
-import { ON_EDGE, openReach, openRegion, opensStock, type FaceRect } from './open-sides'
+import {
+  faceRectangle,
+  ON_EDGE,
+  openReach,
+  openRegion,
+  opensStock,
+  type FaceRect,
+} from './open-sides'
 import { pocketRegion, profileChain, shapeOutline } from './outline'
 import { reliefTakes, withoutReliefs } from './relief'
 import { slotSplit } from './slots'
@@ -245,7 +254,9 @@ const openByGeometry = new WeakMap<OperationGeometry, Map<string, ShapeMeasure>>
 
 /**
  * The measures of a pocket with open sides (DF61): the tool enters from beyond the stock edge,
- * so every tool fits (`fits` true, `narrowest` Infinity, as for an outside profile), and the rest
+ * so a tool fits when it fits the closed pocket or clears at least half of some piece from there
+ * (`OPEN_FIT_SHARE`): a step takes any tool, a slot with open ends none wider than itself (FT4).
+ * `narrowest` is the widest tool that fits so (Infinity when any does). The rest
  * material is what the tool leaves of the open region (`openRegion` with `openReach`) inside the
  * stock face, less the slots the slot rule cuts (geometry/slots.ts, H1). Corners on the stock edge or beyond it are dropped (the tool reaches them from
  * outside; DF53's `openCorner` already drops those far enough outside); bounds stay the shape's.
@@ -258,6 +269,7 @@ function openMeasure(
   stock: FaceRect,
 ): ShapeMeasure {
   const restMemo = new Map<number, readonly RestPiece[]>()
+  const fitMemo = new Map<number, boolean>()
   const [cu, cv] = op.shape.center
   // DF911: on a part frame (`face.at`) its rectangle, past which lies the waste
   const [x, y] = face.at ?? [0, 0]
@@ -270,12 +282,41 @@ function openMeasure(
     return Math.min(u, v, face.length - u, face.width - v) > ON_EDGE
   }
   const corners = base.corners.filter(inside)
+  const fits = (r: number): boolean => {
+    const known = fitMemo.get(r)
+    if (known !== undefined) return known
+    return keepUnlessTrapped(
+      port,
+      () => base.fits(r) || clearsOpen(port, pocketRegion(op).region, face, r),
+      (yes) => fitMemo.set(r, yes),
+    )
+  }
+  let narrow: number | undefined
   return {
     ...base,
     corners,
     smallestCornerRadius: corners.reduce((m, c) => Math.min(m, c.radius), Infinity),
-    fits: () => true,
-    narrowest: () => Infinity,
+    fits,
+    narrowest() {
+      if (narrow !== undefined) return narrow
+      return keepUnlessTrapped(
+        port,
+        () => {
+          // a tool as wide as twice the shape that still fits is bounded by no wall
+          const { min, max } = base.bounds
+          let hi = Math.max(max[0] - min[0], max[1] - min[1])
+          if (fits(hi)) return Infinity
+          let lo = base.narrowest() / 2
+          while (hi - lo > NARROWEST_PRECISION / 2) {
+            const mid = (lo + hi) / 2
+            if (fits(mid)) lo = mid
+            else hi = mid
+          }
+          return lo + hi
+        },
+        (n) => (narrow = n),
+      )
+    },
     rest(r: number) {
       const known = restMemo.get(r)
       if (known !== undefined) return known
@@ -302,6 +343,39 @@ function openMeasure(
       )
     },
   }
+}
+
+/** The share of a piece a tool must clear from its open sides to count as fitting it. */
+const OPEN_FIT_SHARE = 0.5
+
+/** Whether a tool of radius `r` clears `OPEN_FIT_SHARE` of some piece of `region` within `face`. */
+function clearsOpen(port: Region2dPort, region: Region, face: FaceRect, r: number): boolean {
+  const rect = faceRectangle(face)
+  const clears = (piece: Region): boolean =>
+    port
+      .intersect(piece, rect)
+      .andThen((own) =>
+        openRegion(port, piece, face, openReach(r, 0))
+          .andThen((open) => port.offset(open, r))
+          .andThen((centres) => port.offset(centres, -r))
+          .andThen((cut) => port.intersect(cut, own))
+          .map((cut) => regionArea(cut) >= OPEN_FIT_SHARE * regionArea(own)),
+      )
+      // a port failure answers at the harmless side
+      .unwrapOr(true)
+  // only a piece that reaches the edge has an open side
+  const [x, y] = face.at ?? [0, 0]
+  const reaches = (p: RegionPiece): boolean => {
+    const b = chainBounds(p.outer.elements)
+    return (
+      b !== undefined &&
+      (b.min[0] < x + ON_EDGE ||
+        b.min[1] < y + ON_EDGE ||
+        b.max[0] > x + face.length - ON_EDGE ||
+        b.max[1] > y + face.width - ON_EDGE)
+    )
+  }
+  return region.pieces.some((p) => reaches(p) && clears({ pieces: [p] }))
 }
 
 /** The widest finishing allowance (mm) a slot Plan may take as one is looked for with (DF164). */

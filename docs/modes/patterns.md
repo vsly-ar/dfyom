@@ -78,7 +78,7 @@ A **pattern** covers an area of a face with many copies of a **cell**, cut as re
 - **`whole`** keeps only cells wholly inside the boundary less the margin. This is the clean, default look, and it leaves no sliver at the edge (cnc-code's inlay made the same choice).
 - **`clip`** cuts the cells with the boundary less the margin through the 2D port's intersection. This is the same operation the split parts use to clip a pocket to a piece ([split-parts.md § Mapping](split-parts.md#mapping-the-source-into-a-piece)). Clipped fragments narrower than the smallest library end mill are dropped and counted in the read-out ("14 slivers dropped"). They would only make rest material.
 - **Keep-outs** (a solid patch for a logo, mounting bosses): a boundary shape with `subtract` items. There is no per-cell skip list in the first version.
-- **Margin 0 at a stock edge** is allowed. Cells there open to the edge, like cnc-code's run-off. With `clip`, the boundary edge becomes a pocket wall, exactly as a pocket that reaches the edge does today.
+- **Margin 0 at a stock edge** is allowed. Cells there open to the edge, like cnc-code's run-off. With `clip`, a cell that crosses the stock edge runs 1 mm past it (`PATTERN_RUN_OUT`) and has no corners there, so a slot longer than the part takes a cutter of its own width (FT4; without the `dfm.shapeOutsideFace` note). It counts as a cell, or as a sliver, by its part inside the stock. A named boundary, `invert`, a fold and a stacked pattern are cut at the edge as before.
 
 ### Stacking
 

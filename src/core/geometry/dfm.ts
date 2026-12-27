@@ -1906,7 +1906,9 @@ function shapePocket(
 ): DfmWarning[] {
   if (m === undefined) return []
   // EB3c: an edge break's corner pocket is open into the air by design
-  const out = op.stockCorner === undefined ? outsideFace(op, stock, m.bounds) : []
+  // (and a pattern's cells run past the stock edge, FT4)
+  const out =
+    op.stockCorner === undefined && op.runsOut !== true ? outsideFace(op, stock, m.bounds) : []
   if (lib.minEndMill !== undefined && !m.fits(lib.minEndMill / 2 - FIT_SLACK)) {
     const size = m.narrowest()
     out.push(

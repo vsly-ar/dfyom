@@ -103,10 +103,14 @@ async function heatsink(opts: { flutes?: string; fin?: number } = {}) {
 describe('heatsink presets H1 exit', () => {
   it("the user's straight fins: 11 slots, open ends, 8 800 mm³, one pass per level, golden, machine", async () => {
     const { s, svc, out, layout, after } = await heatsink()
-    expect(after).toEqual([])
+    // 10 deep in 2 mm slots: true, as on the radial fins, though their ends are open (FT4)
+    expect(after.map((w) => w.code)).toEqual(['dfm.pocketDeepNarrow'])
+    expect(after[0]!.params).toMatchObject({ depth: 10, narrowest: expect.closeTo(2, 2) })
     expect(layout).toMatchObject({ slots: 11, fins: 12, wall: 1.5, ratio: 6.7, base: 4 })
     expect(out.cells).toBe(11)
-    expect(out.warnings.filter((w) => w.severity === 'warning')).toEqual([])
+    expect(out.warnings.filter((w) => w.severity === 'warning').map((w) => w.code)).toEqual([
+      'dfm.pocketDeepNarrow',
+    ])
 
     // removed volume 11 × 2 × 40 × 10 = 8 800 mm³; the slots run out of both ends
     const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))

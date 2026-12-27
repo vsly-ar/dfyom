@@ -249,6 +249,11 @@ export type OperationGeometry = FacePlacement &
          * Doc: docs/modes/patterns.md#custom-shapes-df1365
          */
         readonly cells?: true
+        /**
+         * FT4: a pattern whose cells run past the stock edge by design (no `dfm.shapeOutsideFace`).
+         * Doc: docs/modes/patterns.md#boundary-and-clipping
+         */
+        readonly runsOut?: true
         /** DF108: a roughing pocket (no removal of its own, no finishing ring). */
         readonly roughing?: true
         /** DF122: a roughing pocket's owner pocket (`dfm.roughingNoGain` compares their tools). */

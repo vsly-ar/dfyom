@@ -110,6 +110,7 @@ import {
   type SurfaceEntry,
   ofShapeCells,
 } from './surfaces'
+import { runsPastStock } from './pattern/layout'
 import { shapeCentre } from './anchor'
 import { CLONES_ID, EDGE_BREAK_ID, instanceOf, ownerOf, stepOf } from './feature'
 import { slopeHinge, userPlaneFrame } from './plane'
@@ -583,6 +584,9 @@ function operationGeometry(
           ? { letters: true as const }
           : {}),
         ...(ofShapeCells(op.shape, shapes) ? { cells: true as const } : {}),
+        ...(op.shape.kind === 'named' && runsPastStock(shapes?.get(op.shape.shapeId)?.pattern)
+          ? { runsOut: true as const }
+          : {}),
         ...(op.roughing === true ? { roughing: true as const } : {}),
         ...(roughingOwnerId(op) === undefined ? {} : { roughingOf: roughingOwnerId(op)! }),
         // DF180: a hex recess's main tool (any Clones instance of it too)

@@ -162,6 +162,7 @@ Done 2026-12-26: the cause was the groove's solid, not the waste filter: a strok
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
 Cells are clipped at the stock edge, and the planner then looks for a tool that fits the clipped corners, although the ends are open air. Export is refused. This hits heatsink fins, the natural use of a pattern. Let cells run past a stock edge like an open pocket side. `src/core/design/pattern/layout.ts` · 09
+Done 2026-12-26: a cell runs 1 mm past the stock edge without corners ([boundary and clipping](../../modes/patterns.md#boundary-and-clipping)). With the corners gone, an open-ended slot also accepted a cutter wider than itself; the width is checked now ([open sides](../../modes/plan-v0.3.md#open-sides-df61)).
 
 ### FT5 · An engraved pattern without lines makes the whole part fail to evaluate
 
