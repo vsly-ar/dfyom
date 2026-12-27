@@ -67,6 +67,8 @@ export interface MaterialStanding {
   /** The most material above the designed floor (mm) and where (WCS; z the material's top). */
   readonly height: number
   readonly at: readonly [number, number, number]
+  /** DF1485 `valley`: deeper than `height` at an end of the line; the same place when only there. */
+  readonly end?: { readonly height: number; readonly at: readonly [number, number, number] }
   /** How much of it is more than the pass may leave (mm). */
   readonly excess: number
   /** The area of the largest standing patch (mm²) and its box (WCS). */

@@ -3169,7 +3169,17 @@ export function findingText(
       // SL10: how deep the slope finish cuts into the fin of a valley
       if (w.rule === 'valleyCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
-        return `The slope finish cuts up to ${mm('height')} deep into the fin where two floors meet, over ${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}: ${mm('excess')} more than one stepdown. Lower its feed rate, or clear these slopes with a smaller tool.`
+        const more = `${mm('excess')} more than one stepdown.`
+        const fix = 'Lower its feed rate, or clear these slopes with a smaller tool.'
+        // DF1485: the post the clearing leaves where the line ends is small and the deepest cut
+        const end = `X ${mm('endX')} Y ${mm('endY')}`
+        if (p['endHeight'] === p['height'])
+          return `The slope finish cuts up to ${mm('height')} deep into the fin at an end of the line where two floors meet, at ${end}: ${more} ${fix}`
+        const deeper =
+          p['endHeight'] === undefined
+            ? ''
+            : ` At an end of that line, ${end}, it cuts up to ${mm('endHeight')} deep.`
+        return `The slope finish cuts up to ${mm('height')} deep into the fin where two floors meet, over ${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}: ${more}${deeper} ${fix}`
       }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {

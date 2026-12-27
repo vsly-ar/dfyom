@@ -58,11 +58,12 @@ async function plan(kind: 'facing' | 'pocket', slopes: readonly Slope[]) {
   const found = (rule: string) => t.warnings().filter((w) => w.rule === rule)
   /**
    * The program swept: what it leaves, and the most one move of the ball takes off at half length
-   * (v 20…30, clear of the ends of the line).
+   * (v 20…30, clear of the ends of the line) and within 2 mm of an end (`ends`).
    */
   const swept = () => {
     const f = new Field(0.2, [80, 50])
     let bite = 0
+    let ends = 0
     for (const i of inputs) {
       const { cutter } = t.toolpath(i.planOperationId)
       const tp = toolpaths.get(i.inputHash)!
@@ -80,9 +81,13 @@ async function plan(kind: 'facing' | 'pocket', slopes: readonly Slope[]) {
           if (m.kind === 'rapid') continue
           for (let k = 100 * f.n[0]; k < 150 * f.n[0]; k++)
             bite = Math.max(bite, before[k]! - f.z[k]!)
+          for (let k = 0; k < 10 * f.n[0]; k++) {
+            const far = before.length - 1 - k
+            ends = Math.max(ends, before[k]! - f.z[k]!, before[far]! - f.z[far]!)
+          }
         }
     }
-    return { left: f, bite }
+    return { left: f, bite, ends }
   }
   return { ...t, inputs, found, swept }
 }
@@ -113,6 +118,31 @@ describe('the valley of two slopes (SL10)', () => {
     expect(p['sizeY']).toBeGreaterThan(45)
   }, 120_000)
 
+  it('the post at the ends of the line is told with its depth and place (DF1485)', async () => {
+    // at the line's ends only (15° and 20°), and deeper there than along the line (35°)
+    for (const [angle, length, along] of [
+      ['15', 40, 0],
+      ['20', 30, 0],
+      ['35', 24, 2],
+    ] as const) {
+      const t = await plan('facing', [
+        { at: [40 - length / 2, 25, length, 50], hinge: 'uMin', angle },
+        { at: [40 + length / 2, 25, length, 50], hinge: 'uMax', angle },
+      ])
+      const { ends } = t.swept()
+      expect(ends).toBeGreaterThan(5)
+      const found = t.found('valleyCut')
+      expect(found).toHaveLength(1)
+      const p = found[0]!.params as Record<string, number>
+      expect(Math.abs(p['endHeight']! - ends)).toBeLessThan(1)
+      expect(Math.abs(p['endX']! - 40)).toBeLessThan(3)
+      expect(Math.min(p['endY']!, 50 - p['endY']!)).toBeLessThan(3)
+      if (along === 0) expect(p['height']).toBe(p['endHeight'])
+      else expect(p['height']).toBeLessThan(p['endHeight']! - 5)
+      expect(found[0]!.message).toMatch(/at an end of the line/)
+    }
+  }, 120_000)
+
   it('two pockets: the fin that stays is told with its height and place (DF1115)', async () => {
     const t = await plan('pocket', [
       { at: [25, 25, 30, 30], hinge: 'uMin', depth: '1' },
@@ -130,8 +160,8 @@ describe('the valley of two slopes (SL10)', () => {
   }, 120_000)
 
   it('a ridge, a shallow valley cut by the step, and one slope alone say nothing', async () => {
-    const half = { at: [20, 25, 40, 50], hinge: 'uMin' } as const
-    const other = { at: [60, 25, 40, 50], hinge: 'uMax' } as const
+    const half = { at: [20, 25, 40, 50], hinge: 'uMin', angle: '3' } as const
+    const other = { at: [60, 25, 40, 50], hinge: 'uMax', angle: '3' } as const
     for (const slopes of [
       [
         { ...half, hinge: 'uMax' },

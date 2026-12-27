@@ -435,6 +435,23 @@ describe('plan findings of one cause (DF300)', () => {
     )
     const stays = { ...mark({ noWaste: 1 }), code: 'plan.tiling' as const, rule: 'markOnPart' }
     expect(findingTitle(stays)).toBe('Mark on the part · no waste')
+    // DF1485: the end of a valley, deeper than along its line, and alone
+    const valley = (more: object): PlanWarning => ({
+      code: 'plan.check',
+      severity: 'warning',
+      rule: 'valleyCut',
+      message: '',
+      planOperationId: 'op1',
+      params: { height: 2.7, excess: 0.1, sizeX: 3, sizeY: 50, x: 38, y: 10, ...more },
+    })
+    const end = { endHeight: 13.2, endX: 39, endY: 1 }
+    expect(findingText(valley({}), 'mm')).not.toMatch(/end of/)
+    expect(findingText(valley(end), 'mm')).toMatch(
+      /two floors meet, over .* At an end of that line, X 39.00 mm Y 1.00 mm, it cuts up to 13.20 mm deep\./,
+    )
+    expect(findingText(valley({ ...end, height: 13.2 }), 'mm')).toMatch(
+      /13.20 mm deep into the fin at an end of the line where two floors meet, at X 39.00 mm/,
+    )
     // DF1439: a facing of the plane, in the design, before what stands on it
     const PLANE = { planeName: 'Bevel', facePlane: 'plane1', faceBefore: 'line1' }
     const cone: PlanWarning = {
