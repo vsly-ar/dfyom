@@ -199,6 +199,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1515](backlog/plan.md#df1515) · S3 · Plan · later · Plan has its own copy of the held-toolpaths logic
 
+- [DF1538](backlog/plan.md#df1538) · S4 · Plan · alpha 5 · A roughing pass without a tool shows the operation's tool in the drawing
+
+- [DF1539](backlog/plan.md#df1539) · S3 · Plan · alpha 5 · Suggested drill values do not get slower in deep holes
+
+- [DF1540](backlog/plan.md#df1540) · S4 · Plan · later · HSS end mills have no feeds data
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -458,6 +464,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1536](backlog/app.md#df1536) · S2 · App · alpha 5 · A tool changed in DFYSM is not known in DFYOM, and the other way round
 
 - [DF1537](backlog/app.md#df1537) · S3 · App · alpha 5 · The Library window may stop answering while a preset is typed
+
+- [DF1541](backlog/app.md#df1541) · S4 · App · later · Two unit tests time out on a busy machine
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

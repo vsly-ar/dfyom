@@ -182,6 +182,18 @@ Mostly done 2026-12-27 (f73df4839): a profile or pocket is selected in 0.3 to 0.
 
 It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
 
+### DF1538
+
+The title block of the Drawing names the operation's own tool ("Flat 6") while the pass has none. Found with UXP5 (2026-12-27).
+
+### DF1539
+
+The [drill data](../../architecture/feeds-speeds.md#drills-uxp1) counts for holes up to about 4 diameters; its source halves speed and feed beyond that, but the calculator does not know the depth. Pecking (over 3 diameters) helps with the chips only. Found with UXP1 (2026-12-27).
+
+### DF1540
+
+They still need entered values or a preset (`feeds.noData`); drills got data with UXP1 (2026-12-27).
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

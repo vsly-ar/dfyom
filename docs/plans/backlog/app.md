@@ -150,6 +150,10 @@ Found with DFYSM, 2026-12-27: each app keeps its own record of the [tool in the 
 
 Seen once in CI, 2026-12-27 (run 52090583148, first attempt, `golden-path-v0.3.e2e.ts`): after a new preset got its material and the spindle speed was confirmed with Enter, the Feed rate field was not found for 30 s; no page error was logged. The rerun and 24 local repeats of that step passed (12 of them on two cores). Not known: whether the window hung or the row was missing. Next: make the test record a page stack or a snapshot when a field is not found, repeat the step under CPU limits, and read what Enter in a preset cell sets off (value committed, popups closing, layout measured).
 
+### DF1541
+
+`left-out` and `outline-rings` reach their 15 s limit under heavy load; both pass alone. Make them smaller rather than raising the limit. Found 2026-12-27.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals
