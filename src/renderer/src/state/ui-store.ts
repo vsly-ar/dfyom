@@ -214,6 +214,15 @@ export interface UiState {
   readonly selection: Readonly<Record<AppMode, string | null>>
   /** Selects one item (or none); in design it replaces a multi-selection (`designMulti`). */
   select(mode: AppMode, id: string | null): void
+  /** QL4: the item the mode switch selected by itself; any selection made since clears it. */
+  readonly carried: string | null
+  /** Selects what the mode switch takes along. */
+  carry(mode: AppMode, id: string): void
+  /**
+   * A click on an operation's row: selects it, or deselects the selected one. A carried selection
+   * stays at the first click: the user means to choose it.
+   */
+  rowSelection(mode: AppMode, id: string): string | null
   /**
    * The Design navigator's multi-selection (DF135, ui.md § Multi-select in the Design navigator):
    * two or more top-level rows in design order and the anchor of Shift ranges; `selection.design`
@@ -503,7 +512,7 @@ export interface ReferencePreview {
 export type UiStore = StoreApi<UiState>
 
 export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiStore {
-  return createStore<UiState>()((set) => ({
+  return createStore<UiState>()((set, get) => ({
     mode: initial.mode ?? 'design',
     setMode: (mode) => set({ mode }),
     settingsOpen: false,
@@ -550,8 +559,18 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     stockOfferedFor: null,
     markStockOffered: (stockOfferedFor) => set({ stockOfferedFor }),
     selection: { design: null, plan: null, run: null },
+    carried: null,
+    carry: (mode, id) => {
+      get().select(mode, id)
+      set({ carried: id })
+    },
+    rowSelection: (mode, id) => {
+      const { selection, carried } = get()
+      return selection[mode] === id && carried !== id ? null : id
+    },
     select: (mode, id) =>
       set((s) => ({
+        carried: null,
         selection: { ...s.selection, [mode]: id },
         ...(mode === 'design' ? { designMulti: null } : {}),
         // EB4: selecting an item ends the Edges filter
