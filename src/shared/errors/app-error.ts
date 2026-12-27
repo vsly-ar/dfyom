@@ -97,7 +97,7 @@ export class AppError extends Error {
           ? { name: c.name, message: c.message }
           : c === undefined
             ? undefined
-            : { name: typeof c, message: String(c) }
+            : thrownValue(c)
     return {
       code: this.code,
       message: this.message,
@@ -122,6 +122,21 @@ export class AppError extends Error {
     if (d.stack !== undefined) e.stack = d.stack
     return e
   }
+}
+
+/** A thrown value that is no `Error` (another realm's error, a library's object), in words. */
+function thrownValue(c: unknown): { name: string; message: string } {
+  if (typeof c !== 'object' || c === null) return { name: typeof c, message: String(c) }
+  const { name, message } = c as { name?: unknown; message?: unknown }
+  const known = typeof message === 'string' && message !== ''
+  let text = known ? message : ''
+  if (!known)
+    try {
+      text = JSON.stringify(c)
+    } catch {
+      text = String(c)
+    }
+  return { name: typeof name === 'string' && name !== '' ? name : 'object', message: text }
 }
 
 /** `AppErrorData` without `stack`, at every level of `cause`. */

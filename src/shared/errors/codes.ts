@@ -152,6 +152,14 @@ export const ERROR_CODES = {
     userMessage: 'The part geometry could not be computed. This is a bug.',
     retryable: false,
   },
+  // PF9: a compare with nothing to compare (docs/modes/reference-tools.md#implementation-p4)
+  'reference.unmeasured': {
+    severity: 'error',
+    title: 'Model not measured',
+    userMessage:
+      'The model could not be measured: it has holes or no volume, or lies outside the stock. Check where it lies, or repair it and import it again.',
+    retryable: false,
+  },
   // Design (task 2.5): docs/modes/design.md#commands-and-queries-v01
   'design.referenced': {
     severity: 'warn',

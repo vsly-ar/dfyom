@@ -48,6 +48,7 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'persist.recovery': EXIT.other,
   'external.failure': EXIT.other,
   'geometry.evaluation': EXIT.other,
+  'reference.unmeasured': EXIT.other,
   'design.referenced': EXIT.other,
   'design.featureOwned': EXIT.other,
   'machine.connection': EXIT.other,
