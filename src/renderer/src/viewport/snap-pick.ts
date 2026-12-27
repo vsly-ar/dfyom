@@ -12,6 +12,7 @@
 // own edges take the place of its triangles' vertices, and the hovered one comes with its points
 // (`edge-hover.ts`).
 // Doc: docs/conventions/ui.md#snap-and-measure
+import { barRing } from './mesh'
 import type { RootState } from '@react-three/fiber'
 import {
   Mesh,
@@ -80,6 +81,8 @@ export function edgeMidpoints(b: Box): Vec3[] {
 
 /** Corners of a box. */
 export function boxCorners(b: Box): Vec3[] {
+  // DF1532: a round bar has none: where its end circles touch the box
+  if (b.bar === true) return [b.min[0], b.max[0]].flatMap((x) => barRing(b, x, 4).slice(0, 4))
   const out: Vec3[] = []
   for (const x of [b.min[0], b.max[0]])
     for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) out.push([x, y, z])

@@ -2,6 +2,7 @@
 // in canonical numbers, the ghost's matrix (R2's placed-box convention), the live warnings and the
 // unit guess. Commands do the checking; this only builds what the UI shows.
 // Doc: docs/modes/reference-model.md#display, #placement-math-task-r2
+import { stockGeometry } from '../../../../core/library/stock'
 import {
   exceedsStock,
   fitAreaOf,
@@ -69,9 +70,7 @@ export function referencePlacement(ref: ReferenceDTO): Placement | undefined {
 /** The part's stock size (mm), if the part loads. */
 export function stockSizeOf(part: DesignPart): StockSize | undefined {
   const s = part.loaded?.stock
-  return s === undefined
-    ? undefined
-    : { length: s.length.canonical, width: s.width.canonical, thickness: s.thickness.canonical }
+  return s === undefined ? undefined : stockGeometry(s)
 }
 
 /** The placed bounding box (mm, part frame), if the record loads. */

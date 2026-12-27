@@ -11,6 +11,8 @@
 // selected step, or before the item something is picked for (DF1126, useDesignStep.ts).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
+import { stockGeometry } from '../../../../core/library/stock'
+import { stockBox } from '../../viewport/mesh'
 import { useCallback, useEffect, useMemo } from 'react'
 import { isDisabled, operationOfSurface } from '../../../../core/design/disabled'
 import { partGeometryInput } from '../../../../core/design/load'
@@ -221,12 +223,7 @@ export function useDesignScene(active: boolean): SceneProps {
 
   const stock = useMemo(() => {
     const s = part?.loaded?.stock
-    return s === undefined
-      ? null
-      : {
-          min: [0, 0, -s.thickness.canonical] as const,
-          max: [s.length.canonical, s.width.canonical, 0] as const,
-        }
+    return s === undefined ? null : stockBox(s)
   }, [part])
 
   // PF2: a framed part's frame: outlined, the waste tinted; handles while the part itself is
@@ -261,7 +258,7 @@ export function useDesignScene(active: boolean): SceneProps {
     const L = st.length.canonical
     const W = st.width.canonical
     return {
-      stock: { length: L, width: W, thickness: st.thickness.canonical },
+      stock: stockGeometry(st),
       rect,
       ...(framePart.neighbours === undefined
         ? {}

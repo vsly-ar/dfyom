@@ -1,6 +1,8 @@
 // Evaluated part mesh → render buffers, and raycast face → surface id. Pure (no three.js), so it
 // is unit-tested in Node. Doc: docs/architecture/geometry.md#worker-and-renderer,
 // docs/conventions/ui.md#selection-and-picking
+import { isBar } from '../../../core/geometry/stock-shape'
+import { stockGeometry, type Stock } from '../../../core/library/stock'
 import type { PartEvaluation } from '../../../core/geometry/evaluate'
 import type { SurfaceId } from '../../../core/geometry/model'
 
@@ -33,6 +35,27 @@ export function loopSegments<P>(loops: readonly (readonly P[] & { readonly open?
 export interface Box {
   readonly min: Vec3
   readonly max: Vec3
+  /** DF1532: a round bar along X fills it, not a block. */
+  readonly bar?: true
+}
+
+/** The stock's box in the part frame, with its shape. */
+export function stockBox(stock: Stock): Box {
+  const s = stockGeometry(stock)
+  return {
+    min: [0, 0, -s.thickness],
+    max: [s.length, s.width, 0],
+    ...(isBar(s) ? { bar: true } : {}),
+  }
+}
+
+/** A bar's end circle at `x` as points (first = last), from the crown. */
+export function barRing(b: Box, x: number, segments = 48): Vec3[] {
+  const r = (b.max[1] - b.min[1]) / 2
+  return Array.from({ length: segments + 1 }, (_, k): Vec3 => {
+    const a = (2 * Math.PI * k) / segments
+    return [x, b.min[1] + r + r * Math.sin(a), b.max[2] - r + r * Math.cos(a)]
+  })
 }
 
 /** A surface under the pointer, with the operation (or `stock`) that owns it. */

@@ -281,6 +281,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'design.split': (p, L, name) => splitText(p, L, name),
   // part frame PF1 (proposal-stock-and-part.md#implementation-pf1)
   'dfm.partOutsideStock': () => 'The part frame reaches outside the stock. Move or resize it.',
+  // DF1532 (docs/architecture/library.md#shape-df1532)
+  'dfm.outsideBar': (p, L) =>
+    `The part’s long edges lie up to ${L(p['depth'])} outside the bar and would come out round. Face top and bottom deeper, or make the part narrower.`,
   'dfm.outsidePart': () =>
     'This cut lies partly outside the part frame. Move it, or resize the frame.',
   'dfm.outlineMismatch': (p, L) =>
@@ -846,6 +849,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.patternTallWeb': 'Tall web',
   'design.split': 'Near a split',
   'dfm.partOutsideStock': 'Part outside the stock',
+  'dfm.outsideBar': 'Part outside the bar',
   'dfm.outsidePart': 'Cut outside the part',
   'dfm.outlineMismatch': 'Outline does not match the part',
   'dfm.notCutFree': 'Part not cut free',

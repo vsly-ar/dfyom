@@ -4,6 +4,8 @@
 // (plan-highlight.ts; DF146: one copy of a group); DF1125: at the selected step (usePlanStep.ts). DF919: a plan of several parts
 // outlines each part it cuts, and every plan the parts on its shared stock it leaves out.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
+import { stockGeometry } from '../../../../core/library/stock'
+import { stockBox } from '../../viewport/mesh'
 import { useCallback, useMemo } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
 import type { PartGeometryInput } from '../../../../core/geometry/model'
@@ -113,11 +115,7 @@ export function planFrameView(doc: ProjectDoc, plan: PlanDTO): PartFrameView | n
     (frames?.neighbours === undefined || s === undefined ? undefined : wholeStock(s))
   if (rect === undefined || s === undefined) return null
   return {
-    stock: {
-      length: s.length.canonical,
-      width: s.width.canonical,
-      thickness: s.thickness.canonical,
-    },
+    stock: stockGeometry(s),
     rect,
     ...(frames?.planned === undefined ? {} : { planned: frames.planned }),
     ...(frames?.neighbours === undefined ? {} : { neighbours: frames.neighbours }),
@@ -151,13 +149,7 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
     const edited = editedOperations(plan)
     return {
       partFrame: planFrameView(doc, plan),
-      stock:
-        s === undefined
-          ? null
-          : {
-              min: [0, 0, -s.thickness.canonical] as const,
-              max: [s.length.canonical, s.width.canonical, 0] as const,
-            },
+      stock: s === undefined ? null : stockBox(s),
       tinted: edited.size === 0 ? null : edited,
       outlineOnly: outlineOnlyOperations(plan.design.part),
     }

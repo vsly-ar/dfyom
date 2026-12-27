@@ -7,6 +7,8 @@
 // Doc: docs/conventions/ui.md#evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02; docs/modes/design-v0.2.md#face-frame;
 // docs/modes/design-v0.3.md#placing-a-shape-on-a-face
+import { stockGeometry } from '../../../../core/library/stock'
+import { isBar } from '../../../../core/geometry/stock-shape'
 import { shapeCentre } from '../../../../core/design/anchor'
 import {
   CENTRE_ANCHOR,
@@ -208,11 +210,7 @@ function rectangleLoop(x0: number, y0: number, x1: number, y1: number, w: number
   ]
 }
 
-export const stockSize = (stock: Stock): StockSize => ({
-  length: stock.length.canonical,
-  width: stock.width.canonical,
-  thickness: stock.thickness.canonical,
-})
+export const stockSize = (stock: Stock): StockSize => stockGeometry(stock)
 
 /** The face an operation starts from. */
 export interface OperationFace {
@@ -631,6 +629,8 @@ const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>
  * the thickness, lifted a hair off both faces meeting there (diagonally into the air). Part frame.
  */
 export function stockCornerLines(stock: Stock, table: SurfaceTable): OutlineLoop[] {
+  // DF1532: a round bar has no such corners
+  if (isBar(stockGeometry(stock))) return []
   const f = surfaceFace('stock.top', stock, table, true)
   const o = STOCK_LINE_LIFT
   const L = f.local.length

@@ -1,6 +1,7 @@
 // The three.js scene inside the viewport canvas: part mesh coloured per surface, feature edges,
 // selection outline, stock outline, grid, axes, lights and camera controls. Everything it shows
 // comes from props; it computes no geometry (ADR 0010). Doc: docs/conventions/ui.md#selection-and-picking
+import { barRing } from './mesh'
 import { CameraControls, CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import {
@@ -707,9 +708,20 @@ function boxEdges(b: Box): [number, number, number][] {
   ]
 }
 
+/** DF1532: a round bar's end circles and the four lines it shares with its box. */
+function barEdges(b: Box): [number, number, number][] {
+  const [lo, hi] = [barRing(b, b.min[0]), barRing(b, b.max[0])]
+  const quarter = (lo.length - 1) / 4
+  const out: [number, number, number][] = []
+  const push = (p: Vec3, q: Vec3) => out.push([p[0], p[1], p[2]], [q[0], q[1], q[2]])
+  for (const ring of [lo, hi]) for (let k = 1; k < ring.length; k++) push(ring[k - 1]!, ring[k]!)
+  for (let k = 0; k < 4; k++) push(lo[k * quarter]!, hi[k * quarter]!)
+  return out
+}
+
 /** The stock as a dashed outline (design system: `.s-stock`). */
 function StockOutline({ box, colour: c }: { box: Box; colour: Rgb }): React.JSX.Element {
-  const points = useMemo(() => boxEdges(box), [box])
+  const points = useMemo(() => (box.bar === true ? barEdges(box) : boxEdges(box)), [box])
   return (
     <Line
       points={points}

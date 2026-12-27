@@ -10,8 +10,9 @@
  *
  * Pure, headless.
  */
+import { isBar, seedRawSurface } from '../geometry/stock-shape'
 import { Ok, type AppResult } from '../../shared/result'
-import { localStock, type Direction } from '../geometry/face'
+import { localStock, type Direction, type StockSize } from '../geometry/face'
 import type { ArcMove, LineMove, Move, Toolpath, ToolpathTool, Vec3 } from '../toolpath/model'
 import {
   CutGrid,
@@ -181,6 +182,18 @@ class FaceGrid {
   }
 }
 
+/** The raw stock from a face: what a cut may remove there (a round bar's own depth, DF1532). */
+function rawFaceGrid(d: Direction, stock: StockSize, cell: number): CutGrid {
+  const local = localStock(d, stock)
+  if (!isBar(stock)) return new CutGrid(local.length, local.width, cell)
+  const [nu, nv] = cutGridSize(local.length, local.width, cell)
+  const h = new Float64Array(nu * nv)
+  seedRawSurface(d, stock, { nu, nv, cell, ou: 0, ov: 0 }, h)
+  // the far side mirrors the near one; beside the bar's end face nothing stands
+  const opposite = Float32Array.from(h, (v) => local.thickness + (d[1] === 'x' ? 0 : v))
+  return new CutGrid(local.length, local.width, cell, { h, opposite })
+}
+
 const NO_TALLY: Tally = { air: NO_AIR_FEED, seconds: 0, t: 0, rt: 0, rrt: 0 }
 
 /** `before` with a toolpath cut into `grid` and measured move by move. */
@@ -242,9 +255,8 @@ export function stockMetrics(
   const faceOf = (d: Direction) => {
     let g = faces.get(d)
     if (g === undefined) {
-      const local = localStock(d, stock)
       const key = new ContentHash().string(uncut).string(d).digest()
-      g = new FaceGrid(key, () => Ok(new CutGrid(local.length, local.width, cell)), opts.kept)
+      g = new FaceGrid(key, () => Ok(rawFaceGrid(d, stock, cell)), opts.kept)
       faces.set(d, g)
     }
     return g

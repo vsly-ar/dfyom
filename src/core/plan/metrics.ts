@@ -10,6 +10,7 @@
  *
  * Headless.
  */
+import { stockVolume } from '../geometry/stock-shape'
 import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
@@ -363,9 +364,7 @@ export function assembleMetrics(
     }
   const sum = program.length > 0 ? sumPathMetrics(program) : passesMetrics([] as Pass[])
   const designRemoves =
-    sources.partVolume === undefined
-      ? undefined
-      : stock.length * stock.width * stock.thickness - sources.partVolume
+    sources.partVolume === undefined ? undefined : stockVolume(stock) - sources.partVolume
   const leftover =
     ready === undefined || sources.partVolume === undefined
       ? null

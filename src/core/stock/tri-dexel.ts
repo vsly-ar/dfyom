@@ -17,6 +17,7 @@
  *
  * Pure, headless.
  */
+import { isBar } from '../geometry/stock-shape'
 import { Ok, type AppResult } from '../../shared/result'
 import { DIRECTIONS, type Direction } from '../geometry/face'
 import type { Move, Vec3 } from '../toolpath/model'
@@ -524,7 +525,7 @@ export class TriDexel implements StockModel {
     if (f === undefined) return undefined
     const face = f.faceOf(d)
     const g = face.grid
-    const raw = !f.used.includes(d) && !f.carved
+    const raw = !isBar(this.stock) && !f.used.includes(d) && !f.carved
     const h = new Float32Array(g.nu * g.nv)
     if (!raw)
       for (let k = 0; k < f.nu * f.nv; k++) {

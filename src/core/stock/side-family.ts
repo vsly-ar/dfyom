@@ -10,6 +10,7 @@
  *
  * Pure, headless.
  */
+import { seedRawSurface } from '../geometry/stock-shape'
 import { localStock, type Direction } from '../geometry/face'
 import type { Move } from '../toolpath/model'
 import { CutGrid, cutGridSize } from '../toolpath/simulate'
@@ -66,6 +67,8 @@ export class SideFamily implements CrossTarget {
     this.minus = this.face(`-${axis}`)
     if (this.plus.grid.nu * this.plus.grid.nv !== n) throw new Error('side family grid mismatch')
     this.pool = new IntervalPool(n, 0, this.size)
+    // DF1532: a round bar's rays start and end at its surface; those beside it are empty
+    for (const f of [this.plus, this.minus]) seedRawSurface(f.direction, stock, f.grid, f.grid.h)
   }
 
   private faceCells(d: Direction): number {

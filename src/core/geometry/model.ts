@@ -1100,6 +1100,7 @@ export const DFM_WARNING_CODES = [
   // part frame PF1 (`operation` = the part id, except outsidePart's and outlineMismatch's):
   // docs/plans/proposal-stock-and-part.md#implementation-pf1
   'dfm.partOutsideStock',
+  'dfm.outsideBar',
   'dfm.outsidePart',
   'dfm.outlineMismatch',
   'dfm.notCutFree',

@@ -171,6 +171,7 @@ export class ColumnMap {
     if (start === undefined) {
       this.top.fill(this.stock.thickness)
       this.under.fill(0)
+      this.model.layRaw()
     } else {
       this.top.set(start.top)
       this.under.set(start.under)

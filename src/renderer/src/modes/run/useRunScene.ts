@@ -30,6 +30,7 @@
 // docs/modes/plan-v0.2.md#the-setup-as-it-sits-on-the-machine-df560).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
+import { stockGeometry } from '../../../../core/library/stock'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { AppMode } from '../../../../core/modes'
@@ -511,11 +512,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
     const loaded = loadPlanDTO(plan, units, 'run fixture')
     if (loaded.isErr()) return {}
     const s = loaded.unwrap().stock
-    const size = {
-      length: s.length.canonical,
-      width: s.width.canonical,
-      thickness: s.thickness.canonical,
-    }
+    const size = stockGeometry(s)
     return {
       fixture:
         setup.plane === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, size),

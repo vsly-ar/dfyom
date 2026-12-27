@@ -3,9 +3,11 @@
  * (DF95). `dfm.partOutsideStock` (the frame leaves the stock), `dfm.outsidePart` (an operation's
  * outline lies partly outside the frame), `dfm.outlineMismatch` (the one outline is a rectangle
  * other than the frame, alpha UXD-05) and `dfm.notCutFree` (info: nothing cuts the part free
- * of a larger stock). A part without a frame has none.
+ * of a larger stock), `dfm.outsideBar` (its long edges lie outside a round bar, DF1532). A part
+ * without a frame has none.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf1
  */
+import { barDrop, isBar } from '../geometry/stock-shape'
 import { line, regionArea, type Loop } from '../geometry/2d/model'
 import { boxAbove } from '../geometry/plane'
 import { shapeOutline } from '../geometry/outline'
@@ -50,6 +52,35 @@ function borderOutline(ops: readonly Operation[], input: PartGeometryInput): str
 }
 
 /**
+ * DF1532: how far (mm, along Z) the corners of the part's section lie outside the round bar: its
+ * frame across the bar, between the floors its top and bottom are faced to. 0 when all lie inside,
+ * and for a part as wide as the bar: it keeps the round.
+ * Doc: docs/architecture/library.md#shape-df1532
+ */
+function outsideBar(framed: Part, input: PartGeometryInput, y0: number, y1: number): number {
+  const R = input.stock.width / 2
+  if (y0 <= EPS && y1 >= 2 * R - EPS) return 0
+  // (a whole-face facing reaches the part frame only: its geometry has a region there)
+  const whole = new Set(
+    framed.operations.flatMap((o) => (o.kind === 'facing' && o.region === undefined ? [o.id] : [])),
+  )
+  const faced = (d: Direction): number =>
+    Math.max(
+      0,
+      ...input.operations.map((g) =>
+        g.kind === 'facing' &&
+        whole.has(g.id) &&
+        g.plane === undefined &&
+        (g.direction ?? '+z') === d
+          ? g.depth
+          : 0,
+      ),
+    )
+  const drop = Math.max(barDrop(R, y0 - R), barDrop(R, y1 - R))
+  return Math.max(0, drop - Math.min(faced('+z'), faced('-z')))
+}
+
+/**
  * `framed`: the part with its frame (the stored positions); `workpiece`: its operations in stock
  * coordinates, `input` their geometry (workpiece.ts).
  */
@@ -77,6 +108,16 @@ export function frameFindings(
       operation: framed.id,
       parameter: 'frame',
       params: { ...size, stockLength: L, stockWidth: W },
+    })
+  const missing = isBar(input.stock) ? outsideBar(framed, input, y0, y1) : 0
+  if (missing > BORDER_SLACK)
+    out.push({
+      code: 'dfm.outsideBar',
+      severity: 'warning',
+      message: `${framed.id}: the part's long edges lie up to ${mm(missing)} mm outside the round bar`,
+      operation: framed.id,
+      parameter: 'frame',
+      params: { ...size, depth: missing, diameter: W },
     })
   const border = borderOutline(workpiece.operations, input)
   const ops = new Map(workpiece.operations.map((o) => [o.id, o]))

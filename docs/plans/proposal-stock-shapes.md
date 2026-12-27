@@ -1,6 +1,6 @@
 # Proposal: a stock that is not a box
 
-Status: accepted (2026-12-27; [decisions](#decisions)), SH1–SH3 implemented ([§ Implementation](#implementation)) · Tracked as [DF1532](hardening.md#open-items) (shape) and [DF1531](hardening.md#open-items) (form) · Builds on: [library.md § Stock](../architecture/library.md#stock), [stock-model.md](../architecture/stock-model.md), [alpha.md stage 4](alpha.md#stage-4--file-rules-and-ids)
+Status: accepted (2026-12-27; [decisions](#decisions)), SH1–SH5 implemented ([§ Implementation](#implementation)) · Tracked as [DF1532](hardening.md#open-items) (shape) and [DF1531](hardening.md#open-items) (form) · Builds on: [library.md § Stock](../architecture/library.md#stock), [stock-model.md](../architecture/stock-model.md), [alpha.md stage 4](alpha.md#stage-4--file-rules-and-ids)
 
 **In short.** _Form_ is a label. _Shape_ is geometry. The first shape is a **round bar lying flat, axis along X**. Every shape keeps its bounding box, and code that has not learned the shape goes on using the box. That is safe wherever the box only means "there may be material here". It is not safe wherever the box means "there **is** material here": touching off, probing, clamping, tabs, the finished part. Those places are taught the shape, or refuse it.
 
@@ -163,6 +163,8 @@ By the user, 2026-12-27: Form and Shape are two fields; the first shape that is 
 
 - **SH1** and **SH2**: [file-versions.md](../architecture/file-versions.md), [library.md § Form](../architecture/library.md#form-df1531).
 - **SH3** (DF1532): [library.md § Shape](../architecture/library.md#shape-df1532), [ui.md § Experimental](../conventions/ui.md#experimental). The gate is one function, `refuseStockShape` (`core/plan/stock-gate.ts`), asked by every command that writes a program or moves the machine for a plan.
+- **SH4**, **SH5** (DF1532): [library.md § Shape](../architecture/library.md#shape-df1532). Shape and formulas are in one file, `core/geometry/stock-shape.ts`. Tests compare the volume of the bar and of a cut of its crown with the circle's segment in the part's solid and in all three families of rays, and the moves on a bar with those on a block of its box, turned over too.
+- **SH6**, the half (b) needs: a simulated stock (`ColumnMap`) starts round. The stock the virtual machine is **probed** on stays a box: nothing can be probed on a bar yet, so it comes with SH7.
 
 ## Open questions
 

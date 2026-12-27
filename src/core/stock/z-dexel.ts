@@ -12,6 +12,7 @@
  *
  * Pure, headless.
  */
+import { isBar, seedRawSurface } from '../geometry/stock-shape'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { chainBounds, type Region } from '../geometry/2d/model'
 import { regionContains } from '../geometry/2d/measure'
@@ -145,6 +146,18 @@ export class ZDexel implements StockModel {
       })
     }
     this.pool = new IntervalPool(this.nu * this.nv, 0, stock.thickness)
+    this.layRaw()
+  }
+
+  /** DF1532: both surfaces at the raw stock's own (a round bar's; a block's are the box's faces). */
+  layRaw(): void {
+    if (!isBar(this.stock)) return
+    seedRawSurface('+z', this.stock, this.above, this.above.h)
+    seedRawSurface('-z', this.stock, this.below, this.below.h)
+    // the stock frame's z runs from the bottom; from below z′ = −z is 0 at the underside too
+    if (this.frames === 'stock')
+      for (let k = 0; k < this.above.h.length; k++)
+        this.above.h[k] = this.above.h[k]! + this.stock.thickness
   }
 
   /** A model laid from a snapshot (its arrays copied). */
@@ -321,6 +334,7 @@ export class ZDexel implements StockModel {
     const origin = side === '+z' ? ([0, 0] as const) : this.belowCorner
     const h = this.faceHeights(side)
     const raw =
+      !isBar(this.stock) &&
       !this.pool.carved &&
       (this.frames === 'face' ? !this.usedSides.includes(side) : h.every((v) => v === 0))
     return { frame, cell, nu, nv, origin, h: raw ? new Float32Array(nu * nv) : h, raw }

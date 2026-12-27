@@ -7,6 +7,7 @@
  * Doc: docs/architecture/geometry.md#building-the-solids, #non-top-faces-v02,
  * docs/architecture/shapes.md#geometry-for-shape-operations
  */
+import { barMesh, isBar } from './stock-shape'
 import { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { arcSegments, contourElements, offsetContour, type ContourLabel } from './contour'
@@ -170,14 +171,14 @@ function contourRoles(table: Table, contour: Contour): (l: ContourLabel) => numb
 }
 
 /**
- * A box `0..L × 0..W × −T..0` with `stock.top`, `.bottom`, `.side[0..3]`, every face in tiles of
+ * The raw stock: a round bar's facets (`barMesh`, DF1532), or a box `0..L × 0..W × −T..0` with `stock.top`, `.bottom`, `.side[0..3]`, every face in tiles of
  * ≈ `FACE_TILE` (each tile its own face id, all mapped to the face's role).
  */
 export function stockSolids(stock: StockGeometry): AppResult<OperationSolids> {
   const table = new Table()
-  const mesh = tiledBox([0, 0, -stock.thickness], [stock.length, stock.width, 0], (f) =>
-    table.add(f),
-  )
+  const mesh = isBar(stock)
+    ? barMesh(stock, (f) => table.add(f))
+    : tiledBox([0, 0, -stock.thickness], [stock.length, stock.width, 0], (f) => table.add(f))
   return Ok(
     placedBy(
       faceFrame('+z', stock),
