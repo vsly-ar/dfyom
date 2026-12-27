@@ -16,6 +16,7 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { IDENTITY, linuxDesktopFiles } from './app-identity.mjs'
 import { packagedApp } from './packaged-app.mjs'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -41,7 +42,7 @@ const running = spawnSync('pgrep', ['-f', TARGET], { encoding: 'utf8' })
 if (running.status === 0)
   fail(
     `${TARGET} is running (pid ${running.stdout.trim().split('\n').join(', ')}); ` +
-      'quit DFYOM and run `npm run install:local` again',
+      `quit ${IDENTITY.name} and run \`npm run install:local\` again`,
   )
 
 // copy next to the target first, then swap, so a failed copy leaves the old app in place
@@ -58,11 +59,11 @@ renameSync(staging, TARGET)
 if (process.platform === 'linux') installDesktopEntry()
 
 // what was built in, commit included (docs/conventions/versioning.md)
-const launcher = spawnSync(join(TARGET, app.resources, 'bin', 'dfyom'), ['--version'], {
+const launcher = spawnSync(join(TARGET, app.launcher), ['--version'], {
   encoding: 'utf8',
 })
 const version = launcher.status === 0 ? launcher.stdout.trim() : '(version unknown)'
-console.log(`install:local: DFYOM ${version} installed at ${TARGET}`)
+console.log(`install:local: ${IDENTITY.name} ${version} installed at ${TARGET}`)
 
 /**
  * Linux: what a desktop needs to list and start the app and to open `.dfyom` files with it
@@ -75,36 +76,10 @@ function installDesktopEntry() {
     if (typeof content === 'string') writeFileSync(path, content)
     else copyFileSync(content.from, path)
   }
+  const files = linuxDesktopFiles(join(TARGET, app.executable))
   // unthemed (icons/<name>.png, the icon spec's fallback): hicolor has no folder for 1024 px
-  put(join(data, 'icons', 'dfyom.png'), { from: join(ROOT, 'build', 'icon.png') })
-  put(
-    join(data, 'mime', 'packages', 'dfyom.xml'),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-dfyom">
-    <comment>DFYOM Project</comment>
-    <icon name="dfyom"/>
-    <glob pattern="*.dfyom"/>
-  </mime-type>
-</mime-info>
-`,
-  )
-  // a quoted Exec path: the folder may hold a space ($HOME)
-  put(
-    join(data, 'applications', 'dfyom.desktop'),
-    `[Desktop Entry]
-Type=Application
-Name=DFYOM
-GenericName=CNC CAD/CAM
-Comment=Design, plan and run parts on your own CNC machines
-Exec="${join(TARGET, app.executable)}" %F
-Icon=dfyom
-Terminal=false
-Categories=Graphics;Engineering;
-MimeType=application/x-dfyom;
-StartupWMClass=DFYOM
-`,
-  )
+  put(join(data, files.icon), { from: join(ROOT, 'build', 'icon.png') })
+  for (const f of [files.mime, files.entry]) put(join(data, f.path), f.content)
   // refresh the desktop's caches; a missing tool only delays what the desktop sees
   for (const [tool, ...args] of [
     ['update-mime-database', join(data, 'mime')],

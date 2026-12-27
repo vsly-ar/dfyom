@@ -1,11 +1,9 @@
 // Where a new window starts and what its native title says (docs/conventions/ui.md#remembered-window-state-and-dialog-folders,
 // #app-shell): kept free of Electron so it is unit-tested; src/main/app.ts wires it to
 // window creation with the displays' work areas and the remembered state (settings/app-state.ts).
+import { APP_NAME } from '../shared/identity'
 import type { WindowState } from './settings/app-state'
 import { cascadeBounds, type Rect } from './window-open'
-
-/** The app's name in the system: Dock, app menu, task switcher and window titles. */
-export const APP_NAME = 'DFYOM'
 
 /**
  * The native window title: the document title the renderer sets (project name, " — Edited"; the

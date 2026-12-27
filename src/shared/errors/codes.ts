@@ -67,6 +67,14 @@ export const ERROR_CODES = {
     userMessage: 'The data has an unexpected format.',
     retryable: false,
   },
+  // docs/architecture/persistence.md#open: refused, never reset
+  'persist.newer': {
+    severity: 'warn',
+    title: 'Made by a newer DFYOM',
+    userMessage:
+      'This was made by a newer version of DFYOM. Open it with that version; nothing in it was changed.',
+    retryable: false,
+  },
   'persist.migration': {
     severity: 'error',
     title: 'File not upgraded',
@@ -78,6 +86,14 @@ export const ERROR_CODES = {
     title: 'File error',
     userMessage: 'The file could not be read or written.',
     retryable: true,
+  },
+  // docs/architecture/persistence.md#save: a save asks before it replaces another program's version
+  'persist.changed': {
+    severity: 'warn',
+    title: 'File changed on disk',
+    userMessage:
+      'The project file changed on disk since it was opened or last saved. It was not replaced.',
+    retryable: false,
   },
   // Persistence (task 3.1): docs/architecture/persistence.md#error-codes
   'persist.locked': {

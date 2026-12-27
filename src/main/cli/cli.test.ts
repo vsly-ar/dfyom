@@ -24,7 +24,12 @@ interface Run {
   readonly stderr: string
 }
 
-function cli(args: readonly string[], stdin = ''): Promise<Run> {
+function cli(
+  args: readonly string[],
+  stdin = '',
+  /** Runs once the first output arrived; stdin ends after it. */
+  meanwhile?: () => void,
+): Promise<Run> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [inject('cliEntry'), ...args, '--data-dir', t.dir], {
       env: {
@@ -40,7 +45,14 @@ function cli(args: readonly string[], stdin = ''): Promise<Run> {
     child.stderr.on('data', (d: Buffer) => (stderr += d.toString()))
     child.on('error', reject)
     child.on('close', (code) => resolve({ code, stdout, stderr }))
-    child.stdin.end(stdin)
+    if (meanwhile === undefined) child.stdin.end(stdin)
+    else {
+      child.stdin.write(stdin)
+      child.stdout.once('data', () => {
+        meanwhile()
+        child.stdin.end()
+      })
+    }
   })
 }
 
@@ -174,6 +186,31 @@ describe('dfyom CLI', () => {
     expect(dropped.code, dropped.stderr).toBe(0)
     expect(dropped.stderr).toBe('')
     expect(await get()).toBe('Kept')
+  })
+
+  it('the save at the end refuses a file that changed on disk; --replace-changed replaces it (EX4)', async () => {
+    const before = readFileSync(file)
+    const theirs = Buffer.concat([before, Buffer.from('another program was here')])
+    const edit = (name: string) =>
+      `${JSON.stringify({ name: 'design.part.update', args: { partId, name } })}\n`
+    const run = (name: string, ...more: string[]) =>
+      cli(['batch', '--project', file, ...more], edit(name), () => writeFileSync(file, theirs))
+    const replaced = await run('Replaced', '--replace-changed')
+    expect(replaced.code, replaced.stderr).toBe(0)
+    expect(await partName()).toBe('Replaced')
+    const refused = await run('Refused')
+    expect(refused.code).not.toBe(0)
+    expect(refused.stderr).toContain('--replace-changed')
+    expect(readFileSync(file).equals(theirs)).toBe(true)
+    // the refused changes are kept: answered from the next session
+    writeFileSync(file, before)
+    const listed = (await ok(['project.recovery.list'])) as { projects: { key: string }[] }
+    for (const { key } of listed.projects)
+      await ok([
+        'project.recovery.resolve',
+        JSON.stringify({ key, action: 'discard' }),
+        '--confirm',
+      ])
   })
 
   it('one-shot on a project: --no-save in the help; a stale --expected-revision is a conflict', async () => {

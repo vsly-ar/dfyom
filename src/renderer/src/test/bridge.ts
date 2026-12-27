@@ -30,6 +30,7 @@ import type {
   PartEvaluationView,
   PartStepRequest,
   PreloadApi,
+  DamageNotice,
   ProjectSnapshot,
   RecentProjectView,
   ReferenceCompareViewReply,
@@ -108,6 +109,8 @@ export interface FakeBridge extends PreloadApi {
   bind(dispatcher: Dispatcher | null, key?: string, opts?: { file?: string; dirty?: boolean }): void
   emitSessions(sessions: readonly AgentSessionInfo[]): void
   emitSettings(settings: AppSettings): void
+  /** Files of the app data that could not be read (EX5, EX12). */
+  emitDamage(notices: readonly DamageNotice[]): void
   emitCloseRequest(request: WindowCloseRequest): void
   /** Push a machine status, as main does on every change (run mode). */
   emitRunStatus(status: RunStatus): void
@@ -290,6 +293,8 @@ export function createFakeBridge(
   const bound = channel<string | null>()
   const sessions = channel<readonly AgentSessionInfo[]>()
   const settings = channel<AppSettings>()
+  const damagePush = channel<readonly DamageNotice[]>()
+  let damage: readonly DamageNotice[] = []
   const closeRequests = channel<WindowCloseRequest>()
   const runStatus = channel<RunStatus>()
   let runProgram: RunProgram | undefined
@@ -534,6 +539,16 @@ export function createFakeBridge(
         return Promise.resolve({ ok: true, value: current, revision: 0 })
       },
       onChange: settings.on,
+    },
+    damage: {
+      list: () => Promise.resolve(damage),
+      dismiss() {
+        damage = []
+        damagePush.emit(damage)
+        return Promise.resolve()
+      },
+      show: () => Promise.resolve(),
+      onChange: damagePush.on,
     },
     evaluation: {
       get: (partId) => Promise.resolve(evaluations.get(partId) ?? null),
@@ -782,6 +797,10 @@ export function createFakeBridge(
       sessions.emit(s)
     },
     emitSettings: settings.emit,
+    emitDamage(n) {
+      damage = n
+      damagePush.emit(n)
+    },
     emitCloseRequest: closeRequests.emit,
     emitRunStatus: runStatus.emit,
     setRunProgram(p) {

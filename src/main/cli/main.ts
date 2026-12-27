@@ -22,6 +22,7 @@ import { buildAgentTools, toMcpName, type AgentTool } from '../../core/agent/too
 import type { CommandOutcome } from '../../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../../core/project/lifecycle'
 import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
+import { APP_ID } from '../../shared/identity'
 import { AppError, type AppErrorData } from '../../shared/errors/app-error'
 import { Err, fail, fromWire, Ok, type AppResult, type ResultWire } from '../../shared/result'
 import { findInstance } from '../host/discovery'
@@ -60,6 +61,7 @@ const VALUE_OPTIONS = new Set([
 const FLAGS = new Set([
   '--json',
   '--no-save',
+  '--replace-changed',
   '--confirm',
   '--no-wait',
   '--help',
@@ -78,19 +80,20 @@ interface Parsed {
 }
 
 export const USAGE = `Usage:
-  dfyom <name> [<json> | @file.json | -] [--project <file> | --new <name> [--save-as <file>]]
+  ${APP_ID} <name> [<json> | @file.json | -] [--project <file> | --new <name> [--save-as <file>]]
         [--no-save] [--json] [--expected-revision <n>] [--confirm] [--connect [<instance>] [--no-wait]]
-  dfyom batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
-  dfyom exec <file.js | -> [--project <file> | --new <name> [--save-as <file>]] [--no-save]
+  ${APP_ID} batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
+  ${APP_ID} exec <file.js | -> [--project <file> | --new <name> [--save-as <file>]] [--no-save]
         [--read] [--timeout <seconds>] [--json]
-  dfyom mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
-  dfyom tools [--json] [<name>]
-  dfyom api [<name>]
-  dfyom help [<id>]
-  dfyom --version
-Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.
+  ${APP_ID} mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
+  ${APP_ID} tools [--json] [<name>]
+  ${APP_ID} api [<name>]
+  ${APP_ID} help [<id>]
+  ${APP_ID} --version
+Common: --data-dir <dir>, --log-level <level>. Names: ${APP_ID} tools.
 With --project, a changed project is saved to its file at the end (no project.save needed);
---no-save discards the changes and leaves the file as it was.`
+--no-save discards the changes and leaves the file as it was. A file that changed on disk
+meanwhile is not replaced, unless with --replace-changed; the changes then stay recoverable.`
 
 function parse(argv: readonly string[]): AppResult<Parsed> {
   const positionals: string[] = []
@@ -414,8 +417,18 @@ async function finishProject(c: Ctx, s: AgentSession, key: string): Promise<AppR
   const saveAs = str(c.p, '--save-as')
   const discard = c.p.opts.has('--no-save') || (info.file === null && saveAs === undefined)
   if (info.dirty && !discard) {
-    const saved = await s.call('project.save', info.file === null ? { target: saveAs } : {})
-    if (saved.result.isErr()) return saved.result.map(() => undefined)
+    const saved = await s.call('project.save', {
+      ...(info.file === null ? { target: saveAs } : {}),
+      // EX4: a file that changed on disk meanwhile is replaced only when asked for
+      ...(c.p.opts.has('--replace-changed') ? { replaceChanged: true } : {}),
+    })
+    if (saved.result.isErr()) {
+      if (saved.result.unwrapErr().code === 'persist.changed')
+        c.io.stderr.write(
+          'the changes are kept (project.recovery.list); --replace-changed saves over the file\n',
+        )
+      return saved.result.map(() => undefined)
+    }
     // DF196: the save at exit is the default; say so on stderr (stdout holds only results)
     c.io.stderr.write(`saved ${info.file ?? saveAs ?? ''} (use --no-save to discard)\n`)
   }
@@ -510,7 +523,7 @@ async function oneShot(c: Ctx, name: string, rest: readonly string[]): Promise<n
   if (tools.isErr()) return report(c, tools)
   const tool = tools.unwrap().find((t) => t.name === name)
   if (tool === undefined)
-    return report(c, fail('command.unknown', `unknown tool ${name}; see dfyom tools`))
+    return report(c, fail('command.unknown', `unknown tool ${name}; see ${APP_ID} tools`))
   if (rest.length > 1) return report(c, usage('expected one args value'))
   const raw = await readArgs(c, rest[0])
   if (raw.isErr()) return report(c, raw)

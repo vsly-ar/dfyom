@@ -1,6 +1,8 @@
 // Quitting the app (docs/conventions/ui.md#confirmations): which questions to ask before the app
 // quits and what the answers mean, kept free of Electron so it is unit-tested; src/main/index.ts
 // asks them with native message boxes, src/main/ipc.ts saves.
+import type { AppError } from '../shared/errors/app-error'
+import { ERROR_CODES } from '../shared/errors/codes'
 
 /** The run states that make quitting ask first (docs/modes/run-v0.1.md#machine-host-and-protocol). */
 export function runIsActive(phase: string | undefined): boolean {
@@ -78,6 +80,12 @@ export type SaveAllOutcome =
 
 /** The quit goes on only when every project was saved. */
 export const saveAllLetsQuit = (o: SaveAllOutcome): boolean => o.kind === 'saved'
+
+/** EX4: a file that changed on disk is answered in the project's window, where Save asks. */
+export const saveFailedText = (e: AppError): string =>
+  e.code === 'persist.changed'
+    ? `${ERROR_CODES['persist.changed'].userMessage} Save it in its window to choose.`
+    : e.message
 
 export function saveFailedDialog(name: string, message: string): QuitDialog {
   return {

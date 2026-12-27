@@ -449,6 +449,86 @@ export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
 export const AppSettingsPatchSchema = z.object(fields).partial().strict()
 export type AppSettingsPatch = Readonly<z.input<typeof AppSettingsPatchSchema>>
 
+/** What reading a damaged settings file left out (alpha EX5). */
+export interface DroppedSetting {
+  readonly field: keyof AppSettings
+  /** How many entries of a list or a table went; absent: the whole field took its default. */
+  readonly entries?: number
+}
+
+/** One field: read whole, else its valid entries. `undefined`: nothing of it can be used. */
+function salvage(
+  schema: z.ZodType,
+  value: unknown,
+): { readonly value: unknown; readonly lost: number } | undefined {
+  const whole = schema.safeParse(value)
+  if (whole.success) return { value: whole.data, lost: 0 }
+  if (schema instanceof z.ZodArray && Array.isArray(value)) {
+    const element = schema.element as z.ZodType
+    let good = value.filter((v) => element.safeParse(v).success)
+    // longer than allowed: the newest are last (calibration cuts)
+    while (good.length > 1 && !schema.safeParse(good).success)
+      good = good.slice(Math.ceil(good.length / 20))
+    const read = schema.safeParse(good)
+    return read.success && good.length > 0
+      ? { value: read.data, lost: value.length - good.length }
+      : undefined
+  }
+  if (
+    schema instanceof z.ZodRecord &&
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value)
+  ) {
+    const keyType = schema.keyType as z.ZodType
+    const valueType = schema.valueType as z.ZodType
+    let lost = 0
+    const good: [string, unknown][] = []
+    for (const [k, v] of Object.entries(value)) {
+      // a table of lists (calibration cuts per machine) loses single cuts, not a machine's
+      const entry = !keyType.safeParse(k).success
+        ? undefined
+        : valueType instanceof z.ZodArray
+          ? salvage(valueType, v)
+          : valueType.safeParse(v).success
+            ? { value: v, lost: 0 }
+            : undefined
+      lost += entry?.lost ?? 1
+      if (entry !== undefined) good.push([k, entry.value])
+    }
+    const read = schema.safeParse(Object.fromEntries(good))
+    return read.success && good.length > 0 ? { value: read.data, lost } : undefined
+  }
+  return undefined
+}
+
+/**
+ * Reads the settings file's content (alpha EX5): a bad value costs only itself. A field that does
+ * not parse takes its default; in a list or a table (bed maps, calibration cuts, hotkeys) only the
+ * bad entries go. `dropped` says what; `'all'`: the content is no settings object.
+ * Doc: docs/conventions/ui.md#settings
+ */
+export function readSettings(raw: unknown): {
+  readonly settings: AppSettings
+  readonly dropped: readonly DroppedSetting[] | 'all'
+} {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { settings: DEFAULT_SETTINGS, dropped: 'all' }
+  const kept: Record<string, unknown> = {}
+  const dropped: DroppedSetting[] = []
+  for (const field of Object.keys(fields) as (keyof typeof fields)[]) {
+    const value = (raw as Record<string, unknown>)[field]
+    if (value === undefined) continue
+    const read = salvage(fields[field], value)
+    if (read === undefined) dropped.push({ field })
+    else {
+      kept[field] = read.value
+      if (read.lost > 0) dropped.push({ field, entries: read.lost })
+    }
+  }
+  return { settings: AppSettingsSchema.parse(kept), dropped }
+}
+
 export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({})
 
 /**

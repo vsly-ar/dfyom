@@ -51,7 +51,7 @@ import type { AppHost } from './host/app-host'
 import { abortElsewhere } from './host/stop'
 import type { LocalHttpControl } from './mcp/http'
 import type { SettingsStore } from './settings/store'
-import type { SaveAllOutcome } from './quit'
+import { saveFailedText, type SaveAllOutcome } from './quit'
 import { tagToolpath } from './toolpath-tags'
 import { closeNeedsProject } from './window-close'
 import { isOpeningCommand, openTarget } from './window-open'
@@ -683,7 +683,8 @@ export function registerProjectIpc(
           }
           const bound = session.bind(p.key)
           const r = bound.isErr() ? bound : (await session.call('project.save', args)).result
-          if (r.isErr()) return { kind: 'failed', name: p.name, message: r.unwrapErr().message }
+          if (r.isErr())
+            return { kind: 'failed', name: p.name, message: saveFailedText(r.unwrapErr()) }
         }
         return { kind: 'saved' }
       } finally {

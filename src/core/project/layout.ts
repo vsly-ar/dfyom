@@ -166,12 +166,23 @@ export const ManifestSchema = z.object({
 export type Manifest = z.output<typeof ManifestSchema>
 export type ManifestFile = z.output<typeof ManifestFileSchema>
 
-/** Version check first (a newer version is `persist.migration`), then the shape. */
+/** Version check first (a newer version is `persist.newer`), then the shape. */
 export function parseManifest(raw: unknown): AppResult<Manifest> {
   if (typeof raw !== 'object' || raw === null)
     return fail('input.malformed', 'manifest is not an object', { where: 'layout.manifest' })
   const v = checkSchemaVersion(raw)
-  if (v.isErr()) return Err(v.unwrapErr())
+  if (v.isErr()) {
+    // the version that saved it, for the window's text; never compared (versioning.md)
+    const { appVersion } = raw as { appVersion?: unknown }
+    return Err(
+      v
+        .unwrapErr()
+        .withContext(
+          'layout.manifest',
+          typeof appVersion === 'string' ? { savedBy: appVersion } : {},
+        ),
+    )
+  }
   const m = parseWith(ManifestSchema, raw, 'layout.manifest')
   if (m.isErr()) return m
   const paths = m.unwrap().files.map((f) => f.path)

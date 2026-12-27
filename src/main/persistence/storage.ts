@@ -30,7 +30,13 @@ import { isProjectFileName, isProjectKey } from '../../core/project/storage'
 import { AppError } from '../../shared/errors/app-error'
 import type { Logger } from '../../shared/logging'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
-import { loadArchive, readArchive, type ArchiveAsset, type LoadedArchive } from './archive'
+import {
+  hashFile,
+  loadArchive,
+  readArchive,
+  type ArchiveAsset,
+  type LoadedArchive,
+} from './archive'
 import { assetFileIn, importAssetFile, removeUnreferencedAssets, storeAssetBytes } from './assets'
 import { canonicalPath, nodeFs, samePath, type PersistFs } from './fs'
 import {
@@ -406,6 +412,23 @@ class MainProjectStorage implements ProjectStorage {
   }
 }
 
+function changedError(file: string, seen: SeenFile, keepable: boolean): AppResult<never> {
+  return fail(
+    'persist.changed',
+    'the project file changed on disk since it was opened or last saved; it was not replaced',
+    {
+      where: 'save.unchangedFile',
+      data: {
+        file,
+        keepable,
+        ...(seen.modifiedAt === undefined
+          ? {}
+          : { modifiedAt: new Date(seen.modifiedAt).toISOString() }),
+      },
+    },
+  )
+}
+
 function recoverable(key: string, s: ProjectState): RecoverableProject {
   return {
     key,
@@ -416,10 +439,22 @@ function recoverable(key: string, s: ProjectState): RecoverableProject {
   }
 }
 
+/** The project file as a save finds it: `sha256` null when it is not there. */
+interface SeenFile {
+  readonly sha256: string | null
+  readonly size?: number | undefined
+  readonly modifiedAt?: number | undefined
+}
+
 class MainSession implements ProjectSession {
   private readonly wf: WorkingFolder
   private revision: number
   private historyChecked = false
+  /**
+   * Checksum of the project file as opened or last saved here (EX4). Beside `state.savedSha256`,
+   * so a state.json that could not be written after a save does not make our own file look foreign.
+   */
+  private savedSha256: string | null
   private history: (() => HistoryView) | undefined
 
   constructor(
@@ -430,6 +465,7 @@ class MainSession implements ProjectSession {
     files: FileMap,
   ) {
     const { fs, log, o } = storage.deps
+    this.savedSha256 = state.savedSha256
     this.revision = state.workingRevision
     this.wf = new WorkingFolder({
       fs,
@@ -527,6 +563,13 @@ class MainSession implements ProjectSession {
       log.warn({ project: this.projectId, err: e.toJSON() }, message)
       warnings.push(message)
     }
+    // EX4: another program (or DFYOM) may have written the file since; asked before anything else.
+    let seen: SeenFile | undefined
+    if (isCurrent) {
+      const looked = await this.unchangedFile(file, opts.replaceChanged === true)
+      if (looked.isErr()) return Err(looked.unwrapErr().withContext(where, { key: this.key }))
+      seen = looked.unwrap()
+    }
     if (!isCurrent) {
       // Another file is replaced only with confirm and after a copy into the history.
       const guarded = await this.guardForeignTarget(file, opts.confirm === true)
@@ -549,9 +592,11 @@ class MainSession implements ProjectSession {
       assets: this.savedAssets(doc),
       info: { projectId: this.projectId, appVersion: o.appVersion, savedAt, revision },
       log,
+      ...(seen === undefined ? {} : { beforeReplace: () => this.stillAsSeen(file, seen) }),
     })
     if (built.isErr()) return Err(built.unwrapErr().withContext(where, { key: this.key }))
     const archive = built.unwrap()
+    this.savedSha256 = archive.sha256
     // 5. Save history and retention (warnings only).
     const copied = await addToHistory({
       fs,
@@ -582,6 +627,69 @@ class MainSession implements ProjectSession {
       'project saved',
     )
     return Ok({ filePath: file, revision, savedAt, sha256: archive.sha256, warnings })
+  }
+
+  /** The file on disk: its checksum (streamed) with the size and time that belong to it. */
+  private look(file: string): AsyncAppResult<SeenFile> {
+    const { fs } = this.storage.deps
+    return tryAsync(
+      async () => {
+        const at = await fs.stat(file)
+        if (at === undefined) return { sha256: null }
+        const { sha256 } = await hashFile(fs, file)
+        return { sha256, size: at.size, modifiedAt: at.modifiedAt }
+      },
+      'persist.io',
+      'reading the project file before saving failed',
+    )
+  }
+
+  /**
+   * EX4: the project file must still be the one opened or last saved here. A changed one is
+   * refused, or with `replace` copied into the history first (a newer version's is never
+   * replaced). A file that is gone (deleted, moved) has nothing to lose: the save writes it anew.
+   */
+  private async unchangedFile(file: string, replace: boolean): AsyncAppResult<SeenFile> {
+    const { log } = this.storage.deps
+    const looked = await this.look(file)
+    if (looked.isErr()) return looked
+    const seen = looked.unwrap()
+    if (seen.sha256 === null) {
+      log.warn({ project: this.projectId, file }, 'project file is gone; the save writes it again')
+      return looked
+    }
+    if (this.savedSha256 === null || seen.sha256 === this.savedSha256) return looked
+    if (!replace) return this.changedOnDisk(file, seen)
+    const kept = await this.keepOpenedFile(file)
+    if (kept.isErr()) return Err(kept.unwrapErr())
+    this.historyChecked = true
+    log.warn({ project: this.projectId, file }, 'replacing a project file that changed on disk')
+    return looked
+  }
+
+  /**
+   * The refusal, with whether replacing would keep that version (`keepable`: a valid archive goes
+   * into `saves/` first). A newer DFYOM's file says so at once: replacing it is refused anyway.
+   */
+  private async changedOnDisk(file: string, seen: SeenFile): AsyncAppResult<never> {
+    const read = await readArchive(this.storage.deps.fs, file)
+    if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
+    return changedError(file, seen, read.isOk())
+  }
+
+  /** Right before the rename: cheap by size and time, the checksum only when those moved. */
+  private async stillAsSeen(file: string, seen: SeenFile): AsyncAppResult<void> {
+    const at = await tryAsync(() => this.storage.deps.fs.stat(file), 'persist.io', 'stat failed')
+    if (at.isErr()) return Err(at.unwrapErr())
+    const now = at.unwrap()
+    if (now === undefined || (now.size === seen.size && now.modifiedAt === seen.modifiedAt))
+      return Ok(undefined)
+    const looked = await this.look(file)
+    if (looked.isErr()) return Err(looked.unwrapErr())
+    const { sha256 } = looked.unwrap()
+    return sha256 === null || sha256 === seen.sha256
+      ? Ok(undefined)
+      : this.changedOnDisk(file, looked.unwrap())
   }
 
   /** Canonical target: the current file, or a `.dfyom` Save As path. */
@@ -620,6 +728,8 @@ class MainSession implements ProjectSession {
         issues: [{ path: ['confirm'], rule: 'confirmOverwrite', message: 'set confirm: true' }],
       })
     const read = await readArchive(fs, file)
+    // a newer version's project is one: said as such, and never replaced (EX2)
+    if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     if (read.isErr())
       return fail('input.malformed', 'refusing to replace a file that is not a DFYOM project', {
         data: { target: file },
@@ -640,6 +750,7 @@ class MainSession implements ProjectSession {
     const exists = await tryAsync(() => fs.stat(file), 'persist.io', 'stat failed')
     if (exists.isErr() || exists.unwrap() === undefined) return exists.map(() => undefined)
     const read = await readArchive(fs, file)
+    if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     // A file that is not a valid archive is not ours to keep; the save still replaces it.
     if (read.isErr()) return Ok(undefined)
     const added = await addToHistory({

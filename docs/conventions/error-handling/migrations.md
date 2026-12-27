@@ -13,6 +13,7 @@ Until then (pre-alpha and alpha), persisted app data – project and library fil
 - **Don't bump `schemaVersion`** (every document stays at `1`), don't freeze old DTO types, and don't write migrations. Change the current Zod schema in place.
 - Data that no longer loads (`input.malformed`, `model.invariant`, `persist.migration`) is **reset instead of repaired**: the UI shows what failed and offers "Discard and start fresh", which deletes the data only after the user confirms. Agents and the CLI may reset only with an explicit confirmation flag; nothing is ever wiped automatically. Project files: `project.open { reset: true }` ([persistence.md § Open](../../architecture/persistence.md#open)); a newer `schemaVersion` is still refused, never reset.
 - **Reset the smallest unit that fails** (built in Plan workbench PW4, [proposal § Implementation (PW4)](../../plans/proposal-plan-workbench.md#implementation-pw4)): a plan that fails to load (`plan.incompatible`, naming the plans) resets **only that plan** after confirmation (`project.open { reset: true }`): the design and the other plans load; the plan is rebuilt with default passes when the rest of it parses, else created again from its part (same id and name), else (its part is gone) removed; the file is saved at once (the old one stays in the save history). The whole-file reset stays for a project whose own data no longer loads. Shape changes may break old plans freely (the user, 2026-12-06: "pre-existing plans may break"); there is no derive-on-read or drop-on-write of old fields.
+- **App settings** hold the machines' measurements too, so a bad value costs only itself, without a question; the file is kept and the user told ([persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)).
 - Everything else here still applies: DTOs + `toDTO()`, the load pipeline (it simply runs no migration steps), `parseWith` before `Model.create`, and refusing a newer `schemaVersion`.
 - When preservation starts, the schemas at that moment become the `schemaVersion: 1` baseline. Data written before then needs no upgrade path.
 
@@ -39,7 +40,7 @@ Migration rules:
 4. Migrations return `AppResult`; a throwing migration is a bug and is classified via `tryCatch` (`persist.migration`, frame with `from` and the step description).
 5. When a migration has to **change user data** (e.g. an invariant became stricter), it records a `MigrationNote` instead of failing silently; notes are shown to the user on open and logged.
 6. If data cannot be repaired automatically, the load returns `model.invariant` with full paths (`chamfer.sizeMm`) – the UI offers a repair flow; data is never dropped silently.
-7. A document with a **newer** `schemaVersion` than the app is refused (`persist.migration`), never "best-effort" loaded.
+7. A document with a **newer** `schemaVersion` than the app is refused (`persist.newer`), never "best-effort" loaded.
 8. Before writing a migrated document back, the original file is backed up.
 9. Every migration has a test with a fixture of the old version.
 

@@ -90,6 +90,7 @@ import {
 import { createOvercutService } from '../../core/plan/overcut-service'
 import { ghostMatrix } from '../../core/design/reference'
 import type { ReferenceDTO } from '../../core/design/reference.dto'
+import { APP_ID } from '../../shared/identity'
 import type { ErrorReporter } from '../../shared/boundary'
 import type { AppError } from '../../shared/errors/app-error'
 import type { Logger } from '../../shared/logging'
@@ -571,7 +572,7 @@ class Host implements AppHost {
     const serves = live.some((r) => r.instanceId === holder)
     return e.withContext('project.open', {
       holder,
-      ...(serves ? { connect: `dfyom mcp --connect ${holder}` } : {}),
+      ...(serves ? { connect: `${APP_ID} mcp --connect ${holder}` } : {}),
     })
   }
 

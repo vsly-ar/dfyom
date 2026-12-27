@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, symlink, writeFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { renameProject } from '../../core/commands/commands.fixture'
@@ -151,7 +152,7 @@ describe('open', () => {
     await mkdir(join(tmp.dir, 'docs'), { recursive: true })
     const bytes = zipSync(entries)
     await writeFile(file(), bytes)
-    expectErrCode(await storage().open(file()), 'persist.migration')
+    expectErrCode(await storage().open(file()), 'persist.newer')
     expect(new Uint8Array(await readFile(file()))).toEqual(bytes)
   })
 })
@@ -293,6 +294,136 @@ describe('edit, flush and save', () => {
     expectOk(
       await p.session.save(p.doc, { target: join(tmp.dir, 'docs', '..', 'docs', 'bracket.dfyom') }),
     )
+  })
+
+  describe('a file that changed on disk meanwhile (EX4)', () => {
+    const outside = async (name: string, revision = 9) => {
+      const a = await buildArchive(
+        expectOk(docToFiles(newProjectDoc({ name, unitSystem: 'mm' }))),
+        {
+          projectId: 'project-x',
+          appVersion: '0.0.1',
+          savedAt: '2026-11-17T09:30:00.000Z',
+          revision,
+        },
+      )
+      return a.bytes
+    }
+    const saves = () => readdir(projectPaths(appData(), 'project-x').saves).catch(() => [])
+
+    it('is not replaced: refused, also with confirm and as Save as onto itself', async () => {
+      await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      const d = run(p)
+      expectOk(await d.dispatch('project.name.update', { name: 'Mine' }, uiSource()))
+      const theirs = await outside('Theirs')
+      await writeFile(file(), theirs)
+      for (const args of [{}, { confirm: true }, { target: file(), confirm: true }]) {
+        const e = expectErrCode(
+          await d.dispatch('project.save', args, uiSource()),
+          'persist.changed',
+        )
+        expect(e.frames.find((f) => f.data?.['modifiedAt'])?.data).toMatchObject({
+          file: file(),
+          keepable: true,
+        })
+      }
+      expect(new Uint8Array(await readFile(file()))).toEqual(theirs)
+      expect(p.session.dirty).toBe(true)
+      // another file is free: both versions stay
+      const other = join(realpathSync(tmp.dir), 'docs', 'mine.dfyom')
+      expectOk(await d.dispatch('project.save', { target: other }, uiSource()))
+      expect(new Uint8Array(await readFile(file()))).toEqual(theirs)
+      expectOk(await d.dispatch('project.save', {}, uiSource()))
+    })
+
+    it('is replaced with replaceChanged, and that version is in the save history', async () => {
+      await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      // also after a save of this session, whose history already has the opened file
+      expectOk(await p.session.save(p.doc))
+      await writeFile(file(), await outside('Theirs'))
+      expectErrCode(await p.session.save(p.doc), 'persist.changed')
+      expectOk(await p.session.save(p.doc, { replaceChanged: true }))
+      expect(expectOk(await loadArchive(await readFile(file()))).doc).toEqual(v1)
+      expect(await saves()).toContain('2026-11-17T09-30-00.000Z-r9.dfyom')
+      expectOk(await p.session.save(p.doc)) // our own file again
+    })
+
+    it('says that no copy is kept of a file that is no project; a newer one is refused as newer', async () => {
+      await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      await writeFile(file(), 'not a zip')
+      const e = expectErrCode(await p.session.save(p.doc), 'persist.changed')
+      expect(e.frames.map((f) => f.data?.['keepable'])).toContain(false)
+      const entries = unzipSync(await outside('Theirs'))
+      const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as object
+      entries['manifest.json'] = strToU8(JSON.stringify({ ...manifest, schemaVersion: 2 }))
+      const newer = zipSync(entries)
+      await writeFile(file(), newer)
+      expectErrCode(await p.session.save(p.doc), 'persist.newer')
+      expectErrCode(await p.session.save(p.doc, { replaceChanged: true }), 'persist.newer')
+      expect(new Uint8Array(await readFile(file()))).toEqual(newer)
+    })
+
+    it('touched or written again with the same content it is the same file', async () => {
+      const bytes = await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      await writeFile(file(), bytes)
+      await utimes(file(), new Date(T0 + 5000), new Date(T0 + 5000))
+      expectOk(await p.session.save(p.doc))
+    })
+
+    it('deleted, it is written again', async () => {
+      await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      await rm(file())
+      expectOk(await p.session.save(p.doc))
+      expect(expectOk(await loadArchive(await readFile(file()))).doc).toEqual(v1)
+    })
+
+    it('a change while the save is being built is caught before the rename', async () => {
+      await projectFile()
+      const theirs = await outside('Theirs')
+      let armed = false
+      const fs: typeof testFs = {
+        ...testFs,
+        fsync: async (path) => {
+          await testFs.fsync(path)
+          if (armed && path.includes('bracket.dfyom.tmp-')) await writeFile(file(), theirs)
+        },
+      }
+      const p = opened(expectOk(await storage(A, { fs }).open(file())))
+      armed = true
+      expectErrCode(await p.session.save(p.doc), 'persist.changed')
+      expect(new Uint8Array(await readFile(file()))).toEqual(theirs)
+      expect(await readdir(join(tmp.dir, 'docs'))).toEqual(['bracket.dfyom'])
+    })
+
+    it('restored changes are compared with the file as it was before the crash', async () => {
+      await projectFile()
+      const s = storage()
+      const p = opened(expectOk(await s.open(file())))
+      const d = run(p)
+      expectOk(await d.dispatch('project.name.update', { name: 'Mine' }, uiSource()))
+      expectOk(await s.close(p.session.key))
+      await writeFile(file(), await outside('Theirs'))
+      const r = expectOk(await resolveRecovery(s, { key: 'project-x', action: 'restore' }))
+      expectErrCode(await r!.session.save(r!.doc), 'persist.changed')
+    })
+
+    it('a state.json that could not be written after a save does not make our file foreign', async () => {
+      await projectFile()
+      let armed = false
+      const fs = faultFs((op, path) =>
+        armed && op === 'rename' && path.includes('state.json') ? 'fail' : undefined,
+      )
+      const p = opened(expectOk(await storage(A, { fs }).open(file())))
+      armed = true
+      expect(expectOk(await p.session.save(p.doc)).warnings).toContain('project state not updated')
+      armed = false
+      expectOk(await p.session.save(p.doc))
+    })
   })
 
   // open, save and close once per step: ~0.6 s alone, several times that

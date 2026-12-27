@@ -6,6 +6,10 @@ aliases: preferences, settings dialog
 
 Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`. The app's version is at the bottom of the dialog.
 
+## Settings that cannot be read
+
+When a part of the saved settings is damaged, only that part goes back to its default. DFYOM says which at the start and keeps the file as it was beside the settings; **Show in folder** opens it.
+
 ## Project
 
 Shown while a project is open. These belong to the project and are saved with it; changing one is a step you can undo.

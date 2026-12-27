@@ -30,6 +30,11 @@ export interface SaveOptions {
   readonly target?: string
   /** Required to replace an existing file that is not this project's file. */
   readonly confirm?: boolean
+  /**
+   * Replaces this project's own file although it changed on disk since it was opened or last
+   * saved (EX4); without it such a save is refused with `persist.changed`.
+   */
+  readonly replaceChanged?: boolean
 }
 
 /** Project folder key: `<project id>` or `<project id>~<n>` – never a path. */

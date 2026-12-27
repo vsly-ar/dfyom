@@ -120,8 +120,8 @@ describe('parseManifest', () => {
     expect(expectOk(parseManifest(manifest())).revision).toBe(3)
   })
 
-  it('refuses a newer schemaVersion (persist.migration)', () => {
-    expectErrCode(parseManifest(manifest({ schemaVersion: 2 })), 'persist.migration')
+  it('refuses a newer schemaVersion (persist.newer)', () => {
+    expectErrCode(parseManifest(manifest({ schemaVersion: 2 })), 'persist.newer')
   })
 
   it('rejects another format, a bad hash or a file path outside the layout', () => {

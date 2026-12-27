@@ -7,6 +7,7 @@
 // Without any window (macOS), New / Open open an empty window; other items do nothing.
 // Doc: docs/conventions/ui.md#app-shell, #keyboard-shortcuts, #project-files
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import { APP_NAME } from '../shared/identity'
 import { IPC, type MenuAction } from '../shared/preload-api'
 import { chordAccelerator, hotkeyChords, type HotkeyId } from '../shared/hotkeys'
 
@@ -122,7 +123,7 @@ export function menuTemplate(
   const settings = item('Settings…', 'app.settings', 'CmdOrCtrl+,')
   // DF960: Help on every platform, and the macOS app menu (ui.md#about-dfyom-df960)
   const about: MenuItemConstructorOptions = {
-    label: 'About DFYOM',
+    label: `About ${APP_NAME}`,
     click: () => sendMenuAction('help.about', () => hooks.openAbout?.(), hooks.target),
   }
   const template: MenuItemConstructorOptions[] = []

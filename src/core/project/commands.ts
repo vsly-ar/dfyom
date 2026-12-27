@@ -20,7 +20,7 @@ const SaveOutcomeSchema = z.object({
 export const projectSave = defineCommand({
   kind: 'effect',
   name: 'project.save',
-  summary: 'Save the project to its file, or to a new file (Save As).',
+  summary: 'Save the project to its file, or another (Save As).',
   title: (a) => (a.target === undefined ? 'Save' : 'Save as'),
   machine: false,
   // apply first: docs/architecture/apply.md#implicit-apply
@@ -31,11 +31,9 @@ export const projectSave = defineCommand({
       .min(1)
       .refine(isProjectFileName, 'must be a .dfyom file')
       .optional()
-      .describe('Absolute path of a new project file (Save As); omit: current file'),
-    confirm: z
-      .boolean()
-      .default(false)
-      .describe('true to replace an existing file that is not this project'),
+      .describe('Save As: absolute path'),
+    confirm: z.boolean().default(false).describe('replace another existing file'),
+    replaceChanged: z.boolean().optional().describe('replace after persist.changed'),
   }),
   result: SaveOutcomeSchema,
   async run(doc, args, ctx) {
@@ -49,12 +47,12 @@ export const projectSave = defineCommand({
           { path: ['target'], rule: 'required', message: 'choose a file for the new project' },
         ],
       })
-    return session.save(
-      doc,
-      args.target === undefined
-        ? { confirm: args.confirm }
-        : { target: args.target, confirm: args.confirm },
-    )
+    const { target, confirm, replaceChanged } = args
+    return session.save(doc, {
+      confirm,
+      ...(replaceChanged === true ? { replaceChanged } : {}),
+      ...(target === undefined ? {} : { target }),
+    })
   },
 })
 

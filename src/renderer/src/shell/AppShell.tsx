@@ -44,6 +44,7 @@ import { HotkeyNotice } from './HotkeyNotice'
 import { JogOverlay } from '../modes/run/JogOverlay'
 import { ConnectAgentDialog } from './ConnectAgentDialog'
 import { AboutDialog } from './AboutDialog'
+import { DamageDialog } from './DamageDialog'
 import { useAppCommands } from './useAppCommands'
 import { useProjectView } from './useProjectView'
 import { sidePanelsOf, useModePanels } from './useModePanels'
@@ -404,6 +405,7 @@ export function AppShell(): React.JSX.Element {
         <SettingsDialog />
         <CloseProjectDialog />
         <ProjectDialogs />
+        <DamageDialog />
         <ShortcutsDialog />
         {/* DF677: Ctrl/Cmd+J's jog overlay over any mode, and a hotkey's notice */}
         <JogOverlay doc={doc} />
