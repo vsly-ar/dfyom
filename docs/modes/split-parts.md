@@ -199,6 +199,7 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | Rule         | The part                                                                                                                     | Why                                                                                                                                                               | Way out                                                        |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `splitSlope` | An enabled operation has a [sloped floor](sloped-floor.md) or stands on a user plane (SL4, SP13); unused planes do not count | A piece names the slope's plane but does not have it, so its plan failed with a message about the stock copy; a cut standing on a plane is left out of the pieces | Disable those cuts, or design the pieces as parts of their own |
+| `splitBar`   | The stock is a [round bar](../architecture/library.md#shape-df1532) (DF1532)                                                 | Pieces are blocks; a bar has no flat faces to join                                                                                                                | Use a block                                                    |
 
 ## Nesting
 

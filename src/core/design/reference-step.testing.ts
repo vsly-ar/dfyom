@@ -12,6 +12,7 @@ import {
   type StepFixture,
 } from '../import/step/step.testing'
 import { assetPathOf, type AssetFormat, type AssetRef } from '../project/assets'
+import type { Services } from '../commands/context'
 import type { ProjectSession } from '../project/storage'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { testKernel } from './reference-compare.testing'
@@ -30,7 +31,12 @@ export type StepSetup = DesignSetup & {
 
 /** A design setup (stock as given, default the 100 × 60 × 20 test block) importing STEP fixtures. */
 export async function stepSetup(
-  opts: { stock?: object; extra?: Record<string, Uint8Array>; units?: 'mm' | 'inch' } = {},
+  opts: {
+    stock?: object
+    extra?: Record<string, Uint8Array>
+    units?: 'mm' | 'inch'
+    services?: Partial<Services>
+  } = {},
 ): Promise<StepSetup> {
   const sources: Record<string, Uint8Array> = { ...opts.extra }
   for (const n of STEP_FIXTURES) sources[stepPath(n)] = stepFixture(n)
@@ -62,7 +68,7 @@ export async function stepSetup(
   const s = await designSetup({
     ...(opts.stock === undefined ? {} : { stock: opts.stock }),
     ...(opts.units === undefined ? {} : { units: opts.units }),
-    services: { project: session, workers, region2d },
+    services: { project: session, workers, region2d, ...opts.services },
   })
   return Object.assign(s, { work })
 }

@@ -1720,6 +1720,13 @@ export const designMessages = {
         description:
           'The lines of this split count from the stock, so its pieces have their holes in the wrong place. Remake the pieces first: every cut stays where it is.',
       },
+      /** DF1532 (docs/architecture/library.md#shape-df1532). */
+      splitBar: {
+        title: 'Round bar',
+        description: 'A round bar cannot be split yet. Use a block as the stock.',
+        editDescription:
+          'This part is split, and a round bar cannot be split yet. Remove the split first, or keep the block.',
+      },
       splitSlope: {
         title: 'Part with a slope',
         description:

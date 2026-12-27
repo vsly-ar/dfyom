@@ -9,6 +9,7 @@
 // `design.reference.update` (one undo step); visibility, see-through and the preview are per
 // window view state, never commands.
 // Doc: docs/conventions/ui.md#reference-panel-hardening-df2df8, docs/modes/reference-model.md#display
+import { isBar } from '../../../../core/geometry/stock-shape'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   FIT_AXES,
@@ -340,7 +341,8 @@ function ReferenceBody({
    * undo step (a compound gesture).
    */
   const sizeStock =
-    box === undefined || stock === undefined
+    // (DF1532: a round bar is not sized to a model)
+    box === undefined || stock === undefined || isBar(stock)
       ? undefined
       : () =>
           void (async () => {

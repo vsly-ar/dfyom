@@ -7,6 +7,9 @@
  * and then writes the record like any other document command, so undo removes the record and
  * redo restores it without touching the file again. A reference never changes the part.
  */
+import { isBar } from '../geometry/stock-shape'
+import { stockGeometry } from '../library/stock'
+import type { StockValuesDTO } from '../library/stock.dto'
 import type { Draft } from 'immer'
 import { z } from 'zod'
 import { collect, Err, fail, None, Ok, type AppResult } from '../../shared/result'
@@ -1027,6 +1030,8 @@ function stockToModelArgs(
       return invalid('thickness', 'asPartsOnly', 'only with asParts or sizeStock', where)
     return Ok(undefined)
   }
+  if (args.sizeStock === true && isBar(stockGeometry(l.stock)))
+    return invalid('sizeStock', 'roundBar', 'a round bar is not sized to a model', where)
   let margin = modelStockMargin(smallestFlatEndMill(ctx), l.units)
   if (args.fit?.margin !== undefined) {
     const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
@@ -1068,6 +1073,13 @@ function resizeToModel(
   ).map((made) => made.l)
 }
 
+/** The stock's values for a block of the same material (DF1532: a round bar's without its shape). */
+function blockValues(v: StockValuesDTO): object {
+  if (v.shape === 'block') return v
+  const { diameter: _diameter, axis: _axis, form: _form, ...rest } = v
+  return { ...rest, shape: 'block' }
+}
+
 /**
  * A new part for a body (IM7): its own block of the target part's stock values (material, name)
  * sized to the body (`stockForModel`: the oriented body + 2 × margin, up to 0.1 mm, and the given
@@ -1101,7 +1113,7 @@ export function partForBody(
   const [length, width, depth] = dims.unwrap()
   const snapshotId = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
   const snap = valuesFromDTO({
-    ...(snapshot.values as ItemValuesDTO & object),
+    ...blockValues(snapshot.values as StockValuesDTO),
     length,
     width,
     thickness: depth,

@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest'
 import type { DfmWarning } from '../geometry/model'
 import { designSetup } from '../design/design.fixture'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { expectOk } from '../../shared/testing/result'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
 import { createToolpathCache } from '../toolpath/cache'
+import { addMachine } from './tiling-oracle.testing'
 import { planSetup } from './plan.fixture'
 
 const ui = uiSource()
@@ -48,6 +49,25 @@ describe('a round bar in a plan', () => {
     expect(bar.length).toBeGreaterThan(3)
     for (const [id, passes] of bar) expect([id, passes?.length ?? 0]).not.toEqual([id, 0])
     expect(bar).toEqual(block)
+  })
+})
+
+describe('tiling', () => {
+  it('a setup on a bar is not tiled', async () => {
+    const s = await planSetup({ stock: BAR, part: false, services: { experimental } } as never)
+    await s.run('design.facing.add', { partId: s.partId, depth: '4' })
+    await s.run('project.apply', {})
+    const planId = await s.create({
+      machineLibraryItemId: await addMachine(s, { x: '70', y: '800', z: '150' }),
+    })
+    const args = {
+      planId,
+      setupId: s.plan(planId).setups[0]!.id,
+      tiling: { axis: 'x', overlap: '20' },
+    }
+    const e = expectErrCode(await s.d.dispatch('plan.setup.update', args, ui), 'input.malformed')
+    expect(e.issues[0]).toMatchObject({ rule: 'roundBar' })
+    expect(s.plan(planId).setups).toHaveLength(1)
   })
 })
 

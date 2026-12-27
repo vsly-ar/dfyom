@@ -1,6 +1,7 @@
 /**
  * What a split does not take yet, refused with its reason instead of making wrong pieces: a part
- * with a slope or a cut on a user plane (SL4, SP13: a piece names a plane it does not have, or misses the cut). Read by `design.split.set`, by every edit of a
+ * with a slope or a cut on a user plane (SL4, SP13: a piece names a plane it does not have, or
+ * misses the cut), or on a round bar (DF1532). Read by `design.split.set`, by every edit of a
  * split part (commands.ts `followSplits`) and by the window's Split menu entry. Pure.
  * Doc: docs/modes/split-parts.md#what-cannot-be-split-yet
  */
@@ -9,12 +10,19 @@ import { disabledState } from '../disabled'
 import type { LoadedPart } from '../load'
 import { SurfaceTable } from '../surfaces'
 
-export type SplitRefusalRule = 'splitSlope'
+export type SplitRefusalRule = 'splitSlope' | 'splitBar'
 
 /** Why the part cannot be split, as the command's issue; undefined: it can. */
 export function splitRefusal(
   l: Pick<LoadedPart, 'dto' | 'part' | 'stock'>,
 ): (Issue & { readonly rule: SplitRefusalRule }) | undefined {
+  // DF1532: pieces are blocks of the source's sizes; a round bar has no flat faces to join
+  if (l.stock.shape === 'roundBar')
+    return {
+      path: ['split'],
+      rule: 'splitBar',
+      message: `${l.dto.name} is cut from a round bar, and a round bar cannot be split yet: use a block`,
+    }
   const sloped = slopedOperations(l)
   if (sloped.length > 0)
     return {

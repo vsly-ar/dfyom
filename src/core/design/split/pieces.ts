@@ -95,6 +95,7 @@ export type SplitRule =
   | 'keyFit'
   | 'splitFramed'
   | 'splitSlope'
+  | 'splitBar'
 
 export function splitFinding(
   splitId: string,

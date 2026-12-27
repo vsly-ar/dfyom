@@ -578,6 +578,8 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
     }
     case 'splitFramed':
       return 'The lines of this split count from the stock, so its pieces have their holes in the wrong place: do not cut them. Remake the pieces: every cut stays where it is.'
+    case 'splitBar':
+      return 'A round bar cannot be split yet: its pieces are blocks. Remove the split, or use a block as the stock.'
     case 'splitSlope':
       return 'The part has cuts on a slope: its pieces miss them or cannot be planned. Disable those cuts, or design the pieces as parts of their own.'
     // design review U9: these three fell back to "A split finding on this part."
@@ -880,6 +882,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   sliver: 'Sliver piece',
   thinFrame: 'Thin frame round the pieces',
   splitFramed: 'Pieces in the wrong place',
+  splitBar: 'Split round bar',
   splitSlope: 'Pieces lack the slope',
   noStock: 'No stock fits the piece',
   outsideTravel: 'Piece exceeds the travel',

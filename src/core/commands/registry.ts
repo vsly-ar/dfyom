@@ -2,6 +2,7 @@
  * Registry of all commands and queries, with name checks.
  * Doc: docs/architecture/commands.md#naming
  */
+import { barLimitsHook } from '../design/bar-limits'
 import { tilesFollowHook } from '../plan/tiling-commands'
 import { passesFollowHook } from '../plan/passes/follow'
 import type { Issue } from '../../shared/errors/app-error'
@@ -188,6 +189,8 @@ export const APP_HOOKS: readonly DocumentHook[] = [
   tilesFollowHook,
   // setup passes follow the operations (Plan workbench PW4)
   passesFollowHook,
+  // DF1532: what a round bar does not take, also when a follower made it
+  barLimitsHook,
   // last: what the command and the hooks removed keeps its number (alpha C1)
   lastIdsHook,
 ]

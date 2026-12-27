@@ -165,6 +165,23 @@ By the user, 2026-12-27: Form and Shape are two fields; the first shape that is 
 - **SH3** (DF1532): [library.md § Shape](../architecture/library.md#shape-df1532), [ui.md § Experimental](../conventions/ui.md#experimental). The gate is one function, `refuseStockShape` (`core/plan/stock-gate.ts`), asked by every command that writes a program or moves the machine for a plan.
 - **SH4**, **SH5** (DF1532): [library.md § Shape](../architecture/library.md#shape-df1532). Shape and formulas are in one file, `core/geometry/stock-shape.ts`. Tests compare the volume of the bar and of a cut of its crown with the circle's segment in the part's solid and in all three families of rays, and the moves on a bar with those on a block of its box, turned over too.
 - **SH6**, the half (b) needs: a simulated stock (`ColumnMap`) starts round. The stock the virtual machine is **probed** on stays a box: nothing can be probed on a bar yet, so it comes with SH7.
+- **Table A**, what each place does with a bar now:
+
+| #   | State                                                                                                                                   |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Refused: no program, so no touch-off for one; Run's zero dialogs say why                                                                |
+| A2  | Refused: Set X/Y zero does nothing on a bar                                                                                             |
+| A3  | Refused by the gate. The clamp checks in Plan still count the box, and `plan.stockShape` stands beside them                             |
+| A4  | As A3                                                                                                                                   |
+| A5  | As A3                                                                                                                                   |
+| A6  | Refused in Design: no tilted plane, no cut from an end                                                                                  |
+| A7  | Refused by the gate; a drill on the slope has no warning of its own yet                                                                 |
+| A8  | Refused: no map on a bar                                                                                                                |
+| A9  | Refused by the gate, also the laser test                                                                                                |
+| A10 | Taught: the shape is in every key, a block's keys are unchanged                                                                         |
+| A11 | Scratch outline and check alignment refused. Quick cuts belong to no plan and stay possible: with a bar the thickness counts as unknown |
+
+- **B3** and **B6** are refused by the commands ([library.md § Shape](../architecture/library.md#shape-df1532)).
 
 ## Open questions
 
