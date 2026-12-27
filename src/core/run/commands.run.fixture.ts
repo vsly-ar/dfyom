@@ -110,6 +110,11 @@ export async function connect(t: T, target: Target) {
   for (const status of ['settledDesign', 'finalized'])
     expectOk(await t.run('plan.status.set', { planId: t.planId, status }, ui))
   if (target === 'virtual') return void expectOk(await t.open({ prepare: true, timeScale: 50 }))
+  await connectAgain(t)
+}
+
+/** A real connection with the plan as it is: also a second one in the same session. */
+export async function connectAgain(t: T) {
   expectOk(
     await t.run('run.connection.open', { target: 'serial', path: PATH, planId: t.planId }, ui),
   )

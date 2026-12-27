@@ -11,6 +11,7 @@ import {
   begin,
   check,
   connect,
+  connectAgain,
   finish,
   kept,
   moving,
@@ -27,11 +28,14 @@ afterEach(closeClients)
 
 /** The record on disk: what one session saves, the next one starts with. */
 const disk = (initial?: SpindleRecord) => {
-  const d = { record: initial, saves: 0 }
+  const d = { record: initial, saves: 0, recalls: 0 }
   return {
     d,
     port: () => ({
-      initial: d.record === undefined ? undefined : structuredClone(d.record),
+      recall: () => {
+        d.recalls++
+        return Promise.resolve(d.record === undefined ? undefined : structuredClone(d.record))
+      },
       save: (r: SpindleRecord) => {
         d.record = structuredClone(r)
         d.saves++
@@ -194,6 +198,23 @@ describe('a real machine', () => {
     expect(await waitsWith({ ...good, tool: { ...good.tool!, key: 'changed@20' } })).toBe(true)
   })
 
+  it('a tool changed by another copy of the app between two connections is not known (DF1536)', async () => {
+    const on = disk()
+    const t = await session(on)
+    expectOk(await run(t))
+    expect(t.status().toolInSpindle?.tool).toBeDefined()
+    // the app runs on; the store finds that the record no longer counts
+    expectOk(await t.run('run.connection.close', {}, ui))
+    const { tool: _tool, ...unknown } = on.d.record!
+    on.d.record = unknown
+    await connectAgain(t)
+    expect(on.d.recalls).toBe(2)
+    expect(t.status().toolInSpindle).toEqual({})
+    const r = await begin(t, {})
+    expect(await firstWait(t, r)).toBe(1)
+    await abort(t, r)
+  })
+
   it('a program that names no tool leaves it unknown, one cut with the known tool does not', async () => {
     const on = disk()
     const t = await session(on)
@@ -279,7 +300,8 @@ describe('the virtual machine', () => {
     expectOk(await run(real))
     const record = structuredClone(on.d.record)
     const t = await session(on, { two: true, target: 'virtual' })
-    const { saves } = on.d
+    const { saves, recalls } = on.d
+    expect(recalls).toBe(1)
     expect(t.status().toolInSpindle).toBeUndefined()
     const r = await begin(t, {})
     expect(await firstWait(t, r)).toBeUndefined()
@@ -289,6 +311,7 @@ describe('the virtual machine', () => {
     await abort(t, again)
     expect(on.d.record).toEqual(record)
     expect(on.d.saves).toBe(saves)
+    expect(on.d.recalls).toBe(recalls)
     expect(clients.length).toBeGreaterThan(1)
   })
 })

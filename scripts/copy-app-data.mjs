@@ -31,7 +31,7 @@ export const DATA_FILES = {
   // the last run: only a finished one. Two apps must not both offer to go on with the same cut.
   'run-journal.json': 'finished run',
   'run-program.nc': 'finished run',
-  // the tool in the spindle: the other app changes it unseen, and a wrong record skips a tool change
+  // the tool in the spindle: each app's own, compared with the other's (docs/modes/run.md, DF1536)
   'spindle-tool.json': 'left',
   // controller settings still to be written back: the app that changed them does it (refused)
   'head-restore.json': 'pending',

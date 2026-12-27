@@ -302,7 +302,7 @@ A run used to take its first tool as in the spindle. Main now keeps which tool i
 
 - **Known** is only what the user confirmed: Continue at a tool change makes the tool it asked for the known one. Everything else makes the spindle **unknown**: the start of a tool-change wait (the old tool may be out already, so Stop, a lost connection or a crash during it leaves nothing), and the start of a program that names no tool (a gCode file, a quick cut, a plan without tool changes). A quick cut made with the known tool keeps it (the scratch outline with the tool in the spindle passes its key); it never makes a tool known. Beside a stopped run it marks the record (`cutSince`, [DF1232](run-recovery.md#a-small-cut-beside-a-stopped-one-hardening-df1232)), so `keepTool` does not count on that tool's Z zero.
 - **Same tool:** the key is a hash of the plan's tool copy (library item and values) and its stickout. A tool edited in the library and taken into the plan, another stickout or another library item with the same name is another tool.
-- **Kept** in `<appData>/spindle-tool.json` ([persistence.md](../architecture/persistence.md#files-and-folders)), written at each change: one record, for the last real machine used. The machine is the library machine and its link (USB serial number, else port). Another machine, or the same one on another port without a serial number, is not known. So is a missing, unreadable or invalid record; a record that cannot be written is removed, so an old one never speaks.
+- **Kept** in `<appData>/spindle-tool.json` ([persistence.md](../architecture/persistence.md#files-and-folders)), written at each change: one record, for the last real machine used. The machine is the library machine and its link (USB serial number, else port). Another machine, or the same one on another port without a serial number, is not known. So is a missing, unreadable or invalid record; a record that cannot be written is removed, so an old one never speaks. It is read again at every connection to a real machine, and counts only if [no other copy of the app](#two-copies-of-the-app-df1536) used a machine since.
 - **A crash while cutting** leaves the tool confirmed last: it is in the spindle. A tool changed by hand outside a run is not noticed, as within a session; "Wait at the tool first" and the pre-flight's tool list are for that.
 - **The virtual machine** has its own state, in memory only. It starts with the run's first tool taken as in, so a simulation does not begin with a question; after a tool change it follows the same rules. It never reads or writes the record.
 - **Repeats:** the same single-tool job again, also after a restart, does not wait.
@@ -310,6 +310,19 @@ A run used to take its first tool as in the spindle. Main now keeps which tool i
 - **Start at a line:** the wait adds lines, so a plan's program exists with and without it. A start at a line numbers the one its `programHash` names, else the one the last run streamed (`lineProgram` in `job.ts`).
 - **Headless** (`dfyom` CLI) has no record and needs none: only the app's UI opens a real machine.
 - **Tests:** `commands.spindle-tool.test.ts` (restart, stop, pulled cable, crash, two machines, another tool copy, quick cut, start at a line, virtual and real apart), `spindle-tool.test.ts` in core and main (key; missing, damaged and unwritable record).
+
+#### Two copies of the app (DF1536)
+
+DFYSM is installed beside DFYOM ([packaging.md](../conventions/packaging.md#a-second-copy-of-the-app)), and each keeps its own record. After a tool change in one, the other's record names a tool that is out. So a record counts only while no other copy has used a machine since; else the tool is not known and the run waits at its first tool.
+
+- **How:** each copy only reads the others' `spindle-tool.json`, there is no shared file. Every write of the file carries a new id (`use`), and every connection to a real machine writes it, before anything can move. The record also keeps the ids the other copies' files had at that connection (`others`). At the next connection they must be the same, for the same copies.
+- **Ids, not times:** a clock set back cannot make a record look newer.
+- **Any machine counts**, not only the same one: without a serial number a machine is known by its port, and one machine can get another port. With two machines in two copies that is a question too many.
+- **A doubt is "not known":** a copy's folder without the file, a file that is unreadable, damaged or without an id, a copy that came or went, a record of its own that could not be written.
+- **Versions before DF1536** write no id, and not at a connection either. While one is installed, the other copy asks at the first run of every connection. Once both are updated and each was started once, the next tool change counts again.
+- **Which copies:** `APP_COPIES` in `src/shared/identity.ts`, the same list in every copy; their data folders lie beside each other.
+- **A data folder of its own** (`--data-dir`: tests, trials) reads no other copy's file, and none reads its. There every connection to a real machine starts with the tool not known. The other way round there is no protection: after a tool change on a real machine in such an app, tick "Wait at the tool first" or check the tool in the real one.
+- **Not covered:** an older version put back over one that wrote ids, when it runs only programs without a tool change (it then writes nothing); a data folder that lets neither write nor remove the file (the other copy then cannot see the connection).
 
 ### Tool panels in tabs (DF215)
 

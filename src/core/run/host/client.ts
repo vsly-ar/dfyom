@@ -597,7 +597,7 @@ export class MachineClient implements MachineService {
   constructor(private readonly opts: MachineClientOptions) {
     this.log = (opts.log ?? noopLogger).child({ scope: 'run.client' })
     this.now = opts.now ?? (() => Date.now())
-    this.spindles = { serial: opts.spindleTool?.initial, virtual: undefined }
+    this.spindles = { serial: undefined, virtual: undefined }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
@@ -1648,6 +1648,9 @@ export class MachineClient implements MachineService {
     if (connected.build?.blocks !== undefined) this.plannerCapacity = connected.build.blocks
     const usb =
       connected.target === 'serial' ? await this.usbIdentity(connected.port?.path) : undefined
+    // DF1536: the port is this app's now; another copy may have changed the tool until then
+    if (connected.target === 'serial' && this.opts.spindleTool !== undefined)
+      this.spindles.serial = await this.opts.spindleTool.recall()
     this.conn = {
       state: 'open',
       machineKey,

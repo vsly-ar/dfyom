@@ -42,7 +42,7 @@ import { createFontCatalog } from './fonts'
 import { openRunFile, registerRunFileIpc, type RunFileDeps } from './run-file'
 import { recentMenuLabels, registerRecentProjectsIpc } from './recent-projects'
 import { registerRememberedViewsIpc } from './remembered-views'
-import { resolveAppData } from './persistence/paths'
+import { otherCopies, resolveAppData } from './persistence/paths'
 import {
   quitSteps,
   runIsActive,
@@ -355,9 +355,11 @@ void app.whenReady().then(async () => {
     log: log.child({ scope: 'run.journal' }),
   })
   const launchRun = await readLaunchRecord(app.getPath('userData'), log, undefined, onDamage)
-  // DF712: the tool the last session left in the real machine's spindle
+  // DF712: the tool the last session left in the real machine's spindle, if no other copy of the app
+  // used a machine since (DF1536)
   const spindleTool = await openSpindleToolStore({
     appData: app.getPath('userData'),
+    others: otherCopies(app.getPath('userData')),
     log: log.child({ scope: 'run.spindleTool' }),
   })
   if (launchRun !== undefined)
