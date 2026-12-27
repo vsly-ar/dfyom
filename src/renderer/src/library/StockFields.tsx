@@ -1,4 +1,4 @@
-// The stock form of the Library window's editor (library.md#stock): name, the block's length,
+// The stock form of the Library window's editor (library.md#stock): name (suggested from the sizes and material, DF1530), the block's length,
 // width and thickness, the material name and class, notes (a closed accordion, DF110). The stock
 // setup in design mode keeps its own short form.
 // Docs: docs/conventions/ui-library-window.md#layout, docs/conventions/inspector-layout.md
@@ -6,7 +6,7 @@ import { MATERIAL_CLASSES } from '../../../core/library/item'
 import { FLATNESS_UNKNOWN } from '../../../core/library/stock.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select } from '../ui'
-import type { StockDraft } from './form'
+import { stockNames, type StockDraft } from './form'
 import { FlatnessField } from './FlatnessField'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 
@@ -31,7 +31,16 @@ export function StockFields({
   onChange,
   units,
   messages,
-}: FormProps<StockDraft>): React.JSX.Element {
+  autoName = false,
+  takenNames = [],
+  onNameTyped,
+}: FormProps<StockDraft> & {
+  /** DF1530: the name follows the sizes and the material until the user types or picks one. */
+  autoName?: boolean
+  /** The other stocks' names: a suggested name avoids them (DF47). */
+  takenNames?: readonly string[]
+  onNameTyped?: () => void
+}): React.JSX.Element {
   const set = (patch: Partial<StockDraft>) => onChange({ ...values, ...patch })
   const size = (
     field: 'length' | 'width' | 'thickness',
@@ -52,12 +61,17 @@ export function StockFields({
       }}
     />
   )
+  const names = stockNames(values, takenNames)
   return (
     <>
       <NameField
-        value={values.name}
+        value={autoName && values.name === '' ? names[0]! : values.name}
         messages={messages('name')}
-        onChange={(name) => set({ name })}
+        suggestions={names}
+        onChange={(name) => {
+          onNameTyped?.()
+          set({ name })
+        }}
       />
       <InspectorGroup title={g.size}>
         <FixedField

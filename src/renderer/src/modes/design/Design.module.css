@@ -3058,8 +3058,8 @@
   white-space: nowrap;
 }
 
-/* FR7: the Variables group (VariablesGroup.tsx): name = value and the menu, then a muted line
-   with a formula's result and the uses */
+/* FR7, DF1534: the Variables group (VariablesGroup.tsx): a button reading name = value and the menu,
+   then a muted line with a formula's result and the uses */
 .variables {
   margin: 0;
   padding: var(--space-1) 0;
@@ -3067,21 +3067,73 @@
 }
 
 .variableRow {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px var(--space-2);
   padding: var(--space-1) var(--space-3);
+  transition: background var(--motion-fast);
 }
 
-.variableField {
-  display: grid;
+.variableRow:hover {
+  background: var(--bg-hover);
+}
+
+.variableName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+}
+
+/* the row is the button's target */
+.variableName::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.variableName:focus-visible {
+  outline: none;
+}
+
+.variableName:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.variableRow > :not(.variableName) {
+  position: relative;
 }
 
 .variableEq {
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.variableValue {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.variableForm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.variableFormMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--lh-xs);
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 

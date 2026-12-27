@@ -167,8 +167,8 @@ test('Settings › Hotkeys (DF677): record a key, a refused key, Reset all @shel
   if (SHOTS !== undefined) await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole('button', { name: 'Settings' }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('tab', { name: 'Hotkeys' }).click()
   const group = dialog.getByRole('region', { name: 'Hotkeys' })
-  await group.scrollIntoViewIfNeeded()
   await group.getByRole('button', { name: 'Record a key for Home' }).click()
   await page.keyboard.press(`${MOD}+k`)
   await expect(group.locator('[data-hotkey-row="action-home"]')).toContainText(

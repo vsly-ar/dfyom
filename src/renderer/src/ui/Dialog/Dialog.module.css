@@ -46,6 +46,15 @@
   width: min(720px, calc(100% - 32px));
 }
 
+/* tabs of different lengths (DF1528: Settings): one height, the body scrolls */
+.content[data-tall] {
+  height: min(44rem, calc(100% - 32px));
+}
+
+.content[data-tall] > .scroll {
+  flex: 1 1 auto;
+}
+
 .content:focus-visible {
   outline: none;
 }

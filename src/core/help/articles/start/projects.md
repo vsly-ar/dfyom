@@ -20,9 +20,13 @@ The projects you opened or saved lately, newest first (up to 8), with when and t
 
 If another program or another DFYOM saved the file while it was open here, Save asks first: **Save as…** keeps both versions, **Replace** overwrites the one on disk; DFYOM keeps a copy of it when it is a valid project.
 
+## Closing a project
+
+**File › Close project** goes back to the start panel; the window stays open. As when you quit, DFYOM asks first when a run is going (**Stop run and close** holds the feed, then resets the machine) and when changes are unsaved. **Close without saving** keeps those changes under **Unsaved changes from an earlier session**.
+
 ## Unsaved changes
 
-DFYOM keeps your unsaved changes aside while you work. When it closed without saving them (a crash, a power cut), the start panel lists those projects under **Unsaved changes from an earlier session**: **Restore** opens the project with them, **Discard** drops them after asking. Each project shows its name, when it was last changed and how many parts it has. Right after a crash the buttons wait up to 30 seconds ("Ready in 24 s"), until DFYOM is sure that no other copy has the project open. Opening such a project waits in the same way and asks the same question.
+DFYOM keeps your unsaved changes aside while you work. When a project closed without saving them (a crash, a power cut, **Close without saving**), the start panel lists those projects under **Unsaved changes from an earlier session**: **Restore** opens the project with them, **Discard** drops them after asking and leaves the project closed. Each project shows its name, when it was last changed and how many parts it has. Right after a crash the buttons wait up to 30 seconds ("Ready in 24 s"), until DFYOM is sure that no other copy has the project open. Opening such a project waits in the same way and asks the same question.
 
 ## The project is open elsewhere
 

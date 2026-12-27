@@ -194,6 +194,34 @@ describe('project files', () => {
     expect(
       await screen.findByRole('alertdialog', { name: /unsaved changes of “Lid”/ }),
     ).toHaveTextContent('the project file stays as it was saved')
+    // DF1526: discarding clears the list; the project stays closed
+    bridge.handle('project.recovery.resolve', () => ok({ key: null, revision: null }))
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() =>
+      expect(bridge.calls.find((c) => c.name === 'project.recovery.resolve')?.args).toEqual({
+        key: 'b',
+        action: 'discard',
+        confirm: true,
+        open: false,
+      }),
+    )
+  })
+
+  it('File › Close project goes back to the start panel, from Run too (DF1527)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    renderApp(bridge)
+    await screen.findByRole('button', { name: 'New project' })
+    // nothing to close
+    act(() => bridge.emitMenu('project.close'))
+    expect(bridge.closeProjectCalls.count).toBe(0)
+    act(() => bridge.bind(fixtureDispatcher('Bracket'), 'p1'))
+    await waitFor(() => expect(document.title).toBe('Bracket'))
+    act(() => bridge.emitMenu('mode.run'))
+    act(() => bridge.emitMenu('project.close'))
+    expect(await screen.findByRole('button', { name: 'New project' })).toBeVisible()
+    expect(bridge.closeProjectCalls.count).toBe(1)
+    expect(screen.getByRole('radio', { name: 'Design' })).toBeChecked()
   })
 
   it('shows a project whose DFYOM just crashed at once, and frees it when its lock lets go (QL1)', async () => {

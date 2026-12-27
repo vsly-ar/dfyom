@@ -357,7 +357,8 @@ export function defaultStockValues(
   const [l, w, t] = units === 'mm' ? ['100', '60', '20'] : ['4', '2 1/2', '3/4']
   return {
     kind: 'stock',
-    name: libraryMessages.stock.defaultName(l, w, t),
+    // DF1530: empty, so the suggested name follows the sizes and the material (`stockNames`)
+    name: '',
     shape: 'block',
     length: qdto('length', l, units),
     width: qdto('length', w, units),
@@ -575,6 +576,32 @@ export function toolName(
   )
 }
 
+/**
+ * DF1530: names for a stock from its sizes and material, the automatic one first (as Design's
+ * Stock dialog names a block, DF96: "Sheet good Birch plywood 600 × 400 × 18"), then without the
+ * class, then by thickness ("Birch plywood 18 mm"); none repeats one of `taken` (DF47).
+ */
+export function stockNames(
+  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material'>,
+  taken: readonly string[] = [],
+): string[] {
+  const { name: material, class: cls } = v.material
+  const size = [v.length, v.width, v.thickness].map((q) => q.source.trim()).join(' × ')
+  const m = libraryMessages.stock
+  const plain = material.trim()
+  const names = [
+    m.defaultName(libraryMessages.classes[cls], cls, plain, size),
+    ...(plain === '' ? [] : [`${plain} ${size}`, m.byThickness(plain, quantityText(v.thickness))]),
+  ]
+  return [...new Set(names)].map((n) => uniqueName(n.slice(0, 120), taken))
+}
+
+/** The suggested name of a draft that has one (`autoName`): a tool's or a stock's. */
+export function suggestedName(v: DraftValues, taken: readonly string[] = []): string | undefined {
+  if (v.kind === 'tool') return toolName(v, taken)
+  return v.kind === 'stock' ? stockNames(v, taken)[0] : undefined
+}
+
 /** The tool with another type; a bull nose, drill or chamfer mill gets its RE / SIG / angle if none. */
 export function withToolType(v: ToolDraft, type: ToolType, units: UnitSystem): ToolDraft {
   const angle = v.angle ?? qdto('angle', '90', units)
@@ -703,7 +730,15 @@ export function cleanValues(
       issues,
     }
   }
-  return { values: { ...values, name: values.name.trim(), notes }, issues }
+  const name = values.name.trim()
+  return {
+    values: {
+      ...values,
+      name: autoName && name === '' ? (suggestedName(values, taken) ?? '') : name,
+      notes,
+    },
+    issues,
+  }
 }
 
 /** The laser head as stored, with the draft's own issues; none while a required value is missing. */

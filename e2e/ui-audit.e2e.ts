@@ -220,6 +220,7 @@ test('settings: one row layout, fields with room (DF380, DF386) @shell', async (
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await expect(dialog).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Run' }).click()
   for (const name of ['Back-off distance', 'Surface map limit']) {
     const box = (await dialog.getByRole('combobox', { name }).boundingBox())!
     expect(box.width, `${name}'s input`).toBeGreaterThan(80)
@@ -230,7 +231,7 @@ test('settings: one row layout, fields with room (DF380, DF386) @shell', async (
   const ends = await dialog
     .getByRole('switch')
     .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)))
-  expect(ends.length).toBeGreaterThan(4)
+  expect(ends.length).toBeGreaterThan(3)
   expect(new Set(ends).size, `switch ends ${ends.join(', ')}`).toBe(1)
   // the value rows' controls and the fields' inputs start at one x
   const starts = await dialog

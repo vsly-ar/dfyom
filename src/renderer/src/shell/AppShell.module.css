@@ -382,31 +382,42 @@
   user-select: text;
 }
 
+/* DF1528: the strip stays in view on the dialog's surface */
+.settingsTabs {
+  --tab-strip-bg: var(--bg-raised);
+}
+
 .settings {
   display: grid;
-  gap: var(--space-4);
+  align-content: start;
+  gap: var(--space-5);
   /* the groups' rules (InspectorGroup, DF110) stay within the dialog's body */
   --inspector-bleed: 0px;
-  /* UI audit #8 (DF386): one label column for every value row; the QuantityInput rows use it as
-     their Field label width, so captions, (i)s and controls line up down the dialog */
-  --setting-label-width: 12rem;
+  /* one control column at the row's end (DF1528); the QuantityInput rows take the rest as their
+     Field label width, so labels, (i)s and controls line up down the dialog (UI audit #8, DF386) */
+  --setting-control-width: 15rem;
+  --setting-label-width: calc(100% - var(--setting-control-width) - 32px);
 }
 
-/* the snap grid's caption and its two field rows */
-.settingRows {
-  display: grid;
-  gap: var(--space-2);
+/* the rows stand on hairlines, without gaps between them */
+section.settingsGroup {
+  row-gap: 0;
 }
 
-/* One row layout (UI audit #8, DF386). value: caption and (i) | control, the Field's columns.
-   switch: caption and (i), the switch at the row's end (one column of switches). field: a
-   QuantityInput with its own label and (i) in the same columns (UI audit #3: no second caption). */
+/* One row layout. value: label and (i) | control, the Field's columns. switch: label and (i), the
+   switch at the row's end. field: a QuantityInput with its own label and (i) in the same columns
+   (UI audit #3: no second caption). */
 .settingRow {
   display: grid;
-  grid-template-columns: var(--setting-label-width) 20px minmax(0, 1fr);
+  grid-template-columns: var(--setting-label-width) 20px var(--setting-control-width);
   column-gap: 6px;
   align-items: center;
-  min-height: var(--control-md);
+  min-height: calc(var(--control-md) + var(--space-3));
+  padding-block: calc(var(--space-3) / 2);
+}
+
+.settingRow + .settingRow {
+  border-top: 1px solid color-mix(in oklab, var(--border), transparent 45%);
 }
 
 .settingRow[data-kind='switch'] {
@@ -425,7 +436,7 @@
 
 .settingControl {
   grid-column: 3;
-  justify-self: start;
+  justify-self: end;
   min-width: 0;
 }
 
@@ -435,8 +446,9 @@
 }
 
 .settingLabel,
-.settingSwitchLabel {
-  color: var(--text-muted);
+.settingSwitchLabel,
+.settingRow[data-kind='field'] label {
+  color: var(--text);
 }
 
 .settingSwitchLabel {
@@ -461,7 +473,7 @@
 }
 
 /* Hardening DF677: Settings › Hotkeys (HotkeysSettings.tsx): caption | key | Record | Reset, in
-   the value rows' label column; a refusal or conflict under the row, at its end */
+   one row each, the keys at the row's end; a refusal or conflict under the row, at its end */
 .hotkeyRows {
   display: grid;
   gap: var(--space-1);
@@ -469,7 +481,7 @@
 
 .hotkeyRow {
   display: grid;
-  grid-template-columns: calc(var(--setting-label-width) + 26px) minmax(5rem, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   column-gap: var(--space-2);
   row-gap: var(--space-1);
   align-items: center;
@@ -477,7 +489,7 @@
 }
 
 .hotkeyKey {
-  justify-self: start;
+  justify-self: end;
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;

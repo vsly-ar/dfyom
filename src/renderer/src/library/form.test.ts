@@ -37,6 +37,7 @@ import {
   nameTaken,
   machineColletDepths,
   stickoutPlaceholders,
+  stockNames,
   unmatchedIssues,
   withToolType,
   type ToolDraft,
@@ -75,7 +76,7 @@ describe('library forms', () => {
         }),
       )
     valid('machine', commandInput(defaultMachineValues(units), { units }))
-    valid('stock', commandInput(defaultStockValues(units), { units }))
+    valid('stock', commandInput(defaultStockValues(units), { units, autoName: true }))
     expect(draftIssues(defaultToolValues(units), true)).toEqual([])
   })
 
@@ -398,5 +399,31 @@ describe('New tool… for a fillet (DF642)', () => {
       expect(
         draftIssues(defaultToolValues(units, 'chamfer', roundingToolPrefill(r, units)), true),
       ).toEqual([])
+  })
+})
+
+describe('stockNames (DF1530)', () => {
+  const block = {
+    ...defaultStockValues('mm', { name: 'Birch plywood', class: 'sheetGood' }),
+    length: qdto('length', '600', 'mm'),
+    width: qdto('length', '400', 'mm'),
+    thickness: qdto('length', '18', 'mm'),
+  }
+
+  it('names from the material and the sizes, the Stock dialog’s automatic name first', () => {
+    expect(stockNames(block)).toEqual([
+      'Sheet good Birch plywood 600 × 400 × 18',
+      'Birch plywood 600 × 400 × 18',
+      'Birch plywood 18 mm',
+    ])
+    // the class says nothing more, or there is no material name yet
+    const oak = { ...block, material: { name: 'Oak', class: 'other' } } as const
+    expect(stockNames(oak)).toEqual(['Oak 600 × 400 × 18', 'Oak 18 mm'])
+    const none = { ...block, material: { name: ' ', class: 'other' } } as const
+    expect(stockNames(none)).toEqual(['Block 600 × 400 × 18'])
+  })
+
+  it('never repeats another stock’s name', () => {
+    expect(stockNames(block, ['birch plywood 18 mm']).at(-1)).toBe('Birch plywood 18 mm (2)')
   })
 })

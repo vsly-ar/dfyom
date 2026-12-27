@@ -155,6 +155,8 @@ export function menuTemplate(
         { type: 'separator' },
         item('Save', 'project.save', 'CmdOrCtrl+S'),
         item('Save as…', 'project.saveAs', 'CmdOrCtrl+Shift+S'),
+        // DF1527: the window stays, on the start screen
+        item('Close project', 'project.close'),
         { type: 'separator' },
         // v0.6 IM9: SVG, DXF, STL or STEP into the shown part (docs/modes/import.md#ui)
         item('Import…', 'file.import', 'CmdOrCtrl+I'),

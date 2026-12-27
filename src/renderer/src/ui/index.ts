@@ -128,7 +128,7 @@ export {
   PanelHeader,
   PanelResizeHandle,
   usePanelRef,
-  type PanelGroupLayout,
+  type PanelGroupSizes,
   type PanelGroupProps,
   type PanelHandle,
   type PanelHeaderProps,

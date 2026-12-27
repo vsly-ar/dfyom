@@ -26,8 +26,15 @@ describe('settings store', () => {
   it('persists an update and loads it again; missing fields take their defaults', async () => {
     const log = createTestLogger()
     const store = createSettingsStore({ appData: tmp.dir, initial: DEFAULT_SETTINGS, log })
-    expectOk(store.update({ theme: 'dark', layouts: { shell: { navigator: 20, viewport: 80 } } }))
-    expectOk(store.update({ allowLocalAgents: false, layouts: { other: { a: 100 } } }))
+    expectOk(
+      store.update({ theme: 'dark', panelSizes: { shell: { navigator: 320, inspector: 400 } } }),
+    )
+    expectOk(
+      store.update({
+        allowLocalAgents: false,
+        panelSizes: { shell: { navigator: 300 }, other: { a: 100 } },
+      }),
+    )
     expectOk(store.update({ lastMachine: 'machine-1' }))
     await store.flush()
     const loaded = await loadSettings(tmp.dir, log)
@@ -36,9 +43,10 @@ describe('settings store', () => {
       reduceMotion: false,
       showWhy: false,
       allowLocalAgents: false,
-      layouts: { shell: { navigator: 20, viewport: 80 }, other: { a: 100 } },
+      panelSizes: { shell: { navigator: 300, inspector: 400 }, other: { a: 100 } },
       defaultAnchor: { u: 'centre', v: 'centre' },
       libraryUnits: 'mm',
+      libraryGroups: {},
       snapGrid: { mm: 1, inch: 1 / 16 },
       autoApplyDelay: 10,
       sidePanels: {},

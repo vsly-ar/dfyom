@@ -109,6 +109,8 @@ export interface FakeBridge extends PreloadApi {
   readonly stoppedScripts: readonly string[]
   readonly settingsPatches: unknown[]
   readonly closeCalls: boolean[]
+  /** `window.closeProject` calls: each unbinds the project, as main does once the user agreed. */
+  readonly closeProjectCalls: { count: number }
   /** Replace the reply of one call name. */
   handle(name: string, handler: Handler): void
   /** Bind the window to a project runtime (or none) and push `project.bound`. */
@@ -398,6 +400,7 @@ export function createFakeBridge(
   const calls: { name: string; args: unknown; gesture?: string; jogLease?: string }[] = []
   const settingsPatches: unknown[] = []
   const closeCalls: boolean[] = []
+  const closeProjectCalls = { count: 0 }
   let project:
     { d: Dispatcher; key: string; file: string | null; dirty: boolean; off: () => void } | undefined
   let agents: readonly AgentSessionInfo[] = []
@@ -410,6 +413,7 @@ export function createFakeBridge(
     stoppedScripts,
     settingsPatches,
     closeCalls,
+    closeProjectCalls,
     windowKind,
     versions: { app: '1.2.3', electron: 'test', chrome: 'test', node: 'test' },
     log: { level: 'info', send: () => {} },
@@ -544,10 +548,19 @@ export function createFakeBridge(
         current = {
           ...current,
           ...patch,
-          layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
+          panelSizes: {
+            ...current.panelSizes,
+            ...Object.fromEntries(
+              Object.entries(patch.panelSizes ?? {}).map(([group, sizes]) => [
+                group,
+                { ...current.panelSizes[group], ...sizes },
+              ]),
+            ),
+          },
           // merged by key, as main does (mergeSettings)
           inspectorGroups: { ...current.inspectorGroups, ...(patch.inspectorGroups ?? {}) },
           inspectorTabs: { ...current.inspectorTabs, ...(patch.inspectorTabs ?? {}) },
+          libraryGroups: { ...current.libraryGroups, ...(patch.libraryGroups ?? {}) },
           jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
           jogStep: { ...current.jogStep, ...(patch.jogStep ?? {}) },
           quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
@@ -797,6 +810,11 @@ export function createFakeBridge(
       // as if main picked this window (it has no project); tests check the calls
       openProject(name, args) {
         return bridge.call(name, args)
+      },
+      closeProject() {
+        closeProjectCalls.count++
+        bridge.bind(null)
+        return Promise.resolve(true)
       },
       onCloseRequest: closeRequests.on,
       onOpenFile: openFiles.on,

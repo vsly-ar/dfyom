@@ -1549,19 +1549,8 @@ export const designMessages = {
     variantName: (parent: string, summary: string) => `${parent} · ${summary}`,
     saveFailed: 'The stock was not saved to the library.',
     name: 'Stock name',
-    /**
-     * DF96: a block's automatic name, its material class (not Other) and material, then its size:
-     * "Aluminium 6061-T6 100 × 60 × 20"; the class is left out when the material starts with it
-     * ("Hardwood" class, "Hardwood oak"), "Block" when both say nothing.
-     */
-    defaultName: (classLabel: string, cls: string, material: string, summary: string) => {
-      const name = material.trim()
-      const withClass =
-        cls === 'other' || name.toLowerCase().startsWith(classLabel.toLowerCase())
-          ? name
-          : `${classLabel} ${name}`.trim()
-      return `${withClass === '' ? 'Block' : withClass} ${summary}`
-    },
+    /** DF96: a block's automatic name (`stockName`, shared with the Library window). */
+    defaultName: libraryMessages.stock.defaultName,
     length: 'Length (X)',
     width: 'Width (Y)',
     thickness: 'Thickness (Z)',
@@ -2599,12 +2588,18 @@ export const designMessages = {
   variables: {
     group: 'Variables',
     add: 'Add variable',
+    /** DF1534: the dialog that adds and edits one. */
+    edit: 'Edit variable',
+    editItem: 'Edit…',
+    addAction: 'Add',
+    save: 'Save',
+    cancel: 'Cancel',
     name: 'Name',
     value: 'Value',
     newName: (n: number) => `var${n}`,
-    /** A row's name and value fields (accessible names). */
-    nameOf: (name: string) => `${name} name`,
-    valueOf: (name: string) => `${name} value`,
+    taken: (name: string) => `${name} exists`,
+    /** A row's button: its name and value. */
+    row: (name: string, value: string) => `${name} = ${value}`,
     /** The fields using it (a label: count). */
     uses: (n: number) => (n === 0 ? 'unused' : n === 1 ? '1 use' : `${n} uses`),
     remove: 'Delete variable',
@@ -2616,6 +2611,16 @@ export const designMessages = {
     tips: {
       group: {
         what: 'Named values formulas in Design use (`wall`, `wall * 2`). Change one: every field using it follows, in one undo step.',
+        more: DESIGN_ARTICLES.variables,
+      },
+      name: {
+        what: 'What formulas write for this value; renaming it rewrites them.',
+        typical: 'wall · lid_gap · letters, digits and _',
+        more: DESIGN_ARTICLES.variables,
+      },
+      value: {
+        what: 'A number, a length, an angle or a formula over other variables.',
+        typical: '4 · 3 mm · 15° · wall / 10',
         more: DESIGN_ARTICLES.variables,
       },
     } satisfies Record<string, HelpTip>,

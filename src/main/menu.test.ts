@@ -285,6 +285,25 @@ describe('menu actions', () => {
     expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'file.import')
   })
 
+  it('File → Close project sends project.close, without a shortcut (DF1527)', () => {
+    const send = vi.fn()
+    const win = { isDestroyed: () => false, webContents: { send } }
+    const template = menuTemplate('linux', false, {
+      noWindow: vi.fn(),
+      openLibrary: vi.fn(),
+      target: () => win as never,
+    })
+    const items = template.find((m) => m.label === 'File')?.submenu as {
+      label?: string
+      accelerator?: string
+      click?: () => void
+    }[]
+    const item = items.find((i) => i.label === 'Close project')
+    expect(item?.accelerator).toBeUndefined()
+    item?.click?.()
+    expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'project.close')
+  })
+
   it('File → Open Recent lists the recent projects and clears them (DF114)', () => {
     const open = vi.fn()
     const clear = vi.fn()

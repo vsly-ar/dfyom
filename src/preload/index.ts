@@ -262,6 +262,7 @@ const api: PreloadApi = {
   window: {
     onCloseRequest: (listener) => on<WindowCloseRequest>(IPC.windowCloseRequest, listener),
     close: (confirm) => ipcRenderer.invoke(IPC.windowClose, confirm) as Promise<CallReply>,
+    closeProject: () => ipcRenderer.invoke(IPC.windowCloseProject) as Promise<boolean>,
     openProject: (name, args) =>
       ipcRenderer.invoke(IPC.windowOpenProject, name, args) as Promise<CallReply>,
     onOpenFile(listener) {

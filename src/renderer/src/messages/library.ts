@@ -613,6 +613,20 @@ const bedTips = {
   },
 } satisfies Record<string, HelpTip>
 
+/**
+ * DF96, DF1530: a block's automatic name, its material class (not Other) and material, then its
+ * size: "Aluminium 6061-T6 100 × 60 × 20"; the class is left out when the material starts with it
+ * ("Hardwood" class, "Hardwood oak"), "Block" when both say nothing.
+ */
+function stockName(classLabel: string, cls: string, material: string, summary: string): string {
+  const name = material.trim()
+  const withClass =
+    cls === 'other' || name.toLowerCase().startsWith(classLabel.toLowerCase())
+      ? name
+      : `${classLabel} ${name}`.trim()
+  return `${withClass === '' ? 'Block' : withClass} ${summary}`
+}
+
 /** DF229 HL3: the stock form's help tips, by field. */
 const stockTips = {
   shape: {
@@ -899,8 +913,7 @@ export const libraryMessages = {
       type: 'Type',
       name: 'Name',
       diameter: 'Ø',
-      angle: 'Angle',
-      cornerRadius: 'Corner R',
+      shankDiameter: 'Shank Ø',
       flutes: 'Flutes',
       fluteLength: 'Flute length',
       presets: 'Presets',
@@ -917,12 +930,22 @@ export const libraryMessages = {
     sortBy: (label: string, full?: string) =>
       full === undefined || full === label ? `Sort by ${label}` : `${label}, sort by ${full}`,
     /** Header tooltips where the header is short (DF48). */
-    columnTips: { cornerRadius: 'Corner radius (RE)', diameter: 'Diameter (DC)' } as Record<
+    columnTips: { shankDiameter: 'Shank diameter (DMM)', diameter: 'Diameter (DC)' } as Record<
       string,
       string
     >,
     allTypes: 'All types',
     typeFilter: 'Tool type',
+    /** DF1529: the list's grouping (docs/conventions/ui-library-window.md#grouping). */
+    groupBy: 'Group by',
+    groupings: {
+      none: 'None',
+      type: 'Type',
+      shankDiameter: 'Shank diameter',
+      materialClass: 'Material class',
+    },
+    shankGroup: (texts: readonly string[]) => `Shank ${texts.join(' · ')}`,
+    noShankGroup: 'Shank not entered',
     duplicate: 'Duplicate',
     /** Stock variants (DF13, ui-library-window.md#stock-variants-df13). */
     newVariant: 'New variant',
@@ -1106,8 +1129,6 @@ export const libraryMessages = {
     /** Q153: the cone does not fit the flutes, the usual sign of an included angle typed per side. */
     coneMismatch: (h: string, lcf: string, deg: string) =>
       `The cone reaches the large end at ${h}, the flutes end at ${lcf}: is ${deg}° the angle per side?`,
-    /** The item list's Angle cell of a tapered ball end mill: "3.6°/side". */
-    perSide: (deg: string) => `${deg}°/side`,
     toolMaterial: 'Tool material',
     materials: { carbide: 'Carbide', hss: 'HSS', other: 'Other' } satisfies Record<
       ToolMaterial,
@@ -1506,7 +1527,10 @@ export const libraryMessages = {
   },
 
   stock: {
-    defaultName: (l: string, w: string, t: string) => `Block ${l} × ${w} × ${t}`,
+    defaultName: stockName,
+    /** DF1530: the Name field's button and menu with names from the sizes and the material. */
+    suggestNames: 'Suggested names',
+    byThickness: (material: string, thickness: string) => `${material} ${thickness}`,
     shape: 'Shape',
     length: 'Length (X)',
     width: 'Width (Y)',

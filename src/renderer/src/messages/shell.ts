@@ -15,9 +15,10 @@ const SETTING_NAMES: Record<keyof AppSettings, string> = {
   reduceMotion: 'reduce motion',
   showWhy: 'show why',
   allowLocalAgents: 'local agents',
-  layouts: 'panel sizes',
+  panelSizes: 'panel sizes',
   defaultAnchor: 'default anchor',
   libraryUnits: 'library units',
+  libraryGroups: 'library grouping',
   snapGrid: 'snap grid',
   autoApplyDelay: 'auto-apply',
   sidePanels: 'side panels',
@@ -388,15 +389,27 @@ export const shellMessages = {
     description: 'Settings apply to every window and are kept for the next start.',
     /** DF962: the app and its version, in the footer. */
     appVersion: (version: string) => `${APP_NAME} ${version}`,
+    /** DF1528: the dialog's tabs; Project only while one is open (DF248). */
+    tabsLabel: 'Settings',
+    tabs: {
+      general: 'General',
+      design: 'Design',
+      run: 'Run',
+      hotkeys: 'Hotkeys',
+      project: 'Project',
+    },
     groups: {
       appearance: 'Appearance',
-      editing: 'Editing',
-      run: 'Run',
       agents: 'Agents',
+      editing: 'Editing',
+      snapping: 'Snapping',
+      safety: 'Safety',
+      jobs: 'During a run',
+      maps: 'Height maps',
       /** Hardening DF677 (docs/conventions/ui.md#app-hotkeys-df677). */
       hotkeys: 'Hotkeys',
       /** Hardening DF248: the open project's own settings, saved with it. */
-      project: 'Project',
+      project: 'This project',
     },
     /** DF248 (docs/modes/cut-state.md#mark-as-cut-after-a-run-df248). */
     markCutAfterRun: 'Mark as cut after a run',
@@ -444,49 +457,51 @@ export const shellMessages = {
     bedMapAgeDays: (d: number) => `${d} days`,
     done: 'Done',
     /**
-     * DF229 HL7: each setting's help tip behind its (i) (the explanations were visible hint lines),
+     * DF229 HL7: each setting's help tip behind its (i) (first what it is, then what it changes, DF1528),
      * More › to its heading of the App settings article. A state the tip reports (the agents'
      * port, the machines not asked) is part of its text.
      */
     tips: {
       theme: {
-        what: 'Light or dark surfaces for every window; System follows the operating system.',
+        what: 'The colours of every window: light, dark, or as the operating system has them.',
+        why: 'Changes the look only; projects and drawings stay the same.',
         more: settingsAt('appearance'),
       },
       reduceMotion: {
-        what: 'Panels, tips and the 3D view change at once instead of sliding or fading.',
-        why: 'Also on whenever the operating system asks for reduced motion.',
+        what: 'The app without its animations.',
+        why: 'Panels, tips and the 3D view change at once instead of sliding or fading. Also on whenever the operating system asks for it.',
         more: settingsAt('appearance'),
       },
       showWhy: {
-        what: 'Plan opens the feeds’ Why and the drawing’s explain overlay by itself.',
-        why: 'For learning; off, both wait behind their buttons.',
+        what: 'Explanations that open by themselves in Plan, for learning.',
+        why: 'On: the feeds’ Why and the drawing’s explain overlay start open. Off: they wait behind buttons.',
         more: settingsAt('show-why'),
       },
       autoApply: {
-        what: 'Pending edits [[apply]] by themselves after this long without another edit.',
-        why: 'The button counts down; Off: Enter in a field, the shortcut or the button apply.',
+        what: 'The pause after your last edit before pending edits [[apply]] by themselves.',
+        why: 'The button counts it down. Off: Enter in a field, the shortcut or the button apply.',
         typical: '10 s (default) · Off',
         more: settingsAt('auto-apply-after'),
       },
       turnToSide: {
-        what: 'Design turns the part so the side of the selected operation is up.',
-        why: 'As Plan shows its setups. Off: the part keeps its top up.',
+        what: 'Design’s view follows the side of the selected operation.',
+        why: 'On: that side is turned up, as Plan shows its setups. Off: the part keeps its top up.',
         typical: 'On (default)',
         more: settingsAt('turn-to-the-selected-side'),
       },
       defaultAnchor: {
-        what: 'Which point of a new pocket or profile its position gives, seen from above.',
-        why: 'Agents choose their own.',
+        what: 'The point of a new pocket or profile its position gives, seen from above.',
+        why: 'New ones start with it; existing ones keep theirs, and agents choose their own.',
         more: settingsAt('default-anchor'),
       },
       snapGrid: {
-        what: 'Handles and tab markers [[snap]] to grid points this far apart when nothing nearer is in reach.',
+        what: 'The distance between the grid points that handles and tab markers [[snap]] to.',
+        why: 'A smaller step places finer; a nearer point of the part still wins.',
         typical: '1 mm in mm projects · 1/16 in in inch projects',
         more: settingsAt('snap-grid'),
       },
       jogKeys: {
-        what: 'Keys that [[jog]] the machine in Run and in the jog panel.',
+        what: 'The set of keys that [[jog]] the machine in Run and in the jog panel.',
         why: 'A short press jogs one step, holding jogs until released; Escape stops. Custom: one key each.',
         more: settingsAt('jog-keys'),
       },
@@ -497,64 +512,66 @@ export const shellMessages = {
         more: settingsAt('hotkeys'),
       },
       autoReconnect: {
-        what: 'After a connection lost during a run, DFYOM connects to the same machine again for up to 2 minutes.',
-        why: 'It only reads the controller; nothing moves.',
+        what: 'A new connection by itself when one is lost during a run.',
+        why: 'DFYOM tries the same machine for up to 2 minutes. It only reads the controller; nothing moves.',
         more: settingsAt('reconnect-automatically'),
       },
       markCutAfterRun: {
-        what: 'A real run to the end marks what it cut [[already-cut|already cut]], with Undo.',
-        why: 'Off by default, for batches: the run end offers Mark cut. Saved with this project.',
+        what: 'What a finished run does to this project’s operations.',
+        why: 'On: those a real run cut are marked [[already-cut|already cut]]. Off (default), for batches: you mark them.',
         more: settingsAt('project'),
       },
       advancedUser: {
-        what: 'Takes all outside the stock and the modelled workholding for air, and skips some confirmations.',
-        why: 'Unmodelled clamps are not avoided.',
+        what: 'Fewer questions and shorter moves, for a fully modelled setup.',
+        why: 'On: all outside stock and modelled workholding counts as air; other clamps are not avoided.',
         more: settingsAt('advanced-user'),
       },
       storedWorkZeroUnhomed: {
-        what: 'Lets Go to use the [[work-coordinates|work zero]] kept from an earlier session before homing.',
-        why: 'Right only if the machine was switched on at its home position.',
+        what: 'The [[work-coordinates|work zero]] the controller kept from an earlier session.',
+        why: 'On: Go to may use it before homing. Right only if the machine was switched on at its home position.',
         unset: 'Off (default): Go to waits for homing.',
         more: settingsAt('controller-work-zero-before-homing'),
       },
       holdSpindleStop: {
-        what: 'Once a run’s [[feed-hold|feed hold]] has stopped the machine, the spindle stops too.',
-        why: 'Resume starts it and waits for it to reach speed before the cut goes on.',
+        what: 'What the spindle does during a run’s [[feed-hold|feed hold]].',
+        why: 'On: it stops once the machine stands; Resume starts it and waits for its speed before the cut goes on.',
         unset: 'Off (default): the spindle keeps turning; Spindle off in the toolbar stops it.',
         more: settingsAt('stop-spindle-on-feed-hold'),
       },
       limitBackOff: {
-        what: 'How far Unlock and back off jogs off a [[limit-switch|limit switch]].',
+        what: 'The distance Unlock and back off jogs off a [[limit-switch|limit switch]].',
+        why: 'Longer clears a switch that is still pressed after the move.',
         typical: '3 mm (default) · 0.5–10 mm',
         more: settingsAt('back-off-distance'),
       },
       surfaceMapMaxRange: {
-        what: 'A run follows a stock surface map only when its heights vary by at most this much.',
+        what: 'The largest height difference of a stock surface map a run follows.',
+        why: 'A map that varies more is refused: often a probe that missed or a tilted stock.',
         typical: '1 mm (default) · 0.1–5 mm',
         more: settingsAt('surface-map-limit'),
       },
       bedMapMaxAge: {
-        what: 'A bed map older than this shows a warning; it is still used.',
-        why: 'Spoilboards move with humidity and get surfaced.',
+        what: 'The age from which a bed map counts as old.',
+        why: 'An old one shows a warning and is still used. Spoilboards move with humidity and get surfaced.',
         typical: '30 days (default)',
         more: settingsAt('bed-map-age'),
       },
     } satisfies Record<string, HelpTip>,
     /** DF229 HL7: a setting whose tip reports a state. */
     homeConfirmTip: (n: number): HelpTip => ({
-      what:
+      what: 'The question before [[homing]] a real machine.',
+      why:
         n === 0
-          ? '[[homing|Homing]] a real machine asks for confirmation first.'
-          : `Not asked for ${n === 1 ? '1 machine' : `${n} machines`} (“Don’t ask again”).`,
-      why: 'Ask again for every machine brings the confirmation back.',
+          ? 'Asked for every machine. “Don’t ask again” in it turns it off for one.'
+          : `Off for ${n === 1 ? '1 machine' : `${n} machines`} (“Don’t ask again”); the button brings it back for all.`,
       more: settingsAt('homing-confirmation'),
     }),
     allowAgentsTip: (port: number | undefined): HelpTip => ({
-      what:
+      what: `Access to ${APP_NAME} for agents on this computer; they act through the same commands as you.`,
+      why:
         port === undefined
-          ? `Off: agents on this computer cannot connect to ${APP_NAME}.`
-          : `Agents on this computer can connect (port ${port}).`,
-      why: 'They act through the same commands as you; turning it off disconnects them.',
+          ? 'Off: none can connect.'
+          : `On: they can connect (port ${port}). Turning it off disconnects them.`,
       more: settingsAt('agents'),
     }),
   },

@@ -1,10 +1,11 @@
 // Settings dialog: theme (Light / Dark / System), reduced motion, "Allow local agents to connect",
 // the default placement anchor of new pockets and profiles (task F2), the snap grid per unit
 // system (task U3), "Ask again" for the skipped homing confirmations (DF88); hardening DF677:
-// Hotkeys, the jog hotkey style (with Custom) and the app hotkeys (`HotkeysSettings.tsx`). Hardening DF248: with a project open, a first group Project holds its own settings
+// Hotkeys, the jog hotkey style (with Custom) and the app hotkeys (`HotkeysSettings.tsx`). Hardening DF248: with a project open, the tab Project holds its own settings
 // (`project.settings.update`, one undo step, saved with the project): "Mark as cut after a run".
-// The rows are grouped (Appearance, Editing, Run, Hotkeys, Agents) with the inspectors' group
-// header style (DF110 S6, docs/conventions/inspector-layout.md#group-header-style).
+// Tabs General, Design, Run, Hotkeys and Project (DF1528; Project only with one open), each with
+// groups in the inspectors' header style (docs/conventions/inspector-layout.md#group-header-style)
+// and one row layout: label and (i), the control at the row's end.
 // Changes apply at once to every window and persist (main's settings store). Each setting explains
 // itself in a help tip behind its (i), More › to the App settings article (DF229 HL7).
 // The footer names the app and its version (DF962).
@@ -35,6 +36,7 @@ import {
   SegmentedControl,
   Select,
   Switch,
+  Tabs,
   tipArticle,
 } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
@@ -55,6 +57,8 @@ function SettingInfo({ id, label, tip }: { id: string; label: string; tip: HelpT
     </Info>
   )
 }
+
+type SettingsTab = keyof typeof m.tabs
 
 /** Auto-apply delays offered (s; 0 = off, DF28); a stored value outside the list is kept as an option. */
 const AUTO_APPLY_DELAYS = [0, 3, 5, 10, 30, 60] as const
@@ -152,6 +156,7 @@ export function SettingsDialog(): React.JSX.Element {
       // lg: at the designed 16 px root (DF393) the label column and "Ask again for every machine"
       // no longer fit the 420 px dialog
       size="lg"
+      tall
       footer={
         <>
           {/* DF962: in view without scrolling, where a window manager hides the title */}
@@ -164,223 +169,284 @@ export function SettingsDialog(): React.JSX.Element {
         </>
       }
     >
-      <div className={styles['settings']}>
-        {project === undefined ? null : (
-          <InspectorGroup title={m.groups.project} className={styles['settingsGroup']}>
-            <SwitchRow
-              label={m.markCutAfterRun}
-              infoId={hint('markCut')}
-              tip={tips.markCutAfterRun}
-              checked={marksCutAfterRun(project)}
-              onCheckedChange={(on) =>
-                // off is the default: cleared, not stored
-                void call('project.settings.update', { markCutAfterRun: on ? true : null })
-              }
-            />
-          </InspectorGroup>
-        )}
-        <InspectorGroup title={m.groups.appearance} className={styles['settingsGroup']}>
-          <ValueRow label={m.theme} infoId={hint('theme')} tip={tips.theme}>
-            <SegmentedControl<ThemeSetting>
-              label={m.theme}
-              aria-describedby={hint('theme')}
-              options={THEMES.map((t) => ({ value: t, label: m.themes[t] }))}
-              value={settings.theme}
-              onValueChange={(theme) => update({ theme })}
-            />
-          </ValueRow>
-          <SwitchRow
-            label={m.reduceMotion}
-            infoId={hint('motion')}
-            tip={tips.reduceMotion}
-            checked={settings.reduceMotion}
-            onCheckedChange={(reduceMotion) => update({ reduceMotion })}
-          />
-          <SwitchRow
-            label={m.showWhy}
-            infoId={hint('showWhy')}
-            tip={tips.showWhy}
-            checked={settings.showWhy}
-            onCheckedChange={(showWhy) => update({ showWhy })}
-          />
-        </InspectorGroup>
-        <InspectorGroup title={m.groups.editing} className={styles['settingsGroup']}>
-          <ValueRow label={m.autoApply} infoId={hint('autoApply')} tip={tips.autoApply} fill>
-            <Select<string>
-              aria-label={m.autoApply}
-              aria-describedby={hint('autoApply')}
-              options={delays.map((s) => ({
-                value: String(s),
-                label: s === 0 ? m.autoApplyOff : m.autoApplySeconds(s),
-              }))}
-              value={String(settings.autoApplyDelay)}
-              onValueChange={(v) => update({ autoApplyDelay: Number(v) })}
-            />
-          </ValueRow>
-          <SwitchRow
-            label={m.turnToSide}
-            infoId={hint('turnToSide')}
-            tip={tips.turnToSide}
-            checked={settings.turnToSide}
-            onCheckedChange={(turnToSide) => update({ turnToSide })}
-          />
-          <ValueRow label={m.defaultAnchor} infoId={hint('anchor')} tip={tips.defaultAnchor}>
-            {/* named in the top face's frame: new operations start on the stock top */}
-            <AnchorPicker
-              label={m.defaultAnchor}
-              value={settings.defaultAnchor}
-              caption={designMessages.anchorPoint('+z', settings.defaultAnchor)}
-              pointLabel={(p) => designMessages.anchorPoint('+z', p)}
-              onValueChange={(defaultAnchor) => update({ defaultAnchor })}
-              aria-describedby={hint('anchor')}
-            />
-          </ValueRow>
-          <div
-            className={styles['settingRows']}
-            role="group"
-            aria-label={m.snapGrid}
-            aria-describedby={hint('grid')}
-            data-help-article={tipArticle(tips.snapGrid)}
-          >
-            <ValueRow label={m.snapGrid} infoId={hint('grid')} tip={tips.snapGrid} />
-            <div className={styles['settingRow']} data-kind="field">
-              <QuantityInput
-                label={m.snapGridMm}
-                stepKind="small"
-                kind="length"
-                defaultUnit="mm"
-                value={gridValue(settings.snapGrid.mm, 'mm')}
-                validate={positive}
-                info={tips.snapGrid}
-                onCommit={(q) => update({ snapGrid: { ...settings.snapGrid, mm: q.canonical } })}
-              />
-            </div>
-            <div className={styles['settingRow']} data-kind="field">
-              <QuantityInput
-                label={m.snapGridInch}
-                stepKind="small"
-                kind="length"
-                defaultUnit="in"
-                value={gridValue(settings.snapGrid.inch, 'in')}
-                validate={positive}
-                info={tips.snapGrid}
-                onCommit={(q) =>
-                  update({ snapGrid: { ...settings.snapGrid, inch: q.canonical / 25.4 } })
-                }
-              />
-            </div>
-          </div>
-        </InspectorGroup>
-        <InspectorGroup title={m.groups.run} className={styles['settingsGroup']}>
-          <ValueRow label={m.homeConfirm} infoId={hint('home')} tip={homeTip}>
-            <Button
-              disabled={settings.skipHomeConfirm.length === 0}
-              aria-describedby={hint('home')}
-              onClick={() => update({ skipHomeConfirm: [] })}
-            >
-              {m.homeConfirmReset}
-            </Button>
-          </ValueRow>
-          <SwitchRow
-            label={m.autoReconnect}
-            infoId={hint('reconnect')}
-            tip={tips.autoReconnect}
-            checked={settings.autoReconnect}
-            onCheckedChange={(autoReconnect) => update({ autoReconnect })}
-          />
-          {/* DF243: stop the spindle on a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243) */}
-          <SwitchRow
-            label={m.holdSpindleStop}
-            infoId={hint('holdSpindle')}
-            tip={tips.holdSpindleStop}
-            checked={settings.holdSpindleStop}
-            onCheckedChange={(holdSpindleStop) => update({ holdSpindleStop })}
-          />
-          {/* DF143: advanced user (docs/modes/run.md#advanced-user-df143) */}
-          <SwitchRow
-            label={m.advancedUser}
-            infoId={hint('advanced')}
-            tip={tips.advancedUser}
-            checked={settings.advancedUser}
-            onCheckedChange={(advancedUser) => update({ advancedUser })}
-          />
-          {/* DF177: the controller's work zero before homing (docs/modes/run.md#work-zero-across-sessions-df167) */}
-          <SwitchRow
-            label={m.storedWorkZeroUnhomed}
-            infoId={hint('storedZero')}
-            tip={tips.storedWorkZeroUnhomed}
-            checked={settings.storedWorkZeroUnhomed}
-            onCheckedChange={(storedWorkZeroUnhomed) => update({ storedWorkZeroUnhomed })}
-          />
-          {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows; the
-              field's own label and (i) are the row's (UI audit #3, DF380: no second caption) */}
-          <div className={styles['settingRow']} data-kind="field">
-            <QuantityInput
-              label={m.limitBackOff}
-              stepKind="small"
-              kind="length"
-              defaultUnit="mm"
-              value={gridValue(settings.limitBackOff, 'mm')}
-              validate={backOffRange}
-              info={tips.limitBackOff}
-              onCommit={(q) => update({ limitBackOff: q.canonical })}
-            />
-          </div>
-          {/* v0.5 RV10: the surface map's follow limit (docs/modes/run-surface.md#refusals) */}
-          <div className={styles['settingRow']} data-kind="field">
-            <QuantityInput
-              label={m.surfaceMapMaxRange}
-              stepKind="small"
-              kind="length"
-              defaultUnit="mm"
-              value={gridValue(settings.surfaceMapMaxRange, 'mm')}
-              validate={surfaceRange}
-              info={tips.surfaceMapMaxRange}
-              onCommit={(q) => update({ surfaceMapMaxRange: q.canonical })}
-            />
-          </div>
-          {/* v0.5 RV11: a bed map older than this warns (docs/modes/run-surface.md#stale-and-old) */}
-          <ValueRow label={m.bedMapMaxAge} infoId={hint('bedAge')} tip={tips.bedMapMaxAge} fill>
-            <Select<string>
-              aria-label={m.bedMapMaxAge}
-              aria-describedby={hint('bedAge')}
-              options={ages.map((d) => ({ value: String(d), label: m.bedMapAgeDays(d) }))}
-              value={String(settings.bedMapMaxAge)}
-              onValueChange={(v) => update({ bedMapMaxAge: Number(v) })}
-            />
-          </ValueRow>
-        </InspectorGroup>
-        {/* DF677: the jog keys and the app hotkeys (docs/conventions/ui.md#app-hotkeys-df677) */}
-        <InspectorGroup
-          title={m.groups.hotkeys}
-          className={styles['settingsGroup']}
-          info={tips.hotkeys}
-          data-help-article={tipArticle(tips.hotkeys)}
-        >
-          <ValueRow label={m.jogKeys} infoId={hint('jogKeys')} tip={tips.jogKeys} fill>
-            <Select<string>
-              aria-label={m.jogKeys}
-              aria-describedby={hint('jogKeys')}
-              options={JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] }))}
-              value={settings.jogKeys}
-              onValueChange={(v) => {
-                const style = JOG_KEY_STYLES.find((s) => s === v)
-                if (style !== undefined) update({ jogKeys: style })
-              }}
-            />
-          </ValueRow>
-          <HotkeyRows custom={settings.jogKeys === 'custom'} />
-        </InspectorGroup>
-        <InspectorGroup title={m.groups.agents} className={styles['settingsGroup']}>
-          <SwitchRow
-            label={m.allowAgents}
-            infoId={hint('agents')}
-            tip={agentsTip}
-            checked={settings.allowLocalAgents}
-            onCheckedChange={(allowLocalAgents) => update({ allowLocalAgents })}
-          />
-        </InspectorGroup>
-      </div>
+      <Tabs<SettingsTab>
+        label={m.tabsLabel}
+        sticky
+        className={styles['settingsTabs']}
+        items={[
+          {
+            value: 'general',
+            label: m.tabs.general,
+            content: (
+              <div className={styles['settings']}>
+                <InspectorGroup title={m.groups.appearance} className={styles['settingsGroup']}>
+                  <ValueRow label={m.theme} infoId={hint('theme')} tip={tips.theme}>
+                    <SegmentedControl<ThemeSetting>
+                      label={m.theme}
+                      aria-describedby={hint('theme')}
+                      options={THEMES.map((t) => ({ value: t, label: m.themes[t] }))}
+                      value={settings.theme}
+                      onValueChange={(theme) => update({ theme })}
+                    />
+                  </ValueRow>
+                  <SwitchRow
+                    label={m.reduceMotion}
+                    infoId={hint('motion')}
+                    tip={tips.reduceMotion}
+                    checked={settings.reduceMotion}
+                    onCheckedChange={(reduceMotion) => update({ reduceMotion })}
+                  />
+                  <SwitchRow
+                    label={m.showWhy}
+                    infoId={hint('showWhy')}
+                    tip={tips.showWhy}
+                    checked={settings.showWhy}
+                    onCheckedChange={(showWhy) => update({ showWhy })}
+                  />
+                </InspectorGroup>
+                <InspectorGroup title={m.groups.agents} className={styles['settingsGroup']}>
+                  <SwitchRow
+                    label={m.allowAgents}
+                    infoId={hint('agents')}
+                    tip={agentsTip}
+                    checked={settings.allowLocalAgents}
+                    onCheckedChange={(allowLocalAgents) => update({ allowLocalAgents })}
+                  />
+                </InspectorGroup>
+              </div>
+            ),
+          },
+          {
+            value: 'design',
+            label: m.tabs.design,
+            content: (
+              <div className={styles['settings']}>
+                <InspectorGroup title={m.groups.editing} className={styles['settingsGroup']}>
+                  <ValueRow
+                    label={m.autoApply}
+                    infoId={hint('autoApply')}
+                    tip={tips.autoApply}
+                    fill
+                  >
+                    <Select<string>
+                      aria-label={m.autoApply}
+                      aria-describedby={hint('autoApply')}
+                      options={delays.map((s) => ({
+                        value: String(s),
+                        label: s === 0 ? m.autoApplyOff : m.autoApplySeconds(s),
+                      }))}
+                      value={String(settings.autoApplyDelay)}
+                      onValueChange={(v) => update({ autoApplyDelay: Number(v) })}
+                    />
+                  </ValueRow>
+                  <ValueRow
+                    label={m.defaultAnchor}
+                    infoId={hint('anchor')}
+                    tip={tips.defaultAnchor}
+                  >
+                    {/* named in the top face's frame: new operations start on the stock top */}
+                    <AnchorPicker
+                      label={m.defaultAnchor}
+                      value={settings.defaultAnchor}
+                      caption={designMessages.anchorPoint('+z', settings.defaultAnchor)}
+                      pointLabel={(p) => designMessages.anchorPoint('+z', p)}
+                      onValueChange={(defaultAnchor) => update({ defaultAnchor })}
+                      aria-describedby={hint('anchor')}
+                    />
+                  </ValueRow>
+                  <SwitchRow
+                    label={m.turnToSide}
+                    infoId={hint('turnToSide')}
+                    tip={tips.turnToSide}
+                    checked={settings.turnToSide}
+                    onCheckedChange={(turnToSide) => update({ turnToSide })}
+                  />
+                </InspectorGroup>
+                <InspectorGroup title={m.groups.snapping} className={styles['settingsGroup']}>
+                  <div className={styles['settingRow']} data-kind="field">
+                    <QuantityInput
+                      label={m.snapGridMm}
+                      stepKind="small"
+                      kind="length"
+                      defaultUnit="mm"
+                      value={gridValue(settings.snapGrid.mm, 'mm')}
+                      validate={positive}
+                      info={tips.snapGrid}
+                      onCommit={(q) =>
+                        update({ snapGrid: { ...settings.snapGrid, mm: q.canonical } })
+                      }
+                    />
+                  </div>
+                  <div className={styles['settingRow']} data-kind="field">
+                    <QuantityInput
+                      label={m.snapGridInch}
+                      stepKind="small"
+                      kind="length"
+                      defaultUnit="in"
+                      value={gridValue(settings.snapGrid.inch, 'in')}
+                      validate={positive}
+                      info={tips.snapGrid}
+                      onCommit={(q) =>
+                        update({ snapGrid: { ...settings.snapGrid, inch: q.canonical / 25.4 } })
+                      }
+                    />
+                  </div>
+                </InspectorGroup>
+              </div>
+            ),
+          },
+          {
+            value: 'run',
+            label: m.tabs.run,
+            content: (
+              <div className={styles['settings']}>
+                <InspectorGroup title={m.groups.safety} className={styles['settingsGroup']}>
+                  {/* DF143: advanced user (docs/modes/run.md#advanced-user-df143) */}
+                  <SwitchRow
+                    label={m.advancedUser}
+                    infoId={hint('advanced')}
+                    tip={tips.advancedUser}
+                    checked={settings.advancedUser}
+                    onCheckedChange={(advancedUser) => update({ advancedUser })}
+                  />
+                  <ValueRow label={m.homeConfirm} infoId={hint('home')} tip={homeTip}>
+                    <Button
+                      disabled={settings.skipHomeConfirm.length === 0}
+                      aria-describedby={hint('home')}
+                      onClick={() => update({ skipHomeConfirm: [] })}
+                    >
+                      {m.homeConfirmReset}
+                    </Button>
+                  </ValueRow>
+                  {/* DF177: the controller's work zero before homing (docs/modes/run.md#work-zero-across-sessions-df167) */}
+                  <SwitchRow
+                    label={m.storedWorkZeroUnhomed}
+                    infoId={hint('storedZero')}
+                    tip={tips.storedWorkZeroUnhomed}
+                    checked={settings.storedWorkZeroUnhomed}
+                    onCheckedChange={(storedWorkZeroUnhomed) => update({ storedWorkZeroUnhomed })}
+                  />
+                  {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows; the field's
+                      own label and (i) are the row's (UI audit #3, DF380: no second caption) */}
+                  <div className={styles['settingRow']} data-kind="field">
+                    <QuantityInput
+                      label={m.limitBackOff}
+                      stepKind="small"
+                      kind="length"
+                      defaultUnit="mm"
+                      value={gridValue(settings.limitBackOff, 'mm')}
+                      validate={backOffRange}
+                      info={tips.limitBackOff}
+                      onCommit={(q) => update({ limitBackOff: q.canonical })}
+                    />
+                  </div>
+                </InspectorGroup>
+                <InspectorGroup title={m.groups.jobs} className={styles['settingsGroup']}>
+                  <SwitchRow
+                    label={m.autoReconnect}
+                    infoId={hint('reconnect')}
+                    tip={tips.autoReconnect}
+                    checked={settings.autoReconnect}
+                    onCheckedChange={(autoReconnect) => update({ autoReconnect })}
+                  />
+                  {/* DF243 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243) */}
+                  <SwitchRow
+                    label={m.holdSpindleStop}
+                    infoId={hint('holdSpindle')}
+                    tip={tips.holdSpindleStop}
+                    checked={settings.holdSpindleStop}
+                    onCheckedChange={(holdSpindleStop) => update({ holdSpindleStop })}
+                  />
+                </InspectorGroup>
+                <InspectorGroup title={m.groups.maps} className={styles['settingsGroup']}>
+                  {/* v0.5 RV10: the surface map's follow limit (docs/modes/run-surface.md#refusals) */}
+                  <div className={styles['settingRow']} data-kind="field">
+                    <QuantityInput
+                      label={m.surfaceMapMaxRange}
+                      stepKind="small"
+                      kind="length"
+                      defaultUnit="mm"
+                      value={gridValue(settings.surfaceMapMaxRange, 'mm')}
+                      validate={surfaceRange}
+                      info={tips.surfaceMapMaxRange}
+                      onCommit={(q) => update({ surfaceMapMaxRange: q.canonical })}
+                    />
+                  </div>
+                  {/* v0.5 RV11: a bed map older than this warns (docs/modes/run-surface.md#stale-and-old) */}
+                  <ValueRow
+                    label={m.bedMapMaxAge}
+                    infoId={hint('bedAge')}
+                    tip={tips.bedMapMaxAge}
+                    fill
+                  >
+                    <Select<string>
+                      aria-label={m.bedMapMaxAge}
+                      aria-describedby={hint('bedAge')}
+                      options={ages.map((d) => ({ value: String(d), label: m.bedMapAgeDays(d) }))}
+                      value={String(settings.bedMapMaxAge)}
+                      onValueChange={(v) => update({ bedMapMaxAge: Number(v) })}
+                    />
+                  </ValueRow>
+                </InspectorGroup>
+              </div>
+            ),
+          },
+          {
+            value: 'hotkeys',
+            label: m.tabs.hotkeys,
+            content: (
+              <div className={styles['settings']}>
+                <InspectorGroup
+                  title={m.groups.hotkeys}
+                  className={styles['settingsGroup']}
+                  info={tips.hotkeys}
+                  data-help-article={tipArticle(tips.hotkeys)}
+                >
+                  <ValueRow label={m.jogKeys} infoId={hint('jogKeys')} tip={tips.jogKeys} fill>
+                    <Select<string>
+                      aria-label={m.jogKeys}
+                      aria-describedby={hint('jogKeys')}
+                      options={JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] }))}
+                      value={settings.jogKeys}
+                      onValueChange={(v) => {
+                        const style = JOG_KEY_STYLES.find((s) => s === v)
+                        if (style !== undefined) update({ jogKeys: style })
+                      }}
+                    />
+                  </ValueRow>
+                  <HotkeyRows custom={settings.jogKeys === 'custom'} />
+                </InspectorGroup>
+              </div>
+            ),
+          },
+          ...(project === undefined
+            ? []
+            : [
+                {
+                  value: 'project' as const,
+                  label: m.tabs.project,
+                  content: (
+                    <div className={styles['settings']}>
+                      <InspectorGroup title={m.groups.project} className={styles['settingsGroup']}>
+                        <SwitchRow
+                          label={m.markCutAfterRun}
+                          infoId={hint('markCut')}
+                          tip={tips.markCutAfterRun}
+                          checked={marksCutAfterRun(project)}
+                          onCheckedChange={(on) =>
+                            // off is the default: cleared, not stored
+                            void call('project.settings.update', {
+                              markCutAfterRun: on ? true : null,
+                            })
+                          }
+                        />
+                      </InspectorGroup>
+                    </div>
+                  ),
+                },
+              ]),
+        ]}
+      />
     </Dialog>
   )
 }

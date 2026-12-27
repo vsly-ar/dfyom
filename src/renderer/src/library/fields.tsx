@@ -10,7 +10,10 @@ import {
   Field,
   FieldIcon,
   FieldInput,
+  Icon,
+  IconButton,
   InspectorGroup,
+  Menu,
   QuantityInput,
   type FieldIconName,
   type FieldMessage,
@@ -169,14 +172,17 @@ export function NameField({
   messages,
   label = libraryMessages.name,
   readOnly = false,
+  suggestions = [],
 }: {
   value: string
   onChange: (name: string) => void
   messages: FieldMessage[]
   label?: string
   readOnly?: boolean
+  /** DF1530: names a button at the field's end offers. */
+  suggestions?: readonly string[]
 }): React.JSX.Element {
-  return (
+  const field = (
     <Field label={label} messages={messages} readOnly={readOnly}>
       <FieldInput
         face="text"
@@ -186,6 +192,20 @@ export function NameField({
         onChange={(e) => onChange(e.target.value)}
       />
     </Field>
+  )
+  if (suggestions.length === 0) return field
+  const suggest = libraryMessages.stock.suggestNames
+  return (
+    <div className={styles['nameRow']}>
+      {field}
+      <Menu
+        label={suggest}
+        align="end"
+        items={suggestions.map((name) => ({ label: name, onSelect: () => onChange(name) }))}
+      >
+        <IconButton label={suggest} icon={<Icon name="chevron-down" />} />
+      </Menu>
+    </div>
   )
 }
 

@@ -46,18 +46,19 @@ test('HL7: a Settings row explains itself behind its (i), with More › to its a
   await page.getByRole('button', { name: 'Settings' }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await expect(dialog).toBeVisible()
-  // the dialog opens on its first control, not on an (i) (its tip would open at once)
-  await expect(dialog.getByRole('radio', { checked: true }).first()).toBeFocused()
+  // the dialog opens on its tabs, not on an (i) (its tip would open at once)
+  await expect(dialog.getByRole('tab', { name: 'General' })).toBeFocused()
+  await dialog.getByRole('tab', { name: 'Design' }).click()
   // no hint lines under the controls: the explanation is the (i)'s
   await expect(dialog.locator('p')).toHaveCount(1) // the dialog's own description
-  await expect(dialog.getByText(/snap to grid points this far apart/).first()).toBeHidden()
-  const info = dialog.getByRole('button', { name: 'About Snap grid' })
+  await expect(dialog.getByText(/The point of a new pocket or profile/).first()).toBeHidden()
+  const info = dialog.getByRole('button', { name: 'About Default anchor' })
   const openTip = async () => {
     await info.click()
-    await expect(page.getByRole('tooltip')).toContainText('snap to grid points')
+    await expect(page.getByRole('tooltip')).toContainText('The point of a new pocket or profile')
   }
   await openTip()
-  await expect(info).toHaveAttribute('data-help-article', 'app-settings#snap-grid')
+  await expect(info).toHaveAttribute('data-help-article', 'app-settings#default-anchor')
   await shoot(page, 'hl7-settings-tip', async () => {
     if (!(await page.getByRole('tooltip').isVisible())) await openTip()
   })
@@ -75,12 +76,14 @@ test('DF976: a tip opened right after a scroll stays open, by click and by keybo
   test.setTimeout(90_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1280, height: 800 })
+  // low, so the Run tab scrolls
+  await page.setViewportSize({ width: 1280, height: 420 })
   await page.getByRole('button', { name: 'Settings' }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings' })
-  await expect(dialog.getByRole('radio', { checked: true }).first()).toBeFocused()
+  await expect(dialog.getByRole('tab', { name: 'General' })).toBeFocused()
+  await dialog.getByRole('tab', { name: 'Run' }).click()
   const scroller = dialog.locator('[data-dialog-scroll]')
-  const info = dialog.getByRole('button', { name: 'About Snap grid' })
+  const info = dialog.getByRole('button', { name: 'About Homing confirmation' })
   /** Resolves once the scroller's next scroll event was dispatched and React drew its outcome. */
   const watchScroll = () =>
     scroller.evaluate((el) => {

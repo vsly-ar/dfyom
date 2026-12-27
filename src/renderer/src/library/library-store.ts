@@ -30,7 +30,7 @@ import {
   defaultValues,
   draftIssues,
   itemValues,
-  toolName,
+  suggestedName,
   uniqueName,
   type DraftValues,
   type StockDraft,
@@ -489,8 +489,9 @@ export function createLibraryStore(deps: {
                   ),
                 )
               : defaultValues(k, get().units(), type)
-          // a default name never repeats another item's (a tool's follows type and size; DF47)
+          // a default name never repeats another item's (a tool's and a stock's follows its fields; DF47, DF1530)
           const taken = get().lists[k].items.map((i) => i.name)
+          const isAuto = suggestedName(values) !== undefined
           patch({
             tab: k,
             selected: { ...get().selected, [k]: NEW },
@@ -498,9 +499,9 @@ export function createLibraryStore(deps: {
               kind: k,
               id: null,
               revision: null,
-              values: k === 'tool' ? values : { ...values, name: uniqueName(values.name, taken) },
+              values: isAuto ? values : { ...values, name: uniqueName(values.name, taken) },
               base: null,
-              autoName: k === 'tool',
+              autoName: isAuto,
             },
             error: undefined,
             conflict: null,
@@ -698,8 +699,8 @@ export function createLibraryStore(deps: {
         if (d === null) return ''
         const name = d.values.name.trim()
         if (name !== '') return name
-        if (d.values.kind === 'tool' && d.autoName) return toolName(d.values, get().otherNames())
-        return libraryMessages.window.newRow(d.kind)
+        const auto = d.autoName ? suggestedName(d.values, get().otherNames()) : undefined
+        return auto ?? libraryMessages.window.newRow(d.kind)
       },
 
       otherNames() {

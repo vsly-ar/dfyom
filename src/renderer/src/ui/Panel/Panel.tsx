@@ -17,18 +17,16 @@ import styles from './Panel.module.css'
 export { usePanelRef }
 /** Imperative API of a panel: `collapse()`, `expand()`, `isCollapsed()`, `resize(size)`. */
 export type PanelHandle = PanelImperativeHandle
-/** Panel id → size in % of the group. */
-export type PanelGroupLayout = Layout
+/** Panel id → size in px (0: closed). */
+export type PanelGroupSizes = Readonly<Record<string, number>>
 
 export interface PanelGroupProps {
-  /** Unique id; also the key the layout is saved under. */
+  /** Unique id. */
   id: string
   children: ReactNode
   orientation?: 'horizontal' | 'vertical'
-  /** Layout to start from (a saved one); panels fall back to their `defaultSize`. */
-  defaultLayout?: PanelGroupLayout | undefined
-  /** After a resize ends (pointer released, key pressed, collapse/expand). */
-  onLayoutChanged?: (layout: PanelGroupLayout, byUser: boolean) => void
+  /** After a resize ends (pointer released, key pressed, collapse/expand, the window's own). */
+  onSizesChanged?: (sizes: PanelGroupSizes, byUser: boolean) => void
   className?: string | undefined
 }
 
@@ -36,19 +34,27 @@ export function PanelGroup({
   id,
   children,
   orientation = 'horizontal',
-  defaultLayout,
-  onLayoutChanged,
+  onSizesChanged,
   className,
 }: PanelGroupProps): React.JSX.Element {
+  const element = useRef<HTMLDivElement | null>(null)
   return (
     <Group
       id={id}
+      elementRef={element}
       orientation={orientation}
-      {...(defaultLayout ? { defaultLayout } : {})}
-      {...(onLayoutChanged
+      {...(onSizesChanged
         ? {
-            onLayoutChanged: (layout: Layout, meta: { isUserInteraction: boolean }) =>
-              onLayoutChanged(layout, meta.isUserInteraction),
+            onLayoutChanged: (layout: Layout, meta: { isUserInteraction: boolean }) => {
+              const shared = sharedSize(element.current, orientation)
+              if (shared === 0) return // hidden: nothing is laid out
+              onSizesChanged(
+                Object.fromEntries(
+                  Object.entries(layout).map(([panel, share]) => [panel, (share / 100) * shared]),
+                ),
+                meta.isUserInteraction,
+              )
+            },
           }
         : {})}
       className={[styles['group'], className].filter(Boolean).join(' ')}
@@ -56,6 +62,17 @@ export function PanelGroup({
       {children}
     </Group>
   )
+}
+
+/** The px the group's panels share: its own without the handles. */
+function sharedSize(group: HTMLElement | null, orientation: 'horizontal' | 'vertical'): number {
+  let size = 0
+  for (const el of group?.children ?? [])
+    if (el.hasAttribute('data-panel')) {
+      const box = el.getBoundingClientRect()
+      size += orientation === 'horizontal' ? box.width : box.height
+    }
+  return size
 }
 
 /** Sizes: number = px, string = % ("20") or with a unit ("16rem"). */
@@ -116,14 +133,21 @@ export function Panel({
 export interface PanelResizeHandleProps {
   /** Accessible name ("Resize navigator"). */
   label: string
+  /** Double-click: back to the size the app gives the panel (its `defaultSize` is the user's). */
+  onReset?: (() => void) | undefined
   className?: string | undefined
 }
 
 /** Keyboard: focus it, then arrow keys resize; Enter collapses/expands a collapsible neighbour. */
-export function PanelResizeHandle({ label, className }: PanelResizeHandleProps): React.JSX.Element {
+export function PanelResizeHandle({
+  label,
+  onReset,
+  className,
+}: PanelResizeHandleProps): React.JSX.Element {
   return (
     <Separator
       aria-label={label}
+      {...(onReset ? { disableDoubleClick: true, onDoubleClick: onReset } : {})}
       className={[styles['handle'], className].filter(Boolean).join(' ')}
     />
   )

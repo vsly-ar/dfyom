@@ -61,6 +61,16 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
           return void f.save()
         case 'project.saveAs':
           return void f.saveAs()
+        case 'project.close': {
+          if (replica.getState().status !== 'open' || modalDialogOpen()) return
+          // a field's typed value commits first (blur): it is asked about like any change
+          const field = document.activeElement
+          if (field instanceof HTMLElement && isEditableTarget(field)) field.blur()
+          return void bridge.window.closeProject().then((closed) => {
+            // Run has no start screen: it works without a project (DF80)
+            if (closed && ui.getState().mode === 'run') h.onMode('design')
+          })
+        }
         case 'file.import':
           if (modalDialogOpen()) return
           // UX audit 3 H1: no project: the reference-first start (a project from the file)

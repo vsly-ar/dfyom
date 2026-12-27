@@ -6,7 +6,14 @@
 // docs/conventions/ui.md#project-files
 // Contract: src/shared/preload-api.ts
 import { existsSync } from 'node:fs'
-import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import {
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  shell,
+  type IpcMainInvokeEvent,
+  type WebContents,
+} from 'electron'
 import { agentError } from '../core/agent/results'
 import { laserFilePath, setupExportPaths } from '../shared/export-paths'
 import type { AgentSession, SessionInfo } from '../core/agent/session'
@@ -30,6 +37,7 @@ import {
 } from '../shared/preload-api'
 import type { Dispatcher } from '../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../core/project/lifecycle'
+import { closeProject } from './close-project'
 import { connectInfo, type Installation } from './connect-agent'
 import {
   evaluationView,
@@ -556,6 +564,50 @@ export function registerProjectIpc(
     return closeWindow(ws, confirm === true)
   })
 
+  // File → Close project (DF1527, docs/conventions/ui.md#project-files): the window stays, unbound
+  ipcMain.handle(IPC.windowCloseProject, async (event): Promise<boolean> => {
+    const ws = sessionOf(event)
+    const key = ws?.session.boundKey
+    if (ws === undefined || key === undefined || ws.kind !== 'project' || ws.closing) return false
+    const info = () => host.list().find((p) => p.key === key)
+    // the machine jobs of this project: its run, homing, probing, calibration cuts
+    const machineJobs = () =>
+      host
+        .project(key)
+        .map((d) =>
+          d.jobs.list().filter((j) => j.state !== 'finished' && j.name.startsWith('run.')),
+        )
+        .unwrapOr([])
+    ws.closing = true
+    try {
+      const r = await closeProject({
+        runActive: () => machineJobs().length > 0,
+        async stopRun() {
+          const jobs = machineJobs()
+          for (const j of jobs) await ws.session.call('job.abort', { jobId: j.id })
+          await Promise.all(jobs.map((j) => j.result))
+        },
+        project: info,
+        ask: (d) => dialog.showMessageBox(ws.win, d).then((a) => a.response),
+        save: async () => {
+          const project = info()
+          return project === undefined ? { kind: 'cancelled' } : saveAll([project])
+        },
+        close: async (confirm) =>
+          reply((await ws.session.call('project.close', { key, confirm })).result),
+      })
+      follow(ws)
+      if (r?.ok === false && !ws.win.isDestroyed())
+        ws.win.webContents.send(IPC.windowCloseRequest, {
+          kind: 'refused',
+          error: r.error,
+        } satisfies WindowCloseRequest)
+      return r?.ok === true
+    } finally {
+      ws.closing = false
+    }
+  })
+
   host.onSessions((sessions) => {
     const agents = agentSessions(sessions)
     for (const win of BrowserWindow.getAllWindows())
@@ -673,33 +725,36 @@ export function registerProjectIpc(
   const windowOf = (key: string): BrowserWindow | null =>
     showing(key)?.win ?? BrowserWindow.getFocusedWindow() ?? null
 
+  /** `WindowSessions.saveAll`. */
+  const saveAll = async (projects: readonly OpenProjectInfo[]): Promise<SaveAllOutcome> => {
+    // its own session, so no window's binding changes; the save reaches the windows' replicas
+    // through the project log like any other session's save
+    const session = host.openSession({ kind: 'ui', id: 'quit' })
+    try {
+      for (const p of projects) {
+        let args: { target?: string; confirm?: boolean } = {}
+        if (p.file === null) {
+          const target = await chooseSaveFile(windowOf(p.key), folders, p.name)
+          if (target === null) return { kind: 'cancelled' }
+          // the OS dialog already asked before replacing a file (ui.md#project-files)
+          args = { target, confirm: true }
+        }
+        const bound = session.bind(p.key)
+        const r = bound.isErr() ? bound : (await session.call('project.save', args)).result
+        if (r.isErr())
+          return { kind: 'failed', name: p.name, message: saveFailedText(r.unwrapErr()) }
+      }
+      return { kind: 'saved' }
+    } finally {
+      session.end()
+    }
+  }
+
   return {
     markQuitting() {
       quitting = true
     },
-    async saveAll(projects) {
-      // its own session, so no window's binding changes; the save reaches the windows' replicas
-      // through the project log like any other session's save
-      const session = host.openSession({ kind: 'ui', id: 'quit' })
-      try {
-        for (const p of projects) {
-          let args: { target?: string; confirm?: boolean } = {}
-          if (p.file === null) {
-            const target = await chooseSaveFile(windowOf(p.key), folders, p.name)
-            if (target === null) return { kind: 'cancelled' }
-            // the OS dialog already asked before replacing a file (ui.md#project-files)
-            args = { target, confirm: true }
-          }
-          const bound = session.bind(p.key)
-          const r = bound.isErr() ? bound : (await session.call('project.save', args)).result
-          if (r.isErr())
-            return { kind: 'failed', name: p.name, message: saveFailedText(r.unwrapErr()) }
-        }
-        return { kind: 'saved' }
-      } finally {
-        session.end()
-      }
-    },
+    saveAll,
     open(key, opts) {
       const win = windows.create(BrowserWindow.getFocusedWindow() ?? undefined)
       attach(win, key, 'project')

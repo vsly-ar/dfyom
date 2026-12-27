@@ -88,6 +88,7 @@ test('mode switch: side panels per mode, the Plan start card, the auto-apply set
   // DF28: the auto-apply setting, 10 s by default
   await page.getByRole('button', { name: 'Settings' }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Design' }).click()
   await expect(settings.getByRole('combobox', { name: 'Auto-apply after' })).toHaveText(/10 s/)
   await render(page, 'df28-settings')
   await settings.getByRole('button', { name: 'Done' }).click()

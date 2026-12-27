@@ -92,6 +92,8 @@ export const IPC = {
   windowCloseRequest: 'dfyom:window.closeRequest',
   /** Renderer → main (invoke): close the window and its project (`confirm` for unsaved changes). */
   windowClose: 'dfyom:window.close',
+  /** Renderer → main (invoke): File → Close project; resolves true once it is closed (DF1527). */
+  windowCloseProject: 'dfyom:window.closeProject',
   /** Renderer → main (invoke): run an opening command in the window that should show it. */
   windowOpenProject: 'dfyom:window.openProject',
   /**
@@ -570,6 +572,8 @@ export const MENU_ACTIONS = [
   'project.open',
   'project.save',
   'project.saveAs',
+  // DF1527: back to the start screen (docs/conventions/ui.md#project-files)
+  'project.close',
   'file.import',
   'project.apply',
   'edit.undo',
@@ -973,6 +977,12 @@ export interface PreloadApi {
     onCloseRequest(listener: (request: WindowCloseRequest) => void): () => void
     /** Closes the window and its project; `confirm` closes with unsaved changes (recoverable). */
     close(confirm: boolean): Promise<CallReply>
+    /**
+     * File → Close project (DF1527): main asks as when quitting (a run, then unsaved changes),
+     * closes the project and keeps the window. True once closed; false when the user cancelled or
+     * the close was refused (then `onCloseRequest` says why).
+     */
+    closeProject(): Promise<boolean>
     /**
      * New / Open / Restore (docs/conventions/ui.md#project-files): runs `project.open`,
      * `project.create` or `project.recovery.resolve` in the window that should show the project
