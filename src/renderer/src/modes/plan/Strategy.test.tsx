@@ -8,7 +8,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { flatPassArgs, opsOf, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import {
+  drillingsWithoutFeeds,
+  flatPassArgs,
+  opsOf,
+  planSetup,
+  type PlanSetup,
+} from '../../../../core/plan/plan.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, WINDOW_SOURCE, type FakeBridge } from '../../test/bridge'
@@ -518,13 +524,7 @@ describe('Plan dock: calculation', () => {
   })
 
   it('without calculator data it says why', async () => {
-    const t = await renderPlan(async (s, planId) => {
-      await s.run('plan.tool.assign', {
-        planId,
-        planOperationId: planOp(s, planId, 'drill1').id,
-        toolLibraryItemId: s.tools.drill6,
-      })
-    })
+    const t = await renderPlan(async (s, planId) => void (await drillingsWithoutFeeds(s, planId)))
     await t.open('Drilling 1')
     const insp = within(await openDockTab('Feeds'))
     await t.user.click(insp.getByRole('button', { name: 'Show calculation' }))

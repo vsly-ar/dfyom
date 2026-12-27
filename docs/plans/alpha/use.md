@@ -308,6 +308,7 @@ sev 5 · gate: alpha · effort M · breaks no · tracked no (DF540 fixed the sta
 The feeds calculator has no drill data, a documented gap, so a new drill gives three errors and no suggestion.
 Direction: careful drill values by diameter and material, marked as estimated. TP7 (prefer the matching drill) should come after this.
 Code: `docs/architecture/feeds-speeds.md` (Gaps), `src/core/feeds-speeds/data.ts:192`. Source: 02.
+Done 2026-12-27: careful values by diameter and material, their source in Show calculation ([feeds-speeds.md](../../architecture/feeds-speeds.md#drills-uxp1)).
 
 ### UXP4 · "Share with" offers a choice that the app then refuses
 

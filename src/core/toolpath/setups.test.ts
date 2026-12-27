@@ -8,7 +8,7 @@ import { DIRECTIONS, faceFrame, toPartFrame } from '../geometry/face'
 import { applyPlacement, type Vec3 } from '../geometry/model'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import type { PlanDTO } from '../plan/plan.dto'
-import { planSetup, type PlanSetup } from '../plan/plan.fixture'
+import { drillingsWithoutFeeds, planSetup, type PlanSetup } from '../plan/plan.fixture'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
@@ -452,9 +452,10 @@ describe('export per setup (E2)', () => {
     const s = await planSetup()
     await bottomAndSide(s)
     const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await drillingsWithoutFeeds(s, planId)
     const p = s.plan(planId)
     const top = setupOf(p, 'Top')
-    // the top drillings without data (the 6 mm drill has none): the top program fails
+    // the top drillings without feeds: the top program fails
     const drillings = new Set(
       s
         .part()

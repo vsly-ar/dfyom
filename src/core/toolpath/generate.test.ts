@@ -7,7 +7,7 @@ import { createDispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
 import { fakeIds, uiSource } from '../commands/testing'
-import { planSetup, type PlanSetup, cutPassArgs } from '../plan/plan.fixture'
+import { drillingsWithoutFeeds, planSetup, type PlanSetup, cutPassArgs } from '../plan/plan.fixture'
 import { createToolpathCache } from './cache'
 import type { Toolpath } from './model'
 import type { SingleRequest as GeneratorRequest } from './request'
@@ -48,6 +48,7 @@ async function setup(
 ): Promise<Setup> {
   const s = await planSetup()
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  if (opts.resolve === false) await drillingsWithoutFeeds(s, planId)
   const ops = s.plan(planId).setups[0]!.operations
   if (opts.resolve !== false)
     for (const op of ops.filter((o) => o.tool === ops[1]!.tool))

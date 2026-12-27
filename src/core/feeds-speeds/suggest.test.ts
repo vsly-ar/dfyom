@@ -169,15 +169,76 @@ describe('shipped material table: golden cases against the cited charts', () => 
     expect(value(s.stepdown)).toBeCloseTo(6.35 * 0.75, 9)
   })
 
-  it('HSS, drills and end mills under 1 mm have no data (feeds.noData → strategy/preset fallback)', () => {
-    const drill = tool({ type: 'drill', diameter: len('5'), pointAngle: deg('118') })
+  it('HSS end mills and end mills under 1 mm have no data (feeds.noData → strategy/preset fallback)', () => {
     for (const s of [
       shipped({ tool: tool({ toolMaterial: 'hss' }) }),
-      shipped({ tool: drill, engagement: { kind: 'drill' } }),
       shipped({ tool: tool({ diameter: len('0.8') }) }), // aluminium
       shipped({ tool: tool({ diameter: len('0.8') }), materialClass: 'softwood' }),
     ])
       expect(codes(s)).toEqual(['feeds.noData'])
+  })
+
+  // Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+  describe('drills (UXP1)', () => {
+    const drillOf = (d: string, over: Record<string, unknown> = {}) =>
+      tool({ type: 'drill', diameter: len(d), pointAngle: deg('118'), ...over })
+    const at = (materialClass: CuttingInput['materialClass'], over: Partial<CuttingInput> = {}) =>
+      shipped({
+        tool: drillOf('3'),
+        engagement: { kind: 'drill' },
+        materialClass,
+        machine: None,
+        ...over,
+      })
+
+    it('a 3 mm drill in plywood, walnut and 6063 aluminium: the documented values', () => {
+      const values = (['sheetGood', 'hardwood', 'aluminum'] as const).map((c) => {
+        const s = at(c)
+        expect(codes(s)).toEqual([])
+        expect(value(s.plungeRate)).toBe(value(s.feedRate))
+        return [Math.round(value(s.spindleSpeed)), Math.round(value(s.feedRate))]
+      })
+      expect(values).toEqual([
+        [9702, 291],
+        [6468, 194],
+        [6468, 155],
+      ])
+    })
+
+    it('says which values are estimates', () => {
+      const wood = at('sheetGood').feedRate.unwrap().derivation
+      expect(wood.filter((d) => d.step === 'data').map((d) => d.inputs['estimated'])).toEqual([
+        'yes',
+        'yes',
+      ])
+      const metal = at('aluminum', { tool: drillOf('3', { toolMaterial: 'hss' }) }).feedRate
+      expect(metal.unwrap().derivation.some((d) => d.inputs['estimated'] === 'yes')).toBe(false)
+    })
+
+    it('a drill without a tool material is taken as HSS', () => {
+      const unset = at('aluminum', { tool: drillOf('3', { toolMaterial: undefined }) })
+      expect(codes(unset)).toEqual([])
+      expect(unset.spindleSpeed.unwrap().derivation[0]?.inputs['toolMaterial']).toBe('hss')
+    })
+
+    it('a spindle that cannot go slow enough warns only above the top of the range', () => {
+      const min = (minSpeed: number, toolMaterial: string) =>
+        codes(
+          at('aluminum', {
+            tool: drillOf('3', { toolMaterial }),
+            machine: limits({ minSpeed, maxSpeed: 24_000, maxFeedZ: 5000 }),
+          }),
+        )
+      expect(min(8000, 'hss')).toEqual([]) // 75 m/min of 61–91
+      expect(min(12_000, 'hss')).toEqual(['feeds.rpmBelowMachine'])
+      expect(min(12_000, 'carbide')).toEqual([]) // stands twice the top
+    })
+
+    it('the feed per revolution shrinks with the drill', () => {
+      const fn = (d: string) => at('aluminum', { tool: drillOf(d) }).display.unwrap().fz
+      expect(fn('1')).toBeCloseTo(0.008, 9)
+      expect(fn('6')).toBeCloseTo(0.048, 9)
+    })
   })
 
   it('QoL DF371: 3 mm end mill in aluminium: the 1/8" chip load × D / 3.175 (fzScale)', () => {
@@ -264,9 +325,10 @@ describe('shipped material table: golden cases against the cited charts', () => 
     )
   })
 
-  it('ships carbide rows only, one per material class except other', () => {
-    expect(MATERIAL_DATA.every((r) => r.toolMaterial === 'carbide')).toBe(true)
-    expect(MATERIAL_DATA.map((r) => r.materialClass)).toEqual([
+  it('ships carbide end mill rows only, one per material class except other', () => {
+    const mills = MATERIAL_DATA.filter((r) => r.drillFeedShare === undefined)
+    expect(mills.every((r) => r.toolMaterial === 'carbide')).toBe(true)
+    expect(mills.map((r) => r.materialClass)).toEqual([
       'softwood',
       'hardwood',
       'sheetGood',

@@ -24,8 +24,6 @@ export interface BandData {
   readonly maxDiameter: DiameterBand
   /** Chip load per tooth (mm) for end mills; absent = no end-mill data in this band. */
   readonly fz?: Range
-  /** Feed per revolution (mm/rev) for drills; absent = no drill data in this band. */
-  readonly fn?: Range
 }
 
 /** Data fields a source can back. */
@@ -70,6 +68,12 @@ export interface MaterialRow {
    * docs/architecture/feeds-speeds.md#hobby-metal-cutting-hardening-df131).
    */
   readonly chart: 'router' | 'machining'
+  /**
+   * Set = a drill row (`drillRow`): the feed per revolution as a share of the drill's Ø (mm/rev per
+   * mm). It has a `vc`, no bands, and none of the milling fields mean anything.
+   * Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+   */
+  readonly drillFeedShare?: Range
 }
 
 /** The row's speed: surface speed `vc` (F1) or chart spindle speed `n`; undefined if neither. */
@@ -188,9 +192,64 @@ function metalRow(
   }
 }
 
+const VIKING_DRILLS =
+  'Viking Drill & Tool, Drill Feeds and Speeds: "Recommended SFM for HSS drills" and feed per revolution by drill diameter (under 1/8" .001-.003, 1/8"-1/4" .002-.006, 1/4"-1/2" .004-.010, 1/2"-1" .007-.015) – http://www.vikingdrill.com/viking-Drill-FeedandSpeed.php'
+
+/** The largest feed per revolution suggested for any drill: the chart's .015" (1/2" to 1"). */
+export const MAX_DRILL_FEED = 0.015 * INCH
+
+/** The largest drill Ø the chart's rows used here cover (1"). */
+export const MAX_DRILL_DIAMETER = INCH
+
+/** The chart's feeds as a share of Ø, the careful end: metals, and wood and plastics (doc). */
+const METAL_DRILL_FEED: Range = { min: 0.008, max: 0.015 }
+const SOFT_DRILL_FEED: Range = { min: 0.01, max: 0.02 }
+
 /**
- * The material table: carbide end mills only (HSS rows and drill `fn` bands have no curated
- * source yet → `feeds.noData`). Each range is the conservative envelope of its sources
+ * An HSS and a carbide drill row: the chart's HSS speed. Carbide starts at the same speed and
+ * stands twice its top (estimated), which only moves the warning for a spindle too fast for it.
+ */
+function drillRows(
+  materialClass: DataMaterialClass,
+  vc: Range,
+  drillFeedShare: Range,
+  estimated: readonly DataField[] = [],
+): MaterialRow[] {
+  return (['hss', 'carbide'] as const).map((toolMaterial) => ({
+    materialClass,
+    toolMaterial,
+    chart: 'machining' as const,
+    vc: toolMaterial === 'hss' ? vc : { min: vc.min, max: 2 * vc.max },
+    drillFeedShare,
+    apSlot: 0,
+    kPlunge: 1,
+    u: 0,
+    bands: [],
+    sources: [{ ref: VIKING_DRILLS, fields: ['vc', 'fn'] as const }],
+    estimated: [
+      ...new Set<DataField>([...estimated, ...(toolMaterial === 'carbide' ? ['vc' as const] : [])]),
+    ],
+  }))
+}
+
+/**
+ * The drill rows (UXP1). Wood is in no drill maker's chart: speed and feed are estimates, as is the
+ * feed in plastic (the chart's is for metals).
+ * Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+ */
+const DRILL_ROWS: readonly MaterialRow[] = [
+  ...drillRows('softwood', sfm(300, 400), SOFT_DRILL_FEED, ['vc', 'fn']),
+  ...drillRows('hardwood', sfm(200, 400), SOFT_DRILL_FEED, ['vc', 'fn']),
+  ...drillRows('sheetGood', sfm(300, 400), SOFT_DRILL_FEED, ['vc', 'fn']),
+  ...drillRows('plastic', sfm(100, 300), SOFT_DRILL_FEED, ['fn']),
+  ...drillRows('aluminum', sfm(200, 300), METAL_DRILL_FEED),
+  ...drillRows('brass', sfm(150, 300), METAL_DRILL_FEED),
+  ...drillRows('steel', sfm(70, 80), METAL_DRILL_FEED),
+]
+
+/**
+ * The material table: carbide end mills (HSS ones have no curated source yet → `feeds.noData`),
+ * then the drill rows. Each range is the conservative envelope of its sources
  * (min = lowest printed minimum, max = lowest printed maximum). Bands ≤ 3 mm: the router rows
  * take Amana's 1/16" column (the only cited chart printing one; sheetGood ← MDF), metal rows are
  * empty (docs/architecture/feeds-speeds.md#small-end-mills-hardening-df39).
@@ -239,6 +298,7 @@ export const MATERIAL_DATA: readonly MaterialRow[] = [
   // SF_13900 600 (free-machining) / 200 (1030–1095, alloy). fz: lowest of HT guide .0005/.0015/.003
   // and SF_13900 .00052/.00104/.00208, .00048/.00095/.00190. u: MMS "Steel 400 BHN" 2.00.
   metalRow('steel', sfm(100, 150), 0.00048, 0.00095, 0.0019, unitHp(2.0)),
+  ...DRILL_ROWS,
 ]
 
 export interface RigidityFactors {
@@ -317,7 +377,38 @@ export function findRow(
   materialClass: MaterialClass,
   toolMaterial: string,
 ): MaterialRow | undefined {
-  return data.find((r) => r.materialClass === materialClass && r.toolMaterial === toolMaterial)
+  return data.find(
+    (r) =>
+      r.materialClass === materialClass &&
+      r.toolMaterial === toolMaterial &&
+      r.drillFeedShare === undefined,
+  )
+}
+
+/**
+ * The drill row; a drill whose material is not set counts as HSS, the slower of the two.
+ * Doc: docs/architecture/feeds-speeds.md#drills-uxp1
+ */
+export function findDrillRow(
+  data: readonly MaterialRow[],
+  materialClass: MaterialClass,
+  toolMaterial: string,
+): MaterialRow | undefined {
+  const material = toolMaterial === 'carbide' ? 'carbide' : 'hss'
+  return data.find(
+    (r) =>
+      r.materialClass === materialClass &&
+      r.toolMaterial === material &&
+      r.drillFeedShare !== undefined,
+  )
+}
+
+/** A drill's feed per revolution range (mm/rev) at Ø `D`; undefined outside the chart. */
+export function drillFeedRange(row: MaterialRow, D: number): Range | undefined {
+  const share = row.drillFeedShare
+  if (share === undefined || !(D > 0) || D > MAX_DRILL_DIAMETER * (1 + 1e-9)) return undefined
+  const at = (k: number): number => Math.min(k * D, MAX_DRILL_FEED)
+  return { min: at(share.min), max: at(share.max) }
 }
 
 /** Data lint: problems as readable strings (empty = valid). Run on `MATERIAL_DATA` in a test. */
@@ -325,7 +416,8 @@ export function lintMaterialData(data: readonly MaterialRow[]): string[] {
   const problems: string[] = []
   const seen = new Set<string>()
   for (const row of data) {
-    const key = `${row.materialClass}×${row.toolMaterial}`
+    const drills = row.drillFeedShare
+    const key = `${row.materialClass}×${row.toolMaterial}${drills ? ' drill' : ''}`
     const say = (m: string) => problems.push(`${key}: ${m}`)
     if (seen.has(key)) say('duplicate row')
     seen.add(key)
@@ -334,17 +426,21 @@ export function lintMaterialData(data: readonly MaterialRow[]): string[] {
     for (const s of row.sources) if (s.ref.trim() === '') say('empty source ref')
     const cited = new Set(row.sources.flatMap((s) => s.fields))
     const estimated = new Set(row.estimated ?? [])
-    const present: DataField[] = ['apSlot', 'kPlunge', 'u']
+    const present: DataField[] = drills ? ['fn'] : ['apSlot', 'kPlunge', 'u']
     if (row.vc !== undefined) present.push('vc')
     if (row.n !== undefined) present.push('n')
     if (row.bands.some((b) => b.fz !== undefined)) present.push('fz')
-    if (row.bands.some((b) => b.fn !== undefined)) present.push('fn')
     for (const f of present)
       if (!cited.has(f) && !estimated.has(f)) say(`${f} has no source and is not estimated`)
 
     if ((row.vc === undefined) === (row.n === undefined)) say('exactly one of vc and n must be set')
     if (row.vc !== undefined) checkRange(row.vc, 'vc', say)
     if (row.n !== undefined) checkRange(row.n, 'n', say)
+    if (drills !== undefined) {
+      if (row.vc === undefined) say('a drill row needs a vc')
+      checkRange(drills, 'fn', say)
+      continue
+    }
     for (const [name, v] of [
       ['apSlot', row.apSlot],
       ['kPlunge', row.kPlunge],
@@ -355,10 +451,8 @@ export function lintMaterialData(data: readonly MaterialRow[]): string[] {
     const bounds = row.bands.map((b) => b.maxDiameter)
     if (bounds.length !== DIAMETER_BANDS.length || bounds.some((b, i) => b !== DIAMETER_BANDS[i]))
       say(`bands must be ${DIAMETER_BANDS.join(', ')} mm in order (0–25 mm without gaps)`)
-    for (const b of row.bands) {
+    for (const b of row.bands)
       if (b.fz !== undefined) checkRange(b.fz, `fz ≤ ${b.maxDiameter}`, say)
-      if (b.fn !== undefined) checkRange(b.fn, `fn ≤ ${b.maxDiameter}`, say)
-    }
   }
   return problems
 }

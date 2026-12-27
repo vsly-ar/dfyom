@@ -8,6 +8,7 @@ sources:
   - Start With The Right Speeds And Feeds, Table I Unit Horsepower (facts cited; our own words) | Modern Machine Shop | no licence stated | https://www.mmsonline.com/articles/start-with-the-right-speeds-and-feeds
   - 2 Flute Solid Carbide CNC Spiral Ball Nose Router Bits, speed chart (facts cited; our own words) | Amana Tool | vendor data, no licence stated | https://www.amanatool.com/pub/media/productattachments/Spiral-Ball-Nose-Speed-Chart-v6.pdf
   - 2 & 4 Flute Solid Carbide Spiral Ball Nose for Plastics, speed chart (facts cited; our own words) | Amana Tool | vendor data, no licence stated | https://www.amanatool.com/pub/media/productattachments/Spiral-Ball-Nose-for-Plastics-Speed_Chart-v7.pdf
+  - Drill Feeds and Speeds (facts cited; our own words) | Viking Drill & Tool | vendor data, no licence stated | http://www.vikingdrill.com/viking-Drill-FeedandSpeed.php
   - Cutting Data Recommendations, Soft Wood, catalog p. 114, series 52-200/57-200 (facts cited; our own words) | LMT Onsrud | vendor data, no licence stated | https://onsrud.com/images/Soft%20Wood.pdf
   - Cutting Data Recommendations, Hard Wood, catalog p. 115, series 52-200/57-200 (facts cited; our own words) | LMT Onsrud | vendor data, no licence stated | https://onsrud.com/images/Hard%20Wood.pdf
   - Cutting Data Recommendations, MDF, catalog p. 116, series 52-200/57-200 (facts cited; our own words) | LMT Onsrud | vendor data, no licence stated | https://onsrud.com/images/MDF.pdf
@@ -56,7 +57,7 @@ Typical: 0.05–0.25 mm per tooth in wood with Ø 3–12 mm end mills; 0.01–0.
 
 ## Spindle speed
 
-The turns per minute of the spindle. For wood and plastic the calculator starts from a router's usual speed; for metals it works the speed out from the [[surface-speed|surface speed]] and the tool diameter.
+The turns per minute of the spindle. For wood and plastic the calculator starts from a router's usual speed; for metals, and for every drill, it works the speed out from the [[surface-speed|surface speed]] and the tool diameter.
 
 Typical: 18,000 rpm on a wood router; lower for large tools and for metals.
 
@@ -91,6 +92,8 @@ The calculator's chip load per tooth for flat end mills, by tool diameter. The m
 | Aluminium    | –            | 0.013–0.025 mm | 0.025–0.05 mm | 0.05–0.10 mm |
 
 Wood and plastic rows assume a router spindle at 18,000 rpm. Aluminium runs at a surface speed of 150–300 m/min. Small tools in metal have no data, so the calculator gives no value there.
+
+A drill feeds by the turn: 1–2 % of its diameter in wood and plastic, 0.8–1.5 % in metal, at the low end of the speed for the material. These are careful values; the ones for wood are estimates. Try a hole in scrap first and enter your own when the chips allow more.
 
 ## Feeds level
 

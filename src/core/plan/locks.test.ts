@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { loadPlanDTO } from './plan'
 import { feed } from '../library/library.fixture'
-import { expectUndoRedo, opsOf, planSetup, src } from './plan.fixture'
+import { drillingsWithoutFeeds, expectUndoRedo, opsOf, planSetup, src } from './plan.fixture'
 import { cutPassOf, flatOperation, type FlatOperation } from './passes/persisted'
 
 interface FieldView {
@@ -116,6 +116,7 @@ describe('auto mode', () => {
 
   it('without a preset the default is auto mode; without data it is unavailable with the reason', async () => {
     const { s, planId, helix, view } = await setup()
+    await drillingsWithoutFeeds(s, planId)
     expect(view(helix).auto).toBe('on') // flat 4 without presets, carbide in aluminum
     const drill = opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'drill1')!.id
     expect(view(drill).auto).toEqual({ unavailable: expect.stringMatching(/No feeds-and-speeds/) })

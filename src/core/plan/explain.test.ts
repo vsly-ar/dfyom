@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
 import { actf, effectiveDiameter } from '../feeds-speeds/formulas'
-import { opsOf, planSetup, cutPassArgs } from './plan.fixture'
+import { drillingsWithoutFeeds, opsOf, planSetup, cutPassArgs } from './plan.fixture'
 
 interface Step {
   step: string
@@ -129,15 +129,11 @@ describe('plan.operation.feeds.get', () => {
   it('without calculator data: the reason, no values at use', async () => {
     const { s, planId, id, explain } = await setup()
     const drilling = id('drill1')
-    await s.run('plan.tool.assign', {
-      planId,
-      planOperationId: drilling,
-      toolLibraryItemId: s.tools.drill6,
-    })
+    await drillingsWithoutFeeds(s, planId)
     const e = explain(drilling)
     expect(e.auto).toMatchObject({ unavailable: expect.stringMatching(/tool material/) })
     expect(e.used).toBeNull()
-    expect(e.inputs).toMatchObject({ toolMaterial: null, engagement: { kind: 'drill' } })
+    expect(e.inputs).toMatchObject({ toolMaterial: null })
   })
 
   it('an unknown plan operation is input.malformed', async () => {
