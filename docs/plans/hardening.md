@@ -71,8 +71,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1264](backlog/design.md#df1264) · S? · Design · stage 4a, parked · SVG artwork for engraving and laser etching
 
-- [DF1265](backlog/design.md#df1265) · S? · Design · alpha 5 · Overlapping fills in one SVG group import with the overlap as a hole
-
 - [DF1266](backlog/design.md#df1266) · S? · Design · stage 4a, parked · An SVG element hidden by a class is imported
 
 - [DF1333](backlog/design.md#df1333) · S4 · Design · open · Bodies imported as one group cannot be fitted or turned again as a whole
@@ -110,6 +108,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1493](backlog/design.md#df1493) · S3 · Design · later · The default margin of a split does not know the outline's slot
 
 - [DF1494](backlog/design.md#df1494) · S3 · Design · later · Compare can miss a difference when an open reference mesh lacks part of its top faces
+
+- [DF1520](backlog/design.md#df1520) · S3 · Design · later · A reference mesh with T-junctions reads as open
+
+- [DF1522](backlog/design.md#df1522) · S4 · Design · later · Sharp inside corner findings count corners in the waste
+
+- [DF1524](backlog/design.md#df1524) · S4 · Design · later · DXF import does not report overlaps that become a hole
 
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
@@ -433,6 +437,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1512](backlog/app.md#df1512) · S3 · App · alpha 5 · An agent's change of an operation takes 3.6 s in the main process at 41 copies
 
+- [DF1521](backlog/app.md#df1521) · S3 · App · later · tools/list is almost at its size budget
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -454,6 +460,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1448](backlog/tests.md#df1448) · S3 · Tests · any · No check finds a mocked module in a test that T1 runs without isolation
 
 - [DF1498](backlog/tests.md#df1498) · S3 · Tests · later · No app test for a zero of another setup after a reconnect or a gCode file
+
+- [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

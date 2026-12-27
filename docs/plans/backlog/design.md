@@ -46,10 +46,6 @@ Left from FR6 ([design-v0.3.md](../../modes/design-v0.3.md#outlines-and-floors-f
 
 User TG #1239 (2026-12-23): SVG support for engraving and laser-etching. [Proposal](../proposal-svg-engraving.md): an Artwork feature like Text. **Parked 2026-12-24:** the user meant that Mark and Engraved pattern follow a shape (DF1362, done); AWQ1–AWQ5 closed
 
-### DF1265
-
-Found with DF1264: two overlapping fills in one SVG group import with the overlap as a hole (even-odd between elements, meant for CAM drawings); the report only says that loops were rebuilt. Recommended: the report says that an overlap became a hole; artwork itself joins fills (SV1)
-
 ### DF1266
 
 Found with DF1264: an SVG element hidden by a class (`<style>` with `display: none`) is imported, since style sheets are not read; the report says the sheet is ignored. Recommended: with SV1, which reads simple rules
@@ -159,6 +155,18 @@ Doc: [split-parts.md](../../modes/split-parts.md)
 Compare reports a reference it cannot measure as an error since PF9 (2026-12-26). An open mesh that lacks only part of its top faces is still measured there as if nothing stood, so a difference at that place can be told too small.
 
 Doc: [reference-tools.md § Compare](../../modes/reference-tools.md#3-compare)
+
+### DF1520
+
+A mesh whose triangles meet in T-junctions (a corner of one in the middle of another's edge) reads as open: its sections do not close, which gives false notch and wall findings in Recreate operations. Found with DIR8 (2026-12-27).
+
+### DF1522
+
+Recreate operations also reports "Sharp inside corner" for corners that lie in the waste, for example where an open slope runs past the outline. Found with DIR8 (2026-12-27).
+
+### DF1524
+
+A DXF whose elements on one layer overlap and leave a hole says nothing about it; SVG does since DF1265. Read in the code, not tested.
 
 ### U8
 

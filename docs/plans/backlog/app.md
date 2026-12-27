@@ -102,6 +102,10 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 `plan.operation.update` builds its reply there (`updatedOperation`, `src/core/agent/shape.ts`). Found with DF1505 (2026-12-27); related DF1260, DF1219.
 
+### DF1521
+
+`tools/list` is almost at its budget of 120,000 characters, so the next listed command will not fit. `design.reference.face` (UXD-03) is therefore callable but not listed, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

@@ -28,6 +28,10 @@ Doc: [testing.md](../../conventions/testing.md#when-each-tier-runs)
 
 DF1484: the ownership rule has unit tests for another plan and a restart; a reconnect and a gCode file opened in between have none.
 
+### DF1523
+
+The pre-commit hook leaves out tests tagged `heavy` without naming those that cover the changed files, so a29da7666 went in with 4 failing tests in `recreate-body.test.ts` (fixed in 600da47c3). Name them in the hook's output, with the command that runs them.
+
 ### 1.3
 
 [llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)
