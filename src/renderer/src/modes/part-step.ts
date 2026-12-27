@@ -3,7 +3,7 @@
 // picture stays until the new one is there. Asked for once the subject's own evaluation has
 // settled, and again after each edit, so a request an edit aborted is never repeated in vain.
 // Doc: docs/plans/proposal-part-at-step.md, docs/architecture/workers.md#parts-at-a-step
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { StepEdges } from '../../../core/geometry/step-edges'
 import type { PartEvaluationEntry } from '../state/evaluations'
 import { useShell } from '../shell/ShellContext'
@@ -52,6 +52,36 @@ export interface StepPicture {
   readonly outdated: boolean
 }
 
+/** Meshes kept to be drawn again: a few steps back and forth. */
+const KEPT_MESHES = 8
+
+const sameNumbers = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+/**
+ * The mesh of `kept` (the last drawn first) equal to `mesh`, else `mesh`, now the first (DF1501).
+ * Every answer from main is a copy; the render buffers and edges are kept with the mesh object, so
+ * a step drawn before is drawn again without making them. Compared by content, so main decides
+ * what a step looks like, always.
+ */
+export function keptMesh(kept: ViewportMesh[], mesh: ViewportMesh): ViewportMesh {
+  const at = kept.findIndex(
+    (k) =>
+      sameNumbers(k.positions, mesh.positions) &&
+      sameNumbers(k.indices, mesh.indices) &&
+      sameNumbers(k.triangleSurface, mesh.triangleSurface) &&
+      k.surfaces.length === mesh.surfaces.length &&
+      k.surfaces.every((s, i) => s === mesh.surfaces[i]),
+  )
+  const found = at < 0 ? mesh : kept.splice(at, 1)[0]!
+  kept.unshift(found)
+  kept.length = Math.min(kept.length, KEPT_MESHES)
+  return found
+}
+
 interface Answer {
   readonly subject: string
   /** The request it answers. */
@@ -75,6 +105,7 @@ export function useStepPicture(
 ): StepPicture | undefined {
   const { bridge } = useShell()
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  const meshes = useRef<ViewportMesh[]>([])
   const subject = id === undefined ? undefined : `${kind}:${id}`
   const ids = step === undefined ? undefined : JSON.stringify(step.operationIds)
   const warmUp = step === undefined ? '[]' : JSON.stringify(step.warmUp)
@@ -108,9 +139,10 @@ export function useStepPicture(
       .then((r) => {
         // aborted: the subject was edited; its next settled evaluation asks again
         if (!live || r === null || (!r.ok && r.error.code === 'op.aborted')) return
+        const mesh = r.ok ? keptMesh(meshes.current, r.mesh) : undefined
         setAnswer((all) => {
           const last = all?.subject === subject ? all : undefined
-          if (r.ok) {
+          if (mesh !== undefined && r.ok) {
             // the same picture again (only the warm-up is another): the mesh drawn stays
             if (last?.key === key && !last.failed) return all
             const partStep = { key: `${ids}${tiles}`, operations: operationIds.length }
@@ -118,7 +150,7 @@ export function useStepPicture(
               subject,
               key,
               failed: false,
-              drawn: { mesh: r.mesh, partStep },
+              drawn: { mesh, partStep },
               ...(r.edges === undefined ? {} : { edges: r.edges }),
               drawnOf: input,
             }

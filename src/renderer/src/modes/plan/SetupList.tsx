@@ -799,6 +799,10 @@ function OperationRow({
     op.aid === undefined ? groupInstances(plan.design.part, op.designOperationIds) : undefined
   const instances = group?.instances ?? []
   const listId = `${op.id}-instances`
+  // DF1501: their rows are made when the group is first opened, and stay for its closing motion:
+  // seven operations of 41 copies are 287 rows, drawn again with every selection
+  const [opened, setOpened] = useState(open)
+  if (open && !opened) setOpened(true)
   const chevron = useChevronPress()
   const menu: MenuEntry[] = [
     {
@@ -995,7 +999,7 @@ function OperationRow({
               className={styles['instances']}
               aria-label={m.operations.instancesLabel(name)}
             >
-              {instances.map((x) => (
+              {(opened ? instances : []).map((x) => (
                 <li key={x.id} className={styles['instance']}>
                   <Tooltip
                     content={x.n === undefined ? x.name : m.operations.instanceOf(x.n, group!.of)}

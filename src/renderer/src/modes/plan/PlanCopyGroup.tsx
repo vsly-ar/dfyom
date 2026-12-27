@@ -70,6 +70,8 @@ export function PlanCopyGroup({
       title={t.title}
       info={t.tip}
       collapsible
+      // DF1501: every field of every copy of the group (41 copies: 410 fields for each selection)
+      lazy
       rememberKey="plan.planCopy"
       meta={edited ? <StatusChip icon={<Icon name="edit" />}>{t.edited}</StatusChip> : undefined}
     >

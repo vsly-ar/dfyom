@@ -222,6 +222,15 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
   // no finding changes and the part is the same: only the plan's own data tells (DF1401)
   it('asks again when another tool cuts the step', async () => {
     const t = await renderPlan()
+    // another tool leaves another part: each answer its own (an equal one keeps the mesh drawn, DF1501)
+    let answers = 0
+    t.bridge.setPartAtStep((r) => {
+      const { ok, mesh } = t.reply(r.operationIds) as Extract<PartStepReply, { ok: true }>
+      return Promise.resolve({
+        ok,
+        mesh: { ...mesh, positions: mesh.positions.map((x) => x + answers++) },
+      })
+    })
     t.evaluated('done', 'h1')
     t.select(t.op('pocket1').id)
     await waitFor(() => expect(cut()).toEqual(t.upTo('pocket1')))
