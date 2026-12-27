@@ -108,7 +108,9 @@ test('a formula copied from one field and pasted into another (DF1192) @design',
   await shot(page, 'df1192-menu')
   await menu.getByRole('menuitem', { name: 'Copy' }).click()
   await expect(menu).toBeHidden()
-  await page.keyboard.press('Escape') // the adjust panel lies over the next field
+  // the adjust panel lies over the next field and may open only after an Escape: move the focus
+  await field('Width').focus()
+  await page.keyboard.press('ControlOrMeta+a')
   await choose(field('Width'), 'Paste')
   await expect(field('Width')).toHaveValue('20 + 3.11 mm')
   await expect(field('Width')).toBeFocused()
