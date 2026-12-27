@@ -15,6 +15,7 @@ import {
   type OverrideLimits,
 } from '../../../../core/run/override'
 import type { RunStatus } from '../../../../core/run/service'
+import type { SettledStatus } from './settled-status'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import {
   Button,
@@ -48,6 +49,10 @@ export function useMachineOverrideLimits(doc: ProjectDoc | undefined): MachineOv
   return machineOverrideLimits(plan, machines, machineId)
 }
 
+type OverridesStatus = Omit<SettledStatus, 'job'> & {
+  readonly job?: SettledStatus['job'] & Partial<Pick<NonNullable<RunStatus['job']>, 'programmed'>>
+}
+
 export function OverridesSection({
   status,
   onChange,
@@ -55,7 +60,8 @@ export function OverridesSection({
   units = 'mm',
   controller = overrideLimits('grbl'),
 }: {
-  status: RunStatus
+  /** `programmed`: the F and S of the last acknowledged line, which the overrides scale. */
+  status: OverridesStatus
   onChange: (change: OverrideChange) => Promise<void> | void
   machine?: MachineOverrideLimits
   units?: UnitSystem

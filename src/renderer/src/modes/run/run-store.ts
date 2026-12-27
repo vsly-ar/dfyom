@@ -32,6 +32,7 @@ import { DockTabShown } from '../../shell/dock-tab-shown'
 import { NO_ZERO_OWNERS, ownZero, zeroOwnership, type ZeroFor, type ZeroOwners } from './zero-owner'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
+import type { SettledStatus } from './settled-status'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
@@ -1597,7 +1598,7 @@ export type RunStore = StoreApi<RunState> & {
 }
 
 /** Key of the wait the job is at, if any (`toolChange:2`, `pause:1`). */
-export function waitKey(status: RunStatus): string | undefined {
+export function waitKey(status: SettledStatus): string | undefined {
   const job = activeJob(status)
   if (job?.phase === 'toolChange' && job.toolChange) return `${job.jobId}:tc:${job.toolChange.n}`
   if (job?.phase === 'headChange' && job.headChange) return `${job.jobId}:hc:${job.headChange.n}`

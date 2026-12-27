@@ -30,8 +30,9 @@ import {
   type QuickSlot,
   type QuickSlotKind,
 } from './quick-slots'
-import { useRun, useRunStore, useRunUnits, workZStale, type Axis } from './run-store'
+import { useRunStore, useRunUnits, workZStale, type Axis } from './run-store'
 import { useGoToOptions } from './useJogHotkeys'
+import { useSettledStatus } from './settled-status'
 import styles from './Run.module.css'
 
 const m = runMessages.quickSlots
@@ -61,7 +62,7 @@ export function useZeroHover(doc: ProjectDoc | undefined): (axis: Axis | undefin
 
 export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const units = useRunUnits(doc)
   const replica = useReplica()
   const key = quickSlotsKey(

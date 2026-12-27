@@ -31,6 +31,7 @@
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import type { AppMode } from '../../../../core/modes'
 import type { UnitSystem } from '../../../../core/project/document'
 import { namedProgram } from '../../../../core/toolpath/links'
@@ -84,7 +85,9 @@ import {
   runHolderGhost,
   runWorkholdingOverlay,
 } from './run-workholding'
+import { useSettledStatus } from './settled-status'
 import { useLiveClearance } from './useLiveClearance'
+import { useWorkOffset } from './useRunCoordinates'
 import { useToolSetter } from './ToolSetter'
 import { useRunWorkholding } from './useRunWorkholding'
 import { toolShapeOf } from '../../../../core/library/tool-shape'
@@ -99,7 +102,7 @@ import { toolpathsMade } from '../../state/generation'
 export function useRunScene(mode: AppMode): RunScene | null {
   const { bridge, replica: events } = useShell()
   const replica = useReplica()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
   const jobId = useRun((s) => s.jobId)
@@ -267,12 +270,13 @@ export function useRunScene(mode: AppMode): RunScene | null {
 
   // playback: a cursor that only moves forward during one run
   const cursor = useRef({ jobId: undefined as string | undefined, done: 0 })
-  const wpos = isConnected(status) ? status.wpos : null
-  // by value: a status that moved nothing (a tool-change wait's elapsed time) redraws nothing (P7)
+  // by value: a status that moved nothing (a tool-change wait's elapsed time) redraws nothing (P7,
+  // DF906: nor renders the viewport's host)
+  const wpos = useRun(useShallow((s) => (isConnected(s.status) ? s.status.wpos : null)))
   const tool = useMemo(
     (): readonly [number, number, number] | null =>
       wpos === null ? null : [wpos[0], wpos[1], wpos[2] + level],
-    [wpos === null, wpos?.[0], wpos?.[1], wpos?.[2], level],
+    [wpos, level],
   )
   // DF129 RC3: before a start at a line, the toolpath the run skips is dimmed like the done part
   const start = useStartPreview()
@@ -355,13 +359,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const zRef = useWaitZRef(planId, setupId, units)
   // DF128 GT2: the open Go to dialog's steps, machine → work coordinates (as the tool marker)
   const preview = useRun((s) => s.goToPreview)
-  const wco = isConnected(status)
-    ? [
-        status.mpos[0] - status.wpos[0],
-        status.mpos[1] - status.wpos[1],
-        status.mpos[2] - status.wpos[2],
-      ]
-    : undefined
+  const wco = useWorkOffset()
   // DF228 RL5: the Go to work zero (i)'s `show`: the path the button's move would take (the open
   // dialog's own preview wins)
   const infoShow = useRun((s) => s.infoShow)
@@ -372,10 +370,12 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const liftTop = useRun((s) => s.goToLiftTop)
   const workZUnset = useRun(workZStale)
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
-  const zeroPathKey =
-    infoShow === 'workZero' && preview === undefined && isConnected(status)
-      ? JSON.stringify(workZeroPath(status, { clearance, liftTop, workZUnset }) ?? null)
-      : 'null'
+  // from where the tool is now, so of each report; by value
+  const zeroPathKey = useRun((s) =>
+    infoShow === 'workZero' && preview === undefined && isConnected(s.status)
+      ? JSON.stringify(workZeroPath(s.status, { clearance, liftTop, workZUnset }) ?? null)
+      : 'null',
+  )
   const zeroPath = useMemo(
     () => JSON.parse(zeroPathKey) as [number, number, number][] | null,
     [zeroPathKey],
@@ -719,7 +719,7 @@ function useSceneWorkholding(
   ghostInside: boolean
 } {
   const wh = useRunWorkholding()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   // RW5: the items' tones while the guard is on (by value: a report that changes no tone keeps
   // the overlay, so the meshes only change colour when a tone does)
   const live = useLiveClearance()
@@ -789,7 +789,7 @@ function useWaitZRef(
   units: UnitSystem,
 ): ZRefOverlay | undefined {
   const { bridge } = useShell()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const job = activeJob(status)
   const tc = job?.phase === 'toolChange' ? job.toolChange : undefined
   const n = tc?.at === undefined ? undefined : tc.n

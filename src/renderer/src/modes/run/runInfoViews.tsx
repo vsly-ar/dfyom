@@ -5,7 +5,6 @@
 // is missing leaves that view out (a plain (i) when none is left).
 // Doc: docs/modes/run-layout.md#implementation-rl5
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import type { RunStatus } from '../../../../core/run/service'
 import {
   HomingAnim,
   OverrideChart,
@@ -21,6 +20,7 @@ import { useControllerSettings } from './MachineSettingsGroup'
 import { isConnected } from './machine-state'
 import { machineHoming, setupPlacement } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
+import { useSettledStatus, type SettledStatus } from './settled-status'
 
 const v = explainMessages.views
 
@@ -40,7 +40,7 @@ function HomingCycle({
   profile,
   units,
 }: {
-  status: RunStatus
+  status: SettledStatus
   profile: ReturnType<typeof machineHoming>
   units: UnitSystem
 }): React.JSX.Element | null {
@@ -63,7 +63,7 @@ function HomingCycle({
 /** Homing: the cycle (`anim`), the corner and the travel in the 3D view (`show`, connected). */
 export function useHomingViews(doc: ProjectDoc | undefined): ActiveView[] {
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const on = useRun((s) => s.infoShow === 'homing')
   const units = useRunUnits(doc)
   const profile = useMachineProfile(doc)
@@ -128,7 +128,7 @@ export function probeViews(thickness: number | undefined, units: UnitSystem): Ac
 /** The tool setter: its height against Z0 (`sketch`) and its spot in the 3D view (`show`). */
 export function useSetterViews(doc: ProjectDoc | undefined, spot: boolean): ActiveView[] {
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const on = useRun((s) => s.infoShow === 'setter')
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
