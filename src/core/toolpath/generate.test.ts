@@ -278,6 +278,119 @@ describe('plan.toolpath.generate', () => {
 })
 
 // Spec: docs/architecture/apply.md#apply-jobs (decision 4)
+describe('two generations of a plan at a time (DF1505)', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  /** A plan whose first generation holds in the worker until `release`; the runs per task. */
+  async function held() {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const inner = createInProcessWorkers()
+    const runs: Record<string, number> = {}
+    const port: WorkerPort = {
+      async run(task, input, ctl) {
+        runs[task.name] = (runs[task.name] ?? 0) + 1
+        if (runs[task.name] === 1 && task.name === 'toolpath.generate') {
+          await Promise.race([
+            gate,
+            new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r())),
+          ])
+          if (ctl.signal.aborted) return fail('op.aborted', 'aborted', { where: 'test' })
+        }
+        return inner.run(task, input, ctl)
+      },
+    }
+    const t = await setup({ port })
+    const first = t.d.job(await t.start()).unwrap()
+    while (runs['toolpath.generate'] === undefined) await tick()
+    return { t, runs, release, first }
+  }
+  const statuses = (r: unknown) => (r as Outcome).operations.map((o) => o.status)
+
+  it('the second waits for the first and makes nothing twice', async () => {
+    const alone = await setup()
+    const want = expectOk(await alone.generate()) as Outcome
+    const { t, runs, release, first } = await held()
+    const second = t.d.job(await t.start()).unwrap()
+    for (let i = 0; i < 5; i++) await tick()
+    expect(runs['toolpath.generate']).toBe(1)
+    release()
+    expect(statuses(expectOk(await first.result))).toEqual(t.order.map(() => 'generated'))
+    const r = expectOk(await second.result) as Outcome
+    expect(statuses(r)).toEqual(t.order.map(() => 'cached'))
+    expect(r.operations.map((o) => o.planOperationId)).toEqual(
+      want.operations.map((o) => o.planOperationId),
+    )
+    expect(runs['toolpath.generate']).toBe(t.order.length)
+    expect(runs['plan.check']).toBe(1)
+    expect(t.order.every((id) => !t.get(id).stale)).toBe(true)
+  })
+
+  it('the first aborted or paused: the second makes them itself', async () => {
+    for (const how of ['job.abort', 'job.pause']) {
+      const { t, runs, release, first } = await held()
+      const second = t.d.job(await t.start()).unwrap()
+      await tick()
+      expectOk(await t.d.dispatch(how, { jobId: first.id }, ui))
+      const r = expectOk(await second.result)
+      expect(statuses(r), how).toEqual(t.order.map(() => 'generated'))
+      expect(runs['toolpath.generate']).toBe(t.order.length + 1)
+      release()
+      if (how === 'job.pause') expectOk(await t.d.dispatch('job.resume', { jobId: first.id }, ui))
+      if (how === 'job.abort') expectErrCode(await first.result, 'op.aborted')
+      else expectOk(await first.result)
+    }
+  })
+
+  it('aborted while it waits it ends, and the first goes on', async () => {
+    const { t, release, first } = await held()
+    const second = t.d.job(await t.start()).unwrap()
+    await tick()
+    expectOk(await t.d.dispatch('job.abort', { jobId: second.id }, ui))
+    expectErrCode(await second.result, 'op.aborted')
+    release()
+    expect(statuses(expectOk(await first.result))).toEqual(t.order.map(() => 'generated'))
+  })
+
+  it('never waits for one that waits for it: three at a time, the first paused, all end', async () => {
+    const { t, runs, release, first } = await held()
+    const second = t.d.job(await t.start()).unwrap()
+    const third = t.d.job(await t.start()).unwrap()
+    await tick()
+    // both stop waiting for the paused one; it goes on while they run, and waits for neither
+    expectOk(await t.d.dispatch('job.pause', { jobId: first.id }, ui))
+    while (runs['toolpath.generate']! < 2) await tick()
+    expectOk(await t.d.dispatch('job.resume', { jobId: first.id }, ui))
+    release()
+    for (const job of [first, second, third])
+      expect((expectOk(await job.result) as Outcome).operations).toHaveLength(t.order.length)
+    // nothing is left to wait for
+    const after = expectOk(await t.generate())
+    expect(statuses(after)).toEqual(t.order.map(() => 'cached'))
+  })
+
+  it('does not wait for other toolpaths', async () => {
+    const { t, runs, release, first } = await held()
+    // the first operation cuts elsewhere now
+    expectOk(
+      await t.d.dispatch(
+        'plan.operation.update',
+        {
+          planId: t.planId,
+          planOperationId: t.order[0]!,
+          passes: [{ params: { overshoot: '3' } }],
+        },
+        ui,
+      ),
+    )
+    const second = t.d.job(await t.start()).unwrap()
+    expect(statuses(expectOk(await second.result))[0]).toBe('generated')
+    expect(runs['toolpath.generate']).toBeGreaterThan(t.order.length)
+    release()
+    await first.result
+    expect(t.get(t.order[0]!).stale).toBe(false)
+  })
+})
+
 describe('toolpaths on Apply (plan.toolpaths apply job)', () => {
   type Pending = {
     changes: {

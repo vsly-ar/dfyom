@@ -9,7 +9,12 @@ import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
-import { systemTimers, type JobContext, type QueryContext } from '../commands/context'
+import {
+  systemTimers,
+  type JobContext,
+  type JobProgress,
+  type QueryContext,
+} from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isRegion2dTrap } from '../geometry/2d/traps'
@@ -48,7 +53,7 @@ import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
 import { checkOnLane } from '../plan/lane-check'
 import { laserError, laserMarks } from '../plan/laser-marks'
-import { PlanWarningSchema } from '../plan/checks'
+import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { awaitMachinedDoc, awaitPartFailed, isLeftOut, machinedDoc } from '../plan/left-out'
 import { overcutsOfPlan } from '../plan/overcut'
 import { loadPlan } from '../plan/plan'
@@ -84,6 +89,7 @@ import {
 import { keepPlain, plainTrialInputs, plainTrials } from '../plan/slow-adaptive'
 import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
+import { awaitSameGeneration, startGeneration } from './running-generations'
 import { stopTrials, trialRun } from './trial-runs'
 import { setupOrientation } from './wcs'
 
@@ -879,85 +885,104 @@ export const toolpathGenerateJob = defineCommand({
     const completed: string[] = []
     const abortedJob = () =>
       fail('op.aborted', `${where} was aborted`, { where, data: { completed } })
-    // PW8: a roughing pass's operations are named after the machining view's part
-    const part = Object.hasOwn(doc.plans, args.planId)
-      ? machiningDTO(doc.plans[args.planId]!).design.part
-      : undefined
-    for (const [i, input] of all.entries()) {
-      const id = input.planOperationId
-      // progress names the operation, never its id (DF43)
-      const label =
-        part === undefined
-          ? UNKNOWN_OPERATION
-          : planOpLabel(part, {
-              designOperationIds: input.operations.map((o) => o.id),
-              ...aidName(doc.plans[args.planId]!, id),
-            })
-      const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
-      if (cp.isErr()) return abortedJob()
-      ctx.progress({ done: i, total, label })
-      const tp = await ensureToolpath(
-        cache.unwrap(),
-        ctx.services.workers,
-        input,
-        {
-          // no `pause`: a paused job parks between plan operations (`ctx.checkpoint()`), never
-          // the single toolpath worker, which other jobs share
-          signal: ctx.signal,
-          progress: (p) =>
-            ctx.progress({
-              done: i,
-              total,
-              label: p.label === undefined ? label : `${label}: ${p.label}`,
-            }),
-        },
-        ctx.services.region2d,
-        upstream,
-      )
-      if (tp.isErr()) {
-        if (tp.unwrapErr().code === 'op.aborted') return abortedJob()
-        operations.push(failed(id, tp.unwrapErr()))
-        continue
-      }
-      operations.push({ planOperationId: id, status: tp.unwrap().status })
-      completed.push(id)
+    // DF1505: Apply may be making the same toolpaths right now
+    const own = ctx.services.toolpaths!
+    const trusted = cache.unwrap().trustSetup
+    let least = 0
+    await awaitSameGeneration(own, args.planId, all, trusted, ctx.signal, (p) => {
+      least = Math.max(least, p.done)
+      ctx.progress(p)
+    })
+    const generation = startGeneration(own, args.planId, all, trusted, ctx.pause)
+    // (after a wait the count never goes back)
+    const progress = (p: JobProgress) => {
+      if (p.done < least) return
+      ctx.progress(p)
+      generation.progress(p)
     }
-    // KE5: their checks too, before anything counts as ready (DF1352), or the first query of the
-    // findings would compute them (KEQ2)
-    const checked = await checkOnLane(doc, args.planId, cache.unwrap(), ctx, (label) =>
-      ctx.progress({ done: total, total, label }),
-    )
-    if (checked === 'aborted') return abortedJob()
-    // DF1260: and what the findings compute themselves, a slice at a time
-    const warm = await warmFindings(
-      doc,
-      args.planId,
-      cache.unwrap(),
-      ctx.services.region2d,
-      ctx.signal,
-    )
-    if (warm === 'aborted') return abortedJob()
-    ctx.progress({ done: total, total })
-    const known = new Set(operations.map((o) => o.planOperationId))
-    operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
-    // DF1293: the toolpaths come from the design's values, whether or not its part can be made
-    const warnings = await awaitPartFailed(stored, args.planId, ctx.services, ctx.signal)
-    // docs/architecture/stock-model.md#overcut-check
-    const overcuts = await overcutsOfPlan(
-      stored,
-      doc,
-      args.planId,
-      cache.unwrap(),
-      ctx.services,
-      ctx.signal,
-      (label) => ctx.progress({ done: total, total, label }),
-    )
-    if (overcuts === 'aborted') return abortedJob()
-    warnings.push(...overcuts)
-    const made = { operations, ...(warnings.length === 0 ? {} : { warnings }) }
-    // DF1352: the toolpaths and their checks are in, nobody waits for the rest
-    ctx.ready({ ...made, trials: 'running' })
-
+    let made: { operations: OperationOutcome[]; warnings?: PlanWarning[] }
+    try {
+      // PW8: a roughing pass's operations are named after the machining view's part
+      const part = Object.hasOwn(doc.plans, args.planId)
+        ? machiningDTO(doc.plans[args.planId]!).design.part
+        : undefined
+      for (const [i, input] of all.entries()) {
+        const id = input.planOperationId
+        // progress names the operation, never its id (DF43)
+        const label =
+          part === undefined
+            ? UNKNOWN_OPERATION
+            : planOpLabel(part, {
+                designOperationIds: input.operations.map((o) => o.id),
+                ...aidName(doc.plans[args.planId]!, id),
+              })
+        const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
+        if (cp.isErr()) return abortedJob()
+        progress({ done: i, total, label })
+        const tp = await ensureToolpath(
+          cache.unwrap(),
+          ctx.services.workers,
+          input,
+          {
+            // no `pause`: a paused job parks between plan operations (`ctx.checkpoint()`), never
+            // the single toolpath worker, which other jobs share
+            signal: ctx.signal,
+            progress: (p) =>
+              progress({
+                done: i,
+                total,
+                label: p.label === undefined ? label : `${label}: ${p.label}`,
+              }),
+          },
+          ctx.services.region2d,
+          upstream,
+        )
+        if (tp.isErr()) {
+          if (tp.unwrapErr().code === 'op.aborted') return abortedJob()
+          operations.push(failed(id, tp.unwrapErr()))
+          continue
+        }
+        operations.push({ planOperationId: id, status: tp.unwrap().status })
+        completed.push(id)
+      }
+      // KE5: their checks too, before anything counts as ready (DF1352), or the first query of the
+      // findings would compute them (KEQ2)
+      const checked = await checkOnLane(doc, args.planId, cache.unwrap(), ctx, (label) =>
+        progress({ done: total, total, label }),
+      )
+      if (checked === 'aborted') return abortedJob()
+      // DF1260: and what the findings compute themselves, a slice at a time
+      const warm = await warmFindings(
+        doc,
+        args.planId,
+        cache.unwrap(),
+        ctx.services.region2d,
+        ctx.signal,
+      )
+      if (warm === 'aborted') return abortedJob()
+      progress({ done: total, total })
+      const known = new Set(operations.map((o) => o.planOperationId))
+      operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
+      // DF1293: the toolpaths come from the design's values, whether or not its part can be made
+      const warnings = await awaitPartFailed(stored, args.planId, ctx.services, ctx.signal)
+      // docs/architecture/stock-model.md#overcut-check
+      const overcuts = await overcutsOfPlan(
+        stored,
+        doc,
+        args.planId,
+        cache.unwrap(),
+        ctx.services,
+        ctx.signal,
+        (label) => progress({ done: total, total, label }),
+      )
+      if (overcuts === 'aborted') return abortedJob()
+      warnings.push(...overcuts)
+      made = { operations, ...(warnings.length === 0 ? {} : { warnings }) }
+      // DF1352: the toolpaths and their checks are in, nobody waits for the rest
+      ctx.ready({ ...made, trials: 'running' })
+    } finally {
+      generation.over()
+    }
     // FR3, DF1159: the suggestions' trials (docs/modes/rough-suggestion.md)
     const trials = trialRun(ctx.services.toolpaths!, args.planId, ctx.signal, whole)
     let asked = false

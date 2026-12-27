@@ -67,6 +67,11 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
   children?: ReactNode
   /** An accordion: the header is a disclosure button with a chevron. */
   collapsible?: boolean
+  /**
+   * An accordion whose fields are made only while it is open: for many fields no message leads to
+   * (`revealInInspector` finds nothing in a closed one). Its fields' own state goes when it closes.
+   */
+  lazy?: boolean
   /** Muted text after the title while closed: the values that matter ("0° · Centre"). */
   summary?: string | undefined
   /**
@@ -191,6 +196,7 @@ function InspectorGroupRoot({
   level = 3,
   children,
   collapsible = false,
+  lazy = false,
   summary,
   severity,
   meta,
@@ -318,7 +324,7 @@ function InspectorGroupRoot({
           hidden={!shown && anim !== 'closing'}
           data-anim={anim}
         >
-          {children}
+          {lazy && !shown && anim !== 'closing' ? null : children}
         </div>
       ) : (
         children

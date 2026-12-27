@@ -1691,6 +1691,16 @@ Plan and Run draw every toolpath move by what it is for ([plan-v0.1.md § Move r
 - **Hover:** with no button pressed, the shown segment nearest the pointer within 6 px (screen space, once per frame) gets a label beside the pointer: its exact role and group, "Ramp · entry", "Traverse · non-cutting"; a file's move its kind, "Rapid move · non-cutting". Not while picking. Pointer-only by design: the gCode panel names the same roles for keyboard and screen-reader users.
 - **Tests:** `toolpath-lines.test.ts` (roles kept, the groups, drill, files, colours, `nearestSegment` with hidden groups), `Viewport.test.tsx` (legend, toggle, hover label, axe), `tokens.test.ts` (`--vp-lead-link` mark contrast on `--bg-viewport` and `--vp-part`, light Lc 59 / 70, dark Lc 55 / 44; a hue of its own: HSL saturation ≥ 0.3 and ≥ 0.25 above the feed's, ≥ 12° from `--vp-plunge`, `--aid`, `--vp-axis-y` and `--vp-axis-z`), `e2e/gcode-panel.e2e.ts` (Plan's legend toggled).
 
+### Selecting in a large plan (DF1501)
+
+What a selection draws again must not grow with the copies in the plan:
+
+- **The part at the step:** every answer from main is a new copy. One equal to one of the last eight meshes drawn is replaced by that object (`keptMesh`, `modes/part-step.ts`), because the render buffers and feature edges are kept with it.
+- **Feature edges:** `creaseEdges` (`viewport/feature-edges.ts`) gives the segments of three's `EdgesGeometry` without a string per edge; the outline of the selected surfaces uses it too.
+- **Toolpath colours:** only the toolpaths that come into focus or leave it are coloured and sent to the graphics card (`repainted`, `RunLayer.tsx`).
+- **Copies in the navigator:** the rows of a clone group are made when it is first opened. A closed group holds none.
+- **Design fields in the inspector:** the closed **Part (plan copy)** group makes no fields (`lazy`, [inspector-layout.md](inspector-layout.md)); 41 copies had 410.
+
 ### Undo and redo
 
 - Undo/redo buttons in the main toolbar and `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` (also `Ctrl+Y` on Windows/Linux) dispatch `history.undo` / `history.redo` ([commands.md](../architecture/commands.md#undo--redo)). While focus is in a text field, the shortcuts act on the text, not the history.

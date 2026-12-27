@@ -66,6 +66,11 @@ describe('Plan-only edits', () => {
   it('edits the plan copy in a settled plan, shows "Edited in plan" and reverts to design', async () => {
     const t = await renderPlan((s, planId) => s.toStatus(planId, 'settledDesign'))
     const group = await t.facingCopy()
+    // DF1501: closed it holds no fields
+    const title = within(group).getByRole('button', { name: /^Part \(plan copy\)/ })
+    await t.user.click(title)
+    expect(within(group).queryByLabelText('Depth', { selector: 'input' })).toBeNull()
+    await t.user.click(title)
     expect(
       within(group).getByText('Changes here apply to this plan only, not to the design.'),
     ).toBeInTheDocument()

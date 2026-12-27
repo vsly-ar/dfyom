@@ -825,6 +825,15 @@ Per **plan** (the program: every operation not already cut):
 - **Path metrics** are computed when read and memoised per toolpath object (the toolpath cache holds the object, so the memo lives as long as the toolpath: its input hash is the key).
 - **Truth metrics** run in the compute worker (`plan.metrics`, toolpath lane): one sweep per face at the metric cell and `simulateStock` for the leftover's volume. The host keeps the last results per project by the input key (the cell, the stock, each section's operation, toolpath signature (its content and feeds) and pass type, the setups' frames, the stamps; the part evaluation's volume is read at answer time, so it is not in the key). `plan_get` reads that cache and never sweeps: a miss starts the job and answers `truth: "pending"` (ask again); a missing toolpath answers `"waiting"`; a toolpath that is not current is measured as last generated (`outdated: true`). Plan's window asks for them (`dfyom:plan.metrics`) after each generation, as the in-process stock.
 
+### Kept per operation (DF1504)
+
+The worker keeps two things of a sweep (`MetricsKept`, `kept-metrics.ts`), so the next one measures only what an edit can change:
+
+- **The sums after a toolpath**, by the heights before it, the setup's frame, the toolpath with its feeds and roles, and the operation's sums before it (an operation may be cut in several sections; the same start gives the same rounding).
+- **The heights after a toolpath**, by the chain of everything cut before it on that face, with its frame, feeds left out: a feed cuts the same material, so the operations after a changed feed keep their sums. A tilted setup's chain starts with everything before it on any face and the stamps. Whether a toolpath is measured or only cut (already cut) is in the key: the two join their passes differently.
+
+After a changed depth, the toolpath and those after it on its face are measured again, from the heights before it. If those are no longer held, the toolpaths before are cut again without measuring. Heights are held in blocks of 512 cells, shared with the state before where nothing was cut, up to 96 MB, the least recently used out first. The numbers are the same to the last bit: `plan-metrics.test.ts` compares them with statistics from scratch after 300 random edits.
+
 ### Where it shows
 
 - **Plan dock, Passes tab:** under the pass numbers, the operation's metrics (air, load, engagement, sharp turns, arcs, stay-down) with (i).
@@ -963,6 +972,8 @@ Status: implemented 2026-12-09 ([§ SM-13 implemented](#sm-13-implemented); desi
 
 **The second early-out (DF1180).** Reaching the region is not enough: the sweep is the costly part (all three ray families once a side setup is before it), and most profiles hold no air. So before it the trim task asks `mayHoldAir`, from the earlier toolpaths alone and per 1 mm cell of the region, how much their cuts could have opened from above, from below and from the side (on a tilted plane also how far the stock's own slanted top lies below), and whether any run of the passes of at least max(`TRIM_MIN`, R) could pass the air test in it, its pieces proven by either margin as in the trim. It errs towards "may", so its "no" is certain: the toolpath is the same with and without it (`air-trim.test.ts` holds it against the sweep on random plans). "No" and no stamp: no truth. This setup's cuts are swept apart ([DF1179](#profiles-and-cuts-of-another-setup-df1179)) only when they could prove a point by themselves; the whole sweep then goes on from their snapshot, so they are swept once. The question is asked **in the task** (DF1327), not before it is posted: it reads every move of every earlier cut that reaches the region, which held the main process for up to 0.3 s. A task that finds nothing sends nothing back, and the toolpath stays the object it was.
 
+**Repeated paths are read once (DF1503).** A drilling helix has the same circle on every level, and copied operations repeat each other. Where both frames are upright, all moves of one tool radius with the same shape in X/Y mark the same cells, and the deepest reaches furthest into the stock: only that one is marked (`Repeats`). It holds only where every step marks the same kind of cell (from above or from below) and both ends are deeper; moves that cross in Z, tilted frames and side setups are marked one by one as before. The cells, not only the answer, are equal: `air-trim.test.ts` compares every one with the plain question (`testing/air-question-oracle.ts`) on 1 500 random plans.
+
 **Workholding (DF420).** A stretch is never air within the workholding check's margin of an item of the setup (`PlanOperationInput.keepOut`: clamps, vises, screws, bed bolts and fixtures as prisms in the WCS) whose top + margin lies above it: the tool as max(cutting, shank Ø) / 2, and SM-9's holder parts from their heights, the check's own rule. The generator went round the item; a chord over a cleared step must not go through it. The keep-out is in the operation's hash.
 
 **The user's way out (DF422).** As DF165, a feed rate entered or locked in the Feeds tab runs the operation as generated, untrimmed (no agent API change; the lock is in the hash).
@@ -1055,6 +1066,7 @@ Tests: `plan/air-trim-profile.test.ts`.
 | `src/core/stock/air-feed.ts`                | The air-feed metric                                                   |
 | `src/core/toolpath/metrics.ts`              | Path metrics: engagement, sharp turns, arcs, continuity (SM-11)       |
 | `src/core/stock/plan-metrics.ts`            | Truth metrics: air, removed, load per operation; the cell (SM-11)     |
+| `src/core/stock/kept-metrics.ts`            | What the truth metrics keep per operation (DF1504)                    |
 | `src/core/plan/metrics.ts`                  | `plan_get`'s metrics, the key, the host's cache, leftover (SM-11)     |
 | `src/core/stock/adaptive-seed.ts`           | Who reads the truth, the seed an adaptive rest reads (SM-8)           |
 | `src/core/plan/truth-before.ts`             | The simulations of the truth before an operation (SM-8)               |
