@@ -130,6 +130,10 @@ SF8 shows in Start run? how far the program goes below the stock, for untilted s
 
 Seen while testing the Run items of alpha stage 2 (2026-12-26), not investigated.
 
+### DF1502
+
+Measured 2026-12-27 after PF3: this is work outside the export; the first opening takes 5 s. DF1435 (the export blocks the main process) is related.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

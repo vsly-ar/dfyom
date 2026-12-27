@@ -174,6 +174,22 @@ Found with UXP3 (2026-12-26). The warning asks for tabs, which are set in Design
 
 Doc: [workholding.md](../../modes/workholding.md#held-pieces-and-screws-in-the-part-w5)
 
+### DF1501
+
+After PF2 (2026-12-27) the Drawing takes about 60 ms of it. The rest: the 3D view behind it rebuilds its part mesh and toolpath colours, the inspector renders all its fields, and garbage collection. Goal after the alpha 0.3 s.
+
+### DF1503
+
+`mayHoldAir` marks the cells under every move of every earlier cut, twice where two readings apply: 23 % of the worker's time. Slice 1 of the [proposal](../proposal-check-restart.md): mark fewer, same answer, compared in a test.
+
+### DF1504
+
+Slice 2 of the [proposal](../proposal-check-restart.md): keep the grids per operation, as the stock snapshots are.
+
+### DF1505
+
+41 copies: 16 s against 11 s (2026-12-27). Cause not looked into; measured with PF5.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

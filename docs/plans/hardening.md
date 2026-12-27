@@ -187,6 +187,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1471](backlog/plan.md#df1471) · S3 · Plan · later · "Part cut free" in Plan has no way to the tabs
 
+- [DF1501](backlog/plan.md#df1501) · S3 · Plan · alpha 5 · Selecting an operation of 41 copies still takes 1.6 to 2.5 s
+
+- [DF1503](backlog/plan.md#df1503) · S3 · Plan · alpha 5 · The question whether earlier cuts leave air takes 3.7 s per generation of 41 copies
+
+- [DF1504](backlog/plan.md#df1504) · S3 · Plan · alpha 5 · Plan statistics start from scratch after every change
+
+- [DF1505](backlog/plan.md#df1505) · S3 · Plan · alpha 5 · A change to the first operation takes longer than generating from scratch
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -356,6 +364,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1499](backlog/run.md#df1499) · S3 · Run · later · The depth below the stock is not shown for tilted setups
 
 - [DF1500](backlog/run.md#df1500) · S3 · Run · later · Progress read after a feed hold is lower than the value that triggered it
+
+- [DF1502](backlog/run.md#df1502) · S3 · Run · alpha 5 · Start run? and Start of 41 copies take 1.2 and 2.5 s with the program kept
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

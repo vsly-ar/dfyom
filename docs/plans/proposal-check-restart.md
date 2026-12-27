@@ -1,6 +1,6 @@
 # Proposal: checks that restart at the first changed operation
 
-Status: draft (2026-12-27, for the user to decide) · Finding: [alpha PF5](alpha/performance.md) · Builds on: [workers.md § The checks of new toolpaths](../architecture/workers.md#the-checks-of-new-toolpaths-ke5), [stock-model.md](../architecture/stock-model.md), [safe-links.md](../modes/safe-links.md) · Related: [proposal-plan-worker.md](proposal-plan-worker.md)
+Status: accepted for slices 1 and 2 (2026-12-27, recommendation taken; the user may still change it), slices 3 and 4 not before the alpha · Finding: [alpha PF5](alpha/performance.md) · Builds on: [workers.md § The checks of new toolpaths](../architecture/workers.md#the-checks-of-new-toolpaths-ke5), [stock-model.md](../architecture/stock-model.md), [safe-links.md](../modes/safe-links.md) · Related: [proposal-plan-worker.md](proposal-plan-worker.md)
 
 **In short.** After one small change nearly every toolpath comes from the cache, but the whole setup is checked again. The stock before the changed operation is the same as last time, so a check could start there. That is sound only if everything carried from one operation to the next is kept and everything it depends on is in the key. It is too large for a fix, so it is written down here. No check is skipped or weakened: an operation is either checked, or its answer comes from the same check of the same inputs.
 
