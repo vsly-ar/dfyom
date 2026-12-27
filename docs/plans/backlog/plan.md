@@ -190,6 +190,10 @@ Slice 2 of the [proposal](../proposal-check-restart.md): keep the grids per oper
 
 41 copies: 16 s against 11 s (2026-12-27). Cause not looked into; measured with PF5.
 
+### DF1515
+
+It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10
