@@ -1294,6 +1294,11 @@ export const runSettingsCheck = defineQuery({
      */
     spindleMode: z.array(SettingChangeSchema).optional(),
     /**
+     * DF1481: the library machine the connection was opened with: only its values may be offered to
+     * this controller (docs/modes/run-machine.md#library-machine-differs-df264).
+     */
+    libraryMachineId: z.string().optional(),
+    /**
      * DF174: the open connection's `$I`: version, user string and `[OPT:]` build options (the
      * controller info of the Run inspector, docs/architecture/grbl.md#build-options-df174).
      */
@@ -1316,6 +1321,7 @@ export const runSettingsCheck = defineQuery({
       settings: { ...settings },
       ...(build === undefined ? {} : { controller: build }),
       ...(spindleMode.length === 0 ? {} : { spindleMode }),
+      ...(m?.libraryMachineId === undefined ? {} : { libraryMachineId: m.libraryMachineId }),
     }
     if (m?.target !== 'serial' || (args.planId === undefined && args.machineId === undefined))
       return Ok(all)

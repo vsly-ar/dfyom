@@ -2086,8 +2086,16 @@ export const runMessages = {
       /** After a write: the library machine's mapped fields differ. */
       libraryDiffers: 'Library machine differs',
       libraryDiffersHint:
-        'The controller’s settings map to fields of the library machine that hold other values (read at connect, after a settings write or a library change). Update copies the controller’s values into the machine; plans keep their own copy until you update it. Nothing is sent to the controller.',
+        'The controller’s settings map to fields of the library machine that hold other values (read at connect, after a settings write or a library change). Update copies the controller’s values into the machine; plans keep their own copy until you update it. Write to controller sends the machine’s values the other way, after a confirmation.',
       updateLibrary: 'Update library machine',
+      /** DF1481: the other way; opens the write's confirmation in Machine settings. */
+      writeLibrary: 'Write to controller…',
+      notIdle: 'Not idle',
+      notIdleHint:
+        'The library machine’s values are written only while the machine is Idle with nothing running: home or unlock it first.',
+      otherMachine: 'Another machine',
+      otherMachineHint:
+        'The connection was opened with another library machine: these values are not for it. Connect with this machine to write them.',
       libraryUpdated: 'Library machine updated',
       restoreTitle: 'Restore settings',
       restoreDescription: 'Choose a backup; its differing settings become pending changes.',

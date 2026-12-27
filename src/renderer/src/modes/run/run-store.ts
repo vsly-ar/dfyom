@@ -68,6 +68,7 @@ import type { Vec3 } from '../../../../core/toolpath/model'
 import { entryTo, pointerMoves } from '../../../../core/run/alignment'
 import { TOOL_OUT_TEXT } from '../../../../core/post/grbl/head-change'
 import { machineTopZ, type GoToStep } from '../../../../core/run/goto'
+import type { SettingChange } from '../../../../core/run/grbl/settings-write'
 import {
   arrived,
   contactItem,
@@ -693,10 +694,22 @@ export interface GcodePanelState {
   readonly follow: boolean
 }
 
+/**
+ * DF1481: the library machine's values on their way to the controller settings editor, which shows
+ * its usual confirmation. Nothing is written from here (docs/modes/run-machine.md#library-machine-differs-df264).
+ */
+export interface SettingsProposal {
+  readonly machineId: string
+  readonly changes: readonly SettingChange[]
+}
+
 /** DF228 RL1: a user-initiated request to show a dock tab; `seq` makes each one new. */
 export interface DockReveal {
-  /** RL2: also the Simulation tab, the first time a simulation shows in a window. */
-  readonly tab: 'gcode' | 'simulation'
+  /**
+   * RL2: also the Simulation tab, the first time a simulation shows in a window; DF1481: also
+   * Machine settings, where the library's values are written.
+   */
+  readonly tab: 'gcode' | 'simulation' | 'machineSettings'
   readonly seq: number
 }
 
@@ -986,6 +999,8 @@ export interface RunState {
    * start (docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour).
    */
   readonly dockReveal: DockReveal | undefined
+  /** DF1481: taken by the Machine settings tab at once; dropped when the connection closes. */
+  readonly settingsProposal: SettingsProposal | undefined
   /** DF228 RL2: whether this window's dock showed the Simulation tab once (`revealSimulationTab`). */
   readonly simulationTabShown: boolean
   /**
@@ -1395,6 +1410,10 @@ export interface RunState {
   /** "Zero on this point": G54 X/Y so the current position gets these work coordinates. */
   setWorkZeroAt(x: number, y: number): Promise<void>
   setXyZeroOpen(open: boolean): void
+  /** DF1481: shows the Machine settings tab with these changes and its confirmation. */
+  proposeSettings(proposal: SettingsProposal): void
+  /** DF1481: the editor took the proposal. */
+  settingsProposalTaken(): void
   /**
    * DF228 RL2: the first simulation with a stock in this window shows the dock's Simulation tab
    * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
@@ -2060,6 +2079,7 @@ export function createRunStore(
       probeJobId: undefined,
       gcode: { follow: true },
       dockReveal: undefined,
+      settingsProposal: undefined,
       simulationTabShown: false,
       simFindingsReveal: 0,
       program: undefined,
@@ -2582,6 +2602,12 @@ export function createRunStore(
       closeFailure: () => set({ failureOpen: false }),
       setCutMarks: (cutMarks) => set({ cutMarks }),
       clearActionError: () => set({ actionError: undefined }),
+      proposeSettings: (settingsProposal) =>
+        set((s) => ({
+          settingsProposal,
+          dockReveal: { tab: 'machineSettings', seq: (s.dockReveal?.seq ?? 0) + 1 },
+        })),
+      settingsProposalTaken: () => set({ settingsProposal: undefined }),
 
       async connect() {
         const { planId, machineId, connectTo, portPath, baud } = get()
@@ -3687,6 +3713,8 @@ export function createRunStore(
     if (rewritten && status.settingsWrites !== undefined) void recheckSettings()
     onJogStatus(status)
     laserAimOnStatus(status)
+    if (status.connection.state !== 'open' && store.getState().settingsProposal !== undefined)
+      store.setState({ settingsProposal: undefined })
     // a closed connection ends the setup sequence (the stock is no longer on a known machine)
     if (status.connection.state === 'closed' && store.getState().settingsCheck !== undefined)
       store.setState({ settingsCheck: undefined })
