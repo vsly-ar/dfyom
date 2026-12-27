@@ -356,7 +356,7 @@ After a generation the first `plan.warning.list` had every check of the new tool
 - **Plain data only.** The request (`setup-check.ts`, strict schemas in `setup-check-schema.ts`) holds the setup's toolpaths, tools, stock, claims and settings, never the project. The links come back without their toolpaths; the host rebuilds those from its own (`withToolpaths`).
 - **The answer is kept for exactly its inputs.** `checkOnLane` (`plan/lane-check.ts`) makes the cache key and holds the toolpath objects before the task is posted, and stores the answer under them, in the caches the queries read ([kept by content](commands.md#kept-by-content)). After an edit, an undo or a changed run mark meanwhile, a query asks with another key and does not find it; back at the same inputs it does.
 - **Every miss is computed on the main thread, as before**: after a failed task, without a generation (a clamp moved), or when the cache has dropped the answer. A failed task is logged (`warn`) and ends the checks of this job; the job still succeeds, since the toolpaths are good. An aborted job keeps nothing of the running task. Nothing is sent after a trap of the 2D library.
-- **The gCode export makes its own material and holder checks**, and never reads the lane's. The program it made is kept for the next export of the same inputs ([grbl.md](grbl.md#a-program-is-made-once-alpha-pf3)).
+- **The gCode export makes its own material and holder checks**, [in slices](#an-export-in-slices), and never reads the lane's. The program it made is kept for the next export of the same inputs ([grbl.md](grbl.md#a-program-is-made-once-alpha-pf3)).
 - **The generation before the checks** holds the main thread only to post its tasks. The question whether earlier cuts can hold air is part of `toolpath.trim` ([DF1327](stock-model.md#air-cut-trimming-sm-13)). `plan-check.perf.ts` measures the longest hold while generating, before and after that change in turn at load 20–35: 85 → 7 ms (18 operations), 302 → 43 ms (56, most of it cloning the earlier toolpaths for the outline's task).
 - **Still on the main thread:** building the request (evaluations, the floors of the setup), the margin fixes a slope's finding offers, and the findings that read the plan and not the moves.
 - **Tests:** `lane-check.test.ts` counts the checks run on the main thread (none after a generation) and compares the findings with fresh ones. `plan-queries.perf.ts` measures.
@@ -368,6 +368,18 @@ The findings that read the plan rather than the moves (Z references, uncut regio
 - Each step is the query's own computation, kept under its own key; an edit meanwhile makes the query compute what it needs.
 - Which roughing trials there are (`roughTrialSteps`) is worked out in slices too.
 - A step is not cut short. The longest block while generating was 0.28 s on the user's project (27 operations), most under 0.15 s.
+
+### An export in slices
+
+An export with every toolpath cached ran its checks in one go: 1.9 to 2.1 s with 56 operations, during which no window was answered (hardening DF1435). The links, the material, standing stock and holder checks and the post (`exportingProgram`) are now `Stepped` too, and `exportPlan` runs them with `inSlices`.
+
+- **The same computation**: the program, its warnings and its refusals do not change. It works on the document it was given; an edit meanwhile is not in it.
+- **An abort** ends it at the next slice (`op.aborted`).
+- **Toolpaths the export generated itself** have no checks yet. `openWarningsAfter` (`post/open-warnings.ts`) has them made on the lane and in slices, as after Generate, before `plan.export` and `run.job.check` list the open warnings.
+- **The air trim** asks of every earlier operation whether its cuts reach the region. With all of them cached that was one block (1.1 s for the outline of 56 operations); it gives way between them (`breathe`, one clock for all operations).
+- **Still in one go:** `startAtLine`, which a start at a line asks of a finished program.
+- **Measured** (`export.perf.ts`, longest hold of the main process, best of four, load 6 to 18): 18 operations 0.46 → 0.05 s, 56 operations 1.74 → 0.14 s; with one toolpath to generate again 0.85 → 0.05 s and 3.3 → 0.14 s. The whole export takes as long as before within 10 % (56 operations: 3.0 → 3.3 s, 7.5 → 8.4 s).
+- **Tests:** `export-slices.test.ts` counts the turns of the event loop and the lane's checks.
 
 ## Worker death, timeouts and restart
 

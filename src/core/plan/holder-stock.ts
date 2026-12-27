@@ -19,7 +19,7 @@ import type { ToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
 import type { SetupLinks } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
-import { finish } from '../workers/steps'
+import { finish, type Stepped } from '../workers/steps'
 import { milledOperations, stockSizeOf } from './aids'
 import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
 import {
@@ -110,7 +110,14 @@ export const holderStockCheck = (
   plan: LoadedPlan,
   entries: readonly HolderEntry[],
   stamps: readonly AsCutStamp[] = [],
-): HolderStockResult => finish(sweepingHolder(holderRequest(plan, entries, stamps)))
+): HolderStockResult => finish(checkingHolderStock(plan, entries, stamps))
+
+/** `holderStockCheck` in pieces (`Stepped`), for the export. */
+export const checkingHolderStock = (
+  plan: LoadedPlan,
+  entries: readonly HolderEntry[],
+  stamps: readonly AsCutStamp[] = [],
+): Stepped<HolderStockResult> => sweepingHolder(holderRequest(plan, entries, stamps))
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
 

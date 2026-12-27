@@ -5,6 +5,7 @@
  * the findings `plan.links.clampHeightUnknown` and DF59's `clampsAboveClearance`.
  * Doc: docs/modes/safe-links.md#agent-api-and-settings
  */
+import { finish, type Stepped } from '../workers/steps'
 import type { Holder } from '../library/holder'
 import type { TiltGeometry } from '../geometry/plane'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
@@ -14,7 +15,7 @@ import type { Option } from '../../shared/result'
 import type { ToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
 import {
-  planLinks,
+  planningLinks,
   type LinkEdit,
   type LinkHolder,
   type LinkOperation,
@@ -222,11 +223,19 @@ export function keepLinks(p: PreparedLinks, links: SetupLinks): void {
 }
 
 /** The kept links of `p`, else planned now. */
-function linksOf(p: PreparedLinks): SetupLinks {
+const linksOf = (p: PreparedLinks): SetupLinks => keptLinks(p) ?? finish(linking(p))
+
+function* linking(p: PreparedLinks): Stepped<SetupLinks> {
   const kept = keptLinks(p)
   if (kept !== undefined) return kept
   const { travel } = p
-  const links = planLinks(p.ops, p.settings, travel?.seed, travel?.claims?.claims, travel?.below)
+  const links = yield* planningLinks(
+    p.ops,
+    p.settings,
+    travel?.seed,
+    travel?.claims?.claims,
+    travel?.below,
+  )
   keepLinks(p, links)
   return links
 }
@@ -242,7 +251,15 @@ export const cachedSetupLinks = (
   toolpaths: readonly Toolpath[],
   settings: LinkSettings,
   travel?: SetupTravel,
-): SetupLinks => linksOf(prepareLinks(inputs, toolpaths, settings, travel))
+): SetupLinks => finish(cachingSetupLinks(inputs, toolpaths, settings, travel))
+
+/** `cachedSetupLinks` in pieces (`Stepped`), for the export. */
+export const cachingSetupLinks = (
+  inputs: readonly PlanOperationInput[],
+  toolpaths: readonly Toolpath[],
+  settings: LinkSettings,
+  travel?: SetupTravel,
+): Stepped<SetupLinks> => linking(prepareLinks(inputs, toolpaths, settings, travel))
 
 /**
  * SM-10c: a tilted setup's link settings: the program's clearance, the footprint turned as the

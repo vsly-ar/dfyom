@@ -77,7 +77,7 @@ import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
 import { roughTrialSteps, trialInputs } from '../plan/rough-suggestion'
-import { inSlices } from '../plan/slices'
+import { breathe, inSlices } from '../plan/slices'
 import { warmFindings } from '../plan/warm-findings'
 import {
   FLAT_MIN_SECONDS,
@@ -424,6 +424,8 @@ async function airTrimmed(
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
     const entry = { input: e, toolpath: tp.unwrap().toolpath }
     if (reaches(entry)) earlier.push(entry)
+    // DF1435: with every toolpath cached nothing else gives commands a turn
+    await breathe()
   }
   if (earlier.length === 0 && stamps.length === 0) return Ok(toolpath)
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]

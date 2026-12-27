@@ -7,7 +7,11 @@ import { z } from 'zod'
 import type { QueryContext } from '../commands/context'
 import type { PlanWarning } from '../plan/checks'
 import { warningList } from '../plan/commands'
+import { checkOnLane } from '../plan/lane-check'
+import { machinedDoc } from '../plan/left-out'
+import { warmFindings } from '../plan/warm-findings'
 import type { ProjectDoc } from '../project/document'
+import type { PlanExport } from './plan-export'
 
 export const OpenWarningsSchema = z
   .object({
@@ -21,6 +25,27 @@ export type OpenWarnings = z.infer<typeof OpenWarningsSchema>
 
 const keyOf = (w: PlanWarning) =>
   JSON.stringify([w.code, w.rule, w.planOperationId ?? w.params['setupId'] ?? null])
+
+/**
+ * `openWarnings` after an export: toolpaths it generated itself (`regenerated`) have no checks yet,
+ * so they are made as after a generation, on the lane and in slices, not in one go here (DF1435).
+ */
+export async function openWarningsAfter(
+  doc: ProjectDoc,
+  planId: string,
+  exported: Pick<PlanExport, 'setupId' | 'warnings' | 'regenerated'>,
+  ctx: Pick<QueryContext, 'source' | 'services'>,
+): Promise<OpenWarnings | undefined> {
+  const toolpaths = ctx.services.toolpaths?.pinned()
+  if (exported.regenerated.length > 0 && toolpaths !== undefined) {
+    const { signal } = new AbortController()
+    const machined = machinedDoc(doc, planId, ctx.services)
+    const job = { services: ctx.services, signal, checkpoint: () => Promise.resolve() }
+    await checkOnLane(machined, planId, toolpaths, job, () => undefined)
+    await warmFindings(machined, planId, toolpaths, ctx.services.region2d, signal)
+  }
+  return openWarnings(doc, planId, exported.setupId, ctx, exported.warnings)
+}
 
 /**
  * What `plan.warning.list` says of the setup or of the whole plan (no notes, nothing dismissed)

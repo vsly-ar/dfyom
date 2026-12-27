@@ -43,6 +43,7 @@ import {
 import { liftProgram, type AirPassOptions, type AirPassSummary } from './air-pass'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 import { pushAll } from '../../shared/long-arrays'
+import { finish, type Stepped } from '../workers/steps'
 
 /**
  * A pass of an export operation (Plan workbench PW7): the setup's pass id (`Pass.passId` of the
@@ -286,12 +287,20 @@ const EPS = 1e-9
  * The program of one setup, written by the GRBL post. Fails with `post.noMachine` without a
  * machine copy and with `model.invariant` for an empty export or values the post cannot write.
  */
-export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<ProgramExport> {
+export const exportProgram = (input: ExportInput, opts: PostOptions): AppResult<ProgramExport> =>
+  finish(exportingProgram(input, opts))
+
+/** `exportProgram` in pieces (`Stepped`), so that commands are answered in between. */
+export function* exportingProgram(
+  input: ExportInput,
+  opts: PostOptions,
+): Stepped<AppResult<ProgramExport>> {
   if (input.machine.isNone())
     return fail('post.noMachine', 'gCode export needs a machine', { where: 'exportProgram' })
   const machine = input.machine.unwrap()
   const built = toMachiningProgram(input, machine)
   if (built.isErr()) return built
+  yield
   let program = built.unwrap()
   let surface: SurfaceSummary | undefined
   if (input.heightMap !== undefined) {
@@ -305,6 +314,7 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
   const loaded = opts.firstToolLoaded !== false
   const original = program
   let warnings = machineChecks(input, original, machine, loaded)
+  yield
   let air: Omit<AirPassExport, 'waits'> | undefined
   let tops: readonly { readonly block: number; readonly top: number }[] = []
   if (input.airPass !== undefined) {
@@ -328,8 +338,11 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
       ...warnings.filter((w) => !atHeight(w)),
       ...machineChecks(input, program, machine, loaded).filter(atHeight),
     ]
+    yield
   }
-  return postGrblMapped(program, opts).map(({ lines, block, role }) => ({
+  const posted = postGrblMapped(program, opts)
+  yield
+  return posted.map(({ lines, block, role }) => ({
     program,
     ...(air === undefined ? {} : { airPass: { ...air, waits: airPassWaits(lines, block, tops) } }),
     ...(surface === undefined ? {} : { surface }),

@@ -11,6 +11,18 @@ import type { Stepped } from '../workers/steps'
 /** A slice ends at the first step past this (ms): commands and queries are answered in between. */
 const SLICE = 25
 
+const turn = (): Promise<void> => new Promise((r) => systemTimers.set(r, 0))
+
+/** When `breathe` last gave a turn: one clock for all, as many short loops may follow each other. */
+let breathed = -Infinity
+
+/** To await between the pieces of an async loop: past a slice, the event loop gets a turn. */
+export async function breathe(): Promise<void> {
+  if (performance.now() - breathed <= SLICE) return
+  await turn()
+  breathed = performance.now()
+}
+
 /**
  * Runs `steps` to its end, giving the event loop a turn between slices; 'aborted' when `stop` says
  * so at one of them. What a step computes is not cut short: steps are to be small.
@@ -22,7 +34,7 @@ export async function inSlices<T>(
   let since = -Infinity
   for (;;) {
     if (performance.now() - since > SLICE) {
-      await new Promise<void>((r) => systemTimers.set(r, 0))
+      await turn()
       if (stop()) return 'aborted'
       since = performance.now()
     }

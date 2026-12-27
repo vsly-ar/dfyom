@@ -54,7 +54,7 @@ import {
   type PlanExport,
   type PlanExportOptions,
 } from '../post/plan-export'
-import { openWarnings, OpenWarningsSchema } from '../post/open-warnings'
+import { openWarningsAfter, OpenWarningsSchema } from '../post/open-warnings'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { sameMovesNow } from './moves-now'
@@ -2324,7 +2324,7 @@ export const runJobCheck = defineCommand({
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
     const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
-    const open = openWarnings(doc, planId, setup.id, ctx, e.warnings)
+    const open = await openWarningsAfter(doc, planId, e, ctx)
     const warned = {
       ...(others.length === 0 ? {} : { warnings: others }),
       ...(open === undefined || open.count === 0 ? {} : { planWarnings: open }),
