@@ -40,6 +40,17 @@ export const marksCutAfterRun = (doc: Pick<ProjectDoc, 'settings'>): boolean =>
   doc.settings?.markCutAfterRun === true
 
 /**
+ * Ids are never used twice (docs/modes/design.md#ids-are-never-used-twice): per part and id prefix
+ * the highest number a removed operation, feature, shape or plane had, e.g.
+ * `{ part1: { pocket: 5 } }`. Absent = nothing above the ids in use was removed (or the file is
+ * older). Of the project, not of the part: a plan's copy of a part does not carry it.
+ */
+export const LastIdsSchema = z
+  .record(z.string(), z.record(z.string(), z.number().int().positive()))
+  .describe('Highest removed id number by part and prefix')
+export type LastIds = z.output<typeof LastIdsSchema>
+
+/**
  * Shape of the document. `parts`, `snapshots`, `plans`, `references` and `workpieces` are record collections
  * keyed by id (docs/architecture/persistence.md#working-folder-layout; parts:
  * docs/modes/design.md; plans: docs/modes/plan-v0.1.md#plan-record; references:
@@ -72,6 +83,7 @@ export const ProjectDocSchema = z.object({
   settings: ProjectSettingsSchema.optional(),
   /** FR7 (docs/modes/variables.md#data): absent = none; no `schemaVersion` change (pre-alpha). */
   variables: VariablesDtoSchema.optional(),
+  lastIds: LastIdsSchema.optional(),
 })
 
 export type ProjectDoc = Readonly<z.output<typeof ProjectDocSchema>>

@@ -17,6 +17,7 @@ import { DIRECTIONS } from '../geometry/face'
 import { oppositeEdge, PLANE_HINGES } from '../geometry/plane'
 import type { ProjectDoc } from '../project/document'
 import { load, settle, shapeEnv, Src } from './commands'
+import { nextIdNumber } from './last-ids'
 import { fieldContext } from './operation'
 import { planesFromDTO } from './plane'
 import { PartIdSchema, type UserPlaneDTO } from './part.dto'
@@ -24,12 +25,6 @@ import { stockResolver } from './reference-find'
 
 /** A new plane's defaults: the top face tilted 15° about its front edge. */
 export const PLANE_DEFAULTS = { face: '+z', hinge: 'vMin', angle: '15°' } as const
-
-const nextPlaneId = (planes: readonly UserPlaneDTO[]): string => {
-  let max = 0
-  for (const p of planes) max = Math.max(max, Number(p.id.slice('plane'.length)) || 0)
-  return `plane${max + 1}`
-}
 
 const unknownPlane = (planeId: string, where: string): AppResult<never> =>
   fail('input.malformed', `plane ${planeId} does not exist`, {
@@ -88,7 +83,7 @@ const planeSet = defineCommand({
       next = before.filter((p) => p.id !== planeId)
     } else {
       const prev = index < 0 ? undefined : before[index]
-      planeId = prev?.id ?? nextPlaneId(before)
+      planeId = prev?.id ?? `plane${nextIdNumber(draft, args.partId, 'plane')}`
       let angle = prev?.angle
       if (args.angle !== undefined || prev === undefined) {
         const q = quantityFromSource(

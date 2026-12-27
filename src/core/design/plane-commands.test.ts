@@ -37,8 +37,8 @@ describe('design.plane.set', () => {
     expect(s.part().planes?.map((p) => p.id)).toEqual(['plane1'])
     await s.run('design.plane.set', { partId, planeId: 'plane1', remove: true })
     expect(s.part().planes).toBeUndefined()
-    // a new plane after removals takes the next free number
-    expect(await s.run('design.plane.set', { partId })).toEqual({ planeId: 'plane1' })
+    // a new plane after removals: ids are never used twice
+    expect(await s.run('design.plane.set', { partId })).toEqual({ planeId: 'plane3' })
   })
 
   it('refuses an angle outside (0°, 90°), an unknown plane, remove without an id', async () => {

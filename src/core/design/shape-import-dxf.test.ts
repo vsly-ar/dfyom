@@ -315,14 +315,15 @@ describe('design.shape.import (DXF) placement and parts (IM4)', () => {
     expect(r.shapeIds).toEqual([])
     // readable names from the layer names; the empty open part is the first (DF190)
     expect(r.parts!.map((p) => [p.name, p.shapeIds, p.thickness])).toEqual([
-      ['Division trasera', ['shape1'], 4],
+      // the undone import used shape1 to shape3 of the open part
+      ['Division trasera', ['shape4'], 4],
       ['Division larga', ['shape1'], 4],
       ['Bloque esquina', ['shape1', 'shape2'], 40],
     ])
     expect(r.parts![0]!.partId).toBe(s.partId)
     expect(Object.keys(s.d.doc.parts)).toHaveLength(3)
     expect(s.part().name).toBe('Division trasera')
-    expect(shapes(s).map((x) => x.id)).toEqual(['shape1'])
+    expect(shapes(s).map((x) => x.id)).toEqual(['shape4'])
     // its old stock snapshot went with it (no other part used it)
     expect(Object.values(s.d.doc.snapshots).filter((x) => x.kind === 'stock')).toHaveLength(3)
     const stockOf = (partId: string) => {

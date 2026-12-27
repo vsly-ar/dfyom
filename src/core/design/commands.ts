@@ -44,6 +44,7 @@ import type { Stock } from '../library/stock'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
+import { nextIdNumber } from './last-ids'
 import { loadEnabledPart, loadPart, unknownPart, type LoadedPart } from './load'
 import {
   CENTRE_ANCHOR,
@@ -1102,15 +1103,6 @@ export function writeFeatures(
   }
 }
 
-export function nextNumber(part: Part, kind: OperationKind): number {
-  const prefix = ID_PREFIX[kind]
-  let max = 0
-  for (const o of part.operations)
-    if (o.id.startsWith(prefix) && /^\d+$/.test(o.id.slice(prefix.length)))
-      max = Math.max(max, Number(o.id.slice(prefix.length)))
-  return max + 1
-}
-
 /**
  * design.md: the last top facing's floor, else `stock.top`: a whole-face facing's, or (hardening
  * DF154) a region facing's whose region holds the feature's centre `at` (top face frame, mm). A
@@ -2002,7 +1994,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
         SurfaceTable.build(ops, stock).resolver(ops.length, env.variables),
         env,
       )
-      const n = nextNumber(part, spec.kind)
+      const n = nextIdNumber(draft, args.partId, ID_PREFIX[spec.kind])
       const id = `${ID_PREFIX[spec.kind]}${n}`
       // a given tool is a user choice, so it is locked (design-v0.2.md § Tool lock)
       const tool: AppResult<Option<DesignTool>> =

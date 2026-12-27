@@ -151,14 +151,14 @@ describe('disabling an operation (DF106)', () => {
     expect(opIds(s)).toEqual(['pocket1', 'chamfer1'])
   })
 
-  it('a removed item leaves the list, so a new item never inherits its id', async () => {
+  it('a removed item leaves the list, and a new item gets an id of its own', async () => {
     const s = await designSetup()
     await pocketWithChamfer(s)
     await disable(s, ['chamfer1'])
     await s.run('design.operation.remove', { partId: s.partId, operationId: 'chamfer1' })
     expect(s.part()).not.toHaveProperty('disabled')
     await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'pocket1' })
-    expect(opIds(s)).toEqual(['pocket1', 'chamfer1'])
+    expect(opIds(s)).toEqual(['pocket1', 'chamfer2'])
   })
 
   it('a feature: its owned operations go with it', async () => {

@@ -9,7 +9,7 @@ import { uiSource } from '../../commands/testing'
 import { docToFiles, loadProjectFiles } from '../../project/layout'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { regionArea } from '../../geometry/2d/model'
-import { designSetup, type DesignSetup } from '../design.fixture'
+import { designSetup, withoutLastIds, type DesignSetup } from '../design.fixture'
 import { loadPart, partGeometryInput } from '../load'
 
 const region2d = nodeRegion2d()
@@ -198,7 +198,7 @@ describe('design.pattern.update and remove', () => {
     expect(s.part().shapes).toBeUndefined()
     expect(s.part().operations).toEqual([])
     await s.undo()
-    expect(s.d.doc).toEqual(before)
+    expect(withoutLastIds(s.d.doc)).toEqual(withoutLastIds(before))
   })
 })
 

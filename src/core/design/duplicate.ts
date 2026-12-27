@@ -17,7 +17,6 @@ import { translatedOperation, translatedQuantityDto } from './clones/clones'
 import {
   findOperation,
   load,
-  nextNumber,
   PartArg,
   refuseOwned,
   settle,
@@ -27,8 +26,9 @@ import {
   writeOperations,
 } from './commands'
 import { featureKind, ownerOf } from './feature'
-import { finish, nextFeatureNumber, refuseNestedFeature } from './feature-commands'
+import { finish, refuseNestedFeature } from './feature-commands'
 import type { FeatureDTO } from './feature.dto'
+import { nextIdNumber } from './last-ids'
 import type { LoadedPart } from './load'
 import { ID_PREFIX, type Operation } from './operation'
 
@@ -94,7 +94,7 @@ const duplicate = defineCommand({
       const k = spec.unwrap()
       const copy: FeatureDTO = {
         ...(JSON.parse(JSON.stringify(dto)) as FeatureDTO),
-        id: `${k.idPrefix}${nextFeatureNumber(l.dto, k.idPrefix)}`,
+        id: `${k.idPrefix}${nextIdNumber(draft, args.partId, k.idPrefix)}`,
         name: copyName(dto.name, namesOf(l)),
         center: moved.unwrap(),
       }
@@ -116,7 +116,7 @@ const duplicate = defineCommand({
       args.offset ?? besideOffset(l.part, l.stock, [op.id], l.units, ctx.services.region2d)
     const moved = translatedOperation(op, offset)
     if (moved.isErr()) return Err(moved.unwrapErr().withContext(where))
-    const id = `${ID_PREFIX[op.kind]}${nextNumber(l.part, op.kind)}`
+    const id = `${ID_PREFIX[op.kind]}${nextIdNumber(draft, args.partId, ID_PREFIX[op.kind])}`
     const copy = { ...moved.unwrap(), id, name: copyName(op.name, namesOf(l)) } as Operation
     const env = shapeEnv(l, ctx.services.region2d)
     const settled = settle([...ops, copy], l.stock, id, false, where, env, ops)

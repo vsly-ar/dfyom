@@ -11,9 +11,10 @@ import { defineCommand } from '../../commands/define'
 import { chainBounds, regionLoops, type Path } from '../../geometry/2d/model'
 import type { UnitSystem } from '../../project/document'
 import { Rational } from '../../quantity/rational'
-import { nextNumber, PartArg, Warnings, withWarnings, writeOperationList } from '../commands'
+import { PartArg, Warnings, withWarnings, writeOperationList } from '../commands'
 import { refuseNestedFeature } from '../feature-commands'
 import { derivedLength } from '../hole'
+import { nextIdNumber } from '../last-ids'
 import { loadPart } from '../load'
 import { CENTRE_ANCHOR, ID_PREFIX, type Operation, type Point, type Shape } from '../operation'
 import { LINE_PATHS_MAX } from '../part.dto'
@@ -21,7 +22,7 @@ import { placeShape } from '../placement'
 import { SHAPE_ITEMS_MAX, type ShapeDTO, type ShapeItem } from '../shape.dto'
 import { itemQuantities, regionItems, strokeItem } from '../shape-import'
 import { requirePort, shapeName } from '../shape'
-import { draftShapes, nextShapeNumber, settleItems } from '../shape-store'
+import { draftShapes, settleItems } from '../shape-store'
 import { glyphsId } from './text'
 
 /** Strokes a single-line text may have to be detached: every one becomes a named shape. */
@@ -103,7 +104,12 @@ export const textDetach = defineCommand({
     const made: ShapeDTO[] = []
     /** A named shape of `items`, placed by its box's middle: where `chains` are now. */
     const shapeOf = (items: ShapeItem<number>[], chains: readonly Path[]): AppResult<Shape> => {
-      const n = nextShapeNumber([...others, ...made])
+      const n = nextIdNumber(
+        draft,
+        args.partId,
+        'shape',
+        made.map((s) => s.id),
+      )
       const shapeId = `shape${n}`
       const own = itemQuantities(items, l.units)
       if (own.isErr()) return Err(own.unwrapErr().withContext(WHERE))
@@ -145,7 +151,7 @@ export const textDetach = defineCommand({
         paths.push(shape.unwrap())
       }
       // a Line takes `LINE_PATHS_MAX` paths: a longer text goes on in further Lines behind it
-      const first = nextNumber(l.part, 'line')
+      const first = nextIdNumber(draft, args.partId, ID_PREFIX.line)
       for (let k = 0; k * LINE_PATHS_MAX < paths.length; k++)
         next.push({
           ...op,

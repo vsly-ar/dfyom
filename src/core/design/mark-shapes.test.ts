@@ -182,7 +182,7 @@ describe('where a mark of several goes with its part (DF1364)', () => {
       rows: [{ kind: 'mirror', flip: 'u' }],
     })
     // the stock is 100 long: left and right change places
-    expect(boxes(s, 'clones1_2_mark1')).toEqual(
+    expect(boxes(s, 'clones2_2_mark1')).toEqual(
       boxes(s).map(([u0, v0, u1, v1]) => [100 - u1!, v0, 100 - u0!, v1]),
     )
   })

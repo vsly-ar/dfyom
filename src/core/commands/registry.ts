@@ -36,6 +36,7 @@ import { edgeList } from '../design/face-edges'
 import { PLANE_COMMANDS } from '../design/plane-commands'
 import { SPLIT_COMMANDS, splitFollowApply, splitFollowHook } from '../design/split/commands'
 import { patternFollowHook } from '../design/pattern/follow'
+import { lastIdsHook } from '../design/last-ids'
 import { disabledFollowHook } from '../design/disabled-follow'
 import { TEST_FIT_COMMANDS } from '../design/split/test-fit'
 import { SPLIT_QUERIES } from '../design/split/suggest'
@@ -183,8 +184,10 @@ export const APP_HOOKS: readonly DocumentHook[] = [
   splitFollowHook,
   // after the others: copies follow what they changed in tile 1 (docs/modes/tiling.md)
   tilesFollowHook,
-  // last: setup passes follow the operations (Plan workbench PW4)
+  // setup passes follow the operations (Plan workbench PW4)
   passesFollowHook,
+  // last: what the command and the hooks removed keeps its number (alpha C1)
+  lastIdsHook,
 ]
 
 /**

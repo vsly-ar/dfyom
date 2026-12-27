@@ -12,7 +12,7 @@ import { createAppRegistry } from '../commands/registry'
 import { fakeClock, fakeIds, uiSource } from '../commands/testing'
 import { Library } from '../library/library'
 import { createMemoryLibraryStorage } from '../library/memory-storage'
-import { newProjectDoc, type UnitSystem } from '../project/document'
+import { newProjectDoc, type ProjectDoc, type UnitSystem } from '../project/document'
 import { PartDtoSchema, type OperationDTO, type PartDTO } from './part.dto'
 
 const ui = uiSource()
@@ -107,6 +107,9 @@ export async function designSetup(
     },
   }
 }
+
+/** The document without its record of used ids, which an undo keeps (last-ids.ts). */
+export const withoutLastIds = ({ lastIds: _, ...doc }: ProjectDoc) => doc
 
 /** The geometry test part (testing/test-part.ts) built through the design commands. */
 export async function buildTestPart(s: DesignSetup): Promise<void> {

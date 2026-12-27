@@ -11,7 +11,7 @@ import { createAppRegistry } from '../commands/registry'
 import { fakeClock, fakeIds, uiSource } from '../commands/testing'
 import { docToFiles, loadProjectFiles } from '../project/layout'
 import type { ProjectDoc } from '../project/document'
-import { designSetup, type DesignSetup } from './design.fixture'
+import { designSetup, withoutLastIds, type DesignSetup } from './design.fixture'
 import {
   designUnits,
   instanceOf,
@@ -120,7 +120,7 @@ describe('feature add / update (the expansion in the command)', () => {
       depth: { source: '4' },
     })
     await s.undo()
-    expect(s.d.doc).toEqual(before)
+    expect(withoutLastIds(s.d.doc)).toEqual(withoutLastIds(before))
     await s.redo()
     await s.run('design.probe.update', { partId: s.partId, featureId: 'probe1', drill: false })
     expect(ids(s)).toEqual(['facing1', 'probe1_pocket', 'pocket1'])
@@ -202,7 +202,7 @@ describe('design.feature.remove / move / list', () => {
     expect(ids(s)).toEqual(['facing1', 'pocket1'])
     expect(s.part().features).toBeUndefined()
     await s.undo()
-    expect(s.d.doc).toEqual(before)
+    expect(withoutLastIds(s.d.doc)).toEqual(withoutLastIds(before))
     await s.redo()
     expect(ids(s)).toEqual(['facing1', 'pocket1'])
   })

@@ -1,6 +1,6 @@
 /**
  * Writing a part's named shapes (moved from shape-commands.ts for the file import and its update,
- * v0.6 IM4/IM5): the next free `shape<n>`, the items settled against the part's other shapes, the
+ * v0.6 IM4/IM5): the items settled against the part's other shapes, the
  * draft's shape list. Doc: docs/modes/design-v0.3.md#what-a-shape-is
  */
 import type { Draft } from 'immer'
@@ -20,15 +20,6 @@ import {
 import type { ShapeDTO, ShapeItem, ShapeItemDTO } from './shape.dto'
 import { agreeFilletMax } from './shape-items'
 import { shapesOffsetting } from './shape-users'
-
-/** The number of the next `shape<n>` of a part. */
-export function nextShapeNumber(shapes: readonly ShapeDTO[]): number {
-  let max = 0
-  // owned shapes (patterns P1, `<featureId>_cells`) are not numbered
-  for (const s of shapes)
-    if (s.owner === undefined) max = Math.max(max, Number(s.id.slice('shape'.length)))
-  return max + 1
-}
 
 /**
  * Resolves the items of shape `self` (the shape's invariants, offset sources from the part's

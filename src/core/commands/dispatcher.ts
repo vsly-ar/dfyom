@@ -61,6 +61,7 @@ import type {
 } from './define'
 import {
   applyDocPatches,
+  withLastIds,
   DEFAULT_HISTORY_LIMITS,
   entrySize,
   executeApplyHooks,
@@ -998,10 +999,14 @@ class ProjectDispatcher implements Dispatcher {
           source,
           Ok({ value: { entrySeq: null }, revision: this.rev }),
         )
-      const patches = isUndo ? entry.inversePatches : entry.patches
-      const applied = applyDocPatches(this.current, patches)
+      const own = isUndo ? entry.inversePatches : entry.patches
+      // ids are never used twice, also after an undo; a cancelled preview gives its own back
+      const applied = applyDocPatches(this.current, own).andThen((next) =>
+        gesture === undefined ? withLastIds(this.current, next, own) : Ok({ next, patches: own }),
+      )
       if (applied.isErr()) return this.logged(def.name, args, source, Err(applied.unwrapErr()))
-      this.commit(applied.unwrap(), source, patches)
+      const { next, patches } = applied.unwrap()
+      this.commit(next, source, patches)
       if (gesture !== undefined) this.undo.discardTop()
       else if (isUndo) this.undo.markUndone()
       else this.undo.markRedone()

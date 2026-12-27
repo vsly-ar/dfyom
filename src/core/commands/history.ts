@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { parseArgs } from './args'
 import { Err, fail, Ok, tryCatch, type AppResult } from '../../shared/result'
 import type { ProjectDoc } from '../project/document'
+import { keptLastIds } from '../design/last-ids'
 import type { CommandContext, Source } from './context'
 import {
   defineQuery,
@@ -173,6 +174,24 @@ export function applyDocPatches(doc: ProjectDoc, patches: readonly Patch[]): App
     'internal.unexpected',
     'patches do not apply to the document',
   )
+}
+
+/**
+ * After an undo or a redo (`own`: its patches): the ids `before` knew stay used, with the patch
+ * that says so for the replicas (docs/modes/design.md#ids-are-never-used-twice).
+ */
+export function withLastIds(
+  before: ProjectDoc,
+  next: ProjectDoc,
+  own: readonly Patch[],
+): AppResult<{ next: ProjectDoc; patches: readonly Patch[] }> {
+  const lastIds = keptLastIds(before, next)
+  if (lastIds === next.lastIds) return Ok({ next, patches: own })
+  const patch: Patch = { op: 'replace', path: ['lastIds'], value: lastIds }
+  return applyDocPatches(next, [patch]).map((doc) => ({
+    next: doc,
+    patches: freeze([...own, patch], true),
+  }))
 }
 
 /** One undo step. `seq` is the action-log seq of the command event that created it. */

@@ -34,6 +34,7 @@ import {
   type Operation,
   type Shape,
 } from './operation'
+import { nextIdNumber } from './last-ids'
 import { inlineElement, inlineGeometry } from './line-inline'
 import { OperationIdSchema, PartIdSchema } from './part.dto'
 import {
@@ -65,7 +66,7 @@ import { AdjustedSchema, ROUND, settleRound, type Adjusted } from './round'
 import { sectionShapeItems } from './shape-import'
 import { itemEditTitle } from './shape-edit-title'
 import { bareNamesOf } from './variables'
-import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
+import { draftShapes, settleItems } from './shape-store'
 import { runUpdate, SourceDiffSchema, updateArgs } from './shape-source-update'
 import {
   ImportedPartSchema,
@@ -400,7 +401,7 @@ const shapeAdd = defineCommand({
     )
     if (items.isErr()) return Err(items.unwrapErr().withContext(where))
     const rounded = settleItemRounds(items.unwrap(), intents, [], 0, units)
-    const n = nextShapeNumber(shapes)
+    const n = nextIdNumber(draft, args.partId, 'shape')
     const shapeId = `shape${n}`
     const dtos = settleItems(port, rounded.items, where, shapes, shapeId)
     if (dtos.isErr()) return dtos
@@ -773,7 +774,7 @@ const shapeConvert = defineCommand({
     })
     const bad = errors.find((r) => r.isErr())
     if (bad !== undefined) return Err(bad.unwrapErr().withContext(where))
-    const n = nextShapeNumber(shapes)
+    const n = nextIdNumber(draft, args.partId, 'shape')
     const shapeId = `shape${n}`
     const dtos = settleItems(port, [item], where, shapes, shapeId)
     if (dtos.isErr()) return dtos
@@ -868,7 +869,7 @@ function convertLine(
     segments: [segment],
     closed: false,
   }
-  const n = nextShapeNumber(shapes)
+  const n = nextIdNumber(draft, partId, 'shape')
   const shapeId = `shape${n}`
   const dtos = settleItems(port, [item], where, shapes, shapeId)
   if (dtos.isErr()) return dtos
@@ -1126,7 +1127,7 @@ const shapeImport = defineCommand({
       return args.update === undefined
         ? runFile(draft, args, ctx, loaded, port, prepared, where)
         : runUpdate(draft, args, ctx, loaded, port, prepared, where)
-    let n = nextShapeNumber(shapes)
+    let n = nextIdNumber(draft, args.partId, 'shape')
     const added: ShapeDTO[] = []
     const from = args.from!
     let roundInside: number | undefined

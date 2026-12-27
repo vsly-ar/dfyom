@@ -34,13 +34,14 @@ import {
 } from './dxf-layers'
 import { fingerprint, fingerprintFields, groupsOf, type FileFingerprint } from './import-source'
 import type { ImportSource } from './import-source.dto'
+import { nextIdNumber } from './last-ids'
 import type { LoadedPart } from './load'
 import type { Operation } from './operation'
 import { ABSOLUTE_PATH, isEmptyPart, partForBody } from './reference-commands'
 import { shapeName } from './shape'
 import type { ShapeDTO } from './shape.dto'
 import { svgShapeItems } from './shape-import'
-import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
+import { draftShapes, settleItems } from './shape-store'
 import { pushAll } from '../../shared/long-arrays'
 
 /** The stock margin round a new part's outline (import.md § Several parts in one file). */
@@ -264,7 +265,7 @@ export function writeShapes(
   where: string,
 ): AppResult<ShapeDTO[]> {
   const shapes = draft.parts[partId]!.shapes ?? []
-  let n = nextShapeNumber(shapes)
+  let n = nextIdNumber(draft, partId, 'shape')
   const added: ShapeDTO[] = []
   const taken = new Set(shapes.map((s) => s.name))
   for (const [i, s] of drawn.entries()) {

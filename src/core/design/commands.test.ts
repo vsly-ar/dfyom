@@ -4,7 +4,7 @@ import { createRegistry } from '../commands/registry'
 import { expectUndoLaw } from '../commands/testing'
 import { newProjectDoc } from '../project/document'
 import { DESIGN_COMMANDS, DESIGN_QUERIES } from './commands'
-import { designSetup, type DesignSetup } from './design.fixture'
+import { designSetup, withoutLastIds, type DesignSetup } from './design.fixture'
 
 const rect = (length: string, width: string, extra: object = {}) => ({
   kind: 'rectangle',
@@ -25,9 +25,9 @@ async function expectUndoRedo(s: DesignSetup, name: string, args: object): Promi
   const after = s.d.doc
   expectUndoLaw(before, DESIGN_COMMANDS.find((c) => c.name === name) as never, args)
   await s.undo()
-  expect(s.d.doc).toEqual(before)
+  expect(withoutLastIds(s.d.doc)).toEqual(withoutLastIds(before))
   await s.redo()
-  expect(s.d.doc).toEqual(after)
+  expect(withoutLastIds(s.d.doc)).toEqual(withoutLastIds(after))
   return value
 }
 
@@ -387,14 +387,14 @@ describe('operations: add with defaults, update, undo/redo', () => {
     expect(s.op('profile3')).toMatchObject({ tabs: { count: { source: '2' } } })
   })
 
-  it('ids count per kind; removing the last one frees its number', async () => {
+  it('ids count per kind; the number of a removed one is not given again', async () => {
     const s = await designSetup()
     for (let i = 0; i < 2; i++) await s.run('design.facing.add', { partId: s.partId })
     await s.run('design.pocket.add', { partId: s.partId, shape: rect('10', '10'), depth: '1' })
     expect(s.part().operations.map((o) => o.id)).toEqual(['facing1', 'facing2', 'pocket1'])
     await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket1' })
     await s.run('design.pocket.add', { partId: s.partId, shape: rect('10', '10'), depth: '1' })
-    expect(s.part().operations.map((o) => o.id)).toEqual(['facing1', 'facing2', 'pocket1'])
+    expect(s.part().operations.map((o) => o.id)).toEqual(['facing1', 'facing2', 'pocket2'])
   })
 })
 

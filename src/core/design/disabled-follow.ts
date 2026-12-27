@@ -1,6 +1,6 @@
 /**
  * Keeping a part's disabled list valid after every design command (hardening DF106): ids of
- * removed items are dropped (a later item may reuse the id; the already-cut list too, DF135), and nothing new may build on a
+ * removed items are dropped (the already-cut list too, DF135), and nothing new may build on a
  * disabled item (a chamfer on its edge, an operation on its floor, Clones of it): enable it first.
  * Doc: docs/modes/design.md#disabling-operations-and-features-df106
  */

@@ -51,6 +51,7 @@ import {
   type LoadedFeature,
 } from './feature'
 import { FeatureDtoSchema, FeatureIdSchema, type FeatureDTO } from './feature.dto'
+import { nextIdNumber } from './last-ids'
 import type { LoadedPart } from './load'
 import { partBoxStock } from './workpiece'
 import { operationToDTO, shapesOf, type Operation } from './operation'
@@ -344,23 +345,6 @@ function writeOwnedShapes(
   if (list.length === 0) delete target.shapes
 }
 
-/**
- * The next free number of a kind. Plain operations may keep an owned id (`text1_pocket` of a
- * detached text, a split piece's `hole1_drill`): their number is taken too.
- */
-export function nextFeatureNumber(dto: PartDTO, prefix: string): number {
-  let max = 0
-  for (const o of dto.operations) {
-    const head = o.featureId === undefined ? o.id.split('_', 1)[0]! : ''
-    if (head !== o.id && head.startsWith(prefix) && /^\d+$/.test(head.slice(prefix.length)))
-      max = Math.max(max, Number(head.slice(prefix.length)))
-  }
-  for (const f of dto.features ?? [])
-    if (f.id.startsWith(prefix) && /^\d+$/.test(f.id.slice(prefix.length)))
-      max = Math.max(max, Number(f.id.slice(prefix.length)))
-  return max + 1
-}
-
 // ── per-kind add / update ──────────────────────────────────────────────────────────────────
 
 /** What a kind's `build` gets besides its args. */
@@ -516,7 +500,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         SurfaceTable.build(ops, l.stock).resolver(ops.length, l.variables),
         env,
       )
-      const n = nextFeatureNumber(l.dto, spec.idPrefix)
+      const n = nextIdNumber(draft, args.partId, spec.idPrefix)
       const id = `${spec.idPrefix}${n}`
       const name =
         args.name ??
