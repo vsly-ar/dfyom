@@ -12,8 +12,8 @@ const tan = (deg: number) => Math.tan((deg * Math.PI) / 180)
 type Pocket = Parameters<typeof sloped>[0][number]
 
 /** The clearing and the slope finish of one pocket, swept in turn. */
-async function swept(pocket: Pocket, truth: boolean, cell = 0.2) {
-  const p = await sloped([pocket], [ball('6')])
+async function swept(pocket: Pocket, truth: boolean, cell = 0.2, tool = '6') {
+  const p = await sloped([pocket], [ball(tool)])
   const [clear, finish] = p.chain(truth)
   expect(finish!.id).toMatch(/_slope$/)
   const f = new Field(cell, [80, 50])
@@ -79,6 +79,30 @@ describe('a sloped pocket that starts at its surface (SL6)', () => {
       for (const v of [2.05, 5.05, 7.85, 32.15, 35.05]) around = Math.min(around, f.at(u, v))
     for (let v = 2.05; v < 48; v += 0.1)
       for (const u of [14.85, 65.15]) around = Math.min(around, f.at(u, v))
+    expect(around).toBeGreaterThan(-1e-3)
+  })
+
+  it('on a steep slope too: no strip, nothing cut past the edge (65°)', async () => {
+    const { f } = await swept(
+      { center: ['40', '12'], length: '50', width: '8', depth: '0', angle: '65°' },
+      true,
+      0.1,
+      '4',
+    )
+    // normal to the slope, which falls 2.1 mm per mm from v = 8
+    let high = -Infinity
+    let low = Infinity
+    for (let v = 8.05; v < 11; v += 0.1)
+      for (const u of [30.05, 40.05, 50.05]) {
+        const over = (f.at(u, v) + tan(65) * (v - 8)) * Math.cos((65 * Math.PI) / 180)
+        high = Math.max(high, over)
+        low = Math.min(low, over)
+      }
+    expect(high).toBeLessThan(0.08)
+    expect(low).toBeGreaterThan(-0.01)
+    let around = 0
+    for (let u = 5.05; u < 75; u += 0.1)
+      for (const v of [5.05, 7.05, 7.95, 16.05]) around = Math.min(around, f.at(u, v))
     expect(around).toBeGreaterThan(-1e-3)
   })
 

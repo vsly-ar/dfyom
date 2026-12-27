@@ -429,3 +429,32 @@ describe('an operation put on a sloped floor (FT8)', () => {
     })
   })
 })
+
+describe('where a sloped operation landed (`placed`, SL11)', () => {
+  type Landed = { placed: { box: { min: number[]; max: number[] } } }
+
+  it('its box goes down to the deepest point of the floor, no lower than the stock', async () => {
+    const s = await setup()
+    // depth 2 at v = 22, 16 mm of fall
+    const { placed } = (await pocket(s)) as Landed
+    expect(placed.box.max[2]).toBe(0)
+    expect(placed.box.min[2]).toBeCloseTo(-2 - 16 * T15, 3)
+    const facing = (await s.run('design.facing.add', {
+      partId: s.partId,
+      depth: '0',
+      slope: 'plane1',
+    })) as Landed
+    expect(facing.placed.box.min[2]).toBeCloseTo(-60 * T15, 3)
+    const steep = await setup('60°')
+    expect(((await pocket(steep)) as Landed).placed.box.min[2]).toBeCloseTo(
+      -2 - 16 * Math.tan(Math.PI / 3),
+      3,
+    )
+    const through = (await steep.run('design.facing.add', {
+      partId: steep.partId,
+      depth: '0',
+      slope: 'plane1',
+    })) as Landed
+    expect(through.placed.box.min[2]).toBe(-30)
+  })
+})
