@@ -12,6 +12,7 @@ import { groupRows, WarningList } from '../../ui'
 import { exportWarningViews } from './ExportDialog'
 import { findingText, findingTitle } from '../../messages/plan'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { surfaceMapCovers } from '../run/PlanChecks'
 import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
 import { fieldLabel } from './operation-fields'
@@ -603,6 +604,36 @@ describe('plan findings of one cause (DF300)', () => {
     )
     expect(text(2)).toMatch(/The same goes for 2 more operations of this setup\.$/)
     for (const x of [shallow, deep]) expect(findingFix(x, [], 'mm')).toBeUndefined()
+  })
+
+  it('DF1237: sizes and the laser on an uneven raw top, and what a surface map covers', () => {
+    const w = (rule: string, params: PlanWarning['params']): PlanWarning => ({
+      code: 'plan.rawTop',
+      severity: 'warning',
+      rule,
+      planOperationId: 'op1',
+      message: '',
+      params: { setupId: 's1', flatness: 0.2, ...params },
+    })
+    const groove = w('grooveUneven', { width: 0.6, least: 0.2, most: 1 })
+    expect(findingTitle(groove)).toBe('Groove width uneven on the raw top')
+    expect(findingText(groove, 'mm')).toBe(
+      '0.60 mm wide where Z0 is set, but the raw top may be 0.20 mm higher or lower in places: there it comes out from 0.20 mm to 1.00 mm wide. Face the top first, or follow a surface map in Run.',
+    )
+    const hole = w('holeUneven', {
+      depth: 0.2,
+      least: 0,
+      most: 0.7,
+      flatness: 0.5,
+      over: 1,
+      more: 2,
+    })
+    expect(findingText(hole, 'mm')).toBe(
+      '0.20 mm deep where Z0 is set, but the raw top may be more than 0.50 mm higher or lower in places: there it comes out from nothing to 0.70 mm deep, or more off. Face the top first, or follow a surface map in Run. The same goes for 2 more operations of this setup.',
+    )
+    const laser = w('laserUneven', {})
+    expect(findingText(laser, 'mm')).toContain('a surface map does not move the laser')
+    expect([groove, hole, laser].map(surfaceMapCovers)).toEqual([true, true, false])
   })
 
   it('DF1331: travel too close to an uneven raw top names it, in both units', () => {

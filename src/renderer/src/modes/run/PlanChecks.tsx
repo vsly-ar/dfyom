@@ -242,13 +242,14 @@ export function PlanChecksList({
 }
 
 /**
- * DF1235, DF1236: whether a finding is about an uneven raw top that a followed surface map makes up
- * for: every move below the clearance height follows the measured top. The clearance height does
+ * DF1235, DF1236, DF1237: whether a finding is about an uneven raw top that a followed surface map
+ * makes up for: every move below the clearance height follows the measured top. The clearance height does
  * not, so one that is too low stays.
  * Doc: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
  */
 export function surfaceMapCovers(w: PlanWarning): boolean {
-  if (w.code !== 'plan.rawTop') return false
+  // (the map does not move the laser, DF1237)
+  if (w.code !== 'plan.rawTop' || w.rule === 'laserUneven') return false
   const { clearanceHeight, needed } = w.params
   return !(
     typeof clearanceHeight === 'number' &&

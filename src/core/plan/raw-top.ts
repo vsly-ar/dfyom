@@ -7,16 +7,20 @@
  * Pure and headless; mm.
  */
 import { regionArea, type Region } from '../geometry/2d/model'
+import { grooveWidth } from '../geometry/line'
 import type { Region2dPort } from '../geometry/2d/port'
 import { flatDepth, lineDeepest, type Operation } from '../design/operation'
 import type { RawOff } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
 import { holdLevels, levels } from '../toolpath/common'
-import { linePassCount } from '../toolpath/line'
+import { cutterOf, linePassCount } from '../toolpath/line'
+import type { ToolpathTool } from '../toolpath/model'
+import { toolpathTool } from '../toolpath/inputs'
 import { depthAllowed, TRAVEL_MARGIN } from '../toolpath/material-check'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
 import { evaluateOperation, type OperationEvaluation } from './evaluate'
+import { laserMarks, laserMarksOf } from './laser-marks'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import type { ResolvedFeeds } from './feeds'
@@ -27,6 +31,8 @@ import { setupFaces, unevenFace, type SetupFaces } from './z-reference'
 const EPS = 1e-6
 /** Less of the raw face than this is not counted as standing or cut (mm²). */
 const RAW_AREA = 1
+/** The same for one hole: a drill of 0.3 mm takes 0.07 mm². */
+const HOLE_AREA = 0.05
 
 /** The raw face's area before step `k` of a setup. */
 const rawArea = (faces: SetupFaces, k: number): number =>
@@ -35,10 +41,16 @@ const rawArea = (faces: SetupFaces, k: number): number =>
     .reduce((sum, s) => sum + regionArea(s.patch), 0)
 
 /** Whether step `k` cuts into the raw face: it takes some of it, or is a Line that starts on it. */
-function cutsRaw(plan: LoadedPlan, faces: SetupFaces, op: PlanOperationDTO, k: number): boolean {
+function cutsRaw(
+  plan: LoadedPlan,
+  faces: SetupFaces,
+  op: PlanOperationDTO,
+  k: number,
+  least = RAW_AREA,
+): boolean {
   const before = rawArea(faces, k)
   if (before < RAW_AREA) return false
-  if (before - rawArea(faces, k + 1) > RAW_AREA) return true
+  if (before - rawArea(faces, k + 1) > least) return true
   // a groove leaves the flat patches as they are (`flat-patch.ts`)
   return op.designOperationIds.some((id) => {
     const d = plan.part.operations.find((o) => o.id === id)
@@ -153,7 +165,7 @@ function facingFindings(
 /**
  * How deep (mm below the raw top) the program's first level of `d` goes, as its generator splits
  * the depth; undefined for a cut that is not judged: a chamfer (its load is the edge's), a hole
- * (DF1237), a sloped floor, or one that starts on another surface.
+ * (`sizeFindings`), a sloped floor, or one that starts on another surface.
  */
 function firstLevel(
   plan: LoadedPlan,
@@ -281,6 +293,159 @@ interface Deep {
   readonly allowed: number
 }
 
+/**
+ * DF1237: what is measured from the surface comes out by the flatness off where the raw top stands
+ * higher or lower, though every move is where the plan has it:
+ * - `grooveUneven` (warning): the width of an engraved Line cut with a pointed or round tool;
+ * - `holeUneven` (warning): a blind hole's depth, or a spot's width.
+ * One of each per setup, on the operation that is off by most; `more` counts the others.
+ */
+function sizeFindings(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  raw: RawOff,
+  port: Region2dPort,
+): PlanWarning[] {
+  // a tile copy cuts as its first tile does
+  if ((setup.tile?.index ?? 0) > 0) return []
+  const faces = setupFaces(plan, setup.id, port)
+  if (faces === undefined) return []
+  const isCut = cutTest(plan.dto.design.part)
+  const off: SizeOff[] = faces.operations.flatMap((op, k): SizeOff[] => {
+    if (isCut(op) || faces.operations.indexOf(op) < k) return []
+    const cut = op.designOperationIds.flatMap((id): SizeOff[] => {
+      const d = plan.part.operations.find((o) => o.id === id)
+      if ((d?.kind !== 'line' && d?.kind !== 'drilling') || !/^stock\./.test(d.on)) return []
+      const own = setup.operations.find((o) => o.id === op.id) ?? op
+      const tool = evaluateOperation(plan, own, undefined, undefined, undefined, port).tool
+      const size = tool.mapOr<Size | undefined>(undefined, (t) =>
+        sizeOnRaw(d, toolpathTool(t, ''), raw.off),
+      )
+      return size === undefined ? [] : [{ ...size, op, id }]
+    })
+    return cut.length > 0 && cutsRaw(plan, faces, op, k, HOLE_AREA) ? [worstOf(cut)!] : []
+  })
+  return (['grooveUneven', 'holeUneven'] as const).flatMap((rule): PlanWarning[] => {
+    const of = off.filter((o) => o.rule === rule)
+    const worst = worstOf(of)
+    if (worst === undefined) return []
+    const { op, id, size, least, most } = worst
+    const what = worst.of === 'width' ? 'wide' : 'deep'
+    const more = of.length - 1
+    return [
+      {
+        code: 'plan.rawTop',
+        severity: 'warning',
+        planOperationId: op.id,
+        message:
+          `${id} is ${num(size)} mm ${what} where Z0 is set, and the raw top may be ` +
+          `${offText(raw)} higher or lower elsewhere: it may come out ` +
+          `${least <= EPS ? 'not cut at all' : `${num(least)} mm`} to ${num(most)} mm ${what} ` +
+          `there; face the top first, or follow a surface map in Run` +
+          (more === 0 ? '' : `; ${more} more operation${more === 1 ? '' : 's'} of the setup too`),
+        rule,
+        params: {
+          setupId: setup.id,
+          operation: id,
+          [worst.of]: size,
+          least,
+          most,
+          ...(more === 0 ? {} : { more }),
+          ...flatness(raw),
+        },
+      },
+    ]
+  })
+}
+
+/** A size measured from the surface, and what it is on a top `off` lower and higher (mm). */
+interface Size {
+  readonly rule: 'grooveUneven' | 'holeUneven'
+  readonly of: 'width' | 'depth'
+  readonly size: number
+  readonly least: number
+  readonly most: number
+}
+interface SizeOff extends Size {
+  readonly op: PlanOperationDTO
+  readonly id: string
+}
+
+const worstOf = (all: readonly SizeOff[]): SizeOff | undefined =>
+  all.reduce<SizeOff | undefined>(
+    (a, b) => (a !== undefined && relative(a) >= relative(b) - EPS ? a : b),
+    undefined,
+  )
+const relative = (s: Size) => (s.most - s.least) / s.size
+
+/** Undefined: nothing of `d` is measured from the surface, or the tool does not change it. */
+function sizeOnRaw(
+  d: Extract<Operation, { kind: 'line' | 'drilling' }>,
+  tool: ToolpathTool,
+  off: number,
+): Size | undefined {
+  if (d.kind === 'line') {
+    const cutter = cutterOf(tool)
+    // a flat end mill's groove has one width at every depth
+    if (cutter === undefined || cutter.kind === 'flat' || d.depth.kind === 'through')
+      return undefined
+    const depth = lineDeepest(d.depth, 0)
+    const wide = (h: number) => (h <= EPS ? 0 : grooveWidth(cutter, h))
+    const [size, least, most] = [wide(depth), wide(depth - off), wide(depth + off)]
+    return most - least > EPS ? { rule: 'grooveUneven', of: 'width', size, least, most } : undefined
+  }
+  if (d.bottom === 'spot') {
+    if (tool.angle === undefined) return undefined
+    const size = d.diameter.canonical
+    const more = 2 * off * Math.tan((tool.angle * Math.PI) / 360)
+    const least = Math.max(0, size - more)
+    return { rule: 'holeUneven', of: 'width', size, least, most: size + more }
+  }
+  return d.depth.mapOr<Size | undefined>(undefined, ({ canonical: size }) => ({
+    rule: 'holeUneven',
+    of: 'depth',
+    size,
+    least: Math.max(0, size - off),
+    most: size + off,
+  }))
+}
+
+/**
+ * `laserUneven` (DF1237; info): the laser draws on the raw top, which leaves the focus by the
+ * flatness. A note: how much a module takes is not known, and no metal is cut. The surface map does
+ * not move the laser (`applyHeightMap`), so only a facing helps.
+ */
+function laserFinding(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  raw: RawOff,
+  port: Region2dPort,
+): PlanWarning[] {
+  if ((setup.tile?.index ?? 0) > 0) return []
+  const all = laserMarks(plan, port)
+  const onRaw = laserMarksOf(setup).filter((op) => {
+    // a witness mark only has to be seen
+    const m = op.laser === undefined ? undefined : all.get(op.id)
+    return m !== undefined && m.strokes.length > 0 && Math.abs(m.surfaceZ) <= EPS
+  })
+  const [op] = onRaw
+  if (op === undefined) return []
+  const more = onRaw.length - 1
+  return [
+    {
+      code: 'plan.rawTop',
+      severity: 'info',
+      planOperationId: op.laser?.of ?? op.id,
+      message:
+        `the laser draws on the raw top, which may be ${offText(raw)} higher or lower in places ` +
+        `than where Z0 is set: out of focus there; face the top first` +
+        (more === 0 ? '' : `; ${more} more operation${more === 1 ? '' : 's'} of the setup too`),
+      rule: 'laserUneven',
+      params: { setupId: setup.id, ...(more === 0 ? {} : { more }), ...flatness(raw) },
+    },
+  ]
+}
+
 const num = (v: number) => String(Math.round(v * 1000) / 1000)
 
 /** The `plan.rawTop` findings of the plan; none without geometry or on a stock not said uneven. */
@@ -294,6 +459,8 @@ export function rawTopFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarni
           ...heightFindings(plan, setup, raw, port),
           ...facingFindings(plan, setup, raw, port),
           ...firstPassFinding(plan, setup, raw, port),
+          ...sizeFindings(plan, setup, raw, port),
+          ...laserFinding(plan, setup, raw, port),
         ]
   })
 }
