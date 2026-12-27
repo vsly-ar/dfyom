@@ -62,6 +62,49 @@ describe('outline of named and rotated shapes', () => {
     for (const p of loops[1]!) expect(Math.hypot(p[0] - 50, p[1] - 30)).toBeCloseTo(2)
   })
 
+  it("draws an engraving's mirrored copy on its mirror image", async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.engraving.add', {
+      partId: s.partId,
+      motif: { preset: 'wood-grain' },
+      layout: 'single',
+      center: ['24', '18'],
+      size: '24',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'engraving1' },
+      rows: [
+        { kind: 'mirror', flip: 'u', at: '45' },
+        { kind: 'mirror', flip: 'v', at: '28' },
+      ],
+    })
+    const part = designPart(s.d.doc)!
+    const loops = (id: string) =>
+      operationOutline(
+        part.loaded!.part.operations.find((o) => o.id === id)!,
+        part.loaded!.stock,
+        part.table!,
+        { port: region2d, shapes: part.loaded!.part.shapes },
+      )
+    const source = loops('engraving1_line')
+    expect(source.length).toBeGreaterThan(0)
+    for (const [n, u, v] of [
+      [2, true, false],
+      [3, false, true],
+      [4, true, true],
+    ] as const) {
+      const copy = loops(`clones1_${n}_engraving1_line`)
+      expect(copy).toHaveLength(source.length)
+      source.forEach((l, i) =>
+        l.forEach((p, k) => {
+          expect(copy[i]![k]![0]).toBeCloseTo(u ? 90 - p[0] : p[0], 6)
+          expect(copy[i]![k]![1]).toBeCloseTo(v ? 56 - p[1] : p[1], 6)
+        }),
+      )
+    }
+  })
+
   it('places a rotated rectangle and marks an open path open', async () => {
     const s = await designSetup({ services: { region2d } })
     await s.run('design.pocket.add', {
