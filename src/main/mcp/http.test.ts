@@ -125,7 +125,8 @@ describe('local HTTP', () => {
       (t) => t.name,
     )
     expect(all).toContain('design_pocket_add')
-    expect(all).not.toContain('execute')
+    expect(all).toContain('execute')
+    expect(all).not.toContain('execute_read')
     const plan = (
       await (await client(server, host, 'c', { tools: 'all', areas: ['plan'] })).c.listTools()
     ).tools.map((t) => t.name)

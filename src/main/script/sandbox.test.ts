@@ -105,7 +105,7 @@ describe('script sandbox', () => {
       'bad',
     ])
     const uncaught = run(`await dfyom.design.pocket.add({})`, { reply })
-    expect(await uncaught.done).toEqual({ kind: 'done', json: '{"dfyom":0}' })
+    expect(await uncaught.done).toEqual({ kind: 'done', json: '{"dfyom":0,"line":1}' })
   })
 
   it('accepts TypeScript (types stripped); refuses what strip-only cannot run', async () => {

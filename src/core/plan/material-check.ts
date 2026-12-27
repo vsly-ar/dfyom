@@ -964,7 +964,7 @@ export function materialMessage(h: MaterialHit, steps = false, heights?: TravelH
   if (h.flutes !== undefined)
     return `the shank above the ${mm(h.flutes)} mm flutes meets stock up to Z ${round(h.material)} at ${where(h.at)}: use a tool with longer flutes, or cut that stock first`
   if (h.kind === 'cut')
-    return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
+    return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'material still stands there: another tile or a later operation cuts it, or it stays beside this edge (the wall of a pocket next to it)'}`
   if (h.rim !== undefined) return rimMessage(h, h.rim)
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
   if (h.raw !== undefined) {

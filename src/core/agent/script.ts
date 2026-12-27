@@ -11,12 +11,15 @@
 import type { AppErrorData } from '../../shared/errors/app-error'
 import { AppError } from '../../shared/errors/app-error'
 import { ERROR_CODES } from '../../shared/errors/codes'
+import { APP_ID } from '../../shared/identity'
 import type { Logger } from '../../shared/logging'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { systemTimers, type JobProgress, type Timers } from '../commands/context'
 import type { Registry } from '../commands/registry'
 import type { AgentSession, CallKind, Digest } from './session'
+import { nearestFunctions, unknownName } from './nearest'
 import { ResultShaper, splitDetail, type ShaperSession } from './shape'
+import { toMcpName } from './tools'
 
 // ---------------------------------------------------------------------------
 // The sandbox port (implemented by src/main/script/node.ts)
@@ -56,13 +59,15 @@ export type LogLevel = 'log' | 'info' | 'warn' | 'error'
 
 /** How the sandbox ended. */
 export type SandboxOutcome =
-  /** `json`: `{"v": <returned value>}` or `{"dfyom": <index>}` (an uncaught failed call). */
+  /** `json`: `{"v": <returned value>}` or `{"dfyom": <index>, "line": n}` (an uncaught failed call). */
   | { readonly kind: 'done'; readonly json: string }
   | {
       readonly kind: 'thrown'
       readonly name: string
       readonly message: string
       readonly line?: number
+      /** The last name the script read from `dfyom` that is none (`design.pocket.create`). */
+      readonly unknown?: string
     }
   | { readonly kind: 'syntax'; readonly message: string; readonly line?: number }
   | { readonly kind: 'memory' }
@@ -212,15 +217,18 @@ export function scriptRefusal(
   )
     return refuse(
       'fromScript',
-      'machine and run commands are not callable from a script; call the classic tool',
+      `a script may not call machine and run commands; call the tool ${toMcpName(name)} itself`,
     )
   if (isObj(args) && args['confirm'] === true)
-    return refuse('confirmInScript', 'a call with confirm: true needs the classic tool')
+    return refuse(
+      'confirmInScript',
+      `a script may not pass confirm: true. Ask the user; then make this one call with the confirm tool { name: "${name}", args } (CLI: ${APP_ID} ${name} … --confirm)`,
+    )
   // docs/architecture/stock-model.md#continue-anyway
   if (isObj(args) && args['acceptOvercut'] === true)
     return refuse(
       'confirmInScript',
-      'a call with acceptOvercut: true needs the classic tool, once the user agreed',
+      `a script may not pass acceptOvercut: true. Show the user where the program cuts into the part; only if they agree, call the tool ${toMcpName(name)} itself`,
     )
   if (readOnly && !isRead(registries, name))
     return refuse('readOnlyScript', 'execute_read only reads; use execute to change anything')
@@ -534,13 +542,21 @@ export class ScriptRunner {
               limitError('output', `the return value is over ${this.limits.maxOutputChars} chars`),
             ),
           })
-        const parsed = JSON.parse(outcome.json) as { v?: unknown; dfyom?: number }
+        const parsed = JSON.parse(outcome.json) as {
+          v?: unknown
+          dfyom?: number
+          line?: number
+        }
         if (typeof parsed.dfyom === 'number') {
           const failed = errors.get(parsed.dfyom)
           if (failed !== undefined)
             return finish({
               result: errResult(
-                failed.error.withContext('execute', { call: failed.name, index: parsed.dfyom }),
+                failed.error.withContext('execute', {
+                  call: failed.name,
+                  index: parsed.dfyom,
+                  ...(parsed.line === undefined ? {} : { line: parsed.line }),
+                }),
               ),
               failed: { name: failed.name, index: parsed.dfyom },
             })
@@ -557,7 +573,7 @@ export class ScriptRunner {
       case 'thrown':
         return finish({
           result: errResult(
-            new AppError('script.runtime', `${outcome.name}: ${outcome.message}`, {
+            new AppError('script.runtime', this.thrownMessage(outcome), {
               where: 'execute',
               ...(outcome.line === undefined ? {} : { data: { line: outcome.line } }),
             }),
@@ -604,6 +620,19 @@ export class ScriptRunner {
     }
   }
 
+  /** `TypeError: not a function` names the function when the script asked for one that is none. */
+  private thrownMessage(o: Extract<SandboxOutcome, { kind: 'thrown' }>): string {
+    const missing =
+      o.unknown !== undefined &&
+      o.name === 'TypeError' &&
+      /not a function|of undefined/.test(o.message)
+    return `${o.name}: ${o.message}${missing ? `: dfyom.${this.unknown(o.unknown)}` : ''}`
+  }
+
+  private unknown(name: string): string {
+    return unknownName(name, nearestFunctions(name, this.o.names))
+  }
+
   /** One API call from the sandbox: name, args, refusals, then the session; never rejects. */
   private async call(
     name: string,
@@ -625,9 +654,7 @@ export class ScriptRunner {
       error,
     })
     if (!this.names.has(name))
-      return failed(
-        new AppError('command.unknown', `unknown API function ${name}`, { where: 'execute' }),
-      )
+      return failed(new AppError('command.unknown', this.unknown(name), { where: 'execute' }))
     let args: unknown
     try {
       args = JSON.parse(argsJson)

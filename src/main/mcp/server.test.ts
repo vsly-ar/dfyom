@@ -7,7 +7,7 @@ import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODE_TOOLS_LIST_BUDGET_CHARS, type ToolsMode } from '../../core/agent/code-tools'
 import { toMcpName } from '../../core/agent/tools'
-import { CODE_PRIMER, PRIMER } from '../../core/agent/primer'
+import { CODE_PRIMER, guideText, PRIMER } from '../../core/agent/primer'
 import { uiSource } from '../../core/commands/testing'
 import { noopLogger } from '../../shared/logging'
 import type { AppHost } from '../host/app-host'
@@ -63,10 +63,13 @@ describe('MCP server', () => {
   it('lists every tool (no output schemas), names the session in the GUI and sends the primer', async () => {
     const { host, client } = await connect()
     const { tools } = await client.listTools()
-    // unlisted tools (CommandMeta.listed: false, EB1) are callable but not listed
-    expect(tools.map((t) => t.name)).toEqual(
-      host.tools.filter((t) => t.listed !== false).map((t) => t.mcpName),
-    )
+    // unlisted tools (listing.ts) are reached through the three before them
+    expect(tools.map((t) => t.name)).toEqual([
+      'api_search',
+      'execute',
+      'confirm',
+      ...host.tools.filter((t) => t.listed !== false).map((t) => t.mcpName),
+    ])
     expect(
       tools.every((t) => t.outputSchema === undefined && t.inputSchema.type === 'object'),
     ).toBe(true)
@@ -91,10 +94,10 @@ describe('MCP server', () => {
     expect(await call('library.tool.list')).toMatchObject({ items: [] })
   })
 
-  it('api_search and dfyom://api/… serve the code-mode API, also when not listed (--tools all)', async () => {
+  it('api_search and dfyom://api/… serve the code-mode API, with --tools all too', async () => {
     const { client } = await connect()
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).not.toContain('api_search')
+    expect(names).toContain('api_search')
     const found = (await client.callTool({
       name: 'api_search',
       arguments: { query: 'pocket add', detail: 'summaries' },
@@ -122,6 +125,20 @@ describe('MCP server', () => {
     expect((one.contents[0] as { text: string }).text).toContain('"job.wait"(args: JobWaitArgs)')
     const index = await client.readResource({ uri: 'dfyom://api/index.d.ts' })
     expect((index.contents[0] as { text: string }).text).toContain('declare const dfyom')
+    // the guide: a topic by search and as a resource (AI4)
+    const topic = (await client.callTool({
+      name: 'api_search',
+      arguments: { guide: 'frames' },
+    })) as Result
+    expect(topic.content[0]!.text).toBe(guideText('frames', 'all'))
+    expect(templates).toContain('dfyom://guide/{topic}')
+    const guide = await client.readResource({ uri: 'dfyom://guide/frames' })
+    expect((guide.contents[0] as { text: string }).text).toBe(topic.content[0]!.text)
+    const none = (await client.callTool({
+      name: 'api_search',
+      arguments: { guide: 'nope' },
+    })) as Result
+    expect(none.content[0]!.text).toContain('frames, operations')
     await expect(client.readResource({ uri: 'dfyom://api/nope.d.ts' })).rejects.toThrow(
       /no API function/,
     )
@@ -150,7 +167,8 @@ describe('MCP server', () => {
   it('adds, lists and removes a workholding device (workholding-library.md WL1)', async () => {
     const { client, call, raw } = await connect()
     const names = (await client.listTools()).tools.map((t) => t.name)
-    for (const verb of ['add', 'update', 'remove', 'get', 'list'])
+    // add and update are found by search (listing.ts)
+    for (const verb of ['remove', 'get', 'list'])
       expect(names).toContain(`library_workholding_${verb}`)
     const added = (await call('library.workholding.add', {
       values: { name: 'Strap clamp M8', type: 'toeClamp', width: '25', length: '70', top: '30' },
@@ -179,6 +197,9 @@ describe('MCP server', () => {
     expect(r.content[0]?.text).toMatch(/^input\.malformed: /)
     await expect(client.callTool({ name: 'nope_x_y', arguments: {} })).rejects.toThrow(
       /unknown tool/,
+    )
+    await expect(client.callTool({ name: 'design_pocket_create', arguments: {} })).rejects.toThrow(
+      /did you mean design_pocket_add/,
     )
   })
 

@@ -11,6 +11,8 @@ import { AppError } from '../../shared/errors/app-error'
 import { parseArgs } from '../commands/args'
 import type { AgentApi } from './api'
 import { agentError, errorText, resultText, type ToolCallResult } from './results'
+import { nearestFunctions, unknownName } from './nearest'
+import { GUIDE_TOPICS, guideText } from './primer'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS, type ScriptResult } from './script'
 import {
   compactSchema,
@@ -39,7 +41,7 @@ export const ApiSearchArgs = z.object({
   query: z
     .string()
     .optional()
-    .describe('Words to find in function names and summaries (all must match)'),
+    .describe('Ordinary words: what you want to do, or the thing (best match first)'),
   names: z.array(z.string()).optional().describe('Exact names, e.g. design.pocket.add'),
   detail: z
     .enum(['names', 'summaries', 'types'])
@@ -47,6 +49,10 @@ export const ApiSearchArgs = z.object({
     .describe(
       'names (default for a query), summaries, or types: the .d.ts (default for names; capped, so ask by names)',
     ),
+  guide: z
+    .string()
+    .optional()
+    .describe(`Instead: the rules of a topic: ${GUIDE_TOPICS.map((t) => t.id).join(', ')}`),
 })
 
 export interface CodeToolDef {
@@ -59,13 +65,17 @@ export interface CodeToolDef {
 export const API_SEARCH_TOOL: CodeToolDef = {
   name: API_SEARCH,
   description:
-    'Find functions of the dfyom API for execute scripts: names, summaries or their TypeScript types (args with descriptions, result). Read-only.',
+    'Find functions of the dfyom API by ordinary words: names, summaries or their TypeScript types (args with descriptions, result); or read a topic of the guide. Read-only.',
   args: ApiSearchArgs,
   annotations: { readOnlyHint: true, idempotentHint: true },
 }
 
 /** `api_search`: never throws; a bad arg is a tool error like any other. */
-export function apiSearchResult(api: AgentApi, rawArgs: unknown): ToolCallResult {
+export function apiSearchResult(
+  api: AgentApi,
+  rawArgs: unknown,
+  mode: ToolsMode = DEFAULT_TOOLS_MODE,
+): ToolCallResult {
   const parsed = parseArgs(ApiSearchArgs, rawArgs ?? {}, API_SEARCH)
   if (parsed.isErr()) {
     const e = parsed.unwrapErr()
@@ -75,7 +85,26 @@ export function apiSearchResult(api: AgentApi, rawArgs: unknown): ToolCallResult
       content: [{ type: 'text', text: errorText(e) }],
     }
   }
-  const value = api.search(parsed.unwrap() as z.infer<typeof ApiSearchArgs>)
+  const args = parsed.unwrap() as z.infer<typeof ApiSearchArgs>
+  if (args.guide !== undefined) {
+    const text = guideText(args.guide, mode)
+    if (text === undefined) {
+      const topics = GUIDE_TOPICS.map((t) => t.id)
+      const message = `no topic "${args.guide}"; the topics are ${topics.join(', ')}`
+      return toolError(
+        new AppError('input.malformed', `${API_SEARCH}: ${message}`, {
+          where: API_SEARCH,
+          issues: [{ path: ['guide'], rule: 'unknownTopic', message, params: { valid: topics } }],
+        }),
+      ).result
+    }
+    return {
+      isError: false,
+      structuredContent: { value: { guide: args.guide, text } },
+      content: [{ type: 'text', text }],
+    }
+  }
+  const value = api.search(args)
   const structured = { value }
   return {
     isError: false,
@@ -162,7 +191,17 @@ export function confirmCall(
   const tool = tools.find((t) => t.name === name || t.mcpName === name)
   if (tool === undefined)
     return toolError(
-      new AppError('command.unknown', `${name}: no such API function`, { where: CONFIRM }),
+      new AppError(
+        'command.unknown',
+        unknownName(
+          name,
+          nearestFunctions(
+            name,
+            tools.map((t) => t.name),
+          ),
+        ),
+        { where: CONFIRM },
+      ),
     )
   if (!takesConfirm(tool)) {
     const message = `${tool.name} takes no confirm; call it without the confirm tool`
@@ -280,15 +319,20 @@ function codeToolEntry(def: CodeToolDef): McpToolEntry {
 
 /**
  * The `tools/list` entries of a mode: `code` = `api_search`, `execute_read`, `execute`, `confirm`,
- * then the classic core in registry order; `all` = every classic tool, filtered by `areas` (`--areas`
- * filters the classic listing only).
+ * then the classic core in registry order; `all` = `api_search`, `execute` and `confirm`, then the classic
+ * tools that are listed, filtered by `areas` (`--areas` filters the classic listing only).
  */
 export function toolsListing(
   mode: ToolsMode,
   tools: readonly AgentTool[],
   areas?: readonly string[],
 ): McpToolEntry[] {
-  if (mode === 'all') return mcpToolList(filterAreas(tools, areas))
+  // the classic listing has the way to what it leaves out: a client calls only listed tools
+  if (mode === 'all')
+    return [
+      ...[API_SEARCH_TOOL, EXECUTE_TOOL, CONFIRM_TOOL].map(codeToolEntry),
+      ...mcpToolList(filterAreas(tools, areas)),
+    ]
   return [
     ...[API_SEARCH_TOOL, EXECUTE_READ_TOOL, EXECUTE_TOOL, CONFIRM_TOOL].map(codeToolEntry),
     ...mcpToolList(tools.filter(isCodeCoreTool)),

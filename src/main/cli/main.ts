@@ -12,6 +12,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { EXIT, exitCodeOf } from '../../core/agent/exit-codes'
 import { buildApi } from '../../core/agent/api'
+import { nearestFunctions, unknownName } from '../../core/agent/nearest'
+import { CODE_PRIMER, GUIDE_TOPICS, guideAll, guideText } from '../../core/agent/primer'
 import { helpLibrary } from '../../core/help/bundled'
 import { isToolsMode, scriptToolResult, type ToolsMode } from '../../core/agent/code-tools'
 import { agentError, errorText } from '../../core/agent/results'
@@ -99,6 +101,7 @@ export const USAGE = `Usage:
   ${APP_ID} mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   ${APP_ID} tools [--json] [<name>]
   ${APP_ID} api [<name>]
+  ${APP_ID} primer [<topic> | all]
   ${APP_ID} help [<id>]
   ${APP_ID} --version
 Common: --data-dir <dir>, --log-level <level>. Names: ${APP_ID} tools.
@@ -152,6 +155,11 @@ export async function runCli(
   io: CliIo,
   entries: WorkerEntries,
 ): Promise<number> {
+  // `dfyom tools | head`: the reader closed the pipe. No failure of ours, and what the command
+  // still has to do (save the project, close it) goes on (DU19)
+  io.stdout.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EPIPE') throw e
+  })
   const out = (value: unknown) => io.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
   const printError = (e: AppError) => io.stderr.write(`${errorText(e)}\n`)
   const parsed = parse(argv)
@@ -174,6 +182,7 @@ export async function runCli(
   const ctx: Ctx = { p, io, entries, dataDir, out, printError }
   if (command === 'tools') return toolsCommand(ctx, rest)
   if (command === 'api') return apiCommand(ctx, rest)
+  if (command === 'primer') return primerCommand(ctx, rest)
   if (command === 'help') return helpCommand(ctx, rest)
   if (command === 'mcp') return mcpCommand(ctx)
   if (command === 'batch') return batchCommand(ctx)
@@ -205,6 +214,15 @@ function allTools(): AppResult<AgentTool[]> {
   return registries().andThen((r) => buildAgentTools(r, SESSION_TOOLS))
 }
 
+function unknownFunction(tools: readonly { readonly name: string }[], name: string): AppError {
+  const names = tools.map((t) => t.name)
+  const nearest = nearestFunctions(name, names)
+  return new AppError(
+    'command.unknown',
+    nearest.length > 0 ? unknownName(name, nearest) : `${name} is no function; see ${APP_ID} tools`,
+  )
+}
+
 // --- tools --------------------------------------------------------------------------------
 
 function toolsCommand(c: Ctx, rest: readonly string[]): number {
@@ -217,7 +235,7 @@ function toolsCommand(c: Ctx, rest: readonly string[]): number {
   if (name !== undefined) {
     const t = tools.unwrap().find((x) => x.name === name || x.mcpName === name)
     if (t === undefined) {
-      c.printError(fail('command.unknown', `unknown tool ${name}`).unwrapErr())
+      c.printError(unknownFunction(tools.unwrap(), name))
       return EXIT.input
     }
     c.out(describeTool(t))
@@ -241,10 +259,32 @@ function apiCommand(c: Ctx, rest: readonly string[]): number {
   const name = rest[0]
   const text = name === undefined ? api.index : api.byName(name)?.types
   if (text === undefined) {
-    c.printError(fail('command.unknown', `no API function ${name ?? ''}`).unwrapErr())
+    c.printError(unknownFunction(tools.unwrap(), name ?? ''))
     return EXIT.input
   }
   c.io.stdout.write(text)
+  return EXIT.ok
+}
+
+// --- primer -------------------------------------------------------------------------------
+
+/** `dfyom primer [<topic> | all]`: what agents are told, or a topic of the guide. */
+function primerCommand(c: Ctx, rest: readonly string[]): number {
+  const topic = rest[0]
+  const text =
+    topic === undefined
+      ? CODE_PRIMER
+      : topic === 'all'
+        ? guideAll('code')
+        : guideText(topic, 'code')
+  if (text === undefined) {
+    const topics = GUIDE_TOPICS.map((t) => t.id).join(', ')
+    c.printError(
+      usage(`no topic ${topic}; the topics are ${topics}, or all of them: all`).unwrapErr(),
+    )
+    return EXIT.input
+  }
+  c.io.stdout.write(`${text}\n`)
   return EXIT.ok
 }
 
@@ -551,7 +591,17 @@ async function oneShot(c: Ctx, name: string, rest: readonly string[]): Promise<n
   if (found.isErr()) return report(c, found)
   const named = found.unwrap()
   if (named.isNone())
-    return report(c, fail('command.unknown', `unknown tool ${name}; see ${APP_ID} tools`))
+    return report(
+      c,
+      registries().andThen((r) =>
+        Err(
+          unknownFunction(
+            agentToolNames(r, SESSION_TOOLS).map((n) => ({ name: n })),
+            name,
+          ),
+        ),
+      ),
+    )
   const tool = named.unwrap()
   if (rest.length > 1) return report(c, usage('expected one args value'))
   const raw = await readArgs(c, rest[0])

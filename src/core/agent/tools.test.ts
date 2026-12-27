@@ -33,7 +33,7 @@ import {
   withoutNoOpKeywords,
   withoutValidationOnlyKeywords,
 } from './tools'
-import { PRIMER } from './primer'
+import { guideAll } from './primer'
 
 const registries = () => ({
   app: expectOk(createAppScopeRegistry()),
@@ -62,6 +62,9 @@ function expand(node: unknown, defs: JsonObject): unknown {
       .map(([k, v]) => [k, expand(v, defs)]),
   )
 }
+
+// what the instructions and the guide say together (primer.ts)
+const GUIDE = guideAll('all')
 
 describe('agent tools', () => {
   it('the name mapping is bijective for every registry and session name', () => {
@@ -114,7 +117,7 @@ describe('agent tools', () => {
       expect(Object.keys((t.inputSchema['properties'] as object) ?? {}), t.name).not.toContain(
         EXPECTED_REVISION,
       )
-    expect(PRIMER).toContain(EXPECTED_REVISION)
+    expect(GUIDE).toContain(EXPECTED_REVISION)
   })
 
   it('every input schema is an object schema', () => {
@@ -202,11 +205,11 @@ describe('agent tools', () => {
       expect(JSON.stringify(t.inputSchema)).not.toContain('construction')
     }
     expect(JSON.stringify({ tools: mcpToolList(tools) })).not.toContain('consumedBy')
-    expect(PRIMER).toContain('construction surface')
+    expect(GUIDE).toContain('construction surface')
   })
 
   it('the primer names the import loop (v0.6 IM9, import.md#agent-api)', () => {
-    const line = PRIMER.split('\n').find((l) => l.startsWith('- Import'))
+    const line = GUIDE.split('\n').find((l) => l.startsWith('- Import'))
     expect(line).toBeDefined()
     for (const s of [
       'design_shape_import',
@@ -686,7 +689,7 @@ describe('agent tools', () => {
         // a text's args: the primer says what they take (the budget, text.md#agent-api)
         if (def.name === 'design.text.set') {
           expect(full[key], key).toBeDefined()
-          expect(PRIMER.split('\n').find((l) => l.startsWith('- design_text_set'))).toContain(key)
+          expect(GUIDE.split('\n').find((l) => l.startsWith('- design_text_set'))).toContain(key)
           continue
         }
         // DF1198: a Line's tabs are a profile's less `positions`: the sketch names every field
@@ -732,7 +735,7 @@ describe('agent tools', () => {
         JSON.stringify(t.inputSchema).length,
       )
     }
-    expect(PRIMER).toContain('As <tool> <arg>')
+    expect(GUIDE).toContain('As <tool> <arg>')
   })
 })
 

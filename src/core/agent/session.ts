@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { atBoundary, type ErrorReporter } from '../../shared/boundary'
 import { Err, fail, None, Ok, type AppResult, type Option } from '../../shared/result'
 import { parseArgs } from '../commands/args'
+import { withAdvice, withJobAdvice } from './advice'
 import type { ActionEvent } from '../commands/action-log'
 import {
   sameSource,
@@ -329,6 +330,14 @@ function eventName(e: ActionEvent): string {
   return 'name' in e ? e.name : `history.${e.type}`
 }
 
+const JOB_READS: ReadonlySet<string> = new Set(['job.wait', 'job.get'])
+
+/** What an agent reads of a refusal or of a failed job: with the next step (advice.ts). */
+const advised = (name: string, result: AppResult<CommandOutcome>): AppResult<CommandOutcome> =>
+  result
+    .mapErr((e) => withAdvice(name, e))
+    .map((o) => (JOB_READS.has(name) ? { ...o, value: withJobAdvice(o.value) } : o))
+
 /** One agent, CLI run or window. */
 export class AgentSession {
   readonly source: Source
@@ -554,7 +563,12 @@ export class AgentSession {
       this.report,
     )
     const digest = this.digest()
-    return { name, kind, result, ...(digest === undefined ? {} : { digest }) }
+    return {
+      name,
+      kind,
+      result: this.source.kind === 'ui' ? result : advised(name, result),
+      ...(digest === undefined ? {} : { digest }),
+    }
   }
 
   private async route(

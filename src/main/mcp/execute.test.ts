@@ -64,7 +64,7 @@ async function connect(tools?: ToolsMode) {
 }
 
 describe('execute over MCP', () => {
-  it('is listed in code mode (the default); with --tools all callable but not listed', async () => {
+  it('is listed in code mode (the default); with --tools all too, execute_read callable but not listed', async () => {
     const listed = (await (await connect()).client.listTools()).tools
     expect(listed.find((t) => t.name === 'execute')?.annotations).toEqual({
       destructiveHint: false,
@@ -74,7 +74,7 @@ describe('execute over MCP', () => {
     })
     const { client, exec } = await connect('all')
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).not.toContain('execute')
+    expect(names).toContain('execute')
     expect(names).not.toContain('execute_read')
     expect((await exec('return 1 + 1')).structuredContent?.value).toBe(2)
   })
@@ -140,11 +140,24 @@ describe('execute over MCP', () => {
     expect(sc.error!.code).toBe('input.malformed')
     expect(sc.error!.frames.at(-1)).toEqual({
       where: 'execute',
-      data: { call: 'design.pocket.add', index: 1 },
+      data: { call: 'design.pocket.add', index: 1, line: 3 },
     })
     expect(sc['failed']).toEqual({ name: 'design.pocket.add', index: 1 })
     expect(sc['committed']).toEqual(['design.pocket.add'])
-    expect(r.content[0]!.text).toMatch(/^input\.malformed: /)
+    expect(r.content[0]!.text).toMatch(/^input\.malformed: .* \(line 3\)\n/)
+  })
+
+  it('an unknown function is named with the nearest one and the line; a script may test for one (AI6)', async () => {
+    const { exec } = await connect()
+    const r = await exec('const a = 1\nawait dfyom.design.pocket.create({})')
+    expect(r.content[0]!.text).toMatch(
+      /design\.pocket\.create is no function.*design\.pocket\.add.*\(line 2\)/,
+    )
+    expect((await exec('return typeof dfyom.design.nope')).structuredContent?.value).toBe(
+      'undefined',
+    )
+    const syntax = await exec('const a = 1\nconst b = ;')
+    expect(syntax.content[0]!.text).toMatch(/^script\.syntax: .*\(line 2\)/)
   })
 
   it('refusals end to end: run.*, job.resume, confirm, execute_read writes; the classic tools still work', async () => {

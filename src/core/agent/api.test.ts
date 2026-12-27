@@ -84,14 +84,13 @@ describe('api_search', () => {
     const r = api.search({ query: 'pocket add' })
     expect(r.functions[0]).toEqual({ name: 'design.pocket.add', call: 'dfyom.design.pocket.add' })
     expect(r.more).toBe(false)
-    const wide = api.search({ query: 'a' })
+    const wide = api.search({ query: 'plan' })
     expect(wide.functions).toHaveLength(MAX_SEARCH_RESULTS)
     expect(wide.more).toBe(true)
-    expect(api.search({ query: 'nothingmatchesthis' })).toEqual({
-      functions: [],
-      total: 0,
-      more: false,
-    })
+    // nothing found says so, and that it is no proof
+    const none = api.search({ query: 'nothingmatchesthis' })
+    expect(none).toMatchObject({ functions: [], total: 0, more: false })
+    expect(none.note).toBeDefined()
   })
 
   it('summaries and types on request; names default to types; unknown names listed', () => {
@@ -103,6 +102,7 @@ describe('api_search', () => {
     expect(t.functions).toHaveLength(1)
     expect(t.functions[0]!.types).toContain('type PlanExportArgs')
     expect(t.unknown).toEqual(['nope.x'])
+    expect(api.search({ names: ['design.pocket.create'] }).note).toContain('design.pocket.add')
   })
 
   it(`types are capped at ${SEARCH_TYPES_BUDGET_CHARS} chars per search (the first always), the rest as summaries with a note (C7 M2)`, () => {
@@ -118,7 +118,7 @@ describe('api_search', () => {
     )
     expect(broad.note).toMatch(
       new RegExp(
-        `^types of the first ${typed.length} only .*narrow your query, or ask for the few you need by names$`,
+        `types of the first ${typed.length} only .*narrow your query, or ask for the few you need by names`,
       ),
     )
     // one function over the budget still comes with its types

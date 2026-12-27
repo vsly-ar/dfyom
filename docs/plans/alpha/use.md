@@ -562,12 +562,16 @@ Only names and summaries are searched and every word must match, so 19 of 54 pla
 Direction: search arguments, values and help aliases too, fall back to any word, and return the nearest names. Keep a test list of shop words.
 Code: `src/core/agent/api.ts:383-396`. Source: 13.
 
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#search)): of 137 queries written beforehand 31 had their function in the first five, now 136.
+
 ### AI4 · Clients may cut the primer after its first quarter
 
 sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no (never seen in a client)
 It is 16,300 characters; Claude Code's documentation, as cited in the report, gives a limit of 4,096. Operation arguments, slopes, references and workholding would be lost, and the first part does not say where to read on.
 Direction: under 4,000 characters with the rules every task needs, then topics on demand. Test the length.
 Code: `src/core/agent/primer.ts`. Source: 13.
+
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#primer-and-guide)): 15,233 → 2,935 characters, code mode 16,656 → 3,328; the rest is a guide in 11 topics.
 
 ### AI1 · The API returns numbers but refuses them as input
 
@@ -601,6 +605,8 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked no
 - `dfyom tools | head` ends in a crash trace.
   Direction: suggest the nearest names, always give the line, report unknown keys, and name the `confirm` tool. FT12 is the same kind of work.
   Source: 12, 13.
+
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#refusals-with-the-next-step)), except the refusal of a tilted setup without a surface to touch off on: it goes with DF1562, which changes that code.
 
 ### AI13 · An edit reports a problem that the app has already fixed
 

@@ -19,6 +19,7 @@ import {
   type ScriptLimits,
   type ScriptSession,
 } from './script'
+import { errorText } from './results'
 import type { CallOptions, SessionCallResult } from './session'
 
 const registries = {
@@ -214,6 +215,26 @@ describe('script runner', () => {
       data: { call: 'design.pocket.add', index: 0 },
     })
     expect(res.failed).toEqual({ name: 'design.pocket.add', index: 0 })
+  })
+
+  it('names an unknown function that the script failed on, and the line (AI6)', async () => {
+    const s = fakeSession((name) => ok(name, {}))
+    const { r, sandbox } = runner(s, {})
+    sandbox.start = () => ({
+      done: Promise.resolve({
+        kind: 'thrown',
+        name: 'TypeError',
+        message: 'not a function',
+        line: 2,
+        unknown: 'design.pocket.create',
+      }),
+      stop: () => undefined,
+    })
+    const e = (await r.run({ code: 'main', readOnly: false })).result.unwrapErr()
+    expect(e.message).toContain(
+      'design.pocket.create is no function; did you mean design.pocket.add',
+    )
+    expect(errorText(e)).toContain('(line 2)')
   })
 
   it('refused and unknown calls never reach the session (no alias reaches them)', async () => {
