@@ -1067,6 +1067,29 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  // docs/modes/z-reference.md#the-zero-level-over-connections-df1558
+  it('a start refused for the surface Z0 is on names both surfaces', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const params = { deeper: 3, on: 'Pocket 1 floor, 3.00 below the stock top' }
+    const issue = { path: ['workZero', 'z'], rule: 'zeroLevelOther', message: 'x' }
+    t.machine.push({ state: 'Idle', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: {
+        ...{ code: 'run.state', message: 'x', frames: [] },
+        issues: [{ ...issue, params: { ...params, needed: 'the stock top' } }],
+      },
+    }
+    t.machine.push({ state: 'Idle' })
+    const dialog = await screen.findByRole('dialog', { name: 'The run did not start' })
+    expect(dialog).toHaveTextContent(
+      'Z0 is still on Pocket 1 floor, 3.00 below the stock top. The next tool needs it on the stock top, so it would cut too deep. Set Z zero first.',
+    )
+    expect(dialog).toHaveTextContent('Nothing moved.')
+    await expectNoAxeViolations()
+  })
+
   // DF292: docs/modes/run.md#plan-checks-before-a-run-df292
   it('Start run? lists the setup’s open Plan checks; a subject opens Plan on it', async () => {
     const t = await renderRun({ spindleOver: true })
