@@ -37,6 +37,9 @@ import {
   type SenderStatus,
   type ToolChangeInfo,
   toolChangeOnLine,
+  unreadZeroLevels,
+  unreadZeroText,
+  zeroLevelAt,
 } from '../grbl/sender'
 import { envelopeOf, travelFrame, travelRange, type Envelope } from '../grbl/envelope'
 import {
@@ -272,6 +275,8 @@ interface Job {
   switching?: Promise<unknown> | undefined
   /** DF234 LZ4: the program as started and its laser stretches (the steps before Start laser). */
   readonly lines: readonly string[]
+  /** DF1552: a plan's tool changes with their Z0 levels; absent: read from the text. */
+  readonly toolChanges?: NonNullable<HostProgram['toolChanges']>
   readonly stretches: readonly LaserStretch[]
   /** DF1216: where the program goes between its tool changes; empty when it waits at none. */
   readonly travel: readonly TravelStretch[]
@@ -925,7 +930,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const was = job.change
     if (was?.key === key) return
     let last: ToolChangeInfo | undefined
-    for (let i = line - 1; i > 0 && last === undefined; i--) last = toolChangeOnLine(job.lines, i)
+    let at = line
+    while (last === undefined && --at > 0) last = toolChangeOnLine(job.lines, at)
     job.change = {
       key,
       unset: was === undefined && last === undefined ? 'start' : 'tool',
@@ -934,7 +940,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         ? {}
         : {
             before: {
-              key: zeroKeyOf(c.workZero[2], last.level ?? 0),
+              key: zeroKeyOf(c.workZero[2], zeroLevelAt(job, at)),
               stickout: last.stickout,
               name: last.name,
             },
@@ -3801,6 +3807,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.console !== undefined) return fail('run.busy', 'the console is sending a line', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
+    // DF1552: whatever built the program: a Z0 on a surface of unknown depth is no Z0 on the top
+    const unread = unreadZeroLevels(program)
+    if (unread.length > 0)
+      return fail('run.program', `line ${unread[0]!.line}: ${unreadZeroText(unread[0]!)}`, {
+        where,
+        issues: unread.map((u) => ({
+          path: ['lines', u.line - 1],
+          rule: 'zeroLevel',
+          message: `line ${u.line}: ${unreadZeroText(u)}`,
+          params: { line: u.line },
+        })),
+      })
     const heads = headStart(c, program.lines, laser, laserSafety)
     if (heads.isErr()) return Err(heads.unwrapErr())
     let checked: () => void = () => {}
@@ -3814,6 +3832,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       checked: new Promise<void>((r) => (checked = r)),
       laser,
       lines: program.lines,
+      ...(program.toolChanges === undefined ? {} : { toolChanges: program.toolChanges }),
       stretches: heads.unwrap(),
       travel: hasToolWait(program.lines) ? surveyTravel(program.lines) : [],
       laserTest,

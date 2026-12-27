@@ -361,8 +361,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
 
-- [DF1552](backlog/run.md#df1552) · S1 · Run · alpha 5 · A long surface name loses the Z0 height at a tool change
-
 - [DF1557](backlog/run.md#df1557) · S1 · Run · alpha 5 · Air pass of an exported file can lower a tool into the stock
 
 - [DF1558](backlog/run.md#df1558) · S1 · Run · alpha 5 · After a reconnect Z0 on a lower surface counts as the stock top

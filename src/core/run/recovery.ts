@@ -783,6 +783,7 @@ function shiftLineMap(
         ...(key === undefined ? {} : { key }),
         // DF978: part of the run is cut: a place it has left uncut
         ...(last?.place === undefined ? {} : { place: placeAgain(last.place) }),
+        ...(last?.level === undefined ? {} : { level: last.level }),
       })
     })
     out.toolChanges = [

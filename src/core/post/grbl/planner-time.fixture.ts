@@ -6,6 +6,7 @@ import { initialParserState, parseBlock, type Move } from '../../run/grbl/emulat
 import { streamProgram } from '../../run/grbl/sender.fixture'
 import type { Machine } from '../../library/machine'
 import type { Vec3 } from '../../toolpath/model'
+import { readZeroLine } from './zero-line'
 import { machinePlanner, PlannerTimer } from '../../toolpath/motion-time'
 
 /** Turns at least this sharp between two in-plane feed blocks count as XY corners (degrees). */
@@ -71,9 +72,6 @@ export interface HarnessFrame {
   readonly tipAtHome?: number
 }
 
-/** "(Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)" (post.ts `touchOff`). */
-const Z0_BELOW = /^\(Z0 for tool \d+: .*, ([\d.]+) below the stock top\)$/
-
 /**
  * Per tool-change wait (a marker followed by `M0`), in order: the operator's lines in
  * `HarnessFrame`, a rapid to Z0 of the tool's Z reference (the touch-off comment's level before
@@ -83,8 +81,11 @@ export function operatorLines(lines: readonly string[]): string[][] {
   const out: string[][] = []
   let level = '0'
   for (let i = 0; i < lines.length; i++) {
-    const below = Z0_BELOW.exec(lines[i]!)
-    if (below !== null) level = `-${below[1]!}`
+    const zero = readZeroLine(lines, i, i)
+    if (zero !== undefined) {
+      if (zero.below === undefined) throw new Error(`no Z0 level in ${lines[i]!}`)
+      level = `-${zero.below}`
+    }
     if (lines[i]!.startsWith('(DFYOM TOOL CHANGE') && code(lines[i + 1] ?? '').startsWith('M0')) {
       out.push([`G0 Z${level}`])
       level = '0'

@@ -702,6 +702,8 @@ export interface ProgramToolChange {
   readonly key?: string
   /** DF978: where to touch off on the stock top; absent: another surface, or not known. */
   readonly place?: RunPlace
+  /** DF1552: its Z0 surface's level (mm, setup frame, < 0); absent: the stock top, or not known. */
+  readonly level?: number
 }
 
 /**
@@ -723,6 +725,7 @@ export function programToolChanges(
       pauses: e.lineBlocks[i + 1] === k,
       ...(b.tool.key === undefined ? {} : { key: b.tool.key }),
       ...(b.place === undefined ? {} : { place: b.place }),
+      ...(b.zRef === undefined || b.zRef.top ? {} : { level: b.zRef.level }),
     })
   })
   return out

@@ -10,6 +10,7 @@ import { FakeTimers } from '../clock.fixture'
 import { loopbackSerialPorts, type LoopbackOptions } from '../grbl/loopback.fixture'
 import { runMachineHost } from './host'
 import { JOG_LEASE_MS } from './jog-leases'
+import { longZeroLines } from './long-zero.fixture'
 import { HostMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
 const PATH = '/dev/cu.usbmodem1101'
@@ -737,6 +738,92 @@ describe('machine host: the tool setter (DF172 R2)', () => {
     )
     expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
     expectOk(fromWire(h.of('jobEnd')[0]!.result))
+  })
+
+  // docs/modes/z-reference.md#a-long-surface-name-df1552
+  describe('surfaces whose names fill the line (DF1552)', () => {
+    /** Starts the program; at each tool change `at(n)`; to its end. */
+    async function through(
+      { h, jogTo }: Awaited<ReturnType<typeof ready>>,
+      levels: readonly number[],
+      at: (n: number) => Promise<void>,
+    ) {
+      const { workZero } = h.of('status').at(-1)!.status
+      expectOk(
+        await h.request({
+          type: 'jobStart',
+          jobId: 'j1',
+          program: { lines: longZeroLines(levels, [-150, -100]), sections: [] },
+          expect: { workZero, machineKey: 'k', target: 'serial' },
+        }),
+      )
+      for (let n = 2; n <= levels.length; n++) {
+        const waits = () => h.of('status').at(-1)?.status.job
+        expect(
+          await h.pump(() => waits()?.phase === 'toolChange' && waits()?.toolChange?.n === n),
+        ).toBe(true)
+        await at(n)
+        await jogTo([spot[0], spot[1], -1])
+        expectOk(
+          await h.request({
+            type: 'jobControl',
+            jobId: 'j1',
+            action: 'continue',
+            expect: { toolChange: n },
+          }),
+        )
+      }
+      expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+      expectOk(fromWire(h.of('jobEnd')[0]!.result))
+    }
+
+    it('the setter re-zero puts Z 0 on the surface, not on the stock top above it', async () => {
+      const r = await ready()
+      expectOk(await r.h.request(setter('measure')))
+      await through(r, [0, -3], async () => {
+        await r.jogTo([spot[0], spot[1], -1])
+        const z = expectOk(await r.h.request(setter('rezero'))) as { workZero: number[] }
+        expect(z.workZero[2]).toBeCloseTo(-53, 3)
+      })
+    })
+
+    it('a reference measured on a zero touched off by hand there: the next tool’s Z 0 is not lower', async () => {
+      const r = await ready()
+      await through(r, [0, -3, 0], async (n) => {
+        if (n === 2) {
+          // the bit on the surface, 3 mm below the stock top (MPos Z −50)
+          await r.jogTo([-150, -100, -53])
+          expectOk(
+            await r.h.request({
+              type: 'machine',
+              action: { kind: 'setWorkZero', axes: ['z'], values: [0, 0, 0] },
+            }),
+          )
+          await r.jogTo([spot[0], spot[1], -1])
+          expectOk(await r.h.request(setter('measure')))
+          return
+        }
+        await r.jogTo([spot[0], spot[1], -1])
+        const z = expectOk(await r.h.request(setter('rezero'))) as { workZero: number[] }
+        expect(z.workZero[2]).toBeCloseTo(-50, 3)
+      })
+    })
+
+    it('the zero says which surface it is on: the stock top is where the app counts from', async () => {
+      const r = await ready()
+      await through(r, [0, -3], async () => {
+        await r.jogTo([-150, -100, -53])
+        expectOk(
+          await r.h.request({
+            type: 'machine',
+            action: { kind: 'setWorkZero', axes: ['z'], values: [0, 0, 0] },
+          }),
+        )
+      })
+      // Go to, the outline trace and quick cuts take G54 Z − this for the stock top
+      const s = r.h.of('status').at(-1)!.status
+      expect(s.workZero[2] - (s.zeroLevel ?? 0)).toBeCloseTo(-50, 3)
+    })
   })
 
   // Hardening DF172 TS3: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3

@@ -96,10 +96,6 @@ Direction: send a hold as short queued jogs instead of one long one.
 
 After "Start at line 76 where it stopped" the note reads "From the start of pass 2 of Pocket 1 (line 76), where it stopped", though the pass starts at line 74. Only the text is wrong: the start line is the chosen one. Seen 2026-12-27 in `run-recovery-launch.e2e.ts`; `StopNote` in `src/renderer/src/modes/run/StartAt.tsx`.
 
-### DF1552
-
-The comment "Z0 for tool 2: <surface>, 2.00 below the stock top" is cut at 70 characters. With a name over about 24 characters the ending or the number is lost, and Run takes the stock top: a tool setter re-zero, Keep this tool and the virtual plate are wrong by the depth of the surface. Found 2026-12-27 (`post.ts` `touchOff`, `sender.ts` `ZREF_LEVEL`).
-
 ### DF1557
 
 `liftFile` works out one lift as if every tool were zeroed on the stock top. A tool zeroed on a surface 3 mm down ran 1 mm into the stock with the spindle off (virtual machine, 2026-12-27); Keep this tool in such a file does the same to the next tool.

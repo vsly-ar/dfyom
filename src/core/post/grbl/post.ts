@@ -40,6 +40,7 @@ import {
   toolChangeMarker,
 } from './format'
 import { stickoutLine, stickoutText } from './stickout-text'
+import { namedComment, zeroLine } from './zero-line'
 
 export interface PostOptions {
   /** Generator string for the header (e.g. `DFYOM 0.1.42`); tests pass a fixed one. */
@@ -358,7 +359,7 @@ class Writer {
       const dia = `, dia ${d} ${p.units}`
       const room = MAX_LINE_BYTES - 2
       const whole = (tail: string) => fitName(head, b.tool.name, tail, 999).length <= room
-      if (z0 === '' && stickout === '') this.comment(`${head}${b.tool.name}${dia}`)
+      if (z0 === '' && stickout === '') this.out(namedComment(head, b.tool.name, dia))
       else if (whole(dia + z0 + stickout))
         this.out(`(${fitName(head, b.tool.name, dia + z0 + stickout, room)})`)
       else {
@@ -484,7 +485,7 @@ class Writer {
     const refs = this.p.blocks.flatMap((b) => (b.kind === 'toolChange' ? [b.zRef] : []))
     const first = refs[0]
     if (first !== undefined && !first.top)
-      this.comment(`Z0 for tool 1 on ${first.label}: see the first tool change`)
+      this.out(namedComment('Z0 for tool 1 on ', first.label, ': see the first tool change'))
     else if (refs.some((z) => z !== undefined && !z.top))
       this.comment(`Z0 on the ${h.up} face for tool 1, later tools: see each tool change`)
     else this.comment(`Z0 on the ${h.up} face: the stock surface facing up`)
@@ -767,7 +768,11 @@ class Writer {
       // DF996: the faced surface beside it is not the one
       const { faced, lower } = z.stockTop
       const spot = `X${this.coord(z.at[0])} Y${this.coord(z.at[1])}`
-      this.comment(`Touch off Z here, ${spot}: set Z0 on the ${stockTopName(z)!}`)
+      const here = `Touch off Z here, ${spot}: `
+      const on = `Z0 on the ${stockTopName(z)!}`
+      // a spot metres from the zero: "set" goes, never the surface (DF1552)
+      const fits = here.length + 4 + on.length <= MAX_LINE_BYTES - 2
+      this.comment(`${here}${fits ? 'set ' : ''}${on}`)
       this.out(
         commentLine(
           fitName(
@@ -788,7 +793,8 @@ class Writer {
         )
       return
     }
-    this.comment(`Z0 for tool ${number}: ${z.label}, ${this.depth(-z.level)} below the stock top`)
+    // DF1552: Run and the operator read the depth: a long name is cut, never the number
+    this.out(zeroLine(number, z.label, this.depth(-z.level)))
     this.comment(
       `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on that surface`,
     )

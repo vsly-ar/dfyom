@@ -12,6 +12,7 @@ import { seekErrorFlags } from '../work-area-seek'
 import { runMachineHost } from './host'
 import { fail } from '../../../shared/result'
 import type { SerialPorts } from '../serial'
+import { longZeroLines } from './long-zero.fixture'
 import { HostMessage, MainMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
 const KEY = 'machine-key-1'
@@ -709,6 +710,48 @@ describe('machine host', () => {
     expectOk(await h.request({ type: 'machine', action: { kind: 'setWorkZero', axes: ['z'] } }))
     await h.pump(() => lastStatus(h)?.zeroLevel === undefined)
     expect(lastStatus(h)?.zeroLevel).toBeUndefined()
+  })
+
+  // docs/modes/z-reference.md#a-long-surface-name-df1552
+  it('the virtual plate lies on a surface whose name fills the line', async () => {
+    const h = harness()
+    await connectedHost(h, { prepare: { workZero: [-500, -500, -50] } })
+    const lines = longZeroLines([0, -3], [50, 30])
+    expectOk(await h.request({ type: 'jobStart', jobId: 'j1', program: { lines, sections: [] } }))
+    expect(await h.pump(() => lastStatus(h)?.job?.phase === 'toolChange')).toBe(true)
+    const probed = expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'probeZ', plateThickness: 5, maxTravel: 60, feed: 300, retract: 2 },
+      }),
+    ) as { workZero: number[] }
+    expect(probed.workZero[2]).toBeCloseTo(-53, 3)
+  })
+
+  it('a depth that cannot be read refuses the start; a plan says it itself', async () => {
+    const h = harness()
+    await connectedHost(h, { prepare: { workZero: [-500, -500, -50] } })
+    // as versions before DF1552 wrote it
+    const lines = longZeroLines([0, -3], [50, 30]).map((l) =>
+      l.replace(/^(\(Z0 for tool 2: .*?),? 3\.00 below the stock top\)$/, '$1)'),
+    )
+    const start = (toolChanges?: object[]) =>
+      h.request({
+        type: 'jobStart',
+        jobId: 'j1',
+        program: { lines, sections: [], ...(toolChanges === undefined ? {} : { toolChanges }) },
+      })
+    const e = expectErrCode(await start(), 'run.program')
+    const line = lines.findIndex((l) => l.startsWith('(Z0 for tool 2')) + 1
+    expect(e.issues).toEqual([
+      expect.objectContaining({ path: ['lines', line - 1], rule: 'zeroLevel' }),
+    ])
+    expect(e.message).toContain('export the program again')
+    expect(lastStatus(h)?.job).toBeUndefined()
+    const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2')) + 1
+    expectOk(await start([{ line: marker, n: 2, name: 'Flat 2', pauses: true, level: -3 }]))
+    expect(await h.pump(() => lastStatus(h)?.job?.phase === 'toolChange')).toBe(true)
+    expect(lastStatus(h)?.job?.toolChange?.level).toBe(-3)
   })
 
   it('pre-flight, hold/resume, stop and the time scale', async () => {
