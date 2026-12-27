@@ -188,7 +188,8 @@ function Piece({
   const o = cell.offset.map((v) => v * t) as [number, number, number]
   // clipping planes are in world space: the cell's box moved by the pull
   const planes = useMemo(() => {
-    const e = 1e-4
+    // past the faces on the cell's own box by more than float32 loses on a part of a metre
+    const e = 1e-2
     return [0, 1, 2].flatMap((i) => {
       const n = [0, 0, 0]
       n[i] = 1

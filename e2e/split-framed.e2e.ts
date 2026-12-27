@@ -56,14 +56,18 @@ test('a framed part splits from its own corner; an old split warns at export and
   await dfyom.app.evaluate(({ dialog }, f) => {
     dialog.showOpenDialog = (() =>
       Promise.resolve({ canceled: false, filePaths: [f] })) as typeof dialog.showOpenDialog
+    dialog.showSaveDialog = (() =>
+      Promise.resolve({ canceled: false, filePath: `${f}.nc` })) as typeof dialog.showSaveDialog
   }, file)
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   await navigator.getByRole('button', { name: 'Open project' }).click()
-  await expect(page).toHaveTitle(/Old split/)
+  await expect(page).toHaveTitle(/Bracket/)
   await page.getByRole('radio', { name: 'Design' }).click()
-  await navigator
-    .getByRole('region', { name: 'Part' })
-    .getByRole('button', { name: 'Bracket', exact: true })
+  // it opens on the planned piece
+  await navigator.getByRole('button', { name: /^Parts/ }).click()
+  await page
+    .getByRole('menu', { name: /^Parts/ })
+    .getByRole('menuitemradio', { name: /^Bracket(?! ·)/ })
     .click()
   await expect(inspector.getByText('Lines count from the stock')).toBeVisible()
   await expect(line).toHaveCount(0)
@@ -75,7 +79,7 @@ test('a framed part splits from its own corner; an old split warns at export and
   const planId = plans[0]!.id
   await page.getByRole('radio', { name: 'Plan' }).click()
   await call('plan.toolpath.generate', { planId })
-  await page.getByRole('button', { name: 'Export gCode…' }).click()
+  await navigator.getByRole('button', { name: /^Export .*gCode…$/ }).click()
   const stopped = page.getByRole('dialog', { name: 'The gCode could not be exported' })
   await expect(stopped.getByRole('alert')).toContainText('Holes in the wrong place')
   await expect(stopped.getByRole('button', { name: 'Continue anyway' })).toBeVisible()
