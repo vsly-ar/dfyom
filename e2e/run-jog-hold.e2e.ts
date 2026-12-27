@@ -2,6 +2,8 @@
 // the virtual machine at 1×. The machine is watched from the Help window, which keeps living (and
 // keeps the app open) while the project window goes. Windows stay hidden (fixture).
 // Doc: docs/modes/run-machine.md#a-hold-is-leased-df1514
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, homeAndWait, test } from './app.fixture'
@@ -35,6 +37,17 @@ async function call<T>(page: Page, name: string, args: object = {}): Promise<T> 
 interface Seen {
   readonly state: string
   readonly mpos: readonly number[]
+}
+
+/** Why the machine host ended the holds so far, from the app's log: `released` at once, or `silent`. */
+async function ends(dataDir: string): Promise<string[]> {
+  const logs = join(dataDir, 'logs')
+  const texts = await Promise.all(
+    (await readdir(logs)).sort().map((f) => readFile(join(logs, f), 'utf8')),
+  )
+  return [
+    ...texts.join('').matchAll(/"held jog (ended|cancelled: its window does not answer)"/g),
+  ].map((m) => (m[1] === 'ended' ? 'released' : 'silent'))
 }
 
 /** The window's one thread busy for 10 s: it takes no timer, key or pointer event. */
@@ -99,7 +112,7 @@ for (const [way, hung] of [
     dfyom,
   }) => {
     test.setTimeout(120_000)
-    const { app } = dfyom
+    const { app, dataDir } = dfyom
     const { windowId, seen, hold, wayToStop } = await setUp(app)
     await hold()
     if (hung) await hang(app, windowId)
@@ -120,8 +133,10 @@ for (const [way, hung] of [
     )
     const mm = await wayToStop(from)
     console.log(`DF1514: ${hung ? 'hung ' : ''}${way}: ${mm.toFixed(1)} mm on`)
-    // at once: well under what the lease's end would take (1.5 s)
-    expect(mm).toBeLessThan(MM_PER_S * (way === 'crash' ? 3 : 0.8))
+    // the way on includes the test's own delay on a slow computer; that the hold ended at once and
+    // not with its lease (1.5 s) is what the host says
+    expect(mm).toBeLessThan(MM_PER_S * 3)
+    if (way !== 'crash') await expect.poll(() => ends(dataDir)).toEqual(['released'])
   })
 
 test('jog hold: ends when its window hangs, and the next jog goes (DF1514) @run', async ({

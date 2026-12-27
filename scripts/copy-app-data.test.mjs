@@ -238,7 +238,8 @@ describe.skipIf(process.platform !== 'linux')('install:local with a stand-in pac
     file('build/icon-512.png', `icon of ${name}`)
     mkdirSync(join(dir, 'node_modules'))
     const out = `release/${process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'}`
-    file(`${out}/${name}`, readFileSync('/usr/bin/cat'), 0o755)
+    // waits for its input under any name, which `cat` of a combined binary does not (Ubuntu 26.04)
+    file(`${out}/${name}`, readFileSync('/bin/sh'), 0o755)
     file(`${out}/resources/bin/${name}`, '#!/bin/sh\necho 1.0+abc\n', 0o755)
     return () =>
       spawnSync('node', ['scripts/install-local.mjs'], { cwd: dir, env, encoding: 'utf8' })
