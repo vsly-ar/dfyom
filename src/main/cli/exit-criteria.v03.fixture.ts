@@ -527,7 +527,8 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     'Drill 3',
     'Flat 6',
   ])
-  // the only finding: the cavity's 0.25 mm fillet keeps the 12 mm tool's radius
+  // the cavity's 0.25 mm fillet keeps the 12 mm tool's radius; the outline leaves nothing that
+  // holds the part (UXP3)
   const findings = (
     await ok<{ warnings: Finding[] }>('plan.warning.list', { planId, detail: 'full' })
   ).value
@@ -535,7 +536,10 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     findings.warnings
       .filter((f) => f.code !== 'plan.alignment' && f.code !== 'plan.workholding.none')
       .map((f) => [f.severity, f.rule, f.params['operation']]),
-  ).toEqual([['warning', 'cornerRadius', pocket.operationId]])
+  ).toEqual([
+    ['warning', 'cornerRadius', pocket.operationId],
+    ['warning', 'partLoose', undefined],
+  ])
   // DF78: the second setup has no alignment points yet (info)
   expect(findings.warnings.filter((f) => f.code === 'plan.alignment').map((f) => f.rule)).toEqual([
     'none',

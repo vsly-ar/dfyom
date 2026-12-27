@@ -117,7 +117,7 @@ describe('project files', () => {
     expect(bridge.calls.find((c) => c.name === 'design.part.add')?.args).toMatchObject({
       name: 'tray',
     })
-    expect(await screen.findByText('Stock 120 × 80 × 20 mm')).toBeVisible()
+    expect(await screen.findByText('Stock 118 × 78 × 20 mm')).toBeVisible()
     expect(screen.queryByRole('dialog', { name: 'Stock' })).not.toBeInTheDocument()
     expect(dialogs).not.toContain('stock')
     // DF593: Cancel leaves no trace: the part is undone and cannot be redone

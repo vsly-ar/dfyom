@@ -116,7 +116,7 @@ describe('split parts 4d: joint toolpaths', () => {
     const b = await board()
     await b.s.run('design.split.set', {
       partId: b.s.partId,
-      split: { lines: [{ axis: 'x', at: '100' }], joint: 'finger' },
+      split: { lines: [{ axis: 'x', at: '100' }], joint: 'finger', margin: '5' },
     })
     const { lowest, directions } = await runPieces(b, 'finger')
     expect(directions).toEqual([['+z'], ['+z']])
@@ -129,7 +129,7 @@ describe('split parts 4d: joint toolpaths', () => {
     const b = await board()
     await b.s.run('design.split.set', {
       partId: b.s.partId,
-      split: { lines: [{ axis: 'x', at: '100' }], joint: 'halfLap' },
+      split: { lines: [{ axis: 'x', at: '100' }], joint: 'halfLap', margin: '5' },
     })
     const { lowest, directions } = await runPieces(b, 'lap')
     expect(directions).toEqual([['+z'], ['-z', '+z']])
@@ -160,7 +160,7 @@ describe('split parts 4d: joint toolpaths', () => {
     })
     const r = (await b.s.run('design.split.set', {
       partId: b.s.partId,
-      split: { lines: [{ shape: 'shape1' }], joint: 'puzzle' },
+      split: { lines: [{ shape: 'shape1' }], joint: 'puzzle', margin: '5' },
     })) as { findings: { params: Record<string, unknown> }[] }
     expect(r.findings.filter((f) => f.params['rule'] === 'keyFit')).toEqual([])
     const { lowest, directions, outlines } = await runPieces(b, 'curve')

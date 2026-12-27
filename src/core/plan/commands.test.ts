@@ -983,9 +983,24 @@ describe('queries', () => {
     })
     type W = { code: string; rule: string; severity: string; params: Record<string, unknown> }
     const list = () => s.query('plan.warning.list', { planId }) as { warnings: W[]; dismissed: W[] }
+    // SF3: another speed is another finding
+    const speed = async (spindleSpeed: string) => {
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: drill1,
+        passes: [{ feeds: { overrides: { spindleSpeed, feedRate: '100', plungeRate: '9000' } } }],
+      })
+      const found = list().warnings as unknown as PlanWarning[]
+      return found.find((w) => w.rule === 'spindleRange' && w.planOperationId === drill1)
+    }
+    const slow = findingKey((await speed('40000'))!)
+    await s.run('plan.update', { planId, dismissed: [slow] })
+    expect(await speed('60000')).toBeDefined()
+    expect(await speed('40000')).toBeUndefined()
+    await s.run('plan.update', { planId, dismissed: [] })
     const range = list().warnings.find((w) => w.rule === 'spindleRange')!
     const key = findingKey(range as PlanWarning)
-    expect(key).toBe(`plan.machine|spindleRange|${drill1}|spindleSpeed|`)
+    expect(key.startsWith(`plan.machine|spindleRange|${drill1}|spindleSpeed||=`)).toBe(true)
     const before = list().warnings.length
     await s.toStatus(planId, 'finalized')
     // a rename stays refused in a finalized plan; dismissing is not

@@ -93,7 +93,7 @@ import {
   type TravelFit,
 } from './export'
 import { gcodeFileStem } from './file-name'
-import type { PostOptions } from './grbl/post'
+import { usesMachineCoordinates, type PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
 import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
@@ -2218,6 +2218,14 @@ const ProgramStatsSchema = z.object({
   toolChanges: z.number().int().describe('Tool changes that pause the program (M0)'),
 })
 
+/**
+ * SF1: the note on an exported file with a `G53` lift: another sender runs it on a machine that
+ * was not homed too. DFYOM's own runs are homed.
+ * Doc: docs/architecture/grbl.md#tool-change-position-hardening-df169
+ */
+const HOMING_NOTE =
+  'The program lifts in machine coordinates at each stop. Home the machine before running it in another sender: unhomed, the lift can go down into the stock.'
+
 export const planExport = defineCommand({
   kind: 'effect',
   name: 'plan.export',
@@ -2300,6 +2308,10 @@ export const planExport = defineCommand({
       .string()
       .optional()
       .describe('With links lowered over the stock (DF64): the air pass advice'),
+    homingNote: z
+      .string()
+      .optional()
+      .describe('With stops that lift in machine coordinates: home the machine first'),
   }),
   async run(doc, args, ctx) {
     const files = ctx.services.exportFiles
@@ -2369,6 +2381,9 @@ export const planExport = defineCommand({
       ...(e.rimGap === undefined ? {} : { edgeRapidsNote: EDGE_RAPIDS_NOTES[e.rimGap] }),
       regenerated: [...e.regenerated],
       ...(e.lowLinks > 0 ? { linksNote: LINKS_NOTE } : {}),
+      ...([...out.lines, ...(laser?.lines ?? [])].some(usesMachineCoordinates)
+        ? { homingNote: HOMING_NOTE }
+        : {}),
     })
   },
 })

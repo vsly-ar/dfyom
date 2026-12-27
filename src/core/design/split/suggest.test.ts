@@ -37,13 +37,13 @@ const suggest = (s: DesignSetup, args: object) =>
   s.d.query('design.split.suggest', { partId: s.partId, ...args }, uiSource())
 
 describe('design.split.suggest (4c)', () => {
-  it('splits the enclosure to fit 200 × 100.1 × 40: one level, two lines, 2 × 2 (the stoutest)', async () => {
+  it('splits the enclosure to fit 208 × 108.1 × 40: one level, two lines, 2 × 2 (the stoutest)', async () => {
     const s = await setup(ENCLOSURE_STOCK, enclosureCommands)
     const id = await addStock(s, {
       ...ENCLOSURE_STOCK,
-      name: 'Block 200 × 100.1 × 40',
-      length: '200',
-      width: '100.1',
+      name: 'Block 208 × 108.1 × 40',
+      length: '208',
+      width: '108.1',
       thickness: '40',
     })
     const r = expectOk(suggest(s, { stockLibraryItemId: id })).value as Suggested
@@ -54,14 +54,14 @@ describe('design.split.suggest (4c)', () => {
       ],
       levels: ['-40 mm'],
       pieces: 8,
-      need: [134.75, 98.5, 40],
+      need: [142.75, 106.5, 40],
     })
     // applied with useStocks: every piece on that board
     const set = (await s.run('design.split.set', {
       partId: s.partId,
       split: { lines: r.lines, levels: r.levels, useStocks: true },
     })) as { pieces: { blank: number[] }[] }
-    expect(set.pieces.map((p) => p.blank)).toEqual(Array(8).fill([200, 100.1, 40]))
+    expect(set.pieces.map((p) => p.blank)).toEqual(Array(8).fill([208, 108.1, 40]))
   })
 
   it('fits the machine travel alone (no stock): the library machine', async () => {
@@ -78,7 +78,7 @@ describe('design.split.suggest (4c)', () => {
 
   it('counts the knob of a keyed line in the male blank', async () => {
     const s = await setup(PANEL_STOCK, panelCommands)
-    const id = await addStock(s, { ...PANEL_STOCK, name: 'Ply 315', length: '315', width: '420' })
+    const id = await addStock(s, { ...PANEL_STOCK, name: 'Ply 323', length: '323', width: '420' })
     const butt = expectOk(suggest(s, { stockLibraryItemId: id })).value as Suggested
     expect(butt.lines).toEqual([{ axis: 'x', at: '305 mm' }])
     await s.run('design.split.set', {

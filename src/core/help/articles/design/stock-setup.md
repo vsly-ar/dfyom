@@ -8,7 +8,7 @@ The stock setup picks the block a part is cut from: a Library stock or the part'
 
 ## In DFYOM
 
-Part setup › **Stock** opens the dialog. The stock is the block you clamp; the part is the area of it you cut the part from, 5 mm in from each side by default. **Part zero** is the part's front-left top corner: X to the right, Y to the back, Z up, so the stock lies between 0 and its thickness below zero.
+Part setup › **Stock** opens the dialog. The stock is the block you clamp; the part is the area of it you cut the part from, 9 mm (0.35″) in from each side by default: room for the outline's slot and a frame that its tabs hold on to. **Part zero** is the part's front-left top corner: X to the right, Y to the back, Z up, so the stock lies between 0 and its thickness below zero.
 
 ## From the Library
 

@@ -10,6 +10,7 @@
 (Units: mm)
 (Tool 1: Flat 6, dia 6 mm, stickout 26 mm)
 (Tool 2: V-bit 90 deg, dia 6 mm, stickout 9 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

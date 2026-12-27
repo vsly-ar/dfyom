@@ -103,7 +103,7 @@ describe('a draft plan takes the part’s current stock on Apply', () => {
     const split = (at: string) =>
       s.run('design.split.set', {
         partId: s.partId,
-        split: { lines: [{ axis: 'x', at }] },
+        split: { lines: [{ axis: 'x', at }], margin: '5' },
         confirm: true,
       })
     await split('300')

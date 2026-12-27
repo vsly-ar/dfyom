@@ -103,6 +103,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1467](backlog/design.md#df1467) · S3 · Design · later · Recreate keeps rows ticked that cut less than 0.1 mm³ into the model
 
+- [DF1472](backlog/design.md#df1472) · S3 · Design · later · The outline mismatch check covers only unturned rectangles
+
+- [DF1474](backlog/design.md#df1474) · S2 · Design · later · A new part on a shared stock starts on top of the first when it does not fit beside it
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -176,6 +180,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1466](backlog/plan.md#df1466) · S3 · Plan · later · A tile mark may fall in the cut slot with a large tool
 
 - [DF1469](backlog/plan.md#df1469) · S2 · Plan · later · The plan knows only the frame of a part it leaves out
+
+- [DF1471](backlog/plan.md#df1471) · S3 · Plan · later · "Part cut free" in Plan has no way to the tabs
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -257,8 +263,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1417](backlog/toolpaths.md#df1417) · S3 · Toolpaths · later · A whole edge a little wider than the V-bit's radius is refused with short flutes
 
-- [DF1426](backlog/toolpaths.md#df1426) · S? · Toolpaths · stage 2a, waits on the user's OK · Offset rings half the tool apart by default (0.5 D in place of 0.4 D)
-
 - [DF1427](backlog/toolpaths.md#df1427) · S? · Toolpaths · stage 2a · Rings wider than half the tool clear rectangles and circles sooner; the default does not know the outline
 
 - [DF1428](backlog/toolpaths.md#df1428) · S? · Toolpaths · stage 2a · Choose the entry by time: a ramp is sooner than the helix in some pockets
@@ -276,8 +280,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
 
 - [DF1464](backlog/toolpaths.md#df1464) · S3 · Toolpaths · later · A sloped facing leaves the ball a deep sliver where a closed side meets the stock's edge
-
-- [DF1465](backlog/toolpaths.md#df1465) · S3 · Toolpaths · alpha 1, check first · A texture on a facing may keep only its contact radius from clamps
 
 - [DF1468](backlog/toolpaths.md#df1468) · S3 · Toolpaths · later · The shank check is slow where many pockets are much deeper than the flutes
 
@@ -322,6 +324,22 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
 
 - [DF1449](backlog/run.md#df1449) · S3 · Run · later · The progress of an operation can go back when the run is held
+
+- [DF1473](backlog/run.md#df1473) · S3 · Run · later · No machine setting for a machine that does not home
+
+- [DF1475](backlog/run.md#df1475) · S3 · Run · alpha 5 · Quick cuts: the fields have no dropdown with adjustments
+
+- [DF1476](backlog/run.md#df1476) · S3 · Run · alpha 5 · The work zero cannot be edited without moving the spindle
+
+- [DF1477](backlog/run.md#df1477) · S3 · Run · alpha 5 · More hotkeys for common Run actions, shown in tooltips
+
+- [DF1478](backlog/run.md#df1478) · S3 · Run · alpha 5 · Positions are sometimes 0.001 off a round value
+
+- [DF1479](backlog/run.md#df1479) · S3 · Run · alpha 5 · Go to: an empty field should mean "stay"
+
+- [DF1480](backlog/run.md#df1480) · S3 · Run · alpha 5 · The last used port is not selected after a refresh
+
+- [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

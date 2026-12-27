@@ -23,7 +23,7 @@ import { operationUpdate, warningList } from './commands'
 import { cutIds } from './cut'
 import { searchCut, type CutChoice, type CutMeasure, type CutSpace } from './cut-search'
 import { evaluateOperation } from './evaluate'
-import { findingKey } from './finding-key'
+import { findingCause } from './finding-key'
 import { planOperationInputs } from './inputs'
 import { checkOnLane } from './lane-check'
 import { awaitMachinedDoc } from './left-out'
@@ -260,7 +260,7 @@ class Trials {
     if (said.isErr()) return out.set('unread', 1)
     const { warnings, dismissed } = said.unwrap()
     for (const w of [...warnings, ...dismissed].filter(counts)) {
-      add(`${w.severity}|${findingKey(w as PlanWarning)}`)
+      add(`${w.severity}|${findingCause(w as PlanWarning)}`)
     }
     return out
   }

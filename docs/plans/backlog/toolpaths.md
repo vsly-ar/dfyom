@@ -176,12 +176,6 @@ Found with DF1412 (2026-12-24), older: a whole edge a little wider than the V-bi
 
 Doc: [edge-chamfers.md](../../modes/edge-chamfers.md#room-in-levels)
 
-### DF1426
-
-Found with DF1155 (2026-12-25): the default stepover of offset rings is 0.4 D without a reason; 0.5 D clears any outline too and the rings are rated as a full slot either way. Built and measured alone, with AD3 fixed, over 28 flat pockets: median −14 % in aluminium (−26 to +1 %), −11 % in hardwood (−19 to +1 %), six rests −16 to 0 % by their roughing pass; it leaves the same surface. Times of the planner's model, not of a machine. Then taken back to 0.4 D (2026-12-26): **waits for the user's OK**, who has proven only some aluminium parameters. The switch is `RING_STEPOVER` in `core/plan/feeds.ts` and the goldens. An entered stepover and **Optimize** may use it today
-
-Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426)
-
 ### DF1427
 
 Found with DF1155 (2026-12-25): offset rings wider than half the tool still clear plain rectangles (0.65 D) and circles (0.8 D): 11–26 % sooner than 0.5 D in three of five rectangles, 10–38 % in circles, at the same rating (planner model, measured 2026-12-25). The default stepover does not know the outline yet; **Optimize** finds them
@@ -231,12 +225,6 @@ Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 ### DF1464
 
 Found with DF1455 (2026-12-26): 6.3 mm deep, about 0.8 mm wide (width calculated), from the round corner of the clearing.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
-### DF1465
-
-Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 

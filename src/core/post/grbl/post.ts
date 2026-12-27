@@ -272,6 +272,8 @@ class Writer {
   private readonly blockOf: number[] = []
   private readonly roleOf: number[] = []
   private at = -1
+  /** The line the header's `Generator:` comment is on: what the whole program needs goes before it. */
+  private headerEnd = 0
   /**
    * DF831: the program's spindle never starts (a setup that mills nothing, the laser after its
    * zeroing tool): no stop says to stop it.
@@ -297,6 +299,7 @@ class Writer {
     })
     this.at = -1
     this.footer()
+    this.homingComment()
     for (const [k, l] of this.lines.entries())
       if (l.length > MAX_LINE_BYTES)
         this.issues.push({
@@ -314,6 +317,18 @@ class Writer {
       block: Int32Array.from(this.blockOf),
       role: Uint8Array.from(this.roleOf),
     })
+  }
+
+  /**
+   * SF1: a program that lifts in machine coordinates (`G53`, the stops) says in its header that it
+   * needs a homed machine: on another, `G53 G0 Z…` can go down into the stock. DFYOM's sender runs
+   * homed only (docs/architecture/grbl.md#tool-change-position-hardening-df169).
+   */
+  private homingComment(): void {
+    if (!this.lines.some(usesMachineCoordinates)) return
+    this.lines.splice(this.headerEnd, 0, commentLine(HOME_FIRST_TEXT))
+    this.blockOf.splice(this.headerEnd, 0, -1)
+    this.roleOf.splice(this.headerEnd, 0, NO_ROLE)
   }
 
   // ── Sections ──────────────────────────────────────────────────────────────────────────
@@ -376,6 +391,7 @@ class Writer {
     } else if (this.zeroOnly) this.comment('Laser only: zero Z with T1, the spindle stays off')
     if (p.airPass !== undefined)
       this.comment(`AIR PASS: spindle off, Z raised ${this.coord(p.airPass.lift)} ${p.units}`)
+    this.headerEnd = this.lines.length
     this.comment(`Generator: ${this.opts.generator}`)
     this.modes()
     // a laser file starts where its work does: the module may hang below the tool's tip, so the
@@ -1101,6 +1117,12 @@ class Writer {
 /** DF996: the up face on a pause, named while a faced surface lies beside it; else undefined. */
 const stockTopName = ({ stockTop }: ProgramZRef): string | undefined =>
   stockTop === undefined ? undefined : stockTop.uncut === true ? 'uncut stock top' : 'stock top'
+
+/** SF1: the header's line of a program with a `G53` lift. */
+export const HOME_FIRST_TEXT = 'Home the machine first: the stops lift in machine coordinates'
+
+/** Whether a program line moves in machine coordinates. */
+export const usesMachineCoordinates = (line: string): boolean => line.startsWith('G53 ')
 
 /** The shortest rest of a tool's name on an `M0` line that still names its surface (bytes). */
 const MIN_NAME = 6

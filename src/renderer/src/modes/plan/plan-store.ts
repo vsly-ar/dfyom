@@ -213,6 +213,8 @@ export interface PlanExportResult {
   readonly regenerated: readonly string[]
   /** DF64: present when links run low (minimum retraction): the air-pass advice. */
   readonly linksNote?: string
+  /** SF1: present when the stops lift in machine coordinates: the machine must be homed. */
+  readonly homingNote?: string
   /** DF234 LZ6: the laser's own file, and what a person sends by hand before and after it. */
   readonly laserFile?: {
     readonly filePath: string

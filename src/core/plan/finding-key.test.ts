@@ -1,7 +1,16 @@
 // DF1403: the places of a dismissed finding. Doc: docs/conventions/ui.md#warnings-and-dfm
 import { describe, expect, it } from 'vitest'
 import type { PlanWarning } from './checks'
-import { findingKey, findingScope, placeToken, restored, splitDismissed } from './finding-key'
+import {
+  dismissible,
+  findingCause,
+  findingKey,
+  findingScope,
+  placeToken,
+  restored,
+  scopedParams,
+  splitDismissed,
+} from './finding-key'
 import { standingFinding } from './standing-material'
 
 const finding = (places: string[]): PlanWarning => ({
@@ -57,6 +66,8 @@ describe('the places of a finding', () => {
     const keys = [findingKey(found([a!]))]
     expect(isActive(found([a!]), keys)).toBe(false)
     expect(isActive(found([a!], 1.8), keys)).toBe(false)
+    // SF3: far higher is another finding
+    expect(isActive(found([a!], 8), keys)).toBe(true)
     expect(isActive(found([b!]), keys)).toBe(true)
     expect(isActive(found([a!, b!]), keys)).toBe(true)
   })
@@ -80,5 +91,63 @@ describe('the places of a finding', () => {
     expect(isActive(finding(places(500)), [key])).toBe(false)
     expect(isActive(finding(places(501)), [key])).toBe(true)
     expect(restored([key], [key])).toEqual([])
+  })
+})
+
+describe('SF3: the deciding values of a finding', () => {
+  const power = (cuttingPower: number, more: PlanWarning['params'] = {}): PlanWarning => ({
+    code: 'feeds.powerExceeded',
+    rule: 'feeds.powerExceeded',
+    severity: 'warning',
+    message: '',
+    planOperationId: 'op1',
+    field: 'stepdown',
+    params: { cuttingPower, availablePower: 238, ...more },
+  })
+
+  it('another value brings it back, a rounding error or another place does not', () => {
+    const keys = [findingKey(power(250))]
+    expect(isActive(power(250), keys)).toBe(false)
+    expect(isActive(power(250 + 1e-9), keys)).toBe(false)
+    expect(isActive(power(250 - 1e-9), keys)).toBe(false)
+    expect(isActive(power(250, { x: 4, y: 7, setupId: '' }), keys)).toBe(false)
+    expect(isActive(power(420), keys)).toBe(true)
+    // a key without values, from before
+    expect(isActive(power(250), ['feeds.powerExceeded|feeds.powerExceeded|op1|stepdown|'])).toBe(
+      true,
+    )
+    expect(restored(keys, keys)).toEqual([])
+  })
+
+  it('params.scope completes the key an agent builds; the cause has no values', () => {
+    const w = power(250)
+    const scope = scopedParams(w)['scope']
+    expect(findingKey(w)).toBe(`feeds.powerExceeded|feeds.powerExceeded|op1|stepdown||${scope}`)
+    expect(findingKey({ ...w, params: scopedParams(w) })).toBe(findingKey(w))
+    expect(findingCause({ ...w, params: scopedParams(w) })).toBe(findingCause(power(900)))
+  })
+
+  it('advice on time stays dismissed as its estimates move', () => {
+    const tip = (seconds: number): PlanWarning => ({
+      code: 'plan.roughSuggestion',
+      rule: 'faster',
+      severity: 'info',
+      message: '',
+      planOperationId: 'op1',
+      params: { seconds },
+    })
+    expect(isActive(tip(900), [findingKey(tip(300))])).toBe(false)
+  })
+
+  it('a changed stock cannot be dismissed, whatever the plan has stored', () => {
+    const stock: PlanWarning = {
+      code: 'plan.stockChanged',
+      rule: 'stockSize',
+      severity: 'warning',
+      message: '',
+      params: { planThickness: 12, designThickness: 30 },
+    }
+    expect(dismissible(stock)).toBe(false)
+    expect(isActive(stock, ['plan.stockChanged|stockSize|||', findingKey(stock)])).toBe(true)
   })
 })

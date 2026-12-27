@@ -13,11 +13,8 @@
 // Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/modes/reference-model.md#stock-to-model,
 // docs/conventions/ui.md#import-files-v06-im9
 import { useRef, useState } from 'react'
-import {
-  centredFit,
-  MODEL_MARGIN_NO_TOOL_MM,
-  stockForModel,
-} from '../../../../core/design/model-stock'
+import { centredFit, stockForModel } from '../../../../core/design/model-stock'
+import { outlineMargin } from '../../../../core/design/outline-margin'
 import {
   orientedSize,
   ORIENTATIONS,
@@ -326,7 +323,7 @@ export function useModelImport(part: DesignPart): {
           bodies: v.bodies ?? [],
           stl: !isStepFile(path),
           fresh,
-          margin: v.margin ?? MODEL_MARGIN_NO_TOOL_MM,
+          margin: v.margin ?? outlineMargin(part.units),
           // a fresh part's stock says nothing about the file's unit
           unit: fresh ? 'mm' : (v.sourceUnit ?? 'mm'),
           stock: stockSizeOf(part),

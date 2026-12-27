@@ -14,6 +14,7 @@ import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { SingleRequest as GeneratorRequest } from '../toolpath/request'
 import type { TravelFit } from './export'
+import { HOME_FIRST_TEXT } from './grbl/post'
 import {
   exportPlan,
   programGenerator,
@@ -72,6 +73,7 @@ type Result = Omit<PlanExport, 'program' | 'lines' | 'text'> & {
   filePath: string
   lines: number
   softLimitNote?: string
+  homingNote?: string
   travelFit: TravelFit[]
 }
 
@@ -155,6 +157,9 @@ describe('plan.export', () => {
     // DF58: without the check the result says how to check
     expect(r.softLimitNote).toBe(SOFT_LIMIT_NOTE)
     expect(r.softLimitNote).toContain('run.job.check')
+    // SF1: its tool changes lift with G53: the file and the result say to home the machine first
+    expect(r.homingNote).toContain('Home the machine')
+    expect(t.written[0]!.text).toContain(`(${HOME_FIRST_TEXT})\n(Generator: `)
     expect(Array.isArray(r.warnings)).toBe(true)
     expect(r.stats.cutLength).toBeGreaterThan(0)
     expect(r.stats.toolChanges).toBeGreaterThan(0)
