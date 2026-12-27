@@ -208,6 +208,7 @@ import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
 import { rawTopFindings } from './raw-top'
 import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
+import { regionOrderFindings } from './region-order'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
 import { slowAdaptiveFindings } from './slow-adaptive'
@@ -3924,6 +3925,10 @@ export const warningList = defineQuery({
           ),
           // DF1279: an adaptive pass over twice as slow as the plain ones, as generated beside it
           ...slowAdaptiveFindings(inputs, (i) =>
+            cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
+          ),
+          // TP5: separate regions cut level by level, slower than one after the other
+          ...regionOrderFindings(inputs, (i) =>
             cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
           ),
           ...roughSuggestionFindings(doc, args.planId, {

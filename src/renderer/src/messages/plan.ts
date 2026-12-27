@@ -2657,6 +2657,8 @@ export const planMessages = {
       adaptive: 'Use adaptive clearing',
       /** DF1279 */
       plain: 'Use offset clearing',
+      /** TP5 */
+      region: 'Cut by region',
       plainTip: (stepdown: string) => `Stepdown ${stepdown}, full-width slots`,
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
@@ -3291,6 +3293,12 @@ export function findingText(
             : ` Adaptive cuts at most ${own}; offset passes cut slots ${slots}.`
         return `Adaptive clearing takes ${formatDuration(now)} here, offset passes ${formatDuration(plain)}.${loads} Adaptive keeps the load even; offset is quicker.`
       }
+      // TP5: both times as generated, and what the slower order is for
+      if (w.rule === 'regionFaster') {
+        const [now, other] = [p['before'], p['seconds']]
+        if (typeof now !== 'number' || typeof other !== 'number') return sentence(message)
+        return `Each level across all regions takes ${formatDuration(now)}, each region to its floor ${formatDuration(other)}. By depth loads the walls between them less; here they are thick for their height.`
+      }
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -3444,6 +3452,8 @@ export const FINDING_TITLES: Readonly<
       pairSlower: 'Plain cut is faster',
       // DF1162: offset rings, slower than adaptive clearing when generated
       slopeAdaptive: 'Adaptive clearing is faster',
+      // TP5: separate regions, slower level by level when generated
+      regionFaster: 'By region is faster',
       // DF1143: an entered stepdown, over twice as slow as the automatic one
       slowStepdown: 'Slow stepdown',
       // DF1279: adaptive over twice as slow as the offset passes
@@ -3871,6 +3881,13 @@ export function findingTitle(w: PlanWarning): string {
         typeof p['seconds'] === 'number'
       )
         return `Adaptive: ${formatDuration(p['before'])}, offset ${formatDuration(p['seconds'])}`
+      // TP5: both are generated times
+      if (
+        w.rule === 'regionFaster' &&
+        typeof p['before'] === 'number' &&
+        typeof p['seconds'] === 'number'
+      )
+        return `By depth: ${formatDuration(p['before'])}, by region ${formatDuration(p['seconds'])}`
       if (axis !== undefined && (w.rule === 'travel' || w.rule === 'workArea'))
         return `Past the ${axis} ${w.rule === 'travel' ? 'travel' : 'work area'}`
       if (axis !== undefined && w.rule === 'outsideReach') return `Cut past the ${axis} reach`

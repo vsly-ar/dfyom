@@ -364,6 +364,20 @@ describe('plan findings of one cause (DF300)', () => {
         { planOperationId: 'op4', passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
       ],
     })
+    // TP5: separate regions cut level by level, faster one after the other
+    const region = {
+      ...pair,
+      rule: 'regionFaster',
+      field: 'order',
+      message: 'slow',
+      params: { seconds: 240, before: 372 },
+    }
+    expect(findingTitle(region)).toBe('By depth: 6 min 12 s, by region 4 min')
+    expect(findingFix(region, [], 'mm')).toEqual({
+      label: 'Cut by region',
+      kind: 'region',
+      edits: [{ planOperationId: 'op4', passes: [{ type: 'clear', params: { order: 'region' } }] }],
+    })
     // DF1279: adaptive much slower than the offset passes, back on the pass that has it
     const plain = {
       ...pair,

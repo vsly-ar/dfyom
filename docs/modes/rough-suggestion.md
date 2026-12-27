@@ -63,10 +63,22 @@ No new tool and no new argument: `plan.warning.list` carries the finding with th
 | A tool the user does not have at hand                 | Only a suggestion: nothing is added without the click, and only library tools are offered                                                                        |
 | A suggested time that the real run does not meet      | The shown time is a generated toolpath's, timed by the same planner model as the plan; after Add the operation regenerates to the same moves                     |
 
+## Region by region (TP5)
+
+Built 2026-12-27: `core/plan/region-order.ts`. A pocket of several separate regions (a pattern's cells, letters) is cut level by level over all of them, because that spares [the walls between them](pattern-presets.md#dfm-heatsinks-in-aluminium). The [`region` order](../plans/proposal-plan-workbench.md#implementation-pw13) travels and lifts less. The plan now says what the default costs:
+
+- **Trial:** `plan.toolpath.generate` ends with the operation generated once more with its clearing pass set to `region`, everything else as it is (label "Cuts compared"; at most 6 per job, the longest first). What it gave is kept with the toolpath, so an edit only looks it up.
+- **Finding** `plan.check` `regionFaster` (info), when `region` saves at least **30 s and 10 %** of the generated time. **Cut by region** sets it on the pass, one undo step.
+- **Walls before time.** By region, a cutter works at full depth beside a wall that already stands free on its other side. So nothing is offered unless every wall between two regions is at least a quarter as thick as it is high (`REGION_WALL_RATIO`): half of the 1:8 of `dfm.patternTallWeb`, one limit for all materials like that one. Measured by growing the regions by half that thickness: none may meet.
+- **Holding before time.** Nothing is offered for through cells (no floor holds the walls), after a roughing (its walls stand free already), for a sloped floor, a copy of a tile, or a pass shared by several operations (the order is the whole pass's). A profile's loops keep their order: it has no such setting.
+- **The default stays by depth**, also where the walls are thick: no cut on the machine backs another default yet, and it would change the toolpaths of existing plans.
+
+Measured on a honeycomb of 12 mm cells 3 mm apart (80 × 50 mm, aluminium, Ø6 mm): 4 mm deep in 0.25 mm levels 1618 → 1453 s (10 %), 8 mm deep 3270 → 2854 s (13 %); in 1 mm levels 558 → 525 s (6 %, not offered). The more levels, the more it saves.
+
 ## Known issues
 
 None open. Fixed 2026-12-17: a preset's feed was a rated feed, not a cap (feed by engagement raised a 500 mm/min preset to 750): a library tool's max feed now holds every feed, the trial times included ([feeds-speeds.md § Tool max feed](../architecture/feeds-speeds.md#tool-max-feed-hardening-df860), DF860); a roughing pass no longer shows the finishing-feed "Tool rubs" (DF861), and its feed findings' fixes edit the rough pass (DF862), [roughing.md § Feeds](roughing.md#feeds).
 
 ## Tests
 
-`src/core/plan/rough-suggestion.test.ts`: the measured cavity (92 × 62 × 21 mm, R 2 corners, ABS, the 3020 router at 3000/3000/1000 mm/min, the research library of [2026-12-14](../plans/proposal-fits-and-repeats.md#2-tool-choice-by-time)): the Flat 1/8 long alone, the note with the 1/4" and its generated time, Add, and the plan's time after it at most 950 s and equal to the suggested; a 1/4" with a 500 mm/min max feed (DF860) ranks by and cuts at no more than it; no note under 3 minutes or for a library with only 1/8" tools; a changed plan shows no note until generated again. `src/renderer/src/modes/plan/finding-causes.test.tsx`: the Add roughing fix. `e2e/rough-suggestion.e2e.ts`: the note and Add in the app (hidden windows).
+`src/core/plan/region-order.test.ts`: region by region (TP5). `src/core/plan/rough-suggestion.test.ts`: the measured cavity (92 × 62 × 21 mm, R 2 corners, ABS, the 3020 router at 3000/3000/1000 mm/min, the research library of [2026-12-14](../plans/proposal-fits-and-repeats.md#2-tool-choice-by-time)): the Flat 1/8 long alone, the note with the 1/4" and its generated time, Add, and the plan's time after it at most 950 s and equal to the suggested; a 1/4" with a 500 mm/min max feed (DF860) ranks by and cuts at no more than it; no note under 3 minutes or for a library with only 1/8" tools; a changed plan shows no note until generated again. `src/renderer/src/modes/plan/finding-causes.test.tsx`: the Add roughing fix. `e2e/rough-suggestion.e2e.ts`: the note and Add in the app (hidden windows).
