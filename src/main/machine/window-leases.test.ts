@@ -1,13 +1,13 @@
 // The leases of held jogs by window. Spec: docs/modes/run-machine.md#a-hold-is-leased-df1514
 import { describe, expect, it } from 'vitest'
-import type { JogLeaseStep } from '../../core/run/host/jog-leases'
+import type { JogHoldBy, JogLeaseStep } from '../../core/run/host/jog-leases'
 import { fail, Ok } from '../../shared/result'
 import { createWindowLeases, windowLease } from './window-leases'
 
 function harness() {
-  const sent: [string, JogLeaseStep][] = []
-  const leases = createWindowLeases((lease, step) => {
-    sent.push([lease, step])
+  const sent: [string, JogLeaseStep, JogHoldBy?][] = []
+  const leases = createWindowLeases((lease, step, by) => {
+    sent.push(by === undefined ? [lease, step] : [lease, step, by])
     return Promise.resolve(Ok(step !== 'end'))
   })
   return { sent, leases }
@@ -22,6 +22,13 @@ describe('window leases (DF1514)', () => {
     leases.gone(1)
     leases.gone(1)
     expect(sent).toEqual([['1:x', 'end']])
+  })
+
+  it('says what holds the jog; a kind it does not know is not passed on (DF1513)', async () => {
+    const { sent, leases } = harness()
+    for (const by of ['pointer', 'key', 'pen', undefined, { by: 'pointer' }])
+      await leases.step(1, 'x', 'start', by)
+    expect(sent.map((s) => s[2])).toEqual(['pointer', 'key', undefined, undefined, undefined])
   })
 
   it('a hold already released is not ended again', async () => {

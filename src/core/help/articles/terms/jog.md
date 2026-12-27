@@ -14,7 +14,7 @@ A held jog also stops when the window loses the focus, closes or stops respondin
 
 ## Keys
 
-The jog keys (Settings) move the machine from the keyboard: W A S D with Space (up) and Q (down), the arrow keys, or gSender's keys. No key jogs while Shift is held. Each pad button's tooltip shows its key.
+The jog keys (Settings) move the machine from the keyboard: W A S D with Space (up) and Q (down), the arrow keys, or gSender's keys. A key held for 3 s stops by itself; release it and press again to go on. No key jogs while Shift is held. Each pad button's tooltip shows its key.
 
 ## Workholding guard
 

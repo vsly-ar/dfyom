@@ -9,7 +9,7 @@ import { parseWith } from '../../../shared/parse'
 import { FakeTimers } from '../clock.fixture'
 import { loopbackSerialPorts, type LoopbackOptions } from '../grbl/loopback.fixture'
 import { runMachineHost } from './host'
-import { JOG_LEASE_MS } from './jog-leases'
+import { JOG_KEY_HOLD_MS, JOG_LEASE_MS, JOG_RENEW_MS } from './jog-leases'
 import { HostMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
 const PATH = '/dev/cu.usbmodem1101'
@@ -277,12 +277,14 @@ describe('machine host: serial target (loopback)', () => {
       expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
       const port = h.ports.opened[0]!
       const cancels = () => port.written.filter((b) => b === CANCEL).length
-      const lease = (step: string, id = '1:a') =>
-        h.request({ type: 'jogLease', lease: id, step }).then(expectOk)
-      const hold = (id = '1:a') =>
+      const lease = (step: string, id = '1:a', by?: string) =>
+        h
+          .request({ type: 'jogLease', lease: id, step, ...(by === undefined ? {} : { by }) })
+          .then(expectOk)
+      const hold = (id = '1:a', by = [-1, 0, 0]) =>
         h.request({
           type: 'machine',
-          action: { kind: 'jog', by: [-1, 0, 0], feed: 600, continuous: true, lease: id },
+          action: { kind: 'jog', by, feed: 600, continuous: true, lease: id },
         })
       const state = () => h.of('status').at(-1)?.status.state
       return { ...h, port, cancels, lease, hold, state }
@@ -304,7 +306,7 @@ describe('machine host: serial target (loopback)', () => {
 
     it('a slow but living window keeps it; its release or end cancels at once', async () => {
       const h = await homed()
-      await h.lease('start')
+      await h.lease('start', '1:a', 'pointer')
       expectOk(await h.hold())
       for (let i = 0; i < 6; i++) {
         const next = h.w.t + JOG_LEASE_MS - 200
@@ -353,6 +355,36 @@ describe('machine host: serial target (loopback)', () => {
       await sent
       expect(h.cancels()).toBe(2)
       expect(await h.pump(() => h.state() === 'Idle', 5_000)).toBe(true)
+    })
+
+    it('held by key, or by it does not say what: cancelled after 3 s on each axis, renewed or not (DF1513)', async () => {
+      const h = await homed()
+      const holds: [string, number[], string?][] = [
+        ['1:a', [-1, 0, 0], 'key'],
+        ['1:b', [0, -1, 0], 'key'],
+        ['1:c', [0, 0, -1]],
+      ]
+      for (const [i, [id, by, held]] of holds.entries()) {
+        await h.lease('start', id, held)
+        const t0 = h.w.t
+        expectOk(await h.hold(id, by))
+        let state: unknown = true
+        while (h.w.t - t0 < JOG_KEY_HOLD_MS + 500 && state === true) {
+          expect(h.cancels()).toBe(i)
+          const next = h.w.t + JOG_RENEW_MS
+          await h.pump(() => h.w.t >= next || h.cancels() > i)
+          state = await h.lease('renew', id)
+        }
+        expect(state).toBe('limit')
+        expect(h.cancels()).toBe(i + 1)
+        expect(Math.abs(h.w.t - t0 - JOG_KEY_HOLD_MS)).toBeLessThanOrEqual(100)
+        expect(await h.pump(() => h.state() === 'Idle', 5_000)).toBe(true)
+        // the key still down: neither the hold nor its lease starts again
+        await h.lease('start', id, held)
+        expectErrCode(await h.hold(id, by), 'op.aborted')
+        await h.lease('end', id)
+      }
+      expect(h.cancels()).toBe(3)
     })
 
     it('a jog without a lease runs to its end', async () => {

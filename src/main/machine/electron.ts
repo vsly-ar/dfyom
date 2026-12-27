@@ -20,6 +20,7 @@ import {
   RUN_SIM_TILES_IPC_CHANNEL,
   RUN_STATUS_IPC_CHANNEL,
 } from '../../shared/preload-api'
+import type { JogLeaseState } from '../../core/run/host/jog-leases'
 import { createWindowLeases } from './window-leases'
 
 /** Forks `entryPath` (the bundled utility.ts) per connection. */
@@ -123,23 +124,26 @@ export function registerJogLeaseIpc(
   machine: Pick<MachineClient, 'jogLease'>,
   isWindow: (webContentsId: number) => boolean,
 ): void {
-  const leases = createWindowLeases((lease, step) => machine.jogLease(lease, step))
+  const leases = createWindowLeases((lease, step, by) => machine.jogLease(lease, step, by))
   const watched = new WeakSet<WebContents>()
-  ipcMain.handle(IPC.runJogLease, (event, id: unknown, step: unknown): Promise<boolean | null> => {
-    const { sender } = event
-    if (!isWindow(sender.id)) return Promise.resolve(null)
-    if (!watched.has(sender)) {
-      watched.add(sender)
-      const contentsId = sender.id
-      const gone = () => leases.gone(contentsId)
-      sender.on('render-process-gone', gone)
-      sender.on('destroyed', gone)
-      sender.on('did-start-navigation', (details) => {
-        if (details.isMainFrame && !details.isSameDocument) gone()
-      })
-    }
-    return leases.step(sender.id, id, step)
-  })
+  ipcMain.handle(
+    IPC.runJogLease,
+    (event, id: unknown, step: unknown, by: unknown): Promise<JogLeaseState | null> => {
+      const { sender } = event
+      if (!isWindow(sender.id)) return Promise.resolve(null)
+      if (!watched.has(sender)) {
+        watched.add(sender)
+        const contentsId = sender.id
+        const gone = () => leases.gone(contentsId)
+        sender.on('render-process-gone', gone)
+        sender.on('destroyed', gone)
+        sender.on('did-start-navigation', (details) => {
+          if (details.isMainFrame && !details.isSameDocument) gone()
+        })
+      }
+      return leases.step(sender.id, id, step, by)
+    },
+  )
 }
 
 /**

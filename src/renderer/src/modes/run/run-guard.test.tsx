@@ -90,7 +90,7 @@ async function renderGuard(withItems = true) {
   push({ ...OPEN, homed: true, workZero: [...G54], envelope: structuredClone(envelope) as never })
   act(() => run().getState().setJogStep(10))
   const aligns = () => bridge.calls.filter((c) => c.name === 'run.align.goto').map((c) => c.args)
-  return { ...r, handle: bridge.handle, s, push, at, run, jogs, aligns, nav }
+  return { ...r, bridge, handle: bridge.handle, s, push, at, run, jogs, aligns, nav }
 }
 
 type T = Awaited<ReturnType<typeof renderGuard>>
@@ -207,6 +207,20 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     await t.user.click(jogButton(t, 'Jog X+'))
     await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
     expect(t.jogs()).toHaveLength(1)
+  })
+
+  it('a hold by key at its limit keeps the notice of the clamp it stopped before (DF1513)', async () => {
+    const t = await renderGuard()
+    const c = await clamp(t)
+    t.at([c.minX - 20, c.midY, 5])
+    await waitFor(() => expect(notice(t)).not.toBeNull())
+    await act(() => t.run().getState().jogHoldStart('x', 1, 2000, 'key'))
+    const sent = t.jogs()[0] as { to: number[] }
+    t.push({ state: 'Idle', mpos: [sent.to[0]!, sent.to[1]!, sent.to[2]!] })
+    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Stopped 2 mm from/))
+    t.bridge.setJogLease('limit')
+    await waitFor(() => expect(t.bridge.jogLeases.at(-1)?.step).toBe('end'))
+    expect(notice(t)).toHaveTextContent(/^Stopped 2 mm from/)
   })
 
   it('right after a jog cancel an Idle report is not trusted until the settle time (DF428)', async () => {

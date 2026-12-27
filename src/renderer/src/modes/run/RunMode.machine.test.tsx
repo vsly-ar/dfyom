@@ -3,10 +3,11 @@
 // bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of the
 // RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { CallReply } from '../../../../shared/preload-api'
 import { expectNoAxeViolations } from '../../test/render'
+import { runStoreOf } from './run-store'
 import {
   ok,
   renderRun,
@@ -197,6 +198,71 @@ describe('Run mode', () => {
     await t.user.keyboard('d')
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
     expect(told()).toBeNull()
+  })
+
+  it('says what holds the jog: a key or the pointer, also on a pad button (DF1513)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const starts = () => t.bridge.jogLeases.filter((l) => l.step === 'start').map((l) => l.by)
+    const xPlus = within(t.nav()).getByRole('button', { name: 'Jog X+' })
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(starts()).toEqual(['key']))
+    await t.user.keyboard('{/d}')
+    await t.user.pointer({ keys: '[MouseLeft>]', target: xPlus })
+    await waitFor(() => expect(starts()).toEqual(['key', 'pointer']))
+    await t.user.pointer({ keys: '[/MouseLeft]', target: xPlus })
+    act(() => xPlus.focus())
+    await t.user.keyboard('{Enter>}')
+    await waitFor(() => expect(starts()).toEqual(['key', 'pointer', 'key']))
+    await t.user.keyboard('{/Enter}')
+  })
+
+  it('a hold by key at its limit: told, and only a new press jogs, not key repeat or a second key (DF1513)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const told = () => within(t.nav()).queryByText('Stopped: key held for 3 s')
+    const jogs = () => t.callsOf('run.machine.jog')
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(jogs()).toHaveLength(1))
+    // a second key and another feed while it holds: the same jog, the same hold
+    await t.user.keyboard('{w>}')
+    act(() => runStoreOf(t.bridge).getState().setJogFeed(700))
+    await act(() => new Promise((r) => setTimeout(r, 400)))
+    expect(jogs()).toHaveLength(1)
+    expect(t.bridge.jogLeases.filter((l) => l.step === 'start')).toHaveLength(1)
+    t.bridge.setJogLease('limit')
+    await waitFor(() => expect(told()).toBeInTheDocument(), { timeout: 3000 })
+    t.bridge.setJogLease(undefined)
+    // both still down and repeating, flagged as a repeat or (some keyboards) not
+    for (const repeat of [true, true, false])
+      act(() => {
+        for (const [key, code] of [
+          ['d', 'KeyD'],
+          ['w', 'KeyW'],
+        ] as const)
+          fireEvent.keyDown(document.body, { key, code, repeat })
+      })
+    await act(() => new Promise((r) => setTimeout(r, 400)))
+    expect(jogs()).toHaveLength(1)
+    await t.user.keyboard('{/d}{/w}')
+    expect(jogs()).toHaveLength(1)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(jogs()).toHaveLength(2))
+    expect(jogs()[1]).toMatchObject({ continuous: true })
+    expect(told()).toBeNull()
+    await t.user.keyboard('{/d}')
+  })
+
+  it('released as the limit ends it: no notice (DF1513)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    t.bridge.setJogLease('limit')
+    await t.user.keyboard('{/d}')
+    await waitFor(() => expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1))
+    await act(() => new Promise((r) => setTimeout(r, 400)))
+    expect(within(t.nav()).queryByText('Stopped: key held for 3 s')).toBeNull()
   })
 
   it('a held jog that was never sent: told only when its lease was over, not after a stop (DF1514)', async () => {
