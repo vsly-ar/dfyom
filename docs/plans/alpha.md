@@ -46,6 +46,8 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 
 **Done when:** each item has a test that failed before the fix; exported programs of a fixed set of projects are replayed against the design; a second agent repeats the walks for Run, slopes and splitting.
 
+**Closing check 2026-12-26:** no exported program of 13 projects and 25 slope variants cut into its part or went through stock in rapid. Still open before the stage counts as done: DF1482 to DF1486.
+
 ## Stage 2 · Worth having in DFYSM
 
 - Run: hard limit text (UXR6), reason for a disabled Start (UXR8), continue after a restart (UXR12), Home visible (UXR7, DF922), quick-cut feeds (UXR13), pre-flight facts (SF8, SF9).

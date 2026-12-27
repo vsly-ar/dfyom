@@ -114,6 +114,18 @@ User 2026-12-26 (Telegram, "for later, not important right now"). After an edit 
 
 Doc: [run-machine.md § Library machine differs](../../modes/run-machine.md#library-machine-differs-df264), [run-grbl-settings.md](../../modes/run-grbl-settings.md)
 
+### DF1483
+
+Found by the closing check of alpha stage 1 (2026-12-26). With a spindle set by hand, the "Set spindle to N rpm" pause after a tool change shows as "Held (machine button)" without its text, and Resume cuts at whatever speed the dial has. `awayFrom` compares the position with the last X/Y of the program, but after the touch-off only Z has moved. In the installed 0.6.209 too (since DF683, 2026-12-13).
+
+Doc: [run.md § A pause that meets a program pause](../../modes/run.md#a-pause-that-meets-a-program-pause-df683)
+
+### DF1484
+
+Found by the closing check of alpha stage 1 (2026-12-26). Start setup 1, stop midway, choose setup 2 in the navigator, Start run: the ordinary dialog opens with Start enabled and the zero of setup 1. The question of UXR3 comes only after a finished setup. A restart of the app between the setups may do the same; not tried.
+
+Doc: [run.md](../../modes/run.md)
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

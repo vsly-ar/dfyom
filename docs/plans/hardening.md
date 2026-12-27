@@ -107,6 +107,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1474](backlog/design.md#df1474) · S2 · Design · later · A new part on a shared stock starts on top of the first when it does not fit beside it
 
+- [DF1486](backlog/design.md#df1486) · S2 · Design · alpha 1 · A split with a thin or no frame round its pieces is not reported in the split
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -285,6 +287,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1470](backlog/toolpaths.md#df1470) · S3 · Toolpaths · later · Report the near-touch defect of the 2D library upstream
 
+- [DF1482](backlog/toolpaths.md#df1482) · S1 · Toolpaths · alpha 1 · A turned or named-shape facing switches the overcut check off
+
+- [DF1485](backlog/toolpaths.md#df1485) · S2 · Toolpaths · alpha 1 · The valley of two slopes: the bite at its open ends is not reported
+
+- [DF1487](backlog/toolpaths.md#df1487) · S3 · Toolpaths · alpha 1 · "Stepover clamped to 0 mm" on a sloped pocket
+
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
 - [KI2](backlog/toolpaths.md#ki2) · S? · Toolpaths · later · `dwell` strategy for plunged chamfers
@@ -340,6 +348,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1480](backlog/run.md#df1480) · S3 · Run · alpha 5 · The last used port is not selected after a refresh
 
 - [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
+
+- [DF1483](backlog/run.md#df1483) · S1 · Run · alpha 1 · After a tool change away from the program's X/Y, the prompt of the next M0 is lost
+
+- [DF1484](backlog/run.md#df1484) · S2 · Run · alpha 1 · A second setup can start on the zero of the first without the question
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
