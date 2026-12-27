@@ -26,17 +26,17 @@ Checked 2026-12-23 at 66e01be0 by running small SVGs through `design.shape.impor
 
 ### Where it stops
 
-| Drawing                                      | What happens                                                                                                                                                              |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Logo of several top-level elements           | Falls apart into shapes, each placed on its own; the user works out the offsets                                                                                           |
-| Line art with more than 50 open strokes      | Refused: a Line takes 50 paths, a pattern 50 shapes, a mark one. 60 strokes gave 60 shapes and no single operation for them                                               |
+| Drawing                                      | What happens                                                                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Logo of several top-level elements           | Falls apart into shapes, each placed on its own; the user works out the offsets                                                           |
+| Line art with more than 50 open strokes      | Refused: a Line takes 50 paths, a pattern 50 shapes, a mark one. 60 strokes gave 60 shapes and no single operation for them               |
 | Two overlapping fills in one group           | The overlap becomes a **hole** (even-odd between elements, right for CAM drawings, wrong for artwork); the import report says so (DF1265) |
-| Fill or no fill                              | Ignored: a closed path is an area even with `fill="none"`. Stroke width and dashes are ignored too, without a word in the report                                          |
-| Colours                                      | Become a depth level only; colours are not stored and cannot pick an operation                                                                                            |
-| `<style>` classes (Illustrator)              | Ignored with a warning; an element hidden by a class is imported ([DF1266](hardening.md#open-items))                                                                      |
-| `<use>`, `<text>`, `<image>`, nested `<svg>` | Skipped and counted. A file with only text is refused as empty                                                                                                            |
-| Clip paths and masks                         | Ignored with a warning                                                                                                                                                    |
-| More than 1,000 loops in one group           | Refused (`svgLimit`)                                                                                                                                                      |
+| Fill or no fill                              | Ignored: a closed path is an area even with `fill="none"`. Stroke width and dashes are ignored too, without a word in the report          |
+| Colours                                      | Become a depth level only; colours are not stored and cannot pick an operation                                                            |
+| `<style>` classes (Illustrator)              | Ignored with a warning; an element hidden by a class is imported ([DF1266](hardening.md#open-items))                                      |
+| `<use>`, `<text>`, `<image>`, nested `<svg>` | Skipped and counted. A file with only text is refused as empty                                                                            |
+| Clip paths and masks                         | Ignored with a warning                                                                                                                    |
+| More than 1,000 loops in one group           | Refused (`svgLimit`)                                                                                                                      |
 
 ## Options
 
