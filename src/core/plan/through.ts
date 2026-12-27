@@ -84,6 +84,15 @@ const earlier =
     return ia !== undefined && ib !== undefined && ia < ib
   }
 
+/**
+ * `compute`'s value from its first read on, for one plan record; one made through a 2D-library trap
+ * is not kept (DF631): the next read makes it again.
+ */
+function lazily<T extends object>(port: Region2dPort | undefined, compute: () => T): () => T {
+  let made: T | undefined
+  return () => made ?? keepUnlessTrapped(port, compute, (v) => (made = v))
+}
+
 /** The truth before a design operation (SM-7), split as `TruthBefore`; undefined: none. */
 export type PlanTruth = (designOperationId: string) => TruthBefore | undefined
 
@@ -176,7 +185,11 @@ function derived(held: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
                 ...(truth.refuted === undefined ? {} : { refuted: truth.refuted }),
               })
       const before = earlier(setupOf)
-      const through = visible(throughDepths(ops, input.stock, port, before, asCut))
+      // each value when it is first read (PF7): choosing a tool for each of 200 operations, a new
+      // record every time, reads the through depths only, and the bands take a hundred times longer
+      const through = lazily(port, () =>
+        visible(throughDepths(ops, input.stock, port, before, asCut)),
+      )
       // DF964, DF971: tabs, and a skin no skin pass of the plan cuts, stay through every setup
       const cutSkins = new Set(
         plan.part.operations.flatMap((o) =>
@@ -195,35 +208,85 @@ function derived(held: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         (op) => op.kind === 'profile' && (op.skin === undefined || !cutSkins.has(op.id)),
         (a, b) => setupOf.has(a.id) && setupOf.has(b.id),
       )
-      const lifts = visible(tabLifts(ops, input.stock, port, through, stayingBefore, asCut))
-      // DF964: a skin's top in this plan's setup order, as its toolpath leaves it
-      const planned = withThroughDepths(input.operations, through, lifts)
-      const cuts = [...planned, ...removals.map((r) => r.geometry)]
-      const bands = visible(
-        materialBands(cuts, input.stock, port, earlier(indexOf), earlier(setupOf), asCut, stack),
+      const lifts = lazily(port, () =>
+        visible(tabLifts(ops, input.stock, port, through(), stayingBefore, asCut)),
       )
-      // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
-      // Lines or chamfers otherwise)
-      for (const [id, top] of asCutTops(input.operations, removals, (line) =>
-        plannedCutter(plan.dto, line),
-      ))
-        bands.set(id, top)
+      // DF964: a skin's top in this plan's setup order, as its toolpath leaves it
+      const planned = lazily(port, () => withThroughDepths(input.operations, through(), lifts()))
+      const cuts = lazily(port, () => [...planned(), ...removals.map((r) => r.geometry)])
+      const bands = lazily(port, () => {
+        const made = visible(
+          materialBands(
+            cuts(),
+            input.stock,
+            port,
+            earlier(indexOf),
+            earlier(setupOf),
+            asCut,
+            stack,
+          ),
+        )
+        // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
+        // Lines or chamfers otherwise)
+        for (const [id, top] of asCutTops(input.operations, removals, (line) =>
+          plannedCutter(plan.dto, line),
+        ))
+          made.set(id, top)
+        return made
+      })
+      const gone = lazily(
+        port,
+        () =>
+          new Map(
+            [
+              ...visible(
+                tabsGone(ops, input.stock, port, through(), lifts(), stayingBefore, asCut),
+              ),
+            ].map(([id, g]) => {
+              const own = setupOf.get(id) ?? 0
+              // the setup each clearing lets the tab go in: the later of the two
+              const at = (by: string) => (cut.has(by) ? own : Math.max(own, setupOf.get(by) ?? own))
+              return [id, { ...g, setups: [...new Set(g.by.map(at))] }]
+            }),
+          ),
+      )
+      const skins = lazily(port, () =>
+        visible(skinsGone(ops, input.stock, port, stayingBefore, asCut)),
+      )
+      // the slots as the plan cuts them: their tabs stand on what earlier setups left (DF1128)
+      const recesses = lazily(port, () =>
+        recessesOf(plan, { ...input, operations: planned() }, port, earlier(indexOf)),
+      )
+      const tipRooms = lazily(port, () =>
+        tipRoomsOf(
+          plan.part,
+          plan.stock,
+          { ...input, operations: planned() },
+          earlier(indexOf),
+          port,
+          lifts(),
+        ),
+      )
       return {
         geometry: new Map(input.operations.map((o) => [o.id, o])),
-        through,
-        lifts,
+        get through() {
+          return through()
+        },
+        get lifts() {
+          return lifts()
+        },
         earlierCuts: {
           cuts: removals.map((r) => r.geometry),
           unknown: asCutUnplaced(plan, removals),
         },
         clearings: (id) => {
-          const op = cuts.find((o) => o.id === id)
+          const op = cuts().find((o) => o.id === id)
           if (op === undefined) return []
           const d = op.direction ?? '+z'
           // FP1: a floor pass of its own tool may come later than its facing
           const at = floorAt.get(id)
           return clearsOf(
-            cuts,
+            cuts(),
             d,
             d,
             op,
@@ -240,29 +303,22 @@ function derived(held: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
               ? [o.id]
               : [],
           ),
-        tabsGone: new Map(
-          [...visible(tabsGone(ops, input.stock, port, through, lifts, stayingBefore, asCut))].map(
-            ([id, g]) => {
-              const own = setupOf.get(id) ?? 0
-              // the setup each clearing lets the tab go in: the later of the two
-              const at = (by: string) => (cut.has(by) ? own : Math.max(own, setupOf.get(by) ?? own))
-              return [id, { ...g, setups: [...new Set(g.by.map(at))] }]
-            },
-          ),
-        ),
-        skinsGone: visible(skinsGone(ops, input.stock, port, stayingBefore, asCut)),
+        get tabsGone() {
+          return gone()
+        },
+        get skinsGone() {
+          return skins()
+        },
         // openings count from the next setup on (the slug may still sit in its slot in its own)
-        bands,
-        // the slots as the plan cuts them: their tabs stand on what earlier setups left (DF1128)
-        recesses: recessesOf(plan, { ...input, operations: planned }, port, earlier(indexOf)),
-        tipRooms: tipRoomsOf(
-          plan.part,
-          plan.stock,
-          { ...input, operations: planned },
-          earlier(indexOf),
-          port,
-          lifts,
-        ),
+        get bands() {
+          return bands()
+        },
+        get recesses() {
+          return recesses()
+        },
+        get tipRooms() {
+          return tipRooms()
+        },
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
