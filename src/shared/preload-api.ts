@@ -26,7 +26,7 @@ import type { UnitSystem } from '../core/project/document'
 import type { AppErrorData } from './errors/app-error'
 import type { LogLevel, LogRecord } from './logging'
 import type { ProjectView, RememberedPort } from './remembered-views'
-import type { AppSettings, AppSettingsPatch } from './settings'
+import type { AppSettings, AppSettingsPatch, DroppedSetting } from './settings'
 
 /** Main → renderer push of the machine status (docs/modes/run-v0.1.md#status). */
 export const RUN_STATUS_IPC_CHANNEL = 'dfyom:run.status'
@@ -45,6 +45,12 @@ export const RUN_LINE_IPC_CHANNEL = 'dfyom:run.line'
 /** DF129 RC5: the recovery panel's actions (renderer only, docs/modes/run-recovery.md#implementation-rc5). */
 export type RunRecoveryAction = 'reconnectNow' | 'dismiss' | 'powerLost'
 
+/** A file of the app data that could not be read (docs/architecture/persistence.md#files-that-cannot-be-read). */
+export type DamageNotice = {
+  /** Where the file is kept; absent when it could not be. */
+  readonly file?: string
+} & { readonly kind: 'settings'; readonly dropped: readonly DroppedSetting[] | 'all' }
+
 export const IPC = {
   /** Renderer → main (invoke): one command, query or session tool. */
   call: 'dfyom:call',
@@ -56,6 +62,13 @@ export const IPC = {
   agentsList: 'dfyom:agents.list',
   /** Renderer → main (invoke): stop an agent session's running script (code mode). */
   agentsStopScript: 'dfyom:agents.stopScript',
+  /** Renderer → main (invoke): files of the app data that could not be read (alpha EX5, EX12). */
+  damageList: 'dfyom:damage.list',
+  damageDismiss: 'dfyom:damage.dismiss',
+  /** Renderer → main (invoke): shows a kept file in the file manager. */
+  damageShow: 'dfyom:damage.show',
+  /** Main → renderer: the notices changed (a new one, or answered in another window). */
+  damageChanged: 'dfyom:damage.changed',
   /** Renderer → main (invoke): local HTTP state (switched by the `allowLocalAgents` setting). */
   localHttpGet: 'dfyom:agents.localHttp.get',
   /** Renderer → main (invoke): the bound project's document for the replica, or null. */
@@ -779,6 +792,17 @@ export interface PreloadApi {
     /** Applies a patch; the reply's value is the new settings. */
     update(patch: AppSettingsPatch): Promise<CallReply>
     onChange(listener: (settings: AppSettings) => void): () => void
+  }
+  /**
+   * Files of the app data that could not be read, until the user was told
+   * (docs/conventions/ui.md#saved-data-that-cannot-be-read-ex5-ex12). Window plumbing.
+   */
+  readonly damage: {
+    list(): Promise<readonly DamageNotice[]>
+    dismiss(): Promise<void>
+    /** Reveals a kept file a notice named. */
+    show(file: string): Promise<void>
+    onChange(listener: (notices: readonly DamageNotice[]) => void): () => void
   }
   /**
    * Part evaluations of the window's project for the viewport (renderer mesh push and query;

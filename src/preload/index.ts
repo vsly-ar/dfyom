@@ -16,6 +16,7 @@ import {
   type PartEvaluationView,
   type PartStepReply,
   type PreloadApi,
+  type DamageNotice,
   type ProjectSnapshot,
   type RecentProjectView,
   type ReferenceMeshReply,
@@ -164,6 +165,12 @@ const api: PreloadApi = {
     initial: initialSettings(),
     update: (patch) => ipcRenderer.invoke(IPC.settingsUpdate, patch) as Promise<CallReply>,
     onChange: (listener) => on<AppSettings>(IPC.settingsChanged, listener),
+  },
+  damage: {
+    list: () => ipcRenderer.invoke(IPC.damageList) as Promise<readonly DamageNotice[]>,
+    dismiss: () => ipcRenderer.invoke(IPC.damageDismiss) as Promise<void>,
+    show: (file) => ipcRenderer.invoke(IPC.damageShow, file) as Promise<void>,
+    onChange: (listener) => on<readonly DamageNotice[]>(IPC.damageChanged, listener),
   },
   evaluation: {
     get: (partId) =>

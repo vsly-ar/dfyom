@@ -155,6 +155,16 @@ Fixed in v0.1 (no settings): keep at most **20 saves** and **200 MB per project*
 - Recovery runs before a project dispatcher exists, so it is not a project command: `src/core/project/storage.ts` defines the app-level operations `listRecovery` and `resolveRecovery` (args `{ key, action: 'restore' | 'discard', confirm }`), which the app-scope commands `project.recovery.list` and `project.recovery.resolve` wrap ([llm-api.md](llm-api.md#app-scope-and-project-scope); with `project.create`, `open`, `close`, task 3.10). Discarding needs `confirm: true` for every adapter (UI, MCP, CLI). `key` must match `^[A-Za-z0-9_-]{1,128}(~\d{1,6})?$` (checked in the schema and again in `recover`, which also asserts the folder is inside `<appData>/projects/`), so a key can never address another folder.
 - Closing a project with unsaved changes keeps `work/` dirty, so it is offered for recovery next time; an unchanged untitled project's folder is deleted on close.
 
+## Files that cannot be read
+
+Files of `<appData>` beside the projects (`src/main/persistence/damaged.ts`, alpha EX5). None is deleted or replaced unread:
+
+- **`settings.json`:** what can be read is used ([ui.md](../conventions/ui.md#settings)); the file as it was is copied to `settings.damaged-<id>.json` before the next change replaces it. `<id>` comes from the content, so the same damage makes one copy and one notice, however often the app starts. A file that cannot even be read from disk is renamed instead.
+- At most 10 are kept per file; the oldest go.
+- The user is told in the window ([ui.md](../conventions/ui.md#saved-data-that-cannot-be-read-ex5-ex12)); the headless CLI reads none of these files.
+
+`app-state.json` (window places, recent files) is remembered convenience: a bad field falls back alone, without a copy or a notice.
+
 ## Schema version (pre-alpha)
 
 Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.newer`).

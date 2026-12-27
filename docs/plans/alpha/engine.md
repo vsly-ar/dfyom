@@ -333,6 +333,7 @@ The runner exists, but a step sees only the manifest and its result is thrown aw
 
 sev 6 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 Any invalid entry loads the defaults, and the next change overwrites the file. Calibration and bed maps are lost with it. Fall back per field and keep the unreadable file as a copy. Moving the measurements to their own file can follow. `src/main/settings/store.ts:47` · 16
+Done: per field, and per entry in lists and tables; the file is kept and the user told ([persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)). The measurements stay in the settings file.
 
 ### EX12 · An unreadable run record is deleted
 

@@ -22,6 +22,7 @@ import {
   registerRunRecoveryIpc,
   utilityHostFactory,
 } from './machine/electron'
+import { createDamageNotices } from './persistence/damaged'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
 import { createHeadRestoreStore } from './persistence/head-restore'
@@ -51,6 +52,7 @@ import {
   type QuitDialog,
 } from './quit'
 import { createAppStateStore, loadAppState, type AppStateStore } from './settings/app-state'
+import { registerDamageIpc } from './damage-ipc'
 import { createSettingsStore, loadSettings } from './settings/store'
 import { createLibraryWindows, type LibraryWindows } from './library-window'
 import { createHelpWindows, helpHandlesMenuAction } from './help-window'
@@ -343,6 +345,8 @@ void app.whenReady().then(async () => {
   // DF129: the journal of real runs in the app data, and the power-save blocker while they stream
   // (docs/modes/run-recovery.md#what-dfyom-keeps). The last run's journal is read now: an
   // interrupted run (a crash: `appCrashed`) is the recovery panel's record again (RC6, below).
+  // EX5, EX12: files of the app data that cannot be read, told in the windows
+  const damage = createDamageNotices()
   const runJournal = createRunJournalStore({
     appData: app.getPath('userData'),
     log: log.child({ scope: 'run.journal' }),
@@ -431,7 +435,7 @@ void app.whenReady().then(async () => {
   const appData = app.getPath('userData')
   const settings = createSettingsStore({
     appData,
-    initial: await loadSettings(appData, log),
+    initial: await loadSettings(appData, log, { onDamage: (n) => damage.add(n) }),
     log: log.child({ scope: 'settings' }),
   })
   autoReconnect = () => settings.get().autoReconnect
@@ -486,6 +490,7 @@ void app.whenReady().then(async () => {
   // DF84: the streamed program for run mode's gCode panel (renderer only)
   registerRunProgramIpc(machine, (id) => sessions.isWindow(id))
   registerRunRecoveryIpc(machine, (id) => sessions.isWindow(id))
+  registerDamageIpc(damage, (id) => sessions.isWindow(id))
   // DF93: external gCode files for a run (docs/modes/run.md#run-an-external-g-code-file-df93)
   const runFiles: RunFileDeps = {
     folders: appState,
