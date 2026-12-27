@@ -265,6 +265,8 @@ export class FlatPatches {
     private readonly stock: StockGeometry,
     private readonly port: Region2dPort,
     directions: readonly Direction[],
+    /** `port.difference`, or one that keeps its answers (z-reference.ts). */
+    private readonly less: Region2dPort['difference'] = (a, b) => port.difference(a, b),
   ) {
     for (const d of new Set(directions)) {
       const face = localStock(d, stock)
@@ -369,7 +371,7 @@ export class FlatPatches {
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       if (s.direction !== direction || s.patch.pieces.length === 0) continue
-      const patch = this.port.difference(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
+      const patch = this.less(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
       this.surfaces[i] = { ...s, patch }
     }
   }
@@ -391,7 +393,7 @@ export class FlatPatches {
     if (region === 'face') return { pieces: [] }
     // a cut whose region the port failed on: the patch is no longer known flat
     if (region === undefined) return { pieces: [] }
-    const rest = this.port.difference(patch, region)
+    const rest = this.less(patch, region)
     if (rest.isErr()) {
       this.sure = false
       return { pieces: [] }
@@ -455,7 +457,7 @@ export class FlatPatches {
         Math.max(p[0], q[0]),
         Math.max(p[1], q[1]),
       )
-      const rest = this.port.difference(left, strip)
+      const rest = this.less(left, strip)
       if (rest.isErr()) {
         this.sure = false
         return { pieces: [] }

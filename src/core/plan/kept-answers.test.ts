@@ -14,6 +14,7 @@ import { line, type Loop, type Region } from '../geometry/2d/model'
 import type { Vec2 } from '../geometry/model'
 import type { SetupWcs } from '../toolpath/wcs'
 import { keptAnswers, keptByContent } from './kept-by-content'
+import { differencesComputed } from './kept-difference'
 import { clamps, machineInput, port, queryPlan, ui, type QueryPlan } from './plan-queries.fixture'
 import { moveChecks } from './workholding/kept-check'
 import { airTrimFlag } from './flags'
@@ -313,6 +314,25 @@ describe('answers kept by content (DF1257)', () => {
     expect(await count(() => p.feed(p.pocketOps()[0]!.id, 640))).toBe(0)
     expect(await count(() => EDITS['rename']!(p, () => 0.5))).toBe(0)
     expect(await count(() => EDITS['bigPlate']!(p, () => 0.5))).toBeGreaterThan(0)
+    expect(await count(() => p.undo())).toBe(0)
+  })
+
+  it('a feed takes no cut from a face again, a wider pocket does (DF1512)', async () => {
+    const p = await queryPlan({ ...SMALL, length: 190 })
+    p.query('plan.warning.list')
+    const count = async (edit: () => Promise<unknown>) => {
+      const before = differencesComputed()
+      await edit()
+      p.query('plan.warning.list')
+      return differencesComputed() - before
+    }
+    expect(await count(() => p.feed(p.pocketOps()[0]!.id, 640))).toBe(0)
+    const wider = async () => {
+      const shape = { kind: 'circle', center: ['60', '60'], diameter: '21' }
+      await p.run('design.pocket.update', { partId: p.partId, operationId: 'pocket1', shape })
+      await p.run('project.apply', {})
+    }
+    expect(await count(wider)).toBeGreaterThan(0)
     expect(await count(() => p.undo())).toBe(0)
   })
 

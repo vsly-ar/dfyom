@@ -8,11 +8,33 @@
  * Doc: docs/modes/features.md#outlines-side-by-side-fr5
  */
 import type { Region2dPort } from '../geometry/2d/port'
-import { neighbourFindings } from '../geometry/outline-neighbours'
+import type { OperationGeometry, StockGeometry } from '../geometry/model'
+import { isOutline, neighbourFindings, type NeighbourFinding } from '../geometry/outline-neighbours'
 import type { PlanWarning } from './checks'
 import type { OperationEvaluation } from './evaluate'
+import { keptByContent } from './kept-by-content'
 import type { LoadedPlan } from './plan'
 import { partGeometry } from './aids'
+
+/** Searches kept (DF1512): those of a large plan, its roughing trials and its last edits. */
+const kept = keptByContent<readonly NeighbourFinding[]>({ entries: 64, chars: 16 * 2 ** 20 })
+
+/** Searches made so far (tests count them). */
+export const neighbourSearches = (): number => kept.computed()
+
+/** `neighbourFindings`, kept by the outlines it reads: few edits of a plan change one. */
+function between(
+  operations: readonly OperationGeometry[],
+  stock: StockGeometry,
+  reach: ReadonlyMap<string, number>,
+  skins: ReadonlySet<string>,
+): readonly NeighbourFinding[] {
+  const read = operations.filter((g) => isOutline(g) && !skins.has(g.id))
+  const reaches = read.map((g) => reach.get(g.id) ?? 0)
+  return kept(JSON.stringify([read, stock, reaches]), () =>
+    neighbourFindings(read, stock, (id) => reaches[read.findIndex((g) => g.id === id)]),
+  )
+}
 
 const mm = (v: number): string => `${Number(v.toFixed(3))} mm`
 
@@ -46,40 +68,38 @@ export function neighbourSlotFindings(
       o.kind === 'profile' && o.skinOf !== undefined ? [o.id] : [],
     ),
   )
-  return neighbourFindings(g.operations, g.stock, (id) => reach.get(id), skins).flatMap(
-    (f): PlanWarning[] => {
-      const planOperationId = planOf.get(f.cutter)
-      if (planOperationId === undefined) return []
-      const base = { code: 'plan.neighbourSlot' as const, planOperationId, rule: f.kind }
-      switch (f.kind) {
-        case 'into':
-          return [
-            {
-              ...base,
-              severity: 'error',
-              message: `${f.cutter}: its slot cuts into the outline of ${f.other}: move them apart`,
-              params: { operation: f.cutter, other: f.other },
-            },
-          ]
-        case 'tabs':
-          return [
-            {
-              ...base,
-              severity: 'error',
-              message: `${f.cutter}: its slot cuts off ${f.cut} of the ${f.count} tabs of ${f.other}, which may come loose: move them apart or line their tabs up`,
-              params: { operation: f.cutter, other: f.other, cut: f.cut, count: f.count },
-            },
-          ]
-        case 'web':
-          return [
-            {
-              ...base,
-              severity: 'warning',
-              message: `${f.cutter}: only ${mm(f.web)} of stock stays between its slot and the slot of ${f.other} (at least ${mm(f.limit)})`,
-              params: { operation: f.cutter, other: f.other, web: f.web, limit: f.limit },
-            },
-          ]
-      }
-    },
-  )
+  return between(g.operations, g.stock, reach, skins).flatMap((f): PlanWarning[] => {
+    const planOperationId = planOf.get(f.cutter)
+    if (planOperationId === undefined) return []
+    const base = { code: 'plan.neighbourSlot' as const, planOperationId, rule: f.kind }
+    switch (f.kind) {
+      case 'into':
+        return [
+          {
+            ...base,
+            severity: 'error',
+            message: `${f.cutter}: its slot cuts into the outline of ${f.other}: move them apart`,
+            params: { operation: f.cutter, other: f.other },
+          },
+        ]
+      case 'tabs':
+        return [
+          {
+            ...base,
+            severity: 'error',
+            message: `${f.cutter}: its slot cuts off ${f.cut} of the ${f.count} tabs of ${f.other}, which may come loose: move them apart or line their tabs up`,
+            params: { operation: f.cutter, other: f.other, cut: f.cut, count: f.count },
+          },
+        ]
+      case 'web':
+        return [
+          {
+            ...base,
+            severity: 'warning',
+            message: `${f.cutter}: only ${mm(f.web)} of stock stays between its slot and the slot of ${f.other} (at least ${mm(f.limit)})`,
+            params: { operation: f.cutter, other: f.other, web: f.web, limit: f.limit },
+          },
+        ]
+    }
+  })
 }

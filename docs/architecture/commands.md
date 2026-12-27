@@ -278,13 +278,16 @@ One plan edit makes the Plan window ask for the operations, the findings, the pe
 
 An edit makes a new plan record, so what is kept per record is computed again, also where the edit changes nothing of it. The costly steps inside the queries are therefore kept by their **content** (hardening DF1257, [kept-by-content.ts](../../src/core/plan/kept-by-content.ts); measured in [proposal-plan-worker.md](../plans/proposal-plan-worker.md#measured)):
 
-| Kept                | Key                                                                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Touch-off spot      | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`)                                   |
-| Unmachined material | The operation's `inputHash`, which covers its keep-out (`unmachinedFindings`)                                                                              |
-| Workholding check   | The whole `CheckInput` of a setup's program, each operation's moves by the identity of their list; also the clamp terms of the stickouts (`keptMoveCheck`) |
+| Kept                | Key                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Touch-off spot      | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`)                                                        |
+| Face less a cut     | The two regions, each by a number that stands for its text ([kept-difference.ts](../../src/core/plan/kept-difference.ts), DF1512); boxes apart need no boolean and are not kept |
+| Slots side by side  | The outlines the search reads, the stock and how far each one's cuts reach (`neighbourSlotFindings`, DF1512)                                                                    |
+| Unmachined material | The operation's `inputHash`, which covers its keep-out (`unmachinedFindings`)                                                                                                   |
+| Workholding check   | The whole `CheckInput` of a setup's program, each operation's moves by the identity of their list; also the clamp terms of the stickouts (`keptMoveCheck`)                      |
 
 - **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Toolpath moves are too long to write out: their list stands for them, as moves are never changed in place and a regenerated toolpath is a new one. Setup links, the material check and the holder check have such keys of their own.
+- **An agent's `plan.operation.update` waits for the findings** its reply states, computed on the main thread. At 41 copies (seven operations) command and reply hold it for about 0.5 s, the first one after a generation about 1.3 s (DF1512, 2026-12-27, load 16; before 0.9 s and 1.9 s).
 - **After a generation** the setup links, the material, holder and workholding checks come from the toolpath lane, kept under the same keys ([workers.md](workers.md#the-checks-of-new-toolpaths-ke5)).
 - **Exported programs** are kept by content too, with stricter rules: [grbl.md](grbl.md#a-program-is-made-once-alpha-pf3).
 - **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
