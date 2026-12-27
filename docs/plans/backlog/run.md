@@ -82,10 +82,6 @@ Seen while testing the Run items of alpha stage 2 (2026-12-26), not investigated
 
 Follows DF1478. For the user to choose: as now (rec), two decimals with the full value on hover, or work position reports of the controller (`$10=0`, which DFYOM refuses today).
 
-### DF1513
-
-Only the key's release ends it; a dongle whose keyboard is out of range or empty may send none, and the jog runs to the travel edge or the jog guard. Try it away from obstacles. A limit for a hold by key is the user's choice. Found with DF1477 (2026-12-27).
-
 ### DF1516
 
 To find the stop line, about 0.24 s at 41 copies (estimated). Found with DF1502.

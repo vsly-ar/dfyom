@@ -106,30 +106,6 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 `tools/list` is almost at its budget of 120,000 characters, so the next listed command will not fit. `design.reference.face` (UXD-03) is therefore callable but not listed, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
 
-### DF1525
-
-User, 2026-12-27 (polish, not urgent): remember the sidebar sizes. The app saves panel layouts per mode (`layouts` in the settings), so find out why they do not come back.
-
-### DF1526
-
-User, 2026-12-27 (polish, not urgent): discarding unsaved changes on the start screen, when the app opens without a project, should not open that project.
-
-### DF1527
-
-User, 2026-12-27 (polish, not urgent): File › Close project, back to the start screen; unsaved changes are asked about as when quitting.
-
-### DF1528
-
-User, 2026-12-27 (polish, not urgent): tabs, then work on each one; visual consistency, a polished and modern look; tooltips that say first what the setting is, then what it changes, and more of them; look for settings worth adding.
-
-### DF1529
-
-User, 2026-12-27 (polish, not urgent): Group by none, type or shank diameter; a sortable Shank diameter column instead of Corner R; no Angle column.
-
-### DF1530
-
-User, 2026-12-27 (polish, not urgent): Group by none, material class or form (DF1531); the Name field suggests names from form, sizes and material. The grouping by form waits for DF1531.
-
 ### DF1531
 
 User, 2026-12-27 (polish, not urgent): a field **Form** beside Shape: sheet, plate, flat bar, strip, block, offcut, later round bar. A label for finding, grouping and names, suggested from the sizes and free to change; it cuts nothing differently. Changes the files.
@@ -142,10 +118,6 @@ User, 2026-12-27 (polish, not urgent): a Markdown note on each, shown under the 
 
 User, 2026-12-27: a few languages for the alpha release, since its users will come from different countries; Spanish and German first (decided), more after the release, also by contributors. Settings › Language, from the system by default, English for what is missing; plain files with a check for missing and outdated texts and a guide for contributors; the interface, warnings and errors first, near the end of the alpha when the texts stop changing; help articles (about 79,000 words) in English until translated one by one; a list of CNC terms per language; "beta" until a native speaker who knows CNC has checked it. gCode, files and commands stay the same. A decimal comma must never be misread. Base: [ui.md](../../conventions/ui.md#internationalization).
 
-### DF1536
-
-Found with DFYSM, 2026-12-27: each app keeps its own record of the [tool in the spindle](../../modes/run.md#the-tool-in-the-spindle-hardening-df712). After a tool change in one, the other still takes its old tool as in, so the same job there does not wait at its first tool and cuts with the wrong one. Fix: a record counts only while no other copy of the app has used that machine since, e.g. each app writes the time of its last connection to a machine to a place both read; a doubt means "not known", so the run waits. Until then: tick "Wait at the tool first". Also to DFYSM.
-
 ### DF1537
 
 Seen once in CI, 2026-12-27 (run 52090583148, first attempt, `golden-path-v0.3.e2e.ts`): after a new preset got its material and the spindle speed was confirmed with Enter, the Feed rate field was not found for 30 s; no page error was logged. The rerun and 24 local repeats of that step passed (12 of them on two cores). Not known: whether the window hung or the row was missing. Next: make the test record a page stack or a snapshot when a field is not found, repeat the step under CPU limits, and read what Enter in a preset cell sets off (value committed, popups closing, layout measured).
@@ -153,6 +125,14 @@ Seen once in CI, 2026-12-27 (run 52090583148, first attempt, `golden-path-v0.3.e
 ### DF1541
 
 `left-out` and `outline-rings` reach their 15 s limit under heavy load; both pass alone. Make them smaller rather than raising the limit. Found 2026-12-27.
+
+### DF1542
+
+The tip of a focused field opens above it; in a small dialog that starts in its first field (Add and Edit variable) it covers the title at once. A rule for all dialogs: no tip for the focus a dialog sets itself, or the tip beside the field. Found with DF1534 (2026-12-27).
+
+### DF1543
+
+From the Settings pass (DF1528, 2026-12-27), for the user to choose: units of new projects, reopen the last project at start, default folders for projects and gCode, default clearance height of new plans, reset panel widths.
 
 ### U9
 
