@@ -1675,6 +1675,9 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   const lostPosition = (alarm && data.code !== 2) || !status.homed
   // DF550 (UX audit 3 H5): refused for a plan error: nothing moved, the setup's errors named
   const planError = error.code.startsWith('plan.') && plan !== undefined && doc !== undefined
+  // DF1558: refused for the surface Z0 is on: nothing moved, both surfaces named
+  const zeroRefused =
+    error.code === 'run.state' && /^zeroLevel(Other|Unknown)$/.test(error.issues[0]?.rule ?? '')
   const failedSetup = setupId ?? plan?.setups[0]?.id
   const setupNo =
     plan !== undefined && plan.setups.length > 1
@@ -1693,15 +1696,17 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             ? m.lostTitle
             : planError
               ? m.planTitle(setupNo)
-              : air
-                ? runMessages.airPass.failed
-                : ended.laserSession === true
-                  ? runMessages.laserTab.failed
-                  : smallCut !== undefined
-                    ? runMessages.progress.smallCut.failed(
-                        runMessages.progress.smallCut.name[smallCut],
-                      )
-                    : m.title
+              : zeroRefused
+                ? m.planTitle(undefined)
+                : air
+                  ? runMessages.airPass.failed
+                  : ended.laserSession === true
+                    ? runMessages.laserTab.failed
+                    : smallCut !== undefined
+                      ? runMessages.progress.smallCut.failed(
+                          runMessages.progress.smallCut.name[smallCut],
+                        )
+                      : m.title
       }
       footer={
         <RunDialogFooter>
@@ -1751,7 +1756,7 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             {...(error.code === 'run.airPass'
               ? airPassFailure(error, doc?.unitSystem ?? 'mm')
               : // DF1230: a session's refusals, and the watch in any run, in words
-                ended.laserSession === true || error.issues[0]?.rule === 'laserWatch'
+                ended.laserSession === true || zeroRefused || error.issues[0]?.rule === 'laserWatch'
                 ? {
                     title: actionTitle(error),
                     message: actionText(error, doc?.unitSystem ?? 'mm'),
@@ -1768,11 +1773,13 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             ? m.lostNext
             : planError
               ? m.nextPlan
-              : ended.laserSession === true
-                ? m.nextLaser
-                : lostPosition
-                  ? m.nextHome
-                  : m.nextCheck}
+              : zeroRefused
+                ? m.nextZero
+                : ended.laserSession === true
+                  ? m.nextLaser
+                  : lostPosition
+                    ? m.nextHome
+                    : m.nextCheck}
         </p>
       </div>
     </Dialog>

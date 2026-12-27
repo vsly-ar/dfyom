@@ -3864,6 +3864,8 @@ export const runMessages = {
     planErrorsList: 'Errors in the plan',
     nextPlan: 'Nothing moved. Fix the plan in Plan, then start the run again.',
     showInPlan: 'Show in Plan',
+    /** DF1558: refused for the surface Z0 is on; the refusal says what to do. */
+    nextZero: 'Nothing moved.',
     /** A real connection lost during the run (run-machine.md#lost-connection-m2). */
     /** Alpha UXR5: the advice is the headline, of an interrupted run's sheet too. */
     lostTitle: 'May still be moving: use the emergency stop',
