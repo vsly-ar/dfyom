@@ -363,9 +363,10 @@ void app.whenReady().then(async () => {
     others: otherCopies(app.getPath('userData')),
     log: log.child({ scope: 'run.spindleTool' }),
   })
-  // DF1558: on which surface the last session left the real machine's Z zero
-  const zeroLevel = await openZeroLevelStore({
+  // DF1558: on which surface the real machine's Z zero is, also when another copy set it (DF1571)
+  const zeroLevel = openZeroLevelStore({
     appData: app.getPath('userData'),
+    others: otherCopies(app.getPath('userData')),
     log: log.child({ scope: 'run.zeroLevel' }),
   })
   if (launchRun !== undefined)

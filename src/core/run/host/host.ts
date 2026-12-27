@@ -61,7 +61,7 @@ import {
   type ConsolePort,
 } from './console'
 import { clearLines, noWorkOffset } from '../work-offset'
-import { SAME_G54_MM, stockTopKnown } from '../zero-level'
+import { stockTopKnown, zeroLevelFrom } from '../zero-level'
 import {
   limitBounds,
   limitViolation,
@@ -2081,15 +2081,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           action.area === undefined || marksEmpty(action.area.marks) ? undefined : action.area
         status.now()
         return Ok(undefined)
-      case 'keptZeroLevel':
+      case 'keptZeroLevel': {
         // DF1558: bookkeeping only, right after the connect
         if (c.job !== undefined || c.zeroLevel !== 0) return Ok(undefined)
-        if (Math.abs(c.workZero[2] - action.workZeroZ) <= SAME_G54_MM) {
-          c.zeroLevel = action.level
-          c.zeroSurface = action.surface
-        } else c.zeroLevelUnknown = true
+        const kept = zeroLevelFrom(action.records, action.lost, c.workZero[2])
+        if (kept === undefined) c.zeroLevelUnknown = true
+        else {
+          c.zeroLevel = kept.level
+          c.zeroSurface = kept.surface
+        }
         status.now()
         return Ok(undefined)
+      }
       case 'floor':
         // v0.5 RV11: bookkeeping only; the next probe follows it
         c.floor = action.floor

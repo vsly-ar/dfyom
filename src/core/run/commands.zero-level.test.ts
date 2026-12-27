@@ -11,7 +11,13 @@ import { begin, connect, finish, part, PATH, run, waits, type T } from './comman
 import { goToSafeZ, machineTopZ } from './goto'
 import { traceZ } from './outline-trace'
 import { virtualStockBox } from './xy-zero'
-import { startZero, zeroRightFor, type KeptZeroLevel } from './zero-level'
+import {
+  startZero,
+  zeroLevelFrom,
+  zeroRightFor,
+  type KeptZeroLevel,
+  type ZeroLevelSource,
+} from './zero-level'
 
 afterEach(closeClients)
 
@@ -31,9 +37,12 @@ const TOP = -50
 interface World {
   g54: [number, number, number]
   disk: readonly KeptZeroLevel[]
-  saves: number
+  /** This copy's file was damaged. */
+  lost?: true
+  /** The other copies' files (DF1571). */
+  others: ZeroLevelSource[]
 }
-const world = (): World => ({ g54: [-300, -200, TOP], disk: [], saves: 0 })
+const world = (): World => ({ g54: [-300, -200, TOP], disk: [], others: [] })
 
 /** The app started on that world; not connected. */
 const launch = (w: World) =>
@@ -43,10 +52,13 @@ const launch = (w: World) =>
     files: new Map([[FILE, `${LINES.join('\n')}\n`]]),
     client: {
       zeroLevel: {
-        kept: structuredClone(w.disk),
+        recall: async () =>
+          structuredClone([
+            { machines: w.disk, ...(w.lost === undefined ? {} : { lost: w.lost }) },
+            ...w.others,
+          ]),
         save: (k) => {
           w.disk = structuredClone(k)
-          w.saves++
         },
       },
     },
@@ -134,6 +146,20 @@ const DRILL = {
 const PROBE = { feed: 300, slowFeed: 50, retract: 2 }
 
 describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
+  /** Runs start to a wait or their end, and what the tool did. */
+  const starts = (t: T) => {
+    const samples = () => t.serial!.opened.at(-1)!.emulator.trace.samples
+    return async (args: object) => {
+      const from = samples().length
+      const r = await begin(t, args)
+      expect(await waitFor(() => r.over() || waits(t))).toBe(true)
+      const zs = samples()
+        .slice(from)
+        .map((x) => x.mpos[2])
+      return { r, moved: zs.length > 0, low: Math.min(...zs) }
+    }
+  }
+
   it('keeps the stock top over a new connection and a restart', async () => {
     const w = world()
     const t = await launch(w)
@@ -149,10 +175,11 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     const next = await launch(w)
     await open(next)
     expect(heights(next), 'a restart').toEqual(FIVE)
-    // a zero set by hand is one on the stock top, and nothing is kept
+    // a zero set by hand is one on the stock top
     await zeroAt(next, TOP)
     expect(next.status().zeroLevel).toBeUndefined()
-    expect(w.disk).toEqual([])
+    expect(w.disk).toMatchObject([{ workZeroZ: TOP, level: 0 }])
+    expect(w.disk[0]!.surface).toBeUndefined()
     expect(heights(next)).toEqual(FIVE)
   })
 
@@ -184,8 +211,76 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
       if (again === 1) continue
       await zeroAt(t, TOP)
       expect(t.status().zeroLevelUnknown).toBeUndefined()
-      expect(w.disk).toEqual([])
+      expect(w.disk).toMatchObject([{ workZeroZ: TOP, level: 0 }])
     }
+  })
+
+  // DF1571: DFYOM and DFYSM on one machine, each with its own file
+  it('a floor left by another copy of the app; a zero set here overrules it', async () => {
+    const w = world()
+    const other = await launch(w)
+    await open(other)
+    await runOntoFloor(other, w)
+    // this copy last set Z zero on the stock top, before that run, by a clock that was ahead
+    const theirs = w.disk[0]!
+    const later = new Date(Date.parse(theirs.at) + 3_600_000).toISOString()
+    w.others = [{ machines: [{ ...theirs, at: later }] }]
+    w.disk = [{ ...theirs, level: 0, workZeroZ: TOP, at: '2026-01-01T00:00:00.000Z' }]
+
+    const t = await launch(w)
+    await open(t)
+    expect(t.status().zeroLevel).toBe(FLOOR)
+    expect(heights(t)).toEqual(FIVE)
+    const { r } = await starts(t)({ file: FILE })
+    expect(expectErrCode(await r.result, 'run.state').issues[0]?.rule).toBe('zeroLevelOther')
+
+    // the stock top at the very G54 Z of the floor (another stock): their record is out of date
+    await zeroAt(t, TOP + FLOOR)
+    expect(t.status().zeroLevel).toBeUndefined()
+    expect(Date.parse(w.disk[0]!.at)).toBeGreaterThan(Date.parse(later))
+    await close(t)
+    await open(t)
+    expect(t.status().zeroLevel).toBeUndefined()
+    expect(t.status().zeroLevelUnknown).toBeUndefined()
+
+    // and the other way round: that copy leaves a floor there again, while this one is open
+    await close(t)
+    const after = new Date(Date.parse(w.disk[0]!.at) + 1).toISOString()
+    w.others = [{ machines: [{ ...theirs, at: after }] }]
+    await open(t)
+    expect(t.status().zeroLevel).toBe(FLOOR)
+  })
+
+  it('damaged records: not known until Z zero is set once', async () => {
+    const w = { ...world(), lost: true as const }
+    const t = await launch(w)
+    await open(t)
+    expect(t.status().zeroLevelUnknown).toBe(true)
+    await close(t)
+    await open(t)
+    expect(t.status().zeroLevelUnknown, 'again').toBe(true)
+    await zeroAt(t, TOP)
+    w.g54 = [...t.status().workZero] as World['g54']
+    await close(t)
+    await open(t)
+    expect(t.status().zeroLevelUnknown).toBeUndefined()
+  })
+
+  it('which record counts, newest first', () => {
+    const at = (level: number, workZeroZ: number) => ({ level, workZeroZ })
+    const from = (lost: boolean, ...records: ReturnType<typeof at>[]) =>
+      zeroLevelFrom(records, lost, -53)?.level
+    expect(from(false), 'a first use').toBe(0)
+    expect(from(true)).toBeUndefined()
+    expect(from(true, at(-3, -53))).toBe(-3)
+    expect(from(false, at(0, -53), at(-3, -53))).toBe(0)
+    expect(from(false, at(-3, -53), at(0, -53))).toBe(-3)
+    // G54 Z set by something else since the newest
+    expect(from(false, at(-3, -50), at(0, -53))).toBeUndefined()
+    expect(from(false, at(0, -50))).toBe(0)
+    expect(from(false, at(0, -50), at(-3, -60))).toBe(0)
+    expect(from(false, at(0, -50), at(-3, -53)), 'in doubt').toBeUndefined()
+    expect(from(true, at(0, -50))).toBeUndefined()
   })
 
   it('nor when a pendant sets it in the same connection', async () => {
@@ -201,19 +296,6 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     expect(t.status().zeroLevelUnknown).toBe(true)
   })
 
-  /** Runs start to a wait or their end, and what the tool did. */
-  const starts = (t: T) => {
-    const samples = () => t.serial!.opened.at(-1)!.emulator.trace.samples
-    return async (args: object) => {
-      const from = samples().length
-      const r = await begin(t, args)
-      expect(await waitFor(() => r.over() || waits(t))).toBe(true)
-      const zs = samples()
-        .slice(from)
-        .map((x) => x.mpos[2])
-      return { r, moved: zs.length > 0, low: Math.min(...zs) }
-    }
-  }
   const stop = async (t: T, jobId: string) => {
     expectOk(await t.run('job.abort', { jobId }, ui))
     expect(await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')).toBe(
@@ -325,7 +407,8 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
       expectOk(await finish(t, r))
     }
     // the zero a later tool left on a floor
-    const kept = { kind: 'keptZeroLevel', workZeroZ: t.status().workZero[2], level: FLOOR }
+    const records = [{ workZeroZ: t.status().workZero[2], level: FLOOR }]
+    const kept = { kind: 'keptZeroLevel', records, lost: false }
     expectOk(await t.client.machine(kept as never))
     for (const args of both) {
       const { r, moved } = await start({ ...args, piece: 'new' })
@@ -375,7 +458,7 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     expect(await waitFor(() => t.status().zeroLevelUnknown === undefined)).toBe(true)
     expect(t.status().workZero[2]).toBeCloseTo(TOP, 3)
     expect(heights(t)).toEqual(FIVE)
-    expect(w.disk).toEqual([])
+    expect(w.disk).toMatchObject([{ workZeroZ: TOP, level: 0 }])
   })
 
   it('a machine it knows nothing about: Z0 is the stock top, as before', async () => {
@@ -385,6 +468,6 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     expect(t.status().zeroLevel).toBeUndefined()
     expect(t.status().zeroLevelUnknown).toBeUndefined()
     expect(heights(t)).toEqual(FIVE)
-    expect(w.saves).toBe(0)
+    expect(w.disk).toMatchObject([{ workZeroZ: t.status().workZero[2], level: 0 }])
   })
 })

@@ -1,21 +1,26 @@
-// The kept zero levels on disk (DF1558): what cannot be read counts as not kept, and a failed write
-// leaves the last record. Spec: docs/modes/z-reference.md#the-zero-level-over-connections-df1558
-import { readFile, writeFile } from 'node:fs/promises'
+// On which surface each Z zero lies, on disk (DF1558, DF1571): what cannot be read counts as lost,
+// never as none. Spec: docs/modes/z-reference.md#the-zero-level-over-connections-df1558
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { KeptZeroLevel } from '../../core/run/zero-level'
 import { createTestLogger } from '../../shared/testing/logger'
-import { faultFs, useTempDir } from './fs.testing'
+import { faultFs, testFs, useTempDir } from './fs.testing'
 import { openZeroLevelStore, ZERO_LEVEL_FILE } from './zero-level'
 
 const tmp = useTempDir()
-const file = () => join(tmp.dir, ZERO_LEVEL_FILE)
-const open = (fs?: Parameters<typeof openZeroLevelStore>[0]['fs']) =>
-  openZeroLevelStore({
-    appData: tmp.dir,
+const folder = (name: string) => join(tmp.dir, name)
+const file = (name = 'DFYOM') => join(folder(name), ZERO_LEVEL_FILE)
+const open = async (o: { fs?: ReturnType<typeof faultFs>; name?: string; other?: string } = {}) => {
+  const { name = 'DFYOM', other } = o
+  await mkdir(folder(name), { recursive: true })
+  return openZeroLevelStore({
+    appData: folder(name),
+    others: other === undefined ? undefined : [{ name: other, folder: folder(other) }],
     log: createTestLogger(),
-    ...(fs === undefined ? {} : { fs }),
+    fs: o.fs ?? testFs,
   })
+}
 const kept = (level: number): KeptZeroLevel => ({
   machine: { id: 'library:m1', link: 'port:/dev/cu.usb1' },
   workZeroZ: -53,
@@ -26,32 +31,61 @@ const kept = (level: number): KeptZeroLevel => ({
 describe('zero level store', () => {
   it('no file: nothing kept; the last of several saves is read back', async () => {
     const a = await open()
-    expect(a.kept).toEqual([])
-    for (const level of [-1, -2, -3]) a.save([kept(level)])
-    await a.flush()
-    expect((await open()).kept).toEqual([kept(-3)])
-    a.save([])
-    await a.flush()
-    expect((await open()).kept).toEqual([])
+    expect(await a.recall()).toEqual([{ machines: [] }])
+    for (const level of [-1, -2, 0]) a.save([kept(level)])
+    // a recall waits for the saves before it
+    expect(await a.recall()).toEqual([{ machines: [kept(0)] }])
+    expect(await (await open()).recall()).toEqual([{ machines: [kept(0)] }])
   })
 
   it.each([
+    ['empty', ''],
     ['not JSON', '{"format":1,'],
     ['another format', JSON.stringify({ format: 2, machines: [kept(-3)] })],
     ['a level above the stock top', JSON.stringify({ format: 1, machines: [kept(3)] })],
-  ])('%s: nothing kept', async (_, text) => {
+    ['no time', JSON.stringify({ format: 1, machines: [{ ...kept(-3), at: 'soon' }] })],
+  ])('%s: lost, also for other machines after a new record', async (_, text) => {
+    const a = await open()
     await writeFile(file(), text)
-    expect((await open()).kept).toEqual([])
+    expect(await a.recall()).toEqual([{ machines: [], lost: true }])
+    a.save([kept(0)])
+    await a.flush()
+    expect(await (await open()).recall()).toEqual([{ machines: [kept(0)], lost: true }])
   })
 
-  it('a failed write keeps the last record and does not throw', async () => {
+  it('a file that cannot be read is lost too', async () => {
+    const fs = faultFs((op) => (op === 'readFile' ? 'fail' : undefined))
+    expect(await (await open({ fs })).recall()).toEqual([{ machines: [], lost: true }])
+  })
+
+  it('a failed write leaves no old record that speaks', async () => {
     const a = await open()
-    a.save([kept(-3)])
+    a.save([kept(0)])
     await a.flush()
-    const before = await readFile(file(), 'utf8')
-    const b = await open(faultFs((op) => (op === 'writeFile' ? 'fail' : undefined)))
-    b.save([])
-    await b.flush()
-    expect(await readFile(file(), 'utf8')).toBe(before)
+    // a full disk: the new file cannot be written, the old one can be emptied
+    const fs = faultFs((op, path) =>
+      op === 'writeFile' && path.endsWith('.tmp') ? 'fail' : undefined,
+    )
+    const b = await open({ fs })
+    b.save([kept(-3)])
+    expect(await b.recall()).toEqual([{ machines: [], lost: true }])
+    expect(await (await open()).recall()).toEqual([{ machines: [], lost: true }])
+  })
+
+  it('reads the other copies at every recall and never writes them (DF1571)', async () => {
+    const mine = await open({ other: 'DFYSM' })
+    // not installed, or it has not used a machine
+    expect(await mine.recall()).toEqual([{ machines: [] }, { machines: [] }])
+    const theirs = await open({ name: 'DFYSM', other: 'DFYOM' })
+    theirs.save([kept(-3)])
+    await theirs.flush()
+    const before = await readFile(file('DFYSM'), 'utf8')
+    expect(await mine.recall()).toEqual([{ machines: [] }, { machines: [kept(-3)] }])
+    mine.save([kept(0)])
+    await mine.flush()
+    expect(await readFile(file('DFYSM'), 'utf8')).toBe(before)
+    expect(await theirs.recall()).toEqual([{ machines: [kept(-3)] }, { machines: [kept(0)] }])
+    await writeFile(file('DFYSM'), 'x')
+    expect(await mine.recall()).toEqual([{ machines: [kept(0)] }, { machines: [], lost: true }])
   })
 })

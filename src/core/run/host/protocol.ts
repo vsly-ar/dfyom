@@ -956,14 +956,20 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    */
   z.object({ kind: z.literal('workArea'), area: WorkAreaSettingSchema.exactOptional() }),
   /**
-   * DF1558: the zero level main kept from an earlier connection and the G54 Z it belonged to; the
-   * host takes it when G54 Z is still that one, else the level is not known. Moves nothing.
+   * DF1558: what the app kept of this machine's Z zero from earlier connections, the newest first
+   * (one record a copy of the app, DF1571), and whether records were lost; the host compares them
+   * with the live G54 Z (`zeroLevelFrom`). Moves nothing.
    */
   z.object({
     kind: z.literal('keptZeroLevel'),
-    workZeroZ: Num,
-    level: Num,
-    surface: z.string().max(500).exactOptional(),
+    records: z.array(
+      z.object({
+        workZeroZ: Num,
+        level: Num,
+        surface: z.string().max(500).exactOptional(),
+      }),
+    ),
+    lost: z.boolean(),
   }),
   /**
    * Hardening DF221: Work area calibration: `$20=0` `$21=0`, the seek between the stop switches of
