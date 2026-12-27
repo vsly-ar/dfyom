@@ -179,8 +179,9 @@ function stepAction(ctx: HotkeyContext, id: 'jogStepDown' | 'jogStepUp'): boolea
     return true
   }
   const name = button.getAttribute('aria-label') ?? ''
-  button.click()
-  notify(ctx, id, name)
+  press(ctx, id, button)
+  // a disabled picker said why instead
+  if (!button.disabled) notify(ctx, id, name)
   return true
 }
 

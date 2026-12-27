@@ -15,6 +15,7 @@ import type { ProjectDoc } from '../core/project/document'
 import type { PlanMetrics } from '../core/plan/metrics'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
+import type { JogLeaseStep } from '../core/run/host/jog-leases'
 import type { SimulatedInput } from '../core/run/host/protocol'
 import type { SimTiles } from '../core/run/sim/tiles'
 import type { AppLine } from '../core/run/host/protocol'
@@ -138,6 +139,11 @@ export const IPC = {
    * `RUN_SIM_TILES_IPC_CHANNEL` (a window that starts drawing it). Renderer only.
    */
   runSimSnapshot: 'dfyom:run.simSnapshot',
+  /**
+   * Renderer → main (invoke): DF1514 a step of this window's held jog's lease (`run.jogLease`).
+   * Renderer only (docs/modes/run-machine.md#a-hold-is-leased-df1514).
+   */
+  runJogLease: 'dfyom:run.jogLease',
   /**
    * Renderer → main (invoke): DF129 RC5 the recovery panel's actions (`RunRecoveryAction`): null
    * when done, else the refusal (`AppErrorData`). Renderer only.
@@ -617,6 +623,8 @@ export interface CallOpts {
    * one is not sent again (docs/architecture/commands.md#kept-per-plan-record).
    */
   readonly toolpathTag?: string
+  /** `run.machine.jog`: a held jog's lease (`run.jogLease`, DF1514). */
+  readonly jogLease?: string
 }
 
 /** An attached agent session, for the "agent connected" indicator. */
@@ -756,6 +764,13 @@ export interface PreloadApi {
     onSimTiles(listener: (tiles: SimTiles) => void): () => void
     /** DF227 SM4: asks for a full snapshot of the tiles (pushed through `onSimTiles`). */
     simSnapshot(): Promise<void>
+    /**
+     * DF1514: while a jog is held the window starts a lease (before the jog, which names it in
+     * `CallOpts.jogLease`), renews it every `JOG_RENEW_MS` and ends it on release; the machine host
+     * cancels the jog of one that is not renewed. Resolves whether it still lives, null when that
+     * is not known (docs/modes/run-machine.md#a-hold-is-leased-df1514).
+     */
+    jogLease(id: string, step: JogLeaseStep): Promise<boolean | null>
     /**
      * Hardening DF1205: the lines the app sends itself, with their answers (the Console's "Show
      * all", docs/modes/run-console.md#ui); returns the unsubscribe. Renderer only.

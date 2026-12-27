@@ -1,0 +1,149 @@
+// A held jog ends when the window that holds it hangs, crashes, reloads or closes (DF1514), on
+// the virtual machine at 1×. The machine is watched from the Help window, which keeps living (and
+// keeps the app open) while the project window goes. Windows stay hidden (fixture).
+// Doc: docs/modes/run-machine.md#a-hold-is-leased-df1514
+import type { ElectronApplication, Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, homeAndWait, test } from './app.fixture'
+
+const ROUTER = {
+  name: 'Router',
+  controller: 'grbl',
+  travel: { x: '800', y: '600', z: '100' },
+  maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+  spindle: { control: 'manual', maxSpeed: '24000' },
+  programUnits: 'mm',
+  toolChanger: 'none',
+  homingCorner: 'backRight',
+  pullOff: '1',
+  softLimits: true,
+}
+
+/** The pad's feed: 2000 mm/min, so 800 mm of travel last 24 s. */
+const MM_PER_S = 2000 / 60
+
+async function call<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+interface Seen {
+  readonly state: string
+  readonly mpos: readonly number[]
+}
+
+/** The window's one thread busy for 10 s: it takes no timer, key or pointer event. */
+const hang = (app: ElectronApplication, windowId: number): Promise<void> =>
+  app.evaluate(({ BrowserWindow }, windowId) => {
+    BrowserWindow.fromId(windowId)!
+      .webContents.executeJavaScript('{ const t = Date.now(); while (Date.now() - t < 10000) {} }')
+      .catch(() => {}) // the window goes meanwhile
+  }, windowId)
+
+/** The project window with a homed virtual machine, and the Help window that watches it. */
+async function setUp(app: ElectronApplication) {
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await call(page, 'library.machine.add', { values: ROUTER })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const opened = app.waitForEvent('window')
+  await page.keyboard.press('F1')
+  const help = await opened
+  await help.waitForLoadState('domcontentloaded')
+  await navigator.getByRole('button', { name: 'Go to Run' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // homed at full speed, then the jog at the machine's own pace
+  await call(page, 'run.timeScale.set', { scale: 'max' })
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
+  await call(page, 'run.timeScale.set', { scale: 1 })
+  const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
+  const seen = async (): Promise<Seen> => {
+    const s = await call<{ state: string; mpos: number[] }>(help, 'run.status.get')
+    return { state: s.state, mpos: s.mpos }
+  }
+  /** Presses X− and waits until the machine jogs from it. */
+  const hold = async () => {
+    await navigator.getByRole('button', { name: 'Jog X−' }).hover()
+    await page.mouse.down()
+    await expect.poll(async () => (await seen()).mpos[0], { intervals: [50] }).toBeLessThan(-15)
+    expect((await seen()).state).toBe('Jog')
+  }
+  /** How far the machine went on from now until it stood (mm); it must stand well before the edge. */
+  const wayToStop = async (from: number): Promise<number> => {
+    await expect
+      .poll(async () => (await seen()).state, { intervals: [50], timeout: 8_000 })
+      .toBe('Idle')
+    return from - (await seen()).mpos[0]!
+  }
+  return { page, help, navigator, windowId, seen, hold, wayToStop }
+}
+
+// a living window ends its hold itself as it reloads or closes; a hung one cannot. A killed process
+// is gone at once; one that crashes only when the system has written its dump (2 s here), so there
+// the lease comes first
+for (const [way, hung] of [
+  ['kill', false],
+  ['crash', false],
+  ['reload', false],
+  ['reload', true],
+  ['close', false],
+  ['close', true],
+] as const)
+  test(`jog hold: ends when its ${hung ? 'hung ' : ''}window goes by a ${way} (DF1514) @run`, async ({
+    dfyom,
+  }) => {
+    test.setTimeout(120_000)
+    const { app } = dfyom
+    const { windowId, seen, hold, wayToStop } = await setUp(app)
+    await hold()
+    if (hung) await hang(app, windowId)
+    const from = (await seen()).mpos[0]!
+    await app.evaluate(
+      ({ BrowserWindow }, { windowId, way, hung }) => {
+        const win = BrowserWindow.fromId(windowId)!
+        if (way === 'close' && hung) win.destroy()
+        else if (way === 'kill')
+          (
+            globalThis as unknown as { process: { kill(pid: number, signal: string): void } }
+          ).process.kill(win.webContents.getOSProcessId(), 'SIGKILL')
+        else if (way === 'crash') win.webContents.forcefullyCrashRenderer()
+        else if (way === 'reload') win.webContents.reload()
+        else win.close()
+      },
+      { windowId, way, hung },
+    )
+    const mm = await wayToStop(from)
+    console.log(`DF1514: ${hung ? 'hung ' : ''}${way}: ${mm.toFixed(1)} mm on`)
+    // at once: well under what the lease's end would take (1.5 s)
+    expect(mm).toBeLessThan(MM_PER_S * (way === 'crash' ? 3 : 0.8))
+  })
+
+test('jog hold: ends when its window hangs, and the next jog goes (DF1514) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const { app } = dfyom
+  const { page, navigator, windowId, seen, hold, wayToStop } = await setUp(app)
+  await hold()
+  const from = (await seen()).mpos[0]!
+  await hang(app, windowId)
+  const mm = await wayToStop(from)
+  console.log(`DF1514: hang: ${mm.toFixed(1)} mm on`)
+  expect(mm).toBeLessThan(MM_PER_S * 3)
+  // the window lives again, the button still down: told once, nothing moves by itself
+  await expect(navigator.getByText('Stopped: window not responding')).toBeVisible({
+    timeout: 30_000,
+  })
+  const stood = (await seen()).mpos[0]!
+  await page.mouse.up()
+  expect((await seen()).mpos[0]).toBe(stood)
+  await navigator.getByRole('button', { name: 'Jog X+' }).click()
+  await expect.poll(async () => (await seen()).mpos[0]).toBeGreaterThan(stood)
+  await expect(navigator.getByText('Stopped: window not responding')).toHaveCount(0)
+})

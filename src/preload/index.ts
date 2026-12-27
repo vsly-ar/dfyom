@@ -136,6 +136,8 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.runSimulateInput, input, pressed) as Promise<AppErrorData | null>,
     onSimTiles: (listener) => on<SimTiles>(RUN_SIM_TILES_IPC_CHANNEL, listener),
     onLine: (listener) => on<AppLine>(RUN_LINE_IPC_CHANNEL, listener),
+    jogLease: (id, step) =>
+      ipcRenderer.invoke(IPC.runJogLease, id, step) as Promise<boolean | null>,
     simSnapshot: () => ipcRenderer.invoke(IPC.runSimSnapshot) as Promise<void>,
     onShowRecovery(listener) {
       showRecovery.listener = listener

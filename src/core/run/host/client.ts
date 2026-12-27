@@ -108,6 +108,7 @@ import {
 } from '../operation-record'
 import { machineTopZ } from '../goto'
 import { TOOL_OUT_PAUSE } from '../../post/export'
+import type { JogLeaseStep } from './jog-leases'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
 import { simulationCell, type SimPreset } from '../sim/column-map'
@@ -998,6 +999,15 @@ export class MachineClient implements MachineService {
   onSimTiles(listener: (tiles: SimTiles) => void): () => void {
     this.simTileListeners.add(listener)
     return () => this.simTileListeners.delete(listener)
+  }
+
+  /**
+   * DF1514: a step of a held jog's lease (docs/modes/run-machine.md#a-hold-is-leased-df1514): whether
+   * the lease still lives. Straight to the host, past everything a command waits for.
+   */
+  async jogLease(lease: string, step: JogLeaseStep): AsyncAppResult<boolean> {
+    const r = await this.request({ type: 'jogLease', requestId: '', lease, step })
+    return r.map((live) => live === true)
   }
 
   /**

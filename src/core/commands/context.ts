@@ -163,6 +163,8 @@ export interface CommandContext {
   readonly ids: IdGenerator
   readonly clock: Clock
   readonly services: Services
+  /** `DispatchOptions.jogLease` (DF1514): the lease a window's held jog goes under. */
+  readonly jogLease?: string
 }
 
 /** Progress of a job; `total` unknown for indeterminate work. */

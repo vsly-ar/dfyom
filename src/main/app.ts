@@ -20,6 +20,7 @@ import {
   pushRunLine,
   pushSimTiles,
   registerRunProgramIpc,
+  registerJogLeaseIpc,
   registerRunRecoveryIpc,
   utilityHostFactory,
 } from './machine/electron'
@@ -494,6 +495,7 @@ void app.whenReady().then(async () => {
   // DF84: the streamed program for run mode's gCode panel (renderer only)
   registerRunProgramIpc(machine, (id) => sessions.isWindow(id))
   registerRunRecoveryIpc(machine, (id) => sessions.isWindow(id))
+  registerJogLeaseIpc(machine, (id) => sessions.isWindow(id))
   registerDamageIpc(damage, (id) => sessions.isWindow(id))
   // DF93: external gCode files for a run (docs/modes/run.md#run-an-external-g-code-file-df93)
   const runFiles: RunFileDeps = {

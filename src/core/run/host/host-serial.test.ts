@@ -9,6 +9,7 @@ import { parseWith } from '../../../shared/parse'
 import { FakeTimers } from '../clock.fixture'
 import { loopbackSerialPorts, type LoopbackOptions } from '../grbl/loopback.fixture'
 import { runMachineHost } from './host'
+import { JOG_LEASE_MS } from './jog-leases'
 import { HostMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
 const PATH = '/dev/cu.usbmodem1101'
@@ -266,6 +267,102 @@ describe('machine host: serial target (loopback)', () => {
     const edge = await jog([1, 0, 0])
     expectErrCode(edge, 'run.travel')
     expect(edge.unwrapErr().frames[0]?.data).toMatchObject({ axis: 'x', atEdge: true, max: 0 })
+  })
+
+  describe('a held jog goes on only while its lease lives (DF1514)', () => {
+    const CANCEL = 0x85
+    async function homed() {
+      const h = harness()
+      expectOk(await h.connect())
+      expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+      const port = h.ports.opened[0]!
+      const cancels = () => port.written.filter((b) => b === CANCEL).length
+      const lease = (step: string, id = '1:a') =>
+        h.request({ type: 'jogLease', lease: id, step }).then(expectOk)
+      const hold = (id = '1:a') =>
+        h.request({
+          type: 'machine',
+          action: { kind: 'jog', by: [-1, 0, 0], feed: 600, continuous: true, lease: id },
+        })
+      const state = () => h.of('status').at(-1)?.status.state
+      return { ...h, port, cancels, lease, hold, state }
+    }
+
+    it('no renewal: the host cancels it itself; the next hold goes', async () => {
+      const h = await homed()
+      await h.lease('start')
+      expectOk(await h.hold())
+      const t0 = h.w.t
+      expect(await h.pump(() => h.cancels() === 1, 5_000)).toBe(true)
+      expect(h.w.t - t0).toBeLessThanOrEqual(JOG_LEASE_MS + 100)
+      expect(await h.pump(() => h.state() === 'Idle', 5_000)).toBe(true)
+      expect(await h.lease('renew')).toBe(false)
+      await h.lease('start', '1:b')
+      expectOk(await h.hold('1:b'))
+      expect(await h.pump(() => h.state() === 'Jog', 5_000)).toBe(true)
+    })
+
+    it('a slow but living window keeps it; its release or end cancels at once', async () => {
+      const h = await homed()
+      await h.lease('start')
+      expectOk(await h.hold())
+      for (let i = 0; i < 6; i++) {
+        const next = h.w.t + JOG_LEASE_MS - 200
+        await h.pump(() => h.w.t >= next)
+        expect(await h.lease('renew')).toBe(true)
+      }
+      expect(h.cancels()).toBe(0)
+      expect(h.state()).toBe('Jog')
+      await h.lease('end')
+      expect(h.cancels()).toBe(1)
+    })
+
+    it('another window’s lease says nothing about this hold', async () => {
+      const h = await homed()
+      await h.lease('start')
+      await h.lease('start', '2:a')
+      expectOk(await h.hold())
+      await h.lease('end', '2:a')
+      expect(h.cancels()).toBe(0)
+      // and its renewals do not keep it
+      await h.lease('start', '2:b')
+      for (let i = 0; i < 8; i++) {
+        const next = h.w.t + 250
+        await h.pump(() => h.w.t >= next)
+        await h.lease('renew', '2:b')
+      }
+      expect(h.cancels()).toBe(1)
+    })
+
+    it('a jog that comes after its lease ended is never sent', async () => {
+      const h = await homed()
+      const before = h.port.written.length
+      expectErrCode(await h.hold(), 'op.aborted')
+      await h.lease('start')
+      await h.lease('end')
+      expectErrCode(await h.hold(), 'op.aborted')
+      const sent = String.fromCharCode(...h.port.written.slice(before))
+      expect(sent).not.toContain('$J')
+    })
+
+    it('ended while GRBL takes the line: cancelled again once it is accepted', async () => {
+      const h = await homed()
+      await h.lease('start')
+      const sent = h.hold()
+      await h.lease('end')
+      await sent
+      expect(h.cancels()).toBe(2)
+      expect(await h.pump(() => h.state() === 'Idle', 5_000)).toBe(true)
+    })
+
+    it('a jog without a lease runs to its end', async () => {
+      const h = await homed()
+      const jog = { kind: 'jog', by: [-40, 0, 0], feed: 600 }
+      expectOk(await h.request({ type: 'machine', action: jog }))
+      expect(await h.pump(() => h.state() === 'Jog', 5_000)).toBe(true)
+      expect(await h.pump(() => h.state() === 'Idle', 10_000)).toBe(true)
+      expect(h.cancels()).toBe(0)
+    })
   })
 
   it('a jog of some axes leaves the others out of its line and where they are (DF1479)', async () => {

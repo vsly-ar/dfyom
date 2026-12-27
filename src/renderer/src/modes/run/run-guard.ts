@@ -53,6 +53,8 @@ export type GuardNotice =
   | { readonly kind: 'moving' }
   /** "Jog past once" pressed: the next jog or Go to goes unguarded. */
   | { readonly kind: 'pastOnce' }
+  /** DF1514: the machine host ended a held jog: this window had stopped answering for a while. */
+  | { readonly kind: 'leaseEnded' }
 
 /** "Jog past once" lasts this long (ms, Q186). */
 export const PAST_ONCE_MS = 30_000
@@ -158,6 +160,8 @@ export function guardNoticeText(n: GuardNotice, units: UnitSystem): string {
       return g.moving
     case 'pastOnce':
       return g.pastOnceArmed
+    case 'leaseEnded':
+      return g.leaseEnded
   }
 }
 

@@ -741,6 +741,7 @@ export const runMachineJog = defineCommand({
           ...(args.by === undefined ? {} : { by: args.by }),
           ...(args.axes === undefined ? {} : { axes: args.axes }),
           ...(args.continuous === true ? { continuous: true } : {}),
+          ...(ctx.jogLease === undefined ? {} : { lease: ctx.jogLease }),
         },
         'run.machine.jog',
       )

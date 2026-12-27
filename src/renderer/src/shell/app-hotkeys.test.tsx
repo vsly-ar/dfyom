@@ -283,6 +283,18 @@ describe('app hotkeys (DF677)', () => {
       expect(t.callsOf('run.machine.jog')).toEqual([])
     })
 
+    it('a disabled picker: says so instead of a step it did not take', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      await t.user.click(step(t, '1 mm'))
+      const next = document.querySelector<HTMLButtonElement>('button[data-hotkey="jogStepUp"]')!
+      next.disabled = true
+      await t.user.keyboard('{Alt>}2{/Alt}')
+      expect(step(t, '1 mm')).toBeChecked()
+      expect(notice(t)).toBeTruthy()
+      expect(notice(t)).not.toBe(next.getAttribute('aria-label'))
+    })
+
     it('from a custom step: to the preset beside it', async () => {
       const t = await renderRun()
       await connectAndHome(t)

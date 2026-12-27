@@ -7,6 +7,7 @@
  * `worker_threads`: src/main/machine/node-worker.ts; tests: in-process) and call
  * `runMachineHost` once.
  */
+import { createJogLeases } from './jog-leases'
 import { TOOL_OUT_PAUSE } from '../../post/export'
 import {
   createEntryLogger,
@@ -605,6 +606,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   /** DF234 LZ3: that machine's `$30`–`$32`, which its EEPROM keeps over the lost connection. */
   let lostHead: { readonly machineKey: string; readonly settings: HeadSettings } | undefined
   let connecting = false
+  /** DF1514: the windows' held jogs (docs/modes/run-machine.md#a-hold-is-leased-df1514). */
+  const leases = createJogLeases(timers, (lease, expired) => {
+    if (expired) log.warn({ lease }, 'held jog cancelled: its window does not answer')
+    else log.debug({ lease }, 'held jog ended')
+    void machine({ kind: 'jogCancel' })
+  })
   /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
   const motionListeners = new Set<MotionTap>()
   const dispatchMotion: MotionTap = (segment) => {
@@ -4960,6 +4967,20 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     status.now()
   }
 
+  /**
+   * DF1514: a held jog, sent only while its lease lives. One that ended while GRBL took the line
+   * is cancelled again: the first `0x85` may have overtaken the `$J`.
+   */
+  async function leasedJog(action: MachineAction, lease: string): Promise<AppResult<unknown>> {
+    if (!leases.take(lease))
+      return fail('op.aborted', 'the hold ended before the jog was sent', {
+        where: 'machineHost.jog',
+      })
+    const r = await machine(action)
+    if (r.isOk() && !leases.live(lease)) await machine({ kind: 'jogCancel' })
+    return r
+  }
+
   async function handle(m: MainRequest): Promise<AppResult<unknown>> {
     switch (m.type) {
       case 'connect':
@@ -4969,7 +4990,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return r
       }
       case 'machine':
-        return machine(m.action)
+        return m.action.kind === 'jog' && m.action.lease !== undefined
+          ? leasedJog(m.action, m.action.lease)
+          : machine(m.action)
+      case 'jogLease':
+        return Ok(leases.step(m.lease, m.step))
       case 'jobStart':
         return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true, m.laserTest)
       case 'laserStep':

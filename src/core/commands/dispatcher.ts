@@ -89,6 +89,11 @@ export interface DispatchOptions {
    */
   readonly gesture?: string
   /**
+   * UI only: the lease of a held jog (DF1514, docs/modes/run-machine.md#a-hold-is-leased-df1514);
+   * not an argument, so no agent sees or sets it.
+   */
+  readonly jogLease?: string
+  /**
    * Auto-apply (agents, CLI, automation; set by the session core): a successful `document`
    * command is followed by `project.apply` in the same queue turn, and the outcome gains
    * `applied` (docs/architecture/apply.md#agents-mcp-and-cli).
@@ -609,7 +614,10 @@ class ProjectDispatcher implements Dispatcher {
         )
     }
     // 6. + 7. Execute by kind; each branch logs exactly one dispatch event
-    const ctx = this.context(source)
+    const ctx: CommandContext = {
+      ...this.context(source),
+      ...(opts.jogLease === undefined ? {} : { jogLease: opts.jogLease }),
+    }
     switch (def.kind) {
       case 'document': {
         let prepared: unknown

@@ -2340,6 +2340,8 @@ export const runMessages = {
     stopped: (gap: string, item: string, part: string) => `Stopped ${gap} from ${item} (${part})`,
     blocked: (item: string, part: string) => `Not moved: ${part} within the margin of ${item}`,
     moving: 'Not moved: machine still moving',
+    /** DF1514: a held jog the machine host ended (docs/modes/run-machine.md#a-hold-is-leased-df1514). */
+    leaseEnded: 'Stopped: window not responding',
     part: { tool: 'tool', nut: 'collet nut', body: 'spindle body' },
     stockTop: 'the stock top',
     anItem: 'an item',

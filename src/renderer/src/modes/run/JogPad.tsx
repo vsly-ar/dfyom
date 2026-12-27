@@ -64,6 +64,8 @@ export interface JogControls {
   setFeed(feed: number): void
   /** One step jog. */
   jog(axis: Axis, sign: 1 | -1): void
+  /** DF1514: the machine host ended the last hold (said here only without the guard's line). */
+  readonly leaseEnded?: string
   /** A continuous jog to the travel edge; `holdEnd` cancels it. */
   holdStart(axis: Axis, sign: 1 | -1): void
   holdEnd(): void
@@ -172,6 +174,10 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
     holdStart: (axis, sign) => void a.jogHoldStart(axis, sign, feedOf(axis)),
     holdEnd: a.jogHoldEnd,
     cancel: () => void a.jogCancel(),
+    // without the guard's reserved line: beside Stop jog, so the pad never moves (DF34)
+    ...(notice?.kind === 'leaseEnded' && !on && !userOff
+      ? { leaseEnded: guardNoticeText(notice, units) }
+      : {}),
     ...(on || notice?.kind === 'pastOnce'
       ? {
           guard: {
@@ -183,7 +189,10 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
       : userOff
         ? {
             guard: {
-              notice: runMessages.guard.off,
+              notice:
+                notice?.kind === 'leaseEnded'
+                  ? guardNoticeText(notice, units)
+                  : runMessages.guard.off,
               pastOnce: undefined,
               turnOn: () => a.setGuardOff(false),
             },
@@ -403,7 +412,12 @@ export function JogPad({
         >
           {m.cancelJog}
         </Button>
-        {hintShown ? (
+        {controls.leaseEnded === undefined ? null : (
+          <p role="status" className={styles['jogHint']}>
+            {controls.leaseEnded}
+          </p>
+        )}
+        {hintShown && controls.leaseEnded === undefined ? (
           <p id={hintId} className={styles['jogHint']}>
             {m.jogHint}
           </p>
