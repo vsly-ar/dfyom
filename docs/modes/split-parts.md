@@ -70,7 +70,9 @@ Done 2026-11-24 (branch of task S0, 4a started). What was built, and where this 
 
 `split.detached?: number[]` (4d): the numbers of pieces turned into plain parts by [Detach](#implementation-4d); the source makes no piece there, and new lines or levels drop it.
 
-Lines and levels cut the part's **footprint** into cells: the inside of the part's through outline profile when it has exactly one of one outline, else the stock rectangle (finding `noOutline`; a profile of several outlines, [FR6](design-v0.3.md#outlines-and-floors-fr6), is named in it). Empty cells make no piece.
+Lines, levels and dowel holes are [measured from the part](#measured-from-the-part) and lines and levels have [ids of their own](#a-piece-keeps-its-plans).
+
+Lines and levels cut the part's **footprint** into cells: the inside of the part's through outline profile when it has exactly one of one outline, else the part's rectangle (its part frame, without one the stock; finding `noOutline`; a profile of several outlines, [FR6](design-v0.3.md#outlines-and-floors-fr6), is named in it). Empty cells make no piece.
 
 ### Source and pieces
 
@@ -82,11 +84,51 @@ Each non-empty cell is a **piece**: a part record with `derivedFrom: { partId, s
 | One-time copy               | Edit each piece by hand; a source edit means splitting again | Least code; the user's iterations (two scales already) repeat by hand                                              |
 | Derived with "Detach" later | As derived; Detach turns a piece into a plain part           | Derived plus one command                                                                                           |
 
-**Recommended: derived, kept in sync** (SP-A, Q109), with Detach as a later option. It follows the feature rule (A1–A2): the expansion is **materialized** (pieces are stored parts, so Plan, export, geometry and DFM work on them unchanged) and **regenerated in the same command** as the source edit (an instant reaction, [apply.md § Rules for new reactions](../architecture/apply.md#rules-for-new-reactions)); piece plans follow by Apply like any design change. A piece keeps, by its index: its name, its blank choice ([§ Nesting](#nesting)) and its operations' tool fields. When a line change removes a piece that has plans, the UI confirms first ("Piece 4 has 1 plan; removing the line removes both"); the command removes them in one undo step.
+**Recommended: derived, kept in sync** (SP-A, Q109), with Detach as a later option. It follows the feature rule (A1–A2): the expansion is **materialized** (pieces are stored parts, so Plan, export, geometry and DFM work on them unchanged) and **regenerated in the same command** as the source edit (an instant reaction, [apply.md § Rules for new reactions](../architecture/apply.md#rules-for-new-reactions)); piece plans follow by Apply like any design change. A piece [keeps](#a-piece-keeps-its-plans): its name, its blank choice ([§ Nesting](#nesting)) and its operations' tool fields. When a line change removes a piece that has plans, the UI confirms first ("Piece 4 has 1 plan; removing the line removes both"); the command removes them in one undo step.
+
+#### Measured from the part
+
+A split is read in the **part frame**, as every operation is: X and Y of a line, a shape line and a dowel hole count from the front-left corner of the part, not of its stock (C2, SP1, SP3). Splitting works on the part as a block of its own size: `splitSource` (`src/core/design/split/source.ts`) gives the loaded part without its frame on `partBoxStock` (`design/workpiece.ts`), and layout, mapping, joints, findings, Split to fit, Test fit and the window's preview all read that. Consequences:
+
+- A part without a frame is its stock: `splitSource` returns the same object, so its pieces and programs are what they were.
+- Lines lie inside the part (`range`), shape lines run from edge to edge of the part, and a part without an outline is cut along its own edges.
+- Moving the part in its stock (`frame.at`) or changing the stock round it changes no piece; changing the part's size moves the edges its pieces end at.
+- Pieces have their own blanks, so where the part lies in the source's stock is not in them.
 
 #### A piece keeps its plans
 
-Pieces are known by their number, and a line, a level or an edit of the part can give a number to another piece (SP4). When that piece has plans or a name of its own, the change is refused (`model.invariant`, rule `piecesMove`, with the plans and names it would move): remove those plans first, or put the default name back. A piece stays itself when most of it comes from the piece of its number, or most of that one went to it (`movedPieces`, `src/core/design/split/moved.ts`): cutting a piece in two and moving a line are free. Lasting ids for lines and pieces come with stage 4.
+Ids (C3), so that a plan, a name or a blank never ends up on another piece (SP4, DF1457, DF1458):
+
+- **Lines and levels.** A line holds `id: 'cut<n>'`, a level its id in `split.levelIds` (`level<n>`, by the level's index). `design.split.set` takes no ids: a line equal to a stored one (same axis and position, same shape) is that line, then the others of the same axis pair with the nearest left over; the rest are new and get numbers [never used before](design.md#ids-are-never-used-twice). Levels likewise.
+- **Pieces.** A piece is its part id. After every change the cells before and after are matched (`matchCells`, `split/identity.ts`): first by the side they lie on of every line and level that both have, then, where several share those sides (a line came or went, an outline fell apart), by the volume they share, largest first. A matched piece keeps its part id, name, blank choice, blank snapshot and tools. A cell without a match is a new piece; a piece without one goes (with plans: `confirm`, as before). A piece cut in two stays the larger half.
+- **Numbers.** A piece's number (`derivedFrom.index`, "<source> · <n>") is its position as long as no piece has anything of its own: a plan, a name, a chosen blank, or a detached neighbour. From then on every piece keeps its number and a new one gets the next never used. Numbers that are not the positions are in `split.numbers`, in the order of the cells. The export header then says "Piece 4 of <source>" without a count.
+
+A change is therefore never refused for the plans it would move (`piecesMove` is gone).
+
+#### Old splits of a framed part
+
+A split without `levelIds` was made before this. On a part without a frame it means the same, and ids follow from the order (`cut1`, `cut2`, …) until the split is next set. On a part **with** a frame its lines were measured from the stock but its operations from the part, so its pieces have their outline in one place and their holes in another. Such a split is kept, never remade silently (`isOldFramed`):
+
+- **The pieces stay as stored.** No edit of the source and no Apply remakes them. A piece can be renamed; its blank and Detach are refused, as is `design.split.set` with lines (`model.invariant`, rule `splitFramed`). `split: null` works. When the part loses its frame (or fills its stock), there is one corner to measure from again, and the pieces are remade like after any edit.
+- **It is said** by the finding `splitFramed` in Design (the only finding of the split then) and **before cutting**: exporting or running a plan of such a piece stops with `plan.overcut`, rule `oldSplit`, and [Continue anyway](../architecture/stock-model.md#continue-anyway). A plan that still holds the old piece after the pieces were remade says it too, until it is updated: remade pieces carry `derivedFrom.remade`, its copy does not.
+- **Remake pieces at the same cuts** is the finding's action (`design.split.remake { partId, confirm? }`, callable but not in `tools/list`), one undo step: every line and dowel hole moves by the part's corner in the stock, so each cut stays where it was in the material and the holes come right. Levels do not move (the frame spans the thickness). Positions become plain numbers. A line that lies outside the part cut nothing of it and goes. A shape line gets a copy of its shape at the moved place, since the shape itself may be used elsewhere; the copy is one path. Pieces are matched by the volume they share with the stored ones and keep id, name, number and blank choice; their plans go out of date like after any edit. Without an outline a piece of waste beside the part was a piece: it goes, with `confirm` when it has plans.
+
+#### Cases
+
+| Case                                                       | Pieces                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Part with a frame, centred or at a position                | Cut at the line's distance from the part's corner; put together again they are the part             |
+| Rotated or mirrored shapes, Clones and patterns on a line  | As without a frame: the operations are read in the part frame, clipped at the line                  |
+| Operations from the bottom                                 | Mirrored in the part's width, not the stock's                                                       |
+| Frame set on a split part, resized or moved                | Remade: lines keep their distance from the part's corner. An old split gets its ids in that command |
+| Line or level moved, also past another                     | Same pieces, by the sides of each line                                                              |
+| Line added                                                 | The larger half stays the piece, the other is new; all other pieces are untouched                   |
+| Line removed                                               | The larger of the two stays; the other goes, with `confirm` when it has plans                       |
+| Outline edited so that a cell empties                      | That piece goes, the others keep their numbers                                                      |
+| Old file, part without a frame                             | The same pieces; opening, Apply and edits of the part write no ids                                  |
+| Old file, part with a frame                                | Stored pieces kept, finding and export warning until [remade](#old-splits-of-a-framed-part)         |
+| Plan made before the change                                | Unframed: current. Framed: warns at export; out of date once the pieces are remade                  |
+| Pieces detached from an old split of a framed part earlier | Plain parts: nothing tells that they came from one, so they are not warned about                    |
 
 ### Mapping the source into a piece
 
@@ -148,17 +190,16 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut                                                                                                                | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear                                                                                                                 | 4b-2  |
 
-| `splitFramed` | The part is smaller than its stock and was split before that was refused: its pieces are wrong | SP1 |
+| `splitFramed` | An [old split of a framed part](#old-splits-of-a-framed-part): outline and holes of its pieces do not meet; action Remake pieces at the same cuts | SP1 |
 | `splitSlope` | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned | SL4 |
 
 ### What cannot be split yet
 
-`design.split.set` refuses these parts (`model.invariant`), and so does an edit that would make a split part one of them, with its reason and the way out. `splitRefusal` (`src/core/design/split/refusals.ts`) decides; the Split menu entry is off with the same reason. Removing a split (`split: null`) always works. A project from before the refusal opens, keeps its pieces and can be edited; the finding of the same name says that they are wrong.
+`design.split.set` refuses such a part (`model.invariant`), and so does an edit that would make a split part one of them, with its reason and the way out. `splitRefusal` (`src/core/design/split/refusals.ts`) decides; the Split menu entry is off with the same reason. Removing a split (`split: null`) always works. A project from before the refusal opens, keeps its pieces and can be edited; the finding of the same name says that they are wrong.
 
-| Rule          | The part                                                                                                                     | Why                                                                                                                                                               | Way out                                                                                    |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `splitFramed` | Its part frame is not the whole stock (SP1, SP3)                                                                             | The mapping places a piece's outline from the stock's corner and its other operations from the part's: they do not meet                                           | Set the part length and width to the stock's; positions then count from the stock's corner |
-| `splitSlope`  | An enabled operation has a [sloped floor](sloped-floor.md) or stands on a user plane (SL4, SP13); unused planes do not count | A piece names the slope's plane but does not have it, so its plan failed with a message about the stock copy; a cut standing on a plane is left out of the pieces | Disable those cuts, or design the pieces as parts of their own                             |
+| Rule         | The part                                                                                                                     | Why                                                                                                                                                               | Way out                                                        |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `splitSlope` | An enabled operation has a [sloped floor](sloped-floor.md) or stands on a user plane (SL4, SP13); unused planes do not count | A piece names the slope's plane but does not have it, so its plan failed with a message about the stock copy; a cut standing on a plane is left out of the pieces | Disable those cuts, or design the pieces as parts of their own |
 
 ## Nesting
 
