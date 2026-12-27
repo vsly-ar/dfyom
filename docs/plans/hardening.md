@@ -351,15 +351,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1513](backlog/run.md#df1513) · S2 · Run · machine · A jog held on a wireless keyboard may go on when the link is lost
 
-- [DF1514](backlog/run.md#df1514) · S2 · Run · alpha 5 · A held jog goes on when the window hangs or crashes
-
 - [DF1516](backlog/run.md#df1516) · S3 · Run · later · After a stopped run "Start run?" scans the program once more
 
 - [DF1517](backlog/run.md#df1517) · S2 · Run · later · A held jog goes on when the app's main process dies
-
-- [DF1518](backlog/run.md#df1518) · S3 · Run · alpha 5 · Run keys, second round: a key per jog step, jog feed, zero and go to zero per axis
-
-- [DF1519](backlog/run.md#df1519) · S4 · Run · alpha 5 · The =0 buttons look like the go to zero ones
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
