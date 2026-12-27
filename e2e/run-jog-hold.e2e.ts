@@ -75,6 +75,9 @@ async function setUp(app: ElectronApplication) {
   await call(page, 'run.timeScale.set', { scale: 'max' })
   await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await call(page, 'run.timeScale.set', { scale: 1 })
+  // main knows of the homing before the window shows it, and until then no key jogs
+  await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible()
+  await expect(navigator.getByRole('button', { name: 'Jog X−' })).toBeEnabled()
   const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
   const seen = async (): Promise<Seen> => {
     const s = await call<{ state: string; mpos: number[] }>(help, 'run.status.get')

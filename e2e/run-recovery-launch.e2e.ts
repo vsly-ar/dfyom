@@ -392,8 +392,11 @@ test('after a stopped run and a restart: the stopped pass and Resume from where 
     await preflight
       .getByRole('button', { name: /^Start at line [\d,]+ where it stopped$/ })
       .click({ timeout: 60_000 })
+    // the dialog's own Start: a stop inside a ramp also offers "Start at line …", the ramp's first
     await expect(
-      preflight.getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ }),
+      preflight
+        .getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ })
+        .and(p.locator('[data-variant="primary"]')),
     ).toBeEnabled({ timeout: 60_000 })
     await shot(p, 'uxr12-resume')
   } finally {
