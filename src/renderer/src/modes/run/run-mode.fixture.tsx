@@ -85,6 +85,8 @@ export interface Machine {
   air: (lift: number | undefined) => AirPassView | AppErrorData
   /** DF712: the first tool `run.job.check` says the run waits at. */
   waitsForTool?: { n: number; name: string }
+  /** Alpha SF8: how far the cuts go below the stock (mm). */
+  belowStock?: number
   /** DF1234: how far the work zero moved since the stop, on a start that goes on (not a new piece). */
   zeroMoved?: ZeroMoved
   /** DF1121: an operation before the start that an earlier version of the app cut by another path. */
@@ -249,6 +251,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       findings: m.findings,
       ...(air === undefined ? {} : { airPass: air }),
       ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
+      ...(m.belowStock === undefined ? {} : { belowStock: m.belowStock }),
       ...(m.zeroMoved === undefined || piece === 'new' || (from ?? fromLine) === undefined
         ? {}
         : { zeroMoved: m.zeroMoved }),

@@ -245,6 +245,35 @@ describe('Run mode', () => {
     await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(1))
   })
 
+  // alpha SF8, SF9: what the plan does not know about the holding, as facts; Start stays on
+  it('pre-flight: no clamps declared and cuts below a stock without a base are facts (SF8, SF9)', async () => {
+    const t = await renderRun()
+    t.machine.belowStock = 0.5
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const below = () => preflight.querySelector('[data-preflight-below]')
+    const clamps = () => preflight.querySelector('[data-preflight-clamps]')
+    await waitFor(() => expect(below()).toHaveTextContent('0.500 mm · no base declared'))
+    expect(clamps()).toHaveTextContent('None declared · travels at 10.000 mm')
+    expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeEnabled()
+    // a base declared under the stock: nothing to say about what lies there
+    const holding = (items: object[]) =>
+      act(async () => {
+        await t.s.run('plan.workholding.set', {
+          planId: t.plan().id,
+          setupId: t.plan().setups[0]!.id,
+          items,
+        })
+      })
+    const base = { kind: 'base', type: 'fixturePlate' }
+    await holding([base])
+    await waitFor(() => expect(below()).toBeNull())
+    expect(clamps()).not.toBeNull()
+    await holding([base, { kind: 'surface', type: 'tape' }])
+    await waitFor(() => expect(clamps()).toBeNull())
+  })
+
   // alpha UXR8: the check's distances mean nothing while no zero is set
   it('pre-flight: with no work zero set the reason is that, first and beside Start (UXR8)', async () => {
     const t = await renderRun()

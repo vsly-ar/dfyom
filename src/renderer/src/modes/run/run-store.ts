@@ -398,6 +398,8 @@ export type PreflightCheck =
       readonly airPass?: AirPassView | undefined
       /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
+      /** Alpha SF8: how far the cuts go below the stock's bottom (mm). */
+      readonly belowStock?: number | undefined
       /** DF1234: the X/Y work zero moved since the last run cut this piece. */
       readonly zeroMoved?: ZeroMoved | undefined
       /** DF1121: operations before the start that an earlier version of the app cut by another path. */
@@ -3177,6 +3179,7 @@ export function createRunStore(
           outline?: OutlineView
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
+          belowStock?: number
           zeroMoved?: ZeroMoved
           warnings?: PlanWarning[]
           uncut?: UncutView
@@ -3194,6 +3197,7 @@ export function createRunStore(
             outline: value.outline,
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
+            belowStock: value.belowStock,
             zeroMoved: value.zeroMoved,
             cutChanged: value.warnings?.flatMap((w) =>
               w.rule === 'cutChanged' ? [String(w.params?.['label'] ?? '')] : [],

@@ -533,6 +533,12 @@ for (const look of [
     // the check runs again at the new G54: inside the travel, the offer gone
     await expect(start).toBeEnabled({ timeout: 30_000 })
     await expect(offer).toHaveCount(0)
+    // alpha SF9: no clamps in the plan, as a plain fact
+    await expect(preflight.locator('[data-preflight-clamps]')).toContainText(
+      'None declared · travels at 10.000 mm',
+    )
+    await preflight.locator('[data-preflight-clamps]').scrollIntoViewIfNeeded()
+    await shot(page, `sf9-clamps-${look.name}`)
     await start.click()
 
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })

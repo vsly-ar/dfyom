@@ -1160,6 +1160,13 @@ p.endNote {
   margin: 0;
 }
 
+/* alpha SF8, SF9: facts as the others, though each has its (i) */
+.facts [data-holding] > * {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 /* alpha UXR8: what blocks the start, first in the dialog, with what puts it right */
 .blocker {
   display: grid;

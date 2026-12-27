@@ -2839,6 +2839,16 @@ export const runMessages = {
       'This setup mills nothing: no tool goes in the spindle and the spindle stays off. Lower the laser leg onto the stock, touch off or probe Z there, and raise the leg before the start.',
     /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
     planChecks: 'Plan checks',
+    /** Alpha SF8, SF9: what the plan does not know about the holding, as plain facts. */
+    clamps: 'Clamps',
+    clampsNone: (clearance: string, unit: string) =>
+      `None declared · travels at ${clearance} ${unit}`,
+    clampsNoneHint:
+      'The program travels at the clearance height as if nothing stood above the stock, and moves are not checked against clamps. Declare clamps under Workholding in Plan.',
+    belowStock: 'Below the stock',
+    belowStockValue: (depth: string, unit: string) => `${depth} ${unit} · no base declared`,
+    belowStockHint:
+      'Through cuts go this far below the stock, into what lies under it. Put a spoilboard there, and declare it under Workholding in Plan.',
     /** DF1187: the group of passes marked as cut, over the facts. */
     cutPassCheck: 'Marked as cut',
     /** DF1238: the start refused on a new piece, behind the (i) of its title. */

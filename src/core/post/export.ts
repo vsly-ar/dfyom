@@ -236,6 +236,11 @@ export interface ProgramExport {
    * check before a homed connection gives the actual work zero.
    */
   readonly travelFit: readonly TravelFit[]
+  /**
+   * Alpha SF8: how far the cuts go below the stock's bottom (mm); absent when none does, or where
+   * the bottom is no plane of the program (a tilted setup, no stock thickness).
+   */
+  readonly belowStock?: number
   /** With `ExportInput.heightMap`: what the compensation did (RV10). */
   readonly surface?: SurfaceSummary
   /** With `ExportInput.airPass`: the lift and the original's own findings. */
@@ -339,8 +344,21 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     ],
     stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
     warnings,
+    ...belowStock(input),
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
   }))
+}
+
+/** The deepest cut below the stock's bottom, a hole's or a profile's breakthrough (alpha SF8). */
+function belowStock(input: ExportInput): { belowStock?: number } {
+  const { stockThickness, header } = input.setup
+  if (stockThickness === undefined || header?.tilt !== undefined) return {}
+  let lowest = 0
+  for (const op of input.operations)
+    for (const pass of op.toolpath.passes)
+      for (const m of pass.moves) lowest = Math.min(lowest, m.kind === 'drill' ? m.bottom : m.to[2])
+  const below = -stockThickness - lowest
+  return below > 1e-3 ? { belowStock: below } : {}
 }
 
 /** Findings that depend on how high the program runs at the work zero (`blocksRun` of a run). */

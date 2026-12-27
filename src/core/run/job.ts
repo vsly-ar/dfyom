@@ -2147,6 +2147,8 @@ export const runJobCheck = defineCommand({
       .optional(),
     // UXR8, output only (undescribed, tools/list budget): docs/modes/run-machine.md#pre-flight-on-a-real-machine
     mustFinalize: z.literal(true).optional(),
+    // alpha SF8, output only: how far the cuts go below the stock's bottom (mm)
+    belowStock: z.number().optional(),
     // DF712, output only: the first tool is not known to be in the spindle, so the run waits at it
     // (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712)
     waitsForTool: z.object({ n: z.number().int(), name: z.string() }).optional(),
@@ -2262,6 +2264,8 @@ export const runJobCheck = defineCommand({
         ? { mustFinalize: true as const }
         : {}),
     }
+    const below = (e: { belowStock?: number }) =>
+      e.belowStock === undefined || args.airPass !== undefined ? {} : { belowStock: e.belowStock }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args
@@ -2397,6 +2401,7 @@ export const runJobCheck = defineCommand({
         ...laserPartOf(e, stops),
         ...waitsForTool,
         ...airPass,
+        ...below(e),
       })
     }
     const envelope = envelopeFor(m, where)
@@ -2447,6 +2452,7 @@ export const runJobCheck = defineCommand({
       ...warned,
       outline: outlineOf(r.unwrap().resumed.program.lines, m, workZero),
       resume: r.unwrap().preview,
+      ...below(e),
       ...uncutOf(uncut),
       ...program,
       ...surface,

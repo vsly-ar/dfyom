@@ -20,6 +20,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { checkNoRunJob } from './commands'
 import { machineTopZ } from './goto'
 import { outlineTraceMoves, traceZ } from './outline-trace'
+import { DEFAULT_BREAKTHROUGH } from '../geometry/tool-fit'
 import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
 import { isRunPlan, runPlanHash } from './plan-hash'
@@ -1273,6 +1274,17 @@ describe('run commands', () => {
     ).toBe('manualSpindle')
     // a start has no machine check: nothing was stopped, nothing to do
     expectOk(await t.run('run.machine.holdSpindle', { stop: false }))
+  })
+
+  // alpha SF8: the test part's through hole is its deepest cut: the breakthrough and the Ø6 tip
+  it('run.job.check says how far the cuts go below the stock (SF8)', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const checked = expectOk(await t.run('run.job.check', { planId: t.planId })) as {
+      belowStock?: number
+    }
+    const tip = 3 / Math.tan((59 * Math.PI) / 180)
+    expect(checked.belowStock).toBeCloseTo(DEFAULT_BREAKTHROUGH.metric + tip, 6)
   })
 
   it('refuses a start that is not homed, a soft-limit violation and another machine copy', async () => {

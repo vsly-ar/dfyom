@@ -866,6 +866,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         {plan === undefined || !severalSetups ? null : (
           <LaterSetupsRow plan={plan} groups={later} />
         )}
+        <HoldingRows check={current} units={units} />
         {/* DF639: the placement against the zero; by the refusal while it blocks, not beside a
             zero that is not set */}
         {allCut || blocker === m.softLimitsFix || blocker === m.noWorkZero ? null : (
@@ -1020,6 +1021,61 @@ export function checkFailure(
     if (title !== generic) return { title, message: findingText(w, units) }
   }
   return undefined
+}
+
+/**
+ * Alpha SF8, SF9: what the plan does not know about the holding, as plain facts: no clamps are
+ * declared (the program travels at the clearance height), and the cuts go below a stock with no
+ * base declared under it. Undeclared stays air: nothing here blocks.
+ * Doc: docs/modes/run.md#plan-checks-before-a-run-df292
+ */
+function HoldingRows({
+  check,
+  units,
+}: {
+  check: Exclude<PreflightCheck, { state: 'idle' }> | undefined
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const holding = useRunWorkholding()?.holding
+  const m = runMessages.preflight
+  const unit = runMessages.dro.units[units]
+  if (holding === undefined) return null
+  const below =
+    check?.state === 'done' && !holding.items.some((i) => i.kind === 'base')
+      ? check.belowStock
+      : undefined
+  return (
+    <>
+      {holding.items.some((i) => i.kind !== 'base') ? null : (
+        <>
+          <dt>{m.clamps}</dt>
+          <dd data-holding="" data-preflight-clamps="">
+            <LabelInfo
+              as="span"
+              label={runMessages.about(m.clamps)}
+              info={runTip('workholding', m.clampsNoneHint)}
+            >
+              {m.clampsNone(formatLength(holding.clearance, units), unit)}
+            </LabelInfo>
+          </dd>
+        </>
+      )}
+      {below === undefined ? null : (
+        <>
+          <dt>{m.belowStock}</dt>
+          <dd data-holding="" data-preflight-below="">
+            <LabelInfo
+              as="span"
+              label={runMessages.about(m.belowStock)}
+              info={runTip('workholding', m.belowStockHint)}
+            >
+              {m.belowStockValue(formatLength(below, units), unit)}
+            </LabelInfo>
+          </dd>
+        </>
+      )}
+    </>
+  )
 }
 
 /**
