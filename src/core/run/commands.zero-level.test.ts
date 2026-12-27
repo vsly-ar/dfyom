@@ -419,6 +419,33 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
       })
       expect(moved).toBe(false)
     }
+    // DF1570: at a wait for that same tool its zero is certainly wrong, whatever is said
+    const { r } = await start({ toolChangeFirst: true, piece: 'new' })
+    const zeroOther = { level: FLOOR, needed: 0, neededSurface: NEEDS, sameTool: true }
+    expect(t.status().job).toMatchObject({ phase: 'toolChange', zUnset: 'start', zeroOther })
+    const zAnyway = { level: FLOOR, needed: 0 }
+    const said = await t.run('run.job.continue', { zIsRight: true, zAnyway }, ui)
+    expect(expectErrCode(said, 'run.state').issues[0]?.rule).toBe('zeroLevelOther')
+    await zeroAt(t, t.status().workZero[2] - FLOOR)
+    expect(t.status().job?.zeroOther).toBeUndefined()
+    expectOk(await finish(t, r))
+  })
+
+  it('at a wait with a zero not known: right only by a word that says so (DF1570)', async () => {
+    const w = { ...world(), lost: true as const }
+    const t = await launch(w)
+    await open(t)
+    const plunge = LINES.findIndex((l) => l.startsWith('G1 Z-3')) + 1
+    const { r } = await starts(t)({ file: FILE, fromLine: plunge })
+    const zeroOther = { needed: 0, neededSurface: NEEDS }
+    expect(t.status().job).toMatchObject({ phase: 'toolChange', zeroOther })
+    const say = (args: object) => t.run('run.job.continue', { zIsRight: true, ...args }, ui)
+    expect(expectErrCode(await say({}), 'run.state').issues[0]?.rule).toBe('zAnyway')
+    expectErrCode(await say({ zAnyway: { level: 0, needed: 0 } }), 'run.state')
+    expectOk(await say({ zAnyway: { needed: 0 } }))
+    expect(await waitFor(() => t.status().job?.toolChange?.n === 2)).toBe(true)
+    expect(t.status().zeroLevelUnknown, 'now it was said').toBeUndefined()
+    await stop(t, r.jobId)
   })
 
   it('what a start needs: the surface of its first tool, when it does not wait for it', () => {

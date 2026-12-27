@@ -541,7 +541,7 @@ export async function closeDialog(dialog: Locator, button = 'Done'): Promise<voi
  * The button that ends a tool change or program pause: a tool change with its Z not set has "Z is
  * already right" there (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4).
  */
-export const GO_ON = /^(Continue|Z is already right)$/
+export const GO_ON = /^(Continue|Z is already right|Use this Z anyway)$/
 
 /**
  * Sets the work zero on X, Y and Z with the "0" buttons in the Run inspector's Position table

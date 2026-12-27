@@ -61,7 +61,14 @@ import {
   type ConsolePort,
 } from './console'
 import { clearLines, noWorkOffset } from '../work-offset'
-import { stockTopKnown, zeroLevelFrom } from '../zero-level'
+import {
+  neededZero,
+  stockTopKnown,
+  zeroAnyway,
+  zeroLevelFrom,
+  zeroOther,
+  type NeededZero,
+} from '../zero-level'
 import {
   limitBounds,
   limitViolation,
@@ -193,7 +200,9 @@ import {
   type SerialTarget,
   type TargetKind,
   type VirtualTarget,
+  type ZeroAnyway,
   type ZeroOff,
+  type ZeroOther,
   type ZUnset,
 } from './protocol'
 
@@ -244,6 +253,8 @@ interface Job {
     | {
         readonly key: string
         unset?: ZUnset | undefined
+        /** DF1570: the surface the wait's tool is zeroed on. */
+        readonly needed: NeededZero
         readonly before?:
           { readonly key: number; readonly stickout: number; readonly name: string } | undefined
       }
@@ -947,6 +958,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     job.change = {
       key,
       unset: was === undefined && last === undefined ? 'start' : 'tool',
+      needed: neededZero(job.lines, line, job.level),
       // a zero only said to be right is no measure of the next one
       ...(last?.stickout === undefined || was?.unset !== undefined
         ? {}
@@ -1011,17 +1023,30 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    * from the last tool's plus the difference of the two stickouts
    * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4).
    */
-  function zeroAtWait(c: Connection): { zUnset?: ZUnset; zeroOff?: ZeroOff } {
+  function zeroAtWait(c: Connection): {
+    zUnset?: ZUnset
+    zeroOff?: ZeroOff
+    zeroOther?: ZeroOther
+  } {
     const { job } = c
     if (job?.phase !== 'toolChange' || job.change === undefined) return {}
     const { unset, before } = job.change
-    if (unset !== undefined) return { zUnset: unset }
+    if (unset !== undefined) {
+      const other = otherAtWait(c)
+      return { zUnset: unset, ...(other === undefined ? {} : { zeroOther: other }) }
+    }
     const stickout = job.toolChange?.stickout
     if (before === undefined || stickout === undefined || exactOperator(c)) return {}
     const now = zeroKeyOf(c.workZero[2], c.zeroLevel)
     const by = now - before.key - (stickout - before.stickout)
     return Math.abs(by) > ZERO_OFF_MM ? { zeroOff: { by, than: before.name } } : {}
   }
+
+  /** DF1570: at a wait: the live zero is on another surface than its tool needs. */
+  const otherAtWait = (c: Connection): ZeroOther | undefined =>
+    c.job?.change === undefined || exactOperator(c)
+      ? undefined
+      : zeroOther(c.job.change.needed, levelStatus(c, c.sender.status))
 
   /** DF234 LZ3: the head change the run waits at, for the dialog. */
   function headChangeStatus(job: Job): Pick<NonNullable<HostStatus['job']>, 'headChange'> {
@@ -4739,6 +4764,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           start?: boolean
           line?: number
           zIsRight?: boolean
+          zAnyway?: ZeroAnyway
+          sameTool?: true
           keptTool?: true
         }
       | undefined,
@@ -4826,7 +4853,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           // DF1205: set at the wait (a pendant, another sender)
           const offset = noWorkOffset(c.sender.workOffset, machineState(c), 'machineHost.continue')
           if (offset.isErr()) return offset
-          const zero = zeroKnown(c, expect?.zIsRight === true)
+          const zero = zeroKnown(c, expect)
           if (zero.isErr()) return zero
           // DF1558: set at this wait, here or outside DFYOM, or said to be right for this tool: Z0 is
           // on this tool run's surface (a tool kept in an air pass has the last one's zero, and
@@ -4871,12 +4898,24 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   /**
    * UXR4: a tool change goes on only with Z set for its tool, or the word that it is already right
-   * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4).
+   * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4). DF1570: a zero on a lower surface than
+   * the tool needs, or on one not known, is right only by a word that names it.
    */
-  function zeroKnown(c: Connection, said: boolean): AppResult<void> {
+  function zeroKnown(
+    c: Connection,
+    said:
+      { zIsRight?: boolean; zAnyway?: ZeroAnyway; sameTool?: true; keptTool?: true } | undefined,
+  ): AppResult<void> {
     const tc = c.job?.toolChange
-    if (said || c.job?.change?.unset === undefined) return Ok(undefined)
-    if (exactOperator(c)) return Ok(undefined)
+    if (c.job?.change?.unset === undefined || exactOperator(c)) return Ok(undefined)
+    // an air pass with its last tool: its zero is accounted for
+    if (said?.keptTool === true) return Ok(undefined)
+    if (said?.zIsRight === true) {
+      const other = otherAtWait(c)
+      const same = said.sameTool === true ? { sameTool: true as const } : {}
+      const o = other === undefined ? undefined : { ...other, ...same }
+      return zeroAnyway(o, said.zAnyway, 'machineHost.continue')
+    }
     const message = `Z is not set for ${tc?.name ?? 'this tool'}: touch off and set Z zero, or pass zIsRight true if it is already right`
     return fail('run.state', message, {
       where: 'machineHost.continue',

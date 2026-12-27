@@ -252,17 +252,21 @@ The setup-change prompt comes when a setup finished. A setup reached another way
 
 ### The Z zero after a tool change (UXR4)
 
-Status: implemented (alpha 1c UXR4, SF2, DF1217) · Enforced in the machine host (`changeBegins`, `zeroKnown`, `zeroAtWait` in [`host.ts`](../../src/core/run/host/host.ts))
+Status: implemented (alpha 1c UXR4, SF2, DF1217) · Enforced in the machine host (`changeBegins`, `zeroKnown`, `zeroAtWait` in [`host.ts`](../../src/core/run/host/host.ts); `zeroOther`, `zeroAnyway` in [`zero-level.ts`](../../src/core/run/zero-level.ts))
 
 A run that goes on with the last tool's Z zero plunges by the difference of the two tool lengths. So a tool change waits for a zero of its own.
 
 - **The rule.** From the moment a tool change waits, Z counts as not set. It is set by Set Z zero here, Probe Z, the tool setter's re-zero, or any other change of the controller's `G54` Z (read again at Continue). X and Y alone do not count, and a new wait asks anew. Until then Continue is refused (`run.state`, rule `zUnset`): nothing is sent, the run keeps waiting.
 - **"Z is already right"** stands in Continue's place while Z is not set: one click, no key ([Enter](#tool-and-setup-change-dialogs-df206) continues only once Z is set). It is for the tool that was already touched off (the same bit back in, a collet with stop rings). It is one answer for one wait, never remembered.
+- **A zero on another surface (DF1570).** The app knows on which surface G54 Z is, or that it does not know ([the zero level](z-reference.md#the-zero-level-over-connections-df1558)), and the program says which one this tool needs. When they differ, the last card says both: "Z0 is on Pocket 1 floor, 3.00 below the stock top · this tool needs the stock top".
+  - **A lower surface, or one not known:** the button is **Use this Z anyway**, for a zero that is right by chance. The host takes it only with the two levels the dialog showed (`zAnyway`), else it refuses (rule `zAnyway`).
+  - **A lower surface with the same tool still in** (the one confirmed at the last tool change): certainly too deep by the difference. The button is disabled and the host refuses whatever is said (`zeroLevelOther`): only a new Z zero goes on.
+  - **A higher surface** cuts too shallow at worst: only the line, no question.
 - **A run's first tool:** the zero may well be this tool's, touched off before Start; the card says "Z set before the start · right only for this tool on this stock", with the same button.
 - **A zero far from the expected one is noted (DF1217).** Expected: the last tool's zero plus the difference between the two stickouts in the program, both zeros taken to the stock top (their [levels](z-reference.md)). More than 5 mm away, the dialog says by how much and which way: a tool set to another stickout, or the wrong surface touched. A note, never a gate: the stickouts are the plan's, not measured. No note when a stickout is not known or when the zero before was only said to be right.
 - **An air pass** has [Keep this tool](run-air-pass.md#keep-this-tool-ap2) for the zero in the spindle; it counts as said.
 - **The virtual machine:** its operator sets every tool to the same length, so the last zero holds: the dialog is the same, but the command goes on without the word, and nothing is noted. With [practice errors](run-simulation.md#implementation-sm8) each tool has its own length and the rule is the real one.
-- **Agents:** `run.status.get` has `job.zUnset` (`tool`: the last tool's zero; `start`: from before the run) and `job.zeroOff` (`{ by, than }`, mm). `run.job.continue { zIsRight: true }` says it; on a real connection no agent can ([§ 2](#2-who-may-command-a-real-connection-q50)).
+- **Agents:** `run.status.get` has `job.zUnset` (`tool`: the last tool's zero; `start`: from before the run) and `job.zeroOff` (`{ by, than }`, mm). `job.zeroOther` (`{ level?, surface?, needed, neededSurface, sameTool? }`; no `level`: not known) comes with `zUnset`. `run.job.continue { zIsRight: true }` says it, with `zAnyway: { level, needed }` (no `level`: not known) where the zero is lower or not known; on a real connection no agent can ([§ 2](#2-who-may-command-a-real-connection-q50)).
 - **Tests:** `commands.tool-change-zero.test.ts` (loopback serial and virtual), `RunMode.run.test.tsx`; e2e `run-toolchange.e2e.ts`.
 
 ### The travel after a tool change (DF1216)

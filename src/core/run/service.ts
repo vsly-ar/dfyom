@@ -22,8 +22,10 @@ import {
   ToolChangeSchema,
   ZeroMissesSchema,
   ZeroOffSchema,
+  ZeroOtherSchema,
   ZUnsetSchema,
   type ConnectedInfo,
+  type ZeroAnyway,
   type JobControlAction,
   type ConnectTarget,
   type MachineAction,
@@ -179,6 +181,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       zUnset: ZUnsetSchema.exactOptional(),
       /** DF1217: in `toolChange`: Z was set far from what the plan's stickouts say. */
       zeroOff: ZeroOffSchema.exactOptional(),
+      /** DF1570: with `zUnset`: the zero is on another surface than needed; `run.job.continue` needs `zAnyway` if lower. */
+      zeroOther: ZeroOtherSchema.exactOptional(),
       /** ISO time, main's clock. */
       startedAt: z.string(),
       elapsedSeconds: z.number(),
@@ -535,6 +539,7 @@ export interface MachineService {
       readonly keepTool?: boolean
       /** UXR4: the live Z zero is right for the tool at the tool change it waits at. */
       readonly zIsRight?: boolean
+      readonly zAnyway?: ZeroAnyway
       readonly powerOff?: boolean
       /** DF234 LZ4: Start laser; on the virtual machine also the switch before it. */
       readonly start?: boolean

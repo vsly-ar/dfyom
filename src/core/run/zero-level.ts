@@ -8,6 +8,7 @@
  */
 import { z } from 'zod'
 import { fail, Ok, type AppResult } from '../../shared/result'
+import type { ZeroAnyway, ZeroOther } from './host/protocol'
 import { toolChangeOnLine, zeroLevelAt, type SenderProgram } from './grbl/sender'
 import { markerOf } from './recovery'
 import { SpindleMachineSchema, type SpindleMachine } from './spindle-tool'
@@ -190,10 +191,81 @@ export function startZero(
   const i = planned?.line ?? lines.findIndex((l, k) => markerOf(l, lines[k + 1]) !== undefined) + 1
   const pauses = planned?.pauses ?? markerOf(lines[i - 1] ?? '', lines[i])?.pauses
   if (pauses !== false) return undefined
-  const level = zeroLevelAt(program, i)
-  const named = toolChangeOnLine(lines, i)?.surface
-  const plane = lines.slice(0, i).some((l) => l.startsWith('(Tilt: '))
+  return neededZero(lines, i, zeroLevelAt(program, i))
+}
+
+/** The surface at `level` the tool change on `line` asks for. */
+export function neededZero(lines: readonly string[], line: number, level: number): NeededZero {
+  const named = toolChangeOnLine(lines, line)?.surface
+  const plane = lines.slice(0, line).some((l) => l.startsWith('(Tilt: '))
   return { level, surface: named ?? (level === 0 && plane ? 'the plane' : below(level)) }
+}
+
+export function zeroOther(
+  needed: NeededZero,
+  now: Pick<ZeroNow, 'zeroLevel' | 'zeroSurface' | 'zeroLevelUnknown'>,
+): ZeroOther | undefined {
+  const asked = { needed: needed.level, neededSurface: needed.surface }
+  if (now.zeroLevelUnknown === true) return asked
+  const level = now.zeroLevel ?? 0
+  if (Math.abs(level - needed.level) < SAME_G54_MM) return undefined
+  return { level, surface: zeroSurfaceText(now), ...asked }
+}
+
+/**
+ * What "Z is already right" takes with that zero: `refused` (every cut would be deeper by the
+ * difference), `ask` (only with a `ZeroAnyway` that names it) or undefined: a zero on a higher
+ * surface, which only cuts too shallow.
+ */
+export function zeroOtherGate(o: ZeroOther | undefined): 'refused' | 'ask' | undefined {
+  if (o === undefined) return undefined
+  if (o.level === undefined) return 'ask'
+  if (o.level > o.needed) return undefined
+  return o.sameTool === true ? 'refused' : 'ask'
+}
+
+/** The refusal of a zero that is not on the surface needed, both named. */
+export function zeroOtherError(o: ZeroOther, where: string): AppResult<never> {
+  const on = o.surface ?? 'a surface not known'
+  const message = `Z0 is on ${on}; the next tool needs it on ${o.neededSurface}: set Z zero again`
+  const known = o.level === undefined ? {} : { deeper: o.needed - o.level, on }
+  return fail('run.state', message, {
+    where,
+    issues: [
+      {
+        path: ['workZero', 'z'],
+        rule: o.level === undefined ? 'zeroLevelUnknown' : 'zeroLevelOther',
+        message,
+        params: { ...known, needed: o.neededSurface },
+      },
+    ],
+  })
+}
+
+/** `run.job.continue` with the word that Z is right, at a wait whose zero is `o` (DF1570). */
+export function zeroAnyway(
+  o: ZeroOther | undefined,
+  said: ZeroAnyway | undefined,
+  where: string,
+): AppResult<void> {
+  const gate = zeroOtherGate(o)
+  if (o === undefined || gate === undefined) return Ok(undefined)
+  if (gate === 'refused') return zeroOtherError(o, where)
+  const near = (a: number, b: number) => Math.abs(a - b) < SAME_G54_MM
+  const { level, needed } = o
+  if (
+    said !== undefined &&
+    near(said.needed, needed) &&
+    (level === undefined || said.level === undefined
+      ? level === said.level
+      : near(level, said.level))
+  )
+    return Ok(undefined)
+  const message = `Z0 is on ${o.surface ?? 'a surface not known'}, this tool needs it on ${o.neededSurface}: set Z zero, or pass zAnyway ${JSON.stringify({ level, needed })} if it is right all the same`
+  return fail('run.state', message, {
+    where,
+    issues: [{ path: ['zAnyway'], rule: 'zAnyway', message }],
+  })
 }
 
 /**
@@ -209,19 +281,8 @@ export function zeroRightFor(
   if (needed === undefined) return Ok(undefined)
   const known = stockTopKnown(now, where)
   if (known.isErr()) return known
-  const deeper = needed.level - (now.zeroLevel ?? 0)
-  if (deeper < SAME_G54_MM) return Ok(undefined)
-  const on = zeroSurfaceText(now)
-  const message = `Z0 is on ${on}; the first tool needs it on ${needed.surface}: set Z zero again`
-  return fail('run.state', message, {
-    where,
-    issues: [
-      {
-        path: ['workZero', 'z'],
-        rule: 'zeroLevelOther',
-        message,
-        params: { deeper, on, needed: needed.surface },
-      },
-    ],
-  })
+  const other = zeroOther(needed, now)
+  return other?.level === undefined || other.level > needed.level
+    ? Ok(undefined)
+    : zeroOtherError(other, where)
 }

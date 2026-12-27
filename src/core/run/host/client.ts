@@ -141,6 +141,7 @@ import {
   type SimulatedInput,
   type MainMessage,
   type TargetKind,
+  type ZeroAnyway,
 } from './protocol'
 
 /** A running host process or thread, as main sees it. */
@@ -706,6 +707,9 @@ export class MachineClient implements MachineService {
             job: {
               ...job,
               startedAt: this.job.startedAt,
+              ...(job.zeroOther !== undefined && this.sameTool(this.job)
+                ? { zeroOther: { ...job.zeroOther, sameTool: true as const } }
+                : {}),
               ...this.aboutJob(this.job, job.line),
               ...programmedAt(this.job, job.line),
               ...(executing === undefined ? {} : { executing }),
@@ -873,6 +877,12 @@ export class MachineClient implements MachineService {
     if (next !== undefined) this.keptSetter = { kept: next, machineKey: conn.machineKey }
     else if (mine) this.keptSetter = undefined
     this.recordSetter()
+  }
+
+  /** DF1570: the tool this wait asks for was in the spindle when it began. */
+  private sameTool(job: Job | undefined): boolean {
+    const asked = job?.asked?.tool?.key
+    return asked !== undefined && job?.waiting?.before?.key === asked
   }
 
   /** DF1558: the open connection's machine, as the kept zero levels name it. */
@@ -2329,6 +2339,7 @@ export class MachineClient implements MachineService {
       readonly line?: number
       readonly keepTool?: boolean
       readonly zIsRight?: boolean
+      readonly zAnyway?: ZeroAnyway
       readonly powerOff?: boolean
       readonly start?: boolean
     },
@@ -2374,7 +2385,9 @@ export class MachineClient implements MachineService {
         : // a kept tool cuts nothing, and its zero is accounted for (`keepRaises`)
           {
             expect:
-              keepTool === true ? { ...expect, zIsRight: true, keptTool: true as const } : expect,
+              keepTool === true
+                ? { ...expect, zIsRight: true, keptTool: true as const }
+                : { ...expect, ...(this.sameTool(job) ? { sameTool: true as const } : {}) },
           }),
       ...(recorded === undefined ? {} : { recorded }),
     })
