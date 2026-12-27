@@ -825,6 +825,15 @@ Per **plan** (the program: every operation not already cut):
 - **Path metrics** are computed when read and memoised per toolpath object (the toolpath cache holds the object, so the memo lives as long as the toolpath: its input hash is the key).
 - **Truth metrics** run in the compute worker (`plan.metrics`, toolpath lane): one sweep per face at the metric cell and `simulateStock` for the leftover's volume. The host keeps the last results per project by the input key (the cell, the stock, each section's operation, toolpath signature (its content and feeds) and pass type, the setups' frames, the stamps; the part evaluation's volume is read at answer time, so it is not in the key). `plan_get` reads that cache and never sweeps: a miss starts the job and answers `truth: "pending"` (ask again); a missing toolpath answers `"waiting"`; a toolpath that is not current is measured as last generated (`outdated: true`). Plan's window asks for them (`dfyom:plan.metrics`) after each generation, as the in-process stock.
 
+### Kept per operation (DF1504)
+
+The worker keeps two things of a sweep (`MetricsKept`, `kept-metrics.ts`), so the next one measures only what an edit can change:
+
+- **The sums after a toolpath**, by the heights before it, the setup's frame, the toolpath with its feeds and roles, and the operation's sums before it (an operation may be cut in several sections; the same start gives the same rounding).
+- **The heights after a toolpath**, by the chain of everything cut before it on that face, with its frame, feeds left out: a feed cuts the same material, so the operations after a changed feed keep their sums. A tilted setup's chain starts with everything before it on any face and the stamps. Whether a toolpath is measured or only cut (already cut) is in the key: the two join their passes differently.
+
+After a changed depth, the toolpath and those after it on its face are measured again, from the heights before it. If those are no longer held, the toolpaths before are cut again without measuring. Heights are held in blocks of 512 cells, shared with the state before where nothing was cut, up to 96 MB, the least recently used out first. The numbers are the same to the last bit: `plan-metrics.test.ts` compares them with statistics from scratch after 300 random edits.
+
 ### Where it shows
 
 - **Plan dock, Passes tab:** under the pass numbers, the operation's metrics (air, load, engagement, sharp turns, arcs, stay-down) with (i).
@@ -1057,6 +1066,7 @@ Tests: `plan/air-trim-profile.test.ts`.
 | `src/core/stock/air-feed.ts`                | The air-feed metric                                                   |
 | `src/core/toolpath/metrics.ts`              | Path metrics: engagement, sharp turns, arcs, continuity (SM-11)       |
 | `src/core/stock/plan-metrics.ts`            | Truth metrics: air, removed, load per operation; the cell (SM-11)     |
+| `src/core/stock/kept-metrics.ts`            | What the truth metrics keep per operation (DF1504)                    |
 | `src/core/plan/metrics.ts`                  | `plan_get`'s metrics, the key, the host's cache, leftover (SM-11)     |
 | `src/core/stock/adaptive-seed.ts`           | Who reads the truth, the seed an adaptive rest reads (SM-8)           |
 | `src/core/plan/truth-before.ts`             | The simulations of the truth before an operation (SM-8)               |

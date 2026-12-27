@@ -2,7 +2,17 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
-import { metricsCell, metricsToolpathKey, stockMetrics } from './plan-metrics'
+import { tiltGeometry } from '../geometry/plane'
+import { simulateTilt, type SimulateSetup } from '../toolpath/simulate'
+import { random } from '../toolpath/testing/region-fixtures'
+import { gridAt, gridState, MetricsKept } from './kept-metrics'
+import {
+  metricsCell,
+  metricsToolpathKey,
+  stockMetrics,
+  type StockMetricsInput,
+} from './plan-metrics'
+import type { ZStamp } from './z-dexel'
 
 const FLAT6: ToolpathTool = {
   id: 't6',
@@ -135,5 +145,255 @@ describe('truth metrics (SM-11)', () => {
   it('the key reads the feeds', () => {
     expect(metricsToolpathKey(FLAT6, slot('a'))).toBe(metricsToolpathKey(FLAT6, slot('a')))
     expect(metricsToolpathKey(FLAT6, slot('a'))).not.toBe(metricsToolpathKey(FLAT6, slot('a', 700)))
+  })
+
+  it('and the roles: air on a link is no cutting air', () => {
+    const link = (tp: Toolpath): Toolpath => ({
+      ...tp,
+      passes: tp.passes.map((p) => ({
+        ...p,
+        moves: p.moves.map((m) => (m.kind === 'line' ? { ...m, role: 'link' as const } : m)),
+      })),
+    })
+    expect(metricsToolpathKey(FLAT6, link(slot('a')))).not.toBe(
+      metricsToolpathKey(FLAT6, slot('a')),
+    )
+  })
+})
+
+describe('kept per operation (DF1504)', () => {
+  /** How many toolpaths were measured. */
+  class Counted extends MetricsKept {
+    measured = 0
+    override keepTally(...a: Parameters<MetricsKept['keepTally']>): void {
+      this.measured++
+      super.keepTally(...a)
+    }
+  }
+  const ball: ToolpathTool = {
+    ...FLAT6,
+    id: 'b4',
+    type: 'ballEndMill',
+    diameter: 4,
+    cornerRadius: 2,
+  }
+  const plan = (ops: readonly Toolpath[], measure?: (string | null)[]): StockMetricsInput => ({
+    simulate: {
+      stock: STOCK,
+      cell: 0.2,
+      setups: [
+        {
+          direction: '+z',
+          rotation: 0,
+          toolpaths: ops.map((toolpath) => ({ tool: FLAT6, toolpath })),
+        },
+      ],
+    },
+    measure: measure ?? ops.map((o) => o.planOperationId),
+    stamps: [],
+  })
+  const row = (id: string, y: number, z: number, feed = 600) =>
+    toolpath(id, [
+      { kind: 'rapid', to: [5, y, 1], role: 'approach' },
+      { kind: 'line', to: [5, y, z], feed: 200, role: 'plunge' },
+      { kind: 'line', to: [35, y, z], feed, role: 'cut' },
+    ])
+
+  it('measures again only what an edit can change', () => {
+    const kept = new Counted()
+    const run = (input: StockMetricsInput) => {
+      kept.measured = 0
+      const r = expectOk(stockMetrics(input, { kept }))
+      expect(r).toEqual(expectOk(stockMetrics(input)))
+      return kept.measured
+    }
+    const ops = [row('a', 5, -2), row('b', 12, -2), row('c', 14, -3), row('d', 24, -1)]
+    expect(run(plan(ops))).toBe(4)
+    expect(run(plan(ops))).toBe(0)
+    // a feed cuts the same: the operations after it keep their sums
+    expect(run(plan([ops[0]!, row('b', 12, -2, 900), ...ops.slice(2)]))).toBe(1)
+    // a depth: it and those after it
+    expect(run(plan([...ops.slice(0, 2), row('c', 14, -4), ops[3]!]))).toBe(2)
+    // back again (undo): nothing
+    expect(run(plan(ops))).toBe(0)
+    // the first one is now already cut: the heights after it are the same material, kept anew
+    expect(run(plan(ops, [null, 'b', 'c', 'd']))).toBe(3)
+  })
+
+  it('heights share the blocks no cut changed, and the budget holds', () => {
+    const grid = gridAt({ length: 40, width: 30, cell: 0.1, origin: [0, 0], blocks: [] })
+    const a = gridState(grid, undefined)
+    // uncut: every block is the same one
+    expect(new Set(a.blocks).size).toBe(1)
+    grid.h[700] = -1
+    grid.h[grid.h.length - 1] = -2
+    const b = gridState(grid, a)
+    expect(b.blocks.filter((x, k) => x !== a.blocks[k])).toHaveLength(2)
+    expect(gridAt(b).h).toEqual(grid.h)
+    const kept = new MetricsKept(4 * 4096)
+    kept.keepState('a', a)
+    kept.keepState('b', b)
+    const bytes = kept.bytes
+    expect(bytes).toBeLessThanOrEqual(4 * 4096)
+    for (let k = 0; k < 5; k++) {
+      grid.h[700] = -3 - k
+      kept.keepState(`c${k}`, gridState(grid, b))
+      expect(kept.bytes).toBeLessThanOrEqual(4 * 4096)
+    }
+    expect(kept.has('a')).toBe(false)
+    expect(kept.has('c4')).toBe(true)
+  })
+
+  // the proof: after every random edit the kept statistics are those from scratch, every number
+  it('equals statistics from scratch after random edits', { tags: ['heavy'] }, () => {
+    const rnd = random(1504)
+    const int = (n: number) => Math.floor(rnd() * n)
+    const pick = <T>(xs: readonly T[]): T => xs[int(xs.length)]!
+    interface Op {
+      id: string
+      cut: boolean
+      tool: ToolpathTool
+      passes: Move[][]
+    }
+    interface Setup extends Omit<SimulateSetup, 'toolpaths'> {
+      ops: Op[]
+    }
+    const moves = (first: boolean): Move[] => {
+      const p = (): [number, number, number] => [rnd() * 40, rnd() * 30, -rnd() * 5]
+      const feed = 200 + int(8) * 100
+      const role = pick(['cut', 'cut', 'link', 'ramp'] as const)
+      const out: Move[] = []
+      // a later pass may go on where the one before it ended
+      if (first || rnd() < 0.6)
+        out.push({ kind: 'rapid', to: [rnd() * 40, 10, 2], role: 'traverse' })
+      for (let k = 0; k < 1 + int(3); k++) {
+        if (rnd() < 0.2)
+          out.push({
+            kind: 'drill',
+            at: [rnd() * 40, rnd() * 30],
+            top: 0,
+            bottom: -1 - rnd() * 6,
+            cycle: 'simple',
+            retract: 2,
+            feed,
+          })
+        else out.push({ kind: 'line', to: p(), feed, role })
+      }
+      return out
+    }
+    let ids = 0
+    const op = (): Op => ({
+      id: `op${ids++}`,
+      cut: rnd() < 0.2,
+      tool: pick([FLAT6, ball]),
+      passes: Array.from({ length: 1 + int(3) }, (_, k) => moves(k === 0)),
+    })
+    const tilt = (angle: number, stock: typeof STOCK) =>
+      simulateTilt(tiltGeometry({ id: 'p', face: '+z', hinge: 'vMin', angle }, stock))
+    let edits = 0
+    let measured = 0
+    let all = 0
+    for (let n = 0; n < 12; n++) {
+      // some with room for almost nothing: what is not kept is cut again
+      const kept = new Counted(n % 3 === 2 ? 30_000 : undefined)
+      let stock = STOCK
+      const stamps: ZStamp[] = []
+      const setups: Setup[] = Array.from({ length: 1 + int(3) }, (_, k) => ({
+        direction: pick(['+z', '+z', '-z', '+x'] as const),
+        rotation: pick([0, 90, 180] as const),
+        ...(n % 2 === 1 && k > 0
+          ? { direction: '+z' as const, tilt: tilt(10 + int(20), stock) }
+          : {}),
+        ops: Array.from({ length: 2 + int(4) }, op),
+      }))
+      const input = (): StockMetricsInput => ({
+        simulate: {
+          stock,
+          cell: 0.5,
+          setups: setups.map(({ ops, ...s }) => ({
+            ...s,
+            // an operation cut in two sections: its first pass, later the rest
+            toolpaths: [...ops, ...ops.filter((o) => o.passes.length > 2)].map((o, k) => ({
+              tool: o.tool,
+              toolpath: {
+                ...toolpath(o.id, []),
+                passes: (o.passes.length > 2
+                  ? k < ops.length
+                    ? o.passes.slice(0, 1)
+                    : o.passes.slice(1)
+                  : o.passes
+                ).map((m) => ({ kind: 'rough' as const, moves: m })),
+              },
+            })),
+          })),
+        },
+        measure: setups.flatMap(({ ops }) =>
+          [...ops, ...ops.filter((o) => o.passes.length > 2)].map((o) => (o.cut ? null : o.id)),
+        ),
+        stamps: [...stamps],
+      })
+      const same = (what: string) => {
+        kept.measured = 0
+        const i = input()
+        const got = expectOk(stockMetrics(i, { kept }))
+        expect(got, `plan ${n}, ${what}`).toEqual(expectOk(stockMetrics(i)))
+        measured += kept.measured
+        all += i.measure.filter((m) => m !== null).length
+      }
+      same('first')
+      for (let e = 0; e < 25; e++) {
+        const s = pick(setups)
+        const at = int(s.ops.length)
+        const o = s.ops[at]
+        const what = pick([
+          'feed',
+          'feed',
+          'moves',
+          'tool',
+          'order',
+          'add',
+          'remove',
+          'cut',
+          'turn',
+          'zero',
+          'stamp',
+          'stock',
+          'none',
+          'role',
+        ] as const)
+        const change = (m: Move): Move =>
+          what === 'role'
+            ? m.kind === 'line'
+              ? { ...m, role: m.role === 'cut' ? 'link' : 'cut' }
+              : m
+            : m.kind === 'line' || m.kind === 'drill'
+              ? { ...m, feed: m.feed + 50 }
+              : m
+        const k = setups.indexOf(s)
+        if (o !== undefined) {
+          if (what === 'feed' || what === 'role') {
+            // of all passes or of the first alone: then only the section with it changes
+            const one = rnd() < 0.5
+            o.passes = o.passes.map((p, i) => (one && i > 0 ? p : p.map(change)))
+          }
+          if (what === 'moves') o.passes[int(o.passes.length)] = moves(true)
+          if (what === 'tool') o.tool = o.tool === FLAT6 ? ball : FLAT6
+          if (what === 'order') s.ops.push(...s.ops.splice(at, 1))
+          if (what === 'remove') s.ops.splice(at, 1)
+          if (what === 'cut') o.cut = !o.cut
+        }
+        if (what === 'add') s.ops.splice(at, 0, op())
+        if (what === 'turn') setups[k] = { ...s, rotation: pick([0, 90, 180, 270] as const) }
+        if (what === 'zero') setups[k] = { ...s, zero: [int(5), int(5)] }
+        if (what === 'stamp')
+          stamps.push({ direction: '+z', region: 'face', floor: -0.1 * (stamps.length + 1) })
+        if (what === 'stock') stock = { ...stock, thickness: stock.thickness === 10 ? 12 : 10 }
+        same(`edit ${e}: ${what}`)
+        edits++
+      }
+    }
+    expect(edits).toBe(300)
+    // and it does keep something
+    expect(measured).toBeLessThan(all * 0.7)
   })
 })
