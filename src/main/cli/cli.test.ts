@@ -275,6 +275,38 @@ return (await dfyom.design.part.get({ partId: parts[0].id })).part.name`
     expect((await cli(['exec', join(t.dir, 'missing.js')])).code).toBe(2)
   })
 
+  it('exec saves nothing after a failed script, unless with --save-failed (G1, llm-api.md#cli-exec)', async () => {
+    const half = `const { parts } = await dfyom.design.part.list({})
+await dfyom.design.part.update({ partId: parts[0].id, name: 'Half done' })
+throw new Error('boom')`
+    const before = readFileSync(file)
+    const failed = await cli(['exec', '-', '--project', file], half)
+    expect(failed.code).toBe(6)
+    expect(failed.stderr).toContain('not saved: the script failed')
+    expect(failed.stderr).toContain('--save-failed')
+    expect(readFileSync(file).equals(before)).toBe(true)
+    // nothing is left behind to recover: the run is as if it had not been
+    expect(await ok(['project.recovery.list'])).toEqual({ projects: [] })
+    // a new project is not written either
+    const made = join(t.dir, 'made.dfyom')
+    const fresh = await cli(
+      ['exec', '-', '--new', 'Made', '--save-as', made],
+      'throw new Error("x")',
+    )
+    expect(fresh.code).toBe(6)
+    expect(existsSync(made)).toBe(false)
+    const both = await cli(['exec', '-', '--project', file, '--save-failed', '--no-save'], half)
+    expect(both.code).toBe(2)
+    // asked for, the committed calls are kept
+    const kept = await cli(['exec', '-', '--project', file, '--save-failed'], half)
+    expect(kept.code).toBe(6)
+    expect(kept.stderr).toContain('saved ')
+    const name = (await ok(['design.part.get', JSON.stringify({ partId }), '--project', file])) as {
+      part: { name: string }
+    }
+    expect(name.part.name).toBe('Half done')
+  })
+
   it('mcp --tools: unknown modes and --areas with code mode are usage errors', async () => {
     const bad = await cli(['mcp', '--tools', 'some'])
     expect(bad.code).toBe(2)

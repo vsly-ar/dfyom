@@ -73,7 +73,7 @@ Files break here, once.
 
 1. Unknown content is refused as newer; file version 2 (A1, A2, EX1).
 2. Ids are never used twice (C1, DIR2). Split lines are measured from the part, with permanent ids for lines and pieces, and splitting framed parts is really repaired (C2, C3, SP1, SP3, SP4).
-3. A failed `dfyom exec` does not save (G1, AI7).
+3. A failed `dfyom exec` does not save (G1, AI7): **built 2026-12-27** (`--save-failed` saves it).
 4. Left-over roughing fields and the old conversion go (D4, DIR11, EX15). Written decisions: clones of outlines stay (B6); pass targets and ids are open for more kinds (C6, C7); a second form of plane may come (E1); bare numbers from agents (G2, AI1).
 5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason.
 6. If time is left, in this order: one word for chamfer (F4), one way to name a face (G3, G4), shorter replies (G7, AI14), other names (F3, F5, F6, G5), DF693, formulas for clone count and scale (E4, FT6, UXD-04).

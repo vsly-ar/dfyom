@@ -61,6 +61,7 @@ const VALUE_OPTIONS = new Set([
 const FLAGS = new Set([
   '--json',
   '--no-save',
+  '--save-failed',
   '--replace-changed',
   '--confirm',
   '--no-wait',
@@ -84,7 +85,7 @@ export const USAGE = `Usage:
         [--no-save] [--json] [--expected-revision <n>] [--confirm] [--connect [<instance>] [--no-wait]]
   ${APP_ID} batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
   ${APP_ID} exec <file.js | -> [--project <file> | --new <name> [--save-as <file>]] [--no-save]
-        [--read] [--timeout <seconds>] [--json]
+        [--read] [--timeout <seconds>] [--save-failed] [--json]
   ${APP_ID} mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   ${APP_ID} tools [--json] [<name>]
   ${APP_ID} api [<name>]
@@ -93,7 +94,8 @@ export const USAGE = `Usage:
 Common: --data-dir <dir>, --log-level <level>. Names: ${APP_ID} tools.
 With --project, a changed project is saved to its file at the end (no project.save needed);
 --no-save discards the changes and leaves the file as it was. A file that changed on disk
-meanwhile is not replaced, unless with --replace-changed; the changes then stay recoverable.`
+meanwhile is not replaced, unless with --replace-changed; the changes then stay recoverable.
+After a script that failed, exec saves nothing, unless with --save-failed.`
 
 function parse(argv: readonly string[]): AppResult<Parsed> {
   const positionals: string[] = []
@@ -404,9 +406,15 @@ async function openProject(c: Ctx, s: AgentSession): Promise<AppResult<string | 
 /**
  * Ends the run's project: saves if the document changed (`--no-save` discards: the changes are
  * dropped and the file is unchanged), then closes it. An untitled project is saved only with
- * `--save-as`; otherwise its changes are discarded.
+ * `--save-as`; otherwise its changes are discarded. So are those of a script that failed, unless
+ * with `--save-failed`: a new process could not undo them (docs/architecture/llm-api.md#cli-exec).
  */
-async function finishProject(c: Ctx, s: AgentSession, key: string): Promise<AppResult<void>> {
+async function finishProject(
+  c: Ctx,
+  s: AgentSession,
+  key: string,
+  scriptFailed = false,
+): Promise<AppResult<void>> {
   const listed = await s.call('project.list', {})
   if (listed.result.isErr()) return listed.result.map(() => undefined)
   const info = (
@@ -416,7 +424,13 @@ async function finishProject(c: Ctx, s: AgentSession, key: string): Promise<AppR
   ).projects.find((x) => x.key === key)
   if (info === undefined) return Ok(undefined) // closed by the call itself
   const saveAs = str(c.p, '--save-as')
-  const discard = c.p.opts.has('--no-save') || (info.file === null && saveAs === undefined)
+  const unasked = c.p.opts.has('--no-save') || (info.file === null && saveAs === undefined)
+  const halfDone = scriptFailed && !c.p.opts.has('--save-failed')
+  const discard = unasked || halfDone
+  if (info.dirty && halfDone && !unasked)
+    c.io.stderr.write(
+      `not saved: the script failed, its changes to ${info.file ?? saveAs ?? ''} are discarded (--save-failed saves them)\n`,
+    )
   if (info.dirty && !discard) {
     const saved = await s.call('project.save', {
       ...(info.file === null ? { target: saveAs } : {}),
@@ -661,6 +675,8 @@ async function execCommand(c: Ctx, rest: readonly string[]): Promise<number> {
     !(/^\d+$/.test(timeout) && +timeout >= 1 && +timeout <= MAX_SCRIPT_SECONDS)
   )
     return printFail(usage(`--timeout needs 1 to ${MAX_SCRIPT_SECONDS} seconds`).unwrapErr())
+  if (c.p.opts.has('--save-failed') && c.p.opts.has('--no-save'))
+    return printFail(usage('use --save-failed or --no-save, not both').unwrapErr())
   let code: string
   try {
     code = file === '-' ? await streamText(c.io.stdin) : await readFile(file, 'utf8')
@@ -705,7 +721,7 @@ async function execCommand(c: Ctx, rest: readonly string[]): Promise<number> {
     } else c.out(c.p.opts.has('--json') ? { ok: true, ...sc } : sc)
     const projectKey = key.unwrap()
     if (projectKey !== undefined) {
-      const finished = await finishProject(c, s, projectKey)
+      const finished = await finishProject(c, s, projectKey, r.isError)
       if (finished.isErr()) {
         const e = finished.unwrapErr()
         c.printError(e)
