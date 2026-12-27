@@ -6,7 +6,7 @@
  *
  * Headless.
  */
-import type { AppError } from '../../shared/errors/app-error'
+import { AppError } from '../../shared/errors/app-error'
 import type { Services } from '../commands/context'
 import { sizeGive, wallGive } from '../design/cut-size'
 import type { PartFrame } from '../design/operation'
@@ -246,14 +246,22 @@ function numberOf(o: object): number {
 
 type OvercutServices = Pick<Services, 'evaluations' | 'overcut' | 'region2d' | 'toolpaths'>
 
-/** The part a plan's programs are compared with; undefined: not evaluated, or it cannot be. */
-const partOf = (
+/**
+ * The part a plan's programs are compared with, or why there is none: a part that cannot be
+ * evaluated is no clean answer (`failedFinding`, DF1482). undefined: a host that evaluates nothing.
+ */
+export function overcutPart(
   stored: ProjectDoc,
   planId: string,
-  { evaluations }: OvercutServices,
-): PartEvaluation | undefined => {
+  { evaluations }: Pick<Services, 'evaluations'>,
+): PartEvaluation | 'pending' | AppError | undefined {
   const state = evaluations?.planState?.(stored, planId)
-  return state?.status === 'done' ? state.evaluation : undefined
+  if (state === undefined) return undefined
+  if (state.status === 'pending') return 'pending'
+  return (
+    (state.status === 'done' ? state.evaluation : state.error) ??
+    new AppError('geometry.evaluation', 'the part was not evaluated', { where: 'plan.overcut' })
+  )
 }
 
 /**
@@ -310,7 +318,7 @@ export function overcutAsk(
 
 /**
  * The questions of the plan's setups whose toolpaths are current (`paths`: the program's, as
- * `currentSetup` gives them), or why one cannot be asked yet; none for a setup without a program.
+ * `currentSetup` gives them), or why one cannot be asked (yet); none for a setup without a program.
  */
 function currentAsk(
   stored: ProjectDoc,
@@ -318,7 +326,7 @@ function currentAsk(
   inputs: readonly PlanOperationInput[],
   current: Pick<CurrentSetup, 'own' | 'paths'>,
   services: OvercutServices,
-): OvercutAsk | 'pending' | undefined {
+): OvercutAsk | 'pending' | AppError | undefined {
   const program = current.own.flatMap((input, i) => {
     const toolpath = current.paths[i]
     return toolpath === undefined || toolpath.passes.length === 0
@@ -326,12 +334,8 @@ function currentAsk(
       : [{ input, tool: toolpathTool(input.tool, input.toolSnapshotId), toolpath }]
   })
   if (program.length === 0) return undefined
-  const part = partOf(stored, plan.dto.id, services)
-  // a part that cannot be made has its own finding (`plan.partFailed`)
-  if (part === undefined)
-    return services.evaluations?.planState?.(stored, plan.dto.id).status === 'pending'
-      ? 'pending'
-      : undefined
+  const part = overcutPart(stored, plan.dto.id, services)
+  if (part === undefined || part === 'pending' || part instanceof AppError) return part
   // one that is cut and has no toolpath now only leaves more to cut into
   const cut = inputs.flatMap((input) => {
     const toolpath = input.cut === true ? services.toolpaths?.get(input.inputHash) : undefined
@@ -353,6 +357,7 @@ export function currentOvercutFindings(
   if (overcut === undefined) return []
   const ask = currentAsk(stored, plan, inputs, current, services)
   if (ask === undefined) return []
+  if (ask instanceof AppError) return [failedFinding(setup, ask, true)]
   const state: OvercutState = ask === 'pending' ? { state: 'pending' } : overcut.peek(ask)
   if (state.state === 'pending') return [pendingFinding(setup)]
   if (state.state === 'failed') return [failedFinding(setup, state.error)]
@@ -441,6 +446,10 @@ export async function overcutsOfPlan(
     if (ask === undefined) continue
     // an edit of the part meanwhile: the list asks for the new one
     if (ask === 'pending') return signal.aborted ? 'aborted' : out
+    if (ask instanceof AppError) {
+      out.push(failedFinding(setup, ask, true))
+      continue
+    }
     progress(`Comparing with the design: ${setup.name}`)
     const r = await overcut.wait(ask, signal)
     if (signal.aborted) return 'aborted'
@@ -485,15 +494,20 @@ const pendingFinding = (setup: Pick<SetupDTO, 'id' | 'name'>): PlanWarning => ({
   params: { setupId: setup.id },
 })
 
+/**
+ * A check that could not be made stops the program as an overcut does (`isOvercut`): nobody knows
+ * that there is none. `part`: because the part cannot be evaluated.
+ */
 export const failedFinding = (
   setup: Pick<SetupDTO, 'id' | 'name'>,
   error: AppError,
+  part = false,
 ): PlanWarning => ({
   code: 'plan.overcut',
-  severity: 'warning',
-  message: `${setup.name}: its program could not be compared with the design, so an overcut would not be seen: ${error.message}`,
+  severity: 'error',
+  message: `${setup.name}: its program could not be compared with the design, so an overcut would not be seen: ${part ? 'the part cannot be evaluated: ' : ''}${error.message}`,
   rule: 'failed',
-  params: { setupId: setup.id, error: error.message },
+  params: { setupId: setup.id, error: error.message, ...(part ? { part: 1 } : {}) },
 })
 
 const RULES = { part: 'part', tab: 'tab', other: 'otherPart' } as const

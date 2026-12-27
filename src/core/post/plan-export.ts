@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import { laserFilePath } from '../../shared/export-paths'
+import { AppError } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
@@ -72,7 +73,13 @@ import type { Vec3 } from '../toolpath/model'
 import { facingRows, toolpathTool } from '../toolpath/inputs'
 import type { ToolpathCache } from '../toolpath/cache'
 import { cutTest } from '../plan/cut'
-import { failedFinding, overcutAsk, overcutFindings, overcutHints } from '../plan/overcut'
+import {
+  failedFinding,
+  overcutAsk,
+  overcutFindings,
+  overcutHints,
+  overcutPart,
+} from '../plan/overcut'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
   idleSection,
@@ -1439,8 +1446,8 @@ export async function exportPlan(
 /**
  * The overcut check of the program (docs/architecture/stock-model.md#overcut-check): what it
  * removes that the design keeps fails it with `plan.overcut`, unless accepted (Continue anyway):
- * then its findings. Nothing without the service (core tests) or an evaluated part, which has its
- * own finding.
+ * then its findings. So does a check that could not be made (DF1482). Nothing without the services
+ * (core tests).
  */
 async function programOvercuts(o: {
   readonly stored: ProjectDoc
@@ -1455,39 +1462,43 @@ async function programOvercuts(o: {
 }): AsyncAppResult<PlanWarning[]> {
   const { stored, plan, setup, program, services } = o
   const planId = plan.dto.id
-  const state = services.evaluations?.planState?.(stored, planId)
   if (services.overcut === undefined || program.length === 0) return Ok([])
-  if (state?.status !== 'done' || state.evaluation === undefined)
-    // `awaitPartFailed` has waited: an edit since then, whose program this is not any more
-    return state?.status === 'pending'
-      ? fail('op.aborted', 'the part changed while its program was compared with it', {
-          where: 'plan.overcut',
-        })
-      : Ok([])
+  const answered = (findings: PlanWarning[]): AppResult<PlanWarning[]> => {
+    const first = findings[0]
+    if (first === undefined || o.accept) return Ok(findings)
+    return fail('plan.overcut', first.message, {
+      where: 'plan.overcut',
+      data: { planId, setupId: setup.id },
+      issues: findings.map((f) => ({
+        path: [f.planOperationId ?? setup.id, 'overcut'],
+        rule: f.rule,
+        message: f.message,
+        params: f.params,
+      })),
+    })
+  }
+  const part = overcutPart(stored, planId, services)
+  if (part === undefined) return Ok([])
+  // `awaitPartFailed` has waited: an edit since then, whose program this is not any more
+  if (part === 'pending')
+    return fail('op.aborted', 'the part changed while its program was compared with it', {
+      where: 'plan.overcut',
+    })
+  if (part instanceof AppError) return answered([failedFinding(setup, part, true)])
   const cut = await o.alreadyCut()
   if (cut.isErr()) return cut
-  const ask = overcutAsk(stored, plan, program, cut.unwrap(), state.evaluation, services.region2d)
+  const ask = overcutAsk(stored, plan, program, cut.unwrap(), part, services.region2d)
   const r = await services.overcut.wait(ask, o.signal)
   if (r.isErr())
-    return r.unwrapErr().code === 'op.aborted' ? r : Ok([failedFinding(setup, r.unwrapErr())])
-  const findings = overcutFindings(
-    setup,
-    program.map((x) => x.input),
-    r.unwrap(),
-    overcutHints(plan, setup.id, services),
-  ).map((f) => ({ ...f, message: `${o.label(f.planOperationId!)} ${f.message}` }))
-  const first = findings[0]
-  if (first === undefined || o.accept) return Ok(findings)
-  return fail('plan.overcut', first.message, {
-    where: 'plan.overcut',
-    data: { planId, setupId: setup.id },
-    issues: findings.map((f) => ({
-      path: [f.planOperationId!, 'overcut'],
-      rule: f.rule,
-      message: f.message,
-      params: f.params,
-    })),
-  })
+    return r.unwrapErr().code === 'op.aborted' ? r : answered([failedFinding(setup, r.unwrapErr())])
+  return answered(
+    overcutFindings(
+      setup,
+      program.map((x) => x.input),
+      r.unwrap(),
+      overcutHints(plan, setup.id, services),
+    ).map((f) => ({ ...f, message: `${o.label(f.planOperationId!)} ${f.message}` })),
+  )
 }
 
 /** The plan's already-cut operations with their toolpaths. */

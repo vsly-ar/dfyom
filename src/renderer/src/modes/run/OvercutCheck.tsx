@@ -23,6 +23,10 @@ export interface OvercutAnswer {
   readonly gate: string | null
 }
 
+/** The check itself could not be made (DF1482): then it is the program's only finding. */
+const notCompared = (overcuts: readonly PlanWarning[]): boolean =>
+  overcuts.every((w) => w.rule === 'failed')
+
 /** The answer to `check`'s overcuts: gone with the dialog, and with other overcuts. */
 export function useOvercutAnswer(
   check: Exclude<PreflightCheck, { state: 'idle' }> | undefined,
@@ -34,6 +38,7 @@ export function useOvercutAnswer(
   const [answered, setAnswered] = useState<string | undefined>(undefined)
   if (!open && answered !== undefined) setAnswered(undefined)
   const accepted = overcuts.length > 0 && answered === key
+  const gate = notCompared(overcuts) ? m.notComparedGate : m.overcutGate
   useEffect(() => {
     if (!open) return
     store.getState().setAcceptOvercut(accepted)
@@ -43,7 +48,7 @@ export function useOvercutAnswer(
     overcuts,
     accepted,
     accept: (on) => setAnswered(on ? key : undefined),
-    gate: overcuts.length > 0 && !accepted ? m.overcutGate : null,
+    gate: overcuts.length > 0 && !accepted ? gate : null,
   }
 }
 
@@ -58,21 +63,21 @@ export function OvercutCheck({
 }): React.JSX.Element | null {
   const show = useShowInPlan(plan.id)
   if (answer.overcuts.length === 0) return null
+  const [title, hint] = notCompared(answer.overcuts)
+    ? [m.notCompared, m.notComparedHint]
+    : [m.overcut, m.continueAnywayHint]
   return (
     <section
       className={styles['planChecksList']}
-      aria-label={m.overcut}
+      aria-label={title}
       data-overcut={answer.accepted ? 'accepted' : 'open'}
     >
       <WarningList
-        labels={{ ...planWarningLabels, list: m.overcut }}
+        labels={{ ...planWarningLabels, list: title }}
         sentence="visible"
         items={planWarningViews(answer.overcuts, plan, { onSelect: (id) => show(id), units })}
       />
-      <LabelInfo
-        label={runMessages.about(m.continueAnyway)}
-        info={runTip('planChecks', m.continueAnywayHint)}
-      >
+      <LabelInfo label={runMessages.about(m.continueAnyway)} info={runTip('planChecks', hint)}>
         <Checkbox
           label={m.continueAnyway}
           checked={answer.accepted}

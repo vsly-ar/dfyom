@@ -1217,6 +1217,8 @@ export const planMessages = {
     showInFolder: (mac: boolean) => (mac ? 'Show in Finder' : 'Show in folder'),
     failedTitle: 'The gCode could not be exported',
     overcut: 'Cuts into the part',
+    /** Rule `failed`: nobody knows whether it does (DF1482). */
+    notCompared: 'Not compared with the design',
     /** `plan.overcut`: writes the program as it is. */
     continueAnyway: 'Continue anyway',
     lines: (n: number) => `${n} lines`,
@@ -2773,7 +2775,7 @@ export function findingText(
       const status = p['status'] as PlanStatus
       return planMessages.stale.stockHint(size('plan'), size('design'), status, str('blocked'))
     }
-    // DF1293: said, never a gate: the toolpaths do not come from the part's mesh
+    // DF1293: the toolpaths do not come from the part's mesh; `plan.overcut` `failed` is the gate
     case 'plan.partFailed':
       return `The part’s geometry can’t be made${p['name'] === undefined ? '' : ` at ${String(p['name'])}`}. Toolpaths still follow the design’s values, but nothing is checked against the part’s shape. Changing the operation slightly often helps.`
     case 'plan.designToolReplaced':
@@ -3056,7 +3058,9 @@ export function findingText(
     case 'plan.overcut': {
       if (w.rule === 'pending') return 'The program is still being compared with the design.'
       if (w.rule === 'failed')
-        return 'The program could not be compared with the design: an overcut would not be seen. Check it in Simulation.'
+        return p['part'] === 1
+          ? 'The part’s geometry can’t be made, so the program could not be compared with it: an overcut would not be seen. Fix the part, or check the program in Simulation.'
+          : 'The program could not be compared with the design: an overcut would not be seen. Check it in Simulation.'
       const n = (k: string) => Number(p[k])
       if (typeof p['into'] !== 'number') return sentence(message)
       const what =

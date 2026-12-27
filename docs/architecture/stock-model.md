@@ -908,7 +908,6 @@ No other tool or pass cures it, so the finding names what does: "face Plane 1 be
 - Anything the simulation does not know: a wrong work zero, a tool of another size than entered, deflection, runout, lost steps, a clamped part that moves.
 - Undercuts seen from the setup (a height field has one surface per cell), a tab cut from the side its profile does not come from, and the design of a part left out of the plan (only its frame is known).
 - What the design itself has wrong, and what is **left** standing: that is the material check's and [Metrics'](#optimisation-metrics-sm-11).
-- A plan whose part [cannot be evaluated](workers.md#a-failed-evaluation-is-said-df1293): its finding says so.
 
 ### The finding
 
@@ -920,7 +919,9 @@ No other tool or pass cures it, so the finding names what does: "face Plane 1 be
 | `tab`       | error    | Cuts a tab away                                                         |
 | `otherPart` | error    | Cuts into the frame of a part left out                                  |
 | `pending`   | info     | Being compared: never read as clean                                     |
-| `failed`    | warning  | Could not be compared, with the cause; an export or a start tries again |
+| `failed`    | error    | Could not be compared, with the cause; an export or a start tries again |
+
+**A check that could not be made is not a clean one (DF1482).** A comparison that failed, and a part that [cannot be evaluated](workers.md#a-failed-evaluation-is-said-df1293) (`params.part` 1), stop the export and the start as an overcut does, with the reason and [Continue anyway](#continue-anyway): nobody knows whether the program cuts into the part.
 
 It blocks no generation: the toolpaths exist and are shown. It cannot be dismissed (DF893 dismisses no errors).
 

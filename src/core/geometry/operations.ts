@@ -144,11 +144,7 @@ export function slotCoversOpening(op: Extract<OperationGeometry, { kind: 'profil
 
 /** True if some operation needs the general builders, and so the 2D port. */
 export function needsRegion2d(input: PartGeometryInput): boolean {
-  return input.operations.some(
-    (op) =>
-      ((op.kind === 'pocket' || op.kind === 'profile') && !isAnalyticOperation(op)) ||
-      (op.kind === 'chamfer' && isLoopChamfer(op)),
-  )
+  return input.operations.some((op) => 'general' in builderOf(op))
 }
 
 const key = (l: ContourLabel): string => `${l.role}[${l.index}]`
@@ -347,52 +343,60 @@ function placedBy(frame: FaceFrame, direction: Direction, local: LocalSolids): O
   }
 }
 
+type GeneralContext = BuildContext & { readonly region2d: Region2dPort }
+/** What makes an operation's solids: a builder of its own, or a general one, which needs the 2D port. */
+type Builder =
+  | { readonly own: (stock: StockGeometry) => AppResult<LocalSolids> }
+  | { readonly general: (c: GeneralContext, stock: StockGeometry) => AppResult<LocalSolids> }
+
+/** The one place that says which operations need the 2D port (`needsRegion2d` asks it too, DF1482). */
+function builderOf(op: OperationGeometry): Builder {
+  switch (op.kind) {
+    case 'facing': {
+      if (op.region === undefined) return { own: (stock) => facing(op, stock) }
+      // DF145: a region facing removes as a pocket of its region from the face (walls by the
+      // pocket's roles; those past the stock edge cut air)
+      return builderOf(regionPocket(op, op.region))
+    }
+    case 'pocket':
+      if (isAnalyticOperation(op)) return { own: () => pocket(op) }
+      return { general: (c) => shapePocket(op, c, c.uncut) }
+    case 'drilling':
+      return { own: (stock) => drilling(op, stock) }
+    case 'chamfer':
+      if (isLoopChamfer(op)) return { general: (c) => loopChamferSolids(op, c) }
+      if (isWallChamfer(op)) return { own: (stock) => wallChamferSolids(op, stock) }
+      return { own: () => chamfer(op) }
+    case 'profile':
+      if (isAnalyticOperation(op)) return { own: (stock) => profile(op, stock) }
+      return { general: (c, stock) => shapeProfile(op, stock, c) }
+    case 'line':
+      return { own: () => lineSolids(op) }
+    case 'mark':
+    case 'surfaceFinish':
+      // DF234 LZ7: removes nothing (evaluatePart leaves it out)
+      return { own: () => Ok(result(op.id, new Table(), { removal: [] })) }
+  }
+}
+
 function build(
   op: OperationGeometry,
   stock: StockGeometry,
   context: BuildContext,
 ): AppResult<LocalSolids> {
-  switch (op.kind) {
-    case 'facing': {
-      if (op.region === undefined) return facing(op, stock)
-      // DF145: a region facing removes as a pocket of its region from the face (walls by the
-      // pocket's roles; those past the stock edge cut air)
-      const p = regionPocket(op, op.region)
-      if (isAnalyticOperation(p)) return pocket(p)
-      return general(op, context).andThen((c) => shapePocket(p, c, context.uncut))
-    }
-    case 'pocket':
-      if (isAnalyticOperation(op)) return pocket(op)
-      return general(op, context).andThen((c) => shapePocket(op, c, context.uncut))
-    case 'drilling':
-      return drilling(op, stock)
-    case 'chamfer':
-      if (isLoopChamfer(op)) return general(op, context).andThen((c) => loopChamferSolids(op, c))
-      if (isWallChamfer(op)) return wallChamferSolids(op, stock)
-      return chamfer(op)
-    case 'profile':
-      if (isAnalyticOperation(op)) return profile(op, stock)
-      return general(op, context).andThen((c) => shapeProfile(op, stock, c))
-    case 'line':
-      return lineSolids(op)
-    case 'mark':
-    case 'surfaceFinish':
-      // DF234 LZ7: removes nothing (evaluatePart leaves it out)
-      return Ok(result(op.id, new Table(), { removal: [] }))
-  }
+  const builder = builderOf(op)
+  if ('own' in builder) return builder.own(stock)
+  return general(op, context).andThen((c) => builder.general(c, stock))
 }
 
 /** The context of the general builders; without the 2D port a host bug. */
-function general(
-  op: OperationGeometry,
-  context: BuildContext,
-): AppResult<{ triangulate: Triangulate; region2d: Region2dPort }> {
+function general(op: OperationGeometry, context: BuildContext): AppResult<GeneralContext> {
   if (context.region2d === undefined)
     return fail('internal.unexpected', `${op.id}: a shape operation needs the 2D port`, {
       where: 'operationSolids',
       data: { operationId: op.id },
     })
-  return Ok({ triangulate: context.triangulate, region2d: context.region2d })
+  return Ok({ ...context, region2d: context.region2d })
 }
 
 const result = localSolids<AnalyticShape>

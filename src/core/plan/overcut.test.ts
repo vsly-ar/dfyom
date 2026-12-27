@@ -4,6 +4,7 @@
 // generator made wrong (found, at the operation that does it).
 import { strFromU8, unzipSync } from 'fflate'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { AppError } from '../../shared/errors/app-error'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { exportPlan } from '../post/plan-export'
 import { fail, Ok } from '../../shared/result'
@@ -524,14 +525,47 @@ describe('the answer', () => {
     expect(app.listed()).toEqual([expect.objectContaining({ severity: 'info', rule: 'pending' })])
   })
 
-  it('one that could not be made is said, and does not block', async () => {
+  it('one that could not be made stops the export as an overcut does (DF1482)', async () => {
     const app = (await planned([pocket(5, RIM)])).app({
       measure: () => Promise.resolve(fail('op.timeout', 'gone')),
     })
-    const failed = expect.objectContaining({ severity: 'warning', rule: 'failed' })
+    const failed = expect.objectContaining({ severity: 'error', rule: 'failed' })
     expect((await app.generate()).overcuts).toEqual([failed])
     expect(app.listed()).toEqual([failed])
-    expect(expectOk(await app.export()).warnings).toContainEqual(failed)
+    const e = expectErrCode(await app.export(), 'plan.overcut')
+    expect(e.issues).toMatchObject([{ rule: 'failed' }])
+    expect(expectOk(await app.export({ acceptOvercut: true })).warnings).toContainEqual(failed)
+  })
+
+  it('a part that cannot be evaluated is not a clean program (DF1482)', async () => {
+    const app = (await planned([pocket(5, RIM)])).app()
+    await app.generate()
+    expectOk(await app.export())
+    const error = new AppError('geometry.evaluation', 'the solid is empty', { where: 'test' })
+    vi.spyOn(app.evaluations, 'planState').mockReturnValue({ status: 'failed', error })
+    const failed = expect.objectContaining({
+      severity: 'error',
+      rule: 'failed',
+      message: expect.stringMatching(/the part cannot be evaluated: the solid is empty/),
+      params: expect.objectContaining({ part: 1 }),
+    })
+    expect((await app.generate()).overcuts).toEqual([failed])
+    expect(app.listed()).toEqual([failed])
+    expectErrCode(await app.export(), 'plan.overcut')
+    expect(expectOk(await app.export({ acceptOvercut: true })).warnings).toContainEqual(failed)
+  })
+
+  it('a turned facing alone leaves the part evaluated and compared (DF1482)', async () => {
+    const turned = { ...rect(50, 30, 40, 24, 3), rotation: '30 deg' }
+    const facing: Feature = ['facing', { depth: '1', region: { shape: turned } }]
+    const p = await planned([facing])
+    const right = p.app()
+    expect(await right.generate()).toMatchObject({ failed: [], overcuts: [] })
+    expectOk(await right.export())
+    const wrong = p.app({ wrong: smallerTool(1) })
+    await wrong.generate()
+    const e = expectErrCode(await wrong.export(), 'plan.overcut')
+    expect(e.issues?.[0]?.rule).toBe('part')
   })
 })
 

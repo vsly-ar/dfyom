@@ -64,3 +64,24 @@ it('Start waits for Continue anyway, asked at every opening and for other overcu
   await t.user.click(again.start)
   await waitFor(() => expect(t.callsOf('run.job.start')).toMatchObject([{ acceptOvercut: true }]))
 })
+
+it('a check that could not be made says so and waits for Continue anyway too (DF1482)', async () => {
+  const t = await renderRun()
+  await connectAndHome(t)
+  const params = { setupId: 's', error: 'the solid is empty', part: 1 }
+  const failed = { code: 'plan.overcut', severity: 'error', message: 'x', rule: 'failed', params }
+  t.bridge.handle('run.job.check', () => ok({ findings: [], warnings: [failed] }))
+  t.machine.push({ state: 'Idle', workZero: [1, 1, 1] })
+  await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+  await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+  const dialog = await screen.findByRole('dialog')
+  const group = await within(dialog).findByRole('region', { name: 'Not compared with the design' })
+  expect(group).toHaveTextContent('The part’s geometry can’t be made')
+  const start = within(dialog).getByRole('button', { name: 'Start simulation' })
+  expect(start).toBeDisabled()
+  expect(dialog).toHaveTextContent('Not compared with the design: tick Continue anyway')
+  await expectNoAxeViolations(dialog)
+  await t.user.click(within(group).getByRole('checkbox', { name: 'Continue anyway' }))
+  await waitFor(() => expect(start).toBeEnabled())
+})
