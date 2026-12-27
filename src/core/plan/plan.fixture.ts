@@ -295,19 +295,22 @@ export async function addRoughPass(
     if (passOf(op) === undefined)
       await s.run('plan.operation.update', { planId, planOperationId: op, passes: [entry] })
   const id = passOf(ops[0]!)!.id
-  if (passOf(ops[0]!)!.tool === undefined) {
-    const own = s
-      .plan(planId)
-      .setups.flatMap((x) => x.operations)
-      .find((o) => o.id === ops[0])?.tool
-    const copy = s.plan(planId).snapshots.find((x) => x.id === own)
-    if (copy?.kind === 'tool' && copy.values.type.endsWith('EndMill'))
-      await s.run('plan.operation.update', {
-        planId,
-        planOperationId: ops[0]!,
-        passes: [{ id, tool: copy.libraryItemId }],
-      })
-  }
+  // UXP9: no larger tool fits: the first operation's own end mill, on every pass alike so they join
+  const own = s
+    .plan(planId)
+    .setups.flatMap((x) => x.operations)
+    .find((o) => o.id === ops[0])?.tool
+  const copy = s.plan(planId).snapshots.find((x) => x.id === own)
+  if (copy?.kind === 'tool' && copy.values.type.endsWith('EndMill'))
+    for (const op of ops) {
+      const pass = passOf(op)!
+      if (pass.tool === undefined)
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: op,
+          passes: [{ id: pass.id, tool: copy.libraryItemId }],
+        })
+    }
   for (const op of ops.slice(1))
     if (passOf(op)!.id !== id)
       await s.run('plan.operation.update', {
