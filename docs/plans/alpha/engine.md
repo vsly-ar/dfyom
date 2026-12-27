@@ -86,7 +86,7 @@ By an own replay, 53 % of the finishing time was rapids and lifts, and about two
 ### SL9 · Material left at the foot of a slope is reported only sometimes
 
 sev 4 · gate: alpha · effort M · breaks no · tracked no · checked no
-A ball cannot reach the corner between the slope and a wall. The document calls this "not a finding", but one case is reported and a similar one with more material is not. Always report it with its height and offer a smaller tool. `docs/modes/sloped-floor.md:105`, `src/core/plan/standing-material.ts` · 04
+A ball cannot reach the corner between the slope and a wall. The document calls this "not a finding", but one case is reported and a similar one with more material is not. Always report it with its height and offer a smaller tool. Since 2026-12-26 the round at a wall's foot is never told as `floorStanding`, so this needs a finding of its own; see DF1496 for the tapered ball. `docs/modes/sloped-floor.md:105`, `src/core/plan/standing-material.ts` · 04
 
 ### SL8 · The automatic finish tool ranks tapered balls by their thick end
 

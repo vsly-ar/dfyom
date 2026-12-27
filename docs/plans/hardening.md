@@ -291,6 +291,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1492](backlog/toolpaths.md#df1492) · S3 · Toolpaths · later · The post at the end of a valley is told, not removed
 
+- [DF1495](backlog/toolpaths.md#df1495) · S3 · Toolpaths · later · A rim chamfer on a sloped pocket that starts at its surface cuts nothing
+
+- [DF1496](backlog/toolpaths.md#df1496) · S3 · Toolpaths · later · A tapered ball stays its full shank radius off a wall that rises only a little over the slope
+
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
 - [KI2](backlog/toolpaths.md#ki2) · S? · Toolpaths · later · `dwell` strategy for plunged chamfers

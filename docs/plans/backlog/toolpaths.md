@@ -246,6 +246,18 @@ Where the line of two touching slopes ends, the clearing leaves a post of about 
 
 Doc: [sloped-floor.md § The valley of two slopes](../../modes/sloped-floor.md#the-valley-of-two-slopes-sl10)
 
+### DF1495
+
+Design warns "too deep" and Plan says that nothing is cut, so it is not silent, but the chamfer could follow the rim where the wall is high enough. Design's text "only 0 mm" gives the shallowest depth only. Found with SL11 (2026-12-26).
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1496
+
+At 60° and 70° with a wall 1.2 mm past the top edge about 0.9 mm (normal to the slope) stays there with a 6 mm tapered ball (1 mm tip); only the 70° case is reported (SL9). The distance could follow the tool's width at the height of that wall. From replays of exported programs (2026-12-26).
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
 ### KI1
 
 Feeds F10 has no published chart; power check over-estimates cone cuts (v0.4 C1)
