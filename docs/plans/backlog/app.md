@@ -96,15 +96,11 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 ### DF1511
 
-`tools/list` may have 120 000 characters. The next text for a tool needs room first; goes with AI2 and AI4 (search, short primer).
+`tools/list` may have 120 000 characters. The next text for a tool needs room first; goes with AI2 and AI4 (search, short primer). `design.reference.face` (UXD-03) can be called but is not listed for lack of room, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
 
 ### DF1512
 
 `plan.operation.update` builds its reply there (`updatedOperation`, `src/core/agent/shape.ts`). Found with DF1505 (2026-12-27); related DF1260, DF1219.
-
-### DF1521
-
-`tools/list` is almost at its budget of 120,000 characters, so the next listed command will not fit. `design.reference.face` (UXD-03) is therefore callable but not listed, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
 
 ### DF1531
 
