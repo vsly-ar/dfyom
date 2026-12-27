@@ -67,6 +67,8 @@ The `outline` kind (scratch outline SO2, [proposal-scratch-outline.md](../plans/
 - **Feeds:** **Spindle** (rpm), **Feed** and **Plunge** (mm/min or in/min). They belong to the tool, the material and the kind of cut (drill, or a sideways cut), [below](#whose-feeds-alpha-uxr13); **Suggest feeds** asks the feeds and speeds calculator (`feedsSpeeds.suggest`) with the tool, a **Material** class (the plan's stock on the machine until the user chooses another; softwood without a plan, alpha UXR13) and the cut's engagement (surface: stepover; drill: drill, or helix with the pitch; line: slot) and the machine (its clamps: the plan's, without a plan the one chosen in the navigator), and fills what it suggests. A typed tool has no suggestion: the user types the feeds.
 - **Spindle control:** the connection's machine (`spindle.control`): `gcode` starts it with `M3 S…` and the post's spin-up dwell; `manual` pauses with "Set spindle to N rpm" first and "Stop the spindle" at the end, and the panel shows **Continue** (as the calibration cut).
 
+- **Number fields (DF1475):** the inspectors' quantity field, with its adjust steps, expressions and units ([field step model](../conventions/inspector-layout.md#step-assignment-per-field)). A typed value counts on Enter or when the field is left; an adjust step at once. While a field's text does not read, Preview and Start wait. A stepped feed is the user's own, as a typed one.
+
 ### Whose feeds (alpha UXR13)
 
 A small end mill must never cut on the feeds of the large one chosen before it.

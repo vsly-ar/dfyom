@@ -161,6 +161,10 @@ Unit = the display unit in a mm project. "Range" is the typical range in practic
 | Library workholding (WL3) | Strap/jaw/block sizes, grip, opening / heights                     | mm                |     | 5–200 / 0–50   | `xy`, head Ø `small` / `depth`       | S                         |
 | Settings                  | Snap grid (mm / inch)                                              | mm                |     | 0.1–10         | `small`                              | –                         |
 | Run                       | Jog feed, overrides (sliders)                                      | mm/min, %         |     | –              | `feed`, `percent` (slider steps)     | –                         |
+| Quick cuts                | Corner X/Y, Hole at X/Y, Point X/Y                                 | mm                |     | 0–stock        | `xy`                                 | –                         |
+| Quick cuts                | Depth; per pass, peck, pitch per turn                              | mm                |     | 0.1–5          | `depth`; `stepdown`                  | –                         |
+| Quick cuts                | Tool Ø, hole Ø, retract, Safe Z                                    | mm                |     | 1–20           | `small`                              | –                         |
+| Quick cuts                | Stepover; Spindle; Feed, Plunge                                    | %, rpm, mm/min    |     | –              | `percent`; `rpm`; `feed`             | –                         |
 
 ## Info tips (DF105)
 

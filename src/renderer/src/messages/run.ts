@@ -844,7 +844,7 @@ export const runMessages = {
       otherPath: 'Other port than last time',
       severalAlike: 'Several alike',
     },
-    portNoteInfo: {
+    portNoteHint: {
       otherPath:
         'The port this machine was last connected on is not there. This is the only adapter of the same kind; it has no serial number, so it could belong to another machine. Check it before you connect.',
       severalAlike:
@@ -4183,7 +4183,7 @@ export const runMessages = {
     here: 'Here',
     depth: 'Depth',
     stepdown: 'Per pass',
-    stepover: 'Stepover (%)',
+    stepover: 'Stepover',
     pattern: 'Pattern',
     patterns: { x: 'X raster', y: 'Y raster', spiral: 'Spiral' },
     direction: 'Direction',
@@ -4198,7 +4198,7 @@ export const runMessages = {
     tool: 'Tool',
     otherTool: 'Other tool (type its Ø)',
     diameter: 'Tool Ø',
-    spindle: 'Spindle (rpm)',
+    spindle: 'Spindle',
     feed: 'Feed',
     plunge: 'Plunge',
     material: 'Material',
@@ -4210,7 +4210,6 @@ export const runMessages = {
     stop: 'Stop',
     continue: 'Continue',
     paused: 'Paused',
-    invalid: 'Not a number',
     /** A feed neither the tool's preset nor the calculator has for the material. */
     unset: 'Not set',
     /** The status chip's short reasons (`shortReason`); the sentences are `info.why`. */

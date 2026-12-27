@@ -104,7 +104,7 @@ export function SerialPicker({
                 align="start"
                 testId="port-note-info"
               >
-                {runTip('connection', m.portNoteInfo[portNote])}
+                {runTip('connection', m.portNoteHint[portNote])}
               </Info>
             </p>
           )}
