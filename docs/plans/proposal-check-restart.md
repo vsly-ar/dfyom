@@ -6,7 +6,7 @@ Status: draft (2026-12-27, for the user to decide) · Finding: [alpha PF5](alpha
 
 ## Measured
 
-2026-12-27, no window, seven operations, load average 4–14, feed changed on one operation, two repeats each. "Ready" is when the toolpaths can be used; "all" includes the work after it.
+2026-12-27, no window, seven operations, load average 4–20 (another agent ran tests), feed changed on one operation, two repeats each (from scratch at 11 copies: one). "Ready" is when the toolpaths can be used; "all" includes the work after it.
 
 | Case                 | 11 copies: ready / all | 41 copies: ready / all  |
 | -------------------- | ---------------------- | ----------------------- |
