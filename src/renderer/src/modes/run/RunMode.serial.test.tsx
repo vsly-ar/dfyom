@@ -656,9 +656,13 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     // "Finalize and start" finalizes it (one step, DF991), then the checks continue
     expect(within(preflight).queryByRole('button', { name: 'Start on the machine' })).toBeNull()
     const finalize = within(preflight).getByRole('button', { name: 'Finalize and start' })
+    await expectNoAxeViolations(t.container)
+    // DF1484: the controller kept this zero from before the app started: whose it is, is not known
+    const zero = await within(preflight).findByRole('group', { name: 'Zero set earlier: X, Y, Z' })
+    expect(finalize).toBeDisabled()
+    await t.user.click(within(zero).getByRole('checkbox', { name: 'Already right for this setup' }))
     const why = within(preflight).getByText(/A real machine runs only finalized plans/)
     expect(finalize.getAttribute('aria-describedby')).toBe(why.id)
-    await expectNoAxeViolations(t.container)
     await t.user.click(finalize)
     await waitFor(() =>
       expect(t.callsOf('plan.status.set')).toEqual([

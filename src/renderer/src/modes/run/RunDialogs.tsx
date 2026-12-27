@@ -65,6 +65,7 @@ import {
   withoutIdle,
   setupClearance,
   setupLargestToolDiameter,
+  runSetup,
 } from './plan-info'
 import { usePointToolpaths } from './use-point-toolpaths'
 import {
@@ -121,6 +122,7 @@ import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice } from './PieceChoice'
+import { OtherZeroCheck, useOtherZero } from './OtherZero'
 import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
 import { FilePreflightDialog } from './RunFile'
@@ -184,6 +186,16 @@ export function RunDialogs(): React.JSX.Element {
   useRunCutMarks(doc)
   // DF620: X/Y zero moves the setup's stock placement, then the toolpaths are generated again
   useStockFollowsZero()
+  // DF1484: the setup a zero set now is for
+  const planId = useRun((s) => s.planId)
+  const chosen = useRun((s) => s.setupId)
+  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  const shown =
+    plan === undefined || plan.setups.length === 0 ? undefined : runSetup(plan, chosen).id
+  useEffect(
+    () => store.getState().setShownSetup({ planId: shown && planId, setupId: shown }),
+    [store, planId, shown],
+  )
   useEffect(() => {
     if (hasDoc && !running && store.getState().file !== undefined) store.getState().closeFile()
   }, [hasDoc, running, store])
@@ -433,6 +445,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const safety = useLaserSafety(current, open)
   // UXR2: the operations marked as cut in Design, asked about at every start
   const marked = useMarkedCut(plan, info?.setup.id, !air && !allCut)
+  const otherZero = useOtherZero(plan?.id, allCut ? undefined : info?.setup.id, current)
   const overcut = useOvercutAnswer(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   // UXR8: what blocks the start, and what the dialog's own sections still ask
@@ -445,6 +458,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (current?.state === 'done' && current.uncut !== undefined
       ? runMessages.piece.uncutGate
       : null) ??
+    otherZero.gate ??
     marked.gate ??
     overcut.gate ??
     safety.gate
@@ -689,6 +703,21 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         />
       ) : null}
       {resume || allCut ? null : <StartAtSection current={current} units={units} />}
+      <OtherZeroCheck
+        other={otherZero}
+        {...(plan !== undefined &&
+        info !== undefined &&
+        info.setups[0]?.id !== info.setup.id &&
+        !resume &&
+        !air
+          ? {
+              onSetupChange: () => {
+                a.setPreflightOpen(false)
+                a.openSetupChange(plan.id, info.setup.id)
+              },
+            }
+          : {})}
+      />
       <PieceChoice units={units} />
       {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />

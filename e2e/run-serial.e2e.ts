@@ -295,7 +295,7 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
         .getByText('The controller’s settings differ from the plan’s machine (see Connection).'),
     ).toBeInViewport()
     await expect(preflight.getByText('Settings differ', { exact: true })).toBeVisible()
-    await expect(preflight.getByText('Not checked')).toBeVisible()
+    await expect(preflight.getByText('Not checked', { exact: true })).toBeVisible()
     await expect(preflight.getByRole('button', { name: 'Finalize and start' })).toBeDisabled()
     await render(page, 'm2-preflight')
     await shot(page, 'uxr8-settings')

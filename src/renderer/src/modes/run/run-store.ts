@@ -29,6 +29,7 @@ import type { CallReply, PreloadApi, RunRecoveryAction } from '../../../../share
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { pacedView, type PacedView } from '../../state/paced-view'
 import { DockTabShown } from '../../shell/dock-tab-shown'
+import { NO_ZERO_OWNERS, ownZero, zeroOwnership, type ZeroFor, type ZeroOwners } from './zero-owner'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
@@ -1027,6 +1028,10 @@ export interface RunState {
   readonly zeroSinceChange: readonly ('x' | 'y' | 'z')[]
   /** UXR3: the user said the axes not in `zeroSinceChange` are right for this setup too. */
   readonly zeroKept: boolean
+  /** DF1484: the setup each axis of the present work zero was set, or said to be right, for. */
+  readonly zeroOwners: ZeroOwners
+  /** DF1484: the plan and setup Run shows (the default one resolved), whose zero is set now. */
+  readonly shownSetup: ZeroFor
   /** SO5: a scratch done during the setup change to this setup (the start card's note). */
   readonly scratched: { readonly setupId: string; readonly at: number } | undefined
   /**
@@ -1079,7 +1084,14 @@ export interface RunState {
    * after (MPos mm); dropped when the connection closes.
    */
   readonly zeroUndo:
-    { readonly before: XY; readonly after: XY; readonly beam?: BeamZero | undefined } | undefined
+    | {
+        readonly before: XY
+        readonly after: XY
+        readonly beam?: BeamZero | undefined
+        /** DF1484: whose the zero before was. */
+        readonly owners: ZeroOwners
+      }
+    | undefined
   /**
    * DF1230 LS2: which head stands over the point the operator aims at. Only a move that has ended
    * changes the side; a connect, homing, Go to, probing and a run set it to the spindle.
@@ -1343,6 +1355,7 @@ export interface RunState {
   backToSetupChange(): void
   /** SO5: work zero axes set (counted while a setup change is pending, `zeroSinceChange`). */
   markZeroed(axes: readonly string[]): void
+  setShownSetup(shownSetup: ZeroFor): void
   /** UXR3: "Already right for this setup", for this setup change only. */
   setZeroKept(on: boolean): void
   /**
@@ -1570,6 +1583,18 @@ interface JobInfo {
     | { readonly ok: false; readonly error: AppErrorData }
 }
 
+/** DF1484: the setup a work zero set now is for: a file's none, a running job's, else the shown. */
+function zeroSetFor(
+  s: Pick<RunState, 'file' | 'status' | 'setupChange' | 'planId' | 'shownSetup'>,
+): ZeroFor {
+  const job = activeJob(s.status)
+  if (job?.plan !== undefined) return { planId: job.plan.planId, setupId: job.plan.setupId }
+  if (s.file !== undefined || job?.file !== undefined)
+    return { planId: undefined, setupId: undefined }
+  if (s.setupChange !== undefined) return { planId: s.planId, setupId: s.setupChange }
+  return s.shownSetup
+}
+
 export function createRunStore(
   bridge: PreloadApi,
   /** DF93: prepares a loaded gCode file off the main thread (tests pass their own). */
@@ -1578,6 +1603,8 @@ export function createRunStore(
   let poll: ReturnType<typeof setTimeout> | undefined
   // DF690: inside a machine-driven change (`machine`), for the paced view
   let machineDepth = 0
+  /** DF1484: the X/Y zero an Undo puts back: it is whose it was, not the shown setup's. */
+  let undoneTo: readonly [number, number] | undefined
   const machine = (fn: () => void): void => {
     machineDepth++
     try {
@@ -1620,6 +1647,7 @@ export function createRunStore(
       args: object = {},
       opts: { keepError?: boolean } = {},
     ): Promise<CallReply> => {
+      if (name === 'run.workZero.set') undoneTo = undefined
       if (ENDS_MOVE.has(name)) moveEpoch++
       if (name === 'run.machine.jogCancel' || name === 'run.machine.reset') {
         // at rest already (Idle where the queued jogs end): no deceleration to wait for
@@ -1936,6 +1964,8 @@ export function createRunStore(
       scratchBack: false,
       zeroSinceChange: [],
       zeroKept: false,
+      zeroOwners: NO_ZERO_OWNERS,
+      shownSetup: { planId: undefined, setupId: undefined },
       scratched: undefined,
       lastScratch: undefined,
       outlineTrace: undefined,
@@ -2111,7 +2141,15 @@ export function createRunStore(
           setupChangeZero: [...s.status.workZero] as Vec3,
           ...(s.setupChange === setupId
             ? {}
-            : { zeroSinceChange: [], zeroKept: false, scratched: undefined, ...FIRST_TOOL }),
+            : {
+                // DF1484: an axis set for this setup before the prompt opened counts
+                zeroSinceChange: zeroOwnership(s.zeroOwners, s.status, { planId, setupId }).flatMap(
+                  (o, i) => (o === 'own' ? [AXES[i]!] : []),
+                ),
+                zeroKept: false,
+                scratched: undefined,
+                ...FIRST_TOOL,
+              }),
         }))
       },
       showHoming: (homingFocus) => set({ homingFocus }),
@@ -2169,6 +2207,7 @@ export function createRunStore(
           preflightOpen
             ? {
                 preflightOpen,
+                zeroKept: false,
                 ...NO_PIECE,
                 ...NO_AIR_PASS,
                 runKind: preselectedKind(get()),
@@ -2745,7 +2784,7 @@ export function createRunStore(
         if (!r.ok) return
         const [x, y] = (r.value as { workZero: Vec3 }).workZero
         set({
-          zeroUndo: { before, after: [x, y], beam: s.beamZero },
+          zeroUndo: { before, after: [x, y], beam: s.beamZero, owners: s.zeroOwners },
           beamZero: { g54: [x, y], offset },
         })
         zeroSet(r, ['x', 'y'])
@@ -2834,10 +2873,14 @@ export function createRunStore(
         })),
       markZeroed: (axes) =>
         set((s) => {
-          if (s.setupChange === undefined) return {}
+          const zeroOwners = ownZero(s.zeroOwners, s.status, axes, zeroSetFor(s))
+          if (s.setupChange === undefined) return { zeroOwners }
           const add = AXES.filter((a) => axes.includes(a) && !s.zeroSinceChange.includes(a))
-          return add.length === 0 ? {} : { zeroSinceChange: [...s.zeroSinceChange, ...add] }
+          return add.length === 0
+            ? { zeroOwners }
+            : { zeroOwners, zeroSinceChange: [...s.zeroSinceChange, ...add] }
         }),
+      setShownSetup: (shownSetup) => set({ shownSetup }),
       setZeroKept: (zeroKept) => set({ zeroKept }),
       noteScratched: (setupId) =>
         set((s) => {
@@ -2925,6 +2968,7 @@ export function createRunStore(
         // G10 L20 at the current position (Idle: it does not move), as restoreWorkZero does
         const s = get().status
         const beam = get().beamZero
+        const owners = get().zeroOwners
         const before: XY = [s.workZero[0], s.workZero[1]]
         const after: XY = [g54.x ?? before[0], g54.y ?? before[1]]
         const axes = [...(g54.x === undefined ? [] : ['x']), ...(g54.y === undefined ? [] : ['y'])]
@@ -2932,7 +2976,7 @@ export function createRunStore(
         const values = [s.mpos[0] - after[0], s.mpos[1] - after[1], s.wpos[2]]
         const r = await call('run.workZero.set', { axes, values })
         if (!r.ok) return false
-        set({ zeroUndo: { before, after, beam } })
+        set({ zeroUndo: { before, after, beam, owners } })
         zeroSet(r, axes)
         return true
       },
@@ -2941,8 +2985,15 @@ export function createRunStore(
         if (u === undefined) return
         const s = get().status
         const values = [s.mpos[0] - u.before[0], s.mpos[1] - u.before[1], s.wpos[2]]
-        const r = await call('run.workZero.set', { axes: ['x', 'y'], values })
-        if (r.ok) set({ zeroUndo: undefined, beamZero: u.beam })
+        const reply = call('run.workZero.set', { axes: ['x', 'y'], values })
+        undoneTo = u.before
+        const r = await reply
+        if (r.ok)
+          set((x) => ({
+            zeroUndo: undefined,
+            beamZero: u.beam,
+            zeroOwners: [u.owners[0], u.owners[1], x.zeroOwners[2]],
+          }))
         zeroSet(r, ['x', 'y'])
       },
       async layVirtualStock(key, stock) {
@@ -3510,7 +3561,35 @@ export function createRunStore(
       store.setState({ laserAim: SPINDLE_AIM })
   }
 
+  /** DF1484: whose the work zero is, from its changes and from the jobs that start. */
+  const zeroOwnerOnStatus = (before: RunState, status: RunStatus): void => {
+    const was = before.status
+    let owners = before.zeroOwners
+    // a change while homed on the open connection was set; the G54 a connect reads was not
+    if (isConnected(was) && was.homed && isConnected(status)) {
+      const set = AXES.filter(
+        (_, i) =>
+          status.workZero[i] !== was.workZero[i] &&
+          !(undoneTo !== undefined && i < 2 && status.workZero[i] === undoneTo[i]),
+      )
+      if (set.length > 0) owners = ownZero(owners, status, set, zeroSetFor(before))
+    }
+    // a start answered for the whole zero; a job without a plan or a file leaves it alone (DF1232)
+    const job = status.job
+    if (
+      job !== undefined &&
+      job.jobId !== was.job?.jobId &&
+      (job.plan !== undefined || job.file !== undefined)
+    )
+      owners = ownZero(owners, status, AXES, {
+        planId: job.plan?.planId,
+        setupId: job.plan?.setupId,
+      })
+    if (owners !== before.zeroOwners) store.setState({ zeroOwners: owners })
+  }
+
   const onStatus = (status: RunStatus): void => {
+    zeroOwnerOnStatus(store.getState(), status)
     // SO5: the axes whose work zero changed while a setup change is pending
     const before = store.getState()
     if (before.setupChange !== undefined && status.connection.state === 'open') {

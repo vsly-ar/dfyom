@@ -3363,6 +3363,15 @@ export const runMessages = {
       hint: 'The work zero is still the one of the setup before. Set it again on the stock as it lies now, or tick this when it fits, for example against the same stops.',
       gate: 'Set the work zero, or say it is already right',
     },
+    /** DF1484: the same question in the pre-flight, for a setup the zero was not set for. */
+    otherZero: {
+      title: (axes: readonly string[]) => `Zero of another setup: ${axes.join(', ').toUpperCase()}`,
+      unknown: (axes: readonly string[]) => `Zero set earlier: ${axes.join(', ').toUpperCase()}`,
+      hint: 'The work zero was set for another setup or file. Set it on the stock as it lies now, or tick this when it fits, for example against the same stops.',
+      unknownHint:
+        'The controller kept this work zero from before; which setup it was set for is not known. Set it on the stock as it lies now, or tick this when the stock has not moved since.',
+      steps: 'Setup change steps…',
+    },
     firstTool: 'First tool',
     /** DF831: no tool: the laser's leg takes Z0. */
     legZero: 'None · laser leg',

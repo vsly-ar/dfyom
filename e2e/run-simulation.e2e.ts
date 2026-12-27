@@ -742,6 +742,54 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   await captureStock(page, 'sm6', 'done')
 })
 
+test('run: setup 1 stopped, setup 2 chosen in the navigator: Start asks about the other setup’s zero (DF1484) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await throughPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Simulate' }).click()
+  await navigator.getByRole('button', { name: 'Home', exact: true }).click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  const asked = preflight.locator('[data-other-zero]')
+  await preflight.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await expect(asked).toHaveCount(0)
+  await start.click()
+  await expect
+    .poll(async () => (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.jobId)
+    .toBeDefined()
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+
+  await navigator.getByRole('combobox', { name: 'Setup' }).click()
+  await page.getByRole('option', { name: '2. Top' }).click()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await expect(asked).toContainText('Zero of another setup: X, Y', { timeout: 30_000 })
+  await expect(start).toBeDisabled()
+  await asked.scrollIntoViewIfNeeded()
+  await shot(page, 'df1484-other-zero')
+  await asked.getByRole('button', { name: 'Setup change steps…' }).click()
+  const change = page.getByRole('dialog', { name: 'Setup change: setup 2, Top' })
+  await expect(change.locator('[data-last-zero]')).toBeVisible()
+  await expect(preflight).toHaveCount(0)
+})
+
 test('run: practice errors misplace the simulated stock; probing finds it, Lay stock at work zero fixes it (DF227 SM8) @run', async ({
   dfyom,
 }) => {

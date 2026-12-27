@@ -238,6 +238,18 @@ The stock lies another way now, and the work zero is still the last setup's. So 
 - **Agents** start a setup with `run.job.start`, on the virtual machine only ([§ 2](#2-who-may-command-a-real-connection-q50)); the prompt is the window's.
 - **Tests:** `RunMode.run.test.tsx`; e2e `tiling.e2e.ts`, `run-simulation.e2e.ts`, the golden paths.
 
+### The work zero of another setup (DF1484)
+
+Status: implemented (hardening DF1484) · Whose zero it is: [`zero-owner.ts`](../../src/renderer/src/modes/run/zero-owner.ts)
+
+The setup-change prompt comes when a setup finished. A setup reached another way (Stop, then the navigator; a reconnect; another plan or a gCode file in between) started on the last one's zero without a word. Now **Start run?** asks the same question as [the setup change](#the-work-zero-at-a-setup-change-uxr3).
+
+- **Whose zero:** each axis belongs to the setup it was last set for: the setup shown when it was set, a running job's, a pending setup change's. A start says it for all three axes. A zero set while a gCode file is open, or by a file's run, is no setup's. "Undo zero change" gives the axis back to whose it was.
+- **The question.** While an axis is another setup's, the dialog says "Zero of another setup: X, Y, Z" with **Already right for this setup**, and Start is off until it is ticked or the axes are set again. The tick holds for the open dialog; the start then makes the zero this setup's. From the second setup on **Setup change steps…** opens the setup change's own prompt; axes already set for the setup count there.
+- **Not asked** when the same setup starts again, when the axes were set after choosing the setup, and for Z where the run waits at its first tool. A gCode file's own start has no setup and is not asked about.
+- **After the app was closed** the last run's record says whose the zero is, while the controller's `G54` is still the one that run cut at. Otherwise it is not known: "Zero set earlier: X, Y, Z", asked too. In a simulation an unknown zero is not asked about: it starts without one, so only an agent's prepared connection has it.
+- **Tests:** `zero-owner.test.ts`, `RunMode.other-zero.test.tsx`, e2e `run-simulation` (stop, navigator, Start).
+
 ### The Z zero after a tool change (UXR4)
 
 Status: implemented (alpha 1c UXR4, SF2, DF1217) · Enforced in the machine host (`changeBegins`, `zeroKnown`, `zeroAtWait` in [`host.ts`](../../src/core/run/host/host.ts))
