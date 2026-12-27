@@ -3190,7 +3190,7 @@ const operationFeedsGet = defineQuery({
             'Helix pitch; a chamfer cut in levels: one level (F6 ap, DF157), mm',
           ),
           depth: Num.optional().describe(
-            'Chamfer depth below the tip, or the taper Line depth, mm',
+            'Chamfer depth below the tip, the taper Line depth, or the deepest hole, mm',
           ),
           plungeEdgeDiameter: Num.optional().describe(
             'Plunged chamfer: the hole Ø; power is the annulus at the plunge rate, mm',
@@ -3315,7 +3315,9 @@ const operationFeedsGet = defineQuery({
                         }
                       : g.kind === 'taper'
                         ? { kind: g.kind, depth: g.depth }
-                        : { kind: g.kind },
+                        : g.kind === 'drill' && g.depth !== undefined
+                          ? { kind: g.kind, depth: g.depth }
+                          : { kind: g.kind },
             rigidity: machine.mapOr<string>(DEFAULT_RIGIDITY, (m) => m.rigidity),
             spindlePower: machine.andThen((m) => m.power).unwrapOr(null as unknown as number),
           }

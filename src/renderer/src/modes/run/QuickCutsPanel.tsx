@@ -8,7 +8,7 @@
 // and the status a reason chip; the sentences are behind (i)s and in Start's description.
 // Doc: docs/modes/run-quick-cuts.md
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Engagement } from '../../../../core/feeds-speeds/suggest'
+import { isDeepHole, type Engagement } from '../../../../core/feeds-speeds/suggest'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { quantityFromSource } from '../../../../core/expression/quantity'
@@ -175,13 +175,20 @@ const presetFor = (t: LibraryTool, material: MaterialClass): ToolPreset | undefi
   t.presets.find((p) => p.materialClass === material) ??
   t.presets.find((p) => p.materialClass === undefined)
 
-/** What feeds belong to: the tool, the material, drilling or cutting sideways, the machine. */
+/** What feeds belong to: the tool, the material, drilling (deep or not) or cutting sideways, the machine. */
 const feedsKey = (
   toolId: string,
   material: MaterialClass,
   kind: Draft['kind'],
   machineId: string | undefined,
-): string => [toolId, material, kind === 'drill' ? 'drill' : 'cut', machineId ?? ''].join('|')
+  deep: boolean,
+): string =>
+  [
+    toolId,
+    material,
+    kind === 'drill' ? (deep ? 'deepDrill' : 'drill') : 'cut',
+    machineId ?? '',
+  ].join('|')
 
 /** The feed fields but those the user typed: `feeds`' value, else unset. */
 function refilled(d: Draft, feeds: Feeds): Feeds {
@@ -590,6 +597,11 @@ export function QuickCutsPanel(): React.JSX.Element {
       typed: draft.typed.includes(field) ? draft.typed : [...draft.typed, field],
     })
 
+  /** The hole a drill makes, mm: a deep one runs slower (DF1539). */
+  const drilled =
+    draft.kind === 'drill' && tool?.type === 'drill'
+      ? (num(draft.depth.drill) ?? 0) * (units === 'inch' ? MM_PER_INCH : 1)
+      : 0
   /** What the calculator suggests for the tool, material and cut shown; undefined: refused. */
   const askFeeds = async (): Promise<Result<Feeds, AppErrorData> | undefined> => {
     // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
@@ -603,7 +615,7 @@ export function QuickCutsPanel(): React.JSX.Element {
         : draft.kind === 'drill' && draft.method === 'helix'
           ? { kind: 'helix', ap: pitch > 0 ? pitch : 0.5 }
           : draft.kind === 'drill' && tool.type === 'drill'
-            ? { kind: 'drill' }
+            ? { kind: 'drill', ...(drilled > 0 ? { depth: drilled } : {}) }
             : { kind: 'slot' }
     setSuggesting(true)
     const r = await suggestFeeds(bridge, {
@@ -636,7 +648,9 @@ export function QuickCutsPanel(): React.JSX.Element {
   // field, the plan's stock): the preset, and the calculator for what it does not say. What
   // neither knows stays unset, and Start waits (docs/modes/run-quick-cuts.md#tool-and-feeds).
   const wanted =
-    tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machine?.key)
+    tool === undefined
+      ? undefined
+      : feedsKey(tool.id, material, draft.kind, machine?.key, isDeepHole(drilled, tool.diameter))
   const wantedNow = useRef(wanted)
   useEffect(() => {
     wantedNow.current = wanted

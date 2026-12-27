@@ -26,6 +26,7 @@ import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../library/hold
 import { Quantity } from '../quantity/quantity'
 import {
   feedFindings,
+  deepestHole,
   neededStickout,
   reachFinding,
   rigidityFindings,
@@ -745,6 +746,10 @@ function evaluated(
     // DF166 R1: the helix circles' inside-arc feed (F13) at the smallest hole
     ...(strategy.kind === 'drilling' && holes.length > 0 && t.type !== 'chamferMill'
       ? { boreDiameter: Math.min(...holes) }
+      : {}),
+    // DF1539: a drill's values are for the deepest hole
+    ...(strategy.kind === 'drilling' && holes.length > 0 && t.type === 'drill'
+      ? { holeDepth: deepestHole(cutCheckInput(plan, base, cut, t, port)) }
       : {}),
     // DF1294: F10 at a spot's tip, as deep as the widest one
     ...(strategy.kind === 'drilling' && holes.length > 0 && t.type === 'chamferMill'

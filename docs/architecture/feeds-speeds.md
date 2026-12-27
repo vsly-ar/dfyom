@@ -200,7 +200,11 @@ Source: Viking Drill & Tool, [Drill Feeds and Speeds](http://www.vikingdrill.com
 - **Speed.** Always the low end: a faster drill only gets hotter. When the spindle's minimum is above it, the drill runs at that minimum; `feeds.rpmBelowMachine` warns only above the **top** of the range.
 - **Carbide** starts at the HSS speed too. The top of its range is twice that of HSS (estimated), which only moves that warning. **No tool material set** counts as HSS, the slower one.
 - **Estimated** values are marked in the calculation. No drill maker's chart lists wood; the speeds are close to the starter drill's presets (6 mm at 6000 rpm = 371 SFM), and a hardwood starts slower because it burns. Steel is mild and carbon steel (0.4–0.5 % C), not hardened.
-- **Deep holes.** The source halves feed and speed beyond 4 diameters. The calculator does not know the depth; it starts well below the printed top, and holes deeper than 3 diameters are [pecked](../modes/plan-v0.1.md#drilling).
+- **Deep holes** (DF1539, 2026-12-27). The source: feed and speed "should be reduced up to 45-50 %" in holes deeper than 4 diameters. There the calculator halves both the speed and `fn`, so the feed rate is a quarter; the chart has no steps in between, and none are made up. The calculation names the step ("hole deeper than 4 × Ø") with the depth.
+  - **Depth** is the hole's own, with the stock an unfaced plane leaves above it, without breakthrough and tip. An operation with several holes runs at the values of its **deepest** one. A quick cut counts its Depth.
+  - "Up to" is the most the source asks for, so the **limits that warn** stay those of a shallow hole at the top (`feeds.rpmBelowMachine`, `feeds.chipLoadHigh`); the low one (`feeds.rubbing`) is halved with the feed. A spindle that cannot go so slowly runs at its minimum with the halved `fn`.
+  - A **locked feed rate** keeps the speed of a shallow hole: half the `fn` would double the speed. A preset saved from the calculator follows the depth as a cone's does ([DF189](#recommended-presets-at-the-operations-depth-hardening-df189)); your own presets and entered values stay.
+  - Holes deeper than 3 diameters are [pecked](../modes/plan-v0.1.md#drilling) as before.
 - **Rubbing** (`feeds.rubbing`) is reported below 95 % of the range's low end, so a feed rounded for a preset does not trip it.
 - **Presets win** as before ([resolution order](../modes/plan-v0.1.md#feeds-and-speeds)): the calculator fills in only a drill without a preset for the stock, and entered values stay.
 

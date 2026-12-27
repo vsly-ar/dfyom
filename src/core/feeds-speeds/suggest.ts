@@ -70,7 +70,8 @@ export type Engagement =
   | { readonly kind: 'slot' }
   | { readonly kind: 'stepover'; readonly ae: number }
   | { readonly kind: 'helix'; readonly ap: number }
-  | { readonly kind: 'drill' }
+  /** A hole `depth` mm deep (DF1539: a deep one runs slower); absent = not known, taken as shallow. */
+  | { readonly kind: 'drill'; readonly depth?: number }
   /**
    * A chamfer mill cutting `depth` mm below its tip (F10: speed and chip load at De). `plunge`: the
    * cut is a plunge along the tool axis into an edge (hole) of Ø `edgeDiameter` (0: solid), so its
@@ -301,6 +302,7 @@ export type StepId =
   | 'fzScale'
   | 'chipFloor'
   | 'optimalLoad'
+  | 'deepHole'
   | 'F14'
   | 'stickout'
   | 'toolCap'
@@ -651,19 +653,30 @@ function drillContext(
     )
   const range = drillFeedRange(row, D)
   if (range === undefined) return none(`no data for a ${D} mm drill`, { diameter: D })
+  const depth = input.engagement.kind === 'drill' ? input.engagement.depth : undefined
+  const share = isDeepHole(depth, D) ? DEEP_HOLE_SHARE : 1
   return {
     ctx: {
       input,
       row,
       speed,
       range,
-      rubbing: range.min * DRILL_RUBBING_SHARE,
+      rubbing: range.min * share * DRILL_RUBBING_SHARE,
       rigidity: input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity),
       D,
       locked: input.locked ?? {},
     },
   }
 }
+
+/** DF1539: a hole deeper than this many drill Ø is deep: the chart lowers speed and feed there. */
+export const DEEP_HOLE_DIAMETERS = 4
+/** DF1539: the share of speed and feed per revolution a deep hole keeps ("reduced up to 45-50 %"). */
+export const DEEP_HOLE_SHARE = 0.5
+
+/** Whether a hole `depth` mm deep is deep for a drill of Ø `D` (feeds-speeds.md#drills-uxp1). */
+export const isDeepHole = (depth: number | undefined, D: number): boolean =>
+  depth !== undefined && depth > DEEP_HOLE_DIAMETERS * D + 1e-6
 
 /** A drill's feed may round below the range's low end by this much before it is said to rub. */
 const DRILL_RUBBING_SHARE = 0.95
@@ -1664,25 +1677,50 @@ function drill(c: Ctx): CuttingSuggestion {
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
   const pos = factorRangePos(RIGIDITY_FACTORS[c.rigidity].rangePos, factorsFor(c.input))
-  const fn = pick(c.range, pos)
+  const chartFn = pick(c.range, pos)
+  const e = c.input.engagement
+  const depth = e.kind === 'drill' && isDeepHole(e.depth, D) ? e.depth : undefined
+  /** DF1539: a deep hole's share of the chart's value, as a step that says why it is lower. */
+  const deepStep = (symbol: 'n' | 'fn', from: number, unit: string): DerivationStep => ({
+    step: 'deepHole',
+    formula: `${symbol} × ${DEEP_HOLE_SHARE}: hole deeper than ${DEEP_HOLE_DIAMETERS} × Ø`,
+    inputs: { [symbol]: from, depth: depth ?? 0, D },
+    result: from * DEEP_HOLE_SHARE,
+    unit,
+    sources: row.sources.map((s) => s.ref),
+  })
+  const fn = depth === undefined ? chartFn : chartFn * DEEP_HOLE_SHARE
+  const fnSteps = [
+    dataStep(row, 'fn', chartFn, 'mm/rev', c.range),
+    ...(depth === undefined ? [] : [deepStep('fn', chartFn, 'mm/rev')]),
+  ]
   let n: number
   let nSteps: DerivationStep[]
   if (L.n !== undefined) {
     n = L.n
     nSteps = [lockedStep('n', L.n, 'rpm')]
   } else if (L.vf !== undefined) {
-    const n0 = L.vf / fn
+    // the chart's own feed per revolution, also in a deep hole: half of it would double the speed
+    const n0 = L.vf / chartFn
     nSteps = [
-      dataStep(row, 'fn', fn, 'mm/rev', c.range),
-      { step: 'F8', formula: 'n = vf / fn', inputs: { vf: L.vf, fn }, result: n0, unit: 'rpm' },
+      dataStep(row, 'fn', chartFn, 'mm/rev', c.range),
+      {
+        step: 'F8',
+        formula: 'n = vf / fn',
+        inputs: { vf: L.vf, fn: chartFn },
+        result: n0,
+        unit: 'rpm',
+      },
     ]
     n = clampToSpindle(n0, machine, nSteps)
   } else {
     const speed = dataSpeed(c, 0, D, undefined)
     nSteps = speed.steps
+    if (depth !== undefined) nSteps.push(deepStep('n', speed.n0, 'rpm'))
+    const n0 = depth === undefined ? speed.n0 : speed.n0 * DEEP_HOLE_SHARE
     // the spindle's minimum is too fast only above the top of the speed range
     const tooFast: CuttingWarning[] = []
-    n = clampRpm(speed.n0, machine, nSteps, tooFast)
+    n = clampRpm(n0, machine, nSteps, tooFast)
     if (surfaceSpeed(n, D) > c.speed.range.max * (1 + EPS))
       warnings.push(
         ...tooFast.map((w) => ({
@@ -1700,7 +1738,7 @@ function drill(c: Ctx): CuttingSuggestion {
   } else {
     const vf0 = drillFeed(fn, n)
     vfSteps = [
-      dataStep(row, 'fn', fn, 'mm/rev', c.range),
+      ...fnSteps,
       { step: 'F8', formula: 'vf = fn · n', inputs: { fn, n }, result: vf0, unit: 'mm/min' },
     ]
     vf = vf0

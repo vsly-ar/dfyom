@@ -2192,7 +2192,7 @@ export const planMessages = {
         slot: 'Slot (full width)',
         stepover: (ae: string) => `Stepover ${ae}`,
         helix: (ap: string) => `Helix, pitch ${ap}`,
-        drill: 'Drilling',
+        drill: (depth: string | null) => (depth === null ? 'Drilling' : `Drilling, ${depth} deep`),
       },
       rigidity: 'Machine rigidity',
       spindlePower: 'Spindle power',
