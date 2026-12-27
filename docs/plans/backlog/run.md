@@ -94,6 +94,22 @@ The machine host waits for the window to end the jog, and nothing watches the wi
 
 To find the stop line, about 0.24 s at 41 copies (estimated). Found with DF1502.
 
+### DF1517
+
+Found with DF1514 (2026-12-27). The machine host dies with the main process (measured 0.1 s), so nobody sends the jog cancel; by reading, a held jog then runs to the travel edge. Not tried on a real port.
+
+Direction: send a hold as short queued jogs instead of one long one.
+
+### DF1518
+
+User, 2026-12-27: Alt+1 to 7 the jog steps, Alt+8 the two tool diameter steps in turn, Alt+9 the custom step (held 2.5 s: edit it, Enter confirms and leaves the field), Alt+- and Alt+= the jog feed, Alt+Shift+X/Y/Z set the work zero, Ctrl+Shift+X/Y/Z go to it; Alt+0 stays. Replaces the smaller and larger step keys of DF1477.
+
+Ctrl+Shift+Z is Redo elsewhere: in Run it moves Z, in a text field it stays the field's.
+
+### DF1519
+
+User, 2026-12-27: make the buttons that set a work zero orange, to tell them from →0.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

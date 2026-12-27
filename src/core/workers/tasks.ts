@@ -83,6 +83,7 @@ import {
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { inProcessStock, type InProcessStockMesh } from '../stock/mesh'
 import { measureOvercut, type OvercutInput, type OvercutResult } from '../stock/overcut'
+import { MetricsKept } from '../stock/kept-metrics'
 import { stockMetrics, type StockMetrics, type StockMetricsInput } from '../stock/plan-metrics'
 import type { ZStamp } from '../stock/z-dexel'
 import { columnsOf } from '../run/sim/columns'
@@ -715,6 +716,8 @@ const ZStampSchema = z.object({
  * runs (in memory only), so an edit of a later operation re-sweeps from the boundary before it.
  */
 const stockSnapshots = new SnapshotCache()
+/** What the plan statistics keep between two sweeps (DF1504). */
+const metricsKept = new MetricsKept()
 
 export interface InProcessStockTaskInput {
   readonly simulate: SimulateInput
@@ -808,7 +811,8 @@ export const planMetricsTask: WorkerTask<StockMetricsInput, StockMetrics> = {
     volume: z.number(),
   }),
   timeoutMs: 240_000,
-  run: (input, ctl) => stockMetrics(input, { cache: stockSnapshots, steps: ctl.steps }),
+  run: (input, ctl) =>
+    stockMetrics(input, { cache: stockSnapshots, steps: ctl.steps, kept: metricsKept }),
 }
 
 const OvercutFrameSchema = z.object({

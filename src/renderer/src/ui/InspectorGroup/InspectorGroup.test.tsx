@@ -142,6 +142,21 @@ describe('InspectorGroup collapsible (accordion)', () => {
     )
   })
 
+  it('DF1501: lazy makes its fields only while it is open', async () => {
+    const { user } = renderUi(
+      <InspectorGroup title="Copies" collapsible lazy>
+        {field('Depth')}
+      </InspectorGroup>,
+    )
+    const toggle = screen.getByRole('button', { name: 'Copies' })
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBeEmptyDOMElement()
+    await user.click(toggle)
+    expect(screen.getByLabelText('Depth')).toBeVisible()
+    await user.click(toggle)
+    expect(screen.queryByLabelText('Depth')).toBeNull()
+    await expectNoAxeViolations()
+  })
+
   it('keeps its state in the memory it is given (the shell: the app settings)', async () => {
     const groups: Record<string, boolean> = { 'pocket.corners': true }
     const setGroup = vi.fn((key: string, open: boolean) => {

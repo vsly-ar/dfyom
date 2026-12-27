@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Toolpath } from '../../../core/toolpath/model'
 import { mix, toLinear, type Rgb } from './colours'
 import { setupFrame } from '../../../core/toolpath/wcs'
-import { DONE_DIM, FOCUS_DIM, frameMatrix, segmentColours } from './RunLayer'
+import { DONE_DIM, FOCUS_DIM, frameMatrix, repainted, segmentColours } from './RunLayer'
 import {
   advancePlayback,
   keptToolpathLines,
@@ -210,6 +210,38 @@ describe('segmentColours', () => {
     const first = l.starts[1]!
     close(at(first - 1), toLinear(mix(palette.feed, palette.background, FOCUS_DIM)))
     close(at(l.segments - 1), toLinear(palette.feed))
+  })
+
+  it('DF1501: another focus paints only the toolpaths it changes, as a whole paint would', () => {
+    const cut = (x: number) =>
+      tp([
+        { kind: 'rapid', to: [x, 0, 0], role: 'approach' },
+        { kind: 'line', to: [x + 1, 0, 0], feed: 100, role: 'cut' },
+        { kind: 'line', to: [x + 1, 0, -1], feed: 100, role: 'plunge' },
+      ])
+    const l = toolpathLines([cut(0), cut(2), cut(4), cut(6)])
+    const all = palette as unknown as Parameters<typeof repainted>[2]['palette']
+    const looks: Parameters<typeof repainted>[2][] = [
+      { done: 0, palette: all, outdated: undefined, focused: undefined },
+      { done: 0, palette: all, outdated: undefined, focused: 1 },
+      { done: 0, palette: all, outdated: undefined, focused: 3 },
+      { done: 0, palette: all, outdated: [true, false, false, true], focused: [0, 3] },
+      { done: 0, palette: all, outdated: [false, false, false, true], focused: 3 },
+      { done: 3, palette: all, outdated: [false, false, false, true], focused: 3 },
+      { done: 5, palette: all, outdated: undefined, focused: undefined },
+    ]
+    const whole = (by: (typeof looks)[number]) =>
+      segmentColours(l, by.done, palette, undefined, by.outdated, undefined, by.focused)
+    for (const was of looks)
+      for (const now of looks) {
+        const only = repainted(l, was, now)
+        const out = whole(was)
+        segmentColours(l, now.done, palette, out, now.outdated, undefined, now.focused, only)
+        expect(out).toEqual(whole(now))
+      }
+    expect(repainted(l, looks[1], looks[2]!)).toEqual(new Set([1, 3]))
+    expect(repainted(l, looks[2], { ...looks[2]! })).toEqual(new Set())
+    expect(repainted(l, looks[4], looks[5]!)).toBeUndefined()
   })
 })
 

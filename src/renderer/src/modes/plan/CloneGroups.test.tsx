@@ -103,6 +103,9 @@ describe('clone groups in the setup panel (DF146 G2)', () => {
     expect(within(t.ops()).getByRole('button', { name: /^Bolt hole 1 · countersink\s*× 4/ }))
     expect(t.plan().setups[0]!.operations).toHaveLength(2)
     expect(drill).toHaveAttribute('aria-expanded', 'false')
+    // DF1501: closed groups hold no rows (a selection drew every copy of every operation again)
+    const rows = () => t.container.querySelectorAll('ol[id$="-instances"] > li')
+    expect(rows()).toHaveLength(0)
 
     // the chevron opens it: the instances by number, 1 = the source
     await t.user.click(drill.querySelector<HTMLElement>('[data-chevron]')!)
@@ -118,6 +121,7 @@ describe('clone groups in the setup panel (DF146 G2)', () => {
       'Instance 4 of Bolt hole 1 · drill',
     ])
     expect(instances[2]).toHaveTextContent('Instance 3')
+    expect(rows()).toHaveLength(4)
     // read-only: an instance has no settings of its own; choosing one selects its group
     await t.user.click(instances[2]!)
     expect(drill).toHaveAttribute('aria-pressed', 'true')

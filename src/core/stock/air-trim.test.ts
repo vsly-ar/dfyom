@@ -16,14 +16,17 @@ import {
   AIR_MARGIN_OTHER,
   AIR_MARGIN_XY,
   mayHoldAir,
+  reachOf,
   removalTouches,
   trimAir,
   trimRegion,
   undersideFrame,
   type AirMargin,
   type AirTrimOptions,
+  type EarlierReach,
 } from './air-trim'
 import { faceSetupFrame, type HeightField } from './query'
+import { mayHoldAirPlain } from './testing/air-question-oracle'
 
 const STOCK = { length: 100, width: 60, thickness: 20 }
 const CELL = 0.5
@@ -440,6 +443,118 @@ describe('the second early-out (mayHoldAir)', () => {
     // both answers are common, so the property is not empty
     expect(no).toBeGreaterThan(50)
     expect(trimmed).toBeGreaterThan(10)
+  })
+
+  // DF1503: repeated paths are marked once. Helices, rows and drills on many levels in both orders,
+  // tools of several sizes, copies, every side, tilted setups, turned WCS, one and two readings
+  it('answers as the plain question that marks every move (DF1503)', { tags: ['heavy'] }, () => {
+    const rnd = rng(1503)
+    const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
+    const box = { length: 60, width: 40, thickness: 20 }
+    const some = (w: number, h: number, t: number): Move[] => {
+      // a few far below the stock, where not even the tool's body reaches its top
+      const down = rnd() < 0.05 ? 60 + rnd() * 60 : rnd() * t * 1.15
+      const levels = 1 + Math.floor(rnd() * 8)
+      // mostly level after level; at times from below up, uneven, above the stock, or crossing in Z
+      const zs = Array.from({ length: levels }, (_, k) => 2 - ((down + 2) * (k + 1)) / levels)
+      if (rnd() < 0.2) zs.reverse()
+      if (rnd() < 0.2) zs.sort(() => rnd() - 0.5)
+      const [x, y, r] = [rnd() * w, rnd() * h, 0.5 + rnd() * 8]
+      const kind = pick(['helix', 'rows', 'drill', 'ramp'] as const)
+      const moves: Move[] = [{ kind: 'rapid', to: [x + r, y, 2], role: 'traverse' }]
+      const cw = rnd() < 0.5
+      zs.forEach((z, k) => {
+        if (kind === 'drill') {
+          moves.push({
+            kind: 'drill',
+            at: [x, y],
+            top: 1,
+            bottom: z,
+            retract: 2,
+            cycle: 'simple',
+            feed: 100,
+          })
+          return
+        }
+        if (kind === 'helix') {
+          const before = k === 0 ? 2 : zs[k - 1]!
+          const half = { kind: 'arc', center: [x, y], cw, feed: 300, role: 'cut' } as const
+          moves.push({ ...half, to: [x - r, y, (before + z) / 2] })
+          moves.push({ ...half, to: [x + r, y, z] })
+          return
+        }
+        const other = kind === 'ramp' ? z - rnd() * 3 : z
+        moves.push({ kind: 'line', to: [x + r, y, z], feed: 200, role: 'plunge' })
+        moves.push({ kind: 'line', to: [x - r, y + r, other], feed: 600, role: 'cut' })
+        moves.push({ kind: 'line', to: [x + r, y, z], feed: 600, role: 'link' })
+      })
+      return moves
+    }
+    const toolpathOf = (moves: Move[]): Toolpath => ({
+      ...rows(),
+      passes: [{ kind: 'rough', moves }],
+    })
+    const tilted = (): SetupFrame => {
+      const a = 0.05 + rnd() * 0.6
+      return {
+        origin: [rnd() * 10, 0, 20 - rnd() * 8],
+        u: [Math.cos(a), 0, Math.sin(a)],
+        v: [0, 1, 0],
+        n: [-Math.sin(a), 0, Math.cos(a)],
+      }
+    }
+    const frame = (): SetupFrame =>
+      rnd() < 0.15
+        ? tilted()
+        : resolveSetupFrame(
+            {
+              direction: pick(['+z', '+z', '+z', '-z', '-z', '+x', '-y'] as const),
+              rotation: pick([0, 0, 90, 180, 270] as const),
+            },
+            box,
+          ).wcs
+    const count = { yes: 0, no: 0, marked: 0 }
+    for (let n = 0; n < 1500; n++) {
+      const cuts = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => ({
+        toolpath: toolpathOf(some(60, 40, 20)),
+        radius: pick([0.5, 1.5, 3, 6]),
+        frame: frame(),
+      }))
+      // the same operation again, with the same or another tool
+      if (rnd() < 0.4) cuts.push({ ...cuts[0]!, radius: pick([cuts[0]!.radius, 1.5]) })
+      const to = rnd() < 0.6 ? cuts[0]!.frame : frame()
+      const near = cuts.filter((c) => c.frame === to)
+      const readings =
+        near.length > 0 && rnd() < 0.5
+          ? [
+              { cuts: near, margin: AIR_MARGIN },
+              { cuts, margin: AIR_MARGIN_OTHER },
+            ]
+          : [{ cuts, margin: pick([AIR_MARGIN, AIR_MARGIN_OTHER]) }]
+      const tp = toolpathOf(row(rnd, 60, 40, rnd() * 15))
+      const radius = pick([1, 3, 8])
+      const region = trimRegion(tp, radius + AIR_MARGIN_OTHER.xy + 1)!
+      const plain: EarlierReach[] = []
+      for (const point of [false, true]) {
+        plain.length = 0
+        const want = mayHoldAirPlain(tp, radius, readings, to, box, region, { point }, (r) =>
+          plain.push(r),
+        )
+        const got = mayHoldAir(tp, radius, readings, to, box, region, { point })
+        expect(got, `plan ${n}`).toBe(want)
+        if (want) count.yes++
+        else count.no++
+      }
+      // not the answer alone: every cell
+      readings.forEach((r, k) => {
+        const got = reachOf(r.cuts, to, box, region)
+        expect(got, `plan ${n}`).toEqual(plain[k])
+        if (got?.up.some((z) => z !== got.up[0]) === true) count.marked++
+      })
+    }
+    expect(count.yes).toBeGreaterThan(300)
+    expect(count.no).toBeGreaterThan(300)
+    expect(count.marked).toBeGreaterThan(50)
   })
 
   it('a run may join pieces proven by different readings', () => {
