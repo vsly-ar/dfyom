@@ -500,6 +500,7 @@ describe('files (AP2)', () => {
       gap: 2,
       low: false,
       lowered: expect.any(Number) as number,
+      stockTop: 0,
       cut: [],
     })
     expect(r.program.lines.some((l) => /M0?[378]\b/.test(l.replace(/\(.*/, '')))).toBe(false)
@@ -890,6 +891,53 @@ describe('a file of an earlier version whose Z0 depth is cut off (DF1552)', () =
     const whole = await withFile(kept(), file('(Z0 for tool 2: Pocket, 0.50 below the stock top)'))
     await connect(whole, 'virtual')
     expectOk(await check(whole, { file: FILE }))
+  })
+})
+
+// docs/modes/run-air-pass.md#zeros-on-other-surfaces-df1557
+describe('a file with a tool zeroed on a lower surface (DF1557)', () => {
+  /** Tools 1 and 3 on the stock top, tool 2 on a floor 3 mm down. */
+  const cut = (n: number) => ['S1000 M3', `G0 X${n * 10} Y10`, 'G1 Z-3 F300', 'G1 X45', 'G0 Z10']
+  const floors = [
+    ...['G90 G94', 'G17', 'G21', 'G54', '(DFYOM TOOL CHANGE 1: Flat 6)', 'G0 Z10', ...cut(1)],
+    '(Z0 for tool 2: Pocket 1 floor, 3.00 below the stock top)',
+    ...['(DFYOM TOOL CHANGE 2: Flat 3)', 'M0 ;Install T2', 'G0 Z13', ...cut(2)],
+    ...['(DFYOM TOOL CHANGE 3: Flat 4)', 'M0 ;Install T3', 'G0 Z10', ...cut(3), 'M30'],
+  ]
+  /** The live zero `by` mm higher, as touching off elsewhere leaves it. */
+  const zeroUp = async (t: T, by: number) => {
+    const { mpos, workZero } = t.status()
+    const values = [0, 0, mpos[2] - workZero[2] - by]
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values }, ui))
+  }
+
+  it('stays over the stock with every tool; Keep is not offered onto a higher surface', async () => {
+    const t = await withFile(kept(), floors)
+    await connect(t, 'virtual')
+    const top = t.status().workZero[2]
+    const lowest: Record<number, number> = {}
+    let tool = 1
+    t.client.onStatus((s) => {
+      if (s.job?.phase === 'streaming')
+        lowest[tool] = Math.min(lowest[tool] ?? Infinity, s.mpos[2] - top)
+    })
+    const r = await begin(t, { file: FILE, ...AIR })
+    const at = (n: number) => waitFor(() => t.status().job?.toolChange?.n === n)
+    expect(await at(2)).toBe(true)
+    // the zero on the stock top, the next tool's on the floor: 3 mm higher than planned is fine
+    expect(t.status().job?.mayKeepTool).toBe(true)
+    await zeroUp(t, -3)
+    tool = 2
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expect(await at(3)).toBe(true)
+    // the zero on the floor: every Z of tool 3 would be 3 mm too low
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectErrCode(await t.run('run.job.continue', { keepTool: true }, ui), 'run.state')
+    await zeroUp(t, 3)
+    tool = 3
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expectOk(await finish(t, r))
+    for (const n of [1, 2, 3]) expect(lowest[n], `tool ${n}`).toBeGreaterThanOrEqual(2 - 1e-6)
   })
 })
 

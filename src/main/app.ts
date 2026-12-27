@@ -31,6 +31,7 @@ import { createMachineClient } from './machine/spawn'
 import { createHeadRestoreStore } from './persistence/head-restore'
 import { createSettingsRestoreStore } from './persistence/settings-restore'
 import { openSpindleToolStore } from './persistence/spindle-tool'
+import { openZeroLevelStore } from './persistence/zero-level'
 import { createLocalHttpControl, localHttpSetting } from './mcp/http'
 import { libraryHandlesMenuAction } from './library-context'
 import { installAppMenu, type MenuHooks } from './menu'
@@ -362,6 +363,11 @@ void app.whenReady().then(async () => {
     others: otherCopies(app.getPath('userData')),
     log: log.child({ scope: 'run.spindleTool' }),
   })
+  // DF1558: on which surface the last session left the real machine's Z zero
+  const zeroLevel = await openZeroLevelStore({
+    appData: app.getPath('userData'),
+    log: log.child({ scope: 'run.zeroLevel' }),
+  })
   if (launchRun !== undefined)
     log.info(
       {
@@ -388,6 +394,7 @@ void app.whenReady().then(async () => {
     proc: 'utility',
     journal: runJournal,
     spindleTool,
+    zeroLevel,
     // DF221: the original $20/$21 while Work area calibration has them off
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
@@ -782,6 +789,7 @@ void app.whenReady().then(async () => {
       await machine.shutdown(3000)
       await runJournal.flush()
       await spindleTool.flush()
+      await zeroLevel.flush()
       workers.terminate()
     })().finally(() => {
       stopped = true

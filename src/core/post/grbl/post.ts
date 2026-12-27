@@ -500,14 +500,21 @@ class Writer {
   private planeZero(tilt: NonNullable<SetupHeader['tilt']>): void {
     const refs = this.p.blocks.flatMap((b) => (b.kind === 'toolChange' ? [b.zRef] : []))
     const first = refs[0]
-    if (first !== undefined && !first.top)
-      return this.out(namedComment('Z0 for tool 1 on ', first.label, ': see the first tool change'))
+    // DF1557: the height left is never too large, for Z0; what must stay over the stock (an air
+    // pass of the file) counts from the whole stock, said where the line above does not
+    const raw = () =>
+      this.comment(`Raw stock: ${this.coord(tilt.top)} ${this.p.units} above the plane`)
+    if (first !== undefined && !first.top) {
+      this.out(namedComment('Z0 for tool 1 on ', first.label, ': see the first tool change'))
+      return raw()
+    }
     const left = tilt.left ?? tilt.top
     this.comment(
       left === 'unknown'
         ? 'Z0 on the plane: at the height of the hinge edge'
         : `Z0 on the plane: ${this.coord(left)} ${this.p.units} ${HIGHEST}`,
     )
+    if (tilt.left !== undefined) raw()
     if (refs.some((z) => z !== undefined && !z.top))
       this.comment('Z0 of later tools: see each tool change')
   }

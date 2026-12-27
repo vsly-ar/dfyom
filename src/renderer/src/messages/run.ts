@@ -508,6 +508,7 @@ export const runMessages = {
       spindle: 'Spindle on',
       unverified: 'Unverified',
       workOffset: 'Leftover offset',
+      zeroLevelUnknown: 'Set Z zero',
       noPlan: 'No plan',
       roundBar: 'Round bar',
       blocked: 'Blocked',
@@ -698,6 +699,11 @@ export const runMessages = {
     unverified: 'Home the machine first: the position is unverified after the limit switch.',
     /** DF1205: `G92` or a tool length offset is active. */
     workOffset: 'Clear the leftover offset first.',
+    /** DF1558: Z0 was on a lower surface and G54 Z is another one since. */
+    zeroLevelUnknown: 'Set Z zero first: the surface it was set on is not known.',
+    /** DF1558: the last tool was zeroed on a floor and the run would start at once. */
+    zeroLevelOther: (on: string, needed: string) =>
+      `Z0 is still on ${on}. The first tool needs it on ${needed}, so it would cut too deep. Set Z zero first.`,
     /** DF1226: another G54 at a head change than the program ran with. */
     zeroChanged:
       'The work zero changed during the run. Put it back, or stop the run and start it again.',
@@ -2824,7 +2830,7 @@ export const runMessages = {
     liftInvalid: 'Not a length of 0 or more',
     stockTop: 'Stock top',
     stockTopHint:
-      'The highest point of the stock above the work zero. A file does not say it. 0: Z is zeroed on the stock top.',
+      'The highest point of the stock above the work zero. 0: Z is zeroed on the stock top. Of a DFYOM file for a tilted setup it is read from the file.',
     stockTopInvalid: 'Not a length',
     over: (gap: string, unit: string) => `Lowest point ${gap} ${unit} over the stock`,
     into: (depth: string, unit: string) => `Lowest point ${depth} ${unit} into the stock`,
@@ -2871,6 +2877,9 @@ export const runMessages = {
       machineLowHint: (by: string, unit: string) =>
         `A G53 move of the program goes ${by} ${unit} too low over the stock with this tool’s Z zero. Set Z zero again, or stop.`,
       lineTitle: (n: number) => `No air pass: line ${n.toLocaleString('en-GB')}`,
+      stockTopTitle: 'Stock top not known',
+      stockTopHint:
+        'The stock reaches above Z0 in this setup, and the file does not say how far. Enter the stock top.',
       tooLowTitle: 'Lift too low',
       tooLowHint: (depth: string, unit: string) =>
         `The tool would go ${depth} ${unit} into the stock with the spindle off. Raise the lift.`,

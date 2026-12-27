@@ -702,13 +702,15 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
                     : (gates.start ??
                       (status.workZero.every((v) => v === 0)
                         ? m.why.zeroUnset
-                        : current === undefined
-                          ? m.why.checking
-                          : current.findings.length > 0 ||
-                              !current.travelChecked ||
-                              guard.kind === 'hit'
-                            ? m.why.fixFirst
-                            : null))))
+                        : status.zeroLevelUnknown === true
+                          ? runMessages.why.zeroLevelUnknown
+                          : current === undefined
+                            ? m.why.checking
+                            : current.findings.length > 0 ||
+                                !current.travelChecked ||
+                                guard.kind === 'hit'
+                              ? m.why.fixFirst
+                              : null))))
   const canStart = why === null && current !== undefined && args !== undefined
   const traceWhy = busy
     ? m.why.running

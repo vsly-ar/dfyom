@@ -82,6 +82,8 @@ export function guardActive(
     status.connection.state === 'open' &&
     status.homed &&
     !status.workZero.every((v) => v === 0) &&
+    // DF1558: the items' heights count from the stock top
+    status.zeroLevelUnknown !== true &&
     !zeroStale(status.workZero, setup.staleZero)
   )
 }

@@ -575,11 +575,13 @@ export function QuickCutsPanel(): React.JSX.Element {
         : (gates.start ??
           (status.workZero.every((v) => v === 0)
             ? m.info.why.zeroUnset
-            : current === undefined
-              ? m.info.why.preview
-              : current.findings.length > 0 || !current.travelChecked || guard.kind === 'hit'
-                ? m.info.why.fixFirst
-                : null))
+            : status.zeroLevelUnknown === true
+              ? runMessages.why.zeroLevelUnknown
+              : current === undefined
+                ? m.info.why.preview
+                : current.findings.length > 0 || !current.travelChecked || guard.kind === 'hit'
+                  ? m.info.why.fixFirst
+                  : null))
   const canStart = why === null && current !== undefined && args !== undefined
   const { reasons, reasonId } = useReasons([why])
 

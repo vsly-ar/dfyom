@@ -123,7 +123,18 @@ Code: [`AirPass.tsx`](../../src/renderer/src/modes/run/AirPass.tsx), the choice 
 - **Spindle and coolant:** `M3`, `M4`, `M7`, `M8` become `M5` and `M9`, which also come first at the start and after every wait, before any move. `S` words stay.
 - **Nothing goes lower than the stock top plus the gap.** The raised program is read again with the controller's own parser from the machine's position, `G53` moves included. Refused with the line (`run.airPass`): a move lower than that (`airPassBelow`), a move across before the tool is up (`airPassStart`), a move before `G20`/`G21` (`airPassUnits`), a line it cannot read or that would be too long for GRBL (`airPassLine`).
 - **At a tool change** the next tool's zero and height are not known beforehand. **Continue** checks them: room under the machine top (`airPassNoRoom`), high enough when the file moves across before it gives a Z (`airPassRaise`), and its `G53` heights over the stock at this zero (`airPassMachineLow`). Refused, the run keeps waiting.
-- **Stock top:** a field in the pre-flight and `airPass.stockTop` (mm above the work zero, default 0), kept while the file is open. Cut is preselected, as for a plan; the stock top is for the user to say.
+- **Stock top:** a field in the pre-flight and `airPass.stockTop` (mm above the work zero, default 0, for a tilted setup [what the file says](#zeros-on-other-surfaces-df1557)), kept while the file is open. Cut is preselected, as for a plan; the stock top is for the user to say.
+
+### Zeros on other surfaces (DF1557)
+
+A file DFYOM exported may zero a tool on a surface below the stock top (`Z0 for tool 2: … below the stock top`, [z-reference.md](z-reference.md#exported-gcode)). Its Z then count from that surface, so an air pass that took every Z0 for the stock top left the tool in the stock by the surface's depth.
+
+- **One lift, counted from the stock top:** the deepest point is found over all tools with each one's level added, and the gap, the machine top and the checks at Continue are held against the stock top seen from that tool's zero (`zeroLevels`).
+- **The stock top field** counts from the zero of a tool zeroed on the stock top.
+- **Keep this tool** follows the plan's rule: not offered with the zero on a lower surface than the next tool's, nor at a first wait.
+- **A tilted setup** has its Z0 on the plane, with stock above it. Its height comes from the file's own header (`fileStockTop`): the `Raw stock: … above the plane` line, else `Z0 on the plane: … below the stock's highest point`, which stands alone only when that is the whole height. The height that earlier cuts left is never used here: it may be too small, which is safe for setting Z0 and not for passing over the stock. The height shows in the Stock top field and can be changed there. A tilted file that does not say it is refused until the stock top is entered (`run.airPass`, rule `airPassStockHeight`).
+- **A level that cannot be read** refuses the file before anything is lifted ([DF1552](z-reference.md#a-long-surface-name-df1552)).
+- A file without such lines is raised as before.
 
 ### From a line (AP2)
 
@@ -136,7 +147,7 @@ Code: [`AirPass.tsx`](../../src/renderer/src/modes/run/AirPass.tsx), the choice 
 `run.job.continue { keepTool: true }`; `job.mayKeepTool` says where it is offered, else it is refused (`run.state`, rule `keepTool`).
 
 - The live Z zero belongs to the tool in the spindle. A plan's next tool may be planned to touch **another surface**. With the zero on a lower surface every Z would be too low: not offered. With it on a higher one everything runs that much higher: allowed, and checked against the machine top. `job.airPass.raised` says how much.
-- Not offered at a plan's first wait (nobody vouches for the zero) nor at the wait in the lead-in of a start at a line. A file has one zero for all tools: offered at every wait.
+- Not offered at a plan's first wait (nobody vouches for the zero) nor at the wait in the lead-in of a start at a line. A file without `Z0 for tool` lines has one zero for all tools: offered at every wait; one with them follows the rule above ([DF1557](#zeros-on-other-surfaces-df1557)).
 - The known tool in the spindle stays what it was ([run.md § The tool in the spindle](run.md#the-tool-in-the-spindle-hardening-df712)), so the cut after it asks for the right one. The 3D view draws the program's tool, not the one kept.
 
 ### UI (AP2)
@@ -146,7 +157,7 @@ Code: [`AirPass.tsx`](../../src/renderer/src/modes/run/AirPass.tsx), the choice 
 
 ### Tests (AP2)
 
-[`air-pass-file.test.ts`](../../src/core/run/air-pass-file.test.ts) (the transform and each refusal), [`commands.air-pass.test.ts`](../../src/core/run/commands.air-pass.test.ts) (streamed files, from a line, Keep, Continue), [`RunAirPass.test.tsx`](../../src/renderer/src/modes/run/RunAirPass.test.tsx), [`run-air-pass.e2e.ts`](../../e2e/run-air-pass.e2e.ts).
+[`air-pass-file.test.ts`](../../src/core/run/air-pass-file.test.ts) (the transform and each refusal), [`commands.air-pass.test.ts`](../../src/core/run/commands.air-pass.test.ts) (streamed files, from a line, Keep, Continue), [`air-pass-replay.test.ts`](../../src/core/run/air-pass-replay.test.ts) (exported files raised and replayed on the stock: nothing cut), [`RunAirPass.test.tsx`](../../src/renderer/src/modes/run/RunAirPass.test.tsx), [`run-air-pass.e2e.ts`](../../e2e/run-air-pass.e2e.ts).
 
 ## Builds on
 

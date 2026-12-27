@@ -62,6 +62,7 @@ export interface StepStatus {
   readonly workZero: readonly [number, number, number]
   readonly spindle: number
   readonly zeroLevel?: number | undefined
+  readonly zeroLevelUnknown?: true | undefined
 }
 
 /**

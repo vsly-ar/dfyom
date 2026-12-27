@@ -68,7 +68,9 @@ export function traceGate(s: RunStatus, roundBar = false): string | null {
       ? runMessages.goTo.spindleOn
       : s.workZeroSet !== true && s.workZero.every((v) => v === 0)
         ? m.noZero
-        : null)
+        : s.zeroLevelUnknown === true
+          ? runMessages.why.zeroLevelUnknown
+          : null)
   )
 }
 

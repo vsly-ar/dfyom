@@ -252,9 +252,11 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
   const safeZOf = (s: RunStatus) =>
     goToSafeZ({ wcoZ: wcoOf(s)[2], zeroLevel: s.zeroLevel, clearance, envelope: s.envelope })
   const from: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
+  // DF1558: its heights count from the stock top
   const gate = planOnBar(doc, planId)
     ? runMessages.why.roundBarEdges
-    : goToGate(status, { noJob: true })
+    : (goToGate(status, { noJob: true }) ??
+      (status.zeroLevelUnknown === true ? runMessages.why.zeroLevelUnknown : null))
 
   // ── Pointer ────────────────────────────────────────────────────────────────────────────────
   const problem =

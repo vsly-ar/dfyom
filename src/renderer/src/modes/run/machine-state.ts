@@ -281,6 +281,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.doorOpen, r.door, 'warning'],
     [m.why.unverified, r.unverified, 'warning'],
     [m.why.workOffset, r.workOffset, 'warning'],
+    [m.why.zeroLevelUnknown, r.zeroLevelUnknown, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],
     [m.why.roundBar, r.roundBar, 'neutral'],
     [m.goTo.spindleOn, r.spindle, 'warning'],
@@ -467,6 +468,11 @@ export function actionText(e: AppErrorData, units: UnitSystem): string | undefin
   }
   if (e.code === 'run.state' && rule === 'workOffsetActive') return m.why.workOffset
   if (e.code === 'run.state' && rule === 'workZeroChanged') return m.why.zeroChanged
+  if (e.code === 'run.state' && rule === 'zeroLevelUnknown') return m.why.zeroLevelUnknown
+  if (e.code === 'run.state' && rule === 'zeroLevelOther') {
+    const { on, needed } = e.issues[0]?.params ?? {}
+    return m.why.zeroLevelOther(String(on), String(needed))
+  }
   if (e.code === 'run.state' && rule === 'testFireTooLong') return m.why.fireTooLong
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refused[rule]
@@ -514,6 +520,8 @@ export function actionTitle(e: AppErrorData): string | undefined {
   if (e.code === 'run.state' && rule === 'limitPressedJog') return m.navigator.reason.limit
   if (e.code === 'run.state' && rule === 'workOffsetActive') return m.workOffset.title
   if (e.code === 'run.state' && rule === 'workZeroChanged') return m.why.zeroChangedTitle
+  if (e.code === 'run.state' && (rule === 'zeroLevelUnknown' || rule === 'zeroLevelOther'))
+    return m.navigator.reason.zeroLevelUnknown
   if (e.code === 'run.state' && rule === 'testFireTooLong') return m.why.fireTooLongTitle
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refusedTitle[rule]
@@ -637,7 +645,7 @@ const AT_SPOT_MM = 0.01
  * `machineTopZ`, not MPos 0, which is the Z switch). Empty: already at the spot. Pure.
  */
 export function touchOffMoves(
-  s: Pick<RunStatus, 'mpos' | 'workZero' | 'zeroLevel'> &
+  s: Pick<RunStatus, 'mpos' | 'workZero' | 'zeroLevel' | 'zeroLevelUnknown'> &
     Partial<Pick<RunStatus, 'homed' | 'envelope'>>,
   at: readonly [number, number],
   clearance: number,
@@ -647,7 +655,11 @@ export function touchOffMoves(
   const ty = s.workZero[1] + at[1]
   if (Math.abs(x - tx) <= AT_SPOT_MM && Math.abs(y - ty) <= AT_SPOT_MM) return []
   const top = s.homed === true ? machineTopZ(s.envelope) : 0
-  const safe = Math.min(s.workZero[2] - (s.zeroLevel ?? 0) + clearance, top)
+  // DF1558: no stock top known: at the machine top
+  const safe =
+    s.zeroLevelUnknown === true
+      ? top
+      : Math.min(s.workZero[2] - (s.zeroLevel ?? 0) + clearance, top)
   const up = Math.max(z, safe)
   return [...(up > z + 1e-6 ? [[x, y, up] as Xyz] : []), [tx, ty, up]]
 }

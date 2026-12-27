@@ -96,14 +96,6 @@ Direction: send a hold as short queued jogs instead of one long one.
 
 After "Start at line 76 where it stopped" the note reads "From the start of pass 2 of Pocket 1 (line 76), where it stopped", though the pass starts at line 74. Only the text is wrong: the start line is the chosen one. Seen 2026-12-27 in `run-recovery-launch.e2e.ts`; `StopNote` in `src/renderer/src/modes/run/StartAt.tsx`.
 
-### DF1557
-
-`liftFile` works out one lift as if every tool were zeroed on the stock top. A tool zeroed on a surface 3 mm down ran 1 mm into the stock with the spindle off (virtual machine, 2026-12-27); Keep this tool in such a file does the same to the next tool.
-
-### DF1558
-
-The machine host starts with zero level 0 although G54 Z is still on the surface the last run used. A tool setter re-zero then came out 3 mm too low (virtual machine, 2026-12-27); from reading, Quick cuts, Go to and the outline trace take the stock top from the same value.
-
 ### DF1566
 
 Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch plate, probing and work zero need their own way. Until then no program for a bar is exported.
@@ -111,6 +103,10 @@ Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch pla
 ### DF1569
 
 Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them.
+
+### DF1570
+
+Left from DF1558 (2026-12-27): at the wait of a start at a line, Continue is refused until Z zero is set, but "Z is right" takes the zero as it is, even when the app knows that it lies on a floor. It should name both surfaces and ask.
 
 ### X1
 

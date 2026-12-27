@@ -363,13 +363,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
 
-- [DF1557](backlog/run.md#df1557) · S1 · Run · alpha 5 · Air pass of an exported file can lower a tool into the stock
-
-- [DF1558](backlog/run.md#df1558) · S1 · Run · alpha 5 · After a reconnect Z0 on a lower surface counts as the stock top
-
 - [DF1566](backlog/run.md#df1566) · S3 · Run · later · Zero and probing on a round bar
 
 - [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
+
+- [DF1570](backlog/run.md#df1570) · S2 · Run · alpha 5 · "Z is right" is accepted although the app knows Z0 is on a lower surface
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

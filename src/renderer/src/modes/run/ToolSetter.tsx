@@ -554,6 +554,9 @@ function useSetterGate(
   if (gate !== null) return gate
   if (!status.homed || status.positionUnverified === true) return m.notHomed
   if (status.spindle > 0) return m.spindleOn
+  // DF1558: a new reference counts from the stock top
+  if (status.zeroLevelUnknown === true && status.toolSetter === undefined)
+    return runMessages.why.zeroLevelUnknown
   if (seq.busy || probing) return m.busy
   if (seq.error !== undefined) return seq.error
   return null
