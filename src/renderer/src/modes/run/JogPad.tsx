@@ -11,14 +11,16 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
+import type { HotkeyId } from '../../../../shared/hotkeys'
 import { NO_MACHINE_KEY } from '../../../../shared/settings'
 import { useSettings } from '../../shell/ShellContext'
 import { Button, Slider, Tooltip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { jogKeyHint, keyLayout, type JogKeySet } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
-import { useHotkey } from '../../shell/app-hotkeys'
-import { JogStepPicker, type StepKeys } from './JogStepPicker'
+import { useHotkeyMarks, type HotkeyMarks } from '../../shell/app-hotkeys'
+import { jogFeedActions } from './jog-pad-actions'
+import { JogStepPicker, type ToolStep } from './JogStepPicker'
 import { useCurrentToolDiameter } from './useRunWorkholding'
 import { useJogKeySet } from './useJogKeySet'
 import {
@@ -64,6 +66,8 @@ export interface JogControls {
   setFeed(feed: number): void
   /** One step jog. */
   jog(axis: Axis, sign: 1 | -1): void
+  /** DF1514: the machine host ended the last hold (said here only without the guard's line). */
+  readonly leaseEnded?: string
   /** A continuous jog to the travel edge; `holdEnd` cancels it. */
   holdStart(axis: Axis, sign: 1 | -1): void
   holdEnd(): void
@@ -74,8 +78,11 @@ export interface JogControls {
    * 2-row key layout for the videogame, gSender and arrow-key styles. Absent: no keys shown.
    */
   readonly keys?: JogKeySet
-  /** DF1477: the keys of a smaller and a larger step. */
-  readonly stepKeys?: StepKeys
+  /** DF1518: the hotkeys of the steps and the jog feed. */
+  readonly marks?: (id: HotkeyId) => HotkeyMarks
+  /** DF1518: the tool step used last (1/2 D or 1 D), for its key. */
+  readonly toolStep?: ToolStep
+  setToolStep?(which: ToolStep): void
   /**
    * DF133 RW3: the workholding guard while it is on (the notice line is reserved then): its
    * notice and "Jog past once" (offered after a stop). DF213: "Turn the guard off" beside it, and
@@ -118,8 +125,8 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const steps = useSettings((s) => s.settings.jogStep)
   const update = useSettings((s) => s.update)
   const keys = useJogKeySet()
-  const down = useHotkey('jogStepDown')
-  const up = useHotkey('jogStepUp')
+  const marks = useHotkeyMarks()
+  const toolStep = useRun((s) => s.jogToolStep)
   const machine = useMachineJog(doc)
   const key = machine.key ?? NO_MACHINE_KEY
   const feedRange = jogFeedRange(units, machine.maxFeed)
@@ -146,7 +153,9 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   return {
     units,
     keys,
-    stepKeys: { down, up },
+    marks,
+    toolStep,
+    setToolStep: a.setJogToolStep,
     step: stepMm,
     custom,
     toolDiameter,
@@ -172,6 +181,10 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
     holdStart: (axis, sign) => void a.jogHoldStart(axis, sign, feedOf(axis)),
     holdEnd: a.jogHoldEnd,
     cancel: () => void a.jogCancel(),
+    // without the guard's reserved line: beside Stop jog, so the pad never moves (DF34)
+    ...(notice?.kind === 'leaseEnded' && !on && !userOff
+      ? { leaseEnded: guardNoticeText(notice, units) }
+      : {}),
     ...(on || notice?.kind === 'pastOnce'
       ? {
           guard: {
@@ -183,7 +196,10 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
       : userOff
         ? {
             guard: {
-              notice: runMessages.guard.off,
+              notice:
+                notice?.kind === 'leaseEnded'
+                  ? guardNoticeText(notice, units)
+                  : runMessages.guard.off,
               pastOnce: undefined,
               turnOn: () => a.setGuardOff(false),
             },
@@ -248,6 +264,22 @@ export function JogPad({
     const p = createJogPress(handlers)
     return p
   })
+
+  // DF1518: the feed's keys, on the feed shown (jog or cutting jog feed)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (root.current === null) return
+    jogFeedActions.set(root.current, {
+      by: (sign) => {
+        const { feed, feedRange, setFeed, cutting } = latest.current
+        const next = clampJogFeed(feed + sign * feedRange.step, feedRange)
+        if (next !== feed) setFeed(next)
+        const value = `${formatFeed(next, units)} ${runMessages.dro.feedUnits[units]}`
+        const named = cutting === true ? m.cuttingFeedNow(value) : value
+        return next === feed ? m.jogFeedEnd(named, sign > 0) : named
+      },
+    })
+  }, [units])
 
   // the window losing focus or hiding, the pad turning disabled, and unmounting end a press
   useEffect(() => {
@@ -339,13 +371,17 @@ export function JogPad({
     )
   }
 
+  const feedKeys =
+    controls.marks === undefined
+      ? undefined
+      : `${controls.marks('jogFeedDown').shortcut}  ${controls.marks('jogFeedUp').shortcut}`
   const feed = dragFeed ?? controls.feed
   const feedText = `${formatFeed(feed, units)} ${runMessages.dro.feedUnits[units]}`
   return (
     // DF140: a pointer press leaves no focus on a pad button (direction, step, Stop jog, Jog past
     // once), so the next jog key (Space: Z+) jogs instead of pressing that button again; a button
     // reached with Tab keeps its focus, and Enter/Space press it (docs/conventions/ui.md#jog-pad-df140)
-    <div className={styles['jog']} data-jog-pad="" onClick={dropPointerFocus}>
+    <div className={styles['jog']} data-jog-pad="" ref={root} onClick={dropPointerFocus}>
       <JogStepPicker
         units={units}
         step={controls.step}
@@ -353,7 +389,9 @@ export function JogPad({
         toolDiameter={controls.toolDiameter}
         onStep={controls.setStep}
         onCustom={controls.setCustom}
-        keys={controls.stepKeys}
+        keys={controls.marks}
+        toolStep={controls.toolStep}
+        onToolStep={controls.setToolStep}
       />
       <div className={styles['jogFeed']}>
         <div className={styles['jogFeedHead']}>
@@ -362,20 +400,28 @@ export function JogPad({
             {feedText}
           </span>
         </div>
-        <Slider
-          size="run"
-          label={controls.cutting === true ? m.cuttingJogFeed : m.jogFeed}
-          min={controls.feedRange.min}
-          max={controls.feedRange.max}
-          step={controls.feedRange.step}
-          value={feed}
-          valueText={() => feedText}
-          onValueChange={setDragFeed}
-          onValueCommit={(v) => {
-            setDragFeed(undefined)
-            controls.setFeed(v)
-          }}
-        />
+        <Tooltip
+          content={controls.cutting === true ? m.cuttingJogFeed : m.jogFeed}
+          side="top"
+          {...(feedKeys === undefined ? {} : { shortcut: feedKeys })}
+        >
+          <div>
+            <Slider
+              size="run"
+              label={controls.cutting === true ? m.cuttingJogFeed : m.jogFeed}
+              min={controls.feedRange.min}
+              max={controls.feedRange.max}
+              step={controls.feedRange.step}
+              value={feed}
+              valueText={() => feedText}
+              onValueChange={setDragFeed}
+              onValueCommit={(v) => {
+                setDragFeed(undefined)
+                controls.setFeed(v)
+              }}
+            />
+          </div>
+        </Tooltip>
       </div>
       <div
         className={styles['jogPad']}
@@ -403,7 +449,12 @@ export function JogPad({
         >
           {m.cancelJog}
         </Button>
-        {hintShown ? (
+        {controls.leaseEnded === undefined ? null : (
+          <p role="status" className={styles['jogHint']}>
+            {controls.leaseEnded}
+          </p>
+        )}
+        {hintShown && controls.leaseEnded === undefined ? (
           <p id={hintId} className={styles['jogHint']}>
             {m.jogHint}
           </p>

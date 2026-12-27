@@ -12,13 +12,20 @@ const targets = new Set<number>()
 
 /** The canvas zoom of a key-down `Input` while a canvas is the target, else `undefined`. */
 export function canvasZoomOfInput(
-  input: Pick<Input, 'type' | 'key' | 'code' | 'control' | 'meta' | 'alt'>,
+  input: Pick<Input, 'type' | 'key' | 'code' | 'control' | 'meta' | 'alt' | 'shift'>,
   mac: boolean,
   target: boolean,
 ): CanvasZoom | undefined {
   if (!target || input.type !== 'keyDown') return undefined
   return canvasZoomKey(
-    { key: input.key, code: input.code, ctrl: input.control, meta: input.meta, alt: input.alt },
+    {
+      key: input.key,
+      code: input.code,
+      ctrl: input.control,
+      meta: input.meta,
+      alt: input.alt,
+      shift: input.shift,
+    },
     mac,
   )
 }

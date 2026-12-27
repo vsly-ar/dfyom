@@ -1,6 +1,6 @@
 // Settings › Hotkeys (hardening DF677, HK4): each action's key with Record (press the new key) and
 // Reset, the custom jog keys while the jog style is Custom, and Reset all. A refused key says why
-// in a chip (system or text-editing key, no Ctrl/Cmd or Alt, Shift on a machine key); a key in use
+// in a chip (system or text-editing key, no Ctrl/Cmd or Alt, no Ctrl/Cmd on a key that moves an axis); a key in use
 // names the other action and offers Swap. While recording no app hotkey but Stop acts.
 // Doc: docs/conventions/ui.md#app-hotkeys-df677, docs/plans/proposal-hotkeys.md#settings
 import { useEffect, useRef, useState } from 'react'
@@ -49,8 +49,8 @@ export function problemText(problem: HotkeyProblem | JogKeyProblem, jog: boolean
   switch (problem.kind) {
     case 'modifier':
       return jog ? m.problems.jogModifier : m.problems.modifier
-    case 'shift':
-      return m.problems.shift
+    case 'moves':
+      return m.problems.moves
     case 'reserved':
       return m.problems.reserved(m.reserved[problem.what] ?? problem.what)
     case 'inUse':
@@ -189,7 +189,7 @@ export function HotkeyRows({ custom }: { custom: boolean }): React.JSX.Element {
               {' · '}
               {problemText(shown.problem, target.kind === 'jog')}
             </StatusChip>
-            {shown.problem.kind === 'inUse' ? (
+            {shown.problem.kind === 'inUse' && !('noSwap' in shown.problem) ? (
               <Button
                 size="sm"
                 onClick={() => {

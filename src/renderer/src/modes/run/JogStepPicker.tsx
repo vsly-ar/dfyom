@@ -5,6 +5,7 @@
 // is chosen when committed (Enter, leaving the field) or when the field is focused holding a
 // valid value; an invalid one shows its reason in the caption row (reserved: nothing moves).
 // DF1203: "1/2 D" and "1 D" after the presets, of the current tool's diameter.
+// DF1518: every cell has its hotkey (the presets by position); Enter and Escape in the field leave it.
 // Doc: docs/conventions/ui.md#jog-position-and-probing-df88
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -17,8 +18,10 @@ import {
   MAX_JOG_STEP_MM,
   toMm,
 } from './machine-state'
+import { JOG_STEP_IDS, type HotkeyId } from '../../../../shared/hotkeys'
 import type { HotkeyMarks } from '../../shell/app-hotkeys'
 import { Tooltip } from '../../ui'
+import { customStepActions, type CustomStepActions } from './jog-pad-actions'
 import styles from './JogStepPicker.module.css'
 
 const m = runMessages.navigator
@@ -34,15 +37,15 @@ export interface JogStepPickerProps {
   /** DF1203: the current tool's diameter (mm): the steps "1/2 D" and "1 D"; off when not known. */
   toolDiameter?: number | undefined
   disabled?: boolean
-  /** DF1477: the keys of the next smaller and larger preset. */
-  keys?: StepKeys | undefined
+  /** DF1518: the hotkeys of the cells. */
+  keys?: ((id: HotkeyId) => HotkeyMarks) | undefined
+  /** DF1518: the tool step used last, which the tool step's key takes from another step. */
+  toolStep?: ToolStep | undefined
+  onToolStep?: ((which: ToolStep) => void) | undefined
 }
 
-/** DF1477: the hotkeys Jog step smaller and Jog step larger. */
-export interface StepKeys {
-  readonly down: HotkeyMarks
-  readonly up: HotkeyMarks
-}
+/** DF1518: a step of the tool's diameter: 1/2 D or 1 D. */
+export type ToolStep = 'half' | 'full'
 
 /** DF1203: the steps of the tool's diameter (their share of it). */
 const TOOL_STEPS = [
@@ -75,6 +78,8 @@ export function JogStepPicker({
   toolDiameter,
   disabled = false,
   keys,
+  toolStep = 'half',
+  onToolStep,
 }: JogStepPickerProps): React.JSX.Element {
   const presets = JOG_PRESETS[units]
   const unit = runMessages.dro.units[units]
@@ -108,9 +113,18 @@ export function JogStepPicker({
     preset === undefined
       ? cells.findIndex((c) => c.mm !== undefined && Math.abs(c.mm - step) <= c.mm * 1e-9)
       : presets.indexOf(preset)
-  // DF1477: the presets beside the step, which its keys press (none past the ends)
-  const smaller = ladder.findLastIndex((c) => c.mm! < step * (1 - 1e-9))
-  const larger = ladder.findIndex((c) => c.mm! > step * (1 + 1e-9))
+  // DF1518: the tool step its key takes: the other one of the step now (by length: of a 2 mm tool
+  // 1/2 D is a preset too), else the one used last
+  const isNow = (which: ToolStep) => {
+    const mm = ofTool.find((c) => c.key === which)?.mm
+    return mm !== undefined && Math.abs(mm - step) <= mm * 1e-9
+  }
+  const nextTool: ToolStep = isNow('half') ? 'full' : isNow('full') ? 'half' : toolStep
+  const choose = (c: StepCell) => {
+    if (c.mm === undefined) return
+    if (c.key === 'half' || c.key === 'full') onToolStep?.(c.key)
+    onStep(c.mm)
+  }
   const customMm = chosenIndex < 0 ? step : custom
   const shown = (mm: number | undefined) => (mm === undefined ? '' : formatStep(fromMm(mm, units)))
   // the text being typed; undefined = the custom value as stored
@@ -121,21 +135,49 @@ export function JogStepPicker({
   const row = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const errorId = useId()
+  const noToolId = useId()
   const captionId = useId()
 
-  const commit = () => {
+  /** Takes the typed value; false while it is not a step. */
+  const commit = (): boolean => {
     if (text.trim() === '') {
       setInvalid(false)
       setDraft(undefined)
-      return
+      return true
     }
     const mm = parseCustomStep(text, units)
     setInvalid(mm === undefined)
-    if (mm !== undefined) {
-      setDraft(undefined)
-      onCustom(mm)
-    }
+    if (mm === undefined) return false
+    setDraft(undefined)
+    onCustom(mm)
+    return true
   }
+  // DF1518: Enter and Escape leave the field, already committed or restored: its blur does nothing.
+  // The dialog or jog overlay around takes the focus, so its jog keys work again
+  const leaving = useRef(false)
+  const leave = () => {
+    const el = field.current
+    if (el === null) return
+    leaving.current = true
+    el.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')?.focus({ preventScroll: true })
+    el.blur()
+    leaving.current = false
+  }
+  const actions = useRef<CustomStepActions>(undefined)
+  useEffect(() => {
+    actions.current = {
+      choose: () => {
+        const mm = parseCustomStep(text, units)
+        if (mm === undefined || disabled) return undefined
+        onCustom(mm)
+        return `${formatStep(fromMm(mm, units))} ${unit}`
+      },
+      edit: () => {
+        field.current?.focus()
+        field.current?.select()
+      },
+    }
+  })
   const onRadioKey = (e: React.KeyboardEvent, i: number) => {
     const delta =
       e.key === 'ArrowRight' || e.key === 'ArrowDown'
@@ -148,7 +190,7 @@ export function JogStepPicker({
     let next = i
     do next = (next + delta + cells.length) % cells.length
     while (cells[next]!.mm === undefined)
-    onStep(cells[next]!.mm!)
+    choose(cells[next]!)
     radios.current[next]?.focus()
   }
   const tabStop = Math.max(0, chosenIndex)
@@ -168,6 +210,10 @@ export function JogStepPicker({
   useEffect(() => {
     const el = row.current
     if (el === null) return
+    customStepActions.set(el, {
+      choose: () => actions.current?.choose(),
+      edit: () => actions.current?.edit(),
+    })
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     // DF148: no scroll bar, so a plain mouse wheel scrolls the row sideways (not the panel) while
@@ -186,9 +232,13 @@ export function JogStepPicker({
     }
   }, [])
 
+  const customKey = keys?.('jogStepCustom')
   const cell = (c: StepCell, i: number) => {
     const checked = i === chosenIndex
-    const key = i === smaller ? keys?.down : i === larger ? keys?.up : undefined
+    const id = i < ladder.length ? JOG_STEP_IDS[i] : 'jogStepTool'
+    const key = id === undefined ? undefined : keys?.(id)
+    // the tool step's key presses one of the two: only that one has its mark
+    const marked = i < ladder.length || c.key === nextTool
     const button = (
       <button
         ref={(el) => {
@@ -200,13 +250,12 @@ export function JogStepPicker({
         aria-label={c.name}
         tabIndex={i === tabStop ? 0 : -1}
         disabled={disabled || c.mm === undefined}
+        {...(c.mm === undefined ? { 'aria-describedby': noToolId } : {})}
         className={styles['cell']}
         data-state={checked ? 'on' : 'off'}
-        onClick={() => {
-          if (c.mm !== undefined) onStep(c.mm)
-        }}
+        onClick={() => choose(c)}
         onKeyDown={(e) => onRadioKey(e, i)}
-        {...key?.attrs}
+        {...(marked ? key?.attrs : {})}
       >
         {c.text}
       </button>
@@ -252,40 +301,56 @@ export function JogStepPicker({
             {ofTool.map((c, i) => cell(c, ladder.length + i))}
           </div>
         </div>
-        <input
-          ref={field}
-          type="text"
-          inputMode="decimal"
-          className={styles['custom']}
-          aria-label={`${m.customStep} (${unit})`}
-          placeholder={m.customPlaceholder}
-          data-state={chosenIndex < 0 ? 'on' : 'off'}
-          aria-invalid={invalid || undefined}
-          {...(invalid ? { 'aria-describedby': errorId } : {})}
-          disabled={disabled}
-          value={text}
-          onFocus={() => {
-            const mm = parseCustomStep(text, units)
-            if (mm !== undefined && chosenIndex >= 0) onCustom(mm)
-          }}
-          onChange={(e) => {
-            setDraft(e.target.value)
-            setInvalid(false)
-          }}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              commit()
-            } else if (e.key === 'Escape' && draft !== undefined) {
-              // the typed text goes back, the dialog around stays open
-              e.stopPropagation()
-              setDraft(undefined)
+        <Tooltip
+          content={m.customStep}
+          side="top"
+          {...(customKey === undefined
+            ? {}
+            : { shortcut: customKey.shortcut, line: m.customStepKey })}
+        >
+          <input
+            ref={field}
+            type="text"
+            inputMode="decimal"
+            className={styles['custom']}
+            aria-label={`${m.customStep} (${unit})`}
+            placeholder={m.customPlaceholder}
+            data-state={chosenIndex < 0 ? 'on' : 'off'}
+            {...(customKey === undefined ? {} : { 'aria-keyshortcuts': customKey.aria })}
+            aria-invalid={invalid || undefined}
+            {...(invalid ? { 'aria-describedby': errorId } : {})}
+            disabled={disabled}
+            value={text}
+            onFocus={() => {
+              const mm = parseCustomStep(text, units)
+              if (mm !== undefined && chosenIndex >= 0) onCustom(mm)
+            }}
+            onChange={(e) => {
+              setDraft(e.target.value)
               setInvalid(false)
-            }
-          }}
-        />
+            }}
+            onBlur={() => {
+              if (!leaving.current) commit()
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                // an invalid value stays in the field, with its reason
+                if (!e.repeat && commit()) leave()
+              } else if (e.key === 'Escape') {
+                // the typed text goes back, the dialog around stays open
+                e.stopPropagation()
+                setDraft(undefined)
+                setInvalid(false)
+                leave()
+              }
+            }}
+          />
+        </Tooltip>
       </div>
+      <span id={noToolId} hidden>
+        {m.noTool}
+      </span>
     </div>
   )
 }

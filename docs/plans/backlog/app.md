@@ -106,6 +106,42 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 `tools/list` is almost at its budget of 120,000 characters, so the next listed command will not fit. `design.reference.face` (UXD-03) is therefore callable but not listed, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
 
+### DF1525
+
+User, 2026-12-27 (polish, not urgent): remember the sidebar sizes. The app saves panel layouts per mode (`layouts` in the settings), so find out why they do not come back.
+
+### DF1526
+
+User, 2026-12-27 (polish, not urgent): discarding unsaved changes on the start screen, when the app opens without a project, should not open that project.
+
+### DF1527
+
+User, 2026-12-27 (polish, not urgent): File › Close project, back to the start screen; unsaved changes are asked about as when quitting.
+
+### DF1528
+
+User, 2026-12-27 (polish, not urgent): tabs, then work on each one; visual consistency, a polished and modern look; tooltips that say first what the setting is, then what it changes, and more of them; look for settings worth adding.
+
+### DF1529
+
+User, 2026-12-27 (polish, not urgent): Group by none, type or shank diameter; a sortable Shank diameter column instead of Corner R; no Angle column.
+
+### DF1530
+
+User, 2026-12-27 (polish, not urgent): Group by none, material class or form (DF1531); the Name field suggests names from form, sizes and material. The grouping by form waits for DF1531.
+
+### DF1531
+
+User, 2026-12-27 (polish, not urgent): a field **Form** beside Shape: sheet, plate, flat bar, strip, block, offcut, later round bar. A label for finding, grouping and names, suggested from the sizes and free to change; it cuts nothing differently. Changes the files.
+
+### DF1533
+
+User, 2026-12-27 (polish, not urgent): a Markdown note on each, shown under the name with a pencil that opens a dialog with the plain text, so that agents can leave the user important information. Changes the files.
+
+### DF1535
+
+User, 2026-12-27: a few languages for the alpha release, since its users will come from different countries; Spanish and German first (decided), more after the release, also by contributors. Settings › Language, from the system by default, English for what is missing; plain files with a check for missing and outdated texts and a guide for contributors; the interface, warnings and errors first, near the end of the alpha when the texts stop changing; help articles (about 79,000 words) in English until translated one by one; a list of CNC terms per language; "beta" until a native speaker who knows CNC has checked it. gCode, files and commands stay the same. A decimal comma must never be misread. Base: [ui.md](../../conventions/ui.md#internationalization).
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

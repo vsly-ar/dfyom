@@ -19,7 +19,8 @@ export const IDENTITY = identityOf(
  */
 export function linuxDesktopFiles(executable, { name, id } = IDENTITY) {
   return {
-    icon: join('icons', `${id}.png`),
+    // in the theme's apps folder: launchers index only those (Omarchy's lists no unthemed icon)
+    icon: join('icons', 'hicolor', '512x512', 'apps', `${id}.png`),
     // the file type is the format's, not the app's
     mime: {
       path: join('mime', 'packages', `${id}.xml`),

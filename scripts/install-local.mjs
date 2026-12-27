@@ -77,8 +77,7 @@ function installDesktopEntry() {
     else copyFileSync(content.from, path)
   }
   const files = linuxDesktopFiles(join(TARGET, app.executable))
-  // unthemed (icons/<name>.png, the icon spec's fallback): hicolor has no folder for 1024 px
-  put(join(data, files.icon), { from: join(ROOT, 'build', 'icon.png') })
+  put(join(data, files.icon), { from: join(ROOT, 'build', 'icon-512.png') })
   for (const f of [files.mime, files.entry]) put(join(data, f.path), f.content)
   // refresh the desktop's caches; a missing tool only delays what the desktop sees
   for (const [tool, ...args] of [

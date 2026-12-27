@@ -52,6 +52,7 @@ import { abortElsewhere } from './host/stop'
 import type { LocalHttpControl } from './mcp/http'
 import type { SettingsStore } from './settings/store'
 import { saveFailedText, type SaveAllOutcome } from './quit'
+import { windowLease } from './machine/window-leases'
 import { tagToolpath } from './toolpath-tags'
 import { closeNeedsProject } from './window-close'
 import { isOpeningCommand, openTarget } from './window-open'
@@ -90,6 +91,10 @@ function gestureOf(opts: unknown): string | undefined {
   const g = isPlainObject(opts) ? opts['gesture'] : undefined
   return typeof g === 'string' && g.length > 0 && g.length <= 200 ? g : undefined
 }
+
+/** DF1514: the lease `call`'s options name, as this window's (docs/modes/run-machine.md#a-hold-is-leased-df1514). */
+const leaseOf = (contentsId: number, opts: unknown): string | undefined =>
+  isPlainObject(opts) ? windowLease(contentsId, opts['jogLease']) : undefined
 
 function reply(r: AppResult<{ value: unknown; revision: number }>): CallReply {
   if (r.isOk()) return { ok: true, ...r.unwrap() }
@@ -232,7 +237,11 @@ export function registerProjectIpc(
       const ws = sessionOf(event)
       if (ws === undefined || typeof name !== 'string') return NOT_A_WINDOW
       const gesture = gestureOf(opts)
-      const r = await ws.session.call(name, args ?? {}, gesture === undefined ? {} : { gesture })
+      const jogLease = leaseOf(event.sender.id, opts)
+      const r = await ws.session.call(name, args ?? {}, {
+        ...(gesture === undefined ? {} : { gesture }),
+        ...(jogLease === undefined ? {} : { jogLease }),
+      })
       follow(ws)
       const out = reply(r.result)
       if (name === 'plan.toolpath.get')

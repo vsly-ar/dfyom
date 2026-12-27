@@ -98,6 +98,10 @@ const SEMANTIC = [
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `--vp-cut-tool-${i}`),
   // alignment aids (alignment.md S13): their rows' edge and icon, the viewport's pick targets
   '--aid',
+  // DF1519: "set zero" beside "go to zero"
+  '--set-zero',
+  '--set-zero-subtle',
+  '--set-zero-off',
   '--laser',
   '--shadow-1',
   '--shadow-2',
@@ -245,6 +249,13 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--vp-tool', '--bg-viewport', 'mark', 'tool marker'],
   ['--aid', '--bg-viewport', 'mark', 'alignment pick target'],
   ['--aid', '--bg-chrome', 'mark', 'alignment aid row icon'],
+  ['--set-zero', '--bg-app', 'label', 'the =0 buttons (DF1519)'],
+  ['--set-zero', '--bg-chrome', 'label', 'the =0 buttons'],
+  ['--set-zero', '--bg-control', 'label', 'set zero in the change dialogs'],
+  ['--set-zero', '--set-zero-subtle', 'label', 'a set zero button, hovered or pressed'],
+  ['--set-zero-off', '--bg-app', 'spot', 'a disabled =0 button'],
+  ['--set-zero-off', '--bg-chrome', 'spot', 'a disabled =0 button'],
+  ['--set-zero-off', '--bg-control', 'spot', 'a disabled set zero button'],
   ['--laser', '--bg-viewport', 'mark', 'laser marks (DF234 LZ4)'],
   ['--laser', '--vp-part', 'mark', 'laser marks over the part'],
   ['--vp-axis-x', '--bg-viewport', 'mark', 'X axis'],
@@ -301,6 +312,16 @@ describe('tokens.css', () => {
   it('keeps the OS dark block identical to the explicit dark block', () => {
     expect(Object.fromEntries(darkOs)).toEqual(Object.fromEntries(dark))
   })
+
+  it.each(['light', 'dark'] as const)(
+    'the set zero orange is no accent, warning or danger: a hue apart (%s, DF1519)',
+    (t) => {
+      const hue = (name: string) => hsl(themes[t].get(name) ?? '').h
+      for (const own of ['--set-zero', '--set-zero-off'])
+        for (const other of ['--accent', '--warning', '--danger'])
+          expect(hueDistance(hue(own), hue(other)), `${own} ${other}`).toBeGreaterThanOrEqual(18)
+    },
+  )
 
   it('defines the theme-independent tokens on :root', () => {
     expect(SHARED.filter((t) => !shared.has(t))).toEqual([])

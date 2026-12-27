@@ -5,8 +5,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { runStoreOf } from '../modes/run/run-store'
+import { PRIMARY_KEY_ARM_MS } from '../ui/Dialog/primary-key'
 import { connectAndHome, renderRun, selectTab, touchProbe } from '../modes/run/run-mode.fixture'
 
+const PROBE = { key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true }
+/** A dialog that opened by itself takes its keys after this (DF674, DF1518). */
+const armed = () => act(() => new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS)))
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)))
 
 describe('app hotkeys (DF677)', () => {
@@ -59,26 +63,34 @@ describe('app hotkeys (DF677)', () => {
     expect(t.callsOf('run.job.start')).toEqual([])
   })
 
-  it('Alt keys: Home and Go to work zero press their buttons; never while typing or on repeat', async () => {
+  it('Ctrl+Shift+H, Ctrl+Shift+0: Home and Go to work zero press their buttons; never while typing, on repeat, or by the old Alt keys (DF1518)', async () => {
     const t = await renderRun()
     // not connected: Go to work zero is disabled, the key says why
-    await t.user.keyboard('{Alt>}0{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}0{/Shift}{/Control}')
     expect(await screen.findByText('Go to work zero')).toBeInTheDocument()
     await connectAndHome(t)
     const homes = t.callsOf('run.machine.home').length
-    // a text field keeps Alt+H
+    // nothing in a text field
     const field = within(t.nav()).getByRole('textbox', { name: 'Custom jog step (mm)' })
     act(() => field.focus())
-    await t.user.keyboard('{Alt>}h{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}h{/Shift}{/Control}')
     expect(t.callsOf('run.machine.home')).toHaveLength(homes)
     act(() => field.blur())
     // a repeat never acts
-    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', altKey: true, repeat: true })
+    fireEvent.keyDown(document.body, {
+      key: 'H',
+      code: 'KeyH',
+      ctrlKey: true,
+      shiftKey: true,
+      repeat: true,
+    })
     expect(t.callsOf('run.machine.home')).toHaveLength(homes)
-    await t.user.keyboard('{Alt>}h{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}h{/Shift}{/Control}')
     await waitFor(() => expect(t.callsOf('run.machine.home')).toHaveLength(homes + 1))
-    // Shift added is another key: no machine key has Shift
+    // other modifiers are another key
     fireEvent.keyDown(document.body, { key: 'H', code: 'KeyH', altKey: true, shiftKey: true })
+    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', altKey: true })
+    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', ctrlKey: true })
     expect(t.callsOf('run.machine.home')).toHaveLength(homes + 1)
   })
 
@@ -92,7 +104,7 @@ describe('app hotkeys (DF677)', () => {
   })
 
   // DF980: the dialog's own Probe Z is pressed, behind the same fresh touch (DF168) as a click
-  it('Alt+P at a tool change: names the missing touch, then probes once per touch', async () => {
+  it('Ctrl+Shift+P at a tool change: names the missing touch, then probes once per touch', async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     t.machine.push({
@@ -100,30 +112,31 @@ describe('app hotkeys (DF677)', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await armed()
     const probes = () => t.callsOf('run.machine.probeZ')
     const notice = () => t.shell.ui.getState().hotkeyNotice?.text
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(notice()).toBe('Touch the plate to the bit: Probe waits until it sees the touch.')
     // still touching: not yet either
     t.machine.push({ pins: 'P' })
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(notice()).toBe('Touching: now let go and put the plate under the bit.')
     expect(probes()).toEqual([])
     t.machine.push({ pins: '' })
     const probe = within(dialog).getByRole('button', { name: 'Probe Z' })
     await waitFor(() => expect(probe).toBeEnabled())
     // a held key's repeats never probe
-    fireEvent.keyDown(dialog, { key: 'p', code: 'KeyP', altKey: true, repeat: true })
+    fireEvent.keyDown(dialog, { ...PROBE, repeat: true })
     expect(probes()).toEqual([])
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(probes()).toEqual([{ plateThickness: 10 }])
     // the touch is used up: the repeats and a second press wait for a new one
-    fireEvent.keyDown(dialog, { key: 'p', code: 'KeyP', altKey: true, repeat: true })
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    fireEvent.keyDown(dialog, { ...PROBE, repeat: true })
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(probes()).toHaveLength(1)
   })
 
-  it('Alt+P with the tool setter’s shared touch and a 3D probe: names the touch, then the tick', async () => {
+  it('Ctrl+Shift+P with the tool setter’s shared touch and a 3D probe: names the touch, then the tick', async () => {
     const t = await renderRun({
       plate: '10',
       toolSetter: { x: '-700', y: '-20' },
@@ -136,32 +149,34 @@ describe('app hotkeys (DF677)', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await armed()
     const notice = () => t.shell.ui.getState().hotkeyNotice?.text
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(notice()).toBe('Touch the plate to the bit: Probe waits until it sees the touch.')
     touchProbe(t)
     await within(dialog).findByText(/may hang below the bit/)
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(notice()).toMatch(/may hang below the bit/)
     expect(t.callsOf('run.machine.probeZ')).toEqual([])
     await t.user.click(
       within(dialog).getByRole('checkbox', { name: '3D probe retracted or removed' }),
     )
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
-  it('Alt+P at a setup change: presses its Probe Z after the touch', async () => {
+  it('Ctrl+Shift+P at a setup change: presses its Probe Z after the touch', async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     const plan = t.plan()
     act(() => runStoreOf(t.bridge).getState().openSetupChange(plan.id, plan.setups[0]!.id))
     await screen.findByRole('dialog', { name: /^Setup change: setup 1/ })
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await armed()
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(t.callsOf('run.machine.probeZ')).toEqual([])
     expect(t.shell.ui.getState().hotkeyNotice?.text).toMatch(/^Touch the plate to the bit/)
     touchProbe(t)
-    await t.user.keyboard('{Alt>}p{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
@@ -227,9 +242,8 @@ describe('app hotkeys (DF677)', () => {
       await connectAndHome(t)
       t.machine.push({ workZeroSet: true, workZero: [-300, -200, -50] })
       const before = acts(t)
-      // held: the repeats open nothing; Shift added is another key
+      // held: the repeats open nothing
       fireEvent.keyDown(document.body, { key, code, altKey: true, repeat: true })
-      fireEvent.keyDown(document.body, { key, code, altKey: true, shiftKey: true })
       await settle()
       expect(screen.queryByRole('dialog')).toBeNull()
       await t.user.keyboard(`{Alt>}${key}{/Alt}`)
@@ -256,43 +270,6 @@ describe('app hotkeys (DF677)', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
 
-    it('Alt+1, Alt+2: the next step of the pad, named; not on repeat, while typing, or past an end', async () => {
-      const t = await renderRun()
-      await connectAndHome(t)
-      await t.user.click(step(t, '1 mm'))
-      await t.user.keyboard('{Alt>}2{/Alt}')
-      expect(step(t, '1 mm')).not.toBeChecked()
-      const larger = within(t.nav())
-        .getAllByRole('radio')
-        .find((r) => r.getAttribute('aria-checked') === 'true')!
-      expect(notice(t)).toBe(larger.getAttribute('aria-label'))
-      fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', altKey: true, repeat: true })
-      expect(larger).toBeChecked()
-      const field = within(t.nav()).getByRole('textbox', { name: 'Custom jog step (mm)' })
-      act(() => field.focus())
-      await t.user.keyboard('{Alt>}1{/Alt}')
-      expect(larger).toBeChecked()
-      act(() => field.blur())
-      await t.user.click(larger)
-      await t.user.keyboard('{Alt>}1{/Alt}')
-      expect(step(t, '1 mm')).toBeChecked()
-      for (let i = 0; i < 8; i++) await t.user.keyboard('{Alt>}1{/Alt}')
-      expect(notice(t)).toBe('Smallest step')
-      for (let i = 0; i < 8; i++) await t.user.keyboard('{Alt>}2{/Alt}')
-      expect(notice(t)).toBe('Largest step')
-      expect(t.callsOf('run.machine.jog')).toEqual([])
-    })
-
-    it('from a custom step: to the preset beside it', async () => {
-      const t = await renderRun()
-      await connectAndHome(t)
-      const field = within(t.nav()).getByRole('textbox', { name: 'Custom jog step (mm)' })
-      fireEvent.change(field, { target: { value: '0.7' } })
-      fireEvent.blur(field)
-      await t.user.keyboard('{Alt>}2{/Alt}')
-      expect(step(t, '1 mm')).toBeChecked()
-    })
-
     it('a jog that runs keeps its length and its end', async () => {
       const t = await renderRun()
       await connectAndHome(t)
@@ -303,8 +280,8 @@ describe('app hotkeys (DF677)', () => {
       const held = t.callsOf('run.machine.jog')
       t.machine.push({ state: 'Jog' })
       const cancels = t.callsOf('run.machine.jogCancel').length
-      await t.user.keyboard('{Alt>}2{/Alt}')
-      expect(step(t, '1 mm')).not.toBeChecked()
+      await t.user.keyboard('{Alt>}4{/Alt}')
+      expect(step(t, '10 mm')).toBeChecked()
       await settle()
       expect(t.callsOf('run.machine.jog')).toEqual(held)
       expect(t.callsOf('run.machine.jogCancel')).toHaveLength(cancels)

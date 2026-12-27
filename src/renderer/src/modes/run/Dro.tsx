@@ -19,7 +19,7 @@ import { useId } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
-import type { HotkeyMarks } from '../../shell/app-hotkeys'
+import { useHotkeyMarks, type HotkeyMarks } from '../../shell/app-hotkeys'
 import { Info, StatusChip, Tooltip } from '../../ui'
 import { formatFeed, formatLength, isConnected, positionKnown } from './machine-state'
 import type { Axis, GoToRequest } from './run-store'
@@ -70,6 +70,8 @@ export function Dro({
     onHover?: ((axis: Axis | undefined) => void) | undefined
   }
 }): React.JSX.Element {
+  // DF1518: each axis' "=0" and "→0" have a key
+  const marks = useHotkeyMarks()
   const unit = m.units[units]
   const known = positionKnown(status)
   const hintId = useId()
@@ -147,14 +149,19 @@ export function Dro({
                 <span className={styles['droAxisCell']}>
                   {axis}
                   {zero === undefined ? null : (
-                    <Tooltip content={m.setZero(axis)} line={runMessages.controlTips.setZero(axis)}>
+                    <Tooltip
+                      content={m.setZero(axis)}
+                      line={runMessages.controlTips.setZero(axis)}
+                      shortcut={marks(`zero${axis}`).shortcut}
+                    >
                       <button
                         type="button"
-                        className={styles['droZero']}
+                        className={`${styles['droZero']} ${styles['setZero']}`}
                         aria-label={m.setZero(axis)}
                         disabled={zeroDisabled}
                         {...(zeroDisabled ? { 'aria-describedby': whyId } : {})}
                         data-glyph={m.zero}
+                        {...marks(`zero${axis}`).attrs}
                         onClick={() => zero.onZero(axis.toLowerCase() as Axis)}
                       />
                     </Tooltip>
@@ -165,7 +172,11 @@ export function Dro({
                 {value(status.wpos[i]!, axis, 'work')}
                 <small aria-hidden="true">{unit}</small>
                 {goZero === undefined ? null : (
-                  <Tooltip content={m.goZero(axis)} line={runMessages.controlTips.goZero(axis)}>
+                  <Tooltip
+                    content={m.goZero(axis)}
+                    line={runMessages.controlTips.goZero(axis)}
+                    shortcut={marks(`goZero${axis}`).shortcut}
+                  >
                     <button
                       type="button"
                       className={styles['droZero']}
@@ -174,6 +185,7 @@ export function Dro({
                       aria-label={m.goZero(axis)}
                       disabled={goZeroDisabled}
                       {...(goZeroDisabled ? { 'aria-describedby': goZeroWhyId } : {})}
+                      {...marks(`goZero${axis}`).attrs}
                       onClick={() => {
                         goZero.onHover?.(undefined)
                         goZero.onGoZero(axis.toLowerCase() as Axis)

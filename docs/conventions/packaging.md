@@ -53,7 +53,7 @@ What the app is called comes from `package.json` alone (alpha EX6): `productName
 Packaged with the `linux` section of the config: target `dir`, `executableName` `dfyom`, so the folder holds `dfyom` (the Electron binary), `resources/app.asar`, the licence texts and `resources/bin/dfyom` ([launcher](#launcher)). A `dir` target makes no desktop integration, so `install:local` writes it under `$XDG_DATA_HOME` (`~/.local/share`), replacing earlier copies:
 
 - `applications/dfyom.desktop`: `Exec="~/.local/opt/dfyom/dfyom" %F` (absolute), `Icon=dfyom`, `MimeType=application/x-dfyom`, `StartupWMClass=DFYOM` (Electron's window class is the product name).
-- `icons/dfyom.png`: `build/icon.png` (1024 px) as an unthemed icon, the icon spec's fallback (the hicolor theme has no 1024 px folder).
+- `icons/hicolor/512x512/apps/dfyom.png`: `build/icon-512.png`. It has to be in a theme's `apps` folder: Omarchy's launcher and dock index only those, so an unthemed `icons/dfyom.png` (installs before 2026-12-27) is not found there.
 - `mime/packages/dfyom.xml`: `application/x-dfyom` for `*.dfyom` (a project file is a zip, so without it a file manager offers an archive tool), then `update-mime-database` and `update-desktop-database` when installed.
 
 The app opens a `.dfyom` given on its command line ([ui.md § Project files](ui.md#project-files)), so the desktop's "Open With" works. Chromium's sandbox needs unprivileged user namespaces (on by default on Arch and Fedora; Ubuntu 24.04 restricts them, see [testing.md](testing.md#ci-e2e-job)); `chrome-sandbox` is not made setuid, which would need root. The CLI launcher is not put on the `PATH`: `ln -s ~/.local/opt/dfyom/resources/bin/dfyom ~/.local/bin/dfyom` does it.

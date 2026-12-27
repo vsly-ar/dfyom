@@ -16,6 +16,7 @@ import { InDialogContext } from '../Dialog/in-dialog'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { focusDialog } from '../Dialog/Dialog'
 import { enabledButton, onDialogPrimaryKey } from '../Dialog/primary-key'
+import { Tooltip } from '../Tooltip/Tooltip'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 
 export interface ConfirmDialogProps {
@@ -33,6 +34,14 @@ export interface ConfirmDialogProps {
   destructive?: boolean
   /** The confirming button is disabled (e.g. a finding in `extra` blocks it, DF133 RW4). */
   confirmDisabled?: boolean
+  /** The id of the text that says why the confirming button is disabled. */
+  confirmDescribedBy?: string
+  /** DF1518: an app hotkey that presses the confirming button: its tooltip and marks. */
+  confirmHotkey?: {
+    readonly shortcut: string
+    readonly aria: string
+    readonly attrs: { readonly 'data-hotkey': string }
+  }
   /**
    * DF674: Enter confirms (default true; the dialog opens focused on itself). False for an action
    * that loses the user's work (remove, discard, reset, close without saving): Cancel is focused
@@ -54,6 +63,8 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = true,
   confirmDisabled = false,
+  confirmDescribedBy,
+  confirmHotkey,
   enterKey = true,
   trigger,
   open,
@@ -75,6 +86,22 @@ export function ConfirmDialog({
   const confirm = useRef<HTMLButtonElement>(null)
   useModalStack(isOpen, content, () => setOpen(false))
   const focusGuard = useFocusMoveGuard()
+  const ariaKeys = [enterKey ? 'Enter' : '', confirmHotkey?.aria ?? ''].filter((k) => k !== '')
+  const action = (
+    <AlertDialog.Action asChild>
+      <Button
+        ref={confirm}
+        variant={destructive ? 'danger' : 'default'}
+        disabled={confirmDisabled}
+        {...(confirmDescribedBy === undefined ? {} : { 'aria-describedby': confirmDescribedBy })}
+        {...confirmHotkey?.attrs}
+        {...(ariaKeys.length > 0 ? { 'aria-keyshortcuts': ariaKeys.join(' ') } : {})}
+        onClick={onConfirm}
+      >
+        {confirmLabel}
+      </Button>
+    </AlertDialog.Action>
+  )
   return (
     <AlertDialog.Root open={isOpen} onOpenChange={setOpen}>
       {trigger ? <AlertDialog.Trigger asChild>{trigger}</AlertDialog.Trigger> : null}
@@ -115,17 +142,13 @@ export function ConfirmDialog({
               <AlertDialog.Cancel asChild>
                 <Button>{cancelLabel}</Button>
               </AlertDialog.Cancel>
-              <AlertDialog.Action asChild>
-                <Button
-                  ref={confirm}
-                  variant={destructive ? 'danger' : 'default'}
-                  disabled={confirmDisabled}
-                  {...(enterKey ? { 'aria-keyshortcuts': 'Enter' } : {})}
-                  onClick={onConfirm}
-                >
-                  {confirmLabel}
-                </Button>
-              </AlertDialog.Action>
+              {confirmHotkey === undefined ? (
+                action
+              ) : (
+                <Tooltip content={confirmLabel} shortcut={confirmHotkey.shortcut}>
+                  {action}
+                </Tooltip>
+              )}
             </div>
           </InDialogContext.Provider>
         </AlertDialog.Content>

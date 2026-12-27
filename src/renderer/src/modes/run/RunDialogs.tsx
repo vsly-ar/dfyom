@@ -1318,6 +1318,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         onCloseAutoFocus={focusMinimized}
         size="xl"
         primaryKey={zUnset ? false : 'armed'}
+        opensItself
         initialFocus="dialog"
         onOpenChange={(o) => (o ? reopen() : later())}
         title={title}

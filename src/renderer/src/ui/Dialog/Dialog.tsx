@@ -32,6 +32,7 @@ import {
   DIALOG_PRIMARY_KEY_SHORTCUTS,
   DialogFooterKeyContext,
   footerPrimary,
+  noteDialogArmTime,
   onDialogPrimaryKey,
   PRIMARY_KEY_ARM_MS,
 } from './primary-key'
@@ -141,6 +142,11 @@ export interface DialogProps {
    */
   primaryKey?: boolean | 'armed'
   /**
+   * DF1518: it opens by itself mid-run while no key presses its primary (`primaryKey={false}`): app
+   * hotkeys act in it only from `PRIMARY_KEY_ARM_MS` after it opened, as `'armed'` has it.
+   */
+  opensItself?: boolean
+  /**
    * DF673/DF674: `'dialog'` opens with the focus on the dialog itself, not its first control: Enter
    * presses the primary, Tab reaches the first control, and in a dialog with a jog pad the jog
    * keys (Space: Z+) jog instead of pressing a focused control. Default `'first'`.
@@ -196,6 +202,7 @@ export function Dialog({
   size,
   placement = 'center',
   primaryKey = true,
+  opensItself = false,
   initialFocus = 'first',
   minimize,
 }: DialogProps): React.JSX.Element {
@@ -205,12 +212,14 @@ export function Dialog({
   // DF990: moved by its title row or Alt + arrows; opens at its own place each time
   const movable = useMovable({ enabled: modal })
   const moveRef = movable.attach
+  const armDelay = primaryKey === 'armed' || opensItself ? PRIMARY_KEY_ARM_MS : 0
   const setContent = useCallback(
     (el: HTMLDivElement | null) => {
       content.current = el
+      if (el !== null) noteDialogArmTime(el, performance.now() + armDelay)
       moveRef(el)
     },
-    [moveRef],
+    [moveRef, armDelay],
   )
   useModalStack(isOpen && modal, content, () => setOpen(false))
   // Tab from a field whose blur removes nodes (an adjust panel) still reaches the next one (DF235)
