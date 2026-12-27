@@ -105,6 +105,12 @@ export const projectMessages = {
         ? 'The changes from the earlier session are deleted for good; the project file stays as it was saved.'
         : 'The project was never saved to a file: all of it is deleted for good.',
   },
+  /** QL1: opened within 30 s of the crash of the DFYOM that had it open. */
+  crashed: {
+    title: 'The project is not free yet',
+    description: (file: string) =>
+      `DFYOM closed without closing “${file}”. It opens by itself in a moment.`,
+  },
   locked: {
     title: 'The project is open elsewhere',
     description:

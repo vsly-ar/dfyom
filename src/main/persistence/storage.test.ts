@@ -1,6 +1,6 @@
 // @module-tag heavy
 import { realpathSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, symlink, writeFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
@@ -668,6 +668,31 @@ describe('crash recovery', () => {
     // the time is the guard's own: still refused before it, free after it
     expectErrCode(await after(LOCK_HEARTBEAT_MS).recover('project-x', 'restore'), 'persist.locked')
     expectOk(await after(4000 + first!.lockedForMs).recover('project-x', 'restore'))
+  })
+
+  it('open says how long the lock of a dead instance still holds, not that of a live one (QL1)', async () => {
+    await crashWithChanges()
+    const freeInMs = async (alive: boolean) => {
+      const s = storage(B, { isPidAlive: () => alive, clock: fakeClock(T0 + 4000) })
+      const e = expectErrCode(await s.open(file()), 'persist.locked')
+      return e.frames.map((f) => f.data?.['freeInMs']).find((v) => v !== undefined)
+    }
+    expect(await freeInMs(false)).toBe(LOCK_HEARTBEAT_MS - 4000 + 1)
+    expect(await freeInMs(true)).toBeUndefined()
+  })
+
+  it('lists the last changed project first', async () => {
+    await crashWithChanges()
+    const u = expectOk(await storage(A).create(newProjectDoc({ name: 'U', unitSystem: 'mm' })))
+    expectOk(await run(u).dispatch('project.name.update', { name: 'U2' }, uiSource()))
+    expectOk(await u.session.flush())
+    const at = (key: string, s: number) => utimes(projectPaths(appData(), key).state, s, s)
+    const names = async () => expectOk(await restarted().listRecoverable()).map((r) => r.name)
+    await at('project-1', 1000)
+    await at('project-x', 2000)
+    expect(await names()).toEqual(['Unsaved', 'U2'])
+    await at('project-1', 3000)
+    expect(await names()).toEqual(['U2', 'Unsaved'])
   })
 
   it('lists a project whose data cannot be read, without its name (QL9)', async () => {

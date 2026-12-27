@@ -381,6 +381,43 @@ describe('project files', () => {
     await waitFor(() => expect(document.title).toBe('Old'))
   })
 
+  it('a project whose DFYOM just crashed opens by itself when its lock lets go, with the restore question (QL1)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.setFileChoice({ open: '/p/bracket.dfyom' })
+    const locked = (freeInMs: number) =>
+      errorReply(
+        {
+          code: 'persist.locked',
+          message: 'the project is open in another instance',
+          issues: [],
+          frames: [{ where: 'lock.acquire', data: { holder: 'i-2', host: 'here', freeInMs } }],
+        },
+        true,
+      )
+    let reply = () => locked(1200)
+    bridge.handle('project.open', () => reply())
+    const { user } = renderApp(bridge)
+    await user.click(await screen.findByRole('button', { name: 'Open project' }))
+    const wait = await screen.findByRole('dialog', { name: 'The project is not free yet' })
+    expect(within(wait).getByRole('button', { name: /^Ready in \d s$/ })).toBeDisabled()
+    await expectNoAxeViolations()
+    reply = () =>
+      errorReply({
+        code: 'persist.recovery',
+        message: 'unsaved changes',
+        issues: [],
+        frames: [{ where: 'project.open', data: { key: 'old-1' } }],
+      })
+    await screen.findByRole('dialog', { name: 'Restore unsaved changes?' })
+    await user.keyboard('{Escape}')
+    // opened again: it waits again; its lock renewed meanwhile, so that instance is alive
+    reply = () => locked(300)
+    await user.click(await screen.findByRole('button', { name: 'Open project' }))
+    await screen.findByRole('dialog', { name: 'The project is not free yet' })
+    await screen.findByRole('dialog', { name: 'The project is open elsewhere' })
+  })
+
   it('a foreign lock offers to try again now or in 2 minutes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

@@ -26,6 +26,8 @@ export type FilesDialog =
       readonly error: AppErrorData
       /** Clock time of the scheduled retry, while one waits. */
       readonly retryAt?: number
+      /** The DFYOM that had it open just died (QL1): it opens by itself at `retryAt`. */
+      readonly crashed?: true
     }
   /** Data of an earlier pre-alpha version that no longer loads (hardening B6): offer a reset. */
   | { readonly kind: 'incompatible'; readonly file: string; readonly error: AppErrorData }
@@ -121,11 +123,28 @@ function frameData(error: AppErrorData, field: string): unknown {
 
 export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): ProjectFiles {
   let retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** The file being opened again after the wait for a dead instance's lock. */
+  let crashWait: string | undefined
 
   const store = createStore<FilesState>()((set, get) => {
     const currentKey = (): string | undefined => {
       const r = replica.getState()
       return r.status === 'open' ? r.key : undefined
+    }
+
+    /** The locked dialog with its file opened again after `ms`, unless it was closed by then. */
+    const retryIn = (
+      d: Extract<FilesDialog, { kind: 'locked' }>,
+      ms: number,
+    ): Extract<FilesDialog, { kind: 'locked' }> => {
+      clearTimeout(retryTimer)
+      retryTimer = setTimeout(() => {
+        const still = get().dialog
+        if (still?.kind !== 'locked' || still.file !== d.file) return
+        crashWait = d.crashed ? d.file : undefined
+        void get().openFile(d.file)
+      }, ms)
+      return { ...d, retryAt: now() + ms }
     }
 
     /** One opening call (in the window main picks); maps recovery and lock answers to their dialogs. */
@@ -134,6 +153,8 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       file: string | null,
       call: () => Promise<CallReply>,
     ): Promise<boolean> => {
+      const waited = file !== null && crashWait === file
+      crashWait = undefined
       set({ busy: true })
       const r = await call()
       set({ busy: false })
@@ -170,7 +191,12 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         }
       }
       if (e.code === 'persist.locked' && file !== null) {
-        set({ dialog: { kind: 'locked', file, error: e } })
+        // QL1: a dead instance's lock lets go after `freeInMs`: wait and open again. Still locked
+        // after that wait, the instance is alive (in a container): the usual dialog.
+        const freeInMs = frameData(e, 'freeInMs')
+        if (typeof freeInMs === 'number' && !waited)
+          set({ dialog: retryIn({ kind: 'locked', file, error: e, crashed: true }, freeInMs) })
+        else set({ dialog: { kind: 'locked', file, error: e } })
         return false
       }
       const plans = frameData(e, 'plans')
@@ -277,11 +303,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
           void get().openFile(d.file)
           return
         }
-        set({ dialog: { ...d, retryAt: now() + LOCK_RETRY_MS } })
-        retryTimer = setTimeout(() => {
-          const still = get().dialog
-          if (still?.kind === 'locked' && still.file === d.file) void get().openFile(d.file)
-        }, LOCK_RETRY_MS)
+        set({ dialog: retryIn(d, LOCK_RETRY_MS) })
       },
       async refreshRecoverable() {
         const r = await bridge.call('project.recovery.list', {})

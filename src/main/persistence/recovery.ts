@@ -51,7 +51,7 @@ async function described(
 }
 
 /**
- * Folders with `dirty: true` that no live instance holds, sorted by key; one whose instance is
+ * Folders with `dirty: true` that no live instance holds, last changed first; one whose instance is
  * dead but whose lock is not stale yet is listed with `lockedForMs`. Unreadable folders are logged
  * and skipped.
  */
@@ -91,7 +91,8 @@ export async function scanRecoverable(o: ScanOptions): AsyncAppResult<Recoverabl
       lockedForMs: l.state === 'live' ? (l.freeInMs ?? 0) : 0,
     })
   }
-  return Ok(found)
+  // newest first; ISO times sort as text, an unknown one goes last
+  return Ok(found.sort((a, b) => (b.changedAt ?? '').localeCompare(a.changedAt ?? '')))
 }
 
 /** `work/` through the load pipeline (the schema version was checked on `state.json`). */

@@ -147,13 +147,25 @@ export interface Lock {
   release(): AsyncAppResult<void>
 }
 
-const lockedError = (info: LockInfo | undefined, path: string, where = 'lock.acquire') =>
+/** `freeInMs` (see `LockStatus`): the holder is dead; the window waits that long and tries again. */
+const lockedError = (
+  info: LockInfo | undefined,
+  path: string,
+  where = 'lock.acquire',
+  freeInMs?: number,
+) =>
   fail('persist.locked', 'the project is open in another instance', {
     where,
     data:
       info === undefined
         ? { path }
-        : { holder: info.instanceId, startedAt: info.startedAt, host: info.host, path },
+        : {
+            holder: info.instanceId,
+            startedAt: info.startedAt,
+            host: info.host,
+            path,
+            ...(freeInMs === undefined ? {} : { freeInMs }),
+          },
   })
 
 /** A mutex older than this was left by a crashed instance and is broken. */
@@ -263,7 +275,7 @@ export async function acquireLock(d: LockDeps): AsyncAppResult<Lock> {
         const existing = await inspectLock(d)
         if (existing.isErr()) return Err(existing.unwrapErr())
         const s = existing.unwrap()
-        if (s.state === 'live') return lockedError(s.info, d.path)
+        if (s.state === 'live') return lockedError(s.info, d.path, undefined, s.freeInMs)
         if (s.state === 'none') continue
         const took = await withMutex(d, async () => {
           // Still the same stale lock? Then nobody else took it over meanwhile.

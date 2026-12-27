@@ -21,7 +21,9 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 }
 
 const shot = async (page: Page, name: string) => {
-  if (SHOTS) await elementShot(page.locator('body'), { path: join(SHOTS, `${name}.png`) })
+  if (!SHOTS) return
+  await page.waitForTimeout(500) // a dialog fades in
+  await elementShot(page.locator('body'), { path: join(SHOTS, `${name}.png`) })
 }
 
 test('after a crash and a restart at once the start panel offers the unsaved projects by name @shell', async ({
@@ -61,15 +63,27 @@ test('after a crash and a restart at once the start panel offers the unsaved pro
   try {
     const p2 = await again.app.firstWindow()
     const region = p2.getByRole('region', { name: 'Unsaved changes from an earlier session' })
+    const rows = region.getByRole('listitem')
     const lid = region.getByRole('listitem').filter({ hasText: 'lid-v2.dfyom' })
     await expect(lid).toContainText('1 part')
     await expect(lid).toContainText(/Ready in \d+ s/)
     await expect(lid.getByRole('button', { name: 'Restore Lid' })).toBeDisabled()
     // closed before the crash: free at once
     const bracket = region.getByRole('listitem').filter({ hasText: 'Bracket for the long rail' })
+    await expect(rows.first()).toContainText('Lid') // changed last
     await expect(bracket).toContainText('2 parts · Never saved')
     await expect(bracket.getByRole('button', { name: /^Restore/ })).toBeEnabled()
     await shot(p2, 'start-just-crashed')
+    // its file, from the recent projects: the same wait, then the restore question by itself
+    await p2.getByRole('button', { name: /^Open lid-v2 from/ }).click()
+    const notFree = p2.getByRole('dialog', { name: 'The project is not free yet' })
+    await expect(notFree.getByRole('button', { name: /^Ready in \d+ s$/ })).toBeDisabled()
+    await shot(p2, 'open-just-crashed')
+    const question = p2.getByRole('dialog', { name: 'Restore unsaved changes?' })
+    await expect(question).toBeVisible({ timeout: 45_000 })
+    await shot(p2, 'open-ready')
+    await p2.keyboard.press('Escape')
+    await expect(question).toBeHidden()
     await expect(lid.getByRole('button', { name: 'Restore Lid' })).toBeEnabled({ timeout: 45_000 })
     await shot(p2, 'start-ready')
     await bracket.getByRole('button', { name: /^Discard/ }).click()
