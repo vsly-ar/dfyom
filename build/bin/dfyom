@@ -18,9 +18,13 @@ while [ -L "$self" ]; do
 done
 bin=$(cd "$(dirname "$self")" && pwd -P)
 resources=$(dirname "$bin")
-# macOS: DFYOM.app/Contents/{MacOS/DFYOM,Resources}; Linux: <app folder>/{dfyom,resources}
+# macOS: DFYOM.app/Contents/{MacOS/DFYOM,Resources}, the only binary there; Linux:
+# <app folder>/{dfyom,resources}, the binary named as this script (packaging.md#app-identity)
 top=$(dirname "$resources")
-if [ -x "$top/MacOS/DFYOM" ]; then exe=$top/MacOS/DFYOM; else exe=$top/dfyom; fi
+exe=$top/$(basename "$self")
+for binary in "$top"/MacOS/*; do
+  if [ -x "$binary" ]; then exe=$binary; fi
+done
 
 ELECTRON_RUN_AS_NODE=1
 export ELECTRON_RUN_AS_NODE

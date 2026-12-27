@@ -4,6 +4,7 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { APP_NAME } from '../shared/identity'
 import { RENDERER_LOG_LEVEL_ARG, type Logger, type LogLevel } from '../shared/logging'
 import { IPC, SETTINGS_ARG, WINDOW_KIND_ARG, type WindowKind } from '../shared/preload-api'
 import type { AppSettings } from '../shared/settings'
@@ -61,7 +62,6 @@ import { shapeEditorHandlesMenuAction } from './shape-editor-context'
 import { createShapeEditorWindows, type ShapeEditorWindows } from './shape-editor-window'
 import { createLicencesWindow, noticesPath } from './licences-window'
 import {
-  APP_NAME,
   LIBRARY_WINDOW_SIZE,
   libraryWindowStart,
   revealSteps,
@@ -564,7 +564,7 @@ void app.whenReady().then(async () => {
     openAbout: () => {
       if (hideWindows) return
       app.setAboutPanelOptions({
-        applicationName: 'DFYOM',
+        applicationName: APP_NAME,
         applicationVersion: APP_VERSION,
         version: '',
         copyright: 'GPL-3.0-or-later',

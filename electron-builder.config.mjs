@@ -3,6 +3,7 @@
 // Doc: docs/conventions/packaging.md
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
+import { IDENTITY } from './scripts/app-identity.mjs'
 
 const ROOT = import.meta.dirname
 
@@ -93,8 +94,8 @@ function excludedModules() {
 
 /** @type {import('electron-builder').Configuration} */
 export default {
-  appId: 'app.dfyom',
-  productName: 'DFYOM',
+  appId: IDENTITY.appId,
+  productName: IDENTITY.name,
   copyright: 'GPL-3.0-or-later',
   directories: {
     output: 'release',
@@ -123,7 +124,7 @@ export default {
     { from: 'LICENSE', to: 'LICENSE.txt' },
     { from: 'out/THIRD_PARTY_NOTICES.txt', to: 'THIRD_PARTY_NOTICES.txt' },
     // the `dfyom` launcher of the headless CLI / MCP server (packaging.md#launcher, hardening A4)
-    { from: 'build/bin/dfyom', to: 'bin/dfyom' },
+    { from: 'build/bin/dfyom', to: `bin/${IDENTITY.id}` },
   ],
   // `.dfyom` project files open with the app from Finder (packaging.md#file-association, U5); on
   // Linux the desktop entry and MIME type that install:local writes declare it
@@ -142,7 +143,7 @@ export default {
   // adds the desktop entry, icon and MIME type a `dir` target does not make
   linux: {
     target: [{ target: 'dir', arch: process.arch === 'arm64' ? 'arm64' : 'x64' }],
-    executableName: 'dfyom',
+    executableName: IDENTITY.id,
     category: 'Graphics',
   },
 }

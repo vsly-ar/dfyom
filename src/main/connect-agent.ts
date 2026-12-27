@@ -4,10 +4,8 @@
 // Doc: docs/conventions/ui.md#connect-an-agent-hardening-a4,
 // docs/architecture/llm-api.md#amendment-hardening-a4-launcher-and-connect-an-agent
 import { join } from 'node:path'
+import { APP_ID } from '../shared/identity'
 import type { ConnectInfo } from '../shared/preload-api'
-
-/** The MCP server's name in the client's configuration. */
-export const MCP_SERVER_NAME = 'dfyom'
 
 /** Where this installation runs from (src/main/index.ts passes Electron's values). */
 export interface Installation {
@@ -36,7 +34,7 @@ const WITH_LAUNCHER: readonly NodeJS.Platform[] = ['darwin', 'linux']
  */
 export function launcher(i: Installation): Launcher {
   if (i.packaged && WITH_LAUNCHER.includes(i.platform))
-    return { argv: [join(i.resourcesPath, 'bin', 'dfyom')], env: {} }
+    return { argv: [join(i.resourcesPath, 'bin', APP_ID)], env: {} }
   const cli = join(i.mainDir, 'cli.js')
   if (i.packaged) return { argv: [i.execPath, cli], env: { ELECTRON_RUN_AS_NODE: '1' } }
   return { argv: ['node', cli], env: {} }
@@ -58,18 +56,7 @@ export function connectInfo(i: Installation, localAgents: boolean): ConnectInfo 
   const env = Object.entries(l.env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
   // `-e` takes several values, so it follows the name and `--` ends it
   const add = (...args: string[]) =>
-    line([
-      'claude',
-      'mcp',
-      'add',
-      '--scope',
-      'user',
-      MCP_SERVER_NAME,
-      ...env,
-      '--',
-      ...l.argv,
-      ...args,
-    ])
+    line(['claude', 'mcp', 'add', '--scope', 'user', APP_ID, ...env, '--', ...l.argv, ...args])
   const envPrefix = Object.entries(l.env).map(([k, v]) => `${k}=${v}`)
   return {
     connect: add('mcp', '--connect'),

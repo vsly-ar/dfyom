@@ -6,6 +6,7 @@
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { APP_NAME } from '../../shared/identity'
 
 export const DATA_DIR_FLAG = '--data-dir'
 
@@ -22,12 +23,9 @@ export function resolveAppData(
   return electronUserData
 }
 
-/** The app's folder name under the OS app-data folder (Electron's `userData` uses the product name). */
-export const APP_FOLDER = 'DFYOM'
-
 /**
  * Electron's default `userData` without Electron, so the CLI and the app share projects, the
- * library and discovery files: macOS `~/Library/Application Support/DFYOM`, Windows
+ * library and discovery files (the folder is named as the app, identity.ts): macOS `~/Library/Application Support/DFYOM`, Windows
  * `%APPDATA%\DFYOM`, Linux `$XDG_CONFIG_HOME/DFYOM` (default `~/.config/DFYOM`).
  */
 export function defaultAppData(
@@ -35,10 +33,10 @@ export function defaultAppData(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): string {
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', APP_FOLDER)
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', APP_NAME)
   if (platform === 'win32')
-    return join(env['APPDATA'] ?? join(home, 'AppData', 'Roaming'), APP_FOLDER)
-  return join(env['XDG_CONFIG_HOME'] ?? join(home, '.config'), APP_FOLDER)
+    return join(env['APPDATA'] ?? join(home, 'AppData', 'Roaming'), APP_NAME)
+  return join(env['XDG_CONFIG_HOME'] ?? join(home, '.config'), APP_NAME)
 }
 
 export interface ProjectPaths {

@@ -2,13 +2,13 @@
 // sentences as functions with typed params). Doc: docs/conventions/ui.md#internationalization
 import type { AppMode } from '../../../core/modes'
 import type { UnitSystem } from '../../../core/project/document'
+import { APP_NAME } from '../../../shared/identity'
 import type { HotkeyId, JogDir } from '../../../shared/hotkeys'
 import type { DamageNotice } from '../../../shared/preload-api'
 import type { AppSettings, DroppedSetting, ThemeSetting } from '../../../shared/settings'
 import type { HelpTip } from '../ui/info/help-tip'
 
 type More = NonNullable<HelpTip['more']>
-/** DF229 HL7: the Settings dialog's article, at a setting's heading. */
 /** What each setting is called when it could not be read (EX5). */
 const SETTING_NAMES: Record<keyof AppSettings, string> = {
   theme: 'theme',
@@ -61,7 +61,7 @@ const settingsAt = (anchor?: string): More =>
   anchor === undefined ? { article: 'app-settings' } : { article: 'app-settings', anchor }
 
 export const shellMessages = {
-  appName: 'DFYOM',
+  appName: APP_NAME,
   /** Native title bar: the document name and its edit state only (decision 17). */
   windowTitle: (name: string, dirty: boolean) => (dirty ? `${name} — Edited` : name),
 
@@ -243,7 +243,7 @@ export const shellMessages = {
 
   /** DF960: Help → About DFYOM (docs/conventions/ui.md#about-dfyom-df960). */
   about: {
-    title: 'About DFYOM',
+    title: `About ${APP_NAME}`,
     version: 'Version',
     licence: 'Licence',
     /** package.json's `license` (ADR 0014). */
@@ -363,7 +363,7 @@ export const shellMessages = {
     title: 'Settings',
     description: 'Settings apply to every window and are kept for the next start.',
     /** DF962: the app and its version, in the footer. */
-    appVersion: (version: string) => `DFYOM ${version}`,
+    appVersion: (version: string) => `${APP_NAME} ${version}`,
     groups: {
       appearance: 'Appearance',
       editing: 'Editing',

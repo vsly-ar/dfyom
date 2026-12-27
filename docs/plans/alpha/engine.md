@@ -323,6 +323,7 @@ Done: a save compares first and asks ([persistence.md](../../architecture/persis
 
 sev 7 · gate: before-DFYSM · effort M · breaks no · tracked no · checked yes
 The data folder of the CLI and the agent connection is a fixed name, independent of the product name. Put name, folders, menu entry and agent names in one place and build DFYSM from it. `src/main/persistence/paths.ts:26` · 16
+Done: `package.json` is the one place, for the app, the CLI, the agent connection and the scripts ([packaging.md](../../conventions/packaging.md#app-identity)). DFYSM itself is not built.
 
 ### EX3 · EX7 · Migrations are not connected to the documents
 

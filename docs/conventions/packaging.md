@@ -33,6 +33,21 @@ How the app is packaged (macOS: `DFYOM.app`; Linux: an unpacked folder, [below](
 - **Fuses** are left at Electron's defaults (`runAsNode` on, which the [`dfyom` launcher](#launcher) needs, [llm-api.md](../architecture/llm-api.md#processes-and-hosting)).
 - **File association** and the **launcher**: below.
 
+## App identity
+
+What the app is called comes from `package.json` alone (alpha EX6): `productName` is the name people see, `name` the one in files and commands. `src/shared/identity.ts` gives them to the app, the CLI and the agent connection, `scripts/app-identity.mjs` to packaging and install.
+
+| From          | Now         | Used for                                                                                                                                                                                              |
+| ------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `productName` | `DFYOM`     | bundle, Dock, menus, window titles, `StartupWMClass`, and the data folder of the app and the CLI ([persistence.md](../architecture/persistence.md#files-and-folders))                                 |
+| `name`        | `dfyom`     | Linux binary and install folder, [launcher](#launcher), the names of the desktop entry, icon and MIME file, the server name in the [agent connection](ui.md#connect-an-agent-hardening-a4) and in MCP |
+| `app.<name>`  | `app.dfyom` | macOS bundle identifier                                                                                                                                                                               |
+
+- Another copy of the app with other values shares no folder, menu entry or agent name with this one.
+- **Not identity** but format, the same in every copy: the `.dfyom` file type (`application/x-dfyom`, "DFYOM Project"), the `dfyom://` addresses and the `dfyom` object of scripts, the header of written gCode, `DFYOM_*` environment variables.
+- `src/renderer/index.html` has the name as its first title; sentences in help and messages say DFYOM as a word. Neither follows by itself.
+- Tests pin every present name and path: `src/main/identity.test.ts`, `scripts/app-identity.test.mjs`. Changing one leaves the user's data behind in the old folder.
+
 ## Linux
 
 Packaged with the `linux` section of the config: target `dir`, `executableName` `dfyom`, so the folder holds `dfyom` (the Electron binary), `resources/app.asar`, the licence texts and `resources/bin/dfyom` ([launcher](#launcher)). A `dir` target makes no desktop integration, so `install:local` writes it under `$XDG_DATA_HOME` (`~/.local/share`), replacing earlier copies:
@@ -49,7 +64,7 @@ The app opens a `.dfyom` given on its command line ([ui.md § Project files](ui.
 
 ## Launcher
 
-`DFYOM.app/Contents/Resources/bin/dfyom` (Linux `<folder>/resources/bin/dfyom`; hardening A4): a POSIX `sh` script ([`build/bin/dfyom`](../../build/bin/dfyom), copied by `extraResources`, mode `0755`) that runs the headless CLI / MCP entry with the app's own binary: `ELECTRON_RUN_AS_NODE=1 exec Contents/MacOS/DFYOM Contents/Resources/app.asar/out/main/cli.js "$@"` (Linux: `<folder>/dfyom` on `<folder>/resources/app.asar/…`; the script takes `MacOS/DFYOM` when it exists) ([llm-api.md § Processes](../architecture/llm-api.md#processes-and-hosting)). It finds the bundle from its own path, following symlinks, so `ln -s ~/Applications/DFYOM.app/Contents/Resources/bin/dfyom ~/.local/bin/dfyom` works. Under `ELECTRON_RUN_AS_NODE` the binary is plain Node with asar support: no Dock icon, no window, no single-instance lock; the workers and the machine host run as `worker_threads` from the same asar. Help → Connect an agent… shows the `claude mcp add` lines with this path ([ui.md](ui.md#connect-an-agent-hardening-a4)). The launcher is not signed separately; it is a text file inside the bundle.
+`DFYOM.app/Contents/Resources/bin/dfyom` (Linux `<folder>/resources/bin/dfyom`; hardening A4): a POSIX `sh` script ([`build/bin/dfyom`](../../build/bin/dfyom), copied by `extraResources`, mode `0755`) that runs the headless CLI / MCP entry with the app's own binary: `ELECTRON_RUN_AS_NODE=1 exec Contents/MacOS/DFYOM Contents/Resources/app.asar/out/main/cli.js "$@"` (Linux: `<folder>/dfyom` on `<folder>/resources/app.asar/…`; the script takes the binary in `MacOS/` when there is one, else the one with its own name) ([llm-api.md § Processes](../architecture/llm-api.md#processes-and-hosting)). It finds the bundle from its own path, following symlinks, so `ln -s ~/Applications/DFYOM.app/Contents/Resources/bin/dfyom ~/.local/bin/dfyom` works. Under `ELECTRON_RUN_AS_NODE` the binary is plain Node with asar support: no Dock icon, no window, no single-instance lock; the workers and the machine host run as `worker_threads` from the same asar. Help → Connect an agent… shows the `claude mcp add` lines with this path ([ui.md](ui.md#connect-an-agent-hardening-a4)). The launcher is not signed separately; it is a text file inside the bundle.
 
 ## What goes in
 

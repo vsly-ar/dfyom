@@ -48,12 +48,13 @@ import type { AgentSession } from '../../core/agent/session'
 import { fromMcpName, type AgentTool } from '../../core/agent/tools'
 import { systemTimers, type JobProgress, type Timers } from '../../core/commands/context'
 import type { MachineService } from '../../core/run/service'
+import { APP_ID } from '../../shared/identity'
 import type { Logger } from '../../shared/logging'
 import { AppError } from '../../shared/errors/app-error'
 import { Err } from '../../shared/result'
 import type { AppHost } from '../host/app-host'
 
-export const SERVER_NAME = 'dfyom'
+export const SERVER_NAME = APP_ID
 /** Resource updates of a project log are debounced; run status throttled to 1 Hz. */
 export const LOG_DEBOUNCE_MS = 250
 export const RUN_STATUS_INTERVAL_MS = 1000
