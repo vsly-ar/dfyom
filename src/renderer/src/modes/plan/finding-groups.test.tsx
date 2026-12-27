@@ -13,6 +13,7 @@ import { fieldMessages } from './fieldMessages'
 import {
   findingCards,
   operationWarningViews,
+  planWarningCount,
   planWarningLabels,
   planWarningView,
 } from './plan-warnings'
@@ -119,6 +120,31 @@ describe('one cause in several places of an operation (DF761)', () => {
     planOperationId: 'op1',
     message: `4 mm² of ${operation} near (${u}, 5) stays uncut`,
     params: { operation, area: 4, u, v: 5 },
+  })
+
+  it('at the field: one message with every place’s sentence (DF804)', () => {
+    const places = Array.from({ length: 25 }, (_, i) => rest(ids[0]!, i))
+    const messages = fieldMessages(places, 'tool', 'mm', findingNames(plan), part)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]!.title).toBe('Material left uncut')
+    const { container } = renderUi(<div>{messages[0]!.text}</div>)
+    expect(container.querySelectorAll('li')).toHaveLength(25)
+    // another tier and another design operation are other messages, as in the Checks block
+    const more = [
+      ...places,
+      { ...rest(ids[0]!, 1), severity: 'error' as const },
+      rest('pocket1', 1),
+    ]
+    expect(fieldMessages(more, 'tool', 'mm', findingNames(plan), part)).toHaveLength(
+      findingCards(more, plan, 'mm'),
+    )
+  })
+
+  it('the count beside a list is its number of cards, by tier (DF803)', () => {
+    const places = Array.from({ length: 25 }, (_, i) => rest(ids[0]!, i))
+    const note = { ...rest(ids[0]!, 1), severity: 'info' as const }
+    expect(planWarningCount([...places, note], plan)).toEqual({ errors: 0, warnings: 1, notes: 1 })
+    expect(planWarningCount([], plan)).toEqual({ errors: 0, warnings: 0, notes: 0 })
   })
 
   it('is one card, a clone with its source; another design operation, field or tier keeps its own', () => {

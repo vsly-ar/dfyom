@@ -152,9 +152,7 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   // P6: the refusal below overflows the panel; with always-visible scroll bars (macOS "Show scroll
   // bars: Always", or automatic with a mouse attached) the new scroll bar narrowed the panel,
   // Unlock wrapped under Home and the pad dropped a row (y 491.4 → 505.1), so the check flaked
-  // with the machine's scroll-bar setting. Classic scroll bars are forced here (after the renders)
-  // so it runs the same everywhere; the panel reserves the gutter (Run.module.css).
-  await page.addStyleTag({ content: '::-webkit-scrollbar { width: 15px; height: 15px }' })
+  // with the machine's scroll-bar setting. The panel reserves the gutter (Run.module.css).
   await navigator.getByRole('radio', { name: '0.1 mm' }).click()
   const jogX = navigator.getByRole('button', { name: 'Jog X+' })
   // DF383: with the machine rows' 44 px hit areas the pad sits partly below the panel's fold in

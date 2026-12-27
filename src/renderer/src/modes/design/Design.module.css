@@ -1049,7 +1049,8 @@
      instead of running past the panel's edge (was `width: min(26rem, 80vw)`) */
   min-width: 0;
   max-height: 50vh;
-  overflow: auto;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
 }
 
 .srOnly {
@@ -3181,4 +3182,10 @@
 .slopePlane > :first-child {
   flex: 1 1 100%;
   min-width: 0;
+}
+
+/* UXD-15: the sentences of one card over several operations (as Plan's) */
+.findingTexts {
+  margin: 0;
+  padding-left: var(--space-4);
 }

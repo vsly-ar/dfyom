@@ -7,6 +7,7 @@
 // focus reveals the text; standing alone it becomes a Tab stop while there is more to see.
 // Doc: docs/conventions/ui.md#copy-and-terminology, docs/plans/proposal-help-tips.md#21-three-kinds-of-help-never-mixed
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { inUntouchedDialog } from '../Dialog/untouched'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { isFocusVisible } from '../focus-visible'
 import styles from './TruncatedText.module.css'
@@ -85,7 +86,8 @@ export function TruncatedText({
     if (host === null || !revealOnFocus) return () => observer?.disconnect()
     // the control's keyboard focus (not a click) reveals the full text
     const onFocus = () => {
-      if (isFocusVisible(host) && revealable()) setOpen(true)
+      // (DF1542: not the focus a dialog opens with)
+      if (isFocusVisible(host) && !inUntouchedDialog(host) && revealable()) setOpen(true)
     }
     const onBlur = () => setOpen(false)
     host.addEventListener('focus', onFocus)

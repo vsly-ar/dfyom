@@ -235,6 +235,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked partly DF803 · checked
 The status bar says "0 warnings" beside a panel with two rows. Twelve pockets with one problem give 24 cards in Design and one card in Plan, and the fix must be clicked twelve times.
 Direction: one count and one order everywhere, and Plan's grouped card with "fix all" in Design and in the recreate result.
 Source: 01, 15.
+Done 2026-12-27: a count is its list's cards ([ui.md](../../conventions/ui.md#warnings-and-dfm)).
 
 ### UXD-08 · Deleted operations leave warnings from an "Unknown operation"
 
@@ -242,6 +243,7 @@ sev 3 · gate: alpha · effort S · breaks no · tracked no · checked no
 Three rows stay in the part panel until it is reopened; the core's list is right. Duplicate list keys are suspected, not proven.
 Direction: unique keys. Fix it with UXD-15.
 Source: 01.
+Done 2026-12-27.
 
 ### UXD-18 · UI14 · Apply does not say what is pending
 
@@ -410,6 +412,7 @@ sev 4 · gate: alpha · effort S–M · breaks no · tracked DF362 (listed as do
 Each mode keeps its own selection by a written decision (`ui.md:346`), which no longer fits going back and forth on one feature. In a project with one plan, the plan's selection is not stored at all.
 Direction: carry the selection over when the other mode has the matching operation, and store the plan actually shown.
 Code: `src/renderer/src/shell/useProjectView.ts:32`. Source: 15. Shares its mapping with the row above.
+Done 2026-12-27: the mode switch takes a new selection along ([ui.md](../../conventions/ui.md#the-selection-goes-along-ql4)). Design's own selection is not stored per file.
 
 ### QL6 · Long lists have no filter and hide Generate and Export
 
@@ -424,6 +427,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no (DF392 fixed dialogs
 Panels narrow by 15 px when they start to scroll, and warning lists also scroll sideways.
 Direction: one thin themed scroll bar, reserved space in every side panel.
 Source: 15.
+Done 2026-12-27 ([ui.md](../../conventions/ui.md#panels-and-inspectors)).
 
 ### QL5 · The simulation panel covers the cut at 1280×800
 

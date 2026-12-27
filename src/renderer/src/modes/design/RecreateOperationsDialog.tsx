@@ -27,9 +27,19 @@ import { importMessages } from '../../messages/import'
 import { recreateMessages as d } from '../../messages/recreate'
 import { useCancelGesture } from '../../shell/hooks'
 import { usePartEvaluation, useReplica, useShell, useUi } from '../../shell/ShellContext'
-import { Button, Checkbox, Dialog, ErrorMessage, Icon, LabelInfo, newGestureId } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorMessage,
+  Icon,
+  LabelInfo,
+  newGestureId,
+  WarningList,
+} from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import styles from './ImportReportDialog.module.css'
+import { designWarningViews, useSuggestedFixes, warningLabels } from './design-warnings'
 import { designPart } from './model'
 import { COMPARE_THRESHOLD_MM } from './reference-compare-state'
 import { useCommand } from './useDesign'
@@ -440,12 +450,7 @@ export function RecreateOperationsDialog({
             </p>
           ) : null}
           {p.kind === 'shown' && p.key === chosenKey ? (
-            <Findings
-              partId={partId}
-              before={before}
-              units={doc?.unitSystem ?? 'mm'}
-              hint={d.previewHint}
-            />
+            <Findings partId={partId} before={before} hint={d.previewHint} />
           ) : null}
           {failed ? <ErrorMessage error={p.error} message={refusedText(rows, p)} /> : null}
           {kept ? (
@@ -467,13 +472,14 @@ export function RecreateOperationsDialog({
 function Findings({
   partId,
   before,
-  units,
   hint,
+  fixable = false,
 }: {
   partId: string
   before: ReadonlySet<string>
-  units: 'mm' | 'inch'
   hint: string
+  /** The operations are added: their fixes may change them (a preview is taken off as one step). */
+  fixable?: boolean
 }): React.JSX.Element {
   const { bridge } = useShell()
   const replica = useReplica()
@@ -508,7 +514,21 @@ function Findings({
     }
   }, [bridge, partId, before, tag])
   const findings = found?.findings ?? []
-  const names = { item: (id: string) => findings.find((f) => f.w.operation === id)?.name ?? id }
+  const part = replica.status === 'open' ? designPart(replica.doc, partId) : undefined
+  const apply = useSuggestedFixes(part)
+  const nameOf = new Map(findings.map((f) => [f.w.operation, f.name]))
+  const views =
+    part === undefined
+      ? []
+      : designWarningViews(
+          findings.map((f) => f.w),
+          part,
+          {
+            ...(fixable ? { apply } : {}),
+            // the names just read: the part shown may be a revision behind
+            link: (v, w) => ({ ...v, subject: nameOf.get(w.operation) ?? w.operation }),
+          },
+        )
   return (
     <section aria-label={d.findings}>
       <h3 className={styles['heading']}>
@@ -521,23 +541,8 @@ function Findings({
           <p className={styles['source']}>{d.noFindings}</p>
         )
       ) : (
-        <ul className={styles['findings']}>
-          {findings.map(({ w, name }, i) => (
-            <li key={i}>
-              <Icon name={w.severity === 'info' ? 'info' : 'warning'} />
-              <LabelInfo
-                as="span"
-                label={dfmMessages.title(w)}
-                info={designTip(
-                  'import',
-                  dfmMessages.text(w, units, { ...names, surface: names.item }),
-                )}
-              >
-                <strong>{dfmMessages.title(w)}</strong> · {name}
-              </LabelInfo>
-            </li>
-          ))}
-        </ul>
+        // UXD-15: Design's cards, one per cause; once added, with one fix for all
+        <WarningList labels={warningLabels} items={views} />
       )}
       {found?.pending === true ? (
         <p className={styles['source']} role="status">
@@ -585,7 +590,7 @@ function Added({
       <p className={styles['note']} role="status">
         {d.added(n)}
       </p>
-      <Findings partId={partId} before={before} units={units} hint={d.findingsHint} />
+      <Findings partId={partId} before={before} hint={d.findingsHint} fixable />
       {tools !== undefined && tools.length === 0 ? (
         <p className={styles['note']}>
           {d.noTools}{' '}

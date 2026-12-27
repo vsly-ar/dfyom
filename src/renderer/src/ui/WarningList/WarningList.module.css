@@ -1,11 +1,14 @@
 /* WarningList / WarningItem. Tiers: ui.md#warnings-and-dfm (decision 21). */
 .root {
   display: grid;
+  /* UI1: a long word wraps; it never widens the list past its panel */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
 .list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -54,6 +57,7 @@
 
 .body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   justify-items: start;
   min-width: 0;

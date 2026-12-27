@@ -101,7 +101,10 @@ function recommendationAt(
  * Doc: docs/architecture/feeds-speeds.md#recommended-presets-at-the-operations-depth-hardening-df189
  */
 export const followsDepth = (engagement: Engagement): boolean =>
-  engagement.kind === 'chamfer' || engagement.kind === 'taper'
+  engagement.kind === 'chamfer' ||
+  engagement.kind === 'taper' ||
+  // DF1539: a deep hole runs slower than the shallow one the preset is stored for
+  (engagement.kind === 'drill' && engagement.depth !== undefined)
 
 /**
  * A recommended preset's values for an operation at `engagement` (DF189, `followsDepth`): the

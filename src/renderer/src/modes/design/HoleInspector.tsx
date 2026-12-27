@@ -48,7 +48,7 @@ import {
 import { holeSection } from '../../viewport/hole-section'
 import { SketchView } from '../../viewport/SketchView'
 import { ShowInPlan } from '../design-plan-link'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import { FIXABLE_FIELDS, ownedBlock, warningFeatureField } from './feature-view'
 import {

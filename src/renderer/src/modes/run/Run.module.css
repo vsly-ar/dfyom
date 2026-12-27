@@ -1433,7 +1433,8 @@ p.endNote {
 .planChecksList {
   margin: 0 0 var(--space-3);
   max-height: 168px;
-  overflow: auto;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
 }
 
 /* DF550: a later setup's errors, headed by the setup */
@@ -4490,8 +4491,6 @@ p.endNote {
   width: min(18rem, calc(100% - 2 * var(--space-4)));
   max-height: calc(100% - 3.5rem - var(--space-4));
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-control) transparent;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   color: var(--text);

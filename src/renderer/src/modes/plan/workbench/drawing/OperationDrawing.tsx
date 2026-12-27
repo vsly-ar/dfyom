@@ -468,8 +468,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
       m.titleBlock.tool,
       lasered || drawnOnly
         ? loaded?.machine.andThen((x) => x.laser).mapOr('', (l) => l.name)
-        : roughing && ownTool !== undefined
-          ? loaded?.tools.get(ownTool)?.name
+        : roughing
+          ? // DF1538: none yet is none, not the operation's
+            ownTool === undefined
+            ? undefined
+            : loaded?.tools.get(ownTool)?.name
           : view?.tool?.name,
     ],
     [m.titleBlock.units, m.unitsOf(units)],

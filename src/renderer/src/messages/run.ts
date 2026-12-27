@@ -2917,10 +2917,12 @@ export const runMessages = {
       `${passes} is marked as cut in the plan, but nothing is cut on a new piece. Clear marks puts it back in the program.`,
     planChecksNone: 'None open',
     planChecksReading: 'Reading…',
-    planChecksCount: (errors: number, warnings: number) =>
+    planChecksCount: (errors: number, warnings: number, notes = 0) =>
       [
         errors === 0 ? '' : `${errors} ${errors === 1 ? 'error' : 'errors'}`,
         warnings === 0 ? '' : `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+        // UXD-15: the notes are named when there is nothing else
+        errors + warnings > 0 || notes === 0 ? '' : `${notes} ${notes === 1 ? 'note' : 'notes'}`,
       ]
         .filter((x) => x !== '')
         .join(' · '),

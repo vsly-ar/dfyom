@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { Popover, WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { warningLabels, warningView } from './DesignInspector'
+import { warningLabels, warningView } from './design-warnings'
 import type { DesignPart } from './model'
 
 const part = {

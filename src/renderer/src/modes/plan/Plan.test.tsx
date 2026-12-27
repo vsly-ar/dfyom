@@ -677,6 +677,7 @@ describe('Plan mode', () => {
     const folder = within(dialog).getByText('In /out')
     expect(folder).not.toHaveAttribute('title')
     // the full path behind the folder: TruncatedText with `full` (HLQ8), a Tab stop of its own
+    await t.user.keyboard('{Shift}') // a dialog nobody has used opens no tip on focus (DF1542)
     act(() => folder.focus())
     expect(await screen.findByRole('tooltip', { name: '/out/Plan 1.nc' })).toBeInTheDocument()
     act(() => folder.blur())

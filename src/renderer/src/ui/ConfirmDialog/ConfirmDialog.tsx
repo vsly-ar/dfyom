@@ -13,6 +13,7 @@ import { useFocusMoveGuard } from '../Dialog/focus-guard'
 import { useModalStack } from '../Dialog/modal-stack'
 import { MOVE_HANDLE, useMovable } from '../Dialog/movable'
 import { InDialogContext } from '../Dialog/in-dialog'
+import { noteUntouched, UNTOUCHED } from '../Dialog/untouched'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { focusDialog } from '../Dialog/Dialog'
 import { enabledButton, onDialogPrimaryKey } from '../Dialog/primary-key'
@@ -79,6 +80,7 @@ export function ConfirmDialog({
   const setContent = useCallback(
     (el: HTMLDivElement | null) => {
       content.current = el
+      if (el !== null) noteUntouched(el)
       moveRef(el)
     },
     [moveRef],
@@ -109,6 +111,7 @@ export function ConfirmDialog({
         <AlertDialog.Overlay className={styles['overlay']} />
         <AlertDialog.Content
           ref={setContent}
+          {...UNTOUCHED}
           onPointerDown={movable.onPointerDown}
           className={styles['content']}
           {...focusGuard}

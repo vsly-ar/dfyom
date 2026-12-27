@@ -9,7 +9,9 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { StockFlatness } from '../library/stock.dto'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
+import { deg, len, libraryInput, num } from '../library/library.fixture'
 import type { PlanWarning } from './checks'
+import { plateEtch } from './laser-marks.fixture'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
@@ -417,5 +419,129 @@ describe('the first pass of any cut that starts on a raw uneven top (DF1332)', (
     await p.s.run('design.part.update', { partId: p.partId, alreadyCut: ['pocket1'] })
     await p.s.run('project.apply', {})
     expect(p.deep()).toEqual([])
+  })
+})
+
+describe('sizes measured from a raw uneven top (DF1237)', () => {
+  const VBIT = {
+    type: 'chamferMill',
+    name: 'V-bit 90°',
+    diameter: len('6'),
+    angle: deg('90'),
+    tipDiameter: len('0'),
+    fluteLength: len('10'),
+    overallLength: len('40'),
+    fluteCount: num('2'),
+    toolMaterial: 'carbide',
+    coating: 'none',
+  }
+  const line = (y: string, depth: string) =>
+    ['line', { paths: [{ segment: { start: ['10', y], end: ['90', y] } }], depth }] as const
+  const hole = (x: string, more: object) =>
+    ['drilling', { center: [x, '20 mm'], diameter: '6 mm', ...more }] as const
+
+  async function made(
+    add: readonly (readonly [string, object])[],
+    { flatness, facing }: Pick<Shape, 'flatness' | 'facing'>,
+    engraver: 'vbit' | 'flat4' = 'vbit',
+  ) {
+    const s = await planSetup({ part: false, services: { region2d } })
+    const { partId } = s
+    const vbit = (await s.run('library.tool.add', { values: libraryInput(VBIT) })) as { id: string }
+    if (flatness !== undefined) await s.run('design.part.update', { partId, stock: { flatness } })
+    if (facing != null) await s.run('design.facing.add', { partId, depth: facing })
+    const on = facing == null ? 'stock.top' : 'facing1.floor'
+    for (const [kind, args] of add) await s.run(`design.${kind}.add`, { partId, on, ...args })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const op = (design: string) =>
+      s
+        .plan(planId)
+        .setups.flatMap((x) => x.operations)
+        .find((o) => o.designOperationIds.includes(design))!.id
+    for (const [kind, args] of add) {
+      const same = add.filter(([k]) => k === kind)
+      const at = same.findIndex(([, a]) => a === args)
+      const design = s.part().operations.filter((o) => o.kind === kind)[at]!.id
+      const spot = (args as { bottom?: string }).bottom === 'spot'
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: op(design),
+        toolLibraryItemId:
+          kind === 'line'
+            ? engraver === 'vbit'
+              ? vbit.id
+              : s.tools.flat4
+            : spot
+              ? vbit.id
+              : s.tools.drill6,
+      })
+    }
+    return { s, partId, planId, op }
+  }
+
+  it('a V-carve: its width at the least and the most depth; one per setup', async () => {
+    const p = await made([line('20 mm', '0.6'), line('40 mm', '0.3')], { flatness: '0.2' })
+    const w = of('grooveUneven', p.s, p.planId)
+    // the shallower one is off by more for its size
+    expect(w).toMatchObject([
+      {
+        severity: 'warning',
+        planOperationId: p.op('line2'),
+        params: { operation: 'line2', more: 1 },
+      },
+    ])
+    const { width, least, most } = w[0]!.params
+    expect([width, least, most].map((v) => Number(v).toFixed(3))).toEqual([
+      '0.600',
+      '0.200',
+      '1.000',
+    ])
+  })
+
+  it('a V-carve less deep than the flatness may not be cut at all', async () => {
+    const p = await made([line('20 mm', '0.2')], { flatness: 'uneven' })
+    const [w] = of('grooveUneven', p.s, p.planId)
+    expect(w!.params).toMatchObject({ least: 0, over: 1 })
+    expect(w!.message).toContain('not cut at all')
+  })
+
+  it('a blind hole: its depth; a through hole and a flat end mill’s groove give none', async () => {
+    const p = await made([hole('30 mm', { bottom: 'drillPoint', depth: '5 mm' })], {
+      flatness: '0.5',
+    })
+    expect(of('holeUneven', p.s, p.planId)).toMatchObject([
+      { planOperationId: p.op('drill1'), params: { depth: 5, least: 4.5, most: 5.5 } },
+    ])
+    const through = await made([hole('30 mm', {})], { flatness: '0.5' })
+    expect(of('holeUneven', through.s, through.planId)).toEqual([])
+    const flat = await made([line('20 mm', '0.3')], { flatness: '0.5' }, 'flat4')
+    expect(of('grooveUneven', flat.s, flat.planId)).toEqual([])
+  })
+
+  it('none on a flat or unknown stock, under a facing, nor once cut', async () => {
+    const add = [line('40 mm', '0.3'), hole('30 mm', { bottom: 'drillPoint', depth: '5 mm' })]
+    for (const shape of [{}, { flatness: '0.1' }, { flatness: '0.5', facing: '1' }] as const) {
+      const p = await made(add, shape)
+      expect(found(p.s, p.planId).filter((w) => /Uneven$/.test(w.rule ?? ''))).toEqual([])
+    }
+    const p = await made(add, { flatness: '0.5' })
+    expect(found(p.s, p.planId).filter((w) => /Uneven$/.test(w.rule ?? ''))).toHaveLength(2)
+    await p.s.run('design.part.update', { partId: p.partId, alreadyCut: ['line1', 'drill1'] })
+    await p.s.run('project.apply', {})
+    expect(found(p.s, p.planId).filter((w) => /Uneven$/.test(w.rule ?? ''))).toEqual([])
+  })
+
+  it('the laser on the raw top: a note, none on a flat stock', async () => {
+    const etch = async (flatness?: StockFlatness) => {
+      const p = await plateEtch({ services: { region2d } })
+      if (flatness !== undefined) {
+        await p.s.run('design.part.update', { partId: p.s.partId, stock: { flatness } })
+        await p.s.run('project.apply', {})
+      }
+      return of('laserUneven', p.s, p.planId)
+    }
+    expect(await etch('0.5')).toMatchObject([{ severity: 'info', params: { flatness: 0.5 } }])
+    expect(await etch()).toEqual([])
   })
 })

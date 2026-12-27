@@ -286,7 +286,7 @@ The user: "let's add a checkbox or dropdown to the stock to indicate that it's f
 
 **The checks follow the surface:** the reach of the touch-off spot, the pause's place and the Z shift read the run's reference, whichever rule found it. The faced floor is lower than the raw top, so a long tool needs no more room above it; the Z headroom estimate still counts from the stock top.
 
-**Not used for** (rows in [hardening.md](../plans/hardening.md)): a drill's depth or a laser's focus on raw stock (DF1237). The exported pause text does not name the unevenness.
+**A hole, an engraving or a laser line on the raw top** keeps its planned Z; Plan says how far off it may come out ([findings](#findings-on-a-raw-uneven-top-df1235-df1236)). The exported pause text does not name the unevenness.
 
 Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` default in `src/core/plan/z-reference.ts`, `raw` in `src/core/plan/touch-off.ts`, `TouchOffFact.tsx`, `topPlaceText` in `messages/run.ts`. Tests: `z-reference-flatness.test.ts`, `ZRef.test.tsx`, `RunMode.run.test.tsx`, `StockMemory.test.tsx`.
 
@@ -294,13 +294,16 @@ Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` defau
 
 Status: implemented (2026-12-23)
 
-Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lower, by at most the stock's flatness. Plan says where that matters, with the code `plan.rawTop`, a warning. It changes no height and no depth by itself.
+Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lower, by at most the stock's flatness. Plan says where that matters, with the code `plan.rawTop`, a warning (the laser's is a note). It changes no height and no depth by itself.
 
-| Rule            | Where                                                                                | When                                                                          |
-| --------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `heightLow`     | the setup                                                                            | its retract height, or its clearance height, is less than the flatness + 1 mm |
-| `facingShallow` | a facing                                                                             | its depth is less than the flatness (`uneven`: 0.5 mm or less)                |
-| `firstPassDeep` | a facing, pocket, profile or Line that starts on the raw top (DF1332); one per setup | its first pass + the flatness is more than the stepdown + 10 % + 0.2 mm       |
+| Rule            | Where                                                                                           | When                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `heightLow`     | the setup                                                                                       | its retract height, or its clearance height, is less than the flatness + 1 mm |
+| `facingShallow` | a facing                                                                                        | its depth is less than the flatness (`uneven`: 0.5 mm or less)                |
+| `firstPassDeep` | a facing, pocket, profile or Line that starts on the raw top (DF1332); one per setup            | its first pass + the flatness is more than the stepdown + 10 % + 0.2 mm       |
+| `grooveUneven`  | an engraved Line on the raw top cut with a V-bit, ball or tapered tool (DF1237); one per setup  | always: its width changes with the depth                                      |
+| `holeUneven`    | a blind hole (its depth) or a spot (its width) drilled into the raw top (DF1237); one per setup | always                                                                        |
+| `laserUneven`   | a laser pass on the raw top (DF1237); a note; one per setup                                     | always                                                                        |
 
 **When there is a finding.** What the setup says is the truth, so all of these must hold:
 
@@ -316,9 +319,13 @@ Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lowe
 
 **First pass (`firstPassDeep`) has its own words,** because it is another fault with another cure. Too shallow a facing leaves a bad face and needs more depth. Too deep a first pass overloads the tool and needs a smaller stepdown, also in a facing that is deep enough in all. The first pass counted is the program's (its levels, less the floor pass's allowance). The allowance of 10 % + 0.2 mm is the one the export's depth check uses ([run-operations.md](run-operations.md#starting-past-an-unfinished-operation-hardening-df691), `depthAllowed`), so a stock flat to 0.2 mm never gives it. A stepdown entered below the automatic or the preset's one is compared with that one: it leaves room.
 
-**Every cut that starts on the raw top** (DF1332): a pocket, a profile or a groove meets the higher metal as a facing does. A setup has **one** such finding, not one per operation: it stands on the operation that is over by most and counts the others ("The same goes for 2 more operations of this setup"). With that one's stepdown made smaller it moves to the next. Not judged: a chamfer (its load is the edge's), a drill or a bore (DF1237), a sloped floor, and a cut that starts on a floor and reaches under raw top beside it.
+**Every cut that starts on the raw top** (DF1332): a pocket, a profile or a groove meets the higher metal as a facing does. A setup has **one** such finding, not one per operation: it stands on the operation that is over by most and counts the others ("The same goes for 2 more operations of this setup"). With that one's stepdown made smaller it moves to the next. Not judged: a chamfer (its load is the edge's), a drill or a bore (its size is, below), a sloped floor, and a cut that starts on a floor and reaches under raw top beside it.
 
 Both name their numbers and have no fix: the depth belongs to the design, and how much smaller a stepdown should be is the user's choice.
+
+**Sizes measured from the surface** (DF1237, 2026-12-27). A hole's depth and an engraving's width count from the surface, and the cut stays at its planned Z: where the raw top stands higher the hole is deeper and the groove wider, where it is lower shallower and narrower, or nothing is cut. The finding names the size where Z0 is set and the least and the most elsewhere. One of each per setup, on the operation that is off by most, with the number of the others. Not judged: a through hole, a flat end mill's groove (one width at every depth), a chamfer. The program is not changed and not refused: the depth is no danger, and both ways out (a facing first, **Follow the surface map** in Start run?) are the user's.
+
+**The laser** is a note, not a warning: it cuts no metal, and how far out of focus a module still draws well is not known. A witness mark gives none (it only has to be seen). A surface map does [not move the laser](../architecture/grbl.md#laser-marks), so the note offers the facing alone and stays in Start run? with a map.
 
 **With a surface map.** Whether a run follows [the map](run-surface.md#following-the-map) is chosen in **Start run?**, so Plan cannot know it and keeps its findings. Start run? leaves them out while **Follow the surface map** is ticked: every move below the clearance height then follows the measured top. A clearance height that is too low stays, because moves at it are not shifted.
 

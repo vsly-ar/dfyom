@@ -104,7 +104,6 @@ describe('Dialog layout (hardening DF632)', () => {
     expect(cssRule(css, '.content > .scroll')).toMatchObject({
       'min-height': '0',
       overflow: 'auto',
-      'scrollbar-width': 'thin',
     })
     expect(cssRule(css, '.footer')).not.toHaveProperty('position')
   })

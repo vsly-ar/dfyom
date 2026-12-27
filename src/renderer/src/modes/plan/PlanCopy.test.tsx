@@ -35,7 +35,7 @@ async function renderPlan(setup?: (s: PlanSetup, planId: string) => Promise<void
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   await setup?.(s, planId)
   const bridge = createFakeBridge()
-  bridge.bind(s.d)
+  bridge.bind(s.d, 'p1', { file: '/p/plate.dfyom' })
   const shell = createShell(bridge)
   shell.ui.getState().setMode('plan')
   const r = renderUi(
@@ -132,6 +132,55 @@ describe('Plan-only edits', () => {
     fireEvent.contextMenu([...t.rows()].find((b) => b.textContent?.startsWith('Facing 1'))!)
     await t.user.click(await screen.findByRole('menuitem', { name: 'Show in Design' }))
     expect(t.shell.ui.getState().selection.design).toBe(facingId(t.s))
+  })
+
+  it('QL4: the mode switch takes a new selection along, back and forth', async () => {
+    const t = await renderPlan()
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
+    const ui = () => t.shell.ui.getState()
+    const mode = (name: string) =>
+      t.user.click(
+        within(screen.getByRole('radiogroup', { name: 'Mode' })).getByRole('radio', { name }),
+      )
+    const opOf = (id: string) =>
+      t.s.plan(t.planId).setups[0]!.operations.find((o) => o.designOperationIds[0] === id)!.id
+    await t.user.click([...t.rows()].find((b) => b.textContent?.startsWith('Pocket 1'))!)
+    await mode('Design')
+    expect(ui()).toMatchObject({ mode: 'design', selection: { design: 'pocket1' } })
+    // the plan shown is remembered with its selection, though nobody chose it
+    await waitFor(() =>
+      expect(t.bridge.projectViews.get('/p/plate.dfyom')).toEqual({
+        mode: 'design',
+        planId: t.planId,
+        selection: opOf('pocket1'),
+      }),
+    )
+    await within(t.inspector()).findByRole('heading', { name: 'Pocket 1' })
+    act(() => ui().select('design', facingId(t.s)))
+    // through Run too, by the keys
+    await t.user.keyboard('{Control>}3{/Control}')
+    await t.user.keyboard('{Control>}2{/Control}')
+    expect(ui()).toMatchObject({ mode: 'plan', selection: { plan: opOf(facingId(t.s)) } })
+
+    // the first click on the row carried over keeps it, the next deselects it
+    const facingRow = () => [...t.rows()].find((b) => b.textContent?.startsWith('Facing 1'))!
+    await t.user.click(facingRow())
+    expect(ui().selection.plan).toBe(opOf(facingId(t.s)))
+    await t.user.click(facingRow())
+    expect(ui().selection.plan).toBeNull()
+
+    // nothing chosen anew: each mode keeps its own (a setup has no design item)
+    const setup = t.s.plan(t.planId).setups[0]!.id
+    act(() => ui().select('plan', setup))
+    await mode('Design')
+    expect(ui().selection.design).toBe(facingId(t.s))
+    await mode('Plan')
+    expect(ui().selection.plan).toBe(setup)
+    // nor does clearing one clear the other
+    await mode('Design')
+    act(() => ui().select('design', null))
+    await mode('Plan')
+    expect(ui().selection.plan).toBe(setup)
   })
 
   it('UXP13: no way to Design once the operation is gone there; none to a plan without it', async () => {
@@ -247,7 +296,7 @@ describe('Snapshot scene', () => {
     await s.toStatus(planId, 'settledDesign')
     await s.run('plan.design.operation.update', { planId, operationId: facingId(s), depth: '1' })
     const bridge = createFakeBridge()
-    bridge.bind(s.d)
+    bridge.bind(s.d, 'p1', { file: '/p/plate.dfyom' })
     const shell = createShell(bridge)
     let scene: ReturnType<typeof useModeScene> | undefined
     function Probe(): null {

@@ -44,7 +44,9 @@ const fs = (
   }
 ).process.getBuiltinModule('node:fs')
 
-async function renderDrawing(o: { adaptive?: boolean; generate?: boolean; unfit?: boolean } = {}) {
+async function renderDrawing(
+  o: { adaptive?: boolean; generate?: boolean; unfit?: boolean; rough?: boolean } = {},
+) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -84,6 +86,12 @@ async function renderDrawing(o: { adaptive?: boolean; generate?: boolean; unfit?
       planId,
       planOperationId: op.id,
       passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
+    })
+  if (o.rough === true)
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      passes: [{ type: 'rough' }],
     })
   if (o.generate !== false) {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
@@ -159,6 +167,17 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
       timeout: 10_000,
     })
     expect(within(t.sheet).queryByTestId('drawing-empty')).toBeNull()
+  })
+
+  it('DF1538: a roughing pass without a tool names none, not the operation’s', async () => {
+    const t = await renderDrawing({ generate: false, rough: true })
+    const tool = () =>
+      within(t.sheet).getByText('Tool', { selector: 'dt' }).nextElementSibling?.textContent
+    await waitFor(() => expect(t.sheet).toHaveAttribute('data-pass', `${t.op.id}.rough`))
+    expect(tool()).toBe('–')
+    // the operation's own pass still names its tool
+    fireEvent.keyDown(document.body, { key: ']' })
+    await waitFor(() => expect(tool()).toMatch(/Flat 6|6 mm/))
   })
 
   it('DF650: no tool fits: the empty sheet shows the error, not Generate toolpaths', async () => {

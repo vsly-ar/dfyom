@@ -234,6 +234,42 @@ describe('shipped material table: golden cases against the cited charts', () => 
       expect(min(12_000, 'carbide')).toEqual([]) // stands twice the top
     })
 
+    it('a hole deeper than 4 diameters: half the speed, half the feed per turn, and why (DF1539)', () => {
+      const hole = (depth: number, over: Partial<CuttingInput> = {}) =>
+        at('aluminum', { engagement: { kind: 'drill', depth }, ...over })
+      const shallow = hole(12)
+      expect(value(shallow.feedRate)).toBe(value(at('aluminum').feedRate))
+      const deep = hole(12.1)
+      expect(value(deep.spindleSpeed)).toBeCloseTo(value(shallow.spindleSpeed) / 2, 6)
+      expect(value(deep.feedRate)).toBeCloseTo(value(shallow.feedRate) / 4, 6)
+      expect(codes(deep)).toEqual([])
+      const why = deep.feedRate.unwrap().derivation.filter((d) => d.step === 'deepHole')
+      expect(why.map((d) => d.formula)).toEqual([
+        'n × 0.5: hole deeper than 4 × Ø',
+        'fn × 0.5: hole deeper than 4 × Ø',
+      ])
+      expect(why[0]?.inputs['depth']).toBe(12.1)
+      expect(shallow.feedRate.unwrap().derivation.some((d) => d.step === 'deepHole')).toBe(false)
+    })
+
+    it('a deep hole on a spindle with a high minimum: that speed, still half the feed per turn', () => {
+      const machine = limits({ minSpeed: 8000, maxSpeed: 24_000, maxFeedZ: 5000 })
+      const s = at('aluminum', { engagement: { kind: 'drill', depth: 30 }, machine })
+      expect(codes(s)).toEqual([])
+      expect(value(s.spindleSpeed)).toBe(8000)
+      const flat = at('aluminum', { machine })
+      expect(value(s.feedRate)).toBeCloseTo(value(flat.feedRate) / 2, 6)
+    })
+
+    it('a locked feed does not turn a deep hole faster', () => {
+      const n = (depth: number) =>
+        value(
+          at('aluminum', { engagement: { kind: 'drill', depth }, locked: { vf: 100 } })
+            .spindleSpeed,
+        )
+      expect(n(30)).toBe(n(6))
+    })
+
     it('the feed per revolution shrinks with the drill', () => {
       const fn = (d: string) => at('aluminum', { tool: drillOf(d) }).display.unwrap().fz
       expect(fn('1')).toBeCloseTo(0.008, 9)

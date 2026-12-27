@@ -122,6 +122,8 @@ export interface FeedsInput {
    * inside-arc feed the helix circles run at (F13, DF166).
    */
   readonly boreDiameter?: number
+  /** DF1539: drilling with a drill: the operation's deepest hole (mm, `deepestHole`). */
+  readonly holeDepth?: number
   /** Chamfer (v0.4): the cut's depth below the tool tip (mm), the resolved strategy's `cutDepth`. */
   readonly chamferDepth?: number
   /** DF157: a chamfer cut in levels: one level's depth (mm), F6's `ap` (`passDepth`). */
@@ -642,6 +644,7 @@ function engagementOf(
     | 'kind'
     | 'tool'
     | 'helixPitch'
+    | 'holeDepth'
     | 'chamferDepth'
     | 'chamferPassDepth'
     | 'chamferPlunge'
@@ -677,7 +680,7 @@ function engagementOf(
           plunge: i.chamferPlunge ?? { edgeDiameter: 0 },
         }
       return i.tool.type === 'drill'
-        ? { kind: 'drill' }
+        ? { kind: 'drill', ...(i.holeDepth === undefined ? {} : { depth: i.holeDepth }) }
         : { kind: 'helix', ap: i.helixPitch ?? 0.25 * D }
     case 'chamfer':
       // F10: the effective diameter at the deepest point of the cut (plan-v0.4.md P-D); a stepped

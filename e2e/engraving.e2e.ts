@@ -73,7 +73,7 @@ test('engraving: add an engraved pattern, pick a preset, see it in Plan (E3) @de
   // the e2e library has no V-bit: the Line's 60° chamfer mill is a note (dfm.toolNotInLibrary,
   // info), listed in the status bar but not counted as a warning (ui.md § Severity)
   const status = page.getByRole('contentinfo', { name: 'Status bar' })
-  await status.getByRole('button', { name: /warning/ }).click()
+  await status.getByRole('button', { name: /warning|note/ }).click()
   const findings = page.getByRole('dialog', { name: 'Warnings' })
   // DF228 RL10: the card shows its title; the sentence is behind its (i) and the card's description
   const note = findings.getByRole('listitem').filter({ hasText: 'Tool not in the library' })
@@ -81,7 +81,8 @@ test('engraving: add an engraved pattern, pick a preset, see it in Plan (E3) @de
   await expect(note).toHaveAccessibleDescription(
     /^Plan needs a 60° chamfer mill .*: add one to the library\.$/,
   )
-  await expect(status.getByRole('button', { name: '0 warnings' })).toBeVisible()
+  // (UXD-15: named as what it is, not "0 warnings" over a list of one)
+  await expect(status.getByRole('button', { name: /^\d+ notes?$/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(findings).toBeHidden()
   // the margin is an ordinary field: one update

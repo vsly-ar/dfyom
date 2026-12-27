@@ -16,11 +16,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { namedIds } from '../../../../core/design/operation'
 import { MARK_SHAPES_MAX, type OperationDTO } from '../../../../core/design/part.dto'
-import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { SPLIT_CODE } from '../../../../core/design/split/pieces'
-import { cloneGroupOf, withSourceIds } from '../../../../core/plan/labels'
-import { applyMessages } from '../../messages/apply'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { dfmMessages } from '../../messages/dfm'
@@ -43,13 +39,12 @@ import {
   Tooltip,
   type TabItem,
   WarningList,
-  type WarningView,
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
 import { ShowInPlan, useShowInPlan, withShow } from '../design-plan-link'
 import styles from './Design.module.css'
-import { featureOfWarning, operationUnits, ownerFeature } from './feature-view'
-import { FeatureInspector, OwnedOperationInspector, useFixIn, type FixIn } from './FeatureInspector'
+import { operationUnits, ownerFeature } from './feature-view'
+import { FeatureInspector, OwnedOperationInspector, useFixIn } from './FeatureInspector'
 import {
   CloneInstanceInspector,
   ClonesDraft,
@@ -69,6 +64,12 @@ import { useFilterEdges } from './useDesignStep'
 import { useEdgeSelection } from './useEdgeSelect'
 import { selectedFace } from './face-selection'
 import { NameField } from './NameField'
+import {
+  designWarningViews,
+  useSuggestedFixes,
+  warningLabels,
+  warningView,
+} from './design-warnings'
 import { currentTolerancePreset, TOLERANCE_PRESETS } from './tolerance-presets'
 import { MultiInspector, useDesignMulti } from './MultiSelection'
 import { ReferencePanel } from './ReferencePanel'
@@ -78,13 +79,10 @@ import { TextInspector } from './TextInspector'
 import { ToolField } from './ToolField'
 import {
   defaultUnit,
-  pendingApply,
   quantityOf,
   shapeArgs,
   quantityAt,
-  updateArgs,
   type DesignPart,
-  dfmNames,
   linePathArgs,
   newLineShapeItem,
 } from './model'
@@ -117,80 +115,6 @@ import { ChamferedByLine } from './ChamferInspector'
 
 const m = designMessages
 const t = m.inspector
-
-export const warningLabels = {
-  list: dfmMessages.listTitle,
-  dismiss: dfmMessages.dismiss,
-  dismissed: dfmMessages.dismissed,
-  show: dfmMessages.show,
-  hide: dfmMessages.hide,
-  tier: dfmMessages.severity,
-  // DF228 RL10: a card's title (i) ("About Sharp inside corner")
-  about: infoMessages.about,
-  group: dfmMessages.group,
-}
-
-/** View of one DFM warning for the warning lists (soft with a clock while Apply may change it). */
-export function warningView(
-  w: DfmWarning,
-  part: DesignPart,
-  apply: ((w: DfmWarning, source: string) => void) | undefined,
-  onSelect?: (operationId: string) => void,
-  /** v0.4 (U1): the fix of a finding on a feature or an owned operation ("Fix in Hole 1"). */
-  fixIn?: FixIn,
-): WarningView {
-  // a finding names an operation, or a feature (F5: Clones notes carry the feature id)
-  const names = dfmNames(part.dto)
-  const split = w.code === SPLIT_CODE
-  const source = dfmMessages.suggestionSource(w, part.units)
-  const elsewhere = fixIn?.(w)
-  if (elsewhere !== undefined || featureOfWarning(part, w) !== undefined) apply = undefined // an owned operation is fixed in its feature, never directly
-  // DF182: the same finding on every position of a clone group is one row; its text with the
-  // instances' ids read as their source's tells whether two findings are the same
-  const clone = cloneGroupOf(part.dto, w.operation)
-  const group =
-    clone === undefined || split
-      ? undefined
-      : {
-          key: [
-            clone.key,
-            w.code,
-            w.parameter ?? '',
-            dfmMessages.text(w, part.units, {
-              item: (id) => names.item(withSourceIds(part.dto, id)),
-              surface: (id) => names.surface(withSourceIds(part.dto, id)),
-            }),
-          ].join('\u0000'),
-          of: clone.of,
-          ...(onSelect ? { onSelect: () => onSelect(clone.featureId) } : {}),
-        }
-  return {
-    // DF1405: one operation may place several shapes
-    id: `${w.code}:${w.operation}:${w.parameter ?? String(w.params['shapeId'] ?? '')}`,
-    tier: pendingApply(w) ? 'soft' : dfmMessages.tier(w),
-    ...(pendingApply(w) ? { pendingApply: applyMessages.warningPending } : {}),
-    // DF228 RL10: the title on the card, the sentence behind its (i)
-    title: dfmMessages.title(w),
-    text: dfmMessages.text(w, part.units, names),
-    // a split finding names the split, not an operation (design review U9: was "Unknown operation")
-    subject: split ? designMessages.split.title : names.item(w.operation),
-    // a shape that no operation uses is not in the operation list (DF1405)
-    ...(onSelect && w.operation !== 'stock' && w.operation !== w.params['shapeId'] && !split
-      ? { onSelect: () => onSelect(w.operation) }
-      : {}),
-    ...(apply && source !== undefined && w.suggestion
-      ? {
-          fix: {
-            label: dfmMessages.useValue(w.suggestion.relation, source),
-            onApply: () => apply(w, source),
-          },
-        }
-      : elsewhere !== undefined
-        ? { fix: elsewhere }
-        : {}),
-    ...(group === undefined ? {} : { group }),
-  }
-}
 
 /**
  * The Design inspector; value fields scale their adjust steps to the shown part's stock
@@ -395,7 +319,7 @@ function PartInspector({
     )
     setError(r.ok ? undefined : r.error)
   }
-  const apply = (w: DfmWarning, source: string) => void applyWarning(call, part, w, source)
+  const apply = useSuggestedFixes(part)
   const fixIn = useFixIn(part)
   const inPlan = useShowInPlan(part)
   return (
@@ -475,9 +399,13 @@ function PartInspector({
         <InspectorGroup title={dfmMessages.listTitle}>
           <WarningList
             labels={warningLabels}
-            items={warnings.warnings.map((w) =>
-              withShow(warningView(w, part, apply, select, fixIn), 'plan', inPlan(w.operation)),
-            )}
+            // UXD-15: one cause on several operations is one card, with one fix for all
+            items={designWarningViews(warnings.warnings, part, {
+              apply,
+              onSelect: select,
+              fixIn,
+              link: (v, w) => withShow(v, 'plan', inPlan(w.operation)),
+            })}
             empty={dfmMessages.none}
             {...(warnings.evaluation === 'pending' ? { note: dfmMessages.checksPending } : {})}
           />
@@ -495,22 +423,6 @@ function EvaluationLine({ status }: { status: string | undefined }): React.JSX.E
       {m.evaluation.status(s)}
     </StatusChip>
   )
-}
-
-async function applyWarning(
-  call: ReturnType<typeof useCommand>,
-  part: DesignPart,
-  w: DfmWarning,
-  source: string,
-): Promise<void> {
-  const op = part.dto.operations.find((o) => o.id === w.operation)
-  // owned operations are changed through their feature (design.featureOwned)
-  if (op === undefined || op.featureId !== undefined || w.parameter === undefined) return
-  await call(`design.${op.kind}.update`, {
-    partId: part.dto.id,
-    operationId: op.id,
-    ...updateArgs(op, w.parameter, source),
-  })
 }
 
 // ── operation ─────────────────────────────────────────────────────────────────────────────

@@ -247,7 +247,8 @@ test('edge chamfers E3: finding rings, the Chamfered by link, pick by edge @desi
   for (const edgeOf of ['pocket1', 'pocket2'])
     await bridgeCall(page, 'design.chamfer.add', { partId, edgeOf, width: '2', angle: '90' })
   const viewport = page.getByRole('region', { name: '3D viewport' })
-  await expect(viewport).toHaveAccessibleDescription(/Part with 4 operations, 2 warnings\./)
+  // one cause (the bevels meet), so one warning (UXD-15)
+  await expect(viewport).toHaveAccessibleDescription(/Part with 4 operations, 1 warning\./)
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const select = async (name: string) => {

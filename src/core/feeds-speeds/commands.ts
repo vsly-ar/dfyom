@@ -26,15 +26,16 @@ export const EngagementSchema = z
     z.object({ kind: z.literal('slot') }),
     z.object({
       kind: z.literal('stepover'),
-      ae: mm().describe('Radial engagement, mm'),
+      ae: mm().describe('Radial, mm'),
     }),
-    z.object({ kind: z.literal('helix'), ap: mm().describe('Helix pitch in mm') }),
-    z.object({ kind: z.literal('drill') }),
+    z.object({ kind: z.literal('helix'), ap: mm().describe('Helix pitch, mm') }),
+    // the hole's depth in mm (DF1539); no description: tools/list has its budget
+    z.object({ kind: z.literal('drill'), depth: mm().optional() }),
     z.object({ kind: z.literal('chamfer'), depth: mm().describe('Below the tip, mm') }),
-    z.object({ kind: z.literal('taper'), depth: mm().describe('Line depth in mm') }),
+    z.object({ kind: z.literal('taper'), depth: mm().describe('Line depth, mm') }),
   ])
   .describe(
-    'slot (pocket, profile), stepover (facing), helix, drill, chamfer, taper (tapered ball)',
+    'slot (pocket, profile), stepover (facing), helix, drill (hole), chamfer, taper (tapered ball)',
   )
 
 export const LockedSchema = z

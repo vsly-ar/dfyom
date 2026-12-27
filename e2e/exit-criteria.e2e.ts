@@ -384,9 +384,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
       /^Pocket 1Bull 6/,
       /^Profile 1Flat 6/,
     ])
-    // DF362: the plan's selection came back too (the drilling, last selected for its feeds); a
-    // click on it would deselect it
-    await expect(planRows(page2).nth(1)).toHaveAttribute('aria-pressed', 'true')
+    // QL4: the pocket just chosen in Design is selected here too
+    await expect(planRows(page2).nth(2)).toHaveAttribute('aria-pressed', 'true')
+    await planRows(page2).nth(1).click()
     await expect(
       (await openDockTab(page2, 'Feeds')).getByLabel('Feed rate', { exact: true }),
     ).toHaveValue(/^150( mm\/min)?$/)

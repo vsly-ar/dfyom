@@ -58,6 +58,7 @@ import {
   Tooltip,
   TruncatedText,
 } from '../../ui'
+import { useUi } from '../../shell/ShellContext'
 import { partOperationIconProps } from '../design/operation-icon'
 import { DirectionIcon } from './DirectionIcon'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
@@ -164,6 +165,7 @@ export function SetupList({
     return r
   }
   const [selected, select] = usePlanSelection()
+  const rowSelection = useUi((s) => s.rowSelection)
   const current = useCurrentSetup(plan)
   const failures = usePlanState((s) => s.failures)
   const store = usePlanStore()
@@ -524,7 +526,7 @@ export function SetupList({
                       )
                     }
                     onMenuClose={() => focus(op.id)}
-                    onSelect={() => select(selected === op.id ? null : op.id)}
+                    onSelect={() => select(rowSelection('plan', op.id))}
                     onShowFindings={(e) => {
                       e.stopPropagation()
                       select(op.id)

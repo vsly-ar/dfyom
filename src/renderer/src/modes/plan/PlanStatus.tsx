@@ -9,10 +9,10 @@ import { planMessages } from '../../messages/plan'
 import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
 import { useShowInDesign, withShow } from '../design-plan-link'
-import { allPlanOperations, isError, isWarning } from './model'
+import { allPlanOperations } from './model'
 import { fieldLabel } from './operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from './plan-store'
-import { bySeverity, planWarningLabels, planWarningViews } from './plan-warnings'
+import { bySeverity, planWarningCount, planWarningLabels, planWarningViews } from './plan-warnings'
 import { usePlanDismissal } from './usePlanDismissal'
 import styles from './Plan.module.css'
 import { useChosenPlan, usePlanSelection } from './usePlan'
@@ -42,8 +42,8 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
   const inDesign = useShowInDesign(doc, plan)
   if (plan === undefined) return null
   const warnings = data?.warnings ?? []
-  const errors = warnings.filter(isError).length
-  const hard = warnings.filter(isWarning).length
+  // DF803: the cards of the list it opens, not the findings
+  const { errors, warnings: hard, notes } = planWarningCount(warnings, plan, doc.unitSystem)
   return (
     <>
       <span className={styles['statusSlot']} aria-live="polite">
@@ -87,9 +87,13 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
           {errors > 0 ? (
             <Icon name="error" className={styles['statusIcon']} data-error="" />
           ) : (
-            <Icon name="warning" className={styles['statusIcon']} data-on={hard > 0 || undefined} />
+            <Icon
+              name={hard === 0 && notes > 0 ? 'info' : 'warning'}
+              className={styles['statusIcon']}
+              data-on={hard > 0 || undefined}
+            />
           )}
-          {planMessages.warnings.count(errors, hard)}
+          {planMessages.warnings.count(errors, hard, notes)}
         </button>
       </Popover>
     </>
