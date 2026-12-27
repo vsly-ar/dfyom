@@ -18,7 +18,7 @@ import { libraryMessages } from '../messages/library'
 import { Button, Icon, Info, LabelInfo, Select, StatusChip, Tooltip, TruncatedText } from '../ui'
 import { TOOL_TYPE_ICON } from './toolTypeIcon'
 import { GROUPINGS, groupRows, type Grouping } from './grouping'
-import { quantityOf, quantityText, type WorkholdingDraft } from './form'
+import { formOf, quantityOf, quantityText, type WorkholdingDraft } from './form'
 import {
   asWorkholding,
   detailsText,
@@ -159,10 +159,10 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
   return [
     nameCol,
     {
-      key: 'shape',
-      label: w.columns.shape,
-      text: (i) => (i.kind === 'stock' ? w.shapes[i.shape] : ''),
-      sort: (i) => (i.kind === 'stock' ? i.shape : ''),
+      key: 'form',
+      label: w.columns.form,
+      text: (i) => (i.kind === 'stock' ? formText(i) : ''),
+      sort: (i) => (i.kind === 'stock' ? formText(i) : ''),
     },
     {
       key: 'size',
@@ -180,8 +180,12 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
   ]
 }
 
+/** A stock's form as the list shows it: the picked one, else the suggested one (DF1531). */
+const formText = (i: LibraryItemApiDTO & { kind: 'stock' }): string =>
+  libraryMessages.stock.forms[formOf(i)]
+
 /**
- * Items matching the search (name, notes and a tool type's aliases such as "V-bit",
+ * Items matching the search (name, notes, a stock's form and a tool type's aliases such as "V-bit",
  * case-insensitive) and the type filter.
  */
 export function filterItems(
@@ -198,6 +202,7 @@ export function filterItems(
       (q === '' ||
         i.name.toLocaleLowerCase().includes(q) ||
         (i.notes ?? '').toLocaleLowerCase().includes(q) ||
+        (i.kind === 'stock' && formText(i).toLocaleLowerCase().includes(q)) ||
         (i.kind === 'tool' &&
           q.length >= 2 &&
           (libraryMessages.tool.typeAliases[i.type] ?? []).some((a) => a.startsWith(q)))),

@@ -134,7 +134,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'project.bind',
     summary:
-      'Bind this session to an open project for the project tools. project.open, project.create and project.recovery.resolve bind automatically.',
+      'Bind this session to an open project for the project tools. project.open, .create and .recovery.resolve bind automatically.',
     args: z.object({ key: KeyArg }),
     result: z.object({ key: z.string(), revision: z.number().int() }),
     // changes which project the session's tools act on: not read-only

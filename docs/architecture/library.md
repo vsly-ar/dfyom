@@ -26,6 +26,7 @@ v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so roun
 | `length` (X)     | length               | yes  | > 0         | Stock solid; facing region; profile and drilling must lie inside.                                                          |
 | `width` (Y)      | length               | yes  | > 0         | As above.                                                                                                                  |
 | `thickness` (Z)  | length               | yes  | > 0         | Facing amount, through-cut depth for profile and drilling. Its tolerance is the real stock variation.                      |
+| `form`           | `StockForm` enum     | no   | –           | What the piece is called: finding, grouping, names ([Form](#form-df1531)).                                                 |
 | `flatness`       | `StockFlatness` enum | no   | –           | How flat its raw top and bottom are, mm ([Flatness](#flatness-df1132)).                                                    |
 | `material.name`  | string               | yes  | 1–120 chars | Shown to the user ("6061-T6", "birch plywood").                                                                            |
 | `material.class` | `MaterialClass` enum | yes  | –           | Key for feeds-and-speeds presets and DFM hints. Users cannot add classes.                                                  |
@@ -47,6 +48,24 @@ v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so roun
 - **The same plate:** a change of the flatness alone keeps the part's cut marks of every run ([cut-state.md](../modes/cut-state.md#run-marks-remember-every-run-df249)), its library link and its date. It is no part of a toolpath's input, so no toolpath goes stale; the plan takes it on Apply like any change of the stock.
 - **The piece's own value wins:** a part's flatness was measured on its piece, so it does not count as "library changed" and "Update from library" keeps it. A part without one takes the library stock's.
 - **Not remembered** for the next new part (`lastStock`): it was measured on that piece.
+
+### Form (DF1531)
+
+`form` says what the piece is called: `sheet`, `plate`, `flatBar`, `strip`, `block` or `offcut`. It is a **label for finding, grouping and naming** in the library and cuts nothing differently; `shape` stays the solid that is cut.
+
+- **Absent: suggested from the sizes** (`suggestedForm`), so every stock has one and it follows the sizes until the user picks. With the sizes sorted a ≥ b ≥ c, the first that fits:
+
+| Suggested | When                                                                          |
+| --------- | ----------------------------------------------------------------------------- |
+| Block     | c is more than half of b                                                      |
+| Strip     | a is 4 × b or more, and c is under 3 mm or the material is wood or sheet good |
+| Flat bar  | a is 4 × b or more                                                            |
+| Sheet     | c is under 6 mm or the material is sheet good                                 |
+| Plate     | otherwise                                                                     |
+
+- **Offcut** is never suggested: no size tells it.
+- **Only in the library.** A project's copy leaves it out (`copiedValues`, as a device's `default` flag), so another form makes no copy "library changed", no plan or toolpath out of date, and no cut mark is lost. `design.part.add` and `design.part.update` take a library stock's values with it and do not keep it.
+- **Round bar** is no form yet: it needs its own `shape` ([proposal](../plans/proposal-stock-shapes.md)).
 
 ### Stock variants (DF13)
 

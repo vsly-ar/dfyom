@@ -3,9 +3,10 @@
 // Doc: docs/conventions/ui-library-window.md#grouping
 import { MATERIAL_CLASSES, type LibraryTabKind } from '../../../core/library/item'
 import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
+import { STOCK_FORMS } from '../../../core/library/stock.dto'
 import { TOOL_TYPES } from '../../../core/library/tool.dto'
 import { libraryMessages } from '../messages/library'
-import { quantityOf, quantityText } from './form'
+import { formOf, quantityOf, quantityText } from './form'
 
 const w = libraryMessages.window
 
@@ -15,7 +16,7 @@ export type Grouping = keyof typeof w.groupings
 export const GROUPINGS: Readonly<Record<LibraryTabKind, readonly Grouping[]>> = {
   machine: [],
   tool: ['type', 'shankDiameter'],
-  stock: ['materialClass'],
+  stock: ['form', 'materialClass'],
   workholding: [],
 }
 
@@ -35,6 +36,8 @@ const lengthKey = (mm: number): number => Math.round(mm * 1000)
 
 /** The group of one item: its key and its place among the groups. */
 function placeOf(i: LibraryItemApiDTO, by: Grouping): { key: string; order: number } {
+  if (i.kind === 'stock' && by === 'form')
+    return { key: formOf(i), order: STOCK_FORMS.indexOf(formOf(i)) }
   if (i.kind === 'stock')
     return { key: i.material.class, order: MATERIAL_CLASSES.indexOf(i.material.class) }
   if (i.kind !== 'tool') return { key: '', order: 0 }
@@ -46,6 +49,7 @@ function placeOf(i: LibraryItemApiDTO, by: Grouping): { key: string; order: numb
 
 function labelOf(rows: readonly LibraryItemApiDTO[], by: Grouping): string {
   const first = rows[0]
+  if (first?.kind === 'stock' && by === 'form') return libraryMessages.stock.forms[formOf(first)]
   if (first?.kind === 'stock') return libraryMessages.classes[first.material.class]
   if (first?.kind !== 'tool') return ''
   if (by === 'type') return libraryMessages.tool.types[first.type]

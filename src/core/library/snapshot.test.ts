@@ -70,6 +70,15 @@ describe('snapshot', () => {
     })
   })
 
+  it('leaves the form out: another label is no change of the library (DF1531)', () => {
+    const s = expectOk(takeSnapshot(item({ ...stockValues(), form: 'plate' }), 'snap-1', T1))
+    expect(s.toDTO().values).not.toHaveProperty('form')
+    for (const form of [undefined, 'offcut'])
+      expect(snapshotStatus(s, found(item({ ...stockValues(), ...(form && { form }) }, 2)))).toBe(
+        'current',
+      )
+  })
+
   it('status: libraryChanged on any value difference (deep compare)', () => {
     const s = expectOk(takeSnapshot(item(), 'snap-1', T1))
     const notes = item({ ...stockValues(), notes: 'moved' })

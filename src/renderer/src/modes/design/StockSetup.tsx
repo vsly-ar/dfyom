@@ -403,7 +403,11 @@ export function StockSetup({
         ? await call('library.stock.update', {
             id: item.id,
             revision: item.revision,
-            values: blockValues(item.name, item.notes),
+            // DF1531: the form is the item's; the dialog does not show it
+            values: {
+              ...blockValues(item.name, item.notes),
+              ...(item.form === undefined ? {} : { form: item.form }),
+            },
             units,
           })
         : await call('library.stock.add', {

@@ -338,6 +338,34 @@ describe('design mode', () => {
     expect(d.doc.snapshots[part.stock]!.libraryItemId).toBe(variant.id)
   })
 
+  it('Save to library › Update keeps the item’s form (DF1531)', async () => {
+    const ui = { kind: 'ui', id: 'test' } as const
+    const values = {
+      name: 'Rest 5083',
+      shape: 'block',
+      form: 'offcut',
+      length: '300',
+      width: '200',
+      thickness: '10',
+      material: { name: '5083', class: 'aluminum' },
+    }
+    const { user, d } = await renderDesign(false, async (d) => {
+      await d.dispatch('library.stock.add', { values }, ui)
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    await user.click(await within(dialog).findByRole('combobox', { name: 'From library' }))
+    await user.click(await screen.findByRole('option', { name: 'Rest 5083' }))
+    await retype(user, within(dialog).getByRole('combobox', { name: 'Width (Y)' }), '120{Enter}')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to library' }))
+    const ask = await screen.findByRole('dialog', { name: 'Save to library' })
+    await user.click(within(ask).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() =>
+      expect(expectOk(d.query('library.stock.list', {}, ui)).value).toMatchObject({
+        items: [{ width: { source: '120' }, form: 'offcut' }],
+      }),
+    )
+  })
+
   it('closes the Stock dialog it opened by itself when an agent creates the part', async () => {
     const { d } = await renderDesign(false)
     const dialog = await screen.findByRole('dialog', { name: 'Stock' })

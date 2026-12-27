@@ -2282,6 +2282,9 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
   .strict()
   .describe('Values that change; the rest are kept from the current stock')
 
+/** DF1531: a form alone, which the part's copy does not keep: nothing changes. */
+const onlyForm = (stock: object): boolean => Object.keys(stock).every((k) => k === 'form')
+
 /** DF1132: whether two stocks' values differ in the flatness and nothing else. */
 function onlyFlatnessDiffers(a: ItemValuesDTO, b: ItemValuesDTO): boolean {
   if (a.kind !== 'stock' || b.kind !== 'stock' || a.flatness === b.flatness) return false
@@ -2651,7 +2654,7 @@ const partUpdate = defineCommand({
       const samePlate =
         args.stock !== undefined &&
         prev !== undefined &&
-        onlyFlatnessDiffers(prev.values, taken.values)
+        (onlyFlatnessDiffers(prev.values, taken.values) || onlyForm(args.stock))
       const next = samePlate ? ({ ...prev, values: taken.values } as SnapshotDTO) : taken
       if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values)) {
         draft.snapshots[target.stock] = next
