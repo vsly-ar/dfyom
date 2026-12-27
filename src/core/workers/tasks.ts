@@ -11,6 +11,12 @@ import {
   type LevelOptions,
   type MeshLevels,
 } from '../design/mesh-levels'
+import {
+  meshPlanes,
+  MeshPlanesSchema,
+  type MeshPlane,
+  type PlaneOptions,
+} from '../design/mesh-planes'
 import { meshSlabs, MeshSlabsSchema, type MeshSlab } from '../design/mesh-slabs'
 import {
   overcutsOf,
@@ -450,6 +456,36 @@ export const referenceLevels: WorkerTask<LevelsInput, MeshLevels> = {
     const read = await referencePositions(path, triangles, ctl, 'reference.levels')
     if (read.isErr()) return read
     return meshLevels(read.unwrap(), matrix, options, ctl.steps)
+  },
+}
+
+export interface PlanesInput {
+  readonly path: string
+  readonly triangles: number
+  /** Column-major 4 × 4: source units → the face frame (mm), the face at w = 0. */
+  readonly matrix: readonly number[]
+  readonly options: PlaneOptions
+}
+
+/** The flat tilted faces of a stored reference seen from a face (DIR8, `meshPlanes`). */
+export const referencePlanes: WorkerTask<PlanesInput, readonly MeshPlane[]> = {
+  name: 'reference.planes',
+  lane: 'geometry',
+  input: StlReadSchema.extend({
+    matrix: z.array(z.number()).length(16),
+    options: z.object({
+      minArea: z.number().nonnegative(),
+      limit: z.number().int().positive(),
+      fit: z.object({ tolerance: z.number().positive(), cornerAngle: z.number().positive() }),
+      triangle: z.number().int().nonnegative().optional(),
+    }),
+  }),
+  output: MeshPlanesSchema,
+  timeoutMs: 120_000,
+  async run({ path, triangles, matrix, options }, ctl) {
+    const read = await referencePositions(path, triangles, ctl, 'reference.planes')
+    if (read.isErr()) return read
+    return meshPlanes(read.unwrap(), matrix, options, ctl.steps)
   },
 }
 
@@ -1200,6 +1236,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   stlMesh,
   referenceSection,
   referenceLevels,
+  referencePlanes,
   referenceSlabs,
   referenceOvercuts,
   referenceHoles,

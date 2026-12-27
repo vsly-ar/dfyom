@@ -6,7 +6,7 @@ import { useUi } from '../../shell/ShellContext'
 import type { PartEvaluationEntry } from '../../state/evaluations'
 import type { DesignMulti } from '../../state/ui-store'
 import { usePartView, useStepPicture, type StepPicture } from '../part-step'
-import { designStep, edgeStep, pickedFor, type DesignStep } from './design-step'
+import { designStep, edgeStep, laterEdgeStep, pickedFor, type DesignStep } from './design-step'
 import type { DesignPart } from './model'
 
 export interface DesignStepScene {
@@ -53,6 +53,24 @@ export function useFilterEdges(
   const on = useUi((s) => s.edgeSelection !== null && s.pick === null)
   const step = useMemo(() => (on && part !== undefined ? edgeStep(part) : undefined), [on, part])
   return useStepPicture('part', part?.dto.id, evaluation, step, paused)?.edges
+}
+
+/**
+ * UXD-07: the edges of what comes after the edge break being picked for, at the end of the design;
+ * undefined without any, or until they are read.
+ */
+export function useLaterEdges(
+  part: DesignPart | undefined,
+  evaluation: PartEvaluationEntry | undefined,
+  item: string | undefined,
+  paused = false,
+  asker: 'later' | 'inspectorLater' = 'later',
+): StepEdges | undefined {
+  const step = useMemo(
+    () => (part === undefined || item === undefined ? undefined : laterEdgeStep(part, item)),
+    [part, item],
+  )
+  return useStepPicture('part', part?.dto.id, evaluation, step, paused, asker)?.edges
 }
 
 /**

@@ -44,6 +44,8 @@ A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel s
 
 **Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Edges on every face can be picked: an edge cut from below (a through outline's bottom) is bevelled from the bottom setup. The view shows the part as it is when the chamfer comes, before later operations, and each edge where it really is: on a lower floor, along a slope, or where a hole comes out at the other side. An edge another chamfer already breaks shows its name and cannot be picked.
 
+An edge of an operation further down the list, often the part's outline, can be picked too. Its name says "moves Chamfer 1 below": the click also moves the chamfer below that operation, because an edge has to be cut before it is bevelled. A chamfer in the source of a [[clones]] stays there, so such an edge is dimmed.
+
 A dimmed edge says why when you point at it. "45° · V-bit up to 81°" is an edge too steep for this chamfer's V-bit: set an **Angle** no wider than that. "No wall for a V-bit" is where two faces meet at a slope. "Near side only" is the far edge of a blind cut that opens into another one.
 
 The **Edges** list shows how much of the edge each entry bevels. **Esc** or **Pick edges** again finishes.

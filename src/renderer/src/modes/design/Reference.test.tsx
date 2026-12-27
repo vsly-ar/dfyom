@@ -14,7 +14,7 @@ import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/j
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import type { FittedLoop } from '../../../../core/design/reference-section'
 import { Quantity } from '../../../../core/quantity/quantity'
-import { binaryStl, boxSoup } from '../../../../core/design/stl.testing'
+import { binaryStl, boxSoup, heightFieldSoup } from '../../../../core/design/stl.testing'
 import { assetPathOf, type AssetRef } from '../../../../core/project/assets'
 import type { ProjectSession } from '../../../../core/project/storage'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
@@ -38,13 +38,24 @@ vi.mock('../../viewport/Scene', () => ({
 const BOX = '/models/box.stl'
 /** A 20 × 10 × 5 mm box: read as mm on a 100 × 60 × 20 stock. */
 const BOX_STL = binaryStl(boxSoup(20, 10, 5))
+const RAMP = '/models/ramp.stl'
+/** 100 × 60 × 20: from x 20 to x 80 a slope of 10°, 3 mm below the top at its high end. */
+const RAMP_STL = binaryStl(
+  heightFieldSoup([0, 20, 20.001, 80, 80.001, 100], [0, 60], (x) =>
+    x < 20.0005 || x > 80.0005 ? 20 : 17 - (x - 20) * Math.tan(Math.PI / 18),
+  ),
+)
+/** Two triangles a cell on top, two below: the first of the slope's, and of the level top's. */
+const RAMP_SLOPE = 8
+const RAMP_TOP = 0
 const BIG = '/models/big.stl'
 const BIG_STL = binaryStl(boxSoup(40, 20, 10))
 
+/** Assets are named by their content: no two files of this suite share a name. */
+let n = 0
 /** A session that copies the "user's" files into an in-memory work folder (asset store). */
 function fakeProject(sources: Record<string, Uint8Array>) {
   const files = new Map<string, Uint8Array>()
-  let n = 0
   const session = {
     importAsset(source: string) {
       const bytes = sources[source]
@@ -77,7 +88,7 @@ const region2d = loadRegion2dSync(
 const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
 /** The commands a bridge got (the Levels and Section rows read through queries meanwhile). */
 const commandsOf = (bridge: { calls: readonly { name: string }[] }) =>
-  bridge.calls.filter((c) => !/\.(find|list|get)$/.test(c.name))
+  bridge.calls.filter((c) => !/\.(find|face|list|get)$/.test(c.name))
 const viewport = () => screen.getByRole('region', { name: '3D viewport' })
 const field = (label: string) => within(inspector()).getByLabelText(label, { selector: 'input' })
 const fitRegion = () => within(inspector()).getByRole('region', { name: 'Fit to stock' })
@@ -104,7 +115,7 @@ async function openPanel(): Promise<void> {
 
 async function renderReference() {
   const bridge = createFakeBridge()
-  const p = fakeProject({ [BOX]: BOX_STL, [BIG]: BIG_STL })
+  const p = fakeProject({ [BOX]: BOX_STL, [BIG]: BIG_STL, [RAMP]: RAMP_STL })
   const d = await designDispatcher('Bracket', 'mm', {
     project: p.session,
     workers: p.workers,
@@ -141,13 +152,13 @@ async function renderReference() {
   const refs = () => Object.values(d.doc.references) as ReferenceDTO[]
   const ui = () => shell.ui.getState()
   /** Opens the panel (unless open) and imports BOX; the panel shows it. */
-  const importBox = async () => {
-    bridge.setFileChoice({ reference: BOX })
+  const importBox = async (file = BOX) => {
+    bridge.setFileChoice({ reference: file })
     await openPanel()
     await r.user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
     await waitFor(() =>
       expect(
-        within(inspector()).getByText('box', { selector: '[data-truncated-text]' }),
+        within(inspector()).getByText(/^(box|ramp)$/, { selector: '[data-truncated-text]' }),
       ).toBeVisible(),
     )
   }
@@ -573,6 +584,57 @@ describe('reference model UI', () => {
 
     await pressToggle()
     await waitFor(() => expect(ui().referenceOverlay).toBeNull())
+  })
+
+  it('Slopes: a picked face says what it is; Add sloped pocket is one undo step on its own plane (UXD-03)', async () => {
+    const { user, bridge, d, ui, importBox } = await renderReference()
+    await importBox(RAMP)
+    const slopes = () => within(inspector()).getByRole('region', { name: 'Slopes' })
+    const pickFace = async (triangle: number) => {
+      const button = within(slopes()).getByRole('button', { name: 'Pick a face' })
+      await user.click(button)
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      act(() => ui().referenceOverlay!.facePick!.onPick(triangle))
+      expect(button).toHaveAttribute('aria-pressed', 'false')
+      expect(ui().referenceOverlay).toMatchObject({ pickedTriangle: triangle })
+      expect(ui().referenceOverlay!.facePick).toBeUndefined()
+    }
+    // stopped without a face
+    await user.click(within(slopes()).getByRole('button', { name: 'Pick a face' }))
+    act(() => ui().referenceOverlay!.facePick!.onCancel())
+    expect(ui().referenceOverlay!.facePick).toBeUndefined()
+
+    // a level face: the reason, nothing to add
+    await pickFace(RAMP_TOP)
+    expect(await within(slopes()).findByText('Level')).toBeVisible()
+    expect(within(slopes()).queryByRole('button', { name: 'Add sloped pocket' })).toBeNull()
+
+    await pickFace(RAMP_SLOPE)
+    const add = await within(slopes()).findByRole('button', { name: 'Add sloped pocket' })
+    expect(within(slopes()).getByText(/^10° from top · 3 mm to 13\.58 mm deep$/)).toBeVisible()
+    await expectNoAxeViolations()
+    const before = commandsOf(bridge).length
+    await user.click(add)
+    expect(await within(slopes()).findByText('Sloped pocket added')).toBeVisible()
+    expect(
+      commandsOf(bridge)
+        .slice(before)
+        .map((c) => c.name),
+    ).toEqual(['design.shape.import', 'design.plane.set', 'design.pocket.add'])
+    const part = () => Object.values(d.doc.parts)[0]!
+    expect(Object.values(part().operations)).toHaveLength(1)
+    // the plane it made is found again, so only the pocket is offered
+    expect(await within(slopes()).findByText(/^On /)).toBeVisible()
+    expect(within(slopes()).queryByRole('button', { name: 'Add plane' })).toBeNull()
+
+    // one undo takes the pocket, the shape and the plane away
+    await act(async () => {
+      await d.dispatch('history.undo', {}, { kind: 'ui', id: 'test' })
+    })
+    expect(Object.values(part().operations)).toHaveLength(0)
+    await user.click(await within(slopes()).findByRole('button', { name: 'Add plane' }))
+    expect(await within(slopes()).findByText('Plane added')).toBeVisible()
+    expect(Object.values(part().operations)).toHaveLength(0)
   })
 
   it('Holes list: groups with their pattern, rings on the ghost, Add as Bolt hole / Drilling is one undo step (DF60 P3)', async () => {

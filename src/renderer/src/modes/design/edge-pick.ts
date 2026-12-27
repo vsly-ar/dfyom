@@ -59,6 +59,7 @@ import {
   type RunAt,
   type RunLike,
 } from './edge-runs'
+import { laterOperations } from './feature-view'
 import { disabledOf, itemName, quantityOf, type DesignPart } from './model'
 import {
   bottomEdgeLoops,
@@ -127,6 +128,8 @@ export interface PickCandidate extends EdgeCandidate {
   readonly owner?: string | undefined
   /** EB3d: a cut loop's single side (`PickLoop.narrow`). */
   readonly narrow?: boolean | undefined
+  /** UXD-07: its operation comes after the edge break, which a click moves below it. */
+  readonly moves?: boolean | undefined
 }
 
 const keyOf = (c: Omit<EdgeCandidate, 'key' | 'loopCount'>): string =>
@@ -615,7 +618,8 @@ function countByCanon(list: readonly Keyed[]): Map<string, number> {
 /**
  * The loops Pick edges offers for edge break `feature`: every chamfer edge of the part (not its
  * own chamfers, not an item that is off) and every surviving stock outline side, with its state.
- * While it has targets, loops on another face are dimmed (EBQ2); with none, every face's are free
+ * An edge of a later operation is offered where the end of the design has it: a click moves the edge
+ * break below that operation (UXD-07). While it has targets, loops on another face are dimmed (EBQ2); with none, every face's are free
  * and the first pick sets the face. A loop whose click picks a Clones source with its copies says
  * so on its chip ("· all 4").
  */
@@ -624,13 +628,27 @@ export function pickCandidates(
   feature: FeatureDTO,
   port: Region2dPort | undefined,
   edges?: StepEdges,
+  /** UXD-07: the edges at the end of the design, where those of later operations are. */
+  laterEdges?: StepEdges,
 ): PickCandidate[] {
   const targets = targetsOf(feature)
   const face = feature.on ?? STOCK_TOP
   const fillet = formOf(feature) === 'fillet'
   const real =
     edges === undefined ? undefined : { edges, angle: fillet ? undefined : angleOf(feature) }
-  const list = keyed(part, partLoops(part, port, real !== undefined, feature.id), port, real)
+  const loops = partLoops(part, port, real !== undefined, feature.id)
+  const later = laterOperations(part, feature.id)
+  const isLater = (c: { readonly edgeOf: string }) => real !== undefined && later.ids.has(c.edgeOf)
+  const list = keyed(
+    part,
+    loops.filter((c) => !isLater(c)),
+    port,
+    real,
+  ).concat(
+    real === undefined || laterEdges === undefined
+      ? []
+      : keyed(part, loops.filter(isLater), port, { ...real, edges: laterEdges }),
+  )
   const counts = countByCanon(list)
   // DF669: a target covers a loop on the face it is cut from (a through edge's top and bottom
   // loops are two targets)
@@ -647,13 +665,23 @@ export function pickCandidates(
     const picked = targets.some((x) => holds(x, base) || (source !== undefined && holds(x, source)))
     // RE5: no V-bit of its angle reaches it; one picked before stays removable
     if (steep !== undefined && !picked) return { ...base, state: 'dimmed', label: steep }
+    // UXD-07: the edge break has to stand after it; in a Clones' source it cannot
+    const moves = isLater(base) && !picked
+    if (moves && later.clones !== undefined)
+      return {
+        ...base,
+        state: 'dimmed',
+        label: t.pickHeld(base.label, feature.name, later.clones),
+      }
     // a copy that is a target of its own toggles that copy only
     const own = source !== undefined && targets.some((x) => x.edgeOf === base.edgeOf)
     const n = own ? 1 : (counts.get(canon) ?? 1)
+    const label = n > 1 ? t.allCopies(base.label, n) : base.label
     return {
       ...base,
-      label: n > 1 ? t.allCopies(base.label, n) : base.label,
+      label: moves ? t.pickMoves(label, feature.name) : label,
       state: picked ? 'picked' : 'free',
+      ...(moves ? { moves } : {}),
     }
   })
   return [...offered, ...refused(part, offered, real)]
@@ -1101,6 +1129,7 @@ export function offeredEdge(
     return {
       ...(free.side === undefined ? {} : { side: free.side }),
       ...(free.far === undefined ? {} : { far: free.far }),
+      ...(free.moves === true ? { moves: true } : {}),
     }
   return own.length === 0 ? undefined : { refused: own[0]!.label }
 }

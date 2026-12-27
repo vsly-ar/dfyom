@@ -76,8 +76,9 @@ import {
   fitOptions,
   lengthArg,
   referenceHolesOf,
-  BAND_LEVELS,
-  bodyDepths,
+  FACE_REFUSALS,
+  pickedFaceOf,
+  readBody,
   referenceLevelsOf,
   referenceOvercutsOf,
   referenceSlabsOf,
@@ -128,7 +129,8 @@ import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource } from './import-source.dto'
-import { recogniseOperations } from './reference-operations'
+import { lengthText, recogniseOperations } from './reference-operations'
+import { Regions } from './reference-voids'
 import { requirePort } from './shape'
 import {
   extentOfBox,
@@ -148,19 +150,12 @@ import {
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import {
-  DIRECTIONS,
-  faceFrame,
-  faceToFace,
-  oppositeDirection,
-  STOCK_FACE,
-  toPartFrame,
-  type Direction,
-} from '../geometry/face'
+import { DIRECTIONS, faceFrame, STOCK_FACE, toPartFrame, type Direction } from '../geometry/face'
 import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { profileOutlines, shapeOutline } from '../geometry/outline'
+import { PLANE_HINGES } from '../geometry/plane'
 import { flattenRegion } from '../geometry/prism'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 
@@ -392,7 +387,7 @@ interface HoleSizes {
  * `fit.scaleTo` or `sourceUnit`) and the library has a drill or end mill; nothing otherwise, or
  * when the mesh cannot be read (the warning is a hint, never a reason to refuse the edit). The
  * worker keeps the holes per face, so later scale edits read none again.
- * Doc: docs/modes/reference-tools.md#4-scale-and-fit
+ * Doc: docs/modes/reference-tools.md#5-scale-and-fit
  */
 async function holeSizes(
   doc: ProjectDoc,
@@ -1745,7 +1740,7 @@ const OpShapeSchema = z.object({
 })
 const RecognisedSchema = z.object({
   kind: z.enum(['profile', 'pocket', 'hole', 'chamfer', 'facing']),
-  role: z.enum(['outline', 'opening', 'pocket', 'step', 'holes', 'edge', 'facing']),
+  role: z.enum(['outline', 'opening', 'pocket', 'step', 'slope', 'holes', 'edge', 'facing']),
   face: z.string(),
   depth: z
     .number()
@@ -1757,6 +1752,10 @@ const RecognisedSchema = z.object({
     command: z.string(),
     args: z.record(z.string(), z.unknown()).describe('Add partId'),
     from: z.record(z.string(), z.unknown()).optional().describe('design.shape.import from'),
+    plane: z
+      .object({ face: z.string(), hinge: z.enum(PLANE_HINGES), angle: z.string() })
+      .optional()
+      .describe('design.plane.set'),
     also: z.array(z.record(z.string(), z.unknown())).optional(),
     clones: z.object({ rows: z.array(z.record(z.string(), z.unknown())) }).optional(),
   }),
@@ -1792,12 +1791,14 @@ async function recognise(
   },
   where: string,
 ) {
-  const stock = stockSize(l)
   const minArea = args.minArea ?? VOID_MIN_AREA
   const port = requirePort(ctx.services.region2d, where)
   if (port.isErr()) return port
-  const levels = await referenceLevelsOf(ctx, view, { minArea, ...BAND_LEVELS }, where)
-  if (levels.isErr()) return levels
+  const fit = fitOptions({ tolerance: args.tolerance })
+  const rg = new Regions(port.unwrap(), fit.tolerance)
+  const read = await readBody(ctx, view, placement, l, rg, fit, minArea, where)
+  if (read.isErr()) return read
+  const body = read.unwrap()
   const holes = await referenceHolesOf(
     ctx,
     view,
@@ -1812,37 +1813,25 @@ async function recognise(
     // stays with its hole (no pocket makes the cone), its row says that no tool bores it
     .map((g) => ({ ...g, tooWide: tooWideToBore(g.size, makers) }))
     .filter((g) => !g.tooWide || g.size.bottom === 'cone' || g.size.mouth?.type === 'countersink')
-  // DF912: both faces in the part frame's face frames (no shift without a frame)
-  const other = oppositeDirection(view.direction)
-  const [su, sv] = partFaceShift(l, view.direction)
-  const [ou, ov] = partFaceShift(l, other)
-  const opposite = referenceView(ref, placement, stock, other, undefined, [ou, ov])
-  const map = faceToFace(view.direction, other, stock)
-  const fit = fitOptions({ tolerance: args.tolerance })
   return recogniseOperations(
     {
       units: l.units,
       face: view.face,
       opposite: view.opposite,
       thickness: view.extent,
-      body: bodyDepths(view, placement, stock),
-      levels: levels.unwrap().levels,
+      body: body.depths,
+      levels: body.levels,
       holes: groups,
-      toOpposite: (q) => {
-        const framed = su !== 0 || sv !== 0 || ou !== 0 || ov !== 0
-        const p = framed ? ([q[0] + su, q[1] + sv] as const) : q
-        const to: [number, number] = [
-          map.m[0][0] * p[0] + map.m[0][1] * p[1] + map.t[0],
-          map.m[1][0] * p[0] + map.m[1][1] * p[1] + map.t[1],
-        ]
-        return framed ? [to[0] - ou, to[1] - ov] : to
-      },
+      toOpposite: body.toOpposite,
+      slopes: { cut: body.slopes, sides: body.sides, filled: body.filled },
+      directions: { face: view.direction, opposite: body.opposite.direction },
+      planes: l.dto.planes ?? [],
       tolerance: fit.tolerance,
       minArea,
     },
     {
       section: (face, depth) =>
-        fittedSection(ctx, face === 'face' ? view : opposite, depth, fit, where),
+        fittedSection(ctx, face === 'face' ? view : body.opposite, depth, fit, where),
       slabs: (depths) => referenceSlabsOf(ctx, view, depths, where),
       overcuts: (cuts) => referenceOvercutsOf(ctx, view, cuts, where),
       port: port.unwrap(),
@@ -1855,11 +1844,101 @@ export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' |
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
 }
 
+/**
+ * The face of the reference under the pointer as a sloped pocket ("Plane from this face", UXD-03).
+ * Not listed: its `triangle` is what the viewport picked; an agent gets every such face from
+ * `find { kind: 'operations' }`. Doc: docs/modes/reference-tools.md#4-slopes
+ */
+const referenceFace = defineAsyncQuery({
+  name: 'design.reference.face',
+  async: true,
+  listed: false,
+  summary:
+    'The flat face a triangle of the reference lies in, with the sloped pocket that cuts it.',
+  args: z.object({
+    partId: PartIdSchema,
+    referenceId: ReferenceIdSchema.optional(),
+    face: FaceArg.optional(),
+    triangle: z.number().int().nonnegative().describe('In the order of the stored model'),
+  }),
+  result: z.object({
+    referenceId: ReferenceIdSchema,
+    face: z.string().describe('The stock face it is cut from'),
+    tilt: z.number().describe('Degrees from that face'),
+    top: z.number(),
+    bottom: z.number(),
+    area: z.number(),
+    refusal: z.enum(FACE_REFUSALS).optional(),
+    angle: z.number().optional().describe('Of the plane, degrees'),
+    operation: RecognisedSchema.optional().describe('As find operations; from the stock face'),
+  }),
+  async run(doc, args, ctx) {
+    const where = 'design.reference.face'
+    const loaded = loadPart(doc, args.partId, where)
+    if (loaded.isErr()) return loaded
+    const l = loaded.unwrap()
+    const found = targetReference(doc, args.partId, args.referenceId, where)
+    if (found.isErr()) return found
+    const ref = found.unwrap()
+    const face = resolveFace(doc, args.partId, args.face, ['face'], where)
+    if (face.isErr()) return face
+    const p = placementOf(ref, where)
+    if (p.isErr()) return p
+    const { direction } = face.unwrap()
+    const view = referenceView(
+      ref,
+      p.unwrap(),
+      stockSize(l),
+      direction,
+      undefined,
+      partFaceShift(l, direction),
+    )
+    const len = (mm: number) => lengthText(mm, l.units)
+    const r = await pickedFaceOf(ctx, view, p.unwrap(), l, args.triangle, len, where)
+    if (r.isErr()) return r
+    const { plane, refusal, slope } = r.unwrap()
+    const [top, bottom] = [r3(plane.top), r3(plane.bottom)]
+    const base = {
+      referenceId: ref.id,
+      face: r.unwrap().face,
+      tilt: r3(plane.tilt),
+      top,
+      bottom,
+      area: r3(plane.area),
+    }
+    if (slope === undefined) return Ok({ ...base, ...(refusal === undefined ? {} : { refusal }) })
+    const { cutter, angle, args: pocket, from, plane: made } = slope.suggestion
+    const depth = Math.max(0, r3(cutter.depth))
+    const { min, max } = slope.row.bounds
+    return Ok({
+      ...base,
+      angle,
+      operation: {
+        kind: 'pocket' as const,
+        role: 'slope' as const,
+        face: base.face,
+        depth,
+        shape: {
+          bounds: [min, max].map((q) => q.map(r3)) as [[number, number], [number, number]],
+          area: base.area,
+          ...slope.corners,
+        },
+        suggest: {
+          command: 'design.pocket.add',
+          args: { ...pocket, on: base.face, depth: len(depth) },
+          from,
+          ...(made === undefined ? {} : { plane: made }),
+        },
+      },
+    })
+  },
+})
+
 const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
   summary:
-    'Read the reference from a stock face (face frame, mm): levels (flat floors, both sides), section (fitted loops at a depth, corner radii), holes (grouped, args to send) or operations (suggested; not 2.5D).',
+    'Read the reference from a stock face (face frame, mm): levels (flat floors, both sides), section (fitted loops at a depth, corner radii), holes (grouped, args to send) or operations (suggested).',
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
@@ -1893,7 +1972,7 @@ const referenceFind = defineAsyncQuery({
       .array(RecognisedSchema)
       .optional()
       .describe(
-        'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $op:n = row n’s operation id',
+        'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $plane = the planeId of suggest.plane (design.plane.set, once per equal plane), $op:n = row n’s operation id',
       ),
     findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
     coverage: z
@@ -2578,4 +2657,8 @@ export const REFERENCE_COMMANDS: readonly AnyCommand[] = [
   referenceCompare,
 ]
 
-export const REFERENCE_QUERIES: readonly AnyQueryDef[] = [referenceList, referenceFind]
+export const REFERENCE_QUERIES: readonly AnyQueryDef[] = [
+  referenceList,
+  referenceFind,
+  referenceFace,
+]

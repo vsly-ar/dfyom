@@ -26,14 +26,15 @@ So every geometry kernel this doc needs is already a core port; what is missing 
 
 ## Scope
 
-Four tools, each for the UI and agents through one command layer ([commands.md](../architecture/commands.md)):
+Five tools, each for the UI and agents through one command layer ([commands.md](../architecture/commands.md)):
 
 1. [**Section and levels**](#1-section-and-levels): cut the reference at a depth on a stock face and get closed loops as fitted shapes with their corner radii; list the flat levels seen from a face and from the opposite one.
 2. [**Features (holes)**](#2-features-holes): detect cylindrical holes and offer them as Drilling or Bolt hole suggestions.
 3. [**Compare**](#3-compare): deviation between the evaluated design and the reference, as compact regions for agents and a colour overlay in the viewport.
-4. [**Scale and fit**](#4-scale-and-fit): what is left after DF5's fit (result fields, the small-feature check).
+4. [**Slopes**](#4-slopes): flat tilted faces with their plane and region (DIR8).
+5. [**Scale and fit**](#5-scale-and-fit): what is left after DF5's fit (result fields, the small-feature check).
 
-The [reference-only rule](reference-model.md#rule-reference-only) stands for all four: results are read-outs; a shape, depth or hole taken from them is an ordinary literal that never follows the mesh, and no check reads the reference.
+The [reference-only rule](reference-model.md#rule-reference-only) stands for all five: results are read-outs; a shape, depth or hole taken from them is an ordinary literal that never follows the mesh, and no check reads the reference.
 
 ## Decisions
 
@@ -236,7 +237,35 @@ One boolean piece can hold several deviations that hang together by a film under
 - **Regions list** under the toggle: kind, max deviation, operation; choosing one frames the camera on it and selects its operation. The viewport's text summary reads the stats ("Compare: 2 regions over 0.1 mm, worst 0.42 mm missing at pocket3").
 - While the overlay is on, it re-runs after each finished evaluation (debounced, the previous job cancelled); off, nothing runs. The per-vertex distances come with the job's result to the window only (not to agents: RT-G). (As built: through a separate window-only request after the job, [§ Implementation (P5)](#implementation-p5).)
 
-## 4. Scale and fit
+## 4. Slopes
+
+The flat tilted faces seen from a stock face (DIR8; `meshPlanes`, `src/core/design/mesh-planes.ts`): plane, tilt, depth range, and the region on the face. [Recognition](import.md#slopes) cuts them as sloped pockets.
+
+A face that cannot be cut from the stock face as a sloped floor carries the reason (`PlaneRefusal`), the first that applies:
+
+| Reason    | When                                                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `level`   | Tilted less than 0.5°: a [level](#levels)                                                                                                                      |
+| `upright` | Within 0.5° of a wall                                                                                                                                          |
+| `away`    | It faces away: read it from the opposite face                                                                                                                  |
+| `open`    | Over 2 % of its edge has no neighbour (a hole in the mesh), so what goes on there is not known                                                                 |
+| `curved`  | One facet of a curved surface: three neighbours in a row turn the same way, each by up to 31°, alike in width (within 3 ×; a level or upright one within 15 %) |
+| `steep`   | Over 80° from the face                                                                                                                                         |
+| `covered` | Material stands over more than 1 % of it                                                                                                                       |
+| `askew`   | It falls towards no edge of the stock: the nearest user plane misses it by over 0.02 mm somewhere (SL5)                                                        |
+
+`curved` goes by neighbours because a facet is as flat as any plane. Its price: a real part with three flat faces in a row that bend the same way by under 31° each and are alike in width (a hand-made facet pattern) is taken for a curve. A curve in fewer than 12 facets per turn is taken for planes.
+
+### Plane from this face
+
+The Reference panel's **Slopes** group (UXD-03; [ui.md § Reference tools](../conventions/ui.md#reference-tools-df60)): the user picks a face on the ghost and adds its sloped pocket, or only its plane, without working out an angle or a depth.
+
+- **Query** `design.reference.face { partId, referenceId?, face?, triangle }` (`pickedFaceOf`): the face the picked triangle lies in, by the same finder and with the same [slope reading](import.md#slopes) as recognition, so both give the same plane, shape and depth. `triangle` counts in the order of the stored model, which is the ghost's. Not in `tools/list`: an agent has no pointer, and `find { kind: 'operations' }` gives it every such face.
+- **Face:** read from "Read from", or from the opposite face when it looks that way.
+- **Answer:** tilt, depth range, area, and `operation`, a row as `find operations` gives it, sent the same way (`recreateOperations`: plane, shape, pocket, one undo step). It is always cut from the stock face, never from a floor of the design, so it is right whatever the design has already; a plane the part has that fits is used again.
+- **Refused** with the reasons above, and with `chamfer` (part of an edge chamfer), `groove` (the wall of a groove with a round foot) or `small` (under 1 mm²): what recognition leaves out as well.
+
+## 5. Scale and fit
 
 DF5's fit already does what the agent needed (`fit: { scaleTo, margin, anchor, z }`, [§ Fit to stock](reference-model.md#fit-to-stock)); the manual work in the test was rescaling its own slices, which [section → shape](#section-to-shape) removes since it reads the placed reference. Left to add:
 
@@ -311,7 +340,7 @@ Implemented 2026-11-24 (hardening DF60 P2, agent API only); code points back her
 Implemented 2026-11-24 (hardening DF60 P3); code points back here.
 
 - **Core:** `mesh-holes.ts` (`meshHoles` on a face-frame matrix, `holeGroups`, `holeSuggestion`, `csAngle`, `fastenerFor`), as [§ 2](#2-features-holes) describes; `circleOf` is split out of `fit-polyline.ts` and `nestingRoles` out of `reference-section.ts` so the slices use the same circle test and nesting as the section. The worker task `reference.holes` (geometry lane) caches the holes per matrix and options beside the kept mesh.
-- **`design.reference.find { kind: 'holes', maxDiameter? }`** returns `groups` (size, holes, pattern, `suggest`, `note: 'noTool'` with `smallestTool`, a `message`; `wcs` with `frame: 'setup'`) and `holeCount`; `limit` counts holes (default 64). `reference.featureBelowTool` on `design.reference.update` ([§ 4](#4-scale-and-fit)).
+- **`design.reference.find { kind: 'holes', maxDiameter? }`** returns `groups` (size, holes, pattern, `suggest`, `note: 'noTool'` with `smallestTool`, a `message`; `wcs` with `frame: 'setup'`) and `holeCount`; `limit` counts holes (default 64). `reference.featureBelowTool` on `design.reference.update` ([§ 4](#5-scale-and-fit)).
 - **UI** ([ui.md § Reference tools](../conventions/ui.md#reference-tools-df60)): a Holes section under Section, one row per group ("4 × Ø 2.45 mm countersunk Ø 4.86 mm 83°, 3.94 mm deep, grid 2 × 2"), a "No tool under Ø …" chip, and "Add as Bolt hole" / "Add as Drilling" with the group's icon. A click sends the suggestion: a pattern as its first hole and `design.clones.add` (source `featureId` or the drillings' `operationIds`), a list as one command per hole; all with one gesture id, so one undo step. A group whose mouth is below the face (`belowFace`) has the button disabled with the reason beside it. The holes are drawn on the ghost as `--vp-selected` rings at their mouths (`holes` in `referenceOverlay`); the viewport's text summary counts them.
 - **Decisions while building:** the countersink angle is the median slope of the tilted facets and the suggestion snaps it to 82°/90°/100°/120° within 2° (the enclosure's measures 82.85°, so `82°`; that is the STL's own cone, [§ Countersink angle (DF60 follow-up)](#countersink-angle-df60-follow-up)); the row shows the measured angle rounded. A blind hole that ends in a void (the enclosure's foot holes stop 0.24 mm under the cavity floor) reads as `flat`. Setup faces joined the panel's face picker in P5's change ([§ Implementation (P5)](#implementation-p5)).
 - Budget: 110 210 → 110 461 characters (+ 0.25 K, no new tool; [llm-api.md § Implementation](../architecture/llm-api.md#implementation-task-310)).

@@ -76,7 +76,7 @@ import { moveAfterIndex, ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { offeredEdge, pickCandidates } from './edge-pick'
-import { useInspectorEdges } from './useDesignStep'
+import { useInspectorEdges, useLaterEdges } from './useDesignStep'
 import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import {
@@ -164,13 +164,14 @@ export function EdgeBreakInspector({
   }
   // DF1272: Add edge offers what Pick edges does; undefined until the part's edges are read
   const edges = useInspectorEdges(part, evaluation, feature.id)?.edges
+  const later = useLaterEdges(part, evaluation, feature.id, false, 'inspectorLater')
   const candidates = useMemo(() => {
     if (edges === undefined) return undefined
-    const list = pickCandidates(part, feature, port, edges)
+    const list = pickCandidates(part, feature, port, edges, later)
     return edgeCandidates(part.dto, feature, units, (edgeOf, face) =>
       offeredEdge(list, edgeOf, face),
     )
-  }, [part, feature, port, units, edges])
+  }, [part, feature, port, units, edges, later])
   const edgeOps = targets.flatMap((x) => part.dto.operations.filter((o) => o.id === x.edgeOf))
   const general = edgeOps.some(isLoopEdge)
   // EB7: a round-over of one radius instead of the bevel

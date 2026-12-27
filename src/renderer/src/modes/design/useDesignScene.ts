@@ -59,7 +59,7 @@ import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
-import { useDesignStep, useFilterEdges } from './useDesignStep'
+import { useDesignStep, useFilterEdges, useLaterEdges } from './useDesignStep'
 import { useSplitScene } from './useSplitScene'
 import { selectedSide, sideUp } from './sides'
 import { slotDimension } from './slot-dimension'
@@ -162,6 +162,8 @@ export function useDesignScene(active: boolean): SceneProps {
       faceMatrix: sectionMatrix(matrix, faceFrame(overlayState.direction, stockSize)),
     })
   }, [panel, preview, overlayState, part, references])
+  // UXD-03: the Slopes group asks for a face of the ghost
+  const pickingFace = pick === null && referenceOverlay?.facePick != null
   const sectionSummary =
     referenceOverlay === null || overlayState?.loops == null
       ? undefined
@@ -534,7 +536,12 @@ export function useDesignScene(active: boolean): SceneProps {
           .join(' ')
 
   // EB3 Pick edges: an edge break's loops, toggled by clicks
-  const edgePick = useEdgePick(part, selected, at?.picture.edges)
+  const edgePick = useEdgePick(
+    part,
+    selected,
+    at?.picture.edges,
+    useLaterEdges(part, evaluation, pick?.edgeBreak, !active),
+  )
   // corner reliefs: the corners of a pocket or profile, toggled by clicks (corner-reliefs.md § UI)
   const cornerPick = useCornerPick(part, selected)
   // EB4: the Edges filter's loops, selected by clicks (a field's pick wins while it lasts)
@@ -757,8 +764,14 @@ export function useDesignScene(active: boolean): SceneProps {
     ...(part === undefined
       ? {}
       : { edgeFilter: { on: edgeFilterOn, onToggle: () => setEdgeFilter(!edgeFilterOn) } }),
-    pick:
-      pick === null
+    pick: pickingFace
+      ? {
+          eligible: NO_SURFACES,
+          field: '',
+          loops: { loops: [], onToggle: () => undefined },
+          banner: referenceMessages.tools.slopes.banner,
+        }
+      : pick === null
         ? edgeSelect === undefined
           ? null
           : {
@@ -781,6 +794,11 @@ export function useDesignScene(active: boolean): SceneProps {
       pick?.onPick(target.surface)
       setPick(null)
     },
-    onPickCancel: () => (pick === null ? edgeSelect?.escape() : setPick(null)),
+    onPickCancel: () =>
+      pickingFace
+        ? overlayState?.facePick?.onCancel()
+        : pick === null
+          ? edgeSelect?.escape()
+          : setPick(null),
   }
 }

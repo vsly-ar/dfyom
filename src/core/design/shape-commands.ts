@@ -907,14 +907,14 @@ const FromArg = z
     depth: ShapeSrcSchema.describe('Below face (length)'),
     tolerance: z.number().min(0.001).max(1).optional().describe('mm, default 0.01'),
     loops: z
-      .enum(['all', 'outer', 'holes', 'void', 'outline'])
+      .enum(['all', 'outer', 'holes', 'void', 'outline', 'slope'])
       .optional()
       .describe('holes: a shape per cavity'),
     roundInside: ShapeSrcSchema.optional().describe('Round sharp inside corners (radius)'),
     match: z
       .tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])
       .optional()
-      .describe('Only loop with these bounds (±0.05 mm), as find gives them'),
+      .describe('Only the loop with these bounds (±0.05 mm)'),
   })
   .describe('A reference section instead of a file')
 
@@ -1094,13 +1094,13 @@ const shapeImport = defineCommand({
           tolerance: fit.tolerance,
           loops,
         })
-      // DF1377: what the body lacks inside its silhouette, or the silhouette
-      if (from.loops === 'void' || from.loops === 'outline') {
+      // DF1377: what the body lacks inside its silhouette, or the silhouette; DIR8: a slope
+      if (from.loops === 'void' || from.loops === 'outline' || from.loops === 'slope') {
         const shapes = await referenceShapesOf(
           ctx,
           view,
           p.unwrap(),
-          stock,
+          l,
           from.loops,
           depth.unwrap(),
           fit,
@@ -1181,7 +1181,9 @@ const shapeImport = defineCommand({
         ? ' outline'
         : from.loops === 'holes' || from.loops === 'void'
           ? ' cavity'
-          : ''
+          : from.loops === 'slope'
+            ? ' slope'
+            : ''
     const base = args.name ?? `${sectionName(prepared.depth, loaded.units)}${kind}`
     const taken = new Set(shapes.map((x) => x.name))
     let serial = 1

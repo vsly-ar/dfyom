@@ -50,6 +50,8 @@
 // DF1274, DF1275: from below, a click on a mirrored copy's far edge picks both; where only a drill's
 // point breaks through, the edge is dimmed with the reason; shots df1275-*.png, dark and light
 // (DFYOM_DF1275_SHOTS).
+// UXD-07: the outline below the chamfer in the list: Add edge and the 3D view offer it, a click moves
+// the chamfer below it, Undo takes both back; shots uxd07-*.png, dark and light (DFYOM_UXD07_SHOTS).
 // DF665: after Add › Chamfer (focus in the new Name) one Esc ends Pick edges; an edited name
 // reverts first; with the Add edge list open the first Esc closes the list only.
 // Selectors are roles and accessible names.
@@ -75,6 +77,7 @@ const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
 const EB3C_SHOTS = process.env['DFYOM_EB3C_SHOTS']
 const RE5_SHOTS = process.env['DFYOM_RE5_SHOTS']
 const DF1275_SHOTS = process.env['DFYOM_DF1275_SHOTS']
+const UXD07_SHOTS = process.env['DFYOM_UXD07_SHOTS']
 const DF1272_SHOTS = process.env['DFYOM_DF1272_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -631,6 +634,83 @@ test('edge breaks DF1272: Chamfer all edges and Add edge take only edges the par
   await expect(start).toBeHidden()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks UXD-07: the outline below the chamfer is picked, and the chamfer moves below it @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await lid(page, false)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { parts } = await call<{ parts: { id: string }[] }>('design.part.list')
+  const partId = parts[0]!.id
+  await call('design.edgeBreak.add', {
+    partId,
+    name: 'Chamfer 1',
+    targets: [{ edgeOf: 'pocket1' }],
+  })
+  await call('design.profile.add', {
+    partId,
+    shape: { kind: 'rectangle', center: ['60', '40'], length: '100', width: '60' },
+    side: 'outside',
+    tabs: { count: '0' },
+  })
+  const order = async () => {
+    const r = await call<{ operations: { id: string }[] }>('design.operation.list', { partId })
+    return r.operations.map((o) => o.id).filter((id) => /^(profile|edgeBreak)/.test(id))
+  }
+  expect(await order()).toEqual(['edgeBreak1_edge1', 'profile1'])
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const shot = async (name: string) => {
+    if (UXD07_SHOTS === undefined) return
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        const { document } = globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+        document.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${UXD07_SHOTS}/uxd07-${name}-${theme}.png` })
+    }
+  }
+  const NAME = 'Profile 1 · outline · moves Chamfer 1 below'
+  await navigator
+    .getByRole('button', { name: /^Chamfer 1/ })
+    .first()
+    .click()
+  const add = inspector.getByRole('combobox', { name: 'Add edge' })
+  await expect(add).toBeEnabled({ timeout: 20_000 })
+  await add.click()
+  await expect(page.getByRole('listbox').getByRole('option', { name: NAME })).toBeVisible({
+    timeout: 20_000,
+  })
+  await shot('add-edge')
+  await page.keyboard.press('Escape')
+
+  await inspector.getByRole('button', { name: 'Pick edges', exact: true }).click()
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  const canvas = viewport.locator('canvas').first()
+  const box = (await canvas.boundingBox())!
+  const a = await restingAnchor(canvas, (x) => x.label === NAME && x.narrow !== true, 20_000)
+  const at = { x: box.x + a.x, y: box.y + a.y }
+  await page.mouse.move(at.x, at.y)
+  await expect(viewport.getByTestId('pick-edge-chip')).toHaveText(NAME)
+  await shot('hover')
+  await page.mouse.click(at.x, at.y)
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(2)
+  expect(await order()).toEqual(['profile1', 'edgeBreak1_edge1', 'edgeBreak1_edge2'])
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(2, { timeout: 20_000 })
+  await shot('picked')
+  await call('history.undo')
+  expect(await order()).toEqual(['edgeBreak1_edge1', 'profile1'])
   expect(dfyom.rendererErrors).toEqual([])
 })
 

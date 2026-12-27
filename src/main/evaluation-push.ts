@@ -82,7 +82,7 @@ const StepRequest: z.ZodType<PartStepRequest> = z.object({
   warmUp: z.array(z.array(z.string())),
   at: z.string().exactOptional(),
   edges: z.boolean().exactOptional(),
-  asker: z.literal('inspector').exactOptional(),
+  asker: z.enum(['inspector', 'later', 'inspectorLater']).exactOptional(),
 })
 
 /**

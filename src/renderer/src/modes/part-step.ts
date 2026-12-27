@@ -5,6 +5,7 @@
 // Doc: docs/plans/proposal-part-at-step.md, docs/architecture/workers.md#parts-at-a-step
 import { useEffect, useRef, useState } from 'react'
 import type { StepEdges } from '../../../core/geometry/step-edges'
+import type { PartStepAsker } from '../../../shared/preload-api'
 import type { PartEvaluationEntry } from '../state/evaluations'
 import { useShell } from '../shell/ShellContext'
 import { useInspectorMemory, useRememberedTab } from '../ui'
@@ -101,7 +102,7 @@ export function useStepPicture(
   step: StepRequest | undefined,
   /** Nobody looks (another mode): nothing is asked for and the last picture is kept. */
   paused = false,
-  asker?: 'inspector',
+  asker?: PartStepAsker,
 ): StepPicture | undefined {
   const { bridge } = useShell()
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)

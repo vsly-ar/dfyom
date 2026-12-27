@@ -196,6 +196,8 @@ export type OfferedEdge =
       readonly side?: 'left' | 'right'
       /** The far edge of a blind cut (DF1271). */
       readonly far?: true
+      /** UXD-07: taking it moves the edge break below its operation. */
+      readonly moves?: true
       readonly refused?: undefined
     }
   /** Its chip there ("Pocket 2 · rim · 45° · V-bit up to 81°"). */
@@ -225,11 +227,12 @@ export function edgeCandidates(
     if (o?.refused !== undefined)
       return { value: edgeOf, label: o.refused, disabled: true as const }
     const far = o?.far === true
+    const name = far
+      ? chamferMessages.edgeBreak.pickLoop(label, chamferMessages.edgeBreak.bottom)
+      : label
     return {
       value: edgeOf,
-      label: far
-        ? chamferMessages.edgeBreak.pickLoop(label, chamferMessages.edgeBreak.bottom)
-        : label,
+      label: o?.moves === true ? chamferMessages.edgeBreak.pickMoves(name, feature.name) : name,
       ...(o?.side === undefined ? {} : { side: o.side }),
       ...(far ? { on: face } : {}),
     }

@@ -77,6 +77,7 @@ Pieces keep the reference to the plane but not the plane. Planning then fails wi
 
 sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no
 The finder offers only the outline and describes the slope as a notch for a tapered ball, although a plane and a sloped facing recreate it exactly. This sends agents the wrong way in a main use case. Find flat tilted faces and return plane, angle and region ready to use. The same code can serve "Plane from this face" (UXD-03) and the slope half of AI16. · 00
+Done 2026-12-27: a slope is a row with its plane, region and depth ([import.md](../../modes/import.md#slopes)). Askew slopes wait for SL5.
 
 ### SL3 · About half of the slope finishing time is lifting and returning
 

@@ -1,6 +1,7 @@
 // Sending recognised operations (v0.6 IM8/IM9): a row's `suggest.from` first, then its command
 // with the placeholders filled – `$from` = the shape `from` made, `$placeAt` = that call's placed
-// centre, `$op:<n>` = the operation made for row n (`$op:<n>.floor`: its floor surface, DF188) –
+// centre, `$plane` = the plane of `suggest.plane` (`design.plane.set`, sent once per equal plane),
+// `$op:<n>` = the operation made for row n (`$op:<n>.floor`: its floor surface, DF188) –
 // then its `also` rows and clones. Shared by
 // the "Recreate operations…" dialog and the tests, so the UI sends exactly what an agent is told
 // to send.
@@ -14,6 +15,8 @@ export interface SuggestionFill {
   readonly shapeId?: string | undefined
   /** `section.shapes[0].placeAt.center` of that call (face frame, mm). */
   readonly center?: readonly number[] | undefined
+  /** `planeId` of the row's `design.plane.set`. */
+  readonly planeId?: string | undefined
   /** The operation (or feature) id made per row, by row index. */
   readonly opIds: readonly (string | undefined)[]
 }
@@ -34,6 +37,7 @@ export function fillSuggestion(value: unknown, fill: SuggestionFill): unknown {
   if (value === '$from') return fill.shapeId ?? value
   if (value === '$placeAt')
     return fill.center === undefined ? value : fill.center.map((c) => `${c} mm`)
+  if (value === '$plane') return fill.planeId ?? value
   const op = opPlaceholder(value)
   if (op !== undefined) {
     const id = fill.opIds[op.row]
@@ -94,6 +98,7 @@ async function sendRows(
   onRow: (row: number) => void,
 ): AsyncAppResult<number> {
   const opIds: (string | undefined)[] = []
+  const planeIds = new Map<string, string>()
   let added = 0
   for (const [i, row] of rows.entries()) {
     if (!chosen.has(i)) continue
@@ -110,9 +115,21 @@ async function sendRows(
       shapeId = v.shapeIds?.[0]
       center = v.section?.shapes?.[0]?.placeAt?.center
     }
+    let planeId: string | undefined
+    if (row.suggest.plane !== undefined) {
+      // slopes that share a plane share its record
+      const key = JSON.stringify(row.suggest.plane)
+      planeId = planeIds.get(key)
+      if (planeId === undefined) {
+        const made = await send('design.plane.set', { partId, ...row.suggest.plane })
+        if (made.isErr()) return made
+        planeId = (made.unwrap() as { planeId: string }).planeId
+        planeIds.set(key, planeId)
+      }
+    }
     const r = await send(row.suggest.command, {
       partId,
-      ...(fillSuggestion(row.suggest.args, { shapeId, center, opIds }) as object),
+      ...(fillSuggestion(row.suggest.args, { shapeId, center, planeId, opIds }) as object),
     })
     if (r.isErr()) return r
     const made = r.unwrap() as Made

@@ -220,7 +220,19 @@ describe('fill rule and grouping', () => {
     validShapes(r)
     expect(r.shapes[0]!.items).toHaveLength(2)
     expect(r.report.loopsRepaired).toBe(1)
-    expect(r.report.warnings.map((w) => w.rule)).toContain('loopsRepaired')
+    expect(r.report.warnings.map((w) => w.rule)).toEqual(['loopsRepaired'])
+  })
+
+  it('says that the overlap of two elements in one group became a hole (DF1265)', () => {
+    const two = '<rect width="10" height="10"/><rect x="5" y="5" width="10" height="10"/>'
+    const r = ok(doc(`<g id="logo">${two}</g>`))
+    expect(r.report.warnings).toContainEqual({
+      rule: 'overlapHole',
+      message: '2 overlapping elements: their overlap is a hole',
+      element: '#logo',
+    })
+    // each a shape of its own: nothing is left out
+    expect(ok(doc(two)).report.warnings).toEqual([])
   })
 })
 

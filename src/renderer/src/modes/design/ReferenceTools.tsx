@@ -20,7 +20,11 @@ import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import type { FittedLoop } from '../../../../core/design/reference-section'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
-import type { AppErrorData } from '../../../../shared/errors/app-error'
+import type { FaceRefusal } from '../../../../core/design/reference-find'
+import type { RecognisedOperation } from '../../../../core/design/reference-operations'
+import { recreateOperations, type SendCall } from '../../../../core/design/reference-suggest'
+import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
+import { Err, Ok } from '../../../../shared/result'
 import { lengthSource as displayLength } from '../../messages/dfm'
 import { designTip } from '../../messages/design-help'
 import { referenceMessages } from '../../messages/reference'
@@ -41,6 +45,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import styles from './Design.module.css'
+import list from './EdgeBreakInspector.module.css'
 import { ShapePreview } from './ShapePreview'
 import { defaultUnit, surfaceLabel, type DesignPart } from './model'
 import { keepLoop, type ReferenceOverlayState } from './reference-overlay'
@@ -196,13 +201,17 @@ type Answer<T> =
   | { readonly key: string; readonly ok: false; readonly error: AppErrorData }
 
 /** Runs `design.reference.find` whenever `key` changes; keeps the last answer meanwhile. */
-function useFind<T>(key: string | null, args: object): { answer: Answer<T> | null; busy: boolean } {
+function useFind<T>(
+  key: string | null,
+  args: object,
+  query = 'design.reference.find',
+): { answer: Answer<T> | null; busy: boolean } {
   const { bridge } = useShell()
   const [answer, setAnswer] = useState<Answer<T> | null>(null)
   useEffect(() => {
     if (key === null) return
     let live = true
-    void bridge.call('design.reference.find', args).then((r) => {
+    void bridge.call(query, args).then((r) => {
       if (!live) return
       setAnswer(r.ok ? { key, ok: true, value: r.value as T } : { key, ok: false, error: r.error })
     })
@@ -335,6 +344,15 @@ export function ReferenceTools({
   })
   const holes = useFind<FoundHoles>(base, { ...args, kind: 'holes' })
   const holeGroups = holes.answer?.ok === true ? holes.answer.value.groups : undefined
+  // UXD-03: the picked face; it is forgotten when what the reads depend on changes
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState<{ base: string; triangle: number } | null>(null)
+  const triangle = picked !== null && picked.base === base ? picked.triangle : undefined
+  const slope = useFind<PickedSlope>(
+    triangle === undefined ? null : `${base}|${triangle}|${JSON.stringify(part.dto.planes ?? [])}`,
+    { ...args, triangle },
+    'design.reference.face',
+  )
   // the fitted loops and the hovered level, drawn on the ghost by the viewport (DF60)
   const placement = referencePlacement(ref)
   const sectionKey = base === null ? null : `${base}|${depthSource}`
@@ -361,6 +379,18 @@ export function ReferenceTools({
       depth,
       loops: fitted === null ? null : fitted.filter((l) => keepLoop(l, loops)),
       hover,
+      ...(triangle === undefined ? {} : { pickedTriangle: triangle }),
+      ...(picking && base !== null
+        ? {
+            facePick: {
+              onPick: (t: number) => {
+                setPicked({ base, triangle: t })
+                setPicking(false)
+              },
+              onCancel: () => setPicking(false),
+            },
+          }
+        : {}),
       ...(holeGroups === undefined || holeGroups.length === 0
         ? {}
         : {
@@ -369,7 +399,21 @@ export function ReferenceTools({
             ),
           }),
     })
-  }, [setOverlay, ref.id, direction, su, sv, depth, fitted, loops, hover, holeGroups])
+  }, [
+    setOverlay,
+    ref.id,
+    direction,
+    su,
+    sv,
+    depth,
+    fitted,
+    loops,
+    hover,
+    holeGroups,
+    triangle,
+    picking,
+    base,
+  ])
   useEffect(() => () => setOverlay(null), [setOverlay])
   const radius = roundRadius ?? (endMill !== undefined ? lengthQuantity(endMill, units) : undefined)
 
@@ -717,8 +761,148 @@ export function ReferenceTools({
         )}
       </InspectorGroup>
 
+      <SlopeGroup
+        part={part}
+        picking={picking}
+        onPicking={setPicking}
+        found={triangle === undefined ? null : slope}
+        busy={triangle !== undefined && slope.busy}
+      />
+
       <ReferenceCompare part={part} reference={ref} />
     </>
+  )
+}
+
+/** `design.reference.face`'s answer (reference-commands.ts). */
+interface PickedSlope {
+  readonly face: string
+  readonly tilt: number
+  readonly top: number
+  readonly bottom: number
+  readonly angle?: number
+  readonly refusal?: FaceRefusal
+  readonly operation?: RecognisedOperation
+}
+
+/**
+ * UXD-03 "Plane from this face": a face picked on the ghost, and its sloped pocket (plane, shape
+ * and pocket, one undo step) or its plane alone.
+ */
+function SlopeGroup({
+  part,
+  picking,
+  onPicking,
+  found,
+  busy,
+}: {
+  part: DesignPart
+  picking: boolean
+  onPicking: (on: boolean) => void
+  found: { readonly answer: Answer<PickedSlope> | null } | null
+  busy: boolean
+}): React.JSX.Element {
+  const call = useCommand()
+  const reasonId = useId()
+  const s = t.slopes
+  const answer = busy ? null : (found?.answer ?? null)
+  // what an Add did, until another face is asked for
+  const [done, setDone] = useState<
+    { readonly text: string } | { readonly error: AppErrorData } | null
+  >(null)
+  const value = answer?.ok === true ? answer.value : undefined
+  const operation = value?.operation
+  const plane = operation?.suggest.plane
+  const known = part.dto.planes?.find((p) => p.id === operation?.suggest.args['slope'])
+  const L = (v: number) => displayLength(v, part.units)
+  const add = async (what: 'pocket' | 'plane') => {
+    if (operation === undefined) return
+    const gesture = newGestureId()
+    const send: SendCall = async (command, args) => {
+      const r = await call(command, args, { gesture })
+      return r.ok ? Ok(r.value) : Err(AppError.fromJSON(r.error))
+    }
+    const r =
+      what === 'pocket'
+        ? await recreateOperations([operation], new Set([0]), part.dto.id, send)
+        : await send('design.plane.set', { partId: part.dto.id, ...plane })
+    setDone(
+      r.isOk()
+        ? { text: what === 'pocket' ? s.pocketAdded : s.planeAdded }
+        : { error: r.unwrapErr().toJSON() },
+    )
+  }
+  return (
+    <InspectorGroup title={s.title} info={t.tips.slopes} aria-busy={busy}>
+      <div className={list['pickRow']}>
+        <Button
+          size="sm"
+          icon={<Icon name="pick" />}
+          aria-pressed={picking}
+          className={list['pick']}
+          onClick={() => {
+            setDone(null)
+            onPicking(!picking)
+          }}
+        >
+          {s.pick}
+        </Button>
+      </div>
+      {value === undefined ? null : (
+        <div className={styles['holeRow']} role="group" aria-label={s.face}>
+          <TruncatedText
+            full={s.text(
+              s.angle(value.angle ?? value.tilt),
+              t.faces[value.face] ?? value.face,
+              exactLength(value.top, part.units),
+              exactLength(value.bottom, part.units),
+            )}
+          >
+            {s.text(
+              s.angle(value.angle ?? Math.round(value.tilt * 10) / 10),
+              t.faces[value.face] ?? value.face,
+              L(value.top),
+              L(value.bottom),
+            )}
+          </TruncatedText>
+          {value.refusal !== undefined ? (
+            <span className={styles['reasonLine']}>
+              <StatusChip tone="warning">{s.refused[value.refusal][0]}</StatusChip>
+              <Info label={s.about} id={reasonId} align="start">
+                {designTip('referenceTools', s.refused[value.refusal][1])}
+              </Info>
+            </span>
+          ) : (
+            <span className={styles['holeActions']}>
+              <Button size="sm" icon={<Icon name="pocket" />} onClick={() => void add('pocket')}>
+                {s.addPocket}
+              </Button>
+              {plane !== undefined ? (
+                <Button size="sm" onClick={() => void add('plane')}>
+                  {s.addPlane}
+                </Button>
+              ) : known !== undefined ? (
+                <span className={styles['muted']}>{s.hasPlane(known.name)}</span>
+              ) : null}
+            </span>
+          )}
+        </div>
+      )}
+      {busy ? (
+        <p className={styles['muted']} role="status">
+          {t.finding}
+        </p>
+      ) : answer?.ok === false ? (
+        <ErrorMessage error={answer.error} title={t.findFailed} />
+      ) : null}
+      {done === null ? null : 'text' in done ? (
+        <p className={styles['muted']} role="status">
+          {done.text}
+        </p>
+      ) : (
+        <ErrorMessage error={done.error} title={s.failed} />
+      )}
+    </InspectorGroup>
   )
 }
 

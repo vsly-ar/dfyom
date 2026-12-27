@@ -7,9 +7,10 @@ import { edgeStepOperations } from '../../../../core/design/edge-step'
 import { leavesSolid } from '../../../../core/design/operation'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { PickRequestState } from '../../state/ui-store'
+import { isChamferEdge } from './chamfer-view'
 import { instanceOfOperation, parseInstanceId } from './clones-view'
 import { faceSurfaceOf } from './face-selection'
-import { findUnit, operationUnits, type OperationUnit } from './feature-view'
+import { findUnit, laterOperations, operationUnits, type OperationUnit } from './feature-view'
 import { disabledOf, type DesignPart } from './model'
 
 export interface DesignStep {
@@ -106,6 +107,21 @@ export function edgeStep(part: Pick<DesignPart, 'dto' | 'loaded'>, item?: string
     warmUp: [],
     edges: true,
   }
+}
+
+/**
+ * UXD-07: where the edges of what comes after edge break `item` are read, the end of the design;
+ * undefined when nothing after it has an edge to break.
+ */
+export function laterEdgeStep(
+  part: Pick<DesignPart, 'dto' | 'loaded'>,
+  item: string,
+): DesignStep | undefined {
+  const later = laterOperations(part, item).ids
+  const off = disabledOf(part).operations
+  return part.dto.operations.some((o) => later.has(o.id) && !off.has(o.id) && isChamferEdge(o))
+    ? edgeStep(part)
+    : undefined
 }
 
 /**

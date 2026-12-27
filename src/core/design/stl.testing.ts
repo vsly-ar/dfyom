@@ -78,6 +78,41 @@ export function boxSoup(x: number, y: number, z: number): number[] {
   ])
 }
 
+/**
+ * A closed body under a height field: the bottom at z = 0, the top at `height(x, y)` over the grid
+ * lines `xs` × `ys` (mm), two triangles a cell; every edge shared by two triangles.
+ */
+export function heightFieldSoup(
+  xs: readonly number[],
+  ys: readonly number[],
+  height: (x: number, y: number) => number,
+): number[] {
+  const out: number[] = []
+  const quad = (...q: readonly (readonly number[])[]) =>
+    out.push(...q[0]!, ...q[1]!, ...q[2]!, ...q[0]!, ...q[2]!, ...q[3]!)
+  const top = (i: number, j: number) => [xs[i]!, ys[j]!, height(xs[i]!, ys[j]!)]
+  const low = (i: number, j: number) => [xs[i]!, ys[j]!, 0]
+  const [nx, ny] = [xs.length - 1, ys.length - 1]
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++) {
+      quad(top(i, j), top(i + 1, j), top(i + 1, j + 1), top(i, j + 1))
+      quad(low(i, j), low(i, j + 1), low(i + 1, j + 1), low(i + 1, j))
+    }
+  for (let i = 0; i < nx; i++) {
+    quad(low(i, 0), low(i + 1, 0), top(i + 1, 0), top(i, 0))
+    quad(low(i + 1, ny), low(i, ny), top(i, ny), top(i + 1, ny))
+  }
+  for (let j = 0; j < ny; j++) {
+    quad(low(0, j + 1), low(0, j), top(0, j), top(0, j + 1))
+    quad(low(nx, j), low(nx, j + 1), top(nx, j + 1), top(nx, j))
+  }
+  return out
+}
+
+/** `n` + 1 numbers from `a` to `b`. */
+export const gridLines = (a: number, b: number, n: number): number[] =>
+  Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
+
 /** Triangle soup of an indexed mesh (e.g. an evaluated part). */
 export function soupOf(positions: Float32Array, indices: Uint32Array): Float32Array {
   const out = new Float32Array(indices.length * 3)

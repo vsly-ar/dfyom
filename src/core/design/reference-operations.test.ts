@@ -225,14 +225,15 @@ describe('design.reference.find { kind: operations }', () => {
     expect(n.note).toMatch(/as a Line along its centre line/)
   })
 
-  it('bevelled plate laid flat: outline, the bevel a non-vertical wall', async () => {
+  it('bevelled plate laid flat: outline and the bevel as a slope (DIR8)', async () => {
     const s = await stepSetup()
     const r = await importStep(s, 'bevel', { asParts: true, orientation: 'layFlat' })
     const partId = r.partIds![0]!
     const f = await find(s, partId, r.referenceId)
-    expect(rows(f)).toEqual(['profile outline stock.top through'])
-    expect(f.findings.map((x) => x.kind)).toEqual(['nonVerticalWall'])
-    expect(f.findings[0]!.note).toMatch(/sloped 20°/)
+    expect(rows(f)).toEqual(['profile outline stock.top through', 'pocket slope stock.top 0'])
+    // 20° off the vertical wall
+    expect(f.operations[1]!.suggest.plane!.angle).toBe('70°')
+    expect(f.findings).toEqual([])
   })
 
   it('two bodies as parts: each its outline only, with a facing for a thinner body', async () => {

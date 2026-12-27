@@ -187,6 +187,11 @@ export const chamferMessages = {
       noChamfer: (name: string) => `${name} · no chamfer here`,
     } as Record<'ridge' | 'farSide' | 'noChamfer', (names: string) => string>,
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
+    /** UXD-07: an edge of an operation below the edge break: picking it moves the edge break. */
+    pickMoves: (label: string, edgeBreak: string) => `${label} · moves ${edgeBreak} below`,
+    /** UXD-07: it cannot move there out of a Clones' source. */
+    pickHeld: (label: string, edgeBreak: string, clones: string) =>
+      `${label} · ${edgeBreak} is in ${clones}`,
     /** EB5: a Clones source's edge with its copies, all broken ("Hole 1 · counterbore × 4"). */
     withCopies: (label: string, edges: number) => `${label} × ${edges}`,
     /** EB5 review: a chip whose click picks a Clones source and every copy ("… · all 4"). */

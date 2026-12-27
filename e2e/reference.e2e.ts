@@ -11,10 +11,11 @@
 // df-reference-level-hover). A third reads the full enclosure's holes from the bottom and adds
 // the countersunk foot holes as one Bolt hole with Clones (DF60 P3; render df-reference-holes).
 // A fourth turns the compare overlay on against the plain stock block (DF60 P5; renders
-// df-reference-compare and df-reference-compare-region).
+// df-reference-compare and df-reference-compare-region). Another picks a slope's face in the view
+// and adds its sloped pocket (UXD-03; renders df-reference-slope-pick, -slope, -slope-added).
 // Docs: docs/conventions/ui.md#reference-panel-hardening-df2df8, docs/modes/reference-model.md#display,
 // docs/conventions/ui.md#reference-tools-df60
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import {
@@ -372,6 +373,122 @@ test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hol
   await expect(again.getByRole('region', { name: 'Holes' }).getByText(feetText)).toBeVisible({
     timeout: 30_000,
   })
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+/**
+ * 100 × 60 × 20 mm as an ASCII STL: from x 25 to x 85 a slope of 15°, 2 mm below the top at its
+ * high end; a strip per stretch of the profile, every edge shared.
+ */
+function rampStl(): string {
+  const low = 18 - 60 * Math.tan(Math.PI / 12)
+  const top = [
+    [0, 20],
+    [25, 20],
+    [25.001, 18],
+    [85, low],
+    [85.001, 20],
+    [100, 20],
+  ] as const
+  type P = readonly [number, number, number]
+  const facets: string[] = []
+  const quad = (a: P, b: P, c: P, d: P) => {
+    for (const t of [
+      [a, b, c],
+      [a, c, d],
+    ])
+      facets.push(
+        `facet normal 0 0 0\nouter loop\n${t.map((p) => `vertex ${p.join(' ')}`).join('\n')}\nendloop\nendfacet`,
+      )
+  }
+  for (const [i, [x0, z0]] of top.slice(0, -1).entries()) {
+    const [x1, z1] = top[i + 1]!
+    quad([x0, 0, z0], [x1, 0, z1], [x1, 60, z1], [x0, 60, z0])
+    quad([x0, 0, 0], [x0, 60, 0], [x1, 60, 0], [x1, 0, 0])
+    quad([x0, 0, 0], [x1, 0, 0], [x1, 0, z1], [x0, 0, z0])
+    quad([x1, 60, 0], [x0, 60, 0], [x0, 60, z0], [x1, 60, z1])
+  }
+  quad([0, 60, 0], [0, 0, 0], [0, 0, 20], [0, 60, 20])
+  quad([100, 0, 0], [100, 60, 0], [100, 60, 20], [100, 0, 20])
+  return `solid ramp\n${facets.join('\n')}\nendsolid ramp\n`
+}
+
+test('reference slopes (UXD-03, DIR8): a face picked in the view becomes a sloped pocket; Recreate lists it @import @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const stl = join(dfyom.dataDir, 'ramp.stl')
+  writeFileSync(stl, rampStl())
+  await stubFileDialogs(dfyom.app, join(dfyom.dataDir, 'ramp.dfyom'), stl)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  if (RENDERS) await page.setViewportSize({ width: 1280, height: 900 })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'New project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  await dialog.getByRole('textbox', { name: 'Project name' }).fill('Ramp')
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  const setup = page.getByRole('region', { name: 'Set up the part' })
+  await setField(setup, 'Length (X)', '118')
+  await setField(setup, 'Width (Y)', '78')
+  await setField(setup, 'Thickness (Z)', '20')
+  await page
+    .getByRole('dialog', { name: 'Stock' })
+    .getByRole('button', { name: 'Create part' })
+    .click()
+  const panel = await openReferencePanel(page)
+  await panel.getByRole('button', { name: 'Import model…' }).click()
+  await expect(panel.locator('[data-truncated-text]', { hasText: /^ramp$/ })).toBeVisible({
+    timeout: 30_000,
+  })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(viewport).toHaveAccessibleDescription(/Reference ramp shown as a ghost/, {
+    timeout: 30_000,
+  })
+
+  // the pointer over the middle of the view finds the slope and draws it
+  const slopes = panel.getByRole('region', { name: 'Slopes' })
+  await slopes.getByRole('button', { name: 'Pick a face' }).click()
+  await expect(viewport.getByText(/^Pick a tilted face of the reference/)).toBeVisible()
+  const canvas = page.getByTestId('viewport-canvas').locator('canvas')
+  const box = (await canvas.boundingBox())!
+  const middle = [box.x + box.width / 2, box.y + box.height / 2] as const
+  await page.mouse.move(middle[0] + 4, middle[1])
+  await page.mouse.move(...middle)
+  await expect(canvas).toHaveAttribute('data-reference-face', '2')
+  await render(page, 'reference-slope-pick', async () => {
+    await page.mouse.move(middle[0] + 4, middle[1])
+    await page.mouse.move(...middle)
+    await expect(canvas).toHaveAttribute('data-reference-face', '2')
+  })
+
+  // Escape stops the pick and leaves the panel open
+  await page.keyboard.press('Escape')
+  await expect(viewport.getByText(/^Pick a tilted face/)).toHaveCount(0)
+  await slopes.getByRole('button', { name: 'Pick a face' }).click()
+  await page.mouse.move(middle[0] + 4, middle[1])
+  await page.mouse.click(...middle)
+  await expect(slopes.getByText(/^15° from top · 2 mm to 18\.08 mm deep$/)).toBeVisible({
+    timeout: 30_000,
+  })
+  await slopes.scrollIntoViewIfNeeded()
+  await render(page, 'reference-slope')
+
+  // Recreate suggests the same slope, by its name
+  await panel.getByRole('button', { name: 'Recreate operations…' }).click()
+  const list = page.getByRole('dialog', { name: 'Recreate operations · ramp' })
+  await expect(list.getByRole('checkbox', { name: /Slope/ })).toBeChecked({ timeout: 60_000 })
+  await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible({ timeout: 60_000 })
+  await expect(list.getByRole('region', { name: 'Not recreated (not 2.5D)' })).toHaveCount(0)
+  if (RENDERS) await page.screenshot({ path: `${rendersDir}/df-recreate-slope-dark.png` })
+  await list.getByRole('button', { name: 'Close' }).click()
+
+  await slopes.getByRole('button', { name: 'Add sloped pocket' }).click()
+  await expect(slopes.getByText('Sloped pocket added')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toBeVisible()
+  await render(page, 'reference-slope-added')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })
 

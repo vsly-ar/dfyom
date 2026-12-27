@@ -367,40 +367,51 @@ describe('nothing is missed silently (DF1377)', () => {
     expect([u0, v0, u1, v1].map((x) => Math.round(x))).toEqual([0, 20, 30, 50])
   })
 
-  it('a sloped wall, whose mid section looks like a plain wall', async () => {
-    // a wedge off the right side: 6 mm at the top, nothing at the bottom
-    const wedge = wasm.CrossSection.ofPolygons([
-      [
-        [0, 0],
-        [6, 0],
-        [6, 6],
-      ],
-    ])
+  /** Off the right side: nothing at the top, 6 mm at the bottom; `bulge` curves it outwards. */
+  const wedge = (bulge: number) => {
+    const n = bulge === 0 ? 1 : 12
+    const wall = [...Array(n + 1).keys()].map((i): [number, number] => {
+      const t = i / n
+      return [6 * t + bulge * 4 * t * (1 - t), 6 * t]
+    })
+    return wasm.CrossSection.ofPolygons([[[0, 0], [7, 0], [7, 6], ...wall.slice(1).reverse()]])
       .extrude(W + 2)
       .rotate([90, 0, 0])
       .translate([L - 6, W + 1, -T])
-    const { found } = await find(body([]).subtract(wedge))
-    // half of the wedge lies outside the mid section, half of the part's rest inside it
+  }
+
+  it('a curved wall, whose mid section looks like a plain wall', async () => {
+    const { found } = await find(body([]).subtract(wedge(0.5)))
     expect(found.coverage.unaccountedVolume).toBeCloseTo(3 * 3 * W, -1)
     expect(found.findings).toMatchObject([{ kind: 'nonVerticalWall', volume: 720 }])
+  })
+
+  it('a flat one is a sloped pocket, and nothing is left over (DIR8)', async () => {
+    const { found } = await find(body([]).subtract(wedge(0)))
+    expect(found.operations.map((o) => o.role)).toEqual(['outline', 'slope'])
+    expect(found.findings).toEqual([])
+    expect(found.coverage).toMatchObject({ removedVolume: 18 * W, unaccountedVolume: 0 })
   })
 })
 
 describe('what a suggestion would cut out of the model itself (UXD-01)', () => {
   const sloped = () => {
-    // from the top at x 60 down to 4 mm at x 90, then flat to the end
+    // from the top at x 60 down to 4 mm at x 90, then flat to the end; turned 3° to the stock's
+    // edges, which no user plane can say: not a sloped pocket (DIR8)
     const cut = wasm.CrossSection.ofPolygons([
       [
         [60, 0],
         [90, -4],
-        [L + 1, -4],
-        [L + 1, 1],
+        [2 * L, -4],
+        [2 * L, 1],
         [60, 1],
       ],
     ])
-      .extrude(W + 2)
+      .extrude(2 * W)
       .rotate([90, 0, 0])
-      .translate([0, W + 1, 0])
+      .translate([-90, W, 0])
+      .rotate([0, 0, 3])
+      .translate([90, W / 2, 0])
     return body([]).subtract(cut)
   }
   const flagged = (f: Found) => f.operations.flatMap((o, i) => (o.overcut ? [i] : []))
@@ -420,8 +431,9 @@ describe('what a suggestion would cut out of the model itself (UXD-01)', () => {
     expect(overcut!.volume).toBeGreaterThan(0.9 * 15 * W)
     expect(overcut!.volume).toBeLessThanOrEqual(15 * W)
     const [[u0], [u1]] = overcut!.bounds
-    expect(u0).toBeCloseTo(75, 0)
-    expect(u1).toBeCloseTo(90, 0)
+    const turn = (W / 2) * Math.tan((3 * Math.PI) / 180)
+    expect(Math.abs(u0 - (75 - turn))).toBeLessThan(0.5)
+    expect(Math.abs(u1 - (90 + turn))).toBeLessThan(0.5)
     const all = await missing(s, found, [...found.operations.keys()])
     expect(Math.abs(all - 15 * W)).toBeLessThan(5)
   })
