@@ -15,6 +15,7 @@ import type { DamageNotice } from '../../shared/preload-api'
 import { tryCatch } from '../../shared/result'
 import { prepareGcodeFile } from '../../core/run/gcode-file'
 import type { LaunchFileState } from '../../core/run/interruption'
+import { dropRetired, RETIRED } from '../../core/project/retired'
 import { RunJournalSchema, type RunJournal, type RunJournalPort } from '../../core/run/journal'
 import { launchRecord, originalProgramHash, type LaunchRecord } from '../../core/run/launch'
 import { moveDamagedAside } from './damaged'
@@ -115,7 +116,7 @@ export async function loadRunJournal(
   }
   const text = new TextDecoder().decode(bytes)
   const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'not JSON').andThen(
-    (raw) => readKnown(RunJournalSchema, raw, 'loadRunJournal'),
+    (raw) => readKnown(RunJournalSchema, dropRetired(raw, RETIRED.journal), 'loadRunJournal'),
   )
   if (parsed.isErr()) {
     log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'run journal invalid; moved aside')

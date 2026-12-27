@@ -166,6 +166,17 @@ describe('run journal', () => {
     }
   })
 
+  it('proven cuts as DF691 first kept them are unreadable, not of a newer version (A1)', async () => {
+    const log = createTestLogger()
+    const told: DamageNotice[] = []
+    const stands = [{ setupId: 's1', planHash: 'h', ids: ['op1'] }]
+    const old = { ...journal(5), operations: { key: 'k', jobId: 'job-1', operations: [], stands } }
+    await writeFile(join(tmp.dir, RUN_JOURNAL_FILE), JSON.stringify(old))
+    expect(await loadRunJournal(tmp.dir, log, testFs, (n) => told.push(n))).toBeUndefined()
+    expect(told).toHaveLength(1)
+    expect(told[0]!.newer).toBeUndefined()
+  })
+
   it('a journal the disk does not give is moved aside too (EX12)', async () => {
     await writeFile(join(tmp.dir, RUN_JOURNAL_FILE), JSON.stringify(journal(5)))
     const told: DamageNotice[] = []
