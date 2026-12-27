@@ -1,35 +1,59 @@
 # Run mode
 
-Status: draft · Terms: [glossary.md](../glossary.md)
+Status: implemented · Terms: [glossary.md](../glossary.md) · Before: [Plan](plan.md)
 
-**Goal:** interact with the CNC machine. The baseline is running gCode; the mode goes far beyond that by integrating external devices.
+Run connects to the machine and sends it the program. The machine is a real one, a GRBL 1.1 controller on USB serial, or a simulation inside the app.
 
-The v0.1 subset (streaming to the virtual machine, utility process, run commands, progress) is specified in [run-v0.1.md](run-v0.1.md); the real machine over a serial port in [run-machine.md](run-machine.md), under the [safety rules](#safety).
+> **Run moves a real machine.** Read [Safety](#safety) first. The app's Stop is not an emergency stop: keep a hardware emergency stop within reach. On a real machine only a person at the app starts motion; an agent can read, wait, pause and stop.
 
-Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracing the program's outline before a run (hardening DF172 R2/R3, accepted; TS1 and TS2 done: Machine settings › Tool setter, the tool-change dialog's setter block, the Probing row): [run-tool-setter-outline.md](run-tool-setter-outline.md).
+This page is the entry to the mode: what it does today and where each part is described. The sections after [Details](#details) specify manual control, dialogs and the safety rules. What is planned is in the [plans](../plans/next.md), not here.
 
-The setup program's operations during a run (the current one with its tool, progress and time left, done and next ones), a button to stop the current operation and start the next, and the line each stopped operation is remembered at (hardening DF226, draft): [run-operations.md](run-operations.md).
+## Flow
 
-The Run layout (hardening DF228, accepted by delegation D101; RL1 done): the operations at the top of the navigator, homing in two rows, the tool tabs and gCode in a dock under the 3D view with side-by-side panes, and labels instead of sentences with explanations behind (i): [run-layout.md](run-layout.md).
+1. **Practise.** **Simulate** starts an emulated machine with a stock that is cut as the program runs ([run-simulation.md](run-simulation.md)). It opens no serial port.
+2. **Connect** to the real machine on its serial port. DFYOM compares the controller's settings with your library machine ([run-machine.md](run-machine.md)). This and the next two steps need no plan and no project.
+3. **Home**, so that positions count from the machine's zero. A run needs a homed machine.
+4. **Set the work zero**: jog to the stock, then touch off or [probe](run-probing.md).
+5. **Start run?** checks the program against the machine and the work zero and offers an [air pass](run-air-pass.md) first ([what is checked](#4-before-a-real-run-streams)).
+6. **Run.** Feed hold, overrides, tool changes and setup changes stop or guide the program. Stay at the machine.
+7. **Afterwards**, mark in Design what was cut ([cut-state.md](cut-state.md)).
 
-Simulation mode (hardening DF227, draft): one click to practise on the virtual machine with a simulated stock that the executed motion cuts, drawn live in the 3D view, carried through setup changes and coloured against the design; never a serial port: [run-simulation.md](run-simulation.md).
+## Main parts
 
-## Devices
+| Part                         | What it is for                                                    | Details                                                                                                                                |
+| ---------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Safety                       | Stopping, who may start motion, confirmations, watchdogs          | [Safety](#safety)                                                                                                                      |
+| Real machine                 | Serial port, settings check, homing, alarms, overrides, Probe Z   | [run-machine.md](run-machine.md)                                                                                                       |
+| Sending the program          | Streaming, progress, stopping                                     | [run-v0.1.md](run-v0.1.md), protocol: [grbl.md](../architecture/grbl.md)                                                               |
+| Simulation                   | A practice machine with a simulated stock                         | [run-simulation.md](run-simulation.md)                                                                                                 |
+| Screen                       | Operations, position, jog, the tabs under the 3D view             | [run-layout.md](run-layout.md)                                                                                                         |
+| Go to                        | Moving to typed coordinates                                       | [run-goto.md](run-goto.md)                                                                                                             |
+| Probing                      | Edges, corners, hole and boss centres                             | [run-probing.md](run-probing.md)                                                                                                       |
+| Tool setter, outline trace   | Z after a tool change; the program's outline before the first cut | [run-tool-setter-outline.md](run-tool-setter-outline.md), [proposal-scratch-outline.md](../plans/proposal-scratch-outline.md)          |
+| Workholding in the view      | Warning before a jog reaches a clamp that is in the setup         | [run-workholding.md](run-workholding.md)                                                                                               |
+| Air pass                     | The program above the stock, spindle off                          | [run-air-pass.md](run-air-pass.md)                                                                                                     |
+| Operations during a run      | Progress, repeating and skipping                                  | [run-operations.md](run-operations.md)                                                                                                 |
+| Tool and setup changes       | What the dialogs ask for                                          | [Tool and setup change dialogs](#tool-and-setup-change-dialogs-df206)                                                                  |
+| Recovery                     | After a lost connection, a crash or a power loss                  | [run-recovery.md](run-recovery.md)                                                                                                     |
+| Quick cuts                   | Facing, a hole or a line without a plan                           | [run-quick-cuts.md](run-quick-cuts.md)                                                                                                 |
+| External G-code              | A file made by another program                                    | [Run an external G-code file](#run-an-external-g-code-file-df93)                                                                       |
+| Calibration                  | Test cuts, work area, homing repeatability                        | [run-calibration.md](run-calibration.md), [work area](#work-area-rv7), [homing repeatability](run-machine.md#homing-repeatability-rv8) |
+| Surface maps                 | Z compensation for uneven stock or bed                            | [run-surface.md](run-surface.md)                                                                                                       |
+| Controller settings, console | Changing `$` settings; one line at a time                         | [run-grbl-settings.md](run-grbl-settings.md), [run-console.md](run-console.md)                                                         |
+| Laser (experimental)         | Its own safety list, focus and frame; its calibration             | [run-laser.md](run-laser.md), [run-laser-calibration.md](run-laser-calibration.md)                                                     |
 
-- **Sensors:** cameras, vibration, temperature, weight/pressure, distance, power consumption, flow meters, encoders, external RPM monitor (when the spindle doesn't report RPM).
-- **Actuators:** servos, solenoids, relays, alarms, …
-- Usually reached through **external controllers (MCUs)** the app communicates with.
+Screen rules: [ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui). Testing without and with hardware: [testing.md](../conventions/testing.md#real-machine).
 
-## What this enables
+## Limits today
 
-1. **Detection of things going wrong** – chatter, loose parts, air-cutting where the tool should be engaging, collisions; machine vision for humans and other foreign objects.
-2. **Extended machine capabilities** – external tool-changer automation; coolant / mist / compressed air / vacuum cleaning / vacuum table / ventilation / temperature automations.
-3. **Lights-out cycles** – automatic setup changes, collecting finished parts, replacing stock and restarting the cycle.
-4. **Calibration, measurement, testing, troubleshooting** – (semi-)automatic: resonant frequencies, motor load, thermal behaviour, tolerances/precision.
+- GRBL 1.1 only, with homing switches. The tool is changed by hand.
+- Used on one real machine so far. Many functions have run only in the simulation; the [log](../plans/hardening.md#the-log) says "not tried on a real machine" where that is so.
+- A round bar can be simulated in Plan but not run.
+- No sensors, cameras or other external devices, and no automation scripts that watch a run. Ideas for them: [roadmap.md § Later](../roadmap.md#run-devices-and-automation).
 
-## Automation and LLMs
+## Details
 
-Automations can be scripts (JS/TS/Python/Lua) authored by users or LLMs, and/or an active LLM session watching the run via hooks and periodic checks. → [architecture/llm-api.md](../architecture/llm-api.md)
+Codes such as DF33 name the item with which a rule came ([plans](../plans/hardening.md)).
 
 ## Machine frame and manual control (hardening DF31–DF35)
 
@@ -504,7 +528,7 @@ Status: accepted (hardening 1.1, 2026-11-23; accepted by the user 2026-11-25, TG
 
 The rules every connection to a **real machine** (a controller on a serial port) follows, for every source and every window ([principles.md §1](../principles.md#1-safety)). The [virtual machine](run-v0.1.md#safety-v01) keeps its looser rules (no hardware moves). Each rule names where it is implemented: M1 (done on this branch) or the [hardening task](../plans/archive/hardening-plan.md#5-real-machine) that still implements it.
 
-**Assumptions until Q49–Q52 are answered** (a different answer reopens this section):
+**Assumptions** (Q49–Q52, accepted 2026-11-25; a change to one reopens this section):
 
 - **A1 (Q49):** a GRBL 1.1–compatible controller (banner `Grbl 1.1…`, `$I` `1.1…`) on USB serial, with homing switches (`$22=1`), on a fixed-gantry machine that homes to the back right with Z up (`$23=0`); a spindle switched by hand or by `M3 S`. grblHAL extras and FluidNC are out.
 - **A2:** the machine has a **hardware emergency stop** within the operator's reach that removes power from the spindle and the stepper drivers (at least the spindle) without software. DFYOM's Stop is not an emergency stop.
@@ -603,6 +627,8 @@ A lost USB link **cannot be made safe by DFYOM**: GRBL keeps executing what is i
 - **Automatic reconnect (DF129 RC4, D79):** after a connection lost **during a run** (port closed, status watchdog, host exit) DFYOM connects again by itself to the same device (its path, or its USB serial number under a new path) with backoff for 2 minutes; a reconnect is a plain connect (reset, handshake, reads: `$I`, `$$`, `$#`, `$G`, status polls) and never moves, homes, unlocks or resumes. Never at launch, after the user's own disconnect, after a loss while idle, or with the setting "Reconnect automatically after a lost connection" off ([run-recovery.md § Implementation (RC4)](run-recovery.md#implementation-rc4)). The guided recovery follows: the failure dialog of an interrupted run is a short sheet (its headline the advice above until connected again, then "Run interrupted" with "Switch off a spindle switched by hand"), and the Run inspector shows the recovery panel (what happened, where the job was, make safe, check, home, the work zero, then resume near where it stopped, from the operation, a line or the beginning) in place of Start run; after a Stop, "The machine lost power" marks the position lost (Q171) ([run-recovery.md § Implementation (RC5)](run-recovery.md#implementation-rc5)). After DFYOM or the computer crashed mid-run, the next launch switches the first window to Run mode with the same panel: open the project or the file (only if it hashes the same), "Connect to …" the same port (a click, never by itself), then the same steps; the gCode panel marks the interrupted lines and the 3D view shows a ghost tool where it was last seen; "The machine lost power…" is also in the Position menu while idle ([run-recovery.md § Implementation (RC6)](run-recovery.md#implementation-rc6)).
 
 ### 7. What DFYOM never does on a real machine
+
+The bullets marked "Accepted" are the only exceptions.
 
 - Write GRBL settings (`$x=`), send raw gCode or `$` lines, or restart a program at an arbitrary line. (Reconnecting on its own is allowed since DF129 RC4 after a loss during a run, § 6: it only resets and reads.)
 - **Accepted (DF221, user 2026-12-02):** [Work area calibration](#work-area-calibration-df221) writes `$20=0` and `$21=0` for its duration and writes the original values back afterwards (also after an error, a Stop, or at the next connect after a lost connection or a crash).

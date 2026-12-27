@@ -4,6 +4,11 @@ Status: accepted
 
 Milestones are vertical slices through all three modes. A milestone lists the docs that must be `accepted` before its implementation starts.
 
+**Now: [alpha 0.7](plans/alpha.md)**, the first release: programs that can be trusted and files that stay readable. It adds few functions; its plan says what is in it, what is not and what follows. Beside it there is **DFYSM**, a stable copy of the app with its own name and data, frozen before the files change ([alpha plan, stage 3](plans/alpha.md#stage-3--freeze-dfysm)).
+
+- **Done:** v0.1 to v0.6, code mode and the Plan workbench. Their sections below keep the goals and decisions of their time; what the app does today is in the entry pages of [Design](modes/design.md), [Plan](modes/plan.md) and [Run](modes/run.md).
+- **After the alpha:** the [stages](#stages-after-the-alpha), then [Later](#later-unordered).
+
 ## v0.1 – 2.5D basics to the virtual machine
 
 **Done 2026-11-21.**
@@ -47,29 +52,25 @@ Out of scope: general shapes, Shape Editor and SVG (v0.3); workholding and in-pr
 
 ## v0.3 – Shapes
 
-**Done (2026-11-22).**
-
-**In progress** (docs accepted 2026-11-22, D29). Split from v0.2 by D16 (Q14), accepted with the v0.2 review (D18). Named shapes of lines and arcs on any face, cut `inside`, `outside` or on the centreline (Q12): general loops in geometry and toolpaths (pocket clearing with islands, profiles with free-form tabs; free-form floor fillets deferred, Q16), a Shape Editor from primitives with booleans, SVG import with an import report, and shape rotation. Starts from the 2D library chosen by spike S1. Toward the [direction](#direction): **measure and snap to the reference**, since snapping needs shapes and anchors.
+**Done 2026-11-22** (docs accepted the same day, D29). Split from v0.2 by D16 (Q14), accepted with the v0.2 review (D18). Named shapes of lines and arcs on any face, cut `inside`, `outside` or on the centreline (Q12): general loops in geometry and toolpaths (pocket clearing with islands, profiles with free-form tabs; free-form floor fillets deferred, Q16), a Shape Editor from primitives with booleans, SVG import with an import report, and shape rotation. Starts from the 2D library chosen by spike S1. Toward the [direction](#direction): **measure and snap to the reference**, since snapping needs shapes and anchors.
 
 Tasks, exit criteria (the user's enclosure recreated with its real outline) and status: [plans/v0.3.md](plans/archive/v0.3.md). Docs accepted first (2026-11-22, D29): [design-v0.3.md](modes/design-v0.3.md), [plan-v0.3.md](modes/plan-v0.3.md), [architecture/shapes.md](architecture/shapes.md) and [ADR 0019](decisions/0019-2d-geometry-library.md); the [ui.md](conventions/ui.md) amendment for the Shape Editor follows before the Shape UI tasks (plan task 1.5). A parallel UI lane (D27, 2026-11-22): the [library window](conventions/ui-library-window.md) (B24) and the [view cube](conventions/ui-view-cube.md) (B25). Right after v0.3: hole-type [features](modes/features.md) (B23, D27).
 
 ## v0.4 – Features
 
-**Done (2026-11-22).**
-
-**Accepted** (D34, 2026-11-22: every recommendation of Q28–Q35, ISO metric from M1.6). Hole-type features (B23, D27) as planned right after v0.3: the feature model of [features.md](modes/features.md) (owned operations, read-only, removed only with their feature, D26), the **hole** feature (simple, counterbore, countersink) with ISO metric fastener tables (D30 Q7), the **chamfer operation** on circular edges with a **chamfer mill / V-bit** tool type (D30 Q12) for countersinks, and **Clones** in their first version (one face, source orientation kept, stable numbering; D30). Bounded to about v0.3's size: edge chamfers along shapes, the Field info views framework (D30 Q11), clone rotation, decorative patterns and inch tables come later.
+**Done 2026-11-22** (accepted the same day, D34: every recommendation of Q28–Q35, ISO metric from M1.6). Hole-type features (B23, D27) as planned right after v0.3: the feature model of [features.md](modes/features.md) (owned operations, read-only, removed only with their feature, D26), the **hole** feature (simple, counterbore, countersink) with ISO metric fastener tables (D30 Q7), the **chamfer operation** on circular edges with a **chamfer mill / V-bit** tool type (D30 Q12) for countersinks, and **Clones** in their first version (one face, source orientation kept, stable numbering; D30). Bounded to about v0.3's size: edge chamfers along shapes, the Field info views framework (D30 Q11), clone rotation, decorative patterns and inch tables come later.
 
 Tasks, exit criteria (a lid for the v0.3 enclosure: countersunk and counterbored holes repeated by Clones) and answered questions: [plans/v0.4.md](plans/archive/v0.4.md). Docs to accept first: [design-v0.4.md](modes/design-v0.4.md), [plan-v0.4.md](modes/plan-v0.4.md), [features.md](modes/features.md) (feature model and Clones), a [ui.md](conventions/ui.md) amendment, and the `tools/list` budget decision in [llm-api.md](architecture/llm-api.md).
 
-## Hardening – make existing features work well (draft)
+## Hardening – make existing features work well
 
-**Draft** (2026-11-22). Right after v0.4, user direction D43: find and fix bugs, improve UX and AX (agentic experience) and interact with a real machine, driven by the user's dogfood feedback. No new modelling features; the fixes to existing features from the LLM-first test move in from the follow-up below. Toward the [direction](#direction)'s second verification step (the user by hand and on a real machine): the serial connection to a GRBL controller behind an accepted [safety spec](modes/run.md#safety).
+**Its plan is closed**; the backlog it started goes on. Right after v0.4 (2026-11-22), user direction D43: find and fix bugs, improve UX and AX (agentic experience) and interact with a real machine, driven by the user's dogfood feedback. No new modelling features; the fixes to existing features from the LLM-first test move in from the follow-up below. Toward the [direction](#direction)'s second verification step (the user by hand and on a real machine): the serial connection to a GRBL controller behind an accepted [safety spec](modes/run.md#safety).
 
 Tasks, exit criteria (the user cuts the v0.4 lid on their machine using only the app, and an agent over MCP designs one variant), and questions Q49–Q57: the [closed plan](plans/archive/hardening-plan.md). What is open: the backlog, [plans/hardening.md](plans/hardening.md).
 
 ## v0.4 follow-up – LLM-first gaps (accepted)
 
-**Accepted** by delegation (D70, 2026-11-26; proposed 2026-11-22); built except the real-agent rerun X3. After v0.4 and the [hardening](#hardening--make-existing-features-work-well-draft) milestone, before v0.5: the user asked to investigate and fix the findings of the [LLM-first black-box test](plans/v0.4-llm-first.md#source) of the installed v0.3.2 app over MCP. Toward the [direction](#direction)'s last verification step (the user guiding agents through real projects) and real-machine readiness: an agent with the MCP tools only must take a reference model to safe programs and measure the result itself.
+**Accepted** by delegation (D70, 2026-11-26; proposed 2026-11-22); built except the real-agent rerun X3. After v0.4 and the [hardening](#hardening--make-existing-features-work-well) milestone, before v0.5: the user asked to investigate and fix the findings of the [LLM-first black-box test](plans/v0.4-llm-first.md#source) of the installed v0.3.2 app over MCP. Toward the [direction](#direction)'s last verification step (the user guiding agents through real projects) and real-machine readiness: an agent with the MCP tools only must take a reference model to safe programs and measure the result itself.
 
 1. **Workholding** per setup (toe clamps, vise, screws, blocks, spoilboard / fixture plate, tape / vacuum): keep-out in toolpaths, links that hop over clamps, clearance from the highest item, a collision check of every move that guards the export ([workholding.md](modes/workholding.md)).
 2. **Reference query** for agents: depth levels, sections as shapes in one call, circular hole detection; taken into hardening as DF60 ([reference-tools.md](modes/reference-tools.md), levels and section → shape implemented).
@@ -87,9 +88,7 @@ Items with what exists and the gap, slices RV0–RV11, exit criteria and questio
 
 ## v0.6 – Import: DXF and STEP (accepted)
 
-**Accepted** (proposed 2026-11-30 from the user's request to reference DXF or STEP files, with a wooden box job as the example; every recommendation of IQ1–IQ14 accepted the same day). DXF drawings into shapes (own parser, polyline arc fitting, layers mapped to suggested operations), STEP models as reference models through `occt-import-js` at import time with 2.5D recognition into suggested operations, both linked to their source file with "Update from file". Slices IM0–IM10, exit criteria and questions IQ1–IQ14 (answered): [plans/v0.6-import.md](plans/archive/v0.6-import.md); design: [modes/import.md](modes/import.md).
-
-Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP import is v0.6 above): assisted recreation and deviation view, the golden-path reference cycle with a UX pass, real-machine readiness, LLM-first readiness for full cycles, from-scratch complex parts.
+**Built** (proposed and accepted 2026-11-30, from the user's request to reference DXF or STEP files, with a wooden box job as the example; every recommendation of IQ1–IQ14 taken). DXF drawings into shapes (own parser, polyline arc fitting, layers mapped to suggested operations), STEP models as reference models through `occt-import-js` at import time with 2.5D recognition into suggested operations, both linked to their source file with "Update from file". Slices IM0–IM10, exit criteria and questions IQ1–IQ14 (answered): [plans/v0.6-import.md](plans/archive/v0.6-import.md); design: [modes/import.md](modes/import.md).
 
 ## Code mode – code execution over MCP (accepted)
 
@@ -97,7 +96,7 @@ Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP impor
 
 ## Plan workbench (accepted)
 
-**Accepted** by the user 2026-12-06 (proposed the same day from the user's request; PQ1–PQ8 on the recommendations). Selecting a plan operation puts its cutting at the centre: a drawing with movable dimensions, a simulation and the 3D view as canvas views, and a Passes/Feeds/Presets dock; Design produces operations, Plan produces passes (each setup owns its passes, shareable across operations with per-target overrides; roughing leaves Design), feeds levels, ranked presets, decorative finishes and a learning layer. Refactors PW0–PW4 run beside hardening; visible slices after X1 (PQ7). Design and questions PQ1–PQ8: [plans/proposal-plan-workbench.md](plans/proposal-plan-workbench.md); progress: [plans/archive/plan-workbench.md](plans/archive/plan-workbench.md).
+**Built** (accepted by the user 2026-12-06, proposed the same day from the user's request; PQ1–PQ8 on the recommendations). Selecting a plan operation puts its cutting at the centre: a drawing with movable dimensions, a simulation and the 3D view as canvas views, and a Passes/Feeds/Presets dock; Design produces operations, Plan produces passes (each setup owns its passes, shareable across operations with per-target overrides; roughing leaves Design), feeds levels, ranked presets, decorative finishes and a learning layer. Design and questions PQ1–PQ8: [plans/proposal-plan-workbench.md](plans/proposal-plan-workbench.md); progress: [plans/archive/plan-workbench.md](plans/archive/plan-workbench.md).
 
 ## Stages after the alpha
 
@@ -130,7 +129,29 @@ The order is in [plans/next.md](plans/next.md); this section holds each stage's 
 
 ## Later (unordered)
 
-Workholding library (items per setup arrive with the v0.4 follow-up) and in-process stock (air-cut avoidance across setups); walls and user planes as face targets; optimization; simulation and collision checks; vector carving and engraving; real-machine control with the safety spec; sensors and automation.
+Not built, and without a place in the order.
+
+### Run: devices and automation
+
+The long-term direction of Run beyond sending programs. None of it is built or designed yet; whatever moves a real machine falls under [Run § Safety](modes/run.md#safety) first.
+
+- **Sensors:** cameras, vibration, temperature, weight and pressure, distance, power consumption, flow, encoders, an external RPM monitor.
+- **Actuators:** servos, solenoids, relays, alarms; usually reached through external controllers (MCUs) that the app talks to.
+- **Noticing trouble:** chatter, loose parts, cutting air where the tool should cut, collisions; machine vision for people and foreign objects.
+- **More from the machine:** external tool changers; coolant, mist, compressed air, dust extraction, vacuum table and ventilation ([a first draft of the outputs](modes/coolant-outputs.md)).
+- **Lights-out cycles:** automatic setup changes, taking out finished parts, new stock.
+- **Measuring and calibration:** resonant frequencies, motor load, thermal behaviour, tolerances.
+- **Automations:** scripts (JS, TS, Python, Lua) by users or agents, and an agent session that watches a run ([llm-api.md](architecture/llm-api.md)).
+
+### Plan: prediction
+
+Finding chatter, a weak hold or a thin wall before cutting. Stock that is cut apart on the way, its pieces placed on their own in later setups.
+
+### Design: vectors
+
+V-carving is [stage 8](#stages-after-the-alpha); vector reliefs and tracing raster images to vectors have no place yet ([geometry.md § Carving and engraving](architecture/geometry.md#carving-and-engraving-vector-based)).
+
+### Smaller items
 
 Low priority: plan warnings, feeds messages and lock reasons in the project's unit system through a message catalogue, as DFM warnings already are (deferred from v0.1 on 2026-11-21; today they are English with canonical units, [plan-v0.1.md](modes/plan-v0.1.md#implementation-task-314)).
 

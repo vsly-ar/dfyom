@@ -1,17 +1,54 @@
 # Design mode
 
-Status: implemented (v0.1 sections, design UI task 3.6) · Library: [library.md](../architecture/library.md) · Terms: [glossary.md](../glossary.md) · Geometry: [geometry.md](../architecture/geometry.md) · Values: [quantities.md](../architecture/quantities.md) · Commands: [commands.md](../architecture/commands.md)
+Status: implemented · Terms: [glossary.md](../glossary.md) · Next mode: [Plan](plan.md)
 
-**Goal:** design parts that can be manufactured on the user's existing machines (DFM-first).
+Design makes the part. You start from a piece of stock and add cutting operations to it, each one something a tool can cut. There is no free-form modelling: `part = stock − what the operations remove`. The result is checked against the tools you own (design for manufacturing, DFM).
 
-Sections marked **v0.1** define the operations of [roadmap v0.1](../roadmap.md#v01--25d-basics-to-the-virtual-machine) (task 1.8 of the [plan](../plans/archive/v0.1.md)); the rest is direction for later milestones. v0.2 (accepted: face targets on any ±X/±Y/±Z face, placement anchors and the operation tool field) is specified in [design-v0.2.md](design-v0.2.md); the reference model of workflow step 4 in [reference-model.md](reference-model.md).
+This page is the entry to the mode: what it does today and where each part is described. The sections after [Details](#details) specify the basic operations and rules. What is planned is in the [plans](../plans/next.md), not here.
 
 ## Workflow
 
-1. Pick a **stock** from the stock library.
-2. Define a **working area** in it (v0.1: the whole stock).
-3. Add **operations** (facing, pocketing, drilling, profiling, chamfering, cutting a straight line / curve / shape, …) or **features** (groups of operations, e.g. a bolt hole = several drilling ops + pocketing + chamfering + threading; engraving/carving = many operations). Draft concept: [features.md](features.md) (B23).
-4. Optionally import a 3D model (not necessarily CAD) **for reference only**. v0.2: STL, placed and fitted to the stock ([reference-model.md](reference-model.md)).
+1. **Stock.** Enter a block (length, width, thickness, material) or take one from the library ([library.md § Stock](../architecture/library.md#stock)). A part may be smaller than its stock ([part and stock](../plans/proposal-stock-and-part.md)).
+2. **Reference (optional).** Import a model or a drawing to work from: [DXF and STEP](import.md), [STL](reference-model.md), [SVG](design-v0.3.md).
+3. **Operations and features.** Add them on a face of the stock or on the floor of an earlier cut. With a reference, DFYOM suggests operations; you choose which to add.
+4. **Check.** DFM warnings stand at the parameter they are about; [compare](reference-tools.md#3-compare) shows where the part differs from the reference.
+5. **Plan.** [Plan](plan.md) takes a copy of the design. A draft plan follows later changes; the others keep their copy ([plans are snapshots](plan-v0.1.md#plans-are-snapshots)).
+
+## Main parts
+
+An **operation** is one cutting action. A **feature** makes its own operations from a few sizes ([features.md](features.md)).
+
+| Part                                        | What it is for                                                                                                     | Details                                                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Facing, pocket, drilling, profile with tabs | The basic cuts                                                                                                     | [Operations](#operations-v01)                                                                                                        |
+| Faces, placement, tool field                | Cutting from any of the six sides; dimensions from a corner, an edge or the centre; the tool an operation asks for | [design-v0.2.md](design-v0.2.md)                                                                                                     |
+| Tilted planes                               | A face tilted about one of its edges, cut in a tilted setup                                                        | [stock-model.md § User plane](../architecture/stock-model.md#the-user-plane-design)                                                  |
+| Sloped floors                               | A pocket or facing with an evenly inclined floor                                                                   | [sloped-floor.md](sloped-floor.md)                                                                                                   |
+| Shapes                                      | Outlines of lines, arcs and curves, the Shape Editor, SVG import                                                   | [design-v0.3.md](design-v0.3.md), [shape-curves.md](shape-curves.md), offset and scale: [design-llm-first.md](design-llm-first.md)   |
+| Lines and engraved patterns                 | Grooves along a path or as a repeated motif                                                                        | [engraved-patterns.md](engraved-patterns.md)                                                                                         |
+| Bolt holes                                  | Counterbore, countersink, fastener sizes; slots; hex nut recesses                                                  | [design-v0.4.md](design-v0.4.md), [hole-slots-and-round-corners.md](hole-slots-and-round-corners.md), [hex-recess.md](hex-recess.md) |
+| Chamfers and fillets                        | Breaking the edges of other operations                                                                             | [edge-chamfers.md](edge-chamfers.md), [proposal-edge-finishes.md](../plans/proposal-edge-finishes.md)                                |
+| Patterns                                    | A shape repeated over an area; heatsink presets                                                                    | [patterns.md](patterns.md), [pattern-presets.md](pattern-presets.md)                                                                 |
+| Clones                                      | Copies in a grid, on an arc, along a path or mirrored                                                              | [features.md § Clones](features.md#clones), [clones-mirror.md](clones-mirror.md)                                                     |
+| Text                                        | Engraved or pocketed letters                                                                                       | [text.md](text.md)                                                                                                                   |
+| Corner reliefs, layer joints                | Dogbones for parts that fit together; a V ridge and groove between glued layers                                    | [corner-reliefs.md](corner-reliefs.md), [layer-joints.md](layer-joints.md)                                                           |
+| Mark, surface finish                        | A laser mark; a decorative finish on a flat face                                                                   | [design-mark.md](design-mark.md), [surface-finish.md](surface-finish.md)                                                             |
+| Holding the part                            | An onion skin instead of tabs                                                                                      | [onion-skin.md](onion-skin.md)                                                                                                       |
+| Splitting                                   | A part too large for the machine, cut as pieces with joints (experimental)                                         | [split-parts.md](split-parts.md)                                                                                                     |
+| Reference tools                             | Sections, levels, holes, slopes and comparison of a reference model                                                | [reference-tools.md](reference-tools.md) (agents' queries: [reference-query.md](reference-query.md))                                 |
+| Already cut                                 | Adding work to a part that has been cut                                                                            | [cut-state.md](cut-state.md)                                                                                                         |
+| Variables, notes                            | Named values in formulas; Markdown notes                                                                           | [variables.md](variables.md), [notes.md](notes.md)                                                                                   |
+
+Below the mode: [geometry](../architecture/geometry.md), [quantities and tolerances](../architecture/quantities.md), [shapes](../architecture/shapes.md), [surfaces that a later cut removes](construction-surfaces.md), [commands](../architecture/commands.md), [Apply](../architecture/apply.md). Screen rules: [ui.md § Design mode](../conventions/ui.md#design-mode-task-36).
+
+## Limits today
+
+- No curved 3D surfaces and no V-carving. A model with such surfaces can be imported and seen, but not recreated in full ([import.md § Not 2.5D](import.md#not-25d-in-v1)).
+- A stock that is not a block (a round bar) is [experimental](../conventions/ui.md#experimental): it can be designed and simulated, but not exported or run.
+
+## Details
+
+The rules of the basic operations. "v0.1" and codes such as DF95 name the milestone or the item with which a rule came ([plans](../plans/hardening.md)); later docs in the table above extend them.
 
 ## Generalized tools
 
@@ -368,4 +405,4 @@ Cutout operations (profile, straight/curved line and shape cuts) may include **t
 
 ## Carving and engraving (later)
 
-Carving and engraving work from **vectors** (SVG/DXF or drawn paths); raster images are traced to vectors on import. Each operation (engraving, V-carving, vector relief) has a profile and a tolerance; plan mode expands it into passes – [geometry.md#carving-and-engraving-vector-based](../architecture/geometry.md#carving-and-engraving-vector-based).
+Built: engraving along lines and shapes ([engraved-patterns.md](engraved-patterns.md)), text ([text.md](text.md)) and DXF or SVG as the source of shapes. Not built: V-carving, vector reliefs and tracing of raster images; their design is in [geometry.md § Carving and engraving](../architecture/geometry.md#carving-and-engraving-vector-based).

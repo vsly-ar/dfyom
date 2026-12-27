@@ -90,7 +90,7 @@ Files break here, once.
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
 - **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27**; selecting a drilling (DF1501), findings of many parts (DF1463), an agent's change (DF1512), creating a large plan (PF7), the command line (PF10): **built 2026-12-27**; PF6 no longer holds (measured 2026-12-27). The release notes name the comfortable size.
 - **Built 2026-12-27 (App, Run):** panel widths, start screen, Close project, Settings tabs, library groups, variables dialog (DF1525 to DF1530, DF1534); the tool record of two app copies (DF1536).
-- **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
+- **Docs:** false lines of the README (DU1); one entry page per mode ([Design](../modes/design.md), [Plan](../modes/plan.md), [Run](../modes/run.md)); vision and roadmap wording: **built 2026-12-27**. The short front page and new screenshots stay in stage 7.
 - **If there is room:** the other rows with gate `alpha`.
 
 ## Stage 6 · Release 0.7
