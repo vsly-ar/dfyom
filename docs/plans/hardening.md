@@ -359,8 +359,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1508](backlog/run.md#df1508) · S3 · Run · alpha 5 · Linux lists 32 built-in ports, so "No serial ports" never shows
 
-- [DF1509](backlog/run.md#df1509) · S3 · Run · alpha 5 · A plan whose machine copy has no library link gets no feed suggestion
-
 - [DF1510](backlog/run.md#df1510) · S3 · Run · alpha 5 · The settings confirmation repeats a warning per axis, and says the library may differ
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing

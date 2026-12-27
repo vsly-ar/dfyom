@@ -108,10 +108,6 @@ An axis whose filled value was not touched can move by a little more than 0.001 
 
 Found with DF1480 (2026-12-27). Leave out ports without a device behind them, or list them last.
 
-### DF1509
-
-Found with DF1497 (2026-12-27): the copy has the spindle's limits, only the link is missing.
-
 ### DF1510
 
 "Soft limits and the settings check use the travel; the library machine may then differ" stands three times, and is wrong when the values come from the library (DF1481).
