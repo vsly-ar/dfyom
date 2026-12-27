@@ -23,7 +23,10 @@ Schemas are written as before (`z.object`); command arguments and agent replies 
 
 - Parts of a schema that are open on purpose are marked `openRecord(schema)`, and what they hold is checked on its own: a feature by its kind's schema (`FeatureKindSpec.schema`), an import's stored read options by `ReadOptionsSchema` or `ReferenceReadOptionsSchema` ([`later.ts`](../../src/core/project/later.ts)), in a part and in a plan's design copies.
 - A closed list written as a `refine` (it keeps the tool list small) gives `params: { oneOf }`, so that its issue counts as an unknown value.
-- **Fields that are gone.** Removing a field from a schema makes every file that still has it "newer". So a removed field is listed in `RETIRED` (`src/core/project/retired.ts`) with its path and is dropped on reading, as it always was. The list was filled by comparing the schemas of the repository's history with today's (2026-12-27).
+- **Fields that are gone.** Removing a field from a schema makes every file that still has it "newer". So a removed field is listed in `RETIRED` (`src/core/project/retired.ts`) with its path and is dropped on reading, as it always was. The list was filled on 2026-12-27 from three sources, because a schema alone does not show everything a build wrote:
+  - the schemas of **every commit** of the repository (1974) compared with today's, feature kinds and import options included: fields, closed lists and kinds. The first 8 commits have no project file yet. No closed-list value and no feature kind was ever removed;
+  - project and library documents written by old builds' own tests, read by today's code;
+  - what today's code writes without its schema (run journal, spindle and head records), checked strictly over the tests of Run and of the persistence layer.
 
 ## Strict where
 

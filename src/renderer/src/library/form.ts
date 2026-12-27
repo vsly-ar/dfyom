@@ -23,7 +23,8 @@ import {
 import { LASER_MODULES, type LaserModuleId } from '../../../core/library/laser'
 import type { LaserDTO } from '../../../core/library/laser.dto'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'
-import type { StockValuesDTO } from '../../../core/library/stock.dto'
+import { suggestedForm } from '../../../core/library/stock'
+import type { StockForm, StockValuesDTO } from '../../../core/library/stock.dto'
 import type { WorkholdingType, WorkholdingValuesDTO } from '../../../core/library/workholding.dto'
 import { taperedGrooveWidth, taperHeights, Tool } from '../../../core/library/tool'
 import type { CuttingPresetDTO, ToolType } from '../../../core/library/tool.dto'
@@ -576,13 +577,25 @@ export function toolName(
   )
 }
 
+/** The form a stock is listed and named by: the picked one, else the suggested one (DF1531). */
+export const formOf = (
+  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material'> & {
+    readonly form?: StockForm | undefined
+  },
+): StockForm =>
+  v.form ??
+  suggestedForm(
+    [v.length, v.width, v.thickness].map((q) => quantityOf(q)?.canonical ?? 0),
+    v.material.class,
+  )
+
 /**
  * DF1530: names for a stock from its sizes and material, the automatic one first (as Design's
  * Stock dialog names a block, DF96: "Sheet good Birch plywood 600 × 400 × 18"), then without the
- * class, then by thickness ("Birch plywood 18 mm"); none repeats one of `taken` (DF47).
+ * class, with its form (DF1531), then by thickness ("Birch plywood 18 mm"); none repeats one of `taken` (DF47).
  */
 export function stockNames(
-  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material'>,
+  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material' | 'form'>,
   taken: readonly string[] = [],
 ): string[] {
   const { name: material, class: cls } = v.material
@@ -591,7 +604,13 @@ export function stockNames(
   const plain = material.trim()
   const names = [
     m.defaultName(libraryMessages.classes[cls], cls, plain, size),
-    ...(plain === '' ? [] : [`${plain} ${size}`, m.byThickness(plain, quantityText(v.thickness))]),
+    ...(plain === ''
+      ? []
+      : [
+          `${plain} ${size}`,
+          m.withForm(plain, m.forms[formOf(v)], size),
+          m.byThickness(plain, quantityText(v.thickness)),
+        ]),
   ]
   return [...new Set(names)].map((n) => uniqueName(n.slice(0, 120), taken))
 }

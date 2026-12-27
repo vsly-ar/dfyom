@@ -210,6 +210,10 @@ Status: implemented, with its UI and kept plan operations (hardening DF106, user
 - **UI** (built; decided by delegation, D70): a plan operation's row menu (right-click, `Shift+F10`) ends with **Disable in this plan**, which switches off the top-level design items it machines (an owned operation switches its feature; an alignment aid has none). The navigator ends the setups with a muted list **Off** ([ui.md](../conventions/ui.md#design-and-plan-controls-v02)): items off in this plan with the marker **Off in this plan** and the row menu **Enable in this plan**, then items switched off in Design with a dashed **Off in design** marker and no menu (enabled in Design only, one way). Each toggle is one `plan.update`, announced ("Drilling 1 is off in this plan").
 - **Agent API:** the `disabled` arg of `plan.update` (`plan.get` shows `disabled`); [llm-api.md § DF106](../architecture/llm-api.md#df106-disabling-operations-and-features).
 
+## Notes (DF1533)
+
+A setup, a plan operation or a pass can carry a Markdown note: [notes.md](notes.md).
+
 ## Tests
 
 - Chamfer generator: plunge and contour on circles of the [heightmap oracle](plan-v0.3.md#tests) with a V tip profile (the oracle gains a cone tip); mm and inch goldens; a contour whose cutting edge just covers the slant.

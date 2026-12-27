@@ -704,3 +704,28 @@ describe('Plan workbench (v0.7 PW5)', () => {
     expect(options).not.toContain('Bull 6')
   })
 })
+
+describe('notes in Plan (DF1533)', () => {
+  it('shows the design note read-only, and the notes of the operation and the shown pass', async () => {
+    const t = await renderWorkbench(undefined, async (s) => {
+      await s.run('design.part.update', { partId: s.partId, notes: { pocket1: 'why *here*' } })
+    })
+    const pass = operationPasses(t.s.plan(t.planId), t.pocket())[0]!
+    await t.s.run('plan.update', {
+      planId: t.planId,
+      notes: { [t.pocket().id]: 'mind the clamp', [pass.id]: 'x\n'.repeat(20) },
+    })
+    await t.select('Pocket 1')
+    const design = await within(t.inspector()).findByRole('group', {
+      name: 'Design note: Pocket 1',
+    })
+    expect(design).toHaveTextContent('why here')
+    expect(within(design).queryByRole('button', { name: 'Edit note' })).toBeNull()
+    const note = (name: string) => within(t.inspector()).getByRole('group', { name })
+    expect(note('Note: Pocket 1')).toHaveTextContent('mind the clamp')
+    const all = within(note('Note: Clearing')).getByRole('button', { name: 'Show all' })
+    await t.user.click(all)
+    expect(all).toHaveTextContent('Show less')
+    await expectNoAxeViolations()
+  })
+})

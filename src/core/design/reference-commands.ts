@@ -1942,7 +1942,7 @@ const referenceFind = defineAsyncQuery({
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
-    face: FaceArg.optional(),
+    face: FaceArg.describe('As design.shape.import from.face').optional(),
     frame: z.enum(['face', 'setup']).optional().describe('setup ({setupId}): points also in WCS'),
     kind: z.enum(['levels', 'section', 'holes', 'operations']),
     sides: z.enum(['both', 'face']).optional().describe('levels; default both'),

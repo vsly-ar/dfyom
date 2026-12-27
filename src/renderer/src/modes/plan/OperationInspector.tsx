@@ -28,7 +28,9 @@ import {
   PanelHeader,
   WarningList,
 } from '../../ui'
+import { PlanNote } from '../../notes/Note'
 import { AidFields } from './AidFields'
+import { NotesFromDesign } from './NotesFromDesign'
 import { revealPlanField } from './field-slot'
 import {
   editable,
@@ -264,6 +266,9 @@ export function OperationInspector({
         {failed ? (
           <ErrorMessage error={failed} title={t.commandFailed} {...passRefusal(failed)} />
         ) : null}
+
+        <NotesFromDesign doc={doc} plan={plan} op={op} />
+        <PlanNote plan={plan} id={op.id} name={name} />
 
         {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup

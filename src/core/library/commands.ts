@@ -14,7 +14,7 @@ import type { Services } from '../commands/context'
 import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
 import { listedAs } from '../commands/json-schema'
 import { ItemIdSchema, ItemMetaDtoSchema, type LibraryItemKind } from './item'
-import type { Library } from './library'
+import type { ItemLoadError, Library } from './library'
 import {
   valuesFromDTO,
   type ItemValues,
@@ -58,6 +58,20 @@ import {
   lookupWorkholding,
 } from './workholding-builtins'
 import { UnitSystemSchema, type ProjectDoc, type UnitSystem } from '../project/document'
+
+/** A file that does not load, with the name it holds. */
+const LoadErrorSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  code: z.string(),
+  message: z.string(),
+})
+const loadError = (e: ItemLoadError): z.output<typeof LoadErrorSchema> => ({
+  id: e.id,
+  ...(e.name === undefined ? {} : { name: e.name }),
+  code: e.error.code,
+  message: e.error.message,
+})
 
 /** Stored values without `kind` (the command name says it). */
 const VALUES = {
@@ -370,7 +384,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
     args: z.object({}),
     result: z.object({
       items: z.array(itemResult),
-      errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
+      errors: z.array(LoadErrorSchema),
     }),
     run(_doc, _args, ctx) {
       const lib = libraryOf(ctx.services, `library.${kind}.list`)
@@ -378,7 +392,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       const l = lib.unwrap().list(kind)
       return Ok({
         items: l.items.map((i) => itemToApi(i.toDTO())),
-        errors: l.errors.map((e) => ({ id: e.id, code: e.error.code, message: e.error.message })),
+        errors: l.errors.map(loadError),
       })
     },
   })
@@ -447,7 +461,7 @@ function workholdingQueries(): QueryDef[] {
     args: z.object({ type: z.enum(WORKHOLDING_TYPES).optional(), units: LIST_UNITS }),
     result: z.object({
       items: z.array(WorkholdingResult),
-      errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
+      errors: z.array(LoadErrorSchema),
     }),
     run(_doc, args, ctx) {
       const lib = libraryOf(ctx.services, 'library.workholding.list')
@@ -458,7 +472,7 @@ function workholdingQueries(): QueryDef[] {
       const items = [...l.items, ...builtinWorkholding(args.units)].filter(ofType)
       return Ok({
         items: items.map((i) => withFlags(i, l.items, args.units)),
-        errors: l.errors.map((e) => ({ id: e.id, code: e.error.code, message: e.error.message })),
+        errors: l.errors.map(loadError),
       })
     },
   })

@@ -1,6 +1,6 @@
 /**
  * Keeping a part's disabled list valid after every design command (hardening DF106): ids of
- * removed items are dropped (the already-cut list too, DF135), and nothing new may build on a
+ * removed items are dropped (the already-cut list and the notes too, DF135, DF1533), and nothing new may build on a
  * disabled item (a chamfer on its edge, an operation on its floor, Clones of it): enable it first.
  * Doc: docs/modes/design.md#disabling-operations-and-features-df106
  */
@@ -9,6 +9,7 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import type { DocumentHook } from '../commands/define'
 import { disabledState, topLevelUnits } from './disabled'
 import { baseOf, isFrozenRecord } from './frozen-memo'
+import { pruneNotes } from './notes'
 import type { PartDTO } from './part.dto'
 
 const WHERE = 'design.disabledFollow'
@@ -76,6 +77,10 @@ export const disabledFollowHook: DocumentHook = {
         if (gone.length === Object.keys(marks).length) delete draftPart.alreadyCutMarks
         else for (const x of gone) delete draftPart.alreadyCutMarks![x]
       }
+      pruneNotes(
+        draftPart,
+        new Set([...part.operations.map((o) => o.id), ...(part.features ?? []).map((f) => f.id)]),
+      )
       if (part.disabled === undefined) continue
       const before = isDraft(draftPart) ? (original(draftPart) as PartDTO | undefined) : undefined
       const r = follow(part, before, command.name)

@@ -4,7 +4,11 @@
 // docs/glossary.md. Doc: docs/conventions/ui-library-window.md, docs/conventions/ui.md#plan-mode-task-37,
 // #internationalization
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
-import { FLATNESS_UNKNOWN, type StockFlatness } from '../../../core/library/stock.dto'
+import {
+  FLATNESS_UNKNOWN,
+  type StockFlatness,
+  type StockForm,
+} from '../../../core/library/stock.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { SkipRule } from '../../../core/library/grbl-import'
 import type { HolderLength } from '../../../core/library/holder'
@@ -634,6 +638,12 @@ const stockTips = {
     typical: 'Block',
     more: { article: 'stock' },
   },
+  form: {
+    what: 'What the piece is called: a label to find, group and name stock by.',
+    why: 'It cuts nothing differently and is kept in the library only.',
+    unset: 'Suggested: follows the sizes and the material',
+    more: { article: 'stock', anchor: 'form' },
+  },
   length: {
     what: 'Size along X; facing covers it, and profiles and holes must lie inside it.',
     typical: 'Up to 300 mm on a 3020-class bed',
@@ -924,7 +934,7 @@ export const libraryMessages = {
       controller: 'Controller',
       travel: 'Travel X × Y × Z',
       spindle: 'Spindle',
-      shape: 'Shape',
+      form: 'Form',
       size: 'L × W × T',
       material: 'Material',
       deviceSize: 'Size',
@@ -946,6 +956,7 @@ export const libraryMessages = {
       none: 'None',
       type: 'Type',
       shankDiameter: 'Shank diameter',
+      form: 'Form',
       materialClass: 'Material class',
     },
     shankGroup: (texts: readonly string[]) => `Shank ${texts.join(' · ')}`,
@@ -1535,7 +1546,20 @@ export const libraryMessages = {
     /** DF1530: the Name field's button and menu with names from the sizes and the material. */
     suggestNames: 'Suggested names',
     byThickness: (material: string, thickness: string) => `${material} ${thickness}`,
+    withForm: (material: string, form: string, size: string) =>
+      `${material} ${form.toLowerCase()} ${size}`,
     shape: 'Shape',
+    form: 'Form',
+    /** DF1531: what a piece of stock is called (docs/architecture/library.md#form-df1531). */
+    forms: {
+      sheet: 'Sheet',
+      plate: 'Plate',
+      flatBar: 'Flat bar',
+      strip: 'Strip',
+      block: 'Block',
+      offcut: 'Offcut',
+    } satisfies Record<StockForm, string>,
+    suggestedForm: (form: string) => `Suggested: ${form}`,
     length: 'Length (X)',
     width: 'Width (Y)',
     thickness: 'Thickness (Z)',

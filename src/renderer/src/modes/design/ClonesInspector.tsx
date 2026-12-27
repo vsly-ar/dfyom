@@ -74,6 +74,7 @@ import {
   useDesignSelection,
   type DesignWarnings,
 } from './useDesign'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 
 const m = designMessages
@@ -612,6 +613,7 @@ export function ClonesInspector({
           name={feature.name}
           onCommit={(n) => void update({ name: n }, 'name')}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={feature.id} />
         <InspectorGroup title={c.source} info={c.tips.source}>

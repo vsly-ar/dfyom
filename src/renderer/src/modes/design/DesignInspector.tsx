@@ -110,6 +110,7 @@ import {
   type DesignWarnings,
 } from './useDesign'
 import { facingDepthSuggestion } from './facing-depth'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import { ChamferedByLine } from './ChamferInspector'
 
@@ -783,6 +784,7 @@ function OperationInspector({
           />
         ) : null}
         <NameField label={t.name} name={op.name} onCommit={(name) => void send({ name }, 'name')} />
+        <DesignNote part={part.dto} id={op.id} name={op.name} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={op.id} />
         {/* edge chamfers E3: the chamfers breaking this operation's edge, each selects it */}

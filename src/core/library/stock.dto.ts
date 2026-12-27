@@ -14,10 +14,18 @@ export type StockFlatness = (typeof STOCK_FLATNESS)[number]
 /** What the field and the commands say for a stock without a flatness; never stored. */
 export const FLATNESS_UNKNOWN = 'unknown'
 
+/**
+ * What a piece is called, a label only; absent: suggested from the sizes (`suggestedForm`).
+ * Doc: docs/architecture/library.md#form-df1531
+ */
+export const STOCK_FORMS = ['sheet', 'plate', 'flatBar', 'strip', 'block', 'offcut'] as const
+export type StockForm = (typeof STOCK_FORMS)[number]
+
 export const StockValuesDtoSchema = z.object({
   kind: z.literal('stock'),
   ...commonValuesShape,
   shape: z.literal('block'),
+  form: z.enum(STOCK_FORMS).exactOptional().describe('Label; default by size'),
   length: quantityDto('length').describe('Size along X'),
   width: quantityDto('length').describe('Size along Y'),
   thickness: quantityDto('length').describe('Size along Z; its tolerance is real variation'),

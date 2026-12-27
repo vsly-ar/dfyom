@@ -6,7 +6,6 @@
 // back and forward, F6 cycles toolbar, contents and article.
 // Doc: docs/conventions/ui.md#help-window-df229
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { HelpBlock, HelpInline } from '../../../core/help/article'
 import { helpLibrary } from '../../../core/help/bundled'
 import type { HelpHit } from '../../../core/help/library'
 import { helpMessages as m } from '../messages/help'
@@ -15,6 +14,7 @@ import { isKeyEcho, noteKeyAction } from '../shell/key-echo'
 import { useShell } from '../shell/ShellContext'
 import { cycleRegion, IS_MAC, REGION_ATTR } from '../shell/shortcuts'
 import { Icon, IconButton, Tooltip } from '../ui'
+import { Blocks } from './Blocks'
 import styles from './HelpWindow.module.css'
 
 const region = { [REGION_ATTR]: '' }
@@ -99,137 +99,6 @@ function ArticleLink({
   )
 }
 
-function Inlines({
-  items,
-  onGo,
-}: {
-  items: readonly HelpInline[]
-  onGo: (target: string) => void
-}): React.JSX.Element {
-  return (
-    <>
-      {items.map((c, i) => {
-        switch (c.kind) {
-          case 'text':
-            return c.text
-          case 'strong':
-            return (
-              <strong key={i}>
-                <Inlines items={c.children} onGo={onGo} />
-              </strong>
-            )
-          case 'emphasis':
-            return (
-              <em key={i}>
-                <Inlines items={c.children} onGo={onGo} />
-              </em>
-            )
-          case 'code':
-            return <code key={i}>{c.text}</code>
-          case 'break':
-            return <br key={i} />
-          case 'link':
-            return (
-              <ArticleLink
-                key={i}
-                target={c.anchor === undefined ? c.target : `${c.target}#${c.anchor}`}
-                onGo={onGo}
-              >
-                {c.text}
-              </ArticleLink>
-            )
-        }
-      })}
-    </>
-  )
-}
-
-function Blocks({
-  blocks,
-  onGo,
-}: {
-  blocks: readonly HelpBlock[]
-  onGo: (target: string) => void
-}): React.JSX.Element {
-  return (
-    <>
-      {blocks.map((b, i) => {
-        switch (b.kind) {
-          case 'heading': {
-            const H = b.depth <= 2 ? 'h2' : 'h3'
-            return (
-              <H key={i} id={headingId(b.slug)} tabIndex={-1}>
-                <Inlines items={b.children} onGo={onGo} />
-              </H>
-            )
-          }
-          case 'paragraph':
-            return (
-              <p key={i}>
-                <Inlines items={b.children} onGo={onGo} />
-              </p>
-            )
-          case 'list': {
-            const L = b.ordered ? 'ol' : 'ul'
-            return (
-              <L key={i}>
-                {b.items.map((item, j) => (
-                  <li key={j}>
-                    {item.length === 1 && item[0]?.kind === 'paragraph' ? (
-                      <Inlines items={item[0].children} onGo={onGo} />
-                    ) : (
-                      <Blocks blocks={item} onGo={onGo} />
-                    )}
-                  </li>
-                ))}
-              </L>
-            )
-          }
-          case 'table':
-            return (
-              <table key={i} className={styles['table']}>
-                <thead>
-                  <tr>
-                    {b.head.map((c, j) => (
-                      <th key={j} style={{ textAlign: b.align[j] ?? 'left' }}>
-                        <Inlines items={c} onGo={onGo} />
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {b.rows.map((row, r) => (
-                    <tr key={r}>
-                      {row.map((c, j) => (
-                        <td key={j} style={{ textAlign: b.align[j] ?? 'left' }}>
-                          <Inlines items={c} onGo={onGo} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )
-          case 'code':
-            return (
-              <pre key={i} className={styles['code']}>
-                {b.text}
-              </pre>
-            )
-          case 'quote':
-            return (
-              <blockquote key={i}>
-                <Blocks blocks={b.children} onGo={onGo} />
-              </blockquote>
-            )
-          case 'rule':
-            return <hr key={i} />
-        }
-      })}
-    </>
-  )
-}
-
 function CopyAddress({ address }: { address: string }): React.JSX.Element {
   const [copied, setCopied] = useState(false)
   return (
@@ -271,7 +140,18 @@ function Article({
       <h1 id="help-title" tabIndex={-1}>
         {a.title}
       </h1>
-      <Blocks blocks={a.body} onGo={onGo} />
+      <Blocks
+        blocks={a.body}
+        headingId={headingId}
+        link={(c) => (
+          <ArticleLink
+            target={c.anchor === undefined ? c.target : `${c.target}#${c.anchor}`}
+            onGo={onGo}
+          >
+            {c.text}
+          </ArticleLink>
+        )}
+      />
       {seeAlso.length > 0 && (
         <section aria-labelledby="help-see-also" className={styles['meta']}>
           <h2 id="help-see-also">{m.seeAlso}</h2>

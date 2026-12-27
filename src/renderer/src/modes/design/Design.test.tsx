@@ -338,6 +338,34 @@ describe('design mode', () => {
     expect(d.doc.snapshots[part.stock]!.libraryItemId).toBe(variant.id)
   })
 
+  it('Save to library › Update keeps the item’s form (DF1531)', async () => {
+    const ui = { kind: 'ui', id: 'test' } as const
+    const values = {
+      name: 'Rest 5083',
+      shape: 'block',
+      form: 'offcut',
+      length: '300',
+      width: '200',
+      thickness: '10',
+      material: { name: '5083', class: 'aluminum' },
+    }
+    const { user, d } = await renderDesign(false, async (d) => {
+      await d.dispatch('library.stock.add', { values }, ui)
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    await user.click(await within(dialog).findByRole('combobox', { name: 'From library' }))
+    await user.click(await screen.findByRole('option', { name: 'Rest 5083' }))
+    await retype(user, within(dialog).getByRole('combobox', { name: 'Width (Y)' }), '120{Enter}')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to library' }))
+    const ask = await screen.findByRole('dialog', { name: 'Save to library' })
+    await user.click(within(ask).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() =>
+      expect(expectOk(d.query('library.stock.list', {}, ui)).value).toMatchObject({
+        items: [{ width: { source: '120' }, form: 'offcut' }],
+      }),
+    )
+  })
+
   it('closes the Stock dialog it opened by itself when an agent creates the part', async () => {
     const { d } = await renderDesign(false)
     const dialog = await screen.findByRole('dialog', { name: 'Stock' })
@@ -1278,5 +1306,44 @@ describe('Design operations: help tips (DF229 HL6)', () => {
     await expectNoAxeViolations()
     await user.click(within(tip).getByRole('button', { name: /More/ }))
     expect(bridge.helpOpens.at(-1)).toBe('drilling#diameter')
+  })
+})
+
+describe('notes (DF1533)', () => {
+  it('the pencil opens the plain text; the note is drawn from it, without HTML or a link', async () => {
+    const { user, d, part, bridge } = await renderDesign()
+    await d.dispatch(
+      'design.pocket.add',
+      {
+        partId: part().id,
+        shape: { kind: 'circle', center: ['30', '30'], diameter: '20' },
+        depth: '4',
+      },
+      { kind: 'ui', id: 'test' },
+    )
+    await user.click(await within(navigator()).findByRole('button', { name: /^Pocket 1/ }))
+    const insp = inspector()
+    await user.click(await within(insp).findByRole('button', { name: 'Add note' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Note: Pocket 1' })
+    await expectNoAxeViolations()
+    const source = '**4 mm** left\n<img src=x>\n[docs](https://example.com)'
+    await user.click(within(dialog).getByRole('textbox', { name: 'Text' }))
+    await user.paste(source)
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(part().notes).toEqual({ pocket1: source }))
+    const note = await within(insp).findByRole('group', { name: 'Note: Pocket 1' })
+    expect(within(note).getByText('4 mm').tagName).toBe('STRONG')
+    expect(note).toHaveTextContent('<img src=x> docs (https://example.com)')
+    expect(note.querySelector('img, a')).toBeNull()
+    // nothing to apply: a note is read by no deferred work
+    expect(bridge.calls.filter((c) => c.name === 'project.apply')).toEqual([])
+    // emptied = removed
+    await user.click(within(note).getByRole('button', { name: 'Edit note' }))
+    dialog = await screen.findByRole('dialog', { name: 'Note: Pocket 1' })
+    const box = within(dialog).getByRole('textbox', { name: 'Text' })
+    expect(box).toHaveValue(source)
+    await user.clear(box)
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(part()).not.toHaveProperty('notes'))
   })
 })

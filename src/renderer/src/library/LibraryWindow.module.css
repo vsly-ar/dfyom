@@ -167,6 +167,7 @@
 
 /* ── item list ───────────────────────────────────────────────────────────────────────── */
 .listPane {
+  container: library-list / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -344,8 +345,19 @@
 
 .row[data-unreadable] {
   color: var(--text-muted);
-  grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr);
+  /* no values to show: the name and its chip take the whole row */
+  grid-template-columns: minmax(0, 1fr);
   padding-block: var(--space-1);
+}
+
+@container library-list (max-width: 460px) {
+  .chip[data-shrinks] .chipText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .nameCell {

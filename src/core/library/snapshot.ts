@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { construct, invariants } from '../../shared/model'
 import { parseWith } from '../../shared/parse'
-import { fail, Ok, Some, type AppResult, type Option } from '../../shared/result'
+import { fail, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import { ControllerBuildSchema, controllerBuild, type ControllerBuild } from './controller-settings'
 import { ItemIdSchema, type LibraryItemKind } from './item'
 import { LibraryItem, valuesFromDTO, VALUES_SCHEMAS, type ItemValues } from './library-item'
@@ -114,16 +114,19 @@ export function parseSnapshot(raw: unknown, where: string): AppResult<Snapshot> 
 
 /** The project's own values in a new snapshot, linked to no library item (DF13). */
 export function ownSnapshot(values: ItemValues, id: string, takenAt: string): AppResult<Snapshot> {
-  return Snapshot.create({ id, libraryItemId: undefined, takenAt, values })
+  return Snapshot.create({ id, libraryItemId: undefined, takenAt, values: copiedValues(values) })
 }
 
 /**
  * The values a snapshot copies of an item: all of them, except a workholding device's `default`
  * flag, which is about the library (which device Add and Arrange take), not the device, so
  * marking another default does not make every plan's copy "library changed"
- * (docs/modes/workholding-library.md#implementation-wl2).
+ * (docs/modes/workholding-library.md#implementation-wl2), and a stock's form, a label for the
+ * library's list (docs/architecture/library.md#form-df1531).
  */
 export function copiedValues(values: ItemValues): ItemValues {
+  if (values.kind === 'stock' && values.form.isSome())
+    return values.with({ form: None }).unwrapOr(values)
   return values.kind === 'workholding' && values.isDefault
     ? values.with({ isDefault: false }).unwrapOr(values)
     : values

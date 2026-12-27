@@ -60,7 +60,7 @@ const isQuantity = (v: unknown): boolean => isRec(v) && isRec(v['exact'])
 /** Operation fields no deferred work reads (apply.md: "names and other fields"). */
 const OPERATION_IGNORED = new Set(['id', 'kind', 'name'])
 /** Part fields handled separately (`operations`) or read by no deferred work. */
-const PART_IGNORED = new Set(['id', 'name', 'operations', 'shapes', 'features', 'stock'])
+const PART_IGNORED = new Set(['id', 'name', 'notes', 'operations', 'shapes', 'features', 'stock'])
 /** Feature fields read by no deferred work (its owned operations carry what is read). */
 const FEATURE_IGNORED = new Set(['id', 'kind', 'name'])
 /**
@@ -401,7 +401,7 @@ export const projectApply: BuiltinCommand<z.ZodObject, ApplyOutcome> = {
   kind: 'builtin',
   name: 'project.apply',
   summary:
-    'Apply all pending changes of the project (everyone’s): choose tools, update draft plans, regenerate toolpaths. One undo step.',
+    'Apply all pending changes (everyone’s): choose tools, update draft plans, regenerate toolpaths. One undo step.',
   title: () => 'Apply',
   machine: false,
   args: z.object({}),

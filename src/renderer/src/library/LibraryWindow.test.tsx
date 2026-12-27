@@ -451,7 +451,7 @@ describe('Library window', () => {
     bridge.handle('library.tool.list', async (args) => {
       const r = (await d.queryAsync('library.tool.list', args ?? {}, UI)).unwrap()
       const errors = [
-        { id: 'tool-new', code: 'persist.newer', message: 'finish: unknown' },
+        { id: 'tool-new', name: 'Flat 8', code: 'persist.newer', message: 'finish: unknown' },
         { id: 'tool-bad', code: 'input.malformed', message: 'no name' },
       ]
       return { ok: true, ...r, value: { ...(r.value as object), errors } }
@@ -461,10 +461,10 @@ describe('Library window', () => {
     act(() =>
       bridge.emitLibraryChange({ kind: 'tool', id: 'tool-new', change: 'updated', revision: 2 }),
     )
-    const row = await within(grid()).findByRole('row', { name: /tool-new/ })
+    const row = await within(grid()).findByRole('row', { name: /^Flat 8/ })
     expect(row).toHaveTextContent('Newer DFYOM')
     expect(within(grid()).getByRole('row', { name: /tool-bad/ })).toHaveTextContent('Does not load')
-    expect(within(row).getByRole('button', { name: 'About tool-new' })).toHaveAccessibleDescription(
+    expect(within(row).getByRole('button', { name: 'About Flat 8' })).toHaveAccessibleDescription(
       /made by a newer version of DFYOM/,
     )
     await expectNoAxeViolations()
@@ -573,6 +573,50 @@ describe('Library window', () => {
     await waitFor(() =>
       expect(library.list('stock').items.map((i) => i.toDTO().name)).toContain('5083 12 mm'),
     )
+  })
+
+  it('Form: suggested from the sizes, picked by hand, grouped, found and in a name (DF1531)', async () => {
+    const { user, editor, add, library } = await renderLibrary({ tab: 'stock' })
+    const block = { shape: 'block', length: '300', width: '200', thickness: '10' }
+    const alu = { name: '5083', class: 'aluminum' }
+    await add('stock', { ...block, name: 'A', material: alu })
+    await add('stock', { ...block, name: 'B', material: alu, width: '40' })
+    await add('stock', { ...block, name: 'C', material: alu, form: 'offcut' })
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    const grid = await screen.findByRole('grid', { name: 'Stock' })
+    await within(grid).findByRole('row', { name: /^A/ })
+    await user.click(screen.getByRole('combobox', { name: 'Group by' }))
+    await user.click(await screen.findByRole('option', { name: 'Form' }))
+    const rows = () =>
+      within(grid)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => within(r).getAllByRole('gridcell')[0]!.textContent)
+    expect(rows()).toEqual(['Plate', 'A', 'Flat bar', 'B', 'Offcut', 'C'])
+    await user.click(within(grid).getByRole('row', { name: /^A/ }))
+    const form = () => within(editor()).getByRole('combobox', { name: 'Form' })
+    expect(form()).toHaveTextContent('Suggested: Plate')
+    await user.click(form())
+    await expectNoAxeViolations()
+    await user.click(await screen.findByRole('option', { name: 'Block' }))
+    await user.click(within(editor()).getByRole('button', { name: 'Suggested names' }))
+    await user.click(await screen.findByRole('menuitem', { name: '5083 block 300 × 200 × 10' }))
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    const stored = () => library.list('stock').items.map((i) => i.toDTO())
+    await waitFor(() => expect(stored()).toContainEqual(expect.objectContaining({ form: 'block' })))
+    // back to the suggested one: nothing is stored
+    await user.click(form())
+    await user.click(await screen.findByRole('option', { name: 'Suggested: Plate' }))
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(
+        stored()
+          .filter((i) => 'form' in i)
+          .map((i) => i.name),
+      ).toEqual(['C']),
+    )
+    await user.type(screen.getByRole('searchbox'), 'flat bar')
+    await waitFor(() => expect(rows()).toEqual(['Flat bar', 'B']))
   })
 
   it('lists stock variants under their parent; New variant; a parent with variants is kept (DF13)', async () => {

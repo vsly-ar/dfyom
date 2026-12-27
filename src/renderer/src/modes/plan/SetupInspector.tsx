@@ -94,6 +94,7 @@ import { setupTotals, ToolChanges } from './ToolChanges'
 import { PassOrder } from './PassOrder'
 import { usePlanSelection } from './usePlan'
 import { Workholding } from './Workholding'
+import { PlanNote } from '../../notes/Note'
 
 const m = planMessages.setup
 /** DF831: the Z0 choice "Laser leg", the default (no `zeroTool` stored). */
@@ -264,6 +265,7 @@ export function SetupInspector({
             readOnly={readOnly}
             onCommit={(name) => void update({ name })}
           />
+          <PlanNote plan={plan} id={setup.id} name={setup.name} />
           {failed ? (
             <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
           ) : null}

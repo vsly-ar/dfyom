@@ -611,6 +611,7 @@ describe('agent tools', () => {
       'library.tool.update',
       'library.workholding.update',
       'plan.design.operation.update',
+      'plan.update',
       'plan.workholding.set',
     ])
     for (const def of [...app.commands, ...app.queries, ...project.commands, ...project.queries]) {
@@ -630,6 +631,13 @@ describe('agent tools', () => {
             def.name === 'design.pocket.add',
           )
           const refused = parseArgs(def.args, { reliefs: { bogusKey: 1 } }, def.name)
+          expect(refused.isErr(), def.name).toBe(true)
+          continue
+        }
+        // DF1533: notes by id in words; the texts are checked on the call
+        if (key === 'notes') {
+          expect(listed[key]?.['description'], def.name).toBe('Markdown by id; null removes')
+          const refused = parseArgs(def.args, { notes: { pocket1: 5 } }, def.name)
           expect(refused.isErr(), def.name).toBe(true)
           continue
         }

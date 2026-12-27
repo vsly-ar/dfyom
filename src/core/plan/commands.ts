@@ -40,6 +40,8 @@ import {
 } from '../design/commands'
 import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
+import { changedNotes, listedNotes, NotesArg } from '../design/notes'
+import { notedIds } from './passes/follow'
 import { baseOf } from '../design/frozen-memo'
 import { fieldContext, partFromDTO } from '../design/operation'
 import { VariableTable } from '../design/variables'
@@ -560,27 +562,32 @@ const planDuplicate = defineCommand({
 const planUpdate = defineCommand({
   kind: 'document',
   name: 'plan.update',
-  summary: 'Rename a plan.',
+  summary: 'Rename a plan or note its items.',
   title: (a) =>
     a.disabled !== undefined
       ? 'Disable in plan'
       : a.dismissed !== undefined
         ? 'Dismiss finding'
-        : 'Rename plan',
+        : a.notes !== undefined
+          ? 'Edit note'
+          : 'Rename plan',
   machine: false,
   args: z.object({
     ...PlanArg,
     name: z.string().min(1).max(NAME_MAX).optional(),
+    notes: NotesArg.optional(),
     disabled: z.array(z.string().min(1)).optional().describe('Design ids off in this plan only'),
     dismissed: z
       .array(z.string().min(1))
       .optional()
       .describe('Dismissed: code|rule|planOperationId|field|setupId[|scope]'),
   }),
+  listedArgs: { notes: listedNotes },
   result: Empty,
   run(draft, args, ctx) {
     const where = 'plan.update'
-    // DF893 PR2: dismissing findings alone changes no toolpath, so it is allowed in every status
+    // DF893 PR2: dismissing findings alone changes no toolpath, so it is allowed in every status;
+    // DF1533: a note too
     const only = args.name === undefined && args.disabled === undefined
     const found = only
       ? findPlanDTO(draft as ProjectDoc, args.planId, where)
@@ -619,6 +626,13 @@ const planUpdate = defineCommand({
         if (list.length === 0) delete plan.dismissed
         else plan.dismissed = list
       }
+    }
+    if (args.notes !== undefined) {
+      const plan = draft.plans[args.planId]!
+      const notes = changedNotes(plan.notes, args.notes, notedIds(plan), where)
+      if (notes.isErr()) return Err(notes.unwrapErr())
+      if (notes.unwrap() === undefined) delete plan.notes
+      else plan.notes = notes.unwrap()
     }
     if (args.name !== undefined) draft.plans[args.planId]!.name = args.name
     return Ok({})
@@ -954,7 +968,7 @@ const designOperationRevert = defineCommand({
   kind: 'document',
   name: 'plan.design.operation.revert',
   summary:
-    "Revert plan-only edits of a plan operation's design operations to the design snapshot as taken (settledDesign).",
+    "Revert a plan operation's plan-only design edits to the design snapshot as taken (settledDesign).",
   title: () => 'Revert to design',
   machine: false,
   args: z.object({ ...PlanArg, planOperationId: PlanRecordIdSchema }),

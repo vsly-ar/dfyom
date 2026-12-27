@@ -88,6 +88,7 @@ import { planesFromDTO } from './plane'
 import { carryReferences } from './reference-follow'
 import { frameBox } from './workpiece'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
+import { changedNotes, listedNotes, NotesArg, NotesDtoSchema } from './notes'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf, isFrozenRecord } from './frozen-memo'
 import { keepUnlessTrapped } from '../geometry/2d/traps'
@@ -2276,6 +2277,9 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
   .strict()
   .describe('Values that change; the rest are kept from the current stock')
 
+/** DF1531: a form alone, which the part's copy does not keep: nothing changes. */
+const onlyForm = (stock: object): boolean => Object.keys(stock).every((k) => k === 'form')
+
 /** DF1132: whether two stocks' values differ in the flatness and nothing else. */
 function onlyFlatnessDiffers(a: ItemValuesDTO, b: ItemValuesDTO): boolean {
   if (a.kind !== 'stock' || b.kind !== 'stock' || a.flatness === b.flatness) return false
@@ -2569,7 +2573,7 @@ const partUpdate = defineCommand({
   kind: 'document',
   name: 'design.part.update',
   summary:
-    "Rename the part, change its stock, frame or general tolerance, a split piece's blank, or detach a piece.",
+    "Change a part's name, stock, frame, general tolerance or notes, a split piece's blank, or detach a piece.",
   title: () => 'Update part',
   machine: false,
   args: z.object({
@@ -2585,6 +2589,7 @@ const partUpdate = defineCommand({
     detach: z.literal(true).optional().describe('Split piece: make it a plain part'),
     frame: FrameArg.optional(),
     disabled: z.array(z.string().min(1)).optional().describe('Ids switched off (replaces list)'),
+    notes: NotesArg.optional(),
     alreadyCut: z
       .array(z.string().min(1))
       .optional()
@@ -2602,6 +2607,7 @@ const partUpdate = defineCommand({
   // the stock is listed on library.stock.add only (tools/list budget, DF95); validated in full
   listedArgs: {
     stock: listedAs('object', 'library.stock.add values, project units (changes the stock)'),
+    notes: listedNotes,
   },
   result: z.object({ warnings: Warnings }),
   run(draft, args, ctx) {
@@ -2645,7 +2651,7 @@ const partUpdate = defineCommand({
       const samePlate =
         args.stock !== undefined &&
         prev !== undefined &&
-        onlyFlatnessDiffers(prev.values, taken.values)
+        (onlyFlatnessDiffers(prev.values, taken.values) || onlyForm(args.stock))
       const next = samePlate ? ({ ...prev, values: taken.values } as SnapshotDTO) : taken
       if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values)) {
         draft.snapshots[target.stock] = next
@@ -2686,6 +2692,13 @@ const partUpdate = defineCommand({
       if (issues.length > 0) return invalid(issues, where)
       if (list.length === 0) delete target.disabled
       else if (!deepEqual(target.disabled, list)) target.disabled = list
+    }
+    if (args.notes !== undefined) {
+      const ids = [...target.operations, ...(target.features ?? [])].map((o) => o.id)
+      const notes = changedNotes(target.notes, args.notes, new Set(ids), where)
+      if (notes.isErr()) return Err(notes.unwrapErr())
+      if (notes.unwrap() === undefined) delete target.notes
+      else target.notes = notes.unwrap()
     }
     if (args.alreadyCut !== undefined) {
       const set = setCutList(
@@ -3336,6 +3349,7 @@ const operationList = defineQuery({
       .array(z.string())
       .optional()
       .describe('Off: switched off or depending on a switched-off item (DF106); absent = none'),
+    notes: NotesDtoSchema.optional().describe('Markdown notes by operation or feature id'),
     reliefs: z
       .array(RelievedCorner)
       .optional()
@@ -3351,6 +3365,7 @@ const operationList = defineQuery({
     const reliefs = relievedCorners(doc, part, ctx.services.region2d)
     return Ok({
       operations: part.operations,
+      ...(part.notes === undefined ? {} : { notes: part.notes }),
       ...(off.length === 0 ? {} : { disabled: off }),
       ...(reliefs.length === 0 ? {} : { reliefs }),
     })
@@ -3421,7 +3436,7 @@ function keptBesidePlans(
 const warningList = defineQuery({
   name: 'design.warning.list',
   summary:
-    "List a part's DFM warnings: parameter and tool checks now against the whole tool library, geometry warnings once evaluated.",
+    "List a part's DFM warnings: parameters and tools (whole library) now, geometry once evaluated.",
   args: z.object(PartArg),
   result: z.object({
     warnings: z

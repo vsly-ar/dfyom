@@ -415,7 +415,7 @@ function entryOf(item: LibraryItem, tool: Tool) {
 const toolCandidates = defineQuery({
   name: 'design.tool.candidates',
   summary:
-    "Tools that can make an operation (the tool field's list), library tools of its type " +
+    'Tools that can make an operation, library tools of its type ' +
     "that do not fit, a generalized tool's near match, the current one.",
   args: z.object(OpArg),
   result: CandidatesResult,
