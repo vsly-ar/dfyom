@@ -705,6 +705,8 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     feed: z.number().positive().max(1e6),
     /** Hold to jog: to the travel edge in the direction of `by` (one axis), until a jog cancel. */
     continuous: z.boolean().exactOptional(),
+    /** DF1514: a window's held jog: sent, and going on, only while this lease lives. */
+    lease: Id.exactOptional(),
   }),
   z.object({ kind: z.literal('jogCancel') }),
   /**
@@ -1069,6 +1071,11 @@ export const MainMessage = z.discriminatedUnion('type', [
     recorded: HeadSettingsSchema.exactOptional(),
   }),
   request('timeScale', { scale: TimeScaleSchema }),
+  /**
+   * DF1514: a window's held jog lives on (`jog-leases.ts`); answers whether the lease still does
+   * (docs/modes/run-machine.md#a-hold-is-leased-df1514).
+   */
+  request('jogLease', { lease: Id, step: z.enum(['start', 'renew', 'end']) }),
 ])
 export type MainMessage = z.output<typeof MainMessage>
 export type MainRequest = Exclude<MainMessage, { type: 'init' }>

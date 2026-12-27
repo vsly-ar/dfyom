@@ -6,31 +6,39 @@
 //   same handler, gates and confirmations run; a disabled button is not pressed and its reason
 //   shows in a notice. Stop calls the Stop button's handler (`stopGate`, run store `stop`) itself,
 //   so it works in every mode, in a text field and over any dialog.
-// - No motion from one press: Start and Probe Z open their dialogs; keys ignore auto-repeat. In a
-//   dialog with its own Probe Z the key presses it (DF980): that button waits for a fresh touch of
-//   the plate (DF168) and takes the touch with it, so a second press does nothing.
-// - A key without Ctrl/Cmd (the Alt keys) does nothing while typing in a field.
-// - Behind a modal dialog only Stop, Jog (the dialog's jog pad, else the overlay on top) and Probe
-//   Z (the dialog's own Probe Z) act; Start's key is then the dialog's primary key. DF1477: the jog
-//   step keys too, on the dialog's own jog pad.
-// - DF1477: the keys for a small keyboard at the machine move nothing: three open a dialog, the jog
-//   step counts for the next jog only, and the feed override's key only slows down.
+// - DF1518: a key that can move an axis has Ctrl/Cmd (Shift too, by default); an Alt key never moves
+//   one. Start opens its dialog. Keys ignore auto-repeat.
+// - Probing: Alt+P only opens "Probe Z?" or goes to a dialog's inline Probe Z; Ctrl/Cmd+Shift+P opens
+//   it too, and presses Probe or the inline Probe Z (DF980). Both buttons wait for a fresh touch of
+//   the plate (DF168), so presses in a row never probe.
+// - Typing in a field: no Run key acts but Start and Stop (Ctrl/Cmd+Shift+Z is the field's redo).
+// - Behind a modal dialog only Stop, Jog (the dialog's jog pad, else the overlay on top), the keys
+//   of the dialog's own jog pad and those of its own Probe Z and zero buttons act; Start's key is
+//   then the dialog's primary key. A dialog that opened by itself takes them after a moment only.
+// - DF1477: the Alt keys are for a small keyboard at the machine: they open a dialog, set a zero,
+//   change the next jog's step or feed, or slow the run down.
 // Doc: docs/conventions/ui.md#app-hotkeys-df677
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import {
   chordAria,
   chordLabel,
   chordMatches,
   hotkeyChords,
+  hotkeyOf,
   HOTKEYS,
+  isModifierCode,
+  JOG_STEP_IDS,
   type Chord,
   type HotkeyId,
+  type KeyLike,
 } from '../../../shared/hotkeys'
 import { shellMessages } from '../messages/shell'
 import { stopGate } from '../modes/run/machine-state'
+import { customStepActions, jogFeedActions } from '../modes/run/jog-pad-actions'
 import type { RunStore } from '../modes/run/run-store'
 import { MODAL_ATTR } from '../ui/ApplyButton/ApplyScope'
 import { JOG_OVERLAY_ATTR } from '../ui/Dialog/modal-stack'
+import { dialogArmed } from '../ui/Dialog/primary-key'
 import type { PendingStore } from '../state/pending'
 import type { SettingsStore } from '../state/settings'
 import type { UiStore } from '../state/ui-store'
@@ -61,13 +69,23 @@ export interface HotkeyMarks {
  * the `data-hotkey` mark the key handler finds the button by.
  */
 export function useHotkey(id: HotkeyId): HotkeyMarks {
-  const chord = useHotkeyChords()[id]
-  const aria = chordAria(chord, IS_MAC)
-  return {
-    shortcut: chordLabel(chord, IS_MAC),
-    aria,
-    attrs: { 'data-hotkey': id, 'aria-keyshortcuts': aria },
-  }
+  return useHotkeyMarks()(id)
+}
+
+/** `useHotkey` for several actions of one component. */
+export function useHotkeyMarks(): (id: HotkeyId) => HotkeyMarks {
+  const chords = useHotkeyChords()
+  return useCallback(
+    (id) => {
+      const aria = chordAria(chords[id], IS_MAC)
+      return {
+        shortcut: chordLabel(chords[id], IS_MAC),
+        aria,
+        attrs: { 'data-hotkey': id, 'aria-keyshortcuts': aria },
+      }
+    },
+    [chords],
+  )
 }
 
 let recording = false
@@ -161,60 +179,163 @@ export function stopFromKey(ctx: HotkeyContext): void {
   void run.stop()
 }
 
-/**
- * DF1477: Jog step smaller, Jog step larger: presses the neighbour of the chosen step, in the jog
- * overlay, else in the open dialog's jog pad, else in the navigator's, and names the new step (the
- * keyboard may be far from the screen). False: no jog pad is shown.
- */
-function stepAction(ctx: HotkeyContext, id: 'jogStepDown' | 'jogStepUp'): boolean {
+/** The jog pad part a key acts on: the jog overlay's, else the open dialog's, else the window's. */
+function padPart(selector: string): HTMLElement | undefined {
   const within = overlay() ?? topModal()
-  const steps =
-    within === undefined
-      ? findOutsideDialogs<HTMLElement>('[data-jog-steps]')
-      : within.querySelector<HTMLElement>('[data-jog-steps]')
-  if (steps == null) return false
+  return within === undefined
+    ? findOutsideDialogs<HTMLElement>(selector)
+    : (within.querySelector<HTMLElement>(selector) ?? undefined)
+}
+
+/** Held this long, the custom step's key opens its field (DF1518). */
+export const CUSTOM_HOLD_MS = 2500
+
+/**
+ * The custom step's key while it is down: its auto-repeat reaches nothing (no digit in the field),
+ * and `timer` runs until the field opens. One at a time: a second press is a new one.
+ */
+let held: { readonly code: string; timer?: ReturnType<typeof setTimeout> | undefined } | undefined
+
+function dropHold(): void {
+  clearTimeout(held?.timer)
+  if (held !== undefined) held.timer = undefined
+}
+
+/** Capture phase: swallows the held key's auto-repeat; any other key ends the wait. */
+export function heldKeydown(e: KeyboardEvent): void {
+  if (held === undefined) return
+  if (e.code === held.code && e.repeat) {
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  dropHold()
+  // pressed anew: its release got lost (a wireless keyboard)
+  if (e.code === held.code) held = undefined
+}
+
+export function heldKeyup(e: KeyboardEvent): void {
+  if (held === undefined) return
+  if (e.code === held.code || isModifierCode(e.code)) dropHold()
+  if (e.code === held.code) held = undefined
+}
+
+/** The window lost the focus: no field opens behind the user's back. */
+export const heldBlur = dropHold
+
+const CUSTOM: HotkeyId = 'jogStepCustom'
+const FEED: Readonly<Partial<Record<HotkeyId, 1 | -1>>> = { jogFeedDown: -1, jogFeedUp: 1 }
+/** The keys of the jog pad: they move nothing, they change the next jog. */
+const isPadKey = (id: HotkeyId): boolean =>
+  id === CUSTOM ||
+  id === 'jogStepTool' ||
+  FEED[id] !== undefined ||
+  (JOG_STEP_IDS as readonly HotkeyId[]).includes(id)
+
+/**
+ * DF1518: a jog pad key: a step of the ladder, the tool's step, the custom step or the jog feed. It
+ * names what is chosen now (the keyboard may be far from the screen). False: no jog pad is shown.
+ */
+function padAction(ctx: HotkeyContext, id: HotkeyId): boolean {
+  const sign = FEED[id]
+  if (sign !== undefined) {
+    const pad = padPart('[data-jog-pad]')
+    const text = pad === undefined ? undefined : jogFeedActions.get(pad)?.by(sign)
+    if (text !== undefined) notify(ctx, id, text)
+    return pad !== undefined
+  }
+  const steps = padPart('[data-jog-steps]')
+  if (steps === undefined) return false
+  if (id === CUSTOM) {
+    const custom = customStepActions.get(steps)
+    const name = custom?.choose()
+    // no custom step yet: straight to its field
+    if (name === undefined) custom?.edit()
+    else {
+      notify(ctx, id, name)
+      // the same pad still in front after the wait, not one that opened meanwhile
+      if (held !== undefined)
+        held.timer = setTimeout(() => {
+          if (padPart('[data-jog-steps]') === steps) custom?.edit()
+        }, CUSTOM_HOLD_MS)
+    }
+    return true
+  }
   const button = steps.querySelector<HTMLButtonElement>(`button[${HOTKEY_ATTR}="${id}"]`)
   if (button === null) {
-    notify(ctx, id, m.stepEnd[id])
+    notify(ctx, id, m.noStep)
     return true
   }
   const name = button.getAttribute('aria-label') ?? ''
-  button.click()
-  notify(ctx, id, name)
+  press(ctx, id, button)
+  // a disabled one said why instead
+  if (!button.disabled) notify(ctx, id, name)
   return true
+}
+
+/** The keys that press a modal dialog's own button, where it has one. */
+const IN_DIALOG: readonly HotkeyId[] = [
+  'probeStart',
+  'zeroX',
+  'zeroY',
+  'zeroZ',
+  'goZeroX',
+  'goZeroY',
+  'goZeroZ',
+]
+
+/** A Run key behind a modal dialog (`top`). */
+function dialogAction(ctx: HotkeyContext, id: HotkeyId, top: HTMLElement): void {
+  const own = (of: HotkeyId) =>
+    top.querySelector<HTMLButtonElement>(`button[${HOTKEY_ATTR}="${of}"]`)
+  if (id === 'probeZ') {
+    const opens = own('probeZ')
+    if (opens !== null) return press(ctx, id, opens)
+    // DF1518: an inline Probe Z probes at once, and this key never moves an axis: it only goes to
+    // the button. "Probe Z?" itself is open already
+    const inline = top.getAttribute('role') === 'alertdialog' ? null : own('probeStart')
+    if (inline === null) return
+    inline.scrollIntoView?.({ block: 'nearest' })
+    if (inline.disabled) return notify(ctx, id, buttonReason(inline))
+    return inline.focus({ preventScroll: true })
+  }
+  const button = IN_DIALOG.includes(id) ? own(id) : null
+  if (button === null) return
+  // opened by itself a moment ago: the key was meant for the window below
+  if (!dialogArmed(top)) return notify(ctx, id, m.justOpened)
+  press(ctx, id, button)
 }
 
 /** Frames to wait for a button after showing its panel (the inspector, the jog overlay). */
 const SHOW_WAIT_FRAMES = 10
 
 /**
- * A Run action's key: behind a modal dialog only Probe Z acts (presses the dialog's own Probe Z, or
- * says what it waits for; DF980) and the jog step keys (its jog pad's); else its button is pressed.
- * Where the button is not shown, its panel is shown first: the inspector (Start, Set work position,
- * Feed −10 %), the dock's Probing tab (Set X/Y zero, Check alignment), the jog overlay (Go to work
- * zero, Probe Z, the jog steps).
+ * A Run action's key: behind a modal dialog only what that dialog shows itself acts
+ * (`dialogAction`, and the keys of its jog pad); else its button is pressed. Where the button is not
+ * shown, its panel is shown first: the inspector (Start, Set work position, the axes' zeros, Feed
+ * −10 %), the dock's Probing tab (Set X/Y zero, Check alignment), the jog overlay (Go to work zero,
+ * Probe Z, the jog pad's keys).
  */
-export function runAction(ctx: HotkeyContext, id: HotkeyId): void {
-  const isStep = id === 'jogStepDown' || id === 'jogStepUp'
-  if (isStep && stepAction(ctx, id)) return
+export function runAction(ctx: HotkeyContext, key: HotkeyId): void {
+  const isPad = isPadKey(key)
+  if (isPad && padAction(ctx, key)) return
   const top = topModal()
-  if (top !== undefined) {
-    if (id !== 'probeZ') return
-    const own = top.querySelector<HTMLButtonElement>(`button[${HOTKEY_ATTR}="probeZ"]`)
-    if (own !== null) press(ctx, id, own)
-    return
-  }
+  if (top !== undefined) return dialogAction(ctx, key, top)
+  // DF1518: without its dialog the probing key opens "Probe Z?", which waits for a fresh touch
+  const id = key === 'probeStart' ? 'probeZ' : key
   const button = findHotkeyButton(id)
   if (button !== undefined) return press(ctx, id, button)
   // (Home's navigator button is always there)
-  if (id === 'start' || id === 'workPosition' || id === 'feedDown')
+  if (id === 'start' || id === 'workPosition' || id === 'feedDown' || IN_DIALOG.includes(id))
     ctx.ui.getState().showInspector()
   else if (id === 'xyZero' || id === 'checkAlign') ctx.run.getState().showProbing()
-  else if (isStep || id === 'goToZero' || id === 'probeZ') ctx.ui.getState().setJogOverlayOpen(true)
+  else if (isPad || id === 'goToZero' || id === 'probeZ') ctx.ui.getState().setJogOverlayOpen(true)
   else return notify(ctx, id, m.notShown)
   let frames = 0
   const retry = () => {
-    if (isStep && stepAction(ctx, id)) return
+    // a dialog opened meanwhile: the key was not for what is behind it
+    if (topModal() !== undefined) return
+    if (isPad && padAction(ctx, id)) return
     const shown = findHotkeyButton(id)
     if (shown !== undefined) return press(ctx, id, shown)
     if (++frames < SHOW_WAIT_FRAMES) return void requestAnimationFrame(retry)
@@ -242,12 +363,13 @@ export function stopKeydown(e: KeyboardEvent, ctx: HotkeyContext): boolean {
  */
 export function appHotkeyKeydown(e: KeyboardEvent, ctx: HotkeyContext): boolean {
   if (recording) return false
-  const chords = hotkeyChords(ctx.settings.getState().settings.hotkeys)
-  const id = HOTKEYS.find((h) => h.id !== 'stop' && chordMatches(chords[h.id], e, IS_MAC))?.id
-  if (id === undefined) return false
-  const chord = chords[id]
-  // a key without Ctrl/Cmd is the field's while typing (Alt+P picks in a field)
-  if (!chord.mod && isEditableTarget(e.target)) return false
+  const stored = ctx.settings.getState().settings.hotkeys
+  const id = hotkeyOf(e, stored, IS_MAC)
+  if (id === undefined || id === 'stop') return false
+  // the field's while typing: a key without Ctrl/Cmd (Alt+P picks in a field) and the machine's
+  // (Ctrl/Cmd+Shift+Z is its redo)
+  const plain = !hotkeyChords(stored)[id].mod
+  if ((plain || isMachineKey(id)) && isEditableTarget(e.target)) return false
   const mode = ctx.ui.getState().mode
   if (id === 'start') {
     // HKQ2: Start's key in Run while nothing waits to apply; else it is Apply (or the dialog's)
@@ -274,6 +396,32 @@ export function appHotkeyKeydown(e: KeyboardEvent, ctx: HotkeyContext): boolean 
   }
   if (mode !== 'run') return false
   e.preventDefault()
-  if (!e.repeat) runAction(ctx, id)
+  if (e.repeat) return true
+  if (id === CUSTOM) held = { code: e.code }
+  runAction(ctx, id)
   return true
+}
+
+/** Run's keys but Start, whose key is Apply's too. */
+const isMachineKey = (id: HotkeyId): boolean =>
+  id !== 'start' && HOTKEYS.find((h) => h.id === id)?.where === 'run'
+
+/**
+ * DF1518: whether `e` is a Run key now (Ctrl/Cmd+Shift+Z: Go to work Z zero), also behind a dialog
+ * where it does nothing: it is then never Redo, whichever handler sees it first.
+ */
+export function runKeyTakes(e: KeyLike, ctx: Pick<HotkeyContext, 'ui' | 'settings'>): boolean {
+  if (ctx.ui.getState().mode !== 'run') return false
+  const id = hotkeyOf(e, ctx.settings.getState().settings.hotkeys, IS_MAC)
+  return id !== undefined && isMachineKey(id)
+}
+
+/** Redo's key with Shift, as an event. */
+export const SHIFT_REDO_KEY: KeyLike = {
+  key: 'Z',
+  code: 'KeyZ',
+  ctrlKey: !IS_MAC,
+  metaKey: IS_MAC,
+  altKey: false,
+  shiftKey: true,
 }

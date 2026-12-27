@@ -83,22 +83,30 @@ A bed map older than this shows a warning but is still used: spoilboards move wi
 
 The keys of the machine actions and of jogging. A key does what its button does, with the same checks and confirmations; when the button cannot be used now, the key says why at the bottom of the window.
 
-| Action                   | Default            | Where                                                              |
-| ------------------------ | ------------------ | ------------------------------------------------------------------ |
-| Jog                      | `Ctrl/Cmd+J`       | Every mode: the open dialog's jog pad, else the jog panel          |
-| Dock                     | `Ctrl/Cmd+Shift+J` | Plan and Run: folds or opens the dock                              |
-| Start run                | `Ctrl/Cmd+Enter`   | Run, when nothing waits to apply: opens **Start run?**, never runs |
-| Stop                     | `Ctrl/Cmd+.`       | Everywhere, also in a field or a dialog                            |
-| Go to work zero          | `Alt+0`            | Run                                                                |
-| Probe Z                  | `Alt+P`            | Run: opens **Probe Z?**                                            |
-| Home                     | `Alt+H`            | Run                                                                |
-| Set work position        | `Alt+Z`            | Run: opens its dialog                                              |
-| Set X/Y zero             | `Alt+X`            | Run: opens its dialog                                              |
-| Check alignment          | `Alt+T`            | Run: opens its dialog                                              |
-| Jog step smaller, larger | `Alt+1`, `Alt+2`   | Run: for the next jog                                              |
-| Feed −10 %               | `Alt+R`            | Run                                                                |
+| Action                  | Default                      | Where                                                                          |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------------------ |
+| Jog                     | `Ctrl/Cmd+J`                 | Every mode: the open dialog's jog pad, else the jog panel                      |
+| Dock                    | `Ctrl/Cmd+Shift+J`           | Plan and Run: folds or opens the dock                                          |
+| Start run               | `Ctrl/Cmd+Enter`             | Run, when nothing waits to apply: opens **Start run?**, never runs             |
+| Stop                    | `Ctrl/Cmd+.`                 | Everywhere, also in a field or a dialog                                        |
+| Go to work zero         | `Ctrl/Cmd+Shift+0`           | Run                                                                            |
+| Home                    | `Ctrl/Cmd+Shift+H`           | Run                                                                            |
+| Go to work X, Y, Z zero | `Ctrl/Cmd+Shift+X`, `Y`, `Z` | Run                                                                            |
+| Probe Z                 | `Alt+P`                      | Run: opens **Probe Z?**; never probes                                          |
+| Probe                   | `Ctrl/Cmd+Shift+P`           | Run: opens **Probe Z?**; there and in a change dialog it probes, after a touch |
+| Set X, Y, Z zero        | `Alt+Shift+X`, `Y`, `Z`      | Run: at once                                                                   |
+| Set work position       | `Alt+Z`                      | Run: opens its dialog                                                          |
+| Set X/Y zero            | `Alt+X`                      | Run: opens its dialog                                                          |
+| Check alignment         | `Alt+T`                      | Run: opens its dialog                                                          |
+| 1st to 7th jog step     | `Alt+1` to `Alt+7`           | Run: the steps in the row, from the smallest                                   |
+| Jog step 1/2 D, 1 D     | `Alt+8`                      | Run: the tool's half and full diameter in turn                                 |
+| Custom jog step         | `Alt+9`                      | Run: hold it to edit the step; Enter takes the new one                         |
+| Jog feed down, up       | `Alt+-`, `Alt+=`             | Run: by 100 mm/min                                                             |
+| Feed −10 %              | `Alt+R`                      | Run                                                                            |
 
-**Record** takes the next key you press (Escape cancels). Machine keys need `Ctrl/Cmd` or `Alt` and no `Shift`, and keys that copy, paste, undo or that DFYOM already uses are refused. A key another action has offers **Swap**. **Reset** puts one key back, **Reset all** every one. `Alt` keys do nothing while you type in a field; held keys never repeat an action. Pause stays `Escape`.
+In Run, the keys that move an axis have `Ctrl/Cmd`; an `Alt` key never moves one. `Ctrl/Cmd+Shift+Z` is Redo in Design and Plan only: in Run use `Ctrl+Y` or the button.
+
+**Record** takes the next key you press (Escape cancels). Every key needs `Ctrl/Cmd` or `Alt`, one that moves an axis `Ctrl/Cmd`, and keys that copy, paste, undo or that DFYOM already uses are refused. A key another action has offers **Swap**. **Reset** puts one key back, **Reset all** every one. Run's keys, except Start and Stop, do nothing while you type in a field; held keys never repeat an action. Pause stays `Escape`.
 
 The jog panel (`Ctrl/Cmd+J`) floats over any mode and over a dialog, with the position, the jog pad, Stop, Go to work zero and Probe Z. `Ctrl/Cmd+J` again or Escape closes it; Escape while jogging stops the jog first.
 

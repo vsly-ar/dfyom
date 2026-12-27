@@ -12,6 +12,7 @@ import { createMemoryLibraryStorage } from '../../../core/library/memory-storage
 import { fakeIds } from '../../../core/commands/testing'
 import { newProjectDoc, type UnitSystem } from '../../../core/project/document'
 import type { RunProgram, RunStatus } from '../../../core/run/service'
+import type { JogLeaseStep } from '../../../core/run/host/jog-leases'
 import type { SimTiles } from '../../../core/run/sim/tiles'
 import type { AppLine } from '../../../core/run/host/protocol'
 import { agentError } from '../../../core/agent/results'
@@ -98,7 +99,12 @@ export const WINDOW_SOURCE: Source = { kind: 'ui', id: 'win-1' }
 type Handler = (args: unknown) => CallReply | Promise<CallReply>
 
 export interface FakeBridge extends PreloadApi {
-  readonly calls: { readonly name: string; readonly args: unknown; readonly gesture?: string }[]
+  readonly calls: {
+    readonly name: string
+    readonly args: unknown
+    readonly gesture?: string
+    readonly jogLease?: string
+  }[]
   /** `agents.stopScript` calls (the indicator's Stop), their sources in order. */
   readonly stoppedScripts: readonly string[]
   readonly settingsPatches: unknown[]
@@ -138,13 +144,17 @@ export interface FakeBridge extends PreloadApi {
   emitRunLine(line: AppLine): void
   /** DF227 SM4: how many full snapshots the window asked for (`run.simSnapshot`). */
   readonly simSnapshots: { count: number }
+  /** DF1514: the steps of the window's held jogs' leases, in order. */
+  readonly jogLeases: { readonly id: string; readonly step: JogLeaseStep }[]
+  /** What the machine host answers the next ones (default: the lease lives until `end`). */
+  setJogLease(answer: boolean | null | undefined): void
   setLocalHttp(state: LocalHttpState): void
   /** Push a part evaluation (main's mesh push); `get` / `getPlan` answer the last one per subject. */
   emitEvaluation(view: PartEvaluationView): void
   /** `evaluation.partAtStep` requests, in order; `setPartAtStep` answers them (default: null). */
   readonly stepRequests: readonly PartStepRequest[]
   setPartAtStep(answer: PreloadApi['evaluation']['partAtStep']): void
-  emitMenu(action: MenuAction): void
+  emitMenu(action: MenuAction, byKey?: boolean): void
   /** Main hands the window a file to open (Finder, a launch argument; hardening U5). */
   emitOpenFile(file: string): void
   /** Answers `agents.connectInfo` (Help → Connect an agent…). */
@@ -307,6 +317,8 @@ export function createFakeBridge(
   const simTiles = channel<SimTiles>()
   const runLines = channel<AppLine>()
   const simSnapshots = { count: 0 }
+  const jogLeases: { id: string; step: JogLeaseStep }[] = []
+  let jogLeaseAnswer: boolean | null | undefined
   let runFileChoice: string | null = null
   let recentRunFiles: string[] = []
   let recentProjects: readonly RecentProjectView[] = []
@@ -314,7 +326,7 @@ export function createFakeBridge(
   const projectViews = new Map<string, ProjectView>()
   const machinePorts = new Map<string, RememberedPort>()
   const evaluationPush = channel<PartEvaluationView>()
-  const menu = channel<MenuAction>()
+  const menu = channel<{ readonly action: MenuAction; readonly byKey: boolean }>()
   const openFiles = channel<string>()
   let connectInfo: ConnectInfo = {
     connect:
@@ -379,7 +391,7 @@ export function createFakeBridge(
   const handlers = new Map<string, Handler>([
     ['run.ports.scan', () => ({ ok: true, value: { ports: [] }, revision: 0 })],
   ])
-  const calls: { name: string; args: unknown; gesture?: string }[] = []
+  const calls: { name: string; args: unknown; gesture?: string; jogLease?: string }[] = []
   const settingsPatches: unknown[] = []
   const closeCalls: boolean[] = []
   let project:
@@ -443,12 +455,18 @@ export function createFakeBridge(
       onShowRecovery: (listener) => recoveryShows.on(() => listener()),
       onSimTiles: simTiles.on,
       onLine: runLines.on,
+      jogLease(id, step) {
+        jogLeases.push({ id, step })
+        return Promise.resolve(jogLeaseAnswer === undefined ? step !== 'end' : jogLeaseAnswer)
+      },
       simSnapshot() {
         simSnapshots.count++
         return Promise.resolve()
       },
     },
     simSnapshots,
+    jogLeases,
+    setJogLease: (answer) => (jogLeaseAnswer = answer),
     emitRunLine: (line) => runLines.emit(line),
     emitSimTiles(tiles) {
       simTiles.emit(tiles)
@@ -470,7 +488,13 @@ export function createFakeBridge(
     },
     async call(name, args, opts) {
       const gesture = opts?.gesture
-      calls.push({ name, args, ...(gesture === undefined ? {} : { gesture }) })
+      const jogLease = opts?.jogLease
+      calls.push({
+        name,
+        args,
+        ...(gesture === undefined ? {} : { gesture }),
+        ...(jogLease === undefined ? {} : { jogLease }),
+      })
       const h = handlers.get(name)
       if (h) return h(args ?? {})
       const d = project?.d ?? app?.d
@@ -664,7 +688,7 @@ export function createFakeBridge(
     setReferenceCompareView(handler) {
       referenceCompareView = handler
     },
-    menu: { onAction: menu.on },
+    menu: { onAction: (l) => menu.on(({ action, byKey }) => l(action, byKey)) },
     canvas: { setZoomTarget: () => {}, onZoom: () => () => {} },
     library: {
       open(target) {
@@ -751,7 +775,7 @@ export function createFakeBridge(
     setPartAtStep(answer) {
       partAtStep = answer
     },
-    emitMenu: menu.emit,
+    emitMenu: (action, byKey = false) => menu.emit({ action, byKey }),
     emitOpenFile: openFiles.emit,
     setConnectInfo(info) {
       connectInfo = info

@@ -26,6 +26,21 @@ export const DIALOG_PRIMARY_KEY_SHORTCUTS = `Enter ${MOD_ENTER}`
  */
 export const PRIMARY_KEY_ARM_MS = 1000
 
+/** When each open dialog's keys arm (`performance.now()` time), by its content element. */
+const armTimes = new WeakMap<Element, number>()
+
+export function noteDialogArmTime(content: Element, at: number): void {
+  armTimes.set(content, at)
+}
+
+/**
+ * DF1518: whether app hotkeys may act in this dialog: not in the first moment of one that opened by
+ * itself, as for Enter (the key was meant for what was there before).
+ */
+export function dialogArmed(content: Element): boolean {
+  return performance.now() >= (armTimes.get(content) ?? 0)
+}
+
 /** Inside a Dialog's footer: a primary `Button` there names the keys in `aria-keyshortcuts`. */
 export const DialogFooterKeyContext = createContext<string | undefined>(undefined)
 

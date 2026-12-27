@@ -33,7 +33,7 @@ import { useRetractAsk, useVirtualTouch } from './ProbeInput'
 import { probeTouching } from './probe-check'
 import { probeViews, RUN_INFO } from './runInfoViews'
 import styles from './Run.module.css'
-import { useHotkey } from '../../shell/app-hotkeys'
+import { useHotkey, type HotkeyMarks } from '../../shell/app-hotkeys'
 
 const m = runMessages.probe
 
@@ -78,8 +78,10 @@ export function ProbeZButton({
   const [open, setOpen] = useState(false)
   const retractAsk = useRetractAsk(doc)
   const slot = useInfoSlotHost()
-  // DF677: Alt+P presses it, in a dialog the inline one (DF980), shell/app-hotkeys.ts
+  // DF677: Alt+P opens the confirmation; DF1518: `probeStart` probes (inline, and in the
+  // confirmation), shell/app-hotkeys.ts
   const hotkey = useHotkey('probeZ')
+  const startKey = useHotkey('probeStart')
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -92,7 +94,7 @@ export function ProbeZButton({
         busy={busy}
         onProbe={onProbe}
         retractAsk={retractAsk}
-        hotkey={hotkey.attrs}
+        hotkey={startKey}
         {...(touch === undefined ? {} : { shared: touch })}
       />
     )
@@ -141,6 +143,7 @@ export function ProbeZButton({
           plate={plate}
           surface={surface}
           retractAsk={retractAsk}
+          hotkey={startKey}
           onClose={() => setOpen(false)}
           onProbe={() => onProbe(thickness)}
         />
@@ -219,9 +222,12 @@ function ProbeZConfirm({
   plate,
   surface,
   retractAsk,
+  hotkey,
   onClose,
   onProbe,
 }: {
+  /** DF1518: the key that probes. */
+  hotkey: HotkeyMarks
   plate: string
   surface: string | undefined
   retractAsk: boolean
@@ -230,6 +236,7 @@ function ProbeZConfirm({
 }): React.JSX.Element {
   const { fresh, touching } = useFreshTouch()
   const retract = useRetractConfirm(retractAsk)
+  const lineId = useId()
   return (
     <ConfirmDialog
       open
@@ -238,8 +245,10 @@ function ProbeZConfirm({
       description={m.confirmDescription(plate, surface)}
       confirmLabel={m.confirm}
       confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
+      confirmDescribedBy={lineId}
+      confirmHotkey={hotkey}
       onConfirm={onProbe}
-      extra={<FreshTouch fresh={fresh} touching={touching} retract={retract} />}
+      extra={<FreshTouch id={lineId} fresh={fresh} touching={touching} retract={retract} />}
     />
   )
 }
@@ -352,8 +361,8 @@ function InlineProbeZ({
   shared,
   hotkey,
 }: {
-  /** DF677: the hotkey's marks (`data-hotkey`, `aria-keyshortcuts`). */
-  hotkey: { readonly 'data-hotkey': string; readonly 'aria-keyshortcuts': string }
+  /** DF1518: the key that probes. */
+  hotkey: HotkeyMarks
   thickness: number
   units: UnitSystem
   surface: string | undefined
@@ -388,19 +397,21 @@ function InlineProbeZ({
         <p className={styles['hint']}>{m.confirmDescription(plate, surface)}</p>
       )}
       <div className={styles['buttons']}>
-        <Button
-          size="lg"
-          icon={<Icon name="probe" />}
-          disabled={disabled}
-          {...(why === undefined ? {} : { 'aria-describedby': why })}
-          {...hotkey}
-          onClick={() => {
-            touch.reset()
-            onProbe(thickness)
-          }}
-        >
-          {m.button}
-        </Button>
+        <Tooltip content={m.button} shortcut={hotkey.shortcut}>
+          <Button
+            size="lg"
+            icon={<Icon name="probe" />}
+            disabled={disabled}
+            {...(why === undefined ? {} : { 'aria-describedby': why })}
+            {...hotkey.attrs}
+            onClick={() => {
+              touch.reset()
+              onProbe(thickness)
+            }}
+          >
+            {m.button}
+          </Button>
+        </Tooltip>
       </div>
     </>
   )

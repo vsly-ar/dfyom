@@ -10,6 +10,7 @@ import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
+import { JOG_RENEW_MS } from '../../../../core/run/host/jog-leases'
 import { matchPort, sameKind } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
 import {
@@ -82,6 +83,7 @@ import {
   type GuardNotice,
   type JogGuardSetup,
 } from './run-guard'
+import type { ToolStep } from './JogStepPicker'
 import { fileNameOf } from '../../../../core/run/gcode-file'
 import type { GcodeFileAnalysis } from '../../../../core/run/gcode-file-analysis'
 import { defaultFilePreparer, type FilePreparer } from './file-preparer'
@@ -91,6 +93,9 @@ import {
   probeCheckOnStatus,
   type ProbeCheck,
 } from './probe-check'
+
+/** DF1514: this page's part of its leases' ids: a page loaded again never names an old one. */
+const LEASE_PAGE = Math.random().toString(36).slice(2, 12)
 
 /** Progress poll of the run job (`job.get`) while it runs: progress ticks are not pushed. */
 export const RUN_PROGRESS_POLL_MS = 250
@@ -906,6 +911,8 @@ export interface RunState {
   readonly jogStep: number | undefined
   /** The step picker's custom value (mm), kept while a preset is chosen. */
   readonly jogCustom: number | undefined
+  /** DF1518: the tool step (1/2 D or 1 D) used last, for its hotkey. */
+  readonly jogToolStep: ToolStep
   /**
    * DF234 LZ4: the step while a run waits before Start laser, small at first and forgotten after
    * it; `wait` names the wait (docs/modes/run-laser.md#laser-steps).
@@ -1243,6 +1250,7 @@ export interface RunState {
   setJogStep(stepMm: number): void
   /** Sets the custom step and chooses it. */
   setJogCustom(stepMm: number): void
+  setJogToolStep(which: ToolStep): void
   setAimStep(step: AimStep): void
   setJogFeed(feed: number): void
   /** DF133 RW3: the guard's setup (a new `key` turns the switch back on). */
@@ -1697,7 +1705,8 @@ export function createRunStore(
   let polling: string | undefined
   let live = false
   /** The continuous jog of this window: still being accepted, and whether released meanwhile. */
-  let held: { released: boolean } | undefined
+  let held: { released: boolean; endLease: () => void } | undefined
+  let holds = 0
   /**
    * DF133 RW3: where the jogs this window queued end (MPos), the start of the next guarded jog;
    * forgotten at the end, a cancel, a reset or a state other than Idle and Jog.
@@ -1726,7 +1735,7 @@ export function createRunStore(
     const call = async (
       name: string,
       args: object = {},
-      opts: { keepError?: boolean } = {},
+      opts: { keepError?: boolean; jogLease?: string } = {},
     ): Promise<CallReply> => {
       if (name === 'run.workZero.set') undoneTo = undefined
       if (ENDS_MOVE.has(name)) moveEpoch++
@@ -1740,12 +1749,18 @@ export function createRunStore(
       }
       // sent before the store changes (DF908): its listeners and React's selectors run in
       // `set`, so a Stop or Feed hold reaches main without waiting for them
-      const reply = bridge.call(name, args)
+      const reply =
+        opts.jogLease === undefined
+          ? bridge.call(name, args)
+          : bridge.call(name, args, { jogLease: opts.jogLease })
       set((s) =>
         opts.keepError === true
           ? { pending: [...s.pending, name] }
           : { pending: [...s.pending, name], actionError: undefined },
       )
+      // DF1514: with the next jog the notice of a hold's end is old
+      if (name === 'run.machine.jog' && get().guardNotice?.kind === 'leaseEnded')
+        set({ guardNotice: undefined })
       const r = await reply
       // SO5: a zero set again on the same G54 counts for the setup change too
       if (r.ok && name === 'run.workZero.set') {
@@ -1896,8 +1911,8 @@ export function createRunStore(
       }
     }
     /** Sends a planned jog; remembers its end (the next guarded jog's start) and stop notice. */
-    const sendJog = async (plan: PlannedJog): Promise<CallReply> => {
-      const r = await call('run.machine.jog', plan.args)
+    const sendJog = async (plan: PlannedJog, jogLease?: string): Promise<CallReply> => {
+      const r = await call('run.machine.jog', plan.args, jogLease === undefined ? {} : { jogLease })
       if (r.ok) {
         queued = plan.end === undefined ? undefined : { end: plan.end, sentAt: Date.now() }
         stopNotice =
@@ -2010,6 +2025,7 @@ export function createRunStore(
       settingsCheck: undefined,
       jogStep: undefined,
       jogCustom: undefined,
+      jogToolStep: 'half',
       aimStep: undefined,
       jogFeed: undefined,
       jobId: undefined,
@@ -2275,6 +2291,7 @@ export function createRunStore(
       },
       setAimStep: (aimStep) => set({ aimStep }),
       setJogStep: (jogStep) => set({ jogStep }),
+      setJogToolStep: (jogToolStep) => set({ jogToolStep }),
       setJogCustom: (jogCustom) => set({ jogCustom, jogStep: jogCustom }),
       setJogFeed: (jogFeed) => set({ jogFeed }),
       setGuardSetup: (guardSetup) =>
@@ -2723,11 +2740,37 @@ export function createRunStore(
         // DF133 RW3: through the guard (a contact: a jog to the stop point; release still cancels)
         const plan = planJog({ kind: 'hold', axis: axisIndex(axis), sign, feed })
         if (plan === undefined) return
-        const h = { released: false }
+        // DF1514: the machine host ends the jog when this window stops renewing its lease
+        const lease = `${LEASE_PAGE}-${++holds}`
+        const h = { released: false, endLease: () => {} }
+        /** The host ended it: told, and the next press jogs as ever. */
+        const ended = (): void => {
+          if (held !== h) return
+          held = undefined
+          h.endLease()
+          queued = undefined
+          stopNotice = undefined
+          cancelAt = Date.now()
+          set({ guardNotice: { kind: 'leaseEnded' } })
+        }
+        const renew = async (): Promise<void> => {
+          if ((await bridge.run.jogLease(lease, 'renew')) === false) ended()
+        }
+        const timer = setInterval(() => void renew(), JOG_RENEW_MS)
+        h.endLease = () => {
+          clearInterval(timer)
+          void bridge.run.jogLease(lease, 'end')
+        }
         held = h
-        const r = await sendJog(plan)
+        void bridge.run.jogLease(lease, 'start')
+        const r = await sendJog(plan, lease)
         if (held === h) {
-          if (!r.ok) held = undefined
+          // never sent: a stop meanwhile, or the lease was over (then the host says so)
+          if (!r.ok && r.error.code === 'op.aborted') await renew()
+          if (!r.ok && held === h) {
+            held = undefined
+            h.endLease()
+          }
           return
         }
         // released before GRBL accepted the jog: the first 0x85 may have overtaken the $J line
@@ -2742,6 +2785,7 @@ export function createRunStore(
         stopNotice = undefined
         // keep a refusal of the start (e.g. at the travel edge) visible
         void call('run.machine.jogCancel', {}, { keepError: true })
+        h.endLease()
       },
       async setWorkZero(axes) {
         zeroSet(await call('run.workZero.set', { axes: [...axes] }), axes)

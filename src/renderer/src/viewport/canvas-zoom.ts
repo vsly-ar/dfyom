@@ -55,7 +55,14 @@ export function applyCanvasZoom(zoom: CanvasZoom): boolean {
 
 function onKeyDown(e: KeyboardEvent): void {
   const zoom = canvasZoomKey(
-    { key: e.key, code: e.code, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey },
+    {
+      key: e.key,
+      code: e.code,
+      ctrl: e.ctrlKey,
+      meta: e.metaKey,
+      alt: e.altKey,
+      shift: e.shiftKey,
+    },
     IS_MAC_WHEEL,
   )
   if (zoom === undefined || target() === null) return

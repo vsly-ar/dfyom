@@ -157,6 +157,67 @@ describe('Run mode', () => {
     visibility.mockRestore()
   })
 
+  it('a hold renews its lease while it lasts and ends it on release; a step has none (DF1514)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    const { jogLeases } = t.bridge
+    await waitFor(() => expect(jogLeases.length).toBeGreaterThan(2), { timeout: 3000 })
+    await t.user.keyboard('{/d}')
+    await waitFor(() => expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1))
+    const steps = jogLeases.map((l) => l.step)
+    expect(steps[0]).toBe('start')
+    expect(steps.at(-1)).toBe('end')
+    expect(new Set(steps.slice(1, -1))).toEqual(new Set(['renew']))
+    expect(new Set(jogLeases.map((l) => l.id)).size).toBe(1)
+    // the jog names it, beside its arguments
+    const sent = t.bridge.calls.find((c) => c.name === 'run.machine.jog')
+    expect(sent).toMatchObject({ jogLease: jogLeases[0]!.id })
+    const n = jogLeases.length
+    await t.user.keyboard('d')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
+    expect(jogLeases).toHaveLength(n)
+  })
+
+  it('a hold the machine host ended is told, starts nothing by itself, and the next press jogs (DF1514)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const told = () => within(t.nav()).queryByText('Stopped: window not responding')
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    t.bridge.setJogLease(false)
+    await waitFor(() => expect(told()).toBeInTheDocument(), { timeout: 3000 })
+    const n = t.bridge.jogLeases.length
+    await act(() => new Promise((r) => setTimeout(r, 600)))
+    expect(t.bridge.jogLeases).toHaveLength(n)
+    t.bridge.setJogLease(undefined)
+    await t.user.keyboard('{/d}')
+    expect(t.callsOf('run.machine.jog')).toHaveLength(1)
+    await t.user.keyboard('d')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
+    expect(told()).toBeNull()
+  })
+
+  it('a held jog that was never sent: told only when its lease was over, not after a stop (DF1514)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const told = () => within(t.nav()).queryByText('Stopped: window not responding')
+    t.bridge.handle('run.machine.jog', () => ({
+      ok: false,
+      retryable: false,
+      error: { code: 'op.aborted', message: 'stopped', issues: [], frames: [] },
+    }))
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.bridge.jogLeases.at(-1)?.step).toBe('end'))
+    expect(told()).toBeNull()
+    await t.user.keyboard('{/d}')
+    t.bridge.setJogLease(false)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(told()).toBeInTheDocument())
+    await t.user.keyboard('{/d}')
+  })
+
   it('jog hotkeys: WASD taps step, Escape stops; not while typing (DF88)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

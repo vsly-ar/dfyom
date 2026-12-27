@@ -895,6 +895,24 @@
   cursor: not-allowed;
 }
 
+/* DF1519 (user): what sets a zero is orange, so it is not taken for "→0" or Go to beside it */
+button.setZero:not(:disabled) {
+  color: var(--set-zero);
+  border-color: var(--set-zero);
+}
+
+button.setZero:hover:not(:disabled),
+button.setZero:active:not(:disabled) {
+  color: var(--set-zero);
+  border-color: var(--set-zero);
+  background: var(--set-zero-subtle);
+}
+
+button.setZero:disabled {
+  color: var(--set-zero-off);
+  border-color: var(--set-zero-off);
+}
+
 .droG54 {
   margin: 0;
   font-size: var(--text-xs);

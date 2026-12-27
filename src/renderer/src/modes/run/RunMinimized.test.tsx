@@ -65,7 +65,7 @@ describe('a minimized wait (DF989)', () => {
     // Home stays refused while the run waits; Go to opens, and its end leaves the wait minimized
     // (DF1199)
     const homes = t.callsOf('run.machine.home').length
-    await t.user.keyboard('{Alt>}h{/Alt}')
+    await t.user.keyboard('{Control>}{Shift>}h{/Shift}{/Control}')
     expect(t.callsOf('run.machine.home')).toHaveLength(homes)
     expect(screen.queryByRole('dialog')).toBeNull()
     await t.user.keyboard('g')

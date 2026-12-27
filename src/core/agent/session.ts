@@ -90,6 +90,8 @@ export interface CallOptions {
    * passed to a project-scope command's dispatch.
    */
   readonly gesture?: string
+  /** The lease of a window's held jog (UI adapter only; `DispatchOptions.jogLease`, DF1514). */
+  readonly jogLease?: string
 }
 
 export interface SessionOptions {
@@ -606,6 +608,7 @@ export class AgentSession {
     return d.dispatch(name, args, this.source, {
       ...(expectedRevision === undefined ? {} : { expectedRevision }),
       ...(opts.gesture === undefined ? {} : { gesture: opts.gesture }),
+      ...(opts.jogLease === undefined ? {} : { jogLease: opts.jogLease }),
       ...(isDocument && this.autoApplies && apply !== false ? { apply: true } : {}),
     })
   }
@@ -632,6 +635,7 @@ export class AgentSession {
     if (split.isErr()) return Promise.resolve(Err(split.unwrapErr()))
     return dispatcher.dispatch(name, split.unwrap().args, this.source, {
       ...(opts.gesture === undefined ? {} : { gesture: opts.gesture }),
+      ...(opts.jogLease === undefined ? {} : { jogLease: opts.jogLease }),
     })
   }
 

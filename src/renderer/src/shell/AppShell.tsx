@@ -34,7 +34,8 @@ import { useHistorySteps, useMediaQuery, useWindowTitle } from './hooks'
 import { SettingsDialog } from './SettingsDialog'
 import { isDirty } from '../state/replica'
 import { useReplica, useSettings, useShell, useUi } from './ShellContext'
-import { REGION_ATTR, shortcutLabel, useShellShortcuts } from './shortcuts'
+import { runKeyTakes, SHIFT_REDO_KEY } from './app-hotkeys'
+import { IS_MAC, REGION_ATTR, shortcutLabel, useShellShortcuts } from './shortcuts'
 import { StatusBar } from './StatusBar'
 import { ToolbarOverflow } from './ToolbarOverflow'
 import { ProjectDialogs } from './project/ProjectDialogs'
@@ -71,7 +72,7 @@ const LAYOUT_SAVE_MS = 400
 const region = { [REGION_ATTR]: '', tabIndex: -1 }
 
 export function AppShell(): React.JSX.Element {
-  const { settings, pending, bridge, files } = useShell()
+  const { settings, pending, bridge, files, ui } = useShell()
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const dirty = replica.status === 'open' && isDirty(replica)
@@ -79,6 +80,8 @@ export function AppShell(): React.JSX.Element {
   const setMode = useUi((s) => s.setMode)
   const openSettings = useUi((s) => s.setSettingsOpen)
   const layouts = useSettings((s) => s.settings.layouts)
+  // DF1518: in Run Ctrl/Cmd+Shift+Z goes to work Z zero; Redo there is Ctrl+Y (macOS: no key)
+  useSettings((s) => s.settings.hotkeys)
   const measuring = useUi((s) => s.measuring)
   const setMeasuring = useUi((s) => s.setMeasuring)
   const coordinates = useUi((s) => s.coordinates)
@@ -98,6 +101,7 @@ export function AppShell(): React.JSX.Element {
     onMode: setMode,
     onUndo: () => history.step('undo'),
     onRedo: () => history.step('redo'),
+    redoTaken: (e) => runKeyTakes(e, { ui, settings }),
   })
 
   const startTools = useRef<HTMLDivElement>(null)
@@ -241,7 +245,11 @@ export function AppShell(): React.JSX.Element {
                   onUndo={() => history.step('undo')}
                   onRedo={() => history.step('redo')}
                   undoShortcut={shortcutLabel('Z')}
-                  redoShortcut={shortcutLabel('Z', { shift: true })}
+                  {...(!runKeyTakes(SHIFT_REDO_KEY, { ui, settings })
+                    ? { redoShortcut: shortcutLabel('Z', { shift: true }) }
+                    : IS_MAC
+                      ? {}
+                      : { redoShortcut: shortcutLabel('Y') })}
                 />
               </Toolbar>
               <ModeTools mode={mode} doc={doc} />
