@@ -71,7 +71,7 @@ async function session(
       },
     },
     spindleTool: {
-      initial: structuredClone(d.spindle),
+      recall: () => Promise.resolve(structuredClone(d.spindle)),
       save: (r: SpindleRecord) => void (d.spindle = structuredClone(r)),
     },
   }

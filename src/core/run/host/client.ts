@@ -108,7 +108,7 @@ import {
 } from '../operation-record'
 import { machineTopZ } from '../goto'
 import { TOOL_OUT_PAUSE } from '../../post/export'
-import type { JogLeaseStep } from './jog-leases'
+import type { JogHoldBy, JogLeaseState, JogLeaseStep } from './jog-leases'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
 import { simulationCell, type SimPreset } from '../sim/column-map'
@@ -597,7 +597,7 @@ export class MachineClient implements MachineService {
   constructor(private readonly opts: MachineClientOptions) {
     this.log = (opts.log ?? noopLogger).child({ scope: 'run.client' })
     this.now = opts.now ?? (() => Date.now())
-    this.spindles = { serial: opts.spindleTool?.initial, virtual: undefined }
+    this.spindles = { serial: undefined, virtual: undefined }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
@@ -1005,9 +1005,15 @@ export class MachineClient implements MachineService {
    * DF1514: a step of a held jog's lease (docs/modes/run-machine.md#a-hold-is-leased-df1514): whether
    * the lease still lives. Straight to the host, past everything a command waits for.
    */
-  async jogLease(lease: string, step: JogLeaseStep): AsyncAppResult<boolean> {
-    const r = await this.request({ type: 'jogLease', requestId: '', lease, step })
-    return r.map((live) => live === true)
+  async jogLease(lease: string, step: JogLeaseStep, by?: JogHoldBy): AsyncAppResult<JogLeaseState> {
+    const r = await this.request({
+      type: 'jogLease',
+      requestId: '',
+      lease,
+      step,
+      ...(by === undefined ? {} : { by }),
+    })
+    return r.map((state) => (state === 'limit' ? 'limit' : state === true))
   }
 
   /**
@@ -1642,6 +1648,9 @@ export class MachineClient implements MachineService {
     if (connected.build?.blocks !== undefined) this.plannerCapacity = connected.build.blocks
     const usb =
       connected.target === 'serial' ? await this.usbIdentity(connected.port?.path) : undefined
+    // DF1536: the port is this app's now; another copy may have changed the tool until then
+    if (connected.target === 'serial' && this.opts.spindleTool !== undefined)
+      this.spindles.serial = await this.opts.spindleTool.recall()
     this.conn = {
       state: 'open',
       machineKey,

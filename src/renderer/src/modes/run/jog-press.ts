@@ -3,6 +3,7 @@
 // never starts a continuous jog; a press that ends any other way (`abort`: blur, Escape, the pad
 // disabled) sends nothing, or cancels the continuous jog it started. One press at a time.
 // Doc: docs/conventions/ui.md#jog-position-and-probing-df88
+import type { JogHoldBy } from '../../../../core/run/host/jog-leases'
 import type { Axis } from './run-store'
 
 /** How long a press must last to become a continuous jog (ms). */
@@ -12,7 +13,7 @@ export interface JogPressHandlers {
   /** A click: one step in `sign` direction. */
   step(axis: Axis, sign: 1 | -1): void
   /** The hold delay passed while still pressed: start the continuous jog. */
-  holdStart(axis: Axis, sign: 1 | -1): void
+  holdStart(axis: Axis, sign: 1 | -1, by: JogHoldBy): void
   /** The held press ended: cancel the continuous jog (`0x85`). */
   holdEnd(): void
 }
@@ -20,9 +21,10 @@ export interface JogPressHandlers {
 export interface JogPress {
   /**
    * A press of the control `id` (a button or key) begins; false when another press is still
-   * active (it is ignored).
+   * active (it is ignored). `by`: a hold by key is limited, so that is what an unsaid one is
+   * (DF1513).
    */
-  press(id: string, axis: Axis, sign: 1 | -1): boolean
+  press(id: string, axis: Axis, sign: 1 | -1, by?: JogHoldBy): boolean
   /** The control `id` was released: a step inside the delay, else the hold ends. */
   release(id: string): void
   /** The press ends without a step (and the hold, if any, ends). */
@@ -50,14 +52,14 @@ export function createJogPress(
     a.timer = undefined
   }
   return {
-    press(id, axis, sign) {
+    press(id, axis, sign, by = 'key') {
       if (current !== undefined) return false
       const a: Active = { id, axis, sign, timer: undefined, holding: false }
       a.timer = setTimeout(() => {
         a.timer = undefined
         if (current !== a) return
         a.holding = true
-        handlers().holdStart(axis, sign)
+        handlers().holdStart(axis, sign, by)
       }, delayMs)
       current = a
       return true

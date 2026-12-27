@@ -8,6 +8,7 @@ import { ResultWireSchema } from '../../../shared/errors/schema'
 import { LOG_LEVELS } from '../../../shared/logging'
 import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
+import { JOG_HOLDS } from './jog-leases'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTINGS_WRITE_MAX, SettingChangeSchema } from '../grbl/settings-write'
 import { HeadSettingsSchema, LASER_JOBS, RunLaserSchema } from '../laser-switch'
@@ -1073,9 +1074,14 @@ export const MainMessage = z.discriminatedUnion('type', [
   request('timeScale', { scale: TimeScaleSchema }),
   /**
    * DF1514: a window's held jog lives on (`jog-leases.ts`); answers whether the lease still does
-   * (docs/modes/run-machine.md#a-hold-is-leased-df1514).
+   * (docs/modes/run-machine.md#a-hold-is-leased-df1514). `by`: what holds it, at the start; without
+   * it the hold has the limit of a key (DF1513).
    */
-  request('jogLease', { lease: Id, step: z.enum(['start', 'renew', 'end']) }),
+  request('jogLease', {
+    lease: Id,
+    step: z.enum(['start', 'renew', 'end']),
+    by: z.enum(JOG_HOLDS).exactOptional(),
+  }),
 ])
 export type MainMessage = z.output<typeof MainMessage>
 export type MainRequest = Exclude<MainMessage, { type: 'init' }>

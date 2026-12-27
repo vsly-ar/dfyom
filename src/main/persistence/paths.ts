@@ -5,8 +5,8 @@
  * Electron's `userData` is passed in by the caller, so nothing here imports Electron.
  */
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { APP_NAME } from '../../shared/identity'
+import { dirname, join, resolve } from 'node:path'
+import { APP_COPIES, APP_NAME } from '../../shared/identity'
 
 export const DATA_DIR_FLAG = '--data-dir'
 
@@ -37,6 +37,28 @@ export function defaultAppData(
   if (platform === 'win32')
     return join(env['APPDATA'] ?? join(home, 'AppData', 'Roaming'), APP_NAME)
   return join(env['XDG_CONFIG_HOME'] ?? join(home, '.config'), APP_NAME)
+}
+
+/** Another copy of the app and its data folder, which need not exist. */
+export interface AppCopy {
+  readonly name: string
+  readonly folder: string
+}
+
+/**
+ * The other copies of the app, beside `appData` (docs/modes/run.md#two-copies-of-the-app-df1536).
+ * Undefined when they cannot be told: a data folder of its own (`--data-dir`) stays apart from the
+ * real ones, and a copy that `APP_COPIES` does not name is unknown to the others.
+ */
+export function otherCopies(
+  appData: string,
+  standard: string = defaultAppData(),
+): readonly AppCopy[] | undefined {
+  if (resolve(appData) !== resolve(standard) || !APP_COPIES.includes(APP_NAME)) return undefined
+  return APP_COPIES.filter((name) => name !== APP_NAME).map((name) => ({
+    name,
+    folder: join(dirname(resolve(standard)), name),
+  }))
 }
 
 export interface ProjectPaths {

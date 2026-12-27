@@ -66,7 +66,7 @@ A build whose `package.json` has other names and an `appCopy` entry installs bes
 - **Refused** while the source still has settings to write back to a controller: connect that machine there first. When the copy is refused, nothing is installed.
 - A new file in the data folder needs its rule in `DATA_FILES`; a test finds a missing one.
 
-After that the two know nothing of each other. Both open the same project files: a save over a version the other wrote asks first ([changed on disk](../architecture/persistence.md#changed-on-disk-ex4)). A serial port is held by one of them at a time. Each keeps its own record of the [tool in the spindle](../modes/run.md#the-tool-in-the-spindle-hardening-df712): after a tool change in one, tick "Wait at the tool first" in the other.
+After that the two share nothing. Both open the same project files: a save over a version the other wrote asks first ([changed on disk](../architecture/persistence.md#changed-on-disk-ex4)). A serial port is held by one of them at a time. Each keeps its own record of the tool in the spindle and reads the other's: after one has connected to a machine, the other's next run [waits at its first tool](../modes/run.md#two-copies-of-the-app-df1536). For that `APP_COPIES` in `src/shared/identity.ts` names every copy; a new one is added there first, and the installed copies updated. A version from before DF1536 does not tell: while one of the two is that old, the other asks at every connection.
 
 ## Linux
 

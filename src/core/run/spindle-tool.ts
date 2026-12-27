@@ -40,12 +40,14 @@ export const SpindleRecordSchema = z.object({
 export type SpindleRecord = Readonly<z.output<typeof SpindleRecordSchema>>
 
 /**
- * Main's store of the record (src/main/persistence/spindle-tool.ts): `initial` as read at launch
- * (undefined: none or unreadable, not known); `save` never throws and never blocks a run, the
+ * Main's store of the record (src/main/persistence/spindle-tool.ts). `recall` at every connection
+ * to a real machine, before anything moves: the record if it still counts (undefined: none,
+ * unreadable, or another copy of the app may have used a machine since, DF1536), and it tells the
+ * other copies that this one uses the machine now. Neither throws; `save` never blocks a run, the
  * latest record wins, and one that cannot be written removes the old one.
  */
 export interface SpindleToolPort {
-  readonly initial: SpindleRecord | undefined
+  recall(): Promise<SpindleRecord | undefined>
   save(record: SpindleRecord): void
 }
 

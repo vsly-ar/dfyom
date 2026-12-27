@@ -131,7 +131,7 @@ export function useJogHotkeyListener(opts: {
   const [press] = useState(() =>
     createJogPress((): JogPressHandlers => ({
       step: (axis, sign) => latest.current.controls.jog(axis, sign),
-      holdStart: (axis, sign) => latest.current.controls.holdStart(axis, sign),
+      holdStart: (axis, sign, by) => latest.current.controls.holdStart(axis, sign, by),
       holdEnd: () => latest.current.controls.holdEnd(),
     })),
   )
@@ -172,7 +172,7 @@ export function useJogHotkeyListener(opts: {
       )
         return
       e.preventDefault()
-      press.press(key.code, key.axis, key.sign)
+      press.press(key.code, key.axis, key.sign, 'key')
     }
     const onUp = (e: KeyboardEvent) => {
       const pressed = press.active()

@@ -15,7 +15,7 @@ import type { ProjectDoc } from '../core/project/document'
 import type { PlanMetrics } from '../core/plan/metrics'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
-import type { JogLeaseStep } from '../core/run/host/jog-leases'
+import type { JogHoldBy, JogLeaseState, JogLeaseStep } from '../core/run/host/jog-leases'
 import type { SimulatedInput } from '../core/run/host/protocol'
 import type { SimTiles } from '../core/run/sim/tiles'
 import type { AppLine } from '../core/run/host/protocol'
@@ -771,9 +771,10 @@ export interface PreloadApi {
      * DF1514: while a jog is held the window starts a lease (before the jog, which names it in
      * `CallOpts.jogLease`), renews it every `JOG_RENEW_MS` and ends it on release; the machine host
      * cancels the jog of one that is not renewed. Resolves whether it still lives, null when that
-     * is not known (docs/modes/run-machine.md#a-hold-is-leased-df1514).
+     * is not known (docs/modes/run-machine.md#a-hold-is-leased-df1514). `by` at the start says what
+     * holds it: everything but a pointer ends after `JOG_KEY_HOLD_MS` (`limit`, DF1513).
      */
-    jogLease(id: string, step: JogLeaseStep): Promise<boolean | null>
+    jogLease(id: string, step: JogLeaseStep, by?: JogHoldBy): Promise<JogLeaseState | null>
     /**
      * Hardening DF1205: the lines the app sends itself, with their answers (the Console's "Show
      * all", docs/modes/run-console.md#ui); returns the unsubscribe. Renderer only.

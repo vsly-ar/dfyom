@@ -10,3 +10,10 @@ export const APP_NAME: string = productName
 
 /** The name in commands: the launcher, and the server's name in an agent's configuration. */
 export const APP_ID: string = name
+
+/**
+ * `APP_NAME` of every copy of the app that may drive the same machine, the same list in each: a
+ * new copy is added here on main first, and installed after the others were updated
+ * (docs/modes/run.md#two-copies-of-the-app-df1536).
+ */
+export const APP_COPIES: readonly string[] = ['DFYOM', 'DFYSM']
