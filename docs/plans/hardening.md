@@ -329,6 +329,20 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1473](backlog/run.md#df1473) · S3 · Run · later · No machine setting for a machine that does not home
 
+- [DF1475](backlog/run.md#df1475) · S3 · Run · alpha 5 · Quick cuts: the fields have no dropdown with adjustments
+
+- [DF1476](backlog/run.md#df1476) · S3 · Run · alpha 5 · The work zero cannot be edited without moving the spindle
+
+- [DF1477](backlog/run.md#df1477) · S3 · Run · alpha 5 · More hotkeys for common Run actions, shown in tooltips
+
+- [DF1478](backlog/run.md#df1478) · S3 · Run · alpha 5 · Positions are sometimes 0.001 off a round value
+
+- [DF1479](backlog/run.md#df1479) · S3 · Run · alpha 5 · Go to: an empty field should mean "stay"
+
+- [DF1480](backlog/run.md#df1480) · S3 · Run · alpha 5 · The last used port is not selected after a refresh
+
+- [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
