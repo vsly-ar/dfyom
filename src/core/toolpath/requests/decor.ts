@@ -11,10 +11,16 @@ import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { pocketRegion } from '../../geometry/outline'
 import type { Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
-import type { SurfaceFinishGeometry } from '../../geometry/model'
+import type { OperationGeometry, SurfaceFinishGeometry } from '../../geometry/model'
 import type { DerivedPass, DecorType, PassOfType } from '../../plan/passes/model'
 import { contactRadius } from '../decorative'
-import { facingRegion, keepOutRegion, overKeepOut, regionFacingArea } from '../keep-out'
+import {
+  facingRegion,
+  keepOutRegion,
+  overKeepOut,
+  regionFacingArea,
+  type Unmachined,
+} from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { faceAngleOf, faceVectorOf } from '../wcs'
 import { cutting, WHERE, type RequestContext } from './context'
@@ -55,19 +61,22 @@ function clearOf(
   return out.andThen((r) => port.offset(left.region, radius).andThen((k) => port.intersect(r, k)))
 }
 
-export function decorRequest(
+/** Where the tool's centre may go to decorate one target, and what a clamp keeps from it. */
+interface DecorArea {
+  readonly surface: number
+  readonly area: Region
+  readonly unmachined: readonly Unmachined[]
+}
+/** Two targets of one pass lie on the same surface within this (mm). */
+const SAME_SURFACE = 1e-6
+
+function decorArea(
   ctx: RequestContext,
-  pass: PassOfType<DecorType>,
-  _passes: readonly DerivedPass[],
-): AppResult<GeneratorRequest> {
-  const { input, region2d: port, stock, wcs, turned, tool, base } = ctx
-  const op = ctx.targets[0]
-  if (port === undefined || op === undefined || ctx.targets.length !== 1)
-    return fail('internal.unexpected', 'a decorative pass needs its one target and the 2D port', {
-      where: WHERE,
-      data: { planOperationId: ctx.id },
-    })
-  const s = pass.params as PassOfType<DecorType>['params'] & { readonly boundaryOffset?: number }
+  port: Region2dPort,
+  op: OperationGeometry,
+  s: { readonly depthMax: number; readonly boundaryOffset?: number },
+): AppResult<DecorArea> {
+  const { input, stock, wcs, tool } = ctx
   const offset = s.boundaryOffset ?? 0
   let surface: number
   let material: AppResult<Region>
@@ -135,6 +144,45 @@ export function decorRequest(
         : inside
   const area = open.andThen(offClamps)
   if (area.isErr()) return Err(area.unwrapErr())
+  return Ok({
+    surface,
+    area: area.unwrap(),
+    unmachined: finish ? (around?.unmachined ?? []) : [],
+  })
+}
+
+export function decorRequest(
+  ctx: RequestContext,
+  pass: PassOfType<DecorType>,
+  _passes: readonly DerivedPass[],
+): AppResult<GeneratorRequest> {
+  const { input, region2d: port, wcs, turned, base } = ctx
+  const op = ctx.targets[0]
+  if (port === undefined || op === undefined)
+    return fail('internal.unexpected', 'a decorative pass needs a target and the 2D port', {
+      where: WHERE,
+      data: { planOperationId: ctx.id },
+    })
+  const s = pass.params as PassOfType<DecorType>['params'] & { readonly boundaryOffset?: number }
+  // clones of one finish are one pass: one pattern over all their areas
+  let whole: AppResult<DecorArea> = decorArea(ctx, port, op, s)
+  for (const other of ctx.targets.slice(1))
+    whole = whole.andThen((sum) =>
+      decorArea(ctx, port, other, s).andThen((one) =>
+        Math.abs(one.surface - sum.surface) > SAME_SURFACE
+          ? fail('internal.unexpected', 'a decorative pass needs its targets on one surface', {
+              where: WHERE,
+              data: { planOperationId: ctx.id },
+            })
+          : port.union(sum.area, one.area).map((area) => ({
+              surface: sum.surface,
+              area,
+              unmachined: [...sum.unmachined, ...one.unmachined],
+            })),
+      ),
+    )
+  if (whole.isErr()) return Err(whole.unwrapErr())
+  const { surface, area, unmachined } = whole.unwrap()
   // DF671: angles from X and the centre's X/Y offset are the machine's; the generator works in
   // the face frame, which the setup's turn takes onto the machine
   const rotation = wcs?.rotation ?? 0
@@ -146,7 +194,7 @@ export function decorRequest(
     (c): GeneratorRequest => ({
       kind: 'decor',
       ...turned,
-      ...(finish && around ? { unmachined: around.unmachined } : {}),
+      ...(unmachined.length > 0 ? { unmachined } : {}),
       inputs: [
         {
           ...base,
@@ -154,7 +202,7 @@ export function decorRequest(
           operation: {
             id: op.id,
             surface,
-            area: area.unwrap(),
+            area,
             ...(input.keepOut === undefined ? {} : { clamped: true as const }),
           },
           strategy: {

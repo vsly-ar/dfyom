@@ -30,6 +30,7 @@ A **surface finish** gives a flat face a look and leaves it where it is. It has 
 - **Feeds:** the pass's own, from the tool's preset or by the calculator at a full slot of the tool. A spot 0.05 mm deep loads the tool far less; the chip load is what matters there.
 - **Order** ([`finishDependencies`](../../src/core/plan/order.ts)): after every cut of its setup, so no later chip scratches it, and before a cut that frees the part. A chamfer that has to follow that cut follows the finish too. An order the user sets is kept.
 - **Where the spots go:** the face, or the shape on it, up to its edge. On a floor with walls the tool stays clear of them by its radius and the floor's fillet; out of the [clamps](workholding.md) by its whole width and their margin, crossing them at the clearance height, and Checks name the area left bare. A spot that crosses the edge is cut up to it.
+- **Clones and mirrored copies** of a finish are one pass with it: one pattern over all their areas, on one surface.
 - **Spot Ø = tool Ø** (or less) with a swirl: the tool goes straight down and up, one print per spot, without a dwell.
 
 ### Touch spots

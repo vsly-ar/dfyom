@@ -135,6 +135,27 @@ describe('a surface finish in the plan', () => {
     expect(Math.max(...far)).toBeGreaterThan(24.5)
   })
 
+  it('covers its clones too, each up to its edge and nothing between them', async () => {
+    const s = await skinSheet()
+    await add(s, 'surfaceFinish', {
+      shape: { kind: 'circle', center: ['50 mm', '60 mm'], diameter: '40 mm' },
+    })
+    await add(s, 'clones', {
+      source: { operationIds: ['finish1'] },
+      rows: [{ kind: 'offset', count: 1, du: '100', dv: '0' }],
+    })
+    await s.planIt()
+    const R = diameter(s) / 2
+    const at = (await spots(s)).flatMap((m) => m.points)
+    for (const x of [50, 150]) {
+      const far = at
+        .filter((p) => Math.abs(p[0] - x) < 50)
+        .map((p) => Math.hypot(p[0] - x, p[1] - 60) + R)
+      expect(Math.max(...far)).toBeLessThanOrEqual(20 + 0.02)
+      expect(Math.max(...far)).toBeGreaterThan(19)
+    }
+  })
+
   it('keeps clear of a clamp by the tool’s whole width and the margin', async () => {
     const s = await skinSheet()
     await add(s, 'surfaceFinish', {})
