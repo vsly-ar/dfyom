@@ -95,7 +95,8 @@ export function shapeFindings(
       if (g === undefined || (g.kind !== 'pocket' && g.kind !== 'profile')) continue
       if (isAnalyticOperation(g)) continue
       const blind = g.kind === 'profile' && g.depth !== undefined
-      if (stepover.isSome()) {
+      // DF1487: a decorative or slope pass has a spacing of its own, no offset clearing
+      if (stepover.isSome() && e.decor === undefined) {
         const asked = stepover.unwrap()
         const clamped =
           g.kind === 'pocket'

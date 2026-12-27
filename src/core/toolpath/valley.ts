@@ -5,7 +5,7 @@
  * Doc: docs/modes/sloped-floor.md#the-valley-of-two-slopes-sl10
  */
 import type { ToolpathTool, Vec2 } from './model'
-import type { MaterialStanding } from './standing-material'
+import { STANDING_SLACK, type MaterialStanding } from './standing-material'
 import { feedPieces, type StockHeights } from './stock-heights'
 import { toolProfile } from './tool-profile'
 
@@ -15,11 +15,16 @@ export const VALLEY_STEP = 0.5
 export interface Valley {
   /** The shared line as points `VALLEY_STEP` apart (WCS). */
   readonly at: readonly Vec2[]
+  /** Where the line ends (WCS). */
+  readonly ends: readonly Vec2[]
   /** How far from the line (mm) counts. */
   readonly reach: number
   /** The most the finish may take there (mm): a clearing's step and what it leaves. */
   readonly bite: number
 }
+
+/** The least area (mm²) at an end of the line that is told: more than a stray cell of the field. */
+const END_AREA = 1
 
 /** The cells of `f` within `reach` of the line (1). */
 function valleyCells(f: StockHeights, at: readonly Vec2[], reach: number): Uint8Array {
@@ -100,8 +105,9 @@ export class ValleyMeter {
   }
 
   /**
-   * The depth the finish cuts to over `least` mm² or more; undefined: nowhere so much. Slivers the
-   * clearing leaves at the ends of the line stand higher, over less.
+   * The depth the finish cuts to over `least` mm² or more, and where it cuts deeper than that at an
+   * end of the line (`end`, DF1485): the clearing leaves a post there, small but the full height.
+   * Only the end's when nothing else is deep enough; undefined: neither.
    */
   found(least: number): Omit<MaterialStanding, 'index'> | undefined {
     const { f } = this
@@ -113,8 +119,21 @@ export class ValleyMeter {
     const cells = [...this.over]
       .filter(([k]) => this.within(...mid(k)))
       .sort(([, a], [, b]) => b[0] - a[0])
-    const deepest = cells[Math.ceil(least / (c * c)) - 1]
+    const over = (of: typeof cells, area: number) => of[Math.ceil(area / (c * c)) - 1]
+    const { ends, reach } = this.valley
+    const line = over(cells, least)
+    const end = over(
+      cells.filter(([k]) => {
+        const [x, y] = mid(k)
+        return ends.some((e) => Math.hypot(e[0] - x, e[1] - y) <= reach)
+      }),
+      END_AREA,
+    )
+    const deepest = line ?? end
     if (deepest === undefined) return undefined
+    const deeper =
+      end !== undefined && (line === undefined || end[1][0] > line[1][0] + STANDING_SLACK)
+    const place = ([k, [, top]]: typeof deepest) => [...mid(k), top] as const
     const lo: [number, number] = [Infinity, Infinity]
     const hi: [number, number] = [-Infinity, -Infinity]
     for (const [k] of cells) {
@@ -124,12 +143,13 @@ export class ValleyMeter {
       hi[0] = Math.max(hi[0], x + c / 2)
       hi[1] = Math.max(hi[1], y + c / 2)
     }
-    const [cell, [height, top]] = deepest
+    const height = deepest[1][0]
     return {
       kind: 'valley',
       blocks: false,
       height,
-      at: [...mid(cell), top],
+      at: place(deepest),
+      ...(deeper ? { end: { height: end[1][0], at: place(end) } } : {}),
       excess: height - this.valley.bite,
       area: cells.length * c * c,
       box: [lo, hi],

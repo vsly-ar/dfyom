@@ -154,5 +154,6 @@ export function overcutApp(
         ...opts,
       }),
     setups: () => d.doc.plans[planId]!.setups,
+    evaluations,
   }
 }

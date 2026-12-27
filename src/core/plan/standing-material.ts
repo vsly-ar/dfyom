@@ -262,6 +262,9 @@ export const standingParams = (s: MaterialStanding): Record<string, number> => (
   area: Math.round(s.area),
   sizeX: mm(s.box[1][0] - s.box[0][0]),
   sizeY: mm(s.box[1][1] - s.box[0][1]),
+  ...(s.end === undefined
+    ? {}
+    : { endHeight: mm(s.end.height), endX: mm(s.end.at[0]), endY: mm(s.end.at[1]) }),
 })
 
 /** The message without the operation's name. */
@@ -280,8 +283,11 @@ export function standingMessage(
   const where = `${setup === undefined ? '' : ` in ${setup}`} at X ${p['x']} Y ${p['y']}, over ${p['sizeX']} × ${p['sizeY']} mm`
   const left = `${p['height']} mm above the floor${where}`
   if (s.kind === 'noCut') return `the ${pass} cuts nothing; material stands up to ${left}`
+  const tail = `X ${p['endX']} Y ${p['endY']}`
+  if (s.kind === 'valley' && s.end?.height === s.height)
+    return `the ${pass} cuts up to ${p['height']} mm deep into the fin${setup === undefined ? '' : ` in ${setup}`} at an end of the line where two floors meet, ${tail}: ${p['excess']} mm more than one stepdown`
   if (s.kind === 'valley')
-    return `the ${pass} cuts up to ${p['height']} mm deep into the fin where two floors meet${where}: ${p['excess']} mm more than one stepdown`
+    return `the ${pass} cuts up to ${p['height']} mm deep into the fin where two floors meet${where}: ${p['excess']} mm more than one stepdown${s.end === undefined ? '' : `; at an end of the line, ${tail}, up to ${p['endHeight']} mm`}`
   if (s.kind === 'clearing')
     return `the ${pass} leaves material up to ${left}: ${p['excess']} mm more than one stepdown`
   return `the ${pass} leaves material up to ${left}, within the tool's reach`
@@ -310,7 +316,9 @@ export function standingFinding(
       ...standingParams(s),
       // SF3: twice as high is another finding, a little more is not
       scope: findingScope(
-        s.patches.map(([lo, hi]) => gradedToken(placeToken([...lo, ...hi]), doublings(s.height))),
+        s.patches.map(([lo, hi]) =>
+          gradedToken(placeToken([...lo, ...hi]), doublings(s.end?.height ?? s.height)),
+        ),
       ),
     },
   }

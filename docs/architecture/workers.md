@@ -219,11 +219,11 @@ A per-dispatcher `EvaluationScheduler` (`src/core/design/evaluation.ts`, headles
 
 ### A failed evaluation is said (DF1293)
 
-Toolpaths are generated from the design's values (outline, slot, tab positions), never from the evaluated mesh, so a part that cannot be evaluated can still have right toolpaths. What is missing is every check that needs the part's shape. So a failed evaluation is said, and blocks nothing it did not block before:
+Toolpaths are generated from the design's values (outline, slot, tab positions), never from the evaluated mesh, so a part that cannot be evaluated can still have right toolpaths. What is missing is every check that needs the part's shape. So a failed evaluation is said, and it stops the program as an overcut would:
 
 - **`design.part.evaluate`** fails with the evaluation's error (code, issues, the operation when it is known). `design.warning.list` still answers, with `evaluation: 'failed'`, `error` and the parameter warnings.
 - **`plan.partFailed`** (a warning) is in `plan.warning.list`, in the `warnings` of `plan.toolpath.generate` and `plan.export`, and so in Plan, the export dialog and the checks before a run. The jobs wait for a pending evaluation; the list says nothing until it is over.
-- **Export and Run do not refuse.** A plan with chamfers or fillets still does: their toolpaths need the evaluated edges ([edge-chamfers.md](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut)).
+- **Export and Run ask.** The [overcut check](stock-model.md#overcut-check) needs the part, so it could not be made: `plan.overcut` rule `failed`, with Continue anyway (DF1482). A plan with chamfers or fillets is refused outright: their toolpaths need the evaluated edges ([edge-chamfers.md](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut)).
 
 ### `evaluation` status
 

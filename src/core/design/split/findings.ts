@@ -1,6 +1,6 @@
 /**
  * DFM near a split (split parts 4a): `noOutline`, `cutsFeature` (lines through holes, chamfers;
- * side-face operations), `featureNear`, `thinJoint`, `sliver`, `noStock`, `outsideTravel`,
+ * side-face operations), `featureNear`, `thinJoint`, `sliver`, `thinFrame`, `noStock`, `outsideTravel`,
  * `fitsWhole`, and the dowel rules of 4b (`dowelNear`, `dowelFit`). Warnings and infos with code
  * `design.split`, never blocking. Pure; glue faces are sampled on a grid from the 2.5D model
  * (removal prisms), not from the evaluated mesh.
@@ -20,6 +20,7 @@ import type { SplitDTO } from '../part.dto'
 import { toGeometryInput } from '../geometry-input'
 import { operationTools } from '../tool-choice'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
+import { OUTLINE_FRAME_MM } from '../outline-margin'
 import { chainPoints, EPS, outlinesOf, regionBounds, splitNumbers } from './layout'
 import { materialAt, removals } from './removals'
 import { dowelFindings, dowelNumbers } from './dowels'
@@ -205,8 +206,8 @@ interface GeometricDfm {
 }
 
 /**
- * The rules from the part alone (`noOutline`, `cutsFeature`, `featureNear`, `thinJoint`, `sliver`):
- * a pure function of the part record and its snapshots, so `splitWarnings` caches it per frozen
+ * The rules from the part alone (`noOutline`, `cutsFeature`, `featureNear`, `thinJoint`, `sliver`,
+ * `thinFrame`): a pure function of the part record and its snapshots, so `splitWarnings` caches it per frozen
  * record; undefined when the part has no geometry input.
  */
 function geometricDfm(
@@ -514,7 +515,45 @@ function geometricDfm(
         ),
       )
   }
+  const frame = thinFrame(id, pieces, nums.margin)
+  if (frame !== undefined) out.push(frame)
   return { findings: out, fb, partHeight }
+}
+
+/**
+ * `thinFrame` (DF1486): what the pieces' outline slot leaves of their blanks is narrower than the
+ * default margin leaves (`outlineMargin`), so the tabs hold on to little or nothing. One finding
+ * for all pieces, by the narrowest: they share the margin and the slot. A piece on a larger
+ * library stock has more (4c).
+ */
+function thinFrame(
+  splitId: string,
+  pieces: PiecesResult['pieces'],
+  margin: number,
+): DfmWarning | undefined {
+  const thin = pieces.flatMap((p) => {
+    const slot = p.operations.flatMap((o) =>
+      o.kind === 'profile' && o.id === `${splitId}_outline` ? [mmOf(o.slotWidth)] : [],
+    )[0]
+    if (slot === undefined) return []
+    const spare = Math.min(p.blank.length - p.need[0], p.blank.width - p.need[1]) / 2
+    const frame = margin + spare - slot
+    return frame < OUTLINE_FRAME_MM - EPS ? [{ n: p.n, frame, slot }] : []
+  })
+  if (thin.length === 0) return undefined
+  const { frame, slot } = thin.reduce((a, b) => (b.frame < a.frame ? b : a))
+  const least = slot + OUTLINE_FRAME_MM
+  const what =
+    frame <= EPS
+      ? 'leaves no frame round the pieces: their tabs hold on to nothing'
+      : `leaves a frame of ${fmt(frame)} mm round the pieces: their tabs can break it`
+  return splitFinding(
+    splitId,
+    'thinFrame',
+    'warning',
+    `The ${fmt(slot)} mm outline slot in a margin of ${fmt(margin)} mm ${what}. Set the margin to ${fmt(least)} mm or more`,
+    { frame: Math.max(0, frame), slot, margin, least, pieces: thin.map((p) => p.n) },
+  )
 }
 
 /**

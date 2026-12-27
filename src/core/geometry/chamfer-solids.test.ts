@@ -21,7 +21,7 @@ import {
   type OperationGeometry,
   type StockGeometry,
 } from './model'
-import { needsRegion2d } from './operations'
+import { needsRegion2d, operationSolids } from './operations'
 import { loopChamferRegion } from './outline'
 import { parameterChecks } from './dfm'
 import { regionArea, regionLoops, type Region } from './2d/model'
@@ -145,6 +145,25 @@ describe('loop chamfer solids (E1, inside edges)', () => {
     expect(Math.abs(removed(pocket, c) - (P * 0.5 + Math.PI / 3))).toBeLessThan(
       band(loopChamferRegion(c), 1) / 2,
     )
+  })
+
+  it('a region facing asks for the 2D port exactly when its region does (DF1482)', () => {
+    const facing = (shape: Extract<OperationGeometry, { kind: 'pocket' }>['shape']) => {
+      const op: OperationGeometry = { kind: 'facing', id: 'facing1', depth: 1, region: shape }
+      const input = { stock: STOCK, operations: [op] }
+      return [needsRegion2d(input), operationSolids(op, STOCK, { triangulate: ctx.triangulate }).isErr()]
+    }
+    const turned = regionPocket(
+      'p',
+      numberRegion({ pieces: [{ outer: roundedRectLoop(20, 15, 60, 40, 3), holes: [] }] }),
+      1,
+    )
+    expect(facing((turned as Extract<OperationGeometry, { kind: 'pocket' }>).shape)).toEqual([
+      true,
+      true,
+    ])
+    const circle = { center: [60, 40], contour: { kind: 'circle', radius: 10 } } as const
+    expect(facing(circle)).toEqual([false, false])
   })
 
   it('sharp corners keep the V-bit cone: (a+b)wh + 4w²h/3 − 4·(4−π)/12·h·w²', () => {

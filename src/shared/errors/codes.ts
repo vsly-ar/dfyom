@@ -384,7 +384,8 @@ export const ERROR_CODES = {
   'plan.overcut': {
     severity: 'warn',
     title: 'Cuts into the part',
-    userMessage: 'This program cuts away material the design keeps.',
+    userMessage:
+      'This program cuts away material the design keeps, or could not be compared with the design.',
     retryable: false,
   },
   // Post-processor (task 2.11): docs/architecture/grbl.md#export-checks

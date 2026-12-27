@@ -2858,6 +2858,11 @@ export const runMessages = {
     continueAnywayHint:
       'The program removes material that the design keeps. Tick it only if that is fine for this piece; it counts for this start.',
     overcutGate: 'Fix the overcut or tick Continue anyway',
+    /** Rule `failed`: the program could not be compared (DF1482). */
+    notCompared: 'Not compared with the design',
+    notComparedHint:
+      'Whether the program cuts into the part is not known. Tick it only after a look in Simulation; it counts for this start.',
+    notComparedGate: 'Not compared with the design: tick Continue anyway',
     /** DF702: the changed stock's own list, above the facts. */
     stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */

@@ -10,11 +10,12 @@
 // Spec: docs/modes/sloped-floor.md#verification
 import { describe, expect, it } from 'vitest'
 import { uiSource } from '../../commands/testing'
+import { rect } from '../../design/edge-break.fixture'
 import type { Toolpath, ToolpathTool } from '../../toolpath/model'
 import { slopePlan } from '../../toolpath/slope-finish'
 import { GeneratorRequestSchema } from '../../toolpath/request'
 import { decorPlanOperationId } from './roughing'
-import { ball, vbit, sloped, Field, toolOf } from './slope.fixture'
+import { ball, port, vbit, sloped, Field, toolOf } from './slope.fixture'
 
 describe('sloped floors in the plan (DF280)', () => {
   it('roughs in steps, finishes with a ball: no gouge, cusp within the scallop, no rapid in material', async () => {
@@ -132,6 +133,28 @@ describe('sloped floors in the plan (DF280)', () => {
       warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
     ).toEqual([])
   }, 180_000)
+
+  it('the finish on a turned pocket has no stepover to clamp; its clearing does (DF1487)', async () => {
+    const shape = { ...rect(40, 25, 40, 20, 4), rotation: '30 deg' }
+    const { ops, update, toolpath, warnings } = await sloped(
+      [],
+      [ball('6')],
+      async (s) => {
+        const { partId } = s
+        await s.run('design.plane.set', { partId, hinge: 'vMin', angle: '10' })
+        await s.run('design.pocket.add', { partId, shape, depth: '2', slope: 'plane1' })
+      },
+      { region2d: port },
+    )
+    const notes = () => warnings().filter((w) => w.code === 'plan.stepoverClamped')
+    const finish = decorPlanOperationId(ops()[0]!.id, 'slope')
+    expect(toolOf(toolpath(finish)).type).toBe('ballEndMill')
+    expect(notes()).toEqual([])
+    await update(ops()[0]!.id, { passes: [{ feeds: { overrides: { stepover: '4.5' } } }] })
+    expect(notes().map((n) => n.params)).toEqual([
+      { operation: 'pocket1', stepover: 4.5, effective: 3 },
+    ])
+  })
 
   it('the tool rules: a flat end mill refused, a V-bit off the slope a warning', async () => {
     const { s, planId, ops, update, feeds, ids, warnings } = await sloped(

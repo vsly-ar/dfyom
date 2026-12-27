@@ -766,6 +766,20 @@ describe('Plan mode', () => {
     await screen.findByRole('dialog', { name: 'gCode exported' })
     const sent = { planId: t.planId(), target: '/out/Plan 1.nc', confirm: true }
     expect(t.callsOf('plan.export').slice(-2)).toEqual([sent, { ...sent, acceptOvercut: true }])
+    await t.user.keyboard('{Escape}')
+
+    // DF1482: a program that could not be compared is stopped the same way, and says so
+    const unknown = { path: ['s', 'overcut'], rule: 'failed', message: 'x', params: { part: 1 } }
+    t.bridge.handle('plan.export', () => ({
+      ok: false,
+      error: { code: 'plan.overcut', message: 'x', issues: [unknown], frames: [] },
+      retryable: false,
+    }))
+    await t.user.click(exportButton)
+    const stopped = await screen.findByRole('dialog', { name: 'The gCode could not be exported' })
+    const alert = within(stopped).getByRole('alert', { name: 'Not compared with the design' })
+    expect(alert).toHaveTextContent('The part’s geometry can’t be made')
+    expect(within(stopped).getByRole('button', { name: 'Continue anyway' })).toBeVisible()
   })
 
   it('offers a rebuild when a settled plan’s design changed', async () => {

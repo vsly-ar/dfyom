@@ -83,6 +83,14 @@ export function valleyLine(
   return out
 }
 
+/** The two ends of a straight line's points, in any order: two planes meet in no other. */
+function endsOf(at: readonly Vec2[]): Vec2[] {
+  const farthest = ([x, y]: Vec2): Vec2 =>
+    at.reduce((a, b) => (Math.hypot(b[0] - x, b[1] - y) > Math.hypot(a[0] - x, a[1] - y) ? b : a))
+  const one = farthest(at[0]!)
+  return [one, farthest(one)]
+}
+
 /** The valleys of a slope finish's floor. */
 export interface FinishValley {
   readonly floor: FloorData
@@ -107,6 +115,7 @@ export function valleysOf(cut: readonly CutFloor[]): (readonly [number, FinishVa
       if (met.length === 0) return []
       const valley: Valley = {
         at: met.flatMap((m) => m.at),
+        ends: met.flatMap((m) => endsOf(m.at)),
         reach: Math.max(c.tool, ...clearing.map((x) => x.tool), ...met.flatMap((m) => m.tools)),
         bite:
           Math.max(...clearing.map((x) => x.floor.step + x.floor.leave)) +
