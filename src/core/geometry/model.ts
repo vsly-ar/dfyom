@@ -1061,6 +1061,7 @@ export const DFM_WARNING_CODES = [
   // Clones features (v0.4 F5; `operation` = the feature id): docs/modes/features.md#checks-and-dfm
   'dfm.cloneOutsideStock',
   'dfm.cloneDuplicate',
+  'dfm.cloneMisplaced',
   'dfm.cloneOverlap',
   'dfm.clonesHeavy',
   // outlines side by side (FR5, DF871): docs/modes/features.md#outlines-side-by-side-fr5

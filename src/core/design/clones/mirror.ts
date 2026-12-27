@@ -104,7 +104,7 @@ export function faceSizeOf(stock: Stock, on: string, ops: readonly Operation[]):
 }
 
 /** The operations a reference names: the operation, or a feature's (a Clones' source with it). */
-function referenced(id: string, ops: readonly Operation[]): Operation[] {
+export function referenced(id: string, ops: readonly Operation[]): Operation[] {
   const own = ops.filter((o) => o.id === id || ownerOf(o) === id)
   // a Clones' instances are `<n>_<source id>`: its source operations come with it
   const roles = new Set(

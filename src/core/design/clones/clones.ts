@@ -79,6 +79,7 @@ import {
   sourceCentre,
   mirrorRefIssues,
   positionDelta,
+  referenced,
   sourceSymmetry,
   tabShapes,
 } from './mirror'
@@ -724,6 +725,12 @@ function valueOf(q: Quantity, delta: Rational): AppResult<Quantity> {
 const LINE_PATH =
   /^paths\.(\d+)\.((?:center|(?:segment|arc)\.(?:start|through|end))\.([01])|rotation)$/
 
+/** The face frame axis a parameter path places an operation along; undefined: no position. */
+export function positionAxis(path: string): 0 | 1 | undefined {
+  const line = LINE_PATH.exec(path)?.[3]
+  return POSITION[path] ?? (line === undefined ? undefined : (Number(line) as 0 | 1))
+}
+
 /**
  * Operation `op` moved by `[du, dv]` mm in its face frame (a Clones instance without flips; QoL
  * DF365 Duplicate): every position quantity shifted as `valueOf` does (literals keep their unit).
@@ -1005,6 +1012,40 @@ export function limitIssues(path: ClonePath, nested = false, sourceOps = 0): Iss
         },
       ]
     : []
+}
+
+/**
+ * A mirror row of `c` reads the centre of an item: `about` one, or `keep` (the source's own). Its
+ * line depends on how that centre is read: earlier versions, and a reader without the 2D layer,
+ * put it elsewhere (clones-mirror.md § Copies placed by an earlier version).
+ */
+export const hasCentreRows = (c: Clones): boolean =>
+  c.rows.some((r) => r.kind === 'mirror' && (r.about !== undefined || r.keep === true))
+
+/**
+ * Such a row reads the centre of an engraved pattern's lines, a mark or a finish, which earlier
+ * versions took at the face's zero or the part's centre.
+ */
+export function readsNewCentre(c: Clones, ops: readonly Operation[], shapes: CloneShapes): boolean {
+  const lines = new Set(shapes.flatMap((s) => (s.engraving === undefined ? [] : [s.id])))
+  const isNew = (o: Operation) =>
+    o.kind === 'mark' ||
+    o.kind === 'surfaceFinish' ||
+    (o.kind === 'line' && o.paths.some((p) => p.kind === 'named' && lines.has(p.shapeId)))
+  return c.rows.some(
+    (r) =>
+      r.kind === 'mirror' &&
+      ((r.about !== undefined && referenced(r.about, ops).some(isNew)) ||
+        (r.keep === true && sourceOperations(c.source, ops).some(isNew))),
+  )
+}
+
+/** Every `role:kind` the numbers of `c`'s path could name, in block order. */
+function possibleRoles(c: Clones, ctx: Pick<ExpansionContext, 'before' | 'shapes'>): string[] {
+  const { lastNumber } = featurePath(c, ctx.before, ctx.shapes)
+  return sourceOperations(c.source, ctx.before).flatMap((op) =>
+    Array.from({ length: lastNumber - 1 }, (_, i) => `${i + 2}_${op.id}:${op.kind}`),
+  )
 }
 
 /** The source holds a Clones feature (G2): its operations include a Clones' owned ones. */
@@ -1490,4 +1531,6 @@ export const clonesKindSpec: FeatureKindSpec<Clones> = {
   // a mirror row's `about` may name an operation after the block (DF126)
   readsAfter: (c) => c.rows.some((r) => r.kind === 'mirror' && r.about !== undefined),
   spanWarnings: clonesWarnings,
+  // a copy on the mirror line is left out: which ones, the line decides
+  otherRoles: (c, ctx) => (hasCentreRows(c) ? possibleRoles(c, ctx) : undefined),
 }

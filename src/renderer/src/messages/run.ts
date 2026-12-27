@@ -2942,6 +2942,11 @@ export const runMessages = {
     oldSplitHint:
       'The holes of this piece are not where the design has them. Tick it only if that is fine for this piece; it counts for this start.',
     oldSplitGate: 'Holes in the wrong place: update the plan or tick Continue anyway',
+    /** Rule `misplacedCopies`: copies an earlier version mirrored about another line. */
+    misplacedCopies: 'Copies in the wrong place',
+    misplacedCopiesHint:
+      'Mirrored copies in this plan are not where the design puts them. Tick it only if that is fine for this piece; it counts for this start.',
+    misplacedCopiesGate: 'Copies in the wrong place: tick Continue anyway',
     /** DF702: the changed stock's own list, above the facts. */
     stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */

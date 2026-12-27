@@ -9,8 +9,15 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Dispatcher } from '../../../../core/commands/dispatcher'
+import { createDispatcher, type Dispatcher } from '../../../../core/commands/dispatcher'
+import { inProcessWorkers } from '../../../../core/commands/jobs'
+import { createAppRegistry } from '../../../../core/commands/registry'
+import { fakeIds } from '../../../../core/commands/testing'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { Library } from '../../../../core/library/library'
+import { createMemoryLibraryStorage } from '../../../../core/library/memory-storage'
+import { loadProjectFiles } from '../../../../core/project/layout'
 import { App } from '../../App'
 import { createShell, ShellProvider, type Shell } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
@@ -32,6 +39,12 @@ vi.mock('../../viewport/Scene', () => ({
 }))
 
 const ui = { kind: 'ui', id: 'test' } as const
+// (jsdom has no file: import.meta.url)
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+  }
+).process.getBuiltinModule('node:fs')
 const navigator = () => screen.getByRole('navigation', { name: 'Navigator' })
 const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
 const readout = () => within(inspector()).getAllByText(/instances? ·|limited to/)[0]!
@@ -239,6 +252,53 @@ describe('Clones mirror UI (DF126 M2)', () => {
     expect(stored).not.toBeChecked()
     await user.click(stored)
     await waitFor(() => expect(rows()[1]).toEqual({ kind: 'mirror', flip: 'u' }))
+  })
+
+  it('copies an earlier version misplaced: Place again, one undo step', async () => {
+    // the pocket's copy about an engraving, saved about the edge (docs/modes/clones-mirror.md)
+    const files = JSON.parse(
+      new TextDecoder().decode(
+        fs.readFileSync('src/core/design/clones/__fixtures__/old-about-engraving.json'),
+      ),
+    ) as Record<string, unknown>
+    const doc = loadProjectFiles(
+      new Map(Object.entries(files).map(([k, v]) => [k, JSON.stringify(v)])),
+    ).unwrap()
+    const bridge = createFakeBridge()
+    const d = createDispatcher({
+      registry: createAppRegistry().unwrap(),
+      doc,
+      ids: fakeIds(),
+      services: {
+        workers: inProcessWorkers,
+        library: (await Library.open(createMemoryLibraryStorage())).unwrap(),
+        region2d: loadRegion2dSync(
+          fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+        ).unwrap(),
+      },
+    })
+    bridge.bind(d, 'p1', { file: '/p/old.dfyom' })
+    const { user } = renderUi(
+      <ShellProvider shell={createShell(bridge)}>
+        <App />
+      </ShellProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await user.click(
+      await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ }),
+    )
+    const findings = await within(inspector()).findByRole('list', { name: 'Warnings' })
+    expect(findings).toHaveTextContent('an earlier version read the mirror line wrong')
+    await expectNoAxeViolations()
+    const copy = () => JSON.stringify(Object.values(d.doc.parts)[0]!.operations.at(-1))
+    const saved = copy()
+    await user.click(within(findings).getByRole('button', { name: 'Place again' }))
+    await waitFor(() => expect(copy()).not.toBe(saved))
+    await waitFor(() =>
+      expect(screen.queryByText(/an earlier version read the mirror line wrong/)).toBeNull(),
+    )
+    ;(await d.dispatch('history.undo', {}, ui)).unwrap()
+    expect(copy()).toBe(saved)
   })
 
   it('a refusal at a mirror row reads by name, inline under its field', async () => {

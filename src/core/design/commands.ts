@@ -122,6 +122,7 @@ import {
   partEvaluate,
   warningsWithEvaluation,
 } from './evaluation'
+import { misplacedWarnings } from './clones/misplaced'
 import { partsOnWorkpiece } from './shared-stock'
 import { DfmWarningSchema, libraryTools, partWarnings } from './warnings'
 import { derivedPartError } from './split/derived'
@@ -3463,7 +3464,7 @@ const warningList = defineQuery({
         features,
         dto.shapes,
         neighbours,
-      ),
+      ).map((own) => [...own, ...misplacedWarnings(doc, args.partId, port)]),
     )
       .map((warnings) => {
         const r = warningsWithEvaluation(doc, args.partId, warnings, state)

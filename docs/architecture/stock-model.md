@@ -930,6 +930,8 @@ No other tool or pass cures it, so the finding names what does: "face Plane 1 be
 | `pending`   | info     | Being compared: never read as clean                                     |
 | `failed`    | error    | Could not be compared, with the cause; an export or a start tries again |
 
+Rule `misplacedCopies` (error, one per part of the setup) is not from the comparison, which cannot see it: the program follows the plan's design, and that design holds mirrored copies in the wrong place ([clones-mirror.md](../modes/clones-mirror.md#copies-placed-by-an-earlier-version)). `params`: `setupId`, `clones` (names), `part`, `update` (1: the design is right already, only the plan is old).
+
 **A check that could not be made is not a clean one (DF1482).** A comparison that failed, and a part that [cannot be evaluated](workers.md#a-failed-evaluation-is-said-df1293) (`params.part` 1), stop the export and the start as an overcut does, with the reason and [Continue anyway](#continue-anyway): nobody knows whether the program cuts into the part.
 
 **A piece with its holes in the wrong place (rule `oldSplit`)** stops the export and the start the same way: the plan's piece comes from an [old split of a framed part](../modes/split-parts.md#old-splits-of-a-framed-part), and the comparison cannot see it, since the program cuts the piece as it is stored. It is found from the document alone (`oldSplitFindings`), also without a comparison.

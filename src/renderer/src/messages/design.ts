@@ -1221,6 +1221,7 @@ export const designMessages = {
       sourceList: 'Source items',
       warnings: 'Warnings',
       skipThem: 'Skip them',
+      placeAgain: 'Place again',
       // instances
       instanceTitle: (n: number, clones: string) => `Clone ${n} of ${clones}`,
       position: 'Position',

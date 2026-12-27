@@ -105,3 +105,30 @@ it('a piece of an old split of a framed part says that its holes are wrong', asy
   await t.user.click(within(group).getByRole('checkbox', { name: 'Continue anyway' }))
   await waitFor(() => expect(start).toBeEnabled())
 })
+
+it('copies an earlier version misplaced say so and wait for Continue anyway', async () => {
+  const t = await renderRun()
+  await connectAndHome(t)
+  const params = { setupId: 's', clones: 'Pocket 1 clones', part: 'Plate', update: 1 }
+  const copies = {
+    code: 'plan.overcut',
+    severity: 'error',
+    message: 'x',
+    rule: 'misplacedCopies',
+    params,
+  }
+  t.bridge.handle('run.job.check', () => ok({ findings: [], warnings: [copies] }))
+  t.machine.push({ state: 'Idle', workZero: [1, 1, 1] })
+  await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+  await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+  const dialog = await screen.findByRole('dialog')
+  const group = await within(dialog).findByRole('region', { name: 'Copies in the wrong place' })
+  expect(group).toHaveTextContent('Mirrored copies of Pocket 1 clones (Plate)')
+  expect(group).toHaveTextContent('Update this plan from the design.')
+  const start = within(dialog).getByRole('button', { name: 'Start simulation' })
+  expect(start).toBeDisabled()
+  await expectNoAxeViolations(dialog)
+  await t.user.click(within(group).getByRole('checkbox', { name: 'Continue anyway' }))
+  await waitFor(() => expect(start).toBeEnabled())
+})

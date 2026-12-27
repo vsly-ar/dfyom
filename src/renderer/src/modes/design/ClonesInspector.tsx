@@ -675,6 +675,12 @@ export function ClonesInspector({
               items={own.map((w) => {
                 const view = warningView(w, part, undefined)
                 const numbers = (w.params['numbers'] as number[] | undefined) ?? []
+                // the same rows once more: the command places every copy anew, one undo step
+                if (w.code === 'dfm.cloneMisplaced')
+                  return {
+                    ...view,
+                    fix: { label: c.placeAgain, onApply: () => void update({ rows }, 'rows') },
+                  }
                 return w.code === 'dfm.cloneOutsideStock' && numbers.length > 0
                   ? { ...view, fix: { label: c.skipThem, onApply: () => skipAll(numbers) } }
                   : view
