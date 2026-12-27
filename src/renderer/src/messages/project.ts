@@ -111,6 +111,19 @@ export const projectMessages = {
     description: (file: string) =>
       `DFYOM closed without closing “${file}”. It opens by itself in a moment.`,
   },
+  /** EX4: Save found another version of the file on disk than the one opened or last saved. */
+  changed: {
+    title: (file: string) => `“${file}” changed on disk`,
+    description: (at: number | undefined, keepable: boolean) =>
+      `Another program or another DFYOM saved it${at === undefined ? '' : ` on ${new Date(at).toLocaleString('en-GB')}`}, after you opened or last saved it here. ${
+        keepable
+          ? 'Replace overwrites it and keeps a copy of that version in DFYOM’s save history. Save as leaves it as it is.'
+          : 'It is not a valid project now, so Replace overwrites it without keeping a copy. Save as leaves it as it is.'
+      }`,
+    replace: 'Replace',
+    saveAs: 'Save as…',
+    cancel: 'Cancel',
+  },
   locked: {
     title: 'The project is open elsewhere',
     description:
@@ -152,6 +165,9 @@ export const projectMessages = {
     create: 'The project could not be created',
     /** UX audit 3 M10: the file named. */
     openFile: (name: string) => `${name} could not be opened`,
+    /** EX2: with the version the file names. */
+    newer: (version: string) =>
+      `It was saved by DFYOM ${version}, which is newer than this one. Open it there; nothing in it was changed.`,
     close: 'Back to the project',
     /** With no project open there is none to go back to. */
     closeNone: 'Close',

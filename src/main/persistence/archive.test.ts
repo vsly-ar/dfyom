@@ -96,7 +96,35 @@ describe('readArchive / loadArchive', () => {
       const m = JSON.parse(new TextDecoder().decode(e['manifest.json']))
       e['manifest.json'] = strToU8(JSON.stringify({ ...m, schemaVersion: 2 }))
     })
-    expectErrCode(await readArchive(newer), 'persist.migration')
+    expectErrCode(await readArchive(newer), 'persist.newer')
+  })
+
+  it('says newer whatever else the file holds (EX2)', async () => {
+    const newerWith = async (more: (e: Record<string, Uint8Array>) => void) =>
+      tamper((await built()).bytes, (e) => {
+        const m = JSON.parse(new TextDecoder().decode(e['manifest.json']))
+        // `files` in a shape this version does not know
+        e['manifest.json'] = strToU8(
+          JSON.stringify({ ...m, schemaVersion: 2, appVersion: '0.9.1', files: { a: 1 } }),
+        )
+        more(e)
+      })
+    for (const more of [
+      (e: Record<string, Uint8Array>) => (e['jobs/j1.json'] = strToU8('{}')),
+      (e: Record<string, Uint8Array>) => (e['assets/x.bin'] = strToU8('x')),
+      (e: Record<string, Uint8Array>) => (e['project.json'] = strToU8('not JSON')),
+      (e: Record<string, Uint8Array>) => delete e['project.json'],
+    ]) {
+      const e = expectErrCode(await readArchive(await newerWith(more)), 'persist.newer')
+      expect(e.frames.some((f) => f.data?.['savedBy'] === '0.9.1')).toBe(true)
+    }
+    // a compression this version does not know, in the entry before the manifest
+    const bytes = await newerWith(() => undefined)
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    let at = 0
+    while (dv.getUint32(at, true) !== 0x02014b50) at++
+    dv.setUint16(at + 10, 93, true)
+    expectErrCode(await readArchive(bytes), 'persist.newer')
   })
 
   it('rejects a corrupt entry (hash mismatch)', async () => {

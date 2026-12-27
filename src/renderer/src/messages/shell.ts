@@ -2,17 +2,66 @@
 // sentences as functions with typed params). Doc: docs/conventions/ui.md#internationalization
 import type { AppMode } from '../../../core/modes'
 import type { UnitSystem } from '../../../core/project/document'
+import { APP_NAME } from '../../../shared/identity'
 import type { HotkeyId, JogDir } from '../../../shared/hotkeys'
-import type { ThemeSetting } from '../../../shared/settings'
+import type { DamageNotice } from '../../../shared/preload-api'
+import type { AppSettings, DroppedSetting, ThemeSetting } from '../../../shared/settings'
 import type { HelpTip } from '../ui/info/help-tip'
 
 type More = NonNullable<HelpTip['more']>
-/** DF229 HL7: the Settings dialog's article, at a setting's heading. */
+/** What each setting is called when it could not be read (EX5). */
+const SETTING_NAMES: Record<keyof AppSettings, string> = {
+  theme: 'theme',
+  reduceMotion: 'reduce motion',
+  showWhy: 'show why',
+  allowLocalAgents: 'local agents',
+  layouts: 'panel sizes',
+  defaultAnchor: 'default anchor',
+  libraryUnits: 'library units',
+  snapGrid: 'snap grid',
+  autoApplyDelay: 'auto-apply',
+  sidePanels: 'side panels',
+  lastMachine: 'last machine',
+  lastStock: 'last stock',
+  jogKeys: 'jog keys',
+  hotkeys: 'hotkeys',
+  customJogKeys: 'custom jog keys',
+  skipHomeConfirm: 'homing confirmation',
+  autoReconnect: 'reconnect automatically',
+  advancedUser: 'advanced user',
+  storedWorkZeroUnhomed: 'work zero before homing',
+  holdSpindleStop: 'spindle stop on feed hold',
+  probeToneMuted: 'probe tone',
+  limitBackOff: 'back-off distance',
+  jogFeed: 'jog feeds',
+  cuttingJogFeed: 'cutting jog feeds',
+  jogStep: 'jog steps',
+  inspectorGroups: 'open groups',
+  showPlanes: 'planes shown',
+  turnToSide: 'turn to the selected side',
+  inspectorTabs: 'open tabs',
+  infoChoices: 'help views',
+  homingRepeatability: 'homing repeatability tests',
+  calibration: 'calibration cuts',
+  surfaceMaps: 'surface maps',
+  surfaceMapMaxRange: 'surface map limit',
+  bedMaps: 'bed maps',
+  bedMapMaxAge: 'bed map age',
+  quickSlots: 'quick slots',
+  dockLayouts: 'dock layout',
+  simQuality: 'simulation quality',
+  simPractice: 'practice errors',
+}
+const droppedSetting = (d: DroppedSetting): string =>
+  d.entries === undefined
+    ? SETTING_NAMES[d.field]
+    : `${SETTING_NAMES[d.field]} (${d.entries} ${d.entries === 1 ? 'entry' : 'entries'})`
+
 const settingsAt = (anchor?: string): More =>
   anchor === undefined ? { article: 'app-settings' } : { article: 'app-settings', anchor }
 
 export const shellMessages = {
-  appName: 'DFYOM',
+  appName: APP_NAME,
   /** Native title bar: the document name and its edit state only (decision 17). */
   windowTitle: (name: string, dirty: boolean) => (dirty ? `${name} — Edited` : name),
 
@@ -194,7 +243,7 @@ export const shellMessages = {
 
   /** DF960: Help → About DFYOM (docs/conventions/ui.md#about-dfyom-df960). */
   about: {
-    title: 'About DFYOM',
+    title: `About ${APP_NAME}`,
     version: 'Version',
     licence: 'Licence',
     /** package.json's `license` (ADR 0014). */
@@ -286,11 +335,35 @@ export const shellMessages = {
     } as Readonly<Record<string, string>>,
   },
 
+  /** EX5, EX12: files of the app data that could not be read (DamageDialog). */
+  damage: {
+    title: 'Some saved data could not be read',
+    what: {
+      settings: 'Settings',
+      run: 'The last run',
+      softLimits: 'Soft limits of the machine',
+      headSettings: 'Spindle settings of the machine',
+    } satisfies Record<DamageNotice['kind'], string>,
+    effect: (n: DamageNotice): string => {
+      if (n.kind === 'settings')
+        return n.dropped === 'all'
+          ? 'All are back to their defaults, the measurements of your machines included.'
+          : `Lost: ${n.dropped.map((d) => droppedSetting(d)).join(', ')}. The rest is unchanged.`
+      if (n.kind === 'run') return 'It cannot be continued from where it stopped.'
+      return n.kind === 'softLimits'
+        ? 'A work area calibration may have left $20 and $21 off. Check them before you run.'
+        : 'A laser run may have left $30, $31 and $32 changed. Check them before you run.'
+    },
+    kept: (name: string) => `Kept as ${name}`,
+    notKept: 'A copy could not be kept',
+    show: 'Show in folder',
+    close: 'OK',
+  },
   settingsDialog: {
     title: 'Settings',
     description: 'Settings apply to every window and are kept for the next start.',
     /** DF962: the app and its version, in the footer. */
-    appVersion: (version: string) => `DFYOM ${version}`,
+    appVersion: (version: string) => `${APP_NAME} ${version}`,
     groups: {
       appearance: 'Appearance',
       editing: 'Editing',

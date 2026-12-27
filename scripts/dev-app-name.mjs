@@ -11,8 +11,9 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { IDENTITY } from './app-identity.mjs'
 
-const NAME = 'DFYOM'
+const NAME = IDENTITY.name
 const ICON = join(import.meta.dirname, '..', 'build', 'icon.icns')
 
 if (process.platform === 'darwin') {

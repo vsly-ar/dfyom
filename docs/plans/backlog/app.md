@@ -76,6 +76,24 @@ Doc: [workers.md](../../architecture/workers.md)
 
 Doc: [stock-model.md](../../architecture/stock-model.md#overcut-check)
 
+### DF1489
+
+DFYOM keeps the last saved versions of a project in its data folder (`saves/`), also the version that Replace overwrites (EX4), but no window lists them or opens one. Found with alpha stage 3 item 1 (2026-12-26).
+
+Doc: [persistence.md](../../architecture/persistence.md)
+
+### DF1490
+
+Fields of `settings.json` that this version has no name for are left out when it is read, so the next change writes the file without them. It matters once two versions use one folder, or after going back to an older build. Found with EX5 (2026-12-26).
+
+Doc: [persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)
+
+### DF1491
+
+When the reader of its output closes early, the CLI ends with an unhandled EPIPE and a stack trace instead of quietly. Seen in the packaged build with EX6 (2026-12-26); older than that change.
+
+Doc: [llm-api.md](../../architecture/llm-api.md)
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

@@ -349,9 +349,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
 
-- [DF1483](backlog/run.md#df1483) · S1 · Run · alpha 1 · After a tool change away from the program's X/Y, the prompt of the next M0 is lost
-
 - [DF1484](backlog/run.md#df1484) · S2 · Run · alpha 1 · A second setup can start on the zero of the first without the question
+
+- [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -418,6 +418,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1435](backlog/app.md#df1435) · S3 · App · alpha 5, with PF3 · The export blocks the main process in one piece
 
 - [DF1442](backlog/app.md#df1442) · S3 · App · open · The tools/list budget has 23 characters left
+
+- [DF1489](backlog/app.md#df1489) · S3 · App · later · The save history cannot be opened or restored in the app
+
+- [DF1490](backlog/app.md#df1490) · S3 · App · open · Settings a version does not know are dropped at its next write
+
+- [DF1491](backlog/app.md#df1491) · S3 · App · later · `dfyom tools | head` ends with a stack trace
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

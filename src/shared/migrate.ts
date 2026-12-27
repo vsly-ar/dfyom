@@ -51,7 +51,7 @@ export function migrate(raw: unknown, plan: MigrationPlan): AppResult<Migrated<u
   let version = v.unwrap()
   if (version > plan.current) {
     return fail(
-      'persist.migration',
+      'persist.newer',
       `${plan.document} schema ${version} is newer than this app (${plan.current})`,
       { where, data: { version, current: plan.current } },
     )

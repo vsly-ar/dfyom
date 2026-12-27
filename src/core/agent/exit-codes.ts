@@ -42,6 +42,8 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'script.limit': EXIT.other,
   'script.busy': EXIT.conflict,
   'internal.unexpected': EXIT.internal,
+  'persist.newer': EXIT.other,
+  'persist.changed': EXIT.other,
   'persist.migration': EXIT.other,
   'persist.io': EXIT.other,
   'persist.verify': EXIT.other,

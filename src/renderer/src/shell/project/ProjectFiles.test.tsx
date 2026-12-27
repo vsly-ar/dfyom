@@ -418,6 +418,83 @@ describe('project files', () => {
     await screen.findByRole('dialog', { name: 'The project is open elsewhere' })
   })
 
+  it('a file of a newer DFYOM says so and offers nothing that changes it (EX2)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.setFileChoice({ open: '/p/bracket.dfyom' })
+    bridge.handle('project.open', () =>
+      errorReply({
+        code: 'persist.newer',
+        message: 'project schema 2 is newer than this app (1)',
+        issues: [],
+        frames: [{ where: 'layout.manifest', data: { savedBy: '0.9.1' } }],
+      }),
+    )
+    const { user } = renderApp(bridge)
+    await user.click(await screen.findByRole('button', { name: 'Open project' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'bracket.dfyom could not be opened',
+    })
+    expect(dialog).toHaveTextContent('saved by DFYOM 0.9.1, which is newer than this one')
+    expect(within(dialog).queryByRole('button', { name: /Discard|Reset/ })).toBeNull()
+  })
+
+  it('Save asks before it replaces a file that changed on disk (EX4)', async () => {
+    const bridge = createFakeBridge()
+    bridge.bind(fixtureDispatcher('Bracket'))
+    bridge.setFileChoice({ save: '/p/Bracket.dfyom' })
+    let changed = false
+    let keepable = true
+    bridge.handle('project.save', (args) => {
+      if (changed && (args as { replaceChanged?: boolean }).replaceChanged !== true)
+        return errorReply({
+          code: 'persist.changed',
+          message: 'the project file changed on disk',
+          issues: [],
+          frames: [
+            {
+              where: 'save.unchangedFile',
+              data: { file: '/p/Bracket.dfyom', modifiedAt: '2026-12-26T10:00:00.000Z', keepable },
+            },
+          ],
+        })
+      return ok({
+        filePath: '/p/Bracket.dfyom',
+        revision: 1,
+        savedAt: '',
+        sha256: '',
+        warnings: [],
+      })
+    })
+    const saveCalls = () => bridge.calls.filter((c) => c.name === 'project.save').map((c) => c.args)
+    const { user } = renderApp(bridge)
+    await screen.findByRole('button', { name: /^Save/ })
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect(saveCalls()).toHaveLength(1))
+    changed = true
+    await user.keyboard('{Control>}{Shift>}s{/Shift}{/Control}')
+    const name = '“Bracket.dfyom” changed on disk'
+    let dialog = await screen.findByRole('dialog', { name })
+    expect(dialog).toHaveTextContent('keeps a copy of that version in DFYOM’s save history')
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    keepable = false
+    await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
+    expect(saveCalls()).toHaveLength(2)
+    await user.keyboard('{Control>}{Shift>}s{/Shift}{/Control}')
+    dialog = await screen.findByRole('dialog', { name })
+    expect(dialog).toHaveTextContent('without keeping a copy')
+    await user.click(within(dialog).getByRole('button', { name: 'Replace' }))
+    await waitFor(() =>
+      expect(saveCalls().at(-1)).toEqual({
+        target: '/p/Bracket.dfyom',
+        confirm: true,
+        replaceChanged: true,
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
+  })
+
   it('a foreign lock offers to try again now or in 2 minutes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

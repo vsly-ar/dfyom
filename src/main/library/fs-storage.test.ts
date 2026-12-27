@@ -50,7 +50,7 @@ describe('filesystem library storage', () => {
     expectOk(await createFsLibraryStorage(root))
     const manifest = join(root, 'library.json')
     await writeFile(manifest, JSON.stringify({ format: 'dfyom-library', schemaVersion: 2 }))
-    expectErrCode(await createFsLibraryStorage(root), 'persist.migration')
+    expectErrCode(await createFsLibraryStorage(root), 'persist.newer')
     await writeFile(manifest, '{not json')
     expectErrCode(await createFsLibraryStorage(root), 'input.malformed')
     expect(await readFile(manifest, 'utf8')).toBe('{not json')

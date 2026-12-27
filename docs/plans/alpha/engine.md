@@ -311,16 +311,19 @@ Unknown fields in most records are dropped on opening, and the next save writes 
 
 sev 7 · gate: before-DFYSM · effort S–M · breaks no · tracked no · checked yes
 A file with a higher version is refused safely, but with an unclear text. A file of the same version with unknown content is offered for "Discard and start fresh". The version is read only after the list of files, so some newer files fail before it. Read the version first, give "newer" its own text, and never offer a reset for it. `src/main/persistence/archive.ts:480`, `src/renderer/src/messages/project.ts:107` · 16
+Done, but for a file of the same version with unknown content: nothing in it tells a newer file from an old one ([persistence.md](../../architecture/persistence.md#open)); it needs version 2 (stage 4).
 
 ### EX4 · Two installed versions overwrite each other's saves
 
 sev 7 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 The lock lives in each app's own data folder, and saving does not look whether the file changed on disk. The checksum needed for this is already stored. Compare it and ask. `src/main/persistence/storage.ts:512` · 16
+Done: a save compares first and asks ([persistence.md](../../architecture/persistence.md#changed-on-disk-ex4)).
 
 ### EX6 · A renamed copy of the app would still use the main app's data
 
 sev 7 · gate: before-DFYSM · effort M · breaks no · tracked no · checked yes
 The data folder of the CLI and the agent connection is a fixed name, independent of the product name. Put name, folders, menu entry and agent names in one place and build DFYSM from it. `src/main/persistence/paths.ts:26` · 16
+Done: `package.json` is the one place, for the app, the CLI, the agent connection and the scripts ([packaging.md](../../conventions/packaging.md#app-identity)). DFYSM itself is not built.
 
 ### EX3 · EX7 · Migrations are not connected to the documents
 
@@ -331,11 +334,13 @@ The runner exists, but a step sees only the manifest and its result is thrown aw
 
 sev 6 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 Any invalid entry loads the defaults, and the next change overwrites the file. Calibration and bed maps are lost with it. Fall back per field and keep the unreadable file as a copy. Moving the measurements to their own file can follow. `src/main/settings/store.ts:47` · 16
+Done: per field, and per entry in lists and tables; the file is kept and the user told ([persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)). The measurements stay in the settings file.
 
 ### EX12 · An unreadable run record is deleted
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 After a crash and an app update, the data for resuming the cut may be removed, with only a log entry. Keep the files and tell the user. `src/main/persistence/run-journal.ts:104` · 16
+Done: moved aside and told, the pending soft limit and spindle settings too ([persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)).
 
 ### EX14 · Electron and the geometry kernel need a fixed update step
 

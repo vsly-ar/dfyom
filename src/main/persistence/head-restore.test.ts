@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { DamageNotice } from '../../shared/preload-api'
 import type { HeadRecord } from '../../core/run/laser-switch'
 import { noopLogger } from '../../shared/logging'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -53,9 +54,15 @@ describe('head restore store', () => {
     expect(existsSync(join(dir, HEAD_RESTORE_FILE))).toBe(false)
   })
 
-  it('an invalid file counts as empty', async () => {
+  it('an invalid file counts as empty; it is moved aside and told (EX12)', async () => {
     writeFileSync(join(dir, HEAD_RESTORE_FILE), '{"format":9}')
-    expect(await store().load()).toEqual([])
+    const told: DamageNotice[] = []
+    const onDamage = (n: DamageNotice) => told.push(n)
+    const s = createHeadRestoreStore({ appData: dir, log: noopLogger, onDamage })
+    expect(await s.load()).toEqual([])
+    expect(await s.load()).toEqual([])
+    expect(told).toMatchObject([{ kind: 'headSettings' }])
+    expect(readFileSync(told[0]!.file!, 'utf8')).toBe('{"format":9}')
     expectOk(await store().save(record()))
     expect(JSON.parse(readFileSync(join(dir, HEAD_RESTORE_FILE), 'utf8'))).toEqual({
       format: 1,

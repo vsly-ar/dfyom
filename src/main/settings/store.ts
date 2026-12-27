@@ -4,14 +4,16 @@
 import { join } from 'node:path'
 import type { Logger } from '../../shared/logging'
 import { parseWith } from '../../shared/parse'
-import { Ok, tryCatch, type AppResult } from '../../shared/result'
+import type { DamageNotice } from '../../shared/preload-api'
+import { Ok, type AppResult } from '../../shared/result'
 import {
   AppSettingsPatchSchema,
-  AppSettingsSchema,
   DEFAULT_SETTINGS,
   mergeSettings,
+  readSettings,
   type AppSettings,
 } from '../../shared/settings'
+import { keepDamagedCopy, moveDamagedAside } from '../persistence/damaged'
 import { errnoCode, nodeFs, writeFileAtomic, type PersistFs } from '../persistence/fs'
 
 export const SETTINGS_FILE = 'settings.json'
@@ -27,31 +29,52 @@ export interface SettingsStore {
 }
 
 /**
- * Reads the settings file. Missing → defaults; unreadable or invalid → defaults with a warning
- * (the file is replaced on the next change). Settings are preferences, not user data, so the
- * pre-alpha reset needs no confirmation (docs/conventions/error-handling/migrations.md).
+ * Reads the settings file. Missing: the defaults. A bad value costs only itself (`readSettings`,
+ * alpha EX5): the machine's measurements live here too. The file as it was is kept beside it before
+ * the next change replaces it, and `onDamage` says what to tell the user, once per damage.
  */
 export async function loadSettings(
   appData: string,
   log: Logger,
-  fs: PersistFs = nodeFs,
+  o: {
+    readonly fs?: PersistFs
+    readonly onDamage?: (notice: DamageNotice) => void
+  } = {},
 ): Promise<AppSettings> {
+  const fs = o.fs ?? nodeFs
   const file = join(appData, SETTINGS_FILE)
-  let text: string
+  let bytes: Uint8Array
   try {
-    text = new TextDecoder().decode(await fs.readFile(file))
+    bytes = await fs.readFile(file)
   } catch (e) {
-    if (errnoCode(e) !== 'ENOENT') log.warn({ file, err: String(e) }, 'settings unreadable')
+    if (errnoCode(e) === 'ENOENT') return DEFAULT_SETTINGS
+    log.warn({ file, err: String(e) }, 'settings unreadable; using defaults')
+    // out of the way, or the next change would replace it unread
+    const path = await moveDamagedAside(fs, file, undefined, log)
+    o.onDamage?.({
+      kind: 'settings',
+      dropped: 'all',
+      ...(path === undefined ? {} : { file: path }),
+    })
     return DEFAULT_SETTINGS
   }
-  const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'not JSON').andThen(
-    (raw) => parseWith(AppSettingsSchema, raw, 'loadSettings'),
-  )
-  if (parsed.isErr()) {
-    log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'settings invalid; using defaults')
-    return DEFAULT_SETTINGS
+  let raw: unknown
+  try {
+    raw = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    raw = undefined
   }
-  return parsed.unwrap()
+  const { settings, dropped } = readSettings(raw)
+  if (dropped !== 'all' && dropped.length === 0) return settings
+  log.warn({ file, dropped }, 'settings damaged; what could not be read uses its default')
+  const kept = await keepDamagedCopy(fs, file, bytes, log)
+  if (kept.fresh)
+    o.onDamage?.({
+      kind: 'settings',
+      dropped,
+      ...(kept.path === undefined ? {} : { file: kept.path }),
+    })
+  return settings
 }
 
 export function createSettingsStore(o: {

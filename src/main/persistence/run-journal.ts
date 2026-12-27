@@ -1,7 +1,8 @@
 // The run journal file `<appData>/run-journal.json` (hardening DF129, RC1): main's writer behind
 // the core's `RunJournalPort`. Saves are atomic (temp, fsync, rename: a crash leaves the previous
 // complete journal) and serialized, the latest journal winning when saves queue up; a failed write
-// is logged once per run and never blocks it. Reading discards an unreadable journal; a `running`
+// is logged once per run and never blocks it. An unreadable journal is moved aside, never
+// deleted (alpha EX12); a `running`
 // one reads as `interrupted` / `appCrashed` (the app or the computer died during the run).
 // RC6: the run's original program is kept next to it (`run-program.nc`, written once at the
 // start), and `readLaunchRecord` turns what the last run left into the recovery panel's record.
@@ -10,11 +11,13 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { Logger } from '../../shared/logging'
 import { parseWith } from '../../shared/parse'
+import type { DamageNotice } from '../../shared/preload-api'
 import { tryCatch } from '../../shared/result'
 import { prepareGcodeFile } from '../../core/run/gcode-file'
 import type { LaunchFileState } from '../../core/run/interruption'
 import { RunJournalSchema, type RunJournal, type RunJournalPort } from '../../core/run/journal'
 import { launchRecord, originalProgramHash, type LaunchRecord } from '../../core/run/launch'
+import { moveDamagedAside } from './damaged'
 import { errnoCode, nodeFs, writeFileAtomic, type PersistFs } from './fs'
 import { readGcodeFile } from './gcode-file'
 
@@ -81,36 +84,45 @@ export function createRunJournalStore(o: {
 }
 
 /**
- * The journal left by the last run, if any. Unreadable or another format: removed and logged at
- * warn (pre-alpha, no migration). A `running` journal means the app or computer died while a run
+ * The journal left by the last run, if any. Unreadable or another format: moved aside with its
+ * program copy, so the next run does not write over them, logged at warn and told (alpha EX12). A `running` journal means the app or computer died while a run
  * streamed: it reads as `interrupted` with reason `appCrashed`.
  */
 export async function loadRunJournal(
   appData: string,
   log: Logger,
   fs: PersistFs = nodeFs,
+  onDamage?: (notice: DamageNotice) => void,
 ): Promise<RunJournal | undefined> {
   const file = join(appData, RUN_JOURNAL_FILE)
-  let text: string
+  const setAside = async (bytes: Uint8Array | undefined) => {
+    const program = join(appData, RUN_PROGRAM_FILE)
+    const path = await moveDamagedAside(fs, file, bytes, log, [program])
+    onDamage?.({ kind: 'run', ...(path === undefined ? {} : { file: path }) })
+  }
+  let bytes: Uint8Array
   try {
-    text = new TextDecoder().decode(await fs.readFile(file))
+    bytes = await fs.readFile(file)
   } catch (e) {
-    if (errnoCode(e) !== 'ENOENT') log.warn({ file, err: String(e) }, 'run journal unreadable')
+    if (errnoCode(e) === 'ENOENT') return undefined
+    log.warn({ file, err: String(e) }, 'run journal unreadable; moved aside')
+    await setAside(undefined)
     return undefined
   }
+  const text = new TextDecoder().decode(bytes)
   const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'not JSON').andThen(
     (raw) => parseWith(RunJournalSchema, raw, 'loadRunJournal'),
   )
   if (parsed.isErr()) {
-    log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'run journal invalid; discarded')
-    await discardRunJournal(appData, log, fs)
+    log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'run journal invalid; moved aside')
+    await setAside(bytes)
     return undefined
   }
   const j = parsed.unwrap()
   return j.state === 'running' ? { ...j, state: 'interrupted', reason: 'appCrashed' } : j
 }
 
-/** Removes the journal ("Dismiss" in the recovery panel, RC5; an unreadable one). */
+/** Removes the journal ("Dismiss" in the recovery panel, RC5). */
 export async function discardRunJournal(
   appData: string,
   log: Logger,
@@ -149,8 +161,9 @@ export async function readLaunchRecord(
   appData: string,
   log: Logger,
   fs: PersistFs = nodeFs,
+  onDamage?: (notice: DamageNotice) => void,
 ): Promise<LaunchRecord | undefined> {
-  const journal = await loadRunJournal(appData, log, fs)
+  const journal = await loadRunJournal(appData, log, fs, onDamage)
   if (journal === undefined) return undefined
   // DF209: a plan run that finished reopens as the completed run (no program copy needed)
   // DF1186: one the operator stopped still says what it cut

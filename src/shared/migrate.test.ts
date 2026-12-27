@@ -65,7 +65,7 @@ describe('migrate', () => {
   })
 
   it('refuses newer documents and rejects malformed ones', () => {
-    expectErrCode(migrate({ schemaVersion: 99 }, plan), 'persist.migration')
+    expectErrCode(migrate({ schemaVersion: 99 }, plan), 'persist.newer')
     expectErrCode(migrate({}, plan), 'input.malformed')
     expectErrCode(migrate({ schemaVersion: 1.5 }, plan), 'input.malformed')
     expectErrCode(load('{nope'), 'input.malformed')

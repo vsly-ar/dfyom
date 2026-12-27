@@ -1,7 +1,7 @@
 // @module-tag heavy
 // The app host: project lifecycle commands, unsaved changes, recovery, sessions, library follow on Apply.
 // Spec: docs/architecture/llm-api.md#app-scope-and-project-scope, #sessions-and-sources
-import { realpath } from 'node:fs/promises'
+import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -323,6 +323,26 @@ describe('app host', () => {
     await call('project.close', { key: reset.key })
     const again = (await call('project.open', { file })) as { key: string }
     expect(again.key).toBe(reset.key)
+  })
+
+  it('a file of a newer version is refused, also with reset, and stays as it is (EX2)', async () => {
+    const { session, call, dir } = await setup()
+    const ids = await buildSmallPlan(call)
+    const file = join(dir, 'newer.dfyom')
+    await call('project.save', { target: file })
+    await call('project.close', { key: ids.key })
+    const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate')
+    const entries = unzipSync(new Uint8Array(await readFile(file)))
+    const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as object
+    entries['manifest.json'] = strToU8(JSON.stringify({ ...manifest, schemaVersion: 2 }))
+    entries['jobs/j1.json'] = strToU8('{}')
+    const bytes = zipSync(entries)
+    await writeFile(file, bytes)
+    for (const args of [{ file }, { file, reset: true }]) {
+      const e = expectErrCode((await session.call('project.open', args)).result, 'persist.newer')
+      expect(isIncompatibleProject(e)).toBe(false)
+    }
+    expect(new Uint8Array(await readFile(file))).toEqual(bytes)
   })
 
   it('reset does nothing to a file that loads; other open errors are never reset (B6)', async () => {

@@ -4,6 +4,7 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { APP_NAME } from '../shared/identity'
 import { RENDERER_LOG_LEVEL_ARG, type Logger, type LogLevel } from '../shared/logging'
 import { IPC, SETTINGS_ARG, WINDOW_KIND_ARG, type WindowKind } from '../shared/preload-api'
 import type { AppSettings } from '../shared/settings'
@@ -22,6 +23,8 @@ import {
   registerRunRecoveryIpc,
   utilityHostFactory,
 } from './machine/electron'
+import type { DamageNotice } from '../shared/preload-api'
+import { createDamageNotices } from './persistence/damaged'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
 import { createHeadRestoreStore } from './persistence/head-restore'
@@ -51,6 +54,7 @@ import {
   type QuitDialog,
 } from './quit'
 import { createAppStateStore, loadAppState, type AppStateStore } from './settings/app-state'
+import { registerDamageIpc } from './damage-ipc'
 import { createSettingsStore, loadSettings } from './settings/store'
 import { createLibraryWindows, type LibraryWindows } from './library-window'
 import { createHelpWindows, helpHandlesMenuAction } from './help-window'
@@ -58,7 +62,6 @@ import { shapeEditorHandlesMenuAction } from './shape-editor-context'
 import { createShapeEditorWindows, type ShapeEditorWindows } from './shape-editor-window'
 import { createLicencesWindow, noticesPath } from './licences-window'
 import {
-  APP_NAME,
   LIBRARY_WINDOW_SIZE,
   libraryWindowStart,
   revealSteps,
@@ -337,6 +340,9 @@ void app.whenReady().then(async () => {
     forward,
     region2dWasm,
   })
+  // EX5, EX12: files of the app data that cannot be read, told in the windows
+  const damage = createDamageNotices()
+  const onDamage = (n: DamageNotice) => damage.add(n)
   // The app instance's one machine connection (docs/modes/run-v0.1.md#processes): the host runs in
   // a utility process started by run.connection.open; it is `services.machine` of every project
   // dispatcher. Its status is pushed to renderers.
@@ -347,7 +353,7 @@ void app.whenReady().then(async () => {
     appData: app.getPath('userData'),
     log: log.child({ scope: 'run.journal' }),
   })
-  const launchRun = await readLaunchRecord(app.getPath('userData'), log)
+  const launchRun = await readLaunchRecord(app.getPath('userData'), log, undefined, onDamage)
   // DF712: the tool the last session left in the real machine's spindle
   const spindleTool = await openSpindleToolStore({
     appData: app.getPath('userData'),
@@ -381,11 +387,13 @@ void app.whenReady().then(async () => {
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
       log: log.child({ scope: 'run.settingsRestore' }),
+      onDamage,
     }),
     // DF234 LZ3: the spindle's $32/$30/$31 while a run has the laser's in the controller
     headRestore: createHeadRestoreStore({
       appData: app.getPath('userData'),
       log: log.child({ scope: 'run.headRestore' }),
+      onDamage,
     }),
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),
@@ -431,7 +439,7 @@ void app.whenReady().then(async () => {
   const appData = app.getPath('userData')
   const settings = createSettingsStore({
     appData,
-    initial: await loadSettings(appData, log),
+    initial: await loadSettings(appData, log, { onDamage }),
     log: log.child({ scope: 'settings' }),
   })
   autoReconnect = () => settings.get().autoReconnect
@@ -486,6 +494,7 @@ void app.whenReady().then(async () => {
   // DF84: the streamed program for run mode's gCode panel (renderer only)
   registerRunProgramIpc(machine, (id) => sessions.isWindow(id))
   registerRunRecoveryIpc(machine, (id) => sessions.isWindow(id))
+  registerDamageIpc(damage, (id) => sessions.isWindow(id))
   // DF93: external gCode files for a run (docs/modes/run.md#run-an-external-g-code-file-df93)
   const runFiles: RunFileDeps = {
     folders: appState,
@@ -555,7 +564,7 @@ void app.whenReady().then(async () => {
     openAbout: () => {
       if (hideWindows) return
       app.setAboutPanelOptions({
-        applicationName: 'DFYOM',
+        applicationName: APP_NAME,
         applicationVersion: APP_VERSION,
         version: '',
         copyright: 'GPL-3.0-or-later',

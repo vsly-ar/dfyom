@@ -85,7 +85,7 @@ Implementation (task R1):
 
 ## Open
 
-1. Read and verify the archive, streamed (zip-slip, manifest, entry set, sizes, hashes incl. assets, load pipeline); nothing is written yet, so a bad file changes nothing.
+1. Read the manifest's `schemaVersion` first, before any other entry is judged: a higher one than this app's is `persist.newer`, whatever else the file holds (EX2). It is never reset, also not with `reset: true`, and Save As never replaces it. Then read and verify the archive, streamed (zip-slip, manifest, entry set, sizes, hashes incl. assets, load pipeline); nothing is written yet, so a bad file changes nothing.
 2. Resolve the file's canonical path (`realpath`: symlinks and `..` resolved; compared case-folded on macOS and Windows, whose volumes are case-insensitive by default), so one file always maps to one folder and lock. Resolve the project folder: the one whose `state.json` names this file, else the first free `<id>`, `<id>~2`, …; an unreadable folder is skipped, never reused. Take the [lock](#lock) or fail with `persist.locked`.
 3. If `state.json` says `dirty: true` → release the lock and return **recovery** ([below](#crash-recovery)) instead of opening.
 4. Otherwise unpack into a new folder (assets streamed from the archive again, only those a record references: [assets](#assets-and-references-v02)), swap it in as `work/`, then write `state.json`. Zip-slip: entry names must be relative forward-slash paths without `.`/`..`/empty segments or drive letters, and every write is checked to stay inside `work/`.
@@ -106,7 +106,7 @@ There is no other autosave: the project file changes only on an explicit save.
 
 `project.save` is an `effect` command: it holds the project queue, so it sees one stable revision ([commands.md](commands.md#concurrency)).
 
-1. Flush the working folder.
+1. Flush the working folder. Then compare the project file on disk with the sha256 it had when it was opened or last saved here ([changed on disk](#changed-on-disk-ex4)).
 2. Stream `<target>.tmp-<random>` **in the target's directory** (same volume, so the rename is atomic): documents, the assets a record or an undo/redo entry names, `manifest.json` last; fsync.
 3. **Verify**: reopen the temp archive, check the entry set, sizes and hashes against the manifest, and load every document through the load pipeline.
 4. Rename the temp archive over the target (Windows: retry briefly on `EPERM`/`EBUSY`); fsync the directory on POSIX. Leftover `<target>.tmp-<8 hex>` files of a crashed save are then deleted.
@@ -114,6 +114,17 @@ There is no other autosave: the project file changes only on an explicit save.
 6. Update `state.json`: `dirty: false`, saved revision and archive sha256.
 
 Any failure before the rename in step 4 deletes the temp file, leaves the project file untouched and returns an `AppError` (`persist.verify` for a failed verification). Once the rename succeeded the save has happened: a failed directory fsync or a failure in steps 5–6 is logged and returned in the result's `warnings`. "Save As" is the same sequence with a new target; the project id and folder stay. A target must end in `.dfyom`. An existing target that is not this project's file is replaced only with `confirm: true`, only if it is a valid DFYOM archive (any other file is never replaced), and only after it was copied into this project's `saves/`.
+
+### Changed on disk (EX4)
+
+The [lock](#lock) lives in one app data folder, so a second DFYOM with its own folder, a sync service or a copy by hand can replace the file while it is open. A save to the project's own file therefore reads it first and compares its sha256 with the one stored in `state.json`:
+
+- **Changed:** the save is refused with `persist.changed` (`data`: `file`, `modifiedAt`, `keepable`: whether replacing would keep that version) and nothing is written. The window asks: Cancel, Replace, Save as ([ui.md](../conventions/ui.md#project-files)). Agents answer with `project.save { replaceChanged: true }`, the CLI with `--replace-changed` for its save at the end; `confirm: true`, which Save as always sends, is not that answer.
+- **Replaced on request:** the other version is copied into `saves/` first when it is a valid archive; the window's text says whether it is. The app has no way to open `saves/` yet. A file of a newer DFYOM is never replaced (`persist.newer`, at once instead of the question).
+- **Gone** (deleted or moved): there is nothing to lose; the save writes it again at its path.
+- **Save as onto another file** keeps its own rule (above); Save as onto the project's own file is checked like Save.
+- **Cost:** one streamed read of the old file, less than the save's own write and verification. Right before the rename the size and modification time are compared once more, and the checksum only if they moved, so a change during a long save is caught too.
+- After a crash the check still holds: restored changes are compared with the file as it was before the crash.
 
 ## Save-history retention
 
@@ -144,9 +155,20 @@ Fixed in v0.1 (no settings): keep at most **20 saves** and **200 MB per project*
 - Recovery runs before a project dispatcher exists, so it is not a project command: `src/core/project/storage.ts` defines the app-level operations `listRecovery` and `resolveRecovery` (args `{ key, action: 'restore' | 'discard', confirm }`), which the app-scope commands `project.recovery.list` and `project.recovery.resolve` wrap ([llm-api.md](llm-api.md#app-scope-and-project-scope); with `project.create`, `open`, `close`, task 3.10). Discarding needs `confirm: true` for every adapter (UI, MCP, CLI). `key` must match `^[A-Za-z0-9_-]{1,128}(~\d{1,6})?$` (checked in the schema and again in `recover`, which also asserts the folder is inside `<appData>/projects/`), so a key can never address another folder.
 - Closing a project with unsaved changes keeps `work/` dirty, so it is offered for recovery next time; an unchanged untitled project's folder is deleted on close.
 
+## Files that cannot be read
+
+Files of `<appData>` beside the projects (`src/main/persistence/damaged.ts`, alpha EX5 and EX12). None is deleted or replaced unread:
+
+- **`settings.json`:** what can be read is used ([ui.md](../conventions/ui.md#settings)); the file as it was is copied to `settings.damaged-<id>.json` before the next change replaces it. `<id>` comes from the content, so the same damage makes one copy and one notice, however often the app starts. A file that cannot even be read from disk is renamed instead.
+- **Records of runs:** `run-journal.json` with `run-program.nc`, `settings-restore.json` (soft limits a work area calibration turned off) and `head-restore.json` (spindle settings a laser run changed) are renamed the same way, a pair under one `<id>`, so the next run does not write over them. The last two name machine settings that may still be changed, so the notice says which to check. `head-restore.json` that the disk does not give stays in place and refuses the switch ([run-laser.md](../modes/run-laser.md#the-restore)).
+- At most 10 are kept per file; the oldest go.
+- The user is told in the window ([ui.md](../conventions/ui.md#saved-data-that-cannot-be-read-ex5-ex12)); the headless CLI reads none of these files.
+
+`app-state.json` (window places, recent files) is remembered convenience: a bad field falls back alone, without a copy or a notice. So is `spindle-tool.json`: without it the next run waits at its first tool.
+
 ## Schema version (pre-alpha)
 
-Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.migration`).
+Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.newer`).
 
 ## Error codes
 
@@ -154,7 +176,9 @@ Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-except
 | ------------------- | -------------------------------------------------------------- | ------------------ |
 | `persist.io`        | Read, write, rename, fsync failed; disk full; permission       | existing           |
 | `input.malformed`   | Not a zip, missing or malformed manifest or document, zip-slip | existing           |
-| `persist.migration` | Newer `schemaVersion` than the app                             | existing           |
+| `persist.newer`     | Newer `schemaVersion` than the app                             | `warn`             |
+| `persist.changed`   | The project file changed on disk since it was opened or saved  | `warn`             |
+| `persist.migration` | No step from an older `schemaVersion`, or a step failed        | existing           |
 | `model.invariant`   | Document fails a model invariant                               | existing           |
 | `persist.locked`    | Project open in another live instance                          | `warn`, retryable  |
 | `persist.verify`    | Temp archive failed verification (hash, entry set, load)       | `error`, retryable |

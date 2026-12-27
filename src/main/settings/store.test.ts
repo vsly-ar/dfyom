@@ -1,6 +1,7 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import type { DamageNotice } from '../../shared/preload-api'
 import { DEFAULT_SETTINGS } from '../../shared/settings'
 import { createTestLogger } from '../../shared/testing/logger'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -143,13 +144,115 @@ describe('settings store', () => {
     expect((await loadSettings(tmp.dir, log)).infoChoices).toEqual({})
   })
 
-  it('falls back to the defaults for an invalid file, with a warning', async () => {
+  const calibration = (n: number) => ({
+    date: `2026-12-${String(n).padStart(2, '0')}`,
+    test: 'dimension',
+    tool: { name: '1/4 1F', diameter: 6.35 },
+    planId: 'p',
+    setupId: 's',
+    footprint: { x: [0, 10], y: [0, 10] },
+    depth: 2,
+  })
+  const bedMap = {
+    date: '2026-12-01',
+    probe: 'plate',
+    margin: 5,
+    origin: [0, 0],
+    spacing: [10, 10],
+    cols: 2,
+    rows: 2,
+    z: [0, 0.1, null, 0.2],
+    homing: { travel: [300, 200, 80], pullOff: 2, homingMask: 0 },
+    workArea: null,
+    repeatability: null,
+  }
+  /** Loads `content` as the settings file; what was told, and the kept copies. */
+  async function damaged(content: string) {
+    const file = join(tmp.dir, SETTINGS_FILE)
+    await writeFile(file, content)
+    const told: DamageNotice[] = []
     const log = createTestLogger()
-    await writeFile(join(tmp.dir, SETTINGS_FILE), '{ not json')
-    expect(await loadSettings(tmp.dir, log)).toEqual(DEFAULT_SETTINGS)
-    await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ theme: 7 }))
-    expect(await loadSettings(tmp.dir, log)).toEqual(DEFAULT_SETTINGS)
-    expect(log.at('warn')).toHaveLength(2)
+    const settings = await loadSettings(tmp.dir, log, { onDamage: (n) => told.push(n) })
+    const kept = (await readdir(tmp.dir)).filter((n) => n.includes('.damaged-'))
+    return { settings, told, kept, log, file }
+  }
+
+  it('a bad value costs only itself: calibration and bed maps stay (EX5)', async () => {
+    const content = JSON.stringify({
+      theme: 'sepia',
+      reduceMotion: true,
+      calibration: { m1: [calibration(1), { ...calibration(2), depth: 'deep' }, calibration(3)] },
+      bedMaps: { m1: bedMap, m2: { ...bedMap, cols: 'many' } },
+      hotkeys: { stop: 'Mod+Period', nothing: 'Mod+K' },
+      jogFeed: [1],
+    })
+    const { settings, told, kept, file } = await damaged(content)
+    expect(settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      reduceMotion: true,
+      calibration: { m1: [calibration(1), calibration(3)] },
+      bedMaps: { m1: bedMap },
+      hotkeys: { stop: 'Mod+Period' },
+    })
+    expect(kept).toHaveLength(1)
+    expect(await readFile(join(tmp.dir, kept[0]!), 'utf8')).toBe(content)
+    expect(told).toEqual([
+      {
+        kind: 'settings',
+        file: join(tmp.dir, kept[0]!),
+        dropped: [
+          { field: 'theme' },
+          { field: 'hotkeys', entries: 1 },
+          { field: 'jogFeed' },
+          { field: 'calibration', entries: 1 },
+          { field: 'bedMaps', entries: 1 },
+        ],
+      },
+    ])
+    // the file itself is only written by the next change
+    expect(await readFile(file, 'utf8')).toBe(content)
+  })
+
+  it('more calibration cuts than allowed: the newest stay', async () => {
+    const cuts = Array.from({ length: 60 }, (_, i) => ({ ...calibration(1), depth: i + 1 }))
+    const { settings } = await damaged(JSON.stringify({ calibration: { m1: cuts } }))
+    expect(settings.calibration['m1']!.length).toBeGreaterThan(40)
+    expect(settings.calibration['m1']!.at(-1)!.depth).toBe(60)
+  })
+
+  it('the same damage is kept and told once; another one again, at most ten copies', async () => {
+    const first = await damaged('{ not json')
+    expect(first.settings).toEqual(DEFAULT_SETTINGS)
+    expect(first.told).toMatchObject([{ kind: 'settings', dropped: 'all' }])
+    const again = await damaged('{ not json')
+    expect(again.told).toEqual([])
+    expect(again.kept).toEqual(first.kept)
+    for (let i = 0; i < 12; i++) expect((await damaged(`{ broken ${i}`)).told).toHaveLength(1)
+    expect((await damaged('{ broken 11')).kept).toHaveLength(10)
+  })
+
+  it('a valid file makes no copy and no notice', async () => {
+    const { settings, told, kept, log } = await damaged(
+      JSON.stringify({ theme: 'dark', fromLater: 1, calibration: { m1: [calibration(1)] } }),
+    )
+    expect(settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      theme: 'dark',
+      calibration: { m1: [calibration(1)] },
+    })
+    expect([told, kept, log.at('warn')]).toEqual([[], [], []])
+  })
+
+  it('a file that cannot be read is moved aside, or the next change would replace it', async () => {
+    await writeFile(join(tmp.dir, SETTINGS_FILE), 'secret')
+    const told: DamageNotice[] = []
+    const fs = faultFs((op) => (op === 'readFile' ? 'fail' : undefined))
+    const log = createTestLogger()
+    expect(await loadSettings(tmp.dir, log, { fs, onDamage: (n) => told.push(n) })).toEqual(
+      DEFAULT_SETTINGS,
+    )
+    expect(told).toHaveLength(1)
+    expect(await readFile(told[0]!.file!, 'utf8')).toBe('secret')
   })
 
   it('keeps the settings in memory when the write fails, and logs it', async () => {

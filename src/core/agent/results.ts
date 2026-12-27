@@ -38,6 +38,8 @@ const NEXT_STEP: Partial<Record<AppError['code'], string>> = {
     'Next: run_connection_open { target: "virtual", planId } opens the virtual machine.',
   'persist.locked':
     'Next: another instance holds the project; attach to it (dfyom mcp --connect, see the error data) or close it there.',
+  'persist.changed':
+    'Next: ask the user; then project_save { replaceChanged: true } replaces the file, or { target } saves to another one.',
   'op.timeout': 'Next: job_get { jobId } shows the job; it may still be running.',
 }
 
