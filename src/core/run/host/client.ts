@@ -19,8 +19,7 @@ import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
 import { placeNow } from '../../plan/touch-off'
 import { zeroLevels } from '../air-pass-file'
-import { markerOf } from '../recovery'
-import { zeroLevelAt, type RunSummary, type SenderProgram } from '../grbl/sender'
+import { type RunSummary, type SenderProgram } from '../grbl/sender'
 import {
   closedStatus,
   type AirPassAbout,
@@ -83,6 +82,14 @@ import {
   type SpindleToolPort,
   type ToolInSpindle,
 } from '../spindle-tool'
+import {
+  followZeroLevel,
+  keptFor,
+  startZero,
+  zeroRightFor,
+  type KeptZeroLevel,
+  type ZeroLevelPort,
+} from '../zero-level'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
@@ -221,6 +228,11 @@ export interface MachineClientOptions {
    */
   readonly spindleTool?: SpindleToolPort
   /**
+   * DF1558: keeps on which surface a real machine's Z zero is across restarts; absent (headless,
+   * tests): in memory only (docs/modes/z-reference.md#the-zero-level-over-connections-df1558).
+   */
+  readonly zeroLevel?: ZeroLevelPort
+  /**
    * DF227 SM4b: the simulated stock's quality preset a new simulation lays (the app setting
    * `simQuality`, docs/modes/run-simulation.md#implementation-sm4b); absent: Balanced.
    */
@@ -357,13 +369,7 @@ function zeroLevelAtStart(
   about: JobAbout | FileJobAbout | undefined,
 ): number | undefined {
   if (airPassOf(about) === undefined) return undefined
-  const first = program.toolChanges?.[0]
-  if (first !== undefined) return first.pauses ? undefined : zeroLevelAt(program, first.line)
-  // a file's are only in its text
-  const { lines } = program
-  const i = lines.findIndex((l, k) => markerOf(l, lines[k + 1]) !== undefined)
-  if (i < 0 || markerOf(lines[i]!, lines[i + 1])!.pauses) return undefined
-  return zeroLevelAt(program, i + 1)
+  return startZero(program)?.level
 }
 
 /** Phases that say where a run is (the end phases keep the last of these). */
@@ -594,6 +600,10 @@ export class MachineClient implements MachineService {
   private readonly heads: HeadKeeper
   /** DF172 TS3: the open connection's host reported a setter reference (gone after it: Clear). */
   private setterSeen = false
+  /** DF1558: the machines whose Z zero is on a lower surface; the virtual ones in memory only. */
+  private readonly zeroLevels: { [K in TargetKind]: readonly KeptZeroLevel[] }
+  /** DF1558: the host has the kept level (or there is none): its status is followed from now on. */
+  private zeroLevelSent = false
   private timeScale: TimeScale = 1
   private readonly listeners = new Set<(s: RunStatus) => void>()
   /** DF227 SM4: the simulated stock's tile messages' listeners (the windows' push). */
@@ -608,6 +618,7 @@ export class MachineClient implements MachineService {
     this.log = (opts.log ?? noopLogger).child({ scope: 'run.client' })
     this.now = opts.now ?? (() => Date.now())
     this.spindles = { serial: undefined, virtual: undefined }
+    this.zeroLevels = { serial: opts.zeroLevel?.kept ?? [], virtual: [] }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
@@ -860,6 +871,44 @@ export class MachineClient implements MachineService {
     if (next !== undefined) this.keptSetter = { kept: next, machineKey: conn.machineKey }
     else if (mine) this.keptSetter = undefined
     this.recordSetter()
+  }
+
+  /** DF1558: the open connection's machine, as the kept zero levels name it. */
+  private zeroOwner(): { target: TargetKind; machine: SpindleMachine } | undefined {
+    const o = this.spindleOwner()
+    if (o?.target !== 'virtual') return o
+    return { ...o, machine: { ...o.machine, link: `virtual:${this.conn!.machineKey}` } }
+  }
+
+  /** DF1558: follows the level of the Z zero; a real machine's goes to disk. */
+  private followZero(h: HostStatus): void {
+    const o = this.zeroLevelSent ? this.zeroOwner() : undefined
+    if (o === undefined) return
+    const was = this.zeroLevels[o.target]
+    const next = followZeroLevel(was, o.machine, h, new Date(this.now()).toISOString())
+    if (next === was) return
+    this.zeroLevels[o.target] = next
+    if (o.target === 'serial') this.opts.zeroLevel?.save(next)
+  }
+
+  /**
+   * DF1558: hands the kept level to the host of a new connection. `newZero`: the connect sets its
+   * own work zero (a virtual machine's), so the old one is no guide.
+   */
+  private async sendZeroLevel(newZero: boolean): Promise<void> {
+    const o = this.zeroOwner()
+    const kept = o === undefined ? undefined : keptFor(this.zeroLevels[o.target], o.machine)
+    if (kept !== undefined && !newZero) {
+      const { workZeroZ, level, surface } = kept
+      const action = {
+        ...({ kind: 'keptZeroLevel', workZeroZ, level } as const),
+        ...(surface === undefined ? {} : { surface }),
+      }
+      const sent = await this.request({ type: 'machine', requestId: '', action })
+      if (sent.isErr())
+        return this.log.warn({ err: sent.unwrapErr() }, 'zero level not sent to the host')
+    }
+    this.zeroLevelSent = true
   }
 
   /** DF172 TS3: the kept setter reference into the run record of the same machine. */
@@ -1591,6 +1640,7 @@ export class MachineClient implements MachineService {
       libraryMachineId: profile?.libraryMachineId,
     }
     this.setterSeen = false
+    this.zeroLevelSent = false
     this.restoreOffer = undefined
     this.heads.drop()
     if (!auto) this.lost = undefined
@@ -1675,6 +1725,7 @@ export class MachineClient implements MachineService {
         ? {}
         : { libraryMachineId: profile.libraryMachineId }),
     }
+    await this.sendZeroLevel(sent.kind === 'virtual' && sent.workZero !== kept)
     this.laser = runLaser(profile?.machine)
     // v0.5 RV7: the work area goes to the host with every open (auto-reconnect included)
     if (profile?.workArea !== undefined) await this.sendWorkArea(profile.workArea)
@@ -2060,6 +2111,11 @@ export class MachineClient implements MachineService {
         where: `${WHERE}.startJob`,
       })
     if (this.heads.pending !== undefined) return this.headPending()
+    // DF1558: a quick cut checks its own (`startQuickCut`); a calibration waits at its tool
+    if (about !== undefined && expect.laserTest === undefined) {
+      const right = zeroRightFor(startZero(program), this.hostStatus ?? {}, `${WHERE}.startJob`)
+      if (right.isErr()) return Err(right.unwrapErr())
+    }
     const laser = this.laser
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
@@ -2306,7 +2362,10 @@ export class MachineClient implements MachineService {
       ...(asked === undefined
         ? {}
         : // a kept tool cuts nothing, and its zero is accounted for (`keepRaises`)
-          { expect: keepTool === true ? { ...expect, zIsRight: true } : expect }),
+          {
+            expect:
+              keepTool === true ? { ...expect, zIsRight: true, keptTool: true as const } : expect,
+          }),
       ...(recorded === undefined ? {} : { recorded }),
     })
     // refused (the wait it names is over): the tool is asked for as before
@@ -2546,6 +2605,7 @@ export class MachineClient implements MachineService {
         if (this.conn === undefined) return
         this.hostStatus = m.status
         this.followSetter(m.status)
+        this.followZero(m.status)
         if (m.status.buffer !== undefined)
           this.plannerCapacity = Math.max(this.plannerCapacity, m.status.buffer.blocks)
         if (this.job !== undefined) {

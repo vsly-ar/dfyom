@@ -25,6 +25,7 @@ import {
 import { machineTopZ } from './goto'
 import { machineOf } from './job'
 import type { MachineService } from './service'
+import { stockTopKnown } from './zero-level'
 
 const ALIGN_GOTO = 'run.align.goto'
 const ALIGN_TICK = 'run.align.tick'
@@ -90,6 +91,8 @@ export const runAlignGoto = defineCommand({
       })
     const ready = pointerReady(status, where)
     if (ready.isErr()) return ready
+    const top0 = stockTopKnown(status, where)
+    if (top0.isErr()) return top0
     const found = stepFor(m, doc, args.planId, args.setupId, ctx.services)
     if (found.isErr()) return found
     const { step, clearance } = found.unwrap()

@@ -134,6 +134,8 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       gap: (lift ?? 20.5) - 18.5,
       low: (lift ?? 20.5) < 20.5,
       lowered: 0,
+      // of a file that is no tilted setup's
+      stockTop: 0,
       cut: [],
     }),
   }

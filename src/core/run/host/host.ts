@@ -61,6 +61,7 @@ import {
   type ConsolePort,
 } from './console'
 import { clearLines, noWorkOffset } from '../work-offset'
+import { SAME_G54_MM, stockTopKnown } from '../zero-level'
 import {
   limitBounds,
   limitViolation,
@@ -291,6 +292,9 @@ interface Job {
   over?: Promise<void> | undefined
 }
 
+/** DF1558: a report's offset (3 decimals, or 4 in inches) is `$#`'s (mm). */
+const WCO_SAME_MM = 0.005
+
 /** A work zero read again is the same: below the reports' last digit (mm). */
 const ZERO_KEPT_MM = 5e-4
 
@@ -322,6 +326,12 @@ interface Connection {
    * (docs/modes/z-reference.md#dfyom-run).
    */
   zeroLevel: number
+  /** DF1558: that surface's name (`toolChange.surface`), below the stock top. */
+  zeroSurface?: string | undefined
+  /** DF1558: G54 Z was set outside DFYOM while it was on a lower surface: `zeroLevel` is no guide. */
+  zeroLevelUnknown?: boolean | undefined
+  /** DF1558: the app wrote G54 Z itself: the next `$#` that differs is its own. */
+  zWritten?: boolean | undefined
   alarm?:
     | {
         readonly code: number
@@ -571,6 +581,7 @@ const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
   'feedHold',
   'workAreaCalibrateStop',
   'workArea',
+  'keptZeroLevel',
   'floor',
   'simStock',
   'simulateInput',
@@ -589,6 +600,7 @@ const BESIDE_CONSOLE: ReadonlySet<MachineAction['kind']> = new Set([
   'override',
   'overrideTo',
   'workArea',
+  'keptZeroLevel',
   'floor',
   'simStock',
   'virtualStock',
@@ -879,7 +891,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         : { settingsRestored: [...conn.settingsRestored] }),
       ...(conn.headRestored === undefined ? {} : { headRestored: [...conn.headRestored] }),
       ...(conn.settingsWrites === undefined ? {} : { settingsWrites: conn.settingsWrites }),
-      ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
+      ...levelStatus(conn, s),
       ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
       ...(conn.sim === undefined ? {} : { simulation: conn.sim.summary() }),
       ...(job === undefined
@@ -954,6 +966,40 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   const exactOperator = (c: Connection): boolean =>
     c.target === 'virtual' && c.sim?.practice !== true
+
+  /** DF1558: DFYOM set G54 Z on the surface at `level` (mm, setup frame, ≤ 0; 0: the stock top). */
+  function setLevel(c: Connection, level: number): void {
+    putLevel(c, level)
+    c.zWritten = true
+  }
+
+  /** Z0 is on the surface at `level`, the waiting tool's when it is that one's. */
+  function putLevel(c: Connection, level: number): void {
+    c.zeroLevel = level
+    c.zeroSurface = level === 0 ? undefined : c.job?.toolChange?.surface
+    c.zeroLevelUnknown = false
+  }
+
+  /**
+   * DF1558: the zero's level for the status. Between two `$#` a report's offset tells of a G54 Z
+   * set outside DFYOM (without a `G92` or tool length, which it includes too).
+   */
+  function levelStatus(
+    c: Connection,
+    s: SenderStatus | undefined,
+  ): Pick<HostStatus, 'zeroLevel' | 'zeroSurface' | 'zeroLevelUnknown'> {
+    const moved =
+      s !== undefined &&
+      c.zeroLevel !== 0 &&
+      c.zWritten !== true &&
+      c.sender.offsetKnown &&
+      c.sender.workOffset === undefined &&
+      Math.abs(s.wco[2] - c.workZero[2]) > WCO_SAME_MM
+    if (c.zeroLevelUnknown === true || moved) return { zeroLevelUnknown: true }
+    if (c.zeroLevel === 0) return {}
+    const { zeroLevel, zeroSurface } = c
+    return { zeroLevel, ...(zeroSurface === undefined ? {} : { zeroSurface }) }
+  }
 
   /** UXR4: Z was set, by DFYOM or outside it: the wait's tool has its own zero. */
   function zeroSet(c: Connection): void {
@@ -1266,14 +1312,22 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       `G21 G10 L2 P1 X${fmt(workZero[0])} Y${fmt(workZero[1])} Z${fmt(workZero[2])}`,
     )
     if (set.isErr()) return Err(set.unwrapErr())
-    c.zeroLevel = 0
+    setLevel(c, 0)
     return (await readWorkZero(c)).map(() => undefined)
   }
 
   async function readWorkZero(c: Connection): Promise<AppResult<Vec3>> {
     const r = await c.sender.readWorkZero()
     if (r.isOk()) {
-      if (Math.abs(r.unwrap()[2] - c.workZero[2]) > ZERO_KEPT_MM) zeroSet(c)
+      if (Math.abs(r.unwrap()[2] - c.workZero[2]) > ZERO_KEPT_MM) {
+        zeroSet(c)
+        // DF1558: a pendant or another sender set it, on whatever surface
+        if (c.zWritten !== true && c.zeroLevel !== 0) {
+          c.zeroLevel = 0
+          c.zeroLevelUnknown = true
+        }
+      }
+      c.zWritten = false
       c.workZero = r.unwrap()
       log.debug({ workZero: c.workZero }, 'work zero')
       // the reply should find main's mirror current
@@ -1645,9 +1699,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         status.now()
       },
       rest: (to) => consoleRest(c, run, to),
-      zeroSet: (z) => {
-        // the level belongs to the zero DFYOM set; the setter's reference follows the G54 Z itself
-        if (z) c.zeroLevel = 0
+      zeroSet: (z, atTool) => {
+        // the level belongs to the zero DFYOM set; the setter's reference follows the G54 Z itself.
+        // DF1558: a typed number says nothing of the surface: read as one set outside DFYOM
+        if (z && atTool) setLevel(c, 0)
         if (!c.homed) c.workZeroSet = true
       },
       home: (axis) => machineAction({ kind: 'home', ...(axis === undefined ? {} : { axis }) }),
@@ -2026,6 +2081,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           action.area === undefined || marksEmpty(action.area.marks) ? undefined : action.area
         status.now()
         return Ok(undefined)
+      case 'keptZeroLevel':
+        // DF1558: bookkeeping only, right after the connect
+        if (c.job !== undefined || c.zeroLevel !== 0) return Ok(undefined)
+        if (Math.abs(c.workZero[2] - action.workZeroZ) <= SAME_G54_MM) {
+          c.zeroLevel = action.level
+          c.zeroSurface = action.surface
+        } else c.zeroLevelUnknown = true
+        status.now()
+        return Ok(undefined)
       case 'floor':
         // v0.5 RV11: bookkeeping only; the next probe follows it
         c.floor = action.floor
@@ -2077,7 +2141,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         const set = await c.sender.command(`G21 G10 L20 P1 ${words.join(' ')}`)
         if (set.isErr()) return Err(set.unwrapErr())
         if (action.axes.includes('z')) {
-          c.zeroLevel = c.job?.level ?? 0
+          setLevel(c, c.job?.level ?? 0)
           zeroSet(c)
         }
         if (!c.homed) c.workZeroSet = true
@@ -2434,7 +2498,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const contact = probed.unwrap().contact
     const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(contact[2] - a.plateThickness)}`)
     if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
-    c.zeroLevel = c.job?.level ?? 0
+    setLevel(c, c.job?.level ?? 0)
     zeroSet(c)
     if (!c.homed) c.workZeroSet = true
     const wz = await readWorkZero(c)
@@ -2495,6 +2559,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         issues: [{ path: ['spot'], rule: 'notAtSetter', message: 'not over the setter' }],
       })
     const now = { workZeroZ: c.workZero[2], zeroLevel: c.zeroLevel, setupId: a.setupId }
+    // DF1558: the height counts from the stock top
+    if (a.step === 'measure') {
+      const top = stockTopKnown(
+        c.zeroLevelUnknown === true ? { zeroLevelUnknown: true } : {},
+        where,
+      )
+      if (top.isErr()) return top
+    }
     if (a.step !== 'measure') {
       const unusable = setterUnusable(c.setter, c.setter && setterStale(c.setter, now))
       if (unusable !== undefined) return Err(unusable.unwrapErr().withContext(where))
@@ -2587,7 +2659,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const z = setterRezeroZ({ contact, height: ref.height, level })
     const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(z)}`)
     if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
-    c.zeroLevel = level
+    setLevel(c, level)
     zeroSet(c)
     const wz = await readWorkZero(c)
     if (wz.isErr()) return Err(wz.unwrapErr().withContext(where))
@@ -2615,6 +2687,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         where,
         issues: [{ path: ['kept'], rule: 'hasSetterReference', message: 'clear it first' }],
       })
+    // DF1558: its height would be keyed to a stock top nobody knows
+    const top = stockTopKnown(c.zeroLevelUnknown === true ? { zeroLevelUnknown: true } : {}, where)
+    if (top.isErr()) return top
     const restored = restoredSetter(a.kept, { workZeroZ: c.workZero[2], zeroLevel: c.zeroLevel })
     if (restored.isErr()) return Err(restored.unwrapErr().withContext(where))
     c.setter = restored.unwrap()
@@ -4661,6 +4736,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           start?: boolean
           line?: number
           zIsRight?: boolean
+          keptTool?: true
         }
       | undefined,
     recorded?: HeadSettings,
@@ -4749,6 +4825,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if (offset.isErr()) return offset
           const zero = zeroKnown(c, expect?.zIsRight === true)
           if (zero.isErr()) return zero
+          // DF1558: set at this wait, here or outside DFYOM, or said to be right for this tool: Z0 is
+          // on this tool run's surface (a tool kept in an air pass has the last one's zero, and
+          // without practice errors the virtual one's never moves)
+          const change = c.job.change
+          if (
+            change !== undefined &&
+            expect?.keptTool !== true &&
+            (change.unset === undefined || (expect?.zIsRight === true && !exactOperator(c)))
+          ) {
+            putLevel(c, c.job.level)
+          }
           const misses = missesAtWait(c)
           if (misses.length > 0)
             return refuseMisses(misses, 'machineHost.continue', {

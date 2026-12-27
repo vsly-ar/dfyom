@@ -508,6 +508,7 @@ export const runMessages = {
       spindle: 'Spindle on',
       unverified: 'Unverified',
       workOffset: 'Leftover offset',
+      zeroLevelUnknown: 'Set Z zero',
       noPlan: 'No plan',
       blocked: 'Blocked',
       ready: 'Ready',
@@ -693,6 +694,11 @@ export const runMessages = {
     unverified: 'Home the machine first: the position is unverified after the limit switch.',
     /** DF1205: `G92` or a tool length offset is active. */
     workOffset: 'Clear the leftover offset first.',
+    /** DF1558: Z0 was on a lower surface and G54 Z is another one since. */
+    zeroLevelUnknown: 'Set Z zero first: the surface it was set on is not known.',
+    /** DF1558: the last tool was zeroed on a floor and the run would start at once. */
+    zeroLevelOther: (on: string, needed: string) =>
+      `Z0 is still on ${on}. The first tool needs it on ${needed}, so it would cut too deep. Set Z zero first.`,
     /** DF1226: another G54 at a head change than the program ran with. */
     zeroChanged:
       'The work zero changed during the run. Put it back, or stop the run and start it again.',

@@ -20,6 +20,7 @@ import { RunSummarySchema } from './host/protocol'
 import { bindJobAbort, envelopeFor, followMap, machineReady, RunPause } from './job'
 import { quickCutProgram, QuickCutSpecSchema, type QuickCutProgram } from './quick-cuts'
 import type { MachineService, RunStatus } from './service'
+import { zeroRightFor } from './zero-level'
 
 const Args = z.object({
   cut: QuickCutSpecSchema,
@@ -215,6 +216,11 @@ async function startQuickCut(
       where,
       issues: [{ path: [], rule: 'zeroUnset', message: 'set the work zero first' }],
     })
+  // DF1558: its heights count from Z0 on the stock top, or `top` under it: with Z0 on a lower surface
+  // it would cut too deep and cross the stock below its top
+  const level = args.cut.kind === 'outline' ? -(args.cut.top ?? 0) || 0 : 0
+  const zero = zeroRightFor({ level, surface: 'the stock top' }, status, where)
+  if (zero.isErr()) return zero
   const built = build(args, ctx.services, live, where)
   if (built.isErr()) return built
   const p = built.unwrap()

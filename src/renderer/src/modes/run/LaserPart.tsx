@@ -52,7 +52,8 @@ export function laserPartGate(
   const unset = s.status.workZeroSet !== true && s.status.workZero.every((v) => v === 0)
   // after a setup change the zero is the last setup's until each axis is set
   const old = s.setupChange !== undefined && s.zeroSinceChange.length < 3
-  return unset || old ? m.why.noZeroHint : null
+  if (unset || old) return m.why.noZeroHint
+  return s.status.zeroLevelUnknown === true ? runMessages.why.zeroLevelUnknown : null
 }
 
 /** The two buttons, their (i), and beside them why they wait or why the last check refused. */
