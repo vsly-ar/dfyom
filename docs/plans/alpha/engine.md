@@ -98,11 +98,6 @@ A ball cannot reach the corner between the slope and a wall. The document calls 
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 On a 70° slope the planner takes a tapered ball with a 1 mm tip instead of a 3 mm ball. That took 2.5 times as long and left more material. Rank by the radius that touches the slope, or by time. `slopeTool()` in `src/core/plan/passes/slope.ts` · 04
 
-### SL11 · Several slope messages and descriptions are wrong
-
-sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-Nearly every sloped export warns about a Z feed that the app wrote itself. A tile reports material that the next tile cuts. The command that describes pass types gives wrong defaults for the slope pass. Fix the texts, and limit upward moves to the machine's Z rate. · 04
-
 ### SL5 · A slope can only fall straight towards one of the four stock edges
 
 sev 4 · gate: later · effort L · breaks no, if a second form of the plane record is added · tracked no · checked yes

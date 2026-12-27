@@ -14,6 +14,7 @@ import type { Toolpath, ToolpathTool } from '../../toolpath/model'
 import { slopePlan } from '../../toolpath/slope-finish'
 import { GeneratorRequestSchema } from '../../toolpath/request'
 import { decorPlanOperationId } from './roughing'
+import { SLOPE_LEAVE, SLOPE_SCALLOP } from './slope'
 import { ball, vbit, sloped, Field, toolOf } from './slope.fixture'
 
 describe('sloped floors in the plan (DF280)', () => {
@@ -296,5 +297,20 @@ describe('the slope finish’s spacing (DF280)', () => {
       false,
     )
     expect(v.spacing).toBeGreaterThan(5.9)
+  })
+})
+
+describe('plan.pass.types of the slope finish (SL11)', () => {
+  it('gives its own defaults, not a decorative pass’s', async () => {
+    const { s } = await sloped([
+      { center: ['40', '25'], length: '40', width: '30', depth: '1', angle: '20°' },
+    ])
+    const { types } = s.query('plan.pass.types', {}) as {
+      types: { type: string; params: Record<string, string> }[]
+    }
+    const { scallop, stockAxial, angle } = types.find((t) => t.type === 'slope')!.params
+    expect(scallop).toContain(`default ${SLOPE_SCALLOP} mm`)
+    expect(stockAxial).toContain(`default ${SLOPE_LEAVE} mm`)
+    expect(angle).toContain('across the slope')
   })
 })
