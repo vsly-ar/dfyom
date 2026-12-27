@@ -222,8 +222,8 @@ function RecoveryDialog({
         onOpenChange={(o) => {
           if (!o) setConfirmDiscard(false)
         }}
-        title={m.recovery.discardTitle}
-        description={m.recovery.discardDescription}
+        title={m.recovery.discardTitle(file)}
+        description={m.recovery.discardDescription(file !== null)}
         confirmLabel={m.recovery.discard}
         destructive
         onConfirm={() => void files.getState().recover(keyName, 'discard')}

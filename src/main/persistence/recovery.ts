@@ -4,9 +4,10 @@
  *
  * Restore/discard themselves need the lock and a session, so they live in storage.ts.
  */
+import { join } from 'node:path'
 import type { ProjectDoc } from '../../core/project/document'
-import { loadProjectFiles, type FileMap } from '../../core/project/layout'
-import type { RecoverableProject } from '../../core/project/storage'
+import { loadProjectFiles, PROJECT_FILE, type FileMap } from '../../core/project/layout'
+import type { RecoverableListing } from '../../core/project/storage'
 import type { Logger } from '../../shared/logging'
 import { Err, Ok, tryAsync, type AsyncAppResult } from '../../shared/result'
 import type { PersistFs } from './fs'
@@ -22,8 +23,39 @@ export interface ScanOptions {
   readonly lockDeps: (paths: ProjectPaths) => LockDeps
 }
 
-/** Folders with `dirty: true` and no live lock, sorted by key; unreadable folders are logged and skipped. */
-export async function scanRecoverable(o: ScanOptions): AsyncAppResult<RecoverableProject[]> {
+/** What tells one entry from another; a part that cannot be read is `null`, never a failure. */
+async function described(
+  fs: PersistFs,
+  paths: ProjectPaths,
+): Promise<Pick<RecoverableListing, 'name' | 'parts' | 'changedAt'>> {
+  const read = async <T>(f: () => Promise<T | null>): Promise<T | null> =>
+    (await tryAsync(f, 'persist.io', 'reading a recoverable project failed')).unwrapOr(null)
+  return {
+    name: await read(async () => {
+      const text = new TextDecoder().decode(await fs.readFile(join(paths.work, PROJECT_FILE)))
+      const { name } = JSON.parse(text) as { name?: unknown }
+      return typeof name === 'string' && name !== '' ? name : null
+    }),
+    parts: await read(async () => {
+      if ((await fs.stat(paths.work)) === undefined) return null
+      const dir = join(paths.work, 'parts')
+      if ((await fs.stat(dir)) === undefined) return 0
+      return (await fs.readdir(dir)).filter((n) => n.endsWith('.json')).length
+    }),
+    // written last by every flush
+    changedAt: await read(async () => {
+      const at = (await fs.stat(paths.state))?.modifiedAt
+      return at === undefined ? null : new Date(at).toISOString()
+    }),
+  }
+}
+
+/**
+ * Folders with `dirty: true` that no live instance holds, sorted by key; one whose instance is
+ * dead but whose lock is not stale yet is listed with `lockedForMs`. Unreadable folders are logged
+ * and skipped.
+ */
+export async function scanRecoverable(o: ScanOptions): AsyncAppResult<RecoverableListing[]> {
   const root = projectsRoot(o.appData)
   const keys = await tryAsync(
     async () => ((await o.fs.stat(root)) === undefined ? [] : (await o.fs.readdir(root)).sort()),
@@ -31,7 +63,7 @@ export async function scanRecoverable(o: ScanOptions): AsyncAppResult<Recoverabl
     'listing project folders failed',
   )
   if (keys.isErr()) return Err(keys.unwrapErr().withContext('recovery.scan'))
-  const found: RecoverableProject[] = []
+  const found: RecoverableListing[] = []
   for (const key of keys.unwrap()) {
     const paths = projectPaths(o.appData, key)
     const state = await readState(o.fs, paths)
@@ -46,13 +78,17 @@ export async function scanRecoverable(o: ScanOptions): AsyncAppResult<Recoverabl
     const s = state.unwrap().unwrap()
     if (!s.dirty) continue
     const lock = await inspectLock(o.lockDeps(paths))
-    if (lock.isErr() || lock.unwrap().state === 'live') continue
+    if (lock.isErr()) continue
+    const l = lock.unwrap()
+    if (l.state === 'live' && l.freeInMs === undefined) continue
     found.push({
       key,
       projectId: s.projectId,
       filePath: s.filePath,
       workingRevision: s.workingRevision,
       savedRevision: s.savedRevision,
+      ...(await described(o.fs, paths)),
+      lockedForMs: l.state === 'live' ? (l.freeInMs ?? 0) : 0,
     })
   }
   return Ok(found)

@@ -53,6 +53,23 @@ export type FilesDialog =
 export interface RecoverableView {
   readonly key: string
   readonly filePath: string | null
+  /** The project's name; `null` when its data cannot be read. */
+  readonly name: string | null
+  readonly parts: number | null
+  /** When it was last changed (epoch ms). */
+  readonly changedAt: number | null
+  /** Its instance just died: when (clock ms) its lock lets go; `null`: free (QL1). */
+  readonly freeAt: number | null
+}
+
+/** `project.recovery.list`'s entry. */
+interface RecoverableEntry {
+  readonly key: string
+  readonly filePath: string | null
+  readonly name: string | null
+  readonly parts: number | null
+  readonly changedAt: string | null
+  readonly lockedForMs: number
 }
 
 export interface FilesState {
@@ -60,6 +77,8 @@ export interface FilesState {
   readonly busy: boolean
   /** Projects with unsaved changes of an earlier session (start screen). */
   readonly recoverable: readonly RecoverableView[]
+  /** When `recoverable` was listed (clock ms). */
+  readonly recoverableAt: number
   /** Recently opened or saved projects, newest first (start screen, DF114). */
   readonly recent: readonly RecentProjectView[]
   /** When `recent` was listed (clock ms): its relative times count from here. */
@@ -193,6 +212,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       dialog: null,
       busy: false,
       recoverable: [],
+      recoverableAt: 0,
       recent: [],
       recentAt: 0,
       closeDialog() {
@@ -266,12 +286,21 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       async refreshRecoverable() {
         const r = await bridge.call('project.recovery.list', {})
         if (!r.ok) return
-        const projects = (r.value as { projects: RecoverableView[] }).projects
+        const projects = (r.value as { projects: RecoverableEntry[] }).projects
         const open = currentKey()
+        const at = now()
         set({
+          recoverableAt: at,
           recoverable: projects
             .filter((p) => p.key !== open)
-            .map((p) => ({ key: p.key, filePath: p.filePath })),
+            .map((p) => ({
+              key: p.key,
+              filePath: p.filePath,
+              name: p.name,
+              parts: p.parts,
+              changedAt: p.changedAt === null ? null : Date.parse(p.changedAt),
+              freeAt: p.lockedForMs > 0 ? at + p.lockedForMs : null,
+            })),
         })
       },
       async refreshRecent() {

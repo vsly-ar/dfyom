@@ -632,6 +632,11 @@ describe('crash recovery', () => {
     expectOk(await du.dispatch('project.name.update', { name: 'U2' }, uiSource()))
     expectOk(await u.session.flush())
     const list = expectOk(await restarted().listRecoverable())
+    const listed = {
+      parts: 0,
+      changedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as string,
+      lockedForMs: 0,
+    }
     expect(list).toEqual([
       {
         key: 'project-1',
@@ -639,6 +644,8 @@ describe('crash recovery', () => {
         filePath: null,
         workingRevision: 1,
         savedRevision: null,
+        name: 'U2',
+        ...listed,
       },
       {
         key: 'project-x',
@@ -646,7 +653,29 @@ describe('crash recovery', () => {
         filePath: file(),
         workingRevision: 5,
         savedRevision: 4,
+        name: 'Unsaved',
+        ...listed,
       },
+    ])
+  })
+
+  it('lists a project whose instance just died at once, with the time its lock holds (QL1)', async () => {
+    await crashWithChanges()
+    const after = (ms: number) =>
+      storage(B, { isPidAlive: (pid) => pid !== 100, clock: fakeClock(T0 + ms) })
+    const [first] = expectOk(await after(4000).listRecoverable())
+    expect(first).toMatchObject({ key: 'project-x', lockedForMs: LOCK_HEARTBEAT_MS - 4000 + 1 })
+    // the time is the guard's own: still refused before it, free after it
+    expectErrCode(await after(LOCK_HEARTBEAT_MS).recover('project-x', 'restore'), 'persist.locked')
+    expectOk(await after(4000 + first!.lockedForMs).recover('project-x', 'restore'))
+  })
+
+  it('lists a project whose data cannot be read, without its name (QL9)', async () => {
+    await crashWithChanges()
+    const { work } = projectPaths(appData(), 'project-x')
+    await writeFile(join(work, 'project.json'), '{ broken')
+    expect(expectOk(await restarted().listRecoverable())).toMatchObject([
+      { key: 'project-x', filePath: file(), name: null, parts: 0 },
     ])
   })
 

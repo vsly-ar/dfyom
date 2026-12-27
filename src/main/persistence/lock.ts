@@ -62,7 +62,11 @@ export interface LockDeps {
 
 export type LockState =
   | { readonly state: 'none' }
-  | { readonly state: 'live'; readonly info: LockInfo }
+  /**
+   * `freeInMs`: the holder's PID is dead on this host; its lock goes stale after this time unless
+   * a heartbeat comes (an instance in a container, whose PID is not seen here).
+   */
+  | { readonly state: 'live'; readonly info: LockInfo; readonly freeInMs?: number }
   /** `info` is undefined when the file could not be parsed (corrupt). */
   | { readonly state: 'stale'; readonly info: LockInfo | undefined }
 
@@ -97,6 +101,14 @@ function isStale(info: LockInfo, d: LockDeps): boolean {
   return now - seen.since > LOCK_STALE_MS
 }
 
+/** For a live lock of a dead PID on this host: how long until `isStale` lets it go. */
+function freeIn(info: LockInfo, d: LockDeps): number | undefined {
+  if (info.host !== d.owner.host || info.pid === d.owner.pid || d.isPidAlive(info.pid))
+    return undefined
+  const age = Math.max(0, d.clock.now() - Date.parse(info.heartbeatAt))
+  return Math.max(0, LOCK_HEARTBEAT_MS - age) + 1
+}
+
 async function readInfoAt(fs: PersistFs, path: string): Promise<LockInfo | 'missing' | undefined> {
   let bytes: Uint8Array
   try {
@@ -119,7 +131,9 @@ export async function inspectLock(d: LockDeps): AsyncAppResult<LockState> {
   return r.map((info): LockState => {
     if (info === 'missing') return { state: 'none' }
     if (info === undefined) return { state: 'stale', info }
-    return isStale(info, d) ? { state: 'stale', info } : { state: 'live', info }
+    if (isStale(info, d)) return { state: 'stale', info }
+    const freeInMs = freeIn(info, d)
+    return { state: 'live', info, ...(freeInMs === undefined ? {} : { freeInMs }) }
   })
 }
 

@@ -42,6 +42,20 @@ function renderApp(bridge: FakeBridge) {
 
 const ok = (value: unknown) => ({ ok: true as const, value, revision: 0 })
 
+/** An entry of `project.recovery.list`: an untitled project with one part, free to restore. */
+const unsaved = (over: object = {}) => ({
+  key: 'old-1',
+  projectId: 'old-1',
+  filePath: null,
+  workingRevision: 2,
+  savedRevision: null,
+  name: 'Old',
+  parts: 1,
+  changedAt: new Date().toISOString(),
+  lockedForMs: 0,
+  ...over,
+})
+
 describe('project files', () => {
   it('creates a project from the start panel (name, unit system)', async () => {
     const bridge = createFakeBridge()
@@ -141,10 +155,83 @@ describe('project files', () => {
     )
   })
 
+  it('names each unsaved project, with its parts, file and last change (QL9)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () =>
+      ok({
+        projects: [
+          unsaved({
+            key: 'a',
+            name: 'Bracket',
+            parts: 3,
+            changedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+          }),
+          unsaved({ key: 'b', name: 'Lid', parts: 1, filePath: '/p/lid-v2.dfyom' }),
+          unsaved({ key: 'c', name: null, parts: null, changedAt: null }),
+        ],
+      }),
+    )
+    const { user } = renderApp(bridge)
+    const region = await screen.findByRole('region', {
+      name: 'Unsaved changes from an earlier session',
+    })
+    const rows = within(region)
+      .getAllByRole('listitem')
+      .map((r) => r.textContent)
+    expect(rows).toEqual([
+      'Bracket5 min ago3 parts · Never savedRestoreDiscard',
+      'LidJust now1 part · lid-v2.dfyomRestoreDiscard',
+      'Untitled projectNever savedRestoreDiscard',
+    ])
+    await expectNoAxeViolations()
+    // the question names the project, and says what goes for one without a file
+    await user.click(within(region).getByRole('button', { name: 'Discard Bracket' }))
+    const ask = await screen.findByRole('alertdialog', { name: /unsaved changes of “Bracket”/ })
+    expect(ask).toHaveTextContent('never saved to a file')
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await user.click(within(region).getByRole('button', { name: 'Discard Lid' }))
+    expect(
+      await screen.findByRole('alertdialog', { name: /unsaved changes of “Lid”/ }),
+    ).toHaveTextContent('the project file stays as it was saved')
+  })
+
+  it('shows a project whose DFYOM just crashed at once, and frees it when its lock lets go (QL1)', async () => {
+    const bridge = createFakeBridge()
+    const freeAt = Date.now() + 1500
+    bridge.handle('project.recovery.list', () =>
+      ok({
+        projects: [unsaved({ name: 'Bracket', lockedForMs: Math.max(0, freeAt - Date.now()) })],
+      }),
+    )
+    renderApp(bridge)
+    const restore = await screen.findByRole('button', { name: 'Restore Bracket' })
+    expect(restore).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Discard Bracket' })).toBeDisabled()
+    expect(screen.getByText(/^Ready in \d s$/)).toBeVisible()
+    await waitFor(() => expect(restore).toBeEnabled(), { timeout: 4000 })
+    expect(screen.queryByText(/^Ready in/)).not.toBeInTheDocument()
+  })
+
+  it('asks for unsaved projects again when the window gets the focus (QL1)', async () => {
+    const bridge = createFakeBridge()
+    let projects: object[] = []
+    bridge.handle('project.recovery.list', () => ok({ projects }))
+    renderApp(bridge)
+    await screen.findByRole('button', { name: 'New project' })
+    await waitFor(() =>
+      expect(bridge.calls.some((c) => c.name === 'project.recovery.list')).toBe(true),
+    )
+    projects = [unsaved({ name: 'Bracket' })]
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(await screen.findByRole('button', { name: 'Restore Bracket' })).toBeEnabled()
+  })
+
   it('lists recent projects above the unsaved changes: open, missing greyed and removable (DF114)', async () => {
     const bridge = createFakeBridge()
     bridge.handle('project.recovery.list', () =>
-      ok({ projects: [{ key: 'old-1', filePath: '/p/old.dfyom' }] }),
+      ok({ projects: [unsaved({ filePath: '/p/old.dfyom' })] }),
     )
     const now = Date.now()
     bridge.setRecentProjects([

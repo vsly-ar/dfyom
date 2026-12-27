@@ -17,7 +17,7 @@ import {
   isProjectFileName,
   PROJECT_KEY,
   RecoverArgsSchema,
-  type RecoverableProject,
+  type RecoverableListing,
 } from './storage'
 
 /** One open project of the instance (`project.list`). */
@@ -61,7 +61,7 @@ export interface HostPort {
   /** Unsaved changes need `confirm`; `run.busy` while a run job runs. */
   close(key: string, confirm: boolean): AsyncAppResult<void>
   list(): readonly OpenProjectInfo[]
-  listRecovery(): AsyncAppResult<readonly RecoverableProject[]>
+  listRecovery(): AsyncAppResult<readonly RecoverableListing[]>
   /** `restore` opens the project; `discard` opens the project file (nothing for an untitled one). */
   resolveRecovery(
     args: z.output<typeof RecoverArgsSchema>,
@@ -187,6 +187,12 @@ const RecoverableSchema = z.object({
   filePath: z.string().nullable().describe('null for a never-saved project'),
   workingRevision: z.number().int(),
   savedRevision: z.number().int().nullable(),
+  name: z.string().nullable().describe('The project name; null when it cannot be read'),
+  parts: z.number().int().nullable().describe('How many parts it holds'),
+  changedAt: z.string().nullable().describe('When it was last changed (ISO 8601)'),
+  lockedForMs: z
+    .number()
+    .describe('> 0: its instance just died; it can be restored or discarded after this time'),
 })
 
 /**

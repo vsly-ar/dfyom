@@ -39,7 +39,7 @@ export const projectMessages = {
       },
       recover: {
         what: 'Changes a project had when DFYOM last closed without saving them.',
-        why: 'Restore opens the project with them; Discard drops them.',
+        why: 'Restore opens it with them, Discard drops them. After a crash both wait up to 30 s.',
         more: { article: 'projects', anchor: 'unsaved-changes' },
       },
       machine: {
@@ -63,6 +63,12 @@ export const projectMessages = {
     recentWhenTitle: (at: number) => `Last opened or saved ${new Date(at).toLocaleString('en-GB')}`,
     recoverTitle: 'Unsaved changes from an earlier session',
     untitled: 'Untitled project',
+    /** QL9: what tells one unsaved project from another. */
+    recoverParts: (n: number) => (n === 1 ? '1 part' : `${n} parts`),
+    neverSaved: 'Never saved',
+    recoverWhenTitle: (at: number) => `Last changed ${new Date(at).toLocaleString('en-GB')}`,
+    /** QL1: the lock of the DFYOM that crashed still holds. */
+    recoverReadyIn: (s: number) => `Ready in ${s} s`,
     restore: 'Restore',
     discard: 'Discard',
     /** DF80: Run mode needs no project. */
@@ -92,9 +98,12 @@ export const projectMessages = {
         : `“${file}” has changes from an earlier session that were not saved to the file.`,
     restore: 'Restore changes',
     discard: 'Discard changes',
-    discardTitle: 'Discard the unsaved changes?',
-    discardDescription:
-      'The changes from the earlier session are deleted for good; the project file stays as it was saved.',
+    discardTitle: (name: string | null) =>
+      name === null ? 'Discard the unsaved changes?' : `Discard the unsaved changes of “${name}”?`,
+    discardDescription: (saved: boolean) =>
+      saved
+        ? 'The changes from the earlier session are deleted for good; the project file stays as it was saved.'
+        : 'The project was never saved to a file: all of it is deleted for good.',
   },
   locked: {
     title: 'The project is open elsewhere',
