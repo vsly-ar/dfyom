@@ -433,6 +433,7 @@ export const runMessages = {
     muteProbeTone: 'Until the probe input opens',
     powerLost: 'Marks the position lost',
     setZero: (axis: string) => `Work ${axis} 0 here (G54) · nothing moves`,
+    setWork: 'Type the values here (G54) · nothing moves',
     goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),
     slotEmpty: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Empty · click stores the work zero' : 'Empty · click stores the position',
@@ -457,6 +458,24 @@ export const runMessages = {
     suggest: 'From the feeds and speeds calculator',
     undoZero: (x: string, y: string, unit: string) => `G54 back to X ${x} Y ${y} ${unit} (machine)`,
     checkTool: 'Probes the bit again: a moved setter shows',
+  },
+
+  /** DF1476: docs/modes/run-goto.md#set-the-work-position-df1476 */
+  workPosition: {
+    title: 'Set work position',
+    description:
+      'Type the work position where the spindle stands. It moves the work zero (G54), not the machine; an empty axis keeps its zero.',
+    /** Over the fields. */
+    stands: 'Work position here · nothing moves',
+    stays: 'Stays',
+    /** The new work zero per axis, before Set. */
+    zero: 'Work zero (G54)',
+    change: (from: string, to: string, unit: string) => `${from} → ${to} ${unit}`,
+    set: 'Set',
+    cancel: 'Cancel',
+    invalid: 'Not a length.',
+    nothing: 'Type a value: an axis left empty keeps its zero.',
+    moved: 'The machine moved since this opened: close it and open it again.',
   },
 
   navigator: {
@@ -2182,6 +2201,8 @@ export const runMessages = {
     } as Readonly<Record<string, string>>,
     /** DF88: the per-axis zero buttons in the table. */
     zero: '=0',
+    /** DF1476: the Work heading (docs/modes/run-goto.md#set-the-work-position-df1476). */
+    setWork: 'Set work position…',
     setZero: (axis: string) => `Set ${axis} zero`,
     /** DF140: go to the work zero of one axis (docs/modes/run-goto.md#go-to-work-zero-per-axis-df140). */
     goZeroLabel: '→0',

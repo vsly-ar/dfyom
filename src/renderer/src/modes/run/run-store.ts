@@ -1353,6 +1353,11 @@ export interface RunState {
   jogHoldStart(axis: Axis, sign: 1 | -1, feed: number): Promise<void>
   jogHoldEnd(): void
   setWorkZero(axes: readonly Axis[]): Promise<void>
+  /**
+   * DF1476: the work position of the given axes where the spindle stands (mm): the "=0" with a
+   * value; nothing moves. False when it was refused (the banner has why).
+   */
+  setWorkPosition(at: Readonly<Partial<Record<Axis, number>>>): Promise<boolean>
   /** Z touch plate (`run.machine.probeZ`, M4): a job; a miss shows in the alarm panel. */
   probeZ(plateThickness: number): Promise<void>
   /**
@@ -2710,6 +2715,15 @@ export function createRunStore(
       },
       async setWorkZero(axes) {
         zeroSet(await call('run.workZero.set', { axes: [...axes] }), axes)
+      },
+      async setWorkPosition(at) {
+        const axes = AXES.filter((a) => at[a] !== undefined)
+        if (axes.length === 0) return false
+        // an axis not named is not sent: its value here says nothing
+        const values = AXES.map((a) => at[a] ?? 0)
+        const r = await call('run.workZero.set', { axes, values })
+        zeroSet(r, axes)
+        return r.ok
       },
       spindle: async (on, rpm) =>
         void (await call('run.machine.spindle', on ? { on, rpm } : { on: false })),

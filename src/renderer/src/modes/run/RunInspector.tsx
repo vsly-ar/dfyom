@@ -71,6 +71,7 @@ import {
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
 import { RunTools } from './RunTools'
 import { useRunWorkholding } from './useRunWorkholding'
+import { WorkPositionDialog } from './WorkPositionDialog'
 import { useGoToOptions } from './useJogHotkeys'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
@@ -296,6 +297,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const laser = status.laser?.name ?? ''
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
+  const [workPosition, setWorkPosition] = useState(false)
 
   return (
     <>
@@ -331,7 +333,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         <Dro
           status={status}
           units={units}
-          zero={{ gate: gates.workZero, onZero: (axis) => void a.setWorkZero([axis]) }}
+          zero={{
+            gate: gates.workZero,
+            onZero: (axis) => void a.setWorkZero([axis]),
+            onSet: () => setWorkPosition(true),
+          }}
           goTo={{ gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo }}
           goZero={{
             gate: goToGate(status, goToOptions),
@@ -339,6 +345,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             onHover: zeroHover,
           }}
         />
+        {workPosition ? (
+          <WorkPositionDialog units={units} onClose={() => setWorkPosition(false)} />
+        ) : null}
         <QuickSlots doc={doc} />
         {/* DF228 RL4: the workholding state as a label, its sentence behind the (i) */}
         {workholding?.line === undefined ? null : workholding.warn === true ? (

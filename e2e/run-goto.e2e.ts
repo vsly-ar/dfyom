@@ -285,6 +285,17 @@ test('go to before homing (DF173 G3): the work frame only, after a work zero set
   await expect(cell('Work position X')).toHaveText(/^-?0\.000/)
   await expect(cell('Work position Z')).toHaveText(/^2\.000/)
 
+  // DF1476: the position typed where the spindle stands: the zero moves, the machine does not
+  const stood = await at('Machine position X')
+  await dro.getByRole('button', { name: 'Set work position…' }).click()
+  const position = page.getByRole('dialog', { name: 'Set work position' })
+  await position.getByRole('textbox', { name: 'X', exact: true }).fill('20 + 5')
+  await position.getByRole('button', { name: 'Set', exact: true }).click()
+  await expect(position).toHaveCount(0)
+  await expect(cell('Work position X')).toHaveText(/^25\.000/)
+  await expect(cell('Work position Z')).toHaveText(/^2\.000/)
+  expect(await at('Machine position X')).toBeCloseTo(stood, 3)
+
   // homing: the position is known, the muted hint goes
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(cell('Machine position X')).toHaveText('-1.000', { timeout: 30_000 })

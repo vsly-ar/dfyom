@@ -47,6 +47,17 @@ Status: implemented. 33 / 25 / empty moves X and Y and does not command Z.
 - A change of frame or mode keeps the field empty. In a relative move it is the same as 0.
 - All three empty: nothing to do, Go is disabled.
 
+## Set the work position (DF1476)
+
+Status: implemented · [`WorkPositionDialog.tsx`](../../src/renderer/src/modes/run/WorkPositionDialog.tsx)
+
+"=0" says "this axis is 0 here"; the heading **Work** in the Position table opens **Set work position**, which says "this axis is 25 here": after touching an edge, or to give a known spot its coordinates. Go to moves the machine to a value; this moves the work zero (`G54`) and never the machine.
+
+- **X, Y and Z** take a length or an expression. An empty field ("Stays") leaves its axis alone, as [in Go to](#an-empty-field-df1479); nothing is filled in at first, so an axis is never set by accident. Under the fields each axis typed shows its work zero before and after, in machine coordinates.
+- **The same command and checks as "=0":** `run.workZero.set` with `values` (`G10 L20 P1`), Idle or at a tool change, no leftover offset; the host reads the state again before it writes. The gate that disables "=0" disables the heading and Set.
+- **The same record:** the axis belongs to the setup it was set for ([run.md § DF1484](run.md#the-work-zero-of-another-setup-df1484)), counts at a setup change and a tool change, and moves the stock with it, as "=0" does.
+- **The values are for the place the spindle stood at** when the dialog opened: if the machine has moved since (another window, an agent on the virtual machine), Set is off and says so.
+
 ## Preview
 
 - **Steps list** in the dialog, one line per step in the dialog's frame and the project unit: "1 · Up to Z 15.000", "2 · To X 0.000 Y 0.000", "3 · Down to Z 1.000", each with its length, and the total time at the jog feed (trapezoid-free estimate, rounded up to the second: "about 6 s").
