@@ -343,29 +343,25 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1473](backlog/run.md#df1473) · S3 · Run · later · No machine setting for a machine that does not home
 
-- [DF1475](backlog/run.md#df1475) · S3 · Run · alpha 5 · Quick cuts: the fields have no dropdown with adjustments
-
-- [DF1476](backlog/run.md#df1476) · S3 · Run · alpha 5 · The work zero cannot be edited without moving the spindle
-
 - [DF1477](backlog/run.md#df1477) · S3 · Run · alpha 5 · More hotkeys for common Run actions, shown in tooltips
 
-- [DF1478](backlog/run.md#df1478) · S3 · Run · alpha 5 · Positions are sometimes 0.001 off a round value
-
-- [DF1479](backlog/run.md#df1479) · S3 · Run · alpha 5 · Go to: an empty field should mean "stay"
-
-- [DF1480](backlog/run.md#df1480) · S3 · Run · alpha 5 · The last used port is not selected after a refresh
-
-- [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
-
 - [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
-
-- [DF1497](backlog/run.md#df1497) · S2 · Run · alpha 5 · Suggest feeds without a machine gives a speed no spindle has
 
 - [DF1499](backlog/run.md#df1499) · S3 · Run · later · The depth below the stock is not shown for tilted setups
 
 - [DF1500](backlog/run.md#df1500) · S3 · Run · later · Progress read after a feed hold is lower than the value that triggered it
 
 - [DF1502](backlog/run.md#df1502) · S3 · Run · alpha 5 · Start run? and Start of 41 copies take 1.2 and 2.5 s with the program kept
+
+- [DF1506](backlog/run.md#df1506) · S3 · Run · open · How the Position panel shows the last digit
+
+- [DF1507](backlog/run.md#df1507) · S3 · Run · alpha 5 · Go to in inches sends an untouched field rounded to 4 decimals
+
+- [DF1508](backlog/run.md#df1508) · S3 · Run · alpha 5 · Linux lists 32 built-in ports, so "No serial ports" never shows
+
+- [DF1509](backlog/run.md#df1509) · S3 · Run · alpha 5 · A plan whose machine copy has no library link gets no feed suggestion
+
+- [DF1510](backlog/run.md#df1510) · S3 · Run · alpha 5 · The settings confirmation repeats a warning per axis, and says the library may differ
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -438,6 +434,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1490](backlog/app.md#df1490) · S3 · App · open · Settings a version does not know are dropped at its next write
 
 - [DF1491](backlog/app.md#df1491) · S3 · App · later · `dfyom tools | head` ends with a stack trace
+
+- [DF1511](backlog/app.md#df1511) · S3 · App · alpha 5 · The tool list for agents is 5 characters below its limit
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
