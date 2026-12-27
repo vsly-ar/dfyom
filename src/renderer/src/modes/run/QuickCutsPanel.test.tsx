@@ -7,14 +7,15 @@
 // Spec: docs/modes/run-quick-cuts.md#ui
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { flat6, planSetup } from '../../../../core/plan/plan.fixture'
+import { feed, len, libraryInput, rpm } from '../../../../core/library/library.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { QuickCutsPanel } from './QuickCutsPanel'
-import { runStoreOf } from './run-store'
+import { NO_PLAN, runStoreOf } from './run-store'
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = { travel: [800, 600, 100] as const, homingMask: 0, pullOff: 1, softLimits: true }
@@ -37,9 +38,10 @@ const checked = (over: object = {}) => ({
   ...over,
 })
 
-async function renderPanel() {
+async function renderPanel(...tools: object[]) {
   const s = await planSetup()
-  await s.create()
+  for (const tool of tools) await s.run('library.tool.add', { values: libraryInput(tool) })
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = closedStatus()
@@ -67,7 +69,18 @@ async function renderPanel() {
   const setCheck = (c: object) => {
     check = c
   }
-  return { ...r, bridge, push, callsOf, panel, field, setCheck, store: () => runStoreOf(bridge) }
+  return {
+    ...r,
+    planId,
+    machineId: s.machineId,
+    bridge,
+    push,
+    callsOf,
+    panel,
+    field,
+    setCheck,
+    store: () => runStoreOf(bridge),
+  }
 }
 
 type T = Awaited<ReturnType<typeof renderPanel>>
@@ -218,6 +231,27 @@ describe('Quick cuts panel (DF219)', () => {
     expect(t.store().getState().quickCutPreview).toBeUndefined()
   })
 
+  // alpha UXR13: an aluminium part on the machine got softwood feeds
+  it('Suggest feeds asks for the plan’s stock material until the user chooses another', async () => {
+    const t = await renderPanel()
+    t.bridge.handle('feedsSpeeds.suggest', () =>
+      ok({ spindleSpeed: null, feedRate: null, plungeRate: null, stepdown: null }),
+    )
+    act(() => t.store().getState().setPlan(t.planId))
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
+    const flat = (await screen.findAllByRole('option')).find((o) => /flat/i.test(o.textContent))!
+    await t.user.click(flat)
+    const suggest = () => within(t.panel()).getByRole('button', { name: 'Suggest feeds' })
+    const asked = () => t.callsOf('feedsSpeeds.suggest').at(-1)
+    await t.user.click(suggest())
+    await waitFor(() => expect(asked()).toMatchObject({ materialClass: 'aluminum' }))
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Material' }))
+    await t.user.click(await screen.findByRole('option', { name: /plastic/i }))
+    await waitFor(() => expect(suggest()).toBeEnabled())
+    await t.user.click(suggest())
+    await waitFor(() => expect(asked()).toMatchObject({ materialClass: 'plastic' }))
+  })
+
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
     const t = await renderPanel()
     await t.user.click(within(t.panel()).getByRole('radio', { name: 'Drill' }))
@@ -228,6 +262,10 @@ describe('Quick cuts panel (DF219)', () => {
     const options = await screen.findAllByRole('option')
     const flat = options.find((o) => /flat/i.test(o.textContent ?? ''))!
     await t.user.click(flat)
+    // no preset and no machine: the feeds wait to be typed (UXR13)
+    await type(t, 'Spindle (rpm)', '18000')
+    await type(t, 'Feed (mm/min)', '500')
+    await type(t, 'Plunge (mm/min)', '200')
     // the Ø field gives way to the tool's own
     expect(within(t.panel()).queryByRole('textbox', { name: 'Tool Ø (mm)' })).toBeNull()
     expect(within(t.panel()).getByRole('button', { name: 'Suggest feeds' })).toBeVisible()
@@ -253,5 +291,105 @@ describe('Quick cuts panel (DF219)', () => {
       'Fix the fields first.',
     )
     await expectNoAxeViolations()
+  })
+
+  // docs/modes/run-quick-cuts.md#whose-feeds-alpha-uxr13
+  describe('whose feeds (UXR13)', () => {
+    const preset = (materialClass: string, f: string) => ({
+      name: materialClass,
+      materialClass,
+      spindleSpeed: rpm('18000'),
+      feedRate: feed(f),
+      plungeRate: feed('200'),
+      stepdown: len('1'),
+    })
+    const F = 'Feed (mm/min)'
+    /** A large tool with an aluminium and a plastic preset chosen, a small one with wood's only. */
+    async function twoTools(answer: 'known' | 'refused') {
+      const big = { ...flat6(), name: 'Big one' }
+      const t = await renderPanel(
+        { ...big, presets: [preset('aluminum', '800'), preset('plastic', '1200')] },
+        { ...big, name: 'Small one', diameter: len('1'), presets: [preset('softwood', '1500')] },
+      )
+      const of = (value: number) => ({ value })
+      t.bridge.handle('feedsSpeeds.suggest', () =>
+        answer === 'known'
+          ? ok({
+              spindleSpeed: of(20000),
+              feedRate: of(90),
+              plungeRate: of(30),
+              stepdown: of(0.1),
+            })
+          : {
+              ok: false,
+              error: { code: 'command.unknown', message: 'No data', issues: [], frames: [] },
+              retryable: false,
+            },
+      )
+      act(() => t.store().getState().setPlan(t.planId))
+      // another free choice does not matter: the plan's machine cuts
+      act(() => t.store().setState({ machineId: 'other' }))
+      const pick = async (box: string, name: string | RegExp) => {
+        await t.user.click(within(t.panel()).getByRole('combobox', { name: box }))
+        await t.user.click(await screen.findByRole('option', { name }))
+      }
+      await pick('Tool', /Big one/)
+      await pick('Material', /alumin/i)
+      await waitFor(() => expect(t.field(F)).toHaveValue('800'))
+      return { ...t, pick }
+    }
+
+    it('a small tool without a preset for the material gets the calculator’s, not the large one’s', async () => {
+      const t = await twoTools('known')
+      await t.pick('Tool', /Small one/)
+      await waitFor(() => expect(t.field(F)).toHaveValue('90'))
+      expect(t.field('Plunge (mm/min)')).toHaveValue('30')
+      expect(t.field('Spindle (rpm)')).toHaveValue('20000')
+      expect(t.callsOf('feedsSpeeds.suggest').at(-1)).toMatchObject({
+        materialClass: 'aluminum',
+        machineLibraryItemId: t.machineId,
+      })
+      // no plan and no machine: no spindle limit to suggest within, so nothing is filled
+      act(() => t.store().setState({ planId: NO_PLAN, machineId: undefined }))
+      await waitFor(() => expect(t.field(F)).toHaveValue(''))
+      act(() => t.store().setState({ machineId: 'other' }))
+      await waitFor(() => expect(t.field(F)).toHaveValue('90'))
+      expect(t.callsOf('feedsSpeeds.suggest').at(-1)).toMatchObject({
+        machineLibraryItemId: 'other',
+      })
+      t.unmount()
+    })
+
+    it('no answer: the feeds are marked as not set and the cut waits; so for a typed tool', async () => {
+      const t = await twoTools('refused')
+      const start = () => within(t.panel()).getByRole('button', { name: 'Start' })
+      for (const name of [/Small one/, /^Other tool/]) {
+        await t.pick('Tool', /Big one/)
+        await waitFor(() => expect(t.field(F)).toHaveValue('800'))
+        await t.pick('Tool', name)
+        await waitFor(() => expect(t.field(F)).toHaveValue(''))
+        expect(within(t.panel()).getAllByText('Not set').length).toBeGreaterThanOrEqual(3)
+        expect(start()).toBeDisabled()
+        expect(start()).toHaveAccessibleDescription('Fix the fields first.')
+      }
+      await expectNoAxeViolations()
+      t.unmount()
+    })
+
+    it('another Material fills again, but not over a value typed since the tool was chosen', async () => {
+      const t = await twoTools('known')
+      await type(t, 'Plunge (mm/min)', '77')
+      await t.pick('Material', /plastic/i)
+      await waitFor(() => expect(t.field(F)).toHaveValue('1200'))
+      expect(t.field('Plunge (mm/min)')).toHaveValue('77')
+      await t.pick('Material', /softwood/i)
+      await waitFor(() => expect(t.field(F)).toHaveValue('90'))
+      expect(t.field('Plunge (mm/min)')).toHaveValue('77')
+      // choosing a tool starts over
+      await t.pick('Tool', /Small one/)
+      await waitFor(() => expect(t.field(F)).toHaveValue('1500'))
+      expect(t.field('Plunge (mm/min)')).toHaveValue('200')
+      t.unmount()
+    })
   })
 })

@@ -197,6 +197,60 @@ describe('launchRecord (DF129 RC6)', () => {
     expect(launchRecord({ journal: planJournal(), program: original })!.operations).toBeUndefined()
   })
 
+  // docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209
+  it('alpha UXR12: a plan run the operator stopped is the last run again, with where it stopped', () => {
+    const entry = (id: string, status: 'done' | 'stopped' | 'pending', passId?: string) => ({
+      index: 0,
+      id,
+      label: id,
+      status,
+      progress: status === 'done' ? 1 : 0.4,
+      ...(passId === undefined ? {} : { passId }),
+      ...(status === 'stopped' ? { stopLine: 30, stoppedBy: 'user' as const } : {}),
+      jobId: 'job-r',
+    })
+    const operations = {
+      key: 'plan:p1:s1:h1',
+      jobId: 'job-r',
+      operations: [entry('op1', 'done'), entry('op2', 'stopped'), entry('op3', 'pending')],
+    }
+    const of = (over: Partial<RunJournal>) =>
+      launchRecord({ journal: planJournal(over), program: original })!
+    const stopped = of({ state: 'stopped', operations })
+    expect(stopped.lastRun).toMatchObject({
+      jobId: 'job-r',
+      planId: 'p1',
+      setupId: 's1',
+      outcome: 'stopped',
+      planOperationId: 'op2',
+      operations: ['op1', 'op2', 'op3'],
+      finished: ['op1'],
+      real: true,
+    })
+    expect(stopped.lastRun).not.toHaveProperty('interruption')
+    expect(stopped.lastRun).not.toHaveProperty('passId')
+    expect(stopped.program?.lines).toEqual(original)
+    expect(of({ state: 'failed', operations }).lastRun?.outcome).toBe('failed')
+    // an operation whose passes are cut apart: at the pass it stopped in
+    const apart = [
+      entry('op1', 'done', 'a'),
+      entry('op2', 'stopped', 'b'),
+      entry('op1', 'pending', 'c'),
+    ]
+    expect(
+      of({ state: 'stopped', operations: { ...operations, operations: apart } }).lastRun,
+    ).toMatchObject({ planOperationId: 'op2' })
+    const sections = [entry('op1', 'done', 'a'), entry('op1', 'stopped', 'b')]
+    expect(
+      of({ state: 'stopped', operations: { ...operations, operations: sections } }).lastRun,
+    ).toMatchObject({ planOperationId: 'op1', passId: 'b' })
+    // a file's: only what it cut
+    const { plan: _p, ...job } = planJournal().job
+    const file = of({ state: 'stopped', operations, job: { ...job, kind: 'file' } })
+    expect(file.lastRun).toBeUndefined()
+    expect(file.operations?.operations).toHaveLength(3)
+  })
+
   it('DF172 TS3: the journal’s kept setter reference comes back with its machine', () => {
     const kept = { height: -8, setupId: 's1', measuredAt: 1000, lowestContact: -58, workZeroZ: -50 }
     const r = launchRecord({ journal: { ...journal(), toolSetter: kept }, program: original })!

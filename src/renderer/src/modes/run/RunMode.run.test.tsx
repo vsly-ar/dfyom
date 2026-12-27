@@ -215,6 +215,7 @@ describe('Run mode', () => {
       { rule: 'softLimit', params: { axis: 'x', min: -812, max: -12, travel: 800 } },
     ]
     await connectAndHome(t)
+    t.machine.push({ workZeroSet: true })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
@@ -242,6 +243,58 @@ describe('Run mode', () => {
     within(preflight).getByRole('button', { name: 'Cancel' }).focus()
     await t.user.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(1))
+  })
+
+  // alpha SF8, SF9: what the plan does not know about the holding, as facts; Start stays on
+  it('pre-flight: no clamps declared and cuts below a stock without a base are facts (SF8, SF9)', async () => {
+    const t = await renderRun()
+    t.machine.belowStock = 0.5
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const below = () => preflight.querySelector('[data-preflight-below]')
+    const clamps = () => preflight.querySelector('[data-preflight-clamps]')
+    await waitFor(() => expect(below()).toHaveTextContent('0.500 mm · no base declared'))
+    expect(clamps()).toHaveTextContent('None declared · travels at 10.000 mm')
+    expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeEnabled()
+    // a base declared under the stock: nothing to say about what lies there
+    const holding = (items: object[]) =>
+      act(async () => {
+        await t.s.run('plan.workholding.set', {
+          planId: t.plan().id,
+          setupId: t.plan().setups[0]!.id,
+          items,
+        })
+      })
+    const base = { kind: 'base', type: 'fixturePlate' }
+    await holding([base])
+    await waitFor(() => expect(below()).toBeNull())
+    expect(clamps()).not.toBeNull()
+    await holding([base, { kind: 'surface', type: 'tape' }])
+    await waitFor(() => expect(clamps()).toBeNull())
+  })
+
+  // alpha UXR8: the check's distances mean nothing while no zero is set
+  it('pre-flight: with no work zero set the reason is that, first and beside Start (UXR8)', async () => {
+    const t = await renderRun()
+    t.machine.findings = [
+      { rule: 'softLimit', params: { axis: 'x', min: -812, max: -12, travel: 800 } },
+    ]
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const alert = await within(preflight).findByRole('alert')
+    expect(alert).toHaveTextContent('No work zero is set: set X, Y and Z on the stock.')
+    const facts = preflight.querySelector('dl')!
+    expect(alert.compareDocumentPosition(facts)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(preflight.querySelector('[data-preflight-reason]')).toHaveTextContent('No work zero')
+    expect(within(preflight).getByText('Not checked')).toBeVisible()
+    expect(within(preflight).queryByText(/leaves the travel/)).toBeNull()
+    t.machine.push({ workZeroSet: true })
+    expect(await within(preflight).findByText(/leaves the travel/)).toBeVisible()
+    expect(preflight.querySelector('[data-preflight-reason]')).toHaveTextContent(
+      'Outside the travel',
+    )
   })
 
   // DF259: the refusal is an error (alert, danger tone) naming each axis, its overrun and the
@@ -272,6 +325,7 @@ describe('Run mode', () => {
       },
     ]
     await connectAndHome(t)
+    t.machine.push({ workZeroSet: true })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
@@ -857,6 +911,54 @@ describe('Run mode', () => {
     expect(within(machineGroup()!).getByText('Alarm 2: soft limit')).toBeInTheDocument()
     await t.user.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  // alpha UXR6
+  it('a hard limit in a run: what the controller did, and Reset and unlock in the dialog', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: {
+        code: 'machine.alarm',
+        message: 'ALARM:1',
+        issues: [],
+        frames: [{ where: 'run', data: { code: 1, line: 42 } }],
+      },
+    }
+    t.machine.push({
+      state: 'Alarm',
+      ...t.machine.job('failed'),
+      alarm: { code: 1, text: 'Hard limit' },
+    })
+    const dialog = within(await screen.findByRole('dialog', { name: 'Machine alarm 1' }))
+    expect(dialog.queryByText(/DFYOM held the feed/)).toBeNull()
+    expect(dialog.getByText(/^A limit switch tripped; the controller stopped/)).toBeVisible()
+    expect(dialog.getByText(/^The controller takes no command until it is reset\./)).toBeVisible()
+    await expectNoAxeViolations()
+    await t.user.click(dialog.getByRole('button', { name: 'Reset and unlock' }))
+    expect(t.callsOf('run.machine.resetUnlock')).toHaveLength(1)
+    const { alarm: _, ...cleared } = t.machine.status
+    t.machine.status = cleared
+    t.machine.push({ state: 'Idle', positionUnverified: true })
+    await waitFor(() =>
+      expect(dialog.queryByRole('button', { name: 'Reset and unlock' })).toBeNull(),
+    )
+    expect(dialog.queryByText(/takes no command/)).toBeNull()
+    expect(dialog.getByText(/^Home the machine again/)).toBeVisible()
+  })
+
+  it('the alarm badge leads to Reset and unlock, from another mode too (alpha UXR6)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } })
+    await t.user.click(screen.getByRole('radio', { name: 'Plan' }))
+    await t.user.click(
+      screen.getByRole('button', { name: 'Alarm 1: hard limit: show the way out' }),
+    )
+    const out = await within(t.nav()).findByRole('button', { name: 'Reset and unlock' })
+    await waitFor(() => expect(out).toHaveFocus())
   })
 
   it('every run dialog carries its own Stop, reachable by keyboard while the dialog is modal', async () => {

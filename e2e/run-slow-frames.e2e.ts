@@ -40,15 +40,18 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-/** A block with one aluminium pocket for one end mill; the plan id (as run-hold-spindle). */
-async function pocketPlan(page: Page): Promise<string> {
+/**
+ * A block with one aluminium pocket for one end mill, or a sheet with 6 × 7 of them; the plan id
+ * (as run-hold-spindle).
+ */
+async function pocketPlan(page: Page, sheet: boolean): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
       name: 'Block',
       shape: 'block',
-      length: '100',
-      width: '60',
+      length: sheet ? '600' : '100',
+      width: sheet ? '420' : '60',
       thickness: '20',
       material: { name: '6061-T6', class: 'aluminum' },
     },
@@ -91,7 +94,7 @@ async function pocketPlan(page: Page): Promise<string> {
     name: 'Pocket',
     stockLibraryItemId: stock.id,
   })
-  await call('design.pocket.add', {
+  const { operationId } = await call<{ operationId: string }>('design.pocket.add', {
     partId,
     shape: {
       kind: 'rectangle',
@@ -102,6 +105,15 @@ async function pocketPlan(page: Page): Promise<string> {
     },
     depth: '2',
   })
+  if (sheet)
+    await call('design.clones.add', {
+      partId,
+      source: { operationIds: [operationId] },
+      rows: [
+        { kind: 'offset', count: 5, du: '90', dv: '0' },
+        { kind: 'offset', count: 6, du: '0', dv: '55' },
+      ],
+    })
   await call('project.apply', {})
   const { planId } = await call<{ planId: string }>('plan.create', {
     partId,
@@ -330,91 +342,107 @@ const windowProbe = (app: ElectronApplication, windowId: number): Promise<Window
     windowId,
   )
 
-test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run', async ({
-  dfyom,
-}) => {
-  test.setTimeout(240_000)
-  const { app } = dfyom
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const planId = await pocketPlan(page)
-  await page.keyboard.press('ControlOrMeta+3')
-  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
-  const navigator = page.getByRole('navigation', { name: 'Navigator' })
-  const inspector = page.getByRole('complementary', { name: 'Inspector' })
-  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  const machine = page.getByRole('group', { name: 'Machine' })
-  const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
-  const readMain = await probeMain(app, windowId)
+for (const job of [
+  {
+    title: 'slow 3D frames keep the status, Feed hold and Stop live (DF690)',
+    id: 'DF690',
+    sheet: false,
+    cpu: CPU_RATE,
+    frame: FRAME_MS,
+  },
+  // alpha PF4: a weak laptop with a large job: its drawn path is what each push searches
+  {
+    title: 'a sheet of 42 pockets in a slow window keeps Feed hold and Stop live (PF4)',
+    id: 'PF4',
+    sheet: true,
+    cpu: 3,
+    frame: 0,
+  },
+])
+  test(`run: ${job.title} @run`, async ({ dfyom }) => {
+    test.setTimeout(420_000)
+    const { app } = dfyom
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const planId = await pocketPlan(page, job.sheet)
+    await page.keyboard.press('ControlOrMeta+3')
+    await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    const inspector = page.getByRole('complementary', { name: 'Inspector' })
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click()
+    const machine = page.getByRole('group', { name: 'Machine' })
+    const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
+    const readMain = await probeMain(app, windowId)
 
-  // a pocket at 1×: minutes of cutting, ten reports a second
-  await bridgeCall(page, 'run.connection.open', {
-    target: 'virtual',
-    planId,
-    timeScale: 1,
-    prepare: true,
-  })
-  await expect(machine.getByText('Simulation · 1×')).toBeVisible()
-  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
-  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
-  await inspector.getByRole('button', { name: 'Start run' }).click()
-  await chooseCut(page)
-  await page
-    .getByRole('dialog', { name: 'Start run?' })
-    .getByRole('button', { name: 'Start simulation' })
-    .click()
-  // past the start's waits, cutting (read in main: the window's own view may lag)
-  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  await expect
-    .poll(
-      async () => {
-        if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
-        const s = (await readMain()).last
-        return s?.state === 'Run' && s.phase === 'streaming' && (s.line ?? 0) > 10
-      },
-      { timeout: 60_000 },
+    // a pocket at 1×: minutes of cutting, ten reports a second
+    await bridgeCall(page, 'run.connection.open', {
+      target: 'virtual',
+      planId,
+      timeScale: 1,
+      prepare: true,
+    })
+    await expect(machine.getByText('Simulation · 1×')).toBeVisible()
+    await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
+    await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
+    await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
+    await page
+      .getByRole('dialog', { name: 'Start run?' })
+      .getByRole('button', { name: 'Start simulation' })
+      .click()
+    // past the start's waits, cutting (read in main: the window's own view may lag)
+    const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+    await expect
+      .poll(
+        async () => {
+          if (await waits().isVisible()) await waits().getByRole('button', { name: GO_ON }).click()
+          const s = (await readMain()).last
+          return s?.state === 'Run' && s.phase === 'streaming' && (s.line ?? 0) > 10
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true)
+
+    // the window slowed; watched for WATCH_MS (the measured interval, as `idleActivity`'s)
+    await slowWindow(page, job.cpu, job.frame)
+    await new Promise((r) => setTimeout(r, WATCH_MS))
+    // asked from main, as `windowClick` asks (no Playwright action, so no trace snapshot)
+    const roundTrip = await windowRoundTrip(app, windowId)
+    const seen = await windowProbe(app, windowId)
+    // after SETTLE_MS: the throttle's start stalls the window once; a backlog grows instead (DF687:
+    // 38 s). Up to the watch's end: then the harness acts, and with tracing on (CI) its first action
+    // stalled the window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
+    const settled = (xs: { at: number; lag: number }[]) =>
+      xs
+        .filter((x) => x.at - seen.since >= SETTLE_MS && x.at - seen.since <= WATCH_MS)
+        .map((x) => x.lag)
+    const taken = settled(seen.pushes)
+    const shown = settled(seen.shown)
+    console.log(
+      `${job.id}: ${job.cpu}× CPU, ${job.frame} ms frames, ${WATCH_MS} ms: ${seen.frames} frames, ` +
+        `${seen.pushes.length} pushes (lag ${seen.pushes.map((x) => x.lag).join(' ')}), ` +
+        `${seen.shown.length} DRO updates (lag ${seen.shown.map((x) => x.lag).join(' ')}), ` +
+        `round trip ${roundTrip} ms`,
     )
-    .toBe(true)
+    // the window kept up: pushes came and were shown, none over the bound behind
+    expect(taken.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 1000)
+    expect(shown.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 2000)
+    expect(Math.max(...taken)).toBeLessThan(BOUND_MS)
+    expect(Math.max(...shown)).toBeLessThan(DRO_BOUND_MS)
+    expect(roundTrip).toBeLessThan(BOUND_MS)
 
-  // the window slowed; watched for WATCH_MS (the measured interval, as `idleActivity`'s)
-  await slowWindow(page, CPU_RATE, FRAME_MS)
-  await new Promise((r) => setTimeout(r, WATCH_MS))
-  // asked from main, as `windowClick` asks (no Playwright action, so no trace snapshot)
-  const roundTrip = await windowRoundTrip(app, windowId)
-  const seen = await windowProbe(app, windowId)
-  // after SETTLE_MS: the throttle's start stalls the window once; a backlog grows instead (DF687:
-  // 38 s). Up to the watch's end: then the harness acts, and with tracing on (CI) its first action
-  // stalled the window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
-  const settled = (xs: { at: number; lag: number }[]) =>
-    xs
-      .filter((x) => x.at - seen.since >= SETTLE_MS && x.at - seen.since <= WATCH_MS)
-      .map((x) => x.lag)
-  const taken = settled(seen.pushes)
-  const shown = settled(seen.shown)
-  console.log(
-    `DF690: ${CPU_RATE}× CPU, ${FRAME_MS} ms frames, ${WATCH_MS} ms: ${seen.frames} frames, ` +
-      `${seen.pushes.length} pushes (lag ${seen.pushes.map((x) => x.lag).join(' ')}), ` +
-      `${seen.shown.length} DRO updates (lag ${seen.shown.map((x) => x.lag).join(' ')}), ` +
-      `round trip ${roundTrip} ms`,
-  )
-  // the window kept up: pushes came and were shown, none over the bound behind
-  expect(taken.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 1000)
-  expect(shown.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 2000)
-  expect(Math.max(...taken)).toBeLessThan(BOUND_MS)
-  expect(Math.max(...shown)).toBeLessThan(DRO_BOUND_MS)
-  expect(roundTrip).toBeLessThan(BOUND_MS)
+    // Feed hold: the click reaches main within the bound
+    const hold = machine.getByRole('button', { name: 'Feed hold', exact: true })
+    const holdLanded = await windowClick(app, windowId, hold, readMain, 'job.pause')
+    expect(holdLanded).toBeLessThan(BOUND_MS)
+    await expect.poll(async () => (await readMain()).last?.state).toMatch(/^Hold/)
+    await expect(machine.getByRole('button', { name: 'Resume' })).toBeVisible()
 
-  // Feed hold: the click reaches main within the bound
-  const hold = machine.getByRole('button', { name: 'Feed hold', exact: true })
-  const holdLanded = await windowClick(app, windowId, hold, readMain, 'job.pause')
-  expect(holdLanded).toBeLessThan(BOUND_MS)
-  await expect.poll(async () => (await readMain()).last?.state).toMatch(/^Hold/)
-  await expect(machine.getByRole('button', { name: 'Resume' })).toBeVisible()
-
-  // Stop: the click reaches main within the bound
-  const stop = machine.getByRole('button', { name: 'Stop' })
-  const stopLanded = await windowClick(app, windowId, stop, readMain, 'job.abort')
-  expect(stopLanded).toBeLessThan(BOUND_MS)
-  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
-})
+    // Stop: the click reaches main within the bound
+    const stop = machine.getByRole('button', { name: 'Stop' })
+    const stopLanded = await windowClick(app, windowId, stop, readMain, 'job.abort')
+    expect(stopLanded).toBeLessThan(BOUND_MS)
+    await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+  })

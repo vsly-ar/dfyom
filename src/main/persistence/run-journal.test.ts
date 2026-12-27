@@ -321,8 +321,12 @@ describe('the interrupted run at launch (RC6)', () => {
       join(tmp.dir, RUN_JOURNAL_FILE),
       JSON.stringify({ ...plan(project), state: 'stopped' }),
     )
-    expect(await readLaunchRecord(tmp.dir, log, testFs)).toBeUndefined()
-    // DF1186: one that was stopped still says what it cut
+    // alpha UXR12: one that was stopped is the last run again, to resume from
+    expect((await readLaunchRecord(tmp.dir, log, testFs))?.lastRun).toMatchObject({
+      outcome: 'stopped',
+      planId: expect.any(String),
+    })
+    // DF1186: and it says what it cut
     const operations = {
       key: 'plan:p1:s1:h',
       jobId: 'job-r',
@@ -333,7 +337,8 @@ describe('the interrupted run at launch (RC6)', () => {
       JSON.stringify({ ...plan(project), state: 'stopped', operations }),
     )
     const stopped = await readLaunchRecord(tmp.dir, log, testFs)
-    expect(stopped?.lastRun).toBeUndefined()
+    expect(stopped?.lastRun).toMatchObject({ outcome: 'stopped', finished: ['a'] })
+    expect(stopped?.program?.sections).toEqual([{ fromLine: 1, label: 'Pocket 1' }])
     expect(stopped?.operations).toMatchObject(operations)
     // DF209: a finished plan run reopens as completed
     await writeFile(

@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { closeApp, expect, launchApp, test } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir = resolve(__dirname, '../design/features/renders')
@@ -286,20 +286,19 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     await chooseCut(page)
     await expect(preflight.getByText('Draft')).toBeVisible()
     await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toHaveCount(0)
-    await expect(preflight.getByText(/Finalize and start finalizes this plan/)).toBeVisible()
-    await render(page, 'm2-preflight')
-    // DF143: finalized (in one step, DF991), then the pre-flight continues its checks:
-    // this loopback controller's settings differ from the plan's machine, so it does not start and
-    // says why (the start itself after finalizing: RunMode.test.tsx)
-    await preflight.getByRole('button', { name: 'Finalize and start' }).click()
-    await expect(preflight.getByText('Finalized')).toBeVisible({ timeout: 30_000 })
-    await expect(preflight.getByRole('button', { name: 'Finalize and start' })).toHaveCount(0)
-    await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toBeDisabled()
+    // alpha UXR8: this loopback controller's settings differ from the plan's machine: that stands
+    // first and beside the button, and the plan is not finalized for a start that cannot come (the
+    // start itself after finalizing: RunMode.serial.test.tsx)
     await expect(
-      preflight.getByText(
-        'The controller’s settings differ from the plan’s machine (see Connection).',
-      ),
-    ).toBeVisible()
+      preflight
+        .getByRole('alert')
+        .getByText('The controller’s settings differ from the plan’s machine (see Connection).'),
+    ).toBeInViewport()
+    await expect(preflight.getByText('Settings differ', { exact: true })).toBeVisible()
+    await expect(preflight.getByText('Not checked', { exact: true })).toBeVisible()
+    await expect(preflight.getByRole('button', { name: 'Finalize and start' })).toBeDisabled()
+    await render(page, 'm2-preflight')
+    await shot(page, 'uxr8-settings')
     await preflight.getByRole('button', { name: 'Cancel' }).click()
 
     await navigator.getByRole('button', { name: 'Disconnect' }).click()

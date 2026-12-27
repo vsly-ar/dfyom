@@ -528,7 +528,8 @@ describe('starting past operations after a restart (DF1186)', () => {
     // nothing known: refused, as the user met it
     expectErrCode(await check(t, { fromLine }), 'plan.check')
     t.client.restoreLaunch(launched!)
-    expect(t.status().lastRun).toBeUndefined()
+    // alpha UXR12: resumed from as before the app was closed
+    expect(t.status().lastRun).toMatchObject({ outcome: 'stopped', planOperationId: pocket })
     expect(statuses(t)).toEqual(['done', 'stopped'])
     expectAsked(await check(t, { fromLine }))
     expectOk(await check(t, { fromLine, piece: 'same' }))

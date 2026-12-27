@@ -18,8 +18,8 @@ import type { RunJournal } from '../src/core/run/journal'
 import { PLACE_FROM_ZERO } from '../src/core/run/place-from-zero'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { closeApp, expect, GO_ON, launchApp, test, zeroXyz } from './app.fixture'
-import { chooseCut } from './run-start'
+import { closeApp, expect, GO_ON, homeAndWait, launchApp, test, zeroXyz } from './app.fixture'
+import { chooseCut, shot } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -302,6 +302,100 @@ test('after a crash: the next launch offers the panel; open the project, connect
     const after = await bridgeCall<RunStatus>(p, 'run.status.get')
     expect(after.lastRun?.interruption).toBeUndefined()
     expect(again.rendererErrors).toEqual([])
+  } finally {
+    await closeApp(again.app)
+  }
+})
+
+test('after a stopped run and a restart: the stopped pass and Resume from where it stopped are back (alpha UXR12) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const planId = await pocketPlan(page)
+  const projectFile = join(dfyom.dataDir, 'Recover.dfyom')
+  await page.keyboard.press('ControlOrMeta+3')
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await bridgeCall(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 10,
+    prepare: true,
+  })
+  await homeAndWait(
+    page,
+    page.getByRole('navigation', { name: 'Navigator' }).getByRole('button', { name: 'Home' }),
+  )
+  await bridgeCall(page, 'project.save', { target: projectFile })
+  const full = await bridgeCall<{ program: { lines: string[] } }>(page, 'run.job.check', {
+    planId,
+    program: true,
+  })
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
+  await page
+    .getByRole('dialog', { name: 'Start run?' })
+    .getByRole('button', { name: 'Start simulation' })
+    .click()
+  const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  await expect
+    .poll(
+      async () => {
+        if (await wait.isVisible()) await wait.getByRole('button', { name: GO_ON }).click()
+        return (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.line ?? 0
+      },
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThan(Math.min(60, full.program.lines.length / 2))
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  const resume = (p: Page) =>
+    p
+      .getByRole('navigation', { name: 'Navigator' })
+      .getByRole('list', { name: 'Passes' })
+      .getByRole('button', { name: /^Resume Pocket 1.* from where it stopped…$/ })
+  await expect(resume(page)).toBeVisible({ timeout: 30_000 })
+  const record = (await page.evaluate(() =>
+    (globalThis as unknown as Dfyom).dfyom.run.record(),
+  )) as RunJournal | null
+  expect(record).toMatchObject({ state: 'stopped', job: { kind: 'plan' } })
+  await closeApp(dfyom.app)
+  // what a real machine's run leaves (the virtual one keeps no journal)
+  await writeFile(join(dfyom.dataDir, 'run-journal.json'), JSON.stringify(record))
+  await writeFile(join(dfyom.dataDir, 'run-program.nc'), full.program.lines.join('\n'))
+
+  const again = await launchApp(dfyom.dataDir)
+  try {
+    const p = await again.app.firstWindow()
+    await p.waitForLoadState('domcontentloaded')
+    await p.setViewportSize({ width: 1440, height: 900 })
+    await bridgeCall(p, 'project.open', { file: projectFile })
+    await expect(p).toHaveTitle(/Recover/)
+    await p.keyboard.press('ControlOrMeta+3')
+    await expect(resume(p)).toBeVisible({ timeout: 30_000 })
+    await expect(p.getByRole('region', { name: 'Run interrupted' })).toHaveCount(0)
+    await shot(p, 'uxr12-relaunch')
+    await bridgeCall(p, 'run.connection.open', {
+      target: 'virtual',
+      planId,
+      timeScale: 'max',
+      prepare: true,
+    })
+    await homeAndWait(
+      p,
+      p.getByRole('navigation', { name: 'Navigator' }).getByRole('button', { name: 'Home' }),
+    )
+    await resume(p).click()
+    const preflight = p.getByRole('dialog', { name: 'Start run?' })
+    await preflight
+      .getByRole('button', { name: /^Start at line [\d,]+ where it stopped$/ })
+      .click({ timeout: 60_000 })
+    await expect(
+      preflight.getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ }),
+    ).toBeEnabled({ timeout: 60_000 })
+    await shot(p, 'uxr12-resume')
   } finally {
     await closeApp(again.app)
   }

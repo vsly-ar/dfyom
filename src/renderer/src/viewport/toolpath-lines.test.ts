@@ -103,6 +103,47 @@ describe('advancePlayback', () => {
   it('keeps the cursor for a position off the path (a tool change)', () => {
     expect(advancePlayback(l, 2, [50, 50, 50])).toBe(2)
   })
+
+  // alpha PF4: 20 000 segments, rows of 0.5 mm steps at falling depths
+  const long = () => {
+    const moves: Toolpath['passes'][number]['moves'][number][] = []
+    for (let i = 0; i < 20_000; i++)
+      moves.push({
+        kind: 'line',
+        to: [(i % 200) * 0.5, Math.floor(i / 200) % 50, -Math.floor(i / 10_000)],
+        feed: 100,
+        role: 'cut',
+      })
+    return toolpathLines([tp(moves)])
+  }
+
+  it('finds the first segment on a long path, wherever the search starts (PF4)', () => {
+    const l = long()
+    const p = l.positions
+    for (const at of [0, 63, 64, 65, 4_321, 12_864, l.segments - 1]) {
+      const o = 6 * at
+      const mid = [0, 1, 2].map((k) => (p[o + k]! + p[o + 3 + k]!) / 2)
+      for (const from of [0, at - 1, at])
+        if (from >= 0) expect(advancePlayback(l, from, mid), `${at} from ${from}`).toBe(at)
+    }
+  })
+
+  it('a position off a long path reads little of it, on every status (PF4)', () => {
+    const l = long()
+    let reads = 0
+    const positions = new Proxy(l.positions, {
+      get: (p, k) => {
+        reads++
+        return Reflect.get(p, k) as unknown
+      },
+    })
+    const counted = { ...l, positions }
+    expect(advancePlayback(counted, 5, [500, 500, 40])).toBe(5) // builds the boxes
+    reads = 0
+    expect(advancePlayback(counted, 5, [500, 500, 40])).toBe(5)
+    expect(advancePlayback(counted, 5, [50, 25, 12])).toBe(5)
+    expect(reads).toBeLessThan(1000)
+  })
 })
 
 describe('segmentColours', () => {

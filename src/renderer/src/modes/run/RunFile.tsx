@@ -27,7 +27,8 @@ import {
 import { BeamZeroRow } from './LaserAim'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
-import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
+import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
+import { SoftLimitsRow } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
 import { PieceChoice } from './PieceChoice'
@@ -246,9 +247,8 @@ export function FilePreflightDialog({
   const { current } = start
   const safety = useLaserSafety(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
-  const gate =
-    machineGate ??
-    (current?.state === 'done' && current.findings.length > 0 ? p.softLimitsFix : null) ??
+  const blocker = machineGate ?? findingsGate(current, status)
+  const question =
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
@@ -256,6 +256,7 @@ export function FilePreflightDialog({
       ? runMessages.piece.uncutGate
       : null) ??
     safety.gate
+  const gate = blocker ?? question
   const startable =
     gate === null &&
     passed &&
@@ -279,6 +280,13 @@ export function FilePreflightDialog({
       description={p.description}
       footer={
         <RunDialogFooter>
+          <PreflightReason
+            id={whyId}
+            blocker={blocker}
+            question={question}
+            check={current}
+            units={units}
+          />
           <DialogClose>
             <Button ref={cancelRef} {...(startable ? {} : { autoFocus: true })}>
               {p.cancel}
@@ -320,6 +328,7 @@ export function FilePreflightDialog({
         </RunDialogFooter>
       }
     >
+      <PreflightBlocker id={whyId} blocker={blocker} check={current} units={units} />
       {runKind === undefined ? null : <RunKindChoice />}
       {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
       <StartAtSection current={current} units={units} />
@@ -359,19 +368,16 @@ export function FilePreflightDialog({
         />
         <dt>{p.softLimits}</dt>
         <dd aria-live="polite">
-          <SoftLimitResult check={current} units={units} />
+          <SoftLimitsRow
+            check={current}
+            units={units}
+            waits={!canCheck || blocker === p.noWorkZero}
+          />
           {air ? <CutFindings check={current} units={units} /> : null}
         </dd>
         <OutlineRow check={current} gate={machineGate} clearance={undefined} units={units} />
       </dl>
       <FileFacts prepared={file.prepared} units={units} />
-      {gate === null ? null : gate === p.softLimitsFix ? (
-        <SoftLimitRefusal id={whyId} check={current} units={units} />
-      ) : (
-        <p id={whyId} className={styles['why']}>
-          {gate}
-        </p>
-      )}
     </Dialog>
   )
 }

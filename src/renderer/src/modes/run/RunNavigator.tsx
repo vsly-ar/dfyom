@@ -62,10 +62,10 @@ import {
   actionText,
   actionTitle,
   activeJob,
+  canResetUnlock,
   formatLength,
   goToGate,
   goToOpenGate,
-  doorPinOpen,
   homeBlockedBySwitch,
   isConnected,
   isCriticalAlarm,
@@ -75,7 +75,7 @@ import {
   unhomedGoTo,
   type GoToOptions,
 } from './machine-state'
-import { useGoToOptions } from './useJogHotkeys'
+import { jogPinned, useGoToOptions } from './useJogHotkeys'
 import { useRunPlan } from './run-plan'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
@@ -330,7 +330,7 @@ function Why({ id, reason }: { id: string; reason: string | null }) {
 /**
  * DF895: the pinned Jog section's height as the panel's bottom scroll padding, so a control
  * scrolled into view (focus, a find, a test's click) stops above the section instead of under it.
- * U9: none while it is not pinned (`data-pinned`: connected).
+ * U9: none while it is not pinned (`data-pinned`: `jogPinned`).
  */
 function usePinnedJog(): (panel: HTMLDivElement | null) => void {
   const cleanup = useRef<(() => void) | undefined>(undefined)
@@ -360,6 +360,22 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const pinJog = usePinnedJog()
   const store = useRunStore()
   const status = useRun((s) => s.status)
+  // alpha UXR6: the alarm badge leads here: the section in view, its button with the focus
+  const homingFocus = useRun((s) => s.homingFocus)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!homingFocus) return
+    const section = panelRef.current?.querySelector('[data-run-homing]')
+    section?.scrollIntoView?.({ block: 'nearest' })
+    section?.querySelector<HTMLElement>('[data-run-target] button:enabled')?.focus()
+    store.getState().showHoming(false)
+  }, [homingFocus, store])
+  // alpha UXR7: homing is the next step once connected (or after a lost position): in view
+  const homingNext = isConnected(status) && !status.homed
+  useEffect(() => {
+    if (homingNext)
+      panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [homingNext])
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
   const timeScale = useRun((s) => s.timeScale)
@@ -504,7 +520,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }
 
   return (
-    <div className={styles['panel']} ref={pinJog}>
+    <div
+      className={styles['panel']}
+      ref={(el) => {
+        panelRef.current = el
+        pinJog(el)
+      }}
+    >
       {doc === undefined ? (
         // no project (DF80): nothing to run, only the machine to control
         <Section
@@ -868,11 +890,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {isCriticalAlarm(status) ? (
             <Tooltip content={m.resetUnlock} line={runMessages.controlTips.resetUnlock} side="top">
               <Button
-                disabled={
-                  activeJob(status) !== undefined ||
-                  doorPinOpen(status) ||
-                  busy('run.machine.resetUnlock')
-                }
+                disabled={!canResetUnlock(status) || busy('run.machine.resetUnlock')}
                 onClick={() => void a.resetUnlock()}
               >
                 {m.resetUnlock}
@@ -935,13 +953,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </Section>
 
       {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
-          [data-run-jog]), so the pad shows whole in a short window; U9: only while connected
-          (a simulation too), where it jogs: disconnected it is disabled and covered Connect */}
+          [data-run-jog]), so the pad shows whole in a short window; only while it can jog (U9,
+          alpha UXR7): disabled, it covered Connect, and Home right after connecting */}
       <Section
         title={m.jog}
         info={runTips.jog}
         data-run-jog=""
-        data-pinned={connected ? '' : undefined}
+        data-pinned={jogPinned(status) ? '' : undefined}
         menu={
           <JogMenu
             gate={goToOpenGate(status, goToOptions)}

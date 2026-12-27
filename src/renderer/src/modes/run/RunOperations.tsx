@@ -152,6 +152,8 @@ function programFits(
   return true
 }
 
+const NO_OPERATIONS: readonly RunOperation[] = []
+
 /** The navigator's operations: the run's (card and list), else the plan's or the file's (list). */
 export function RunOperations({
   doc,
@@ -166,7 +168,6 @@ export function RunOperations({
   const fileOps = useRun((s) => (s.file?.state === 'ready' ? s.file.operations : undefined))
   const filePath = useRun((s) => (s.file?.state === 'ready' ? s.file.path : undefined))
   const program = load.state === 'ready' ? load.value : undefined
-  const ops = program?.runOperations
   // the last executing line of each job: after a run that did not finish, where it ended
   const [last, setLast] = useState<{ jobId: string; line: number } | undefined>(undefined)
   const seen = job?.jobId === program?.jobId ? job?.executing : undefined
@@ -175,6 +176,9 @@ export function RunOperations({
   const plan = useRunPlan(planId === undefined ? undefined : doc?.plans[planId])
   const preview = usePreviewRows(plan, setupId, plan === undefined ? fileOps : undefined)
   const own = program !== undefined && record?.jobId === program.jobId ? record : undefined
+  // alpha UXR12: a run of before the app was closed has its record, but no timed operations
+  const ops =
+    program?.runOperations ?? (job === undefined && own !== undefined ? NO_OPERATIONS : undefined)
   const runShown =
     program !== undefined &&
     ops !== undefined &&
@@ -224,8 +228,6 @@ export function RunOperations({
     />
   )
 }
-
-const NO_OPERATIONS: readonly RunOperation[] = []
 
 /**
  * RL3: the operations before a run: the plan's chosen setup (label, tool numbered as the program
@@ -418,7 +420,7 @@ export function RunOperationsView({
   const now = job?.operation
   const current = now === undefined ? -1 : rows.findIndex((r) => r.op?.index === now.index)
   const focusedIndex = focus?.jobId === program.jobId ? focus.index : undefined
-  const plan = ops.some((o) => o.id !== undefined)
+  const plan = ops.some((o) => o.id !== undefined) || record?.key.startsWith('plan:') === true
   const choose = (o: RunOperation): void => {
     const s = store.getState()
     const again = focusedIndex === o.index

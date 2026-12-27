@@ -31,7 +31,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { elementShot, expect, GO_ON, homeAndWait, samePiece, test } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -491,8 +491,24 @@ for (const look of [
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Simulate' }).click()
     await expect(machine.getByText('Simulation · 10×')).toBeVisible()
-    await navigator.getByRole('button', { name: 'Home' }).click()
+    // alpha UXR7: homing is next: Home in view, not under the pinned Jog section
+    const home = navigator.getByRole('button', { name: 'Home', exact: true })
+    const jog = navigator.getByRole('region', { name: 'Jog' })
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(size)
+      await expect(jog).not.toHaveAttribute('data-pinned')
+      await expect(home).toBeInViewport({ ratio: 1 })
+      await shot(page, `uxr7-home-${look.name}-${size.width}`)
+    }
+    // a click where Home is reaches it (Playwright refuses a covered button only by scrolling)
+    const at = (await home.boundingBox())!
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
     await expect(machine.getByText('Idle')).toBeVisible()
+    // homed: the pad jogs, so it is pinned again
+    await expect(jog).toHaveAttribute('data-pinned')
 
     // Start run: refused (G54 is not on the stock), the refusal offers Zero at stock corner
     await inspector.getByRole('button', { name: 'Start run' }).click()
@@ -502,10 +518,27 @@ for (const look of [
     const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
     await expect(offer).toBeVisible({ timeout: 30_000 })
     await expect(start).toBeDisabled()
+    // alpha UXR8: the reason is on the first screen and beside Start: no zero, not its distances
+    const reason = preflight.locator('[data-preflight-reason]')
+    await expect(preflight.getByRole('alert')).toBeInViewport()
+    await expect(preflight.getByRole('alert')).toContainText('No work zero is set')
+    await expect(reason).toHaveText('No work zero')
+    await shot(page, `uxr8-no-zero-${look.name}`)
+    // a zero at the travel's end: set, but the program does not fit there
+    await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
+    await expect(reason).toHaveText('Outside the travel', { timeout: 30_000 })
+    await expect(preflight.getByText('Program outside the travel')).toBeInViewport()
+    await shot(page, `uxr8-travel-${look.name}`)
     await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
     // the check runs again at the new G54: inside the travel, the offer gone
     await expect(start).toBeEnabled({ timeout: 30_000 })
     await expect(offer).toHaveCount(0)
+    // alpha SF9: no clamps in the plan, as a plain fact
+    await expect(preflight.locator('[data-preflight-clamps]')).toContainText(
+      'None declared · travels at 10.000 mm',
+    )
+    await preflight.locator('[data-preflight-clamps]').scrollIntoViewIfNeeded()
+    await shot(page, `sf9-clamps-${look.name}`)
     await start.click()
 
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -707,6 +740,54 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   expect(done.removedVolume).toBeLessThan(30 * 16 * 20 * 1.05)
   expect(done.findings).toEqual([])
   await captureStock(page, 'sm6', 'done')
+})
+
+test('run: setup 1 stopped, setup 2 chosen in the navigator: Start asks about the other setup’s zero (DF1484) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await throughPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Simulate' }).click()
+  await navigator.getByRole('button', { name: 'Home', exact: true }).click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  const asked = preflight.locator('[data-other-zero]')
+  await preflight.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await expect(asked).toHaveCount(0)
+  await start.click()
+  await expect
+    .poll(async () => (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.jobId)
+    .toBeDefined()
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+
+  await navigator.getByRole('combobox', { name: 'Setup' }).click()
+  await page.getByRole('option', { name: '2. Top' }).click()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await expect(asked).toContainText('Zero of another setup: X, Y', { timeout: 30_000 })
+  await expect(start).toBeDisabled()
+  await asked.scrollIntoViewIfNeeded()
+  await shot(page, 'df1484-other-zero')
+  await asked.getByRole('button', { name: 'Setup change steps…' }).click()
+  const change = page.getByRole('dialog', { name: 'Setup change: setup 2, Top' })
+  await expect(change.locator('[data-last-zero]')).toBeVisible()
+  await expect(preflight).toHaveCount(0)
 })
 
 test('run: practice errors misplace the simulated stock; probing finds it, Lay stock at work zero fixes it (DF227 SM8) @run', async ({

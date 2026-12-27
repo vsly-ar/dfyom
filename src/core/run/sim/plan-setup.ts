@@ -57,7 +57,8 @@ function laidTopZ(machine: Machine, clearance: number, height: number): number {
 /**
  * Where the virtual operator lays `setup`'s stock: the setup frame's origin (the up face's
  * front-left corner, on the up face) in machine coordinates, mm. X/Y at the setup's placement
- * (the travel's min end + placement, plan's `[−travel, 0]` frame) or centred on the travel; Z at
+ * (the travel's min end + placement, plan's `[−travel, 0]` frame) or centred on the travel (a
+ * tile: its window is, not the longer stock, so the tile is within reach, alpha UXR8); Z at
  * `laidTopZ`.
  */
 export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: SetupDTO): Vec3 {
@@ -65,7 +66,13 @@ export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: 
   const at = (axis: 'x' | 'y'): number => {
     const travel = machine.travel[axis].canonical
     const placed = setup.placement?.[axis]
-    return placed === undefined ? -travel / 2 - size[axis][1] / 2 : -travel + placed
+    if (placed !== undefined) return -travel + placed
+    const t = setup.tile
+    const middle =
+      t?.axis === axis
+        ? t.start + t.index * (t.window - t.overlap) + t.window / 2
+        : size[axis][1] / 2
+    return -travel / 2 - middle
   }
   return [at('x'), at('y'), laidTopZ(machine, setupWorkholding(setup, plan).clearance, size.z[1])]
 }

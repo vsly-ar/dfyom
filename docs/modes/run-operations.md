@@ -182,7 +182,7 @@ An operation none of this changes is exported as it is in the full program.
 
 **A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation, with the earlier setups cut: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
 
-**After the app was closed (hardening DF1186)** the record comes back from the run journal for every kind of end: finished, interrupted, and stopped or failed (`launchRecord`). A run the operator stopped has nothing to recover, so no recovery panel shows, but what it finished is proof as before. Until DF1186 only the first two came back, so closing the app after a stop lost the proof.
+**After the app was closed (hardening DF1186)** the record comes back from the run journal for every kind of end: finished, interrupted, and stopped or failed (`launchRecord`). A run the operator stopped has nothing to recover, so no recovery panel shows, but what it finished is proof as before, and a plan's can be resumed from where it stopped ([alpha UXR12](run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209)). Until DF1186 only the first two came back, so closing the app after a stop lost the proof.
 
 **Names.** A slope's finish is an operation of its own that has its pocket's name; in programs and in Run it is named with its pass ("Pocket 2 · Slope finish").
 

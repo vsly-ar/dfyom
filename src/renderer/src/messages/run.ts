@@ -397,6 +397,9 @@ export const runMessages = {
   controls: {
     /** DF210: the badge of a waiting tool or setup change opens its dialog again. */
     showChange: 'Show the instructions',
+    /** Alpha UXR6: the alarm badge leads to the Homing section. */
+    showAlarm: 'Show the way out',
+    showAlarmLabel: (state: string) => `${state}: show the way out`,
     showChangeLabel: (state: string) => `${state}: show the instructions`,
     stop: 'Stop',
     stopHint: 'Controlled stop: feed hold, then reset. Never asks for confirmation.',
@@ -2836,6 +2839,16 @@ export const runMessages = {
       'This setup mills nothing: no tool goes in the spindle and the spindle stays off. Lower the laser leg onto the stock, touch off or probe Z there, and raise the leg before the start.',
     /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
     planChecks: 'Plan checks',
+    /** Alpha SF8, SF9: what the plan does not know about the holding, as plain facts. */
+    clamps: 'Clamps',
+    clampsNone: (clearance: string, unit: string) =>
+      `None declared · travels at ${clearance} ${unit}`,
+    clampsNoneHint:
+      'The program travels at the clearance height as if nothing stood above the stock, and moves are not checked against clamps. Declare clamps under Workholding in Plan.',
+    belowStock: 'Below the stock',
+    belowStockValue: (depth: string, unit: string) => `${depth} ${unit} · no base declared`,
+    belowStockHint:
+      'Through cuts go this far below the stock, into what lies under it. Put a spoilboard there, and declare it under Workholding in Plan.',
     /** DF1187: the group of passes marked as cut, over the facts. */
     cutPassCheck: 'Marked as cut',
     /** DF1238: the start refused on a new piece, behind the (i) of its title. */
@@ -2944,6 +2957,11 @@ export const runMessages = {
         : facing.fits === undefined
           ? ` No overshoot fits it (now ${facing.overshoot} ${unit}): face with a larger tool.`
           : ` Set its overshoot to ${facing.fits} ${unit} (now ${facing.overshoot} ${unit}), or face with a larger tool.`),
+    /** Alpha UXR8: the row while the check waits for what blocks the start. */
+    softLimitsNotChecked: 'Not checked',
+    noWorkZero: 'No work zero is set: set X, Y and Z on the stock.',
+    /** Beside Start, in a few words (`shortReason`). */
+    reason: { travel: 'Outside the travel', settings: 'Settings differ' },
     softLimitsFix: 'Move the work zero so the program fits the travel, then start again.',
     softLimitsDetails: (axis: string) => `About ${axis} and the travel`,
     softLimitsFailed: 'The soft-limit check failed:',
@@ -2967,7 +2985,7 @@ export const runMessages = {
     notFinalized: 'A real machine runs only finalized plans. Finalize the plan in Plan mode first.',
     /** DF143: "Finalize and start" (docs/modes/run-machine.md#pre-flight-on-a-real-machine). */
     finalizeOffer:
-      'A real machine runs only finalized plans. Finalize and start finalizes this plan (it becomes read-only; set it back to Settled design in Plan to edit it), then starts once the checks pass.',
+      'A real machine runs only finalized plans. Finalize and start finalizes this plan (it becomes read-only; set it back to Settled design in Plan to edit it), then starts.',
     finalizeStart: 'Finalize and start',
     finalizing: 'Finalizing…',
     finalizeFailed: 'The plan could not be finalized:',
@@ -3349,6 +3367,15 @@ export const runMessages = {
       tick: 'Already right for this setup',
       hint: 'The work zero is still the one of the setup before. Set it again on the stock as it lies now, or tick this when it fits, for example against the same stops.',
       gate: 'Set the work zero, or say it is already right',
+    },
+    /** DF1484: the same question in the pre-flight, for a setup the zero was not set for. */
+    otherZero: {
+      title: (axes: readonly string[]) => `Zero of another setup: ${axes.join(', ').toUpperCase()}`,
+      unknown: (axes: readonly string[]) => `Zero set earlier: ${axes.join(', ').toUpperCase()}`,
+      hint: 'The work zero was set for another setup or file. Set it on the stock as it lies now, or tick this when it fits, for example against the same stops.',
+      unknownHint:
+        'The controller kept this work zero from before; which setup it was set for is not known. Set it on the stock as it lies now, or tick this when the stock has not moved since.',
+      steps: 'Setup change steps…',
     },
     firstTool: 'First tool',
     /** DF831: no tool: the laser's leg takes Z0. */
@@ -3732,6 +3759,8 @@ export const runMessages = {
       code === undefined ? 'Machine alarm' : `Machine alarm ${code}`,
     line: (line: number) => `At line ${line}.`,
     didHold: 'DFYOM held the feed and reset the controller, so no later line ran.',
+    /** Alpha UXR6: after a hard or soft limit, until the reset (what happened: `alarm.codes`). */
+    mustReset: 'The controller takes no command until it is reset. The reset moves nothing.',
     nextHome: 'Home the machine again and check the work zero before the next run.',
     /** DF1230: after a laser session. */
     nextLaser: 'Switch the laser’s supply off before you go on.',
@@ -4164,6 +4193,8 @@ export const runMessages = {
     continue: 'Continue',
     paused: 'Paused',
     invalid: 'Not a number',
+    /** A feed neither the tool's preset nor the calculator has for the material. */
+    unset: 'Not set',
     /** The status chip's short reasons (`shortReason`); the sentences are `info.why`. */
     reason: {
       invalid: 'Check fields',

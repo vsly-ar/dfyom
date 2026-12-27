@@ -390,10 +390,45 @@ function distanceToSegment(lines: ToolpathLines, i: number, q: readonly number[]
 /** Status reports have 3 decimals; arc chords deviate a little more on large radii. */
 export const PLAYBACK_TOLERANCE_MM = 0.1
 
+/** Segments per box of `chunkBoxes`. */
+const CHUNK = 64
+
+const boxesOf = new WeakMap<Float32Array, Float32Array>()
+
+/**
+ * The box (min XYZ, max XYZ) around every `CHUNK` segments, built once per path (alpha PF4): a
+ * search of a long path skips whole chunks the tool is not at.
+ */
+function chunkBoxes(lines: ToolpathLines): Float32Array {
+  const known = boxesOf.get(lines.positions)
+  if (known !== undefined) return known
+  const p = lines.positions
+  const n = Math.ceil(lines.segments / CHUNK)
+  const boxes = new Float32Array(6 * n)
+  for (let c = 0; c < n; c++) {
+    const end = Math.min(lines.segments, (c + 1) * CHUNK) * 6
+    for (let k = 0; k < 3; k++) {
+      let min = Infinity
+      let max = -Infinity
+      for (let i = c * CHUNK * 6 + k; i < end; i += 3) {
+        const v = p[i]!
+        if (v < min) min = v
+        if (v > max) max = v
+      }
+      boxes[6 * c + k] = min
+      boxes[6 * c + 3 + k] = max
+    }
+  }
+  boxesOf.set(p, boxes)
+  return boxes
+}
+
 /**
  * The segment the tool is on, searching forward from `from` (never back: the path revisits XY
  * positions at other depths, and rapids retrace). Segments before the result are done. A position
- * on no later segment (a tool change, the post's own moves) keeps `from`.
+ * on no later segment (a tool change, the post's own moves) keeps `from`; that looks at the whole
+ * rest of the path, so chunks whose box the tool is not at are skipped (PF4: at 41 copies the
+ * plain search took a third of the window's time, and Stop waited behind it).
  */
 export function advancePlayback(
   lines: ToolpathLines,
@@ -401,7 +436,19 @@ export function advancePlayback(
   tool: readonly number[],
   tolerance = PLAYBACK_TOLERANCE_MM,
 ): number {
-  for (let i = Math.max(0, from); i < lines.segments; i++)
-    if (distanceToSegment(lines, i, tool) <= tolerance) return i
+  const boxes = chunkBoxes(lines)
+  const away = (c: number): boolean => {
+    for (let k = 0; k < 3; k++)
+      if (tool[k]! < boxes[6 * c + k]! - tolerance || tool[k]! > boxes[6 * c + 3 + k]! + tolerance)
+        return true
+    return false
+  }
+  let i = Math.max(0, from)
+  while (i < lines.segments) {
+    const c = Math.floor(i / CHUNK)
+    const end = Math.min(lines.segments, (c + 1) * CHUNK)
+    if (away(c)) i = end
+    else for (; i < end; i++) if (distanceToSegment(lines, i, tool) <= tolerance) return i
+  }
   return from
 }

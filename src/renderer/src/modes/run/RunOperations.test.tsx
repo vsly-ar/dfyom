@@ -445,6 +445,40 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(6)
   })
 
+  // alpha UXR12: after a restart the program comes from its kept copy, without timed operations
+  it('a run stopped before the app was closed shows its record and resumes (UXR12)', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(false))
+    const entry = (i: number, over: object) => ({
+      index: i,
+      id: OPS[i]!.id!,
+      label: OPS[i]!.label,
+      status: 'pending' as const,
+      progress: 0,
+      jobId: 'run-1',
+      ...over,
+    })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', planId: 'p', setupId: 's', outcome: 'stopped' },
+      operationRecord: {
+        key: 'plan:p:s:h',
+        jobId: 'run-1',
+        operations: [
+          entry(0, { status: 'done', progress: 1 }),
+          entry(1, { status: 'stopped', progress: 0.62, stopLine: 19, stoppedBy: 'user' }),
+          entry(2, {}),
+        ],
+      },
+    } as RunStatus)
+    const row = await screen.findByRole('button', { name: /^Pocket 1 .*· stopped,/ })
+    expect(row).toHaveTextContent('62 % · stopped')
+    await t.user.click(
+      screen.getByRole('button', { name: 'Resume Pocket 1 from where it stopped…' }),
+    )
+    expect(t.store.getState().stopResume).toBeDefined()
+  })
+
   it('RO5: stopped rows resume from where they stopped once no job runs; no stop line: from the start', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram(program(true))

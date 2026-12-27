@@ -164,6 +164,17 @@ What a first-timer sees from Connect to the first run. Only the presentation cha
 - **Stop jog** uses the default button look (bordered when enabled, dimmed when disabled), like the jog buttons.
 - **Pre-flight shows the soft-limit result.** Opening "Start run?" runs `run.job.check` ([run-v0.1.md](run-v0.1.md#commands-and-queries)): the same checks and export as `run.job.start` up to the soft-limit check, without streaming. The Soft limits row says "Checking…", then "Inside the travel at this work zero." or, per axis, "X leaves the travel: the program spans −812.000 to −12.000 mm, the travel is −800 to 0 mm." "Start run" is enabled only when the check passed; with findings the dialog focuses Cancel and says to move the work zero. Hardening DF259: a `softLimit` row reads compactly "X needs 299.000 of 300.000 mm" (where the program and the travel lie under its (i)), and the refusal under the facts is an **error** (an alert in the danger tone of Run's notice, title "Program outside the travel", the explanation under its (i)) with one line per axis: "X: 0.800 mm past the right end · move zero 0.800 mm left", or "Z: 10.000 mm longer than the travel · no work zero fits" ([grbl.md § One travel envelope](../architecture/grbl.md#one-travel-envelope-df259)); the same in the file pre-flight. The check runs again when the work zero changes while the dialog is open. A failed check (e.g. the program cannot be exported) shows its error in the row and keeps "Start run" disabled, since the start would fail the same way; `run.job.start` still runs every check itself.
 
+### Why Start waits (alpha UXR8)
+
+The reason stood under the facts, outside the first screen, and "Finalize and start" could make a plan read-only without starting it. `PreflightBlocker.tsx`, for a plan and for a file:
+
+- **First in the dialog:** what blocks the start (the machine's state, settings that differ, a refused file, a failed check, a program outside the travel), with what puts it right: the placement's "Use the current zero" and, in a simulation, "Zero at stock corner".
+- **Beside Start:** the same reason in a few words (`shortReason`, a failed check's title). A question that the dialog asks in a section of its own (a low lift, an overcut, marks, the laser safety list) is named only here.
+- **No work zero:** while none is set (`workZeroSet` not true and G54 at 0, 0, 0) a refusal says only "No work zero is set: set X, Y and Z on the stock."; the heights and distances of the check mean nothing then. A program that fits the travel can still start: 0, 0, 0 may be a zero the controller kept.
+- **The Soft limits row** says "Not checked" while something else blocks the check, or when it failed.
+- **Finalize and start** waits for every check ([run-machine.md](run-machine.md#pre-flight-on-a-real-machine)).
+- **Tests:** `RunMode.serial.test.tsx` "nothing is finalized while a check refuses the start", `RunMode.run.test.tsx` (the refusals), `run-simulation.e2e.ts`.
+
 ### Plan checks before a run (DF292)
 
 Status: implemented (hardening DF292, UX audit 2026-12-08 #6) · UI rules: [ui.md](../conventions/ui.md#run-mode-safety-ui)
@@ -176,6 +187,7 @@ Status: implemented (hardening DF292, UX audit 2026-12-08 #6) · UI rules: [ui.m
 - **Uneven raw top (DF1236):** Plan's `plan.rawTop` findings are left out while **Follow the surface map** is ticked, except a clearance height that is too low ([z-reference.md](z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236)).
 - **Simulated crash (DF341):** in a simulation, the latest crash-class finding with Reset stock, above the plan checks ([run-simulation.md](run-simulation.md#findings-on-screen-df341)).
 - **Overcut:** a program that cuts into the designed part is an error here, as is one that could not be compared with it ("Not compared with the design", DF1482), and Start waits for **Continue anyway** ([stock-model.md](../architecture/stock-model.md#continue-anyway)).
+- **Holding (alpha SF8, SF9):** plain facts, never a gate; what is not declared stays air. **Clamps** "None declared · travels at 10.000 mm" while the setup has no item but a base. **Below the stock** "0.500 mm · no base declared" when cuts go below the stock's bottom and no base (a spoilboard or a fixture plate) is declared: `run.job.check` returns the depth (`belowStock`), measured from the plan's stock thickness; not for a tilted setup or an air pass.
 - **Not a gate:** the soft-limit check and the export's own refusals stay what keeps "Start run" disabled; a warning here does not.
 - **Later setups (hardening DF550, UX audit 3 H5):** a plan of several setups was checked one setup at a time, so setup 2's errors (a drill without feeds, an outline no tool can reach) surfaced only after setup 1 was cut and the stock turned, as the generic "The tool or the cutting values do not fit this operation" with "Check the work zero". Now:
   - **Start run?** has a facts row **Later setups**: "No errors", or "Setup 2: 2 errors" in the error tone with **Show in Plan** (that setup selected). Above the facts, the list "Errors in later setups" groups them under "Setup 2 · Top", each by title with its operations as Plan words them (`laterSetupErrors`, `LaterSetupChecks`). Only findings about that setup or its operations; plan-wide ones are the current setup's already. Not a gate: setup 1 can be cut while setup 2 is fixed in Plan.
@@ -225,6 +237,18 @@ The stock lies another way now, and the work zero is still the last setup's. So 
 - **The tick** is for a zero that still fits: the same stops, a pushed tile against its fence. With it Enter starts as before (armed, [DF674](#tool-and-setup-change-dialogs-df206)).
 - **Agents** start a setup with `run.job.start`, on the virtual machine only ([§ 2](#2-who-may-command-a-real-connection-q50)); the prompt is the window's.
 - **Tests:** `RunMode.run.test.tsx`; e2e `tiling.e2e.ts`, `run-simulation.e2e.ts`, the golden paths.
+
+### The work zero of another setup (DF1484)
+
+Status: implemented (hardening DF1484) · Whose zero it is: [`zero-owner.ts`](../../src/renderer/src/modes/run/zero-owner.ts)
+
+The setup-change prompt comes when a setup finished. A setup reached another way (Stop, then the navigator; a reconnect; another plan or a gCode file in between) started on the last one's zero without a word. Now **Start run?** asks the same question as [the setup change](#the-work-zero-at-a-setup-change-uxr3).
+
+- **Whose zero:** each axis belongs to the setup it was last set for: the setup shown when it was set, a running job's, a pending setup change's. A start says it for all three axes. A zero set while a gCode file is open, or by a file's run, is no setup's. "Undo zero change" gives the axis back to whose it was.
+- **The question.** While an axis is another setup's, the dialog says "Zero of another setup: X, Y, Z" with **Already right for this setup**, and Start is off until it is ticked or the axes are set again. The tick holds for the open dialog; the start then makes the zero this setup's. From the second setup on **Setup change steps…** opens the setup change's own prompt; axes already set for the setup count there.
+- **Not asked** when the same setup starts again, when the axes were set after choosing the setup, and for Z where the run waits at its first tool. A gCode file's own start has no setup and is not asked about.
+- **After the app was closed** the last run's record says whose the zero is, while the controller's `G54` is still the one that run cut at. Otherwise it is not known: "Zero set earlier: X, Y, Z", asked too. In a simulation an unknown zero is not asked about: it starts without one, so only an agent's prepared connection has it.
+- **Tests:** `zero-owner.test.ts`, `RunMode.other-zero.test.tsx`, e2e `run-simulation` (stop, navigator, Start).
 
 ### The Z zero after a tool change (UXR4)
 

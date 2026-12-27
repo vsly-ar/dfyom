@@ -32,7 +32,7 @@ export interface LaunchInput {
 }
 
 export interface LaunchRecord {
-  /** The last run's record, with `interruption.launch`; absent for a run the operator ended. */
+  /** The last run's record; with `interruption.launch` when it was interrupted. */
   readonly lastRun?: LastRun | undefined
   /** The original program for the gCode panel (the kept copy); absent without it. */
   readonly program?: RunProgram | undefined
@@ -58,16 +58,21 @@ export function originalProgramHash(j: RunJournal): string | undefined {
 
 /**
  * The record of the journal's run as the recovery panel needs it, or undefined when it needs
- * none. A run that ended `stopped` or `failed` (the operator ended it) has nothing to recover, but
- * DF1186: what it cut is still proof for the next start, so its operation record comes back alone. DF209: a plan run that
+ * none. A run that ended `stopped` or `failed` (the operator ended it) has nothing to recover: what
+ * it cut is still proof for the next start (DF1186), and a plan's run is the last run again, so it
+ * can be resumed as before the app was closed (alpha UXR12). DF209: a plan run that
  * ended `done` is the completed run (`lastRun.completed`), so Run says so and offers the next
  * setup; a file's or a bare program's `done` run is nothing to come back to.
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
   if (j.state === 'done') return withToolSetter(withOperations(completedRecord(j), j), j)
-  if (j.state === 'stopped' || j.state === 'failed')
-    return j.operations === undefined ? undefined : withToolSetter(withOperations({}, j), j)
+  if (j.state === 'stopped' || j.state === 'failed') {
+    const ended = endedRecord(input, j.state)
+    return ended === undefined && j.operations === undefined
+      ? undefined
+      : withToolSetter(withOperations(ended ?? {}, j), j)
+  }
   if (j.state !== 'interrupted' || j.reason === undefined) return undefined
   return withToolSetter(withOperations(interruptedLaunch(input, j.reason), j), j)
 }
@@ -100,17 +105,7 @@ function interruptedLaunch(
   const r = j.job.resumed
   const plan = j.job.plan
   const hash = originalProgramHash(j)
-  // a run started at a line maps its lines back even without the copy (no points then)
-  const resumed: ResumedOrigin | undefined =
-    r === undefined
-      ? undefined
-      : {
-          fromLine: r.fromLine,
-          leadIn: r.leadIn,
-          ...(r.until === undefined ? {} : { until: r.until }),
-          lines: lines ?? [],
-          ...(r.operationStarts === undefined ? {} : { operationStarts: r.operationStarts }),
-        }
+  const resumed = resumedOrigin(j, lines)
   const base = interruptionOf(j, reason, {
     program: lines ?? [],
     operationStarts: plan?.operations.map((o) => o.fromLine),
@@ -168,18 +163,77 @@ function interruptedLaunch(
     outcome: 'failed',
     interruption,
   }
-  if (lines === undefined) return { lastRun }
-  // the original program's sections and operations: a run started at a line has them shifted
-  // past its lead-in (the lead-in's own section dropped)
+  return { lastRun, ...keptProgram(j, lines, resumed) }
+}
+
+/** The original program with its sections and operations; nothing without the kept copy. */
+function keptProgram(
+  j: RunJournal,
+  lines: readonly string[] | undefined,
+  resumed: ResumedOrigin | undefined,
+): { program?: RunProgram } {
+  if (lines === undefined) return {}
+  // a run started at a line has them shifted past its lead-in (the lead-in's own section dropped)
   const back = (l: number) => originalLine(l, resumed)
   const sections = j.job.sections
-    .filter((s) => r === undefined || !(s.label === 'Lead-in' && s.fromLine === 1))
+    .filter((s) => resumed === undefined || !(s.label === 'Lead-in' && s.fromLine === 1))
     .map((s) => ({ fromLine: back(s.fromLine), label: s.label }))
-  const operations = (plan?.operations ?? []).map((o) => ({
+  const operations = (j.job.plan?.operations ?? []).map((o) => ({
     planOperationId: o.planOperationId,
     fromLine: back(o.fromLine),
   }))
-  return { lastRun, program: { jobId: j.job.jobId, lines, sections, operations } }
+  return { program: { jobId: j.job.jobId, lines, sections, operations } }
+}
+
+/**
+ * Alpha UXR12: a plan run the operator stopped (or that failed) as the last run, with where it
+ * ended from its operation record, and its kept program: the stopped passes and "Resume from…"
+ * show as before the app was closed.
+ * Doc: docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209
+ */
+function endedRecord(input: LaunchInput, outcome: 'stopped' | 'failed'): LaunchRecord | undefined {
+  const j = input.journal
+  const plan = j.job.plan
+  if (plan === undefined) return undefined
+  const entries = j.operations?.operations ?? []
+  const at = entries.findLast(
+    (e) => e.jobId === j.job.jobId && (e.status === 'stopped' || e.status === 'completedStopped'),
+  )
+  // PW7: an operation whose passes are cut apart resumes at the pass
+  const apart = at !== undefined && entries.filter((e) => e.id === at.id).length > 1
+  const ids = [...new Set(entries.flatMap((e) => e.id ?? []))]
+  const finished = ids.filter((id) => entries.every((e) => e.id !== id || e.status === 'done'))
+  return {
+    lastRun: {
+      jobId: j.job.jobId,
+      planId: plan.planId,
+      setupId: plan.setupId,
+      outcome,
+      ...(at?.id === undefined ? {} : { planOperationId: at.id }),
+      ...(apart && at.passId !== undefined ? { passId: at.passId } : {}),
+      ...(plan.planHash === undefined ? {} : { planHash: plan.planHash }),
+      operations: ids.length > 0 ? ids : plan.operations.map((o) => o.planOperationId),
+      ...(finished.length === 0 ? {} : { finished }),
+      ...(j.machine.target === 'serial' ? { real: true as const } : {}),
+    },
+    ...keptProgram(j, input.program, resumedOrigin(j, input.program)),
+  }
+}
+
+/** A run started at a line: how its lines map back, even without the copy (no points then). */
+function resumedOrigin(
+  j: RunJournal,
+  lines: readonly string[] | undefined,
+): ResumedOrigin | undefined {
+  const r = j.job.resumed
+  if (r === undefined) return undefined
+  return {
+    fromLine: r.fromLine,
+    leadIn: r.leadIn,
+    ...(r.until === undefined ? {} : { until: r.until }),
+    lines: lines ?? [],
+    ...(r.operationStarts === undefined ? {} : { operationStarts: r.operationStarts }),
+  }
 }
 
 /**

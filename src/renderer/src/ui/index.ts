@@ -23,7 +23,12 @@ export { focusMinimized, MinimizedPanel, type MinimizedPanelProps } from './Dial
 export { MOVE_HANDLE } from './Dialog/movable'
 export { dialogTookKey } from './Dialog/primary-key'
 export { EmptyState, type EmptyStateProps } from './EmptyState/EmptyState'
-export { ErrorMessage, errorDetails, type ErrorMessageProps } from './ErrorMessage/ErrorMessage'
+export {
+  ErrorMessage,
+  errorDetails,
+  errorTitle,
+  type ErrorMessageProps,
+} from './ErrorMessage/ErrorMessage'
 export {
   Field,
   ReadOnlyReason,

@@ -12,7 +12,7 @@ Only to move off a [[limit-switch|limit switch]] or to jog a machine that has no
 
 ## Reset and unlock
 
-After a hard or soft limit, **Reset and unlock** does both in one click. Nothing moves.
+After a hard or soft limit the controller has stopped by itself and takes no command until it is reset. **Reset and unlock** does both in one click, in the dialog of a run it ended and in the navigator's **Homing** section. Nothing moves. The red alarm badge in the toolbar leads there.
 
 ## Reset (immediate)
 

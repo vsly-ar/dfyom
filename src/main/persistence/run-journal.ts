@@ -151,7 +151,8 @@ async function readText(fs: PersistFs, file: string): Promise<string | undefined
 
 /**
  * DF129 RC6: the interrupted run the last session left, as the recovery panel's record, or
- * undefined (no journal, or a run that ended without an interruption). The kept program counts
+ * undefined (no journal, a file's run that ended without an interruption and cut nothing). A plan's
+ * run the operator stopped is the last run again (alpha UXR12). The kept program counts
  * only when it hashes as the journal says; a plan run's project file and a file run's file are
  * looked up (the file hashed as read for a run, Q170). DF209: a plan run's `done` journal is the
  * completed run (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209).
@@ -166,8 +167,7 @@ export async function readLaunchRecord(
   const journal = await loadRunJournal(appData, log, fs, onDamage)
   if (journal === undefined) return undefined
   // DF209: a plan run that finished reopens as the completed run (no program copy needed)
-  // DF1186: one the operator stopped still says what it cut
-  if (journal.state !== 'interrupted') return launchRecord({ journal })
+  if (journal.state === 'done') return launchRecord({ journal })
   const expected = originalProgramHash(journal)
   const kept = await readText(fs, join(appData, RUN_PROGRAM_FILE))
   const program =
@@ -176,6 +176,8 @@ export async function readLaunchRecord(
       : undefined
   if (kept !== undefined && program === undefined)
     log.warn({ jobId: journal.job.jobId }, 'kept run program does not match the journal')
+  // DF1186, alpha UXR12: one the operator stopped can be gone on with; nothing to reopen or find
+  if (journal.state !== 'interrupted') return launchRecord({ journal, program })
   const projectPath = journal.job.project?.path
   const projectMissing =
     projectPath === undefined

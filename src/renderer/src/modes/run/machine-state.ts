@@ -47,6 +47,13 @@ export const isCriticalAlarm = (s: RunStatus): boolean =>
   s.alarm !== undefined && CRITICAL_ALARMS.has(s.alarm.code) && s.alarm.reset !== true
 
 /**
+ * DF173 G2: "Reset and unlock" can go out: a hard or soft limit waits for its reset, no run owns
+ * the machine and the door is closed.
+ */
+export const canResetUnlock = (s: RunStatus): boolean =>
+  isCriticalAlarm(s) && activeJob(s) === undefined && !doorPinOpen(s)
+
+/**
  * DF134: a critical alarm the controller was reset from: GRBL waits locked for `$H` (recommended:
  * a hard limit stops the motors at once) or `$X` (docs/modes/run-machine.md#after-a-hard-limit-df134).
  */
@@ -266,6 +273,10 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.laserTest.noLaser, m.laserTab.noLaser, 'warning'],
     [m.laserPart.why.noMarksHint, m.laserPart.reason.noMarks, 'neutral'],
     [m.laserPart.why.noZeroHint, m.laserPart.reason.noZero, 'neutral'],
+    [m.preflight.noWorkZero, m.laserPart.reason.noZero, 'danger'],
+    [m.preflight.softLimitsFix, m.preflight.reason.travel, 'danger'],
+    [m.preflight.settingsMismatch, m.preflight.reason.settings, 'danger'],
+    [m.preflight.fileSettingsMismatch, m.preflight.reason.settings, 'danger'],
     [m.preflight.notFinalized, m.laserPart.reason.notFinalized, 'neutral'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
     [m.spindle.runOwns, r.running, 'busy'],
