@@ -176,6 +176,16 @@ describe('a slope finish beside a wall lower than its ball’s radius', () => {
     expect(standingMaterial(f, taper, deep, true)).toBeUndefined()
   })
 
+  it('beside another floor the wall is the step up to it, not what stands over it', () => {
+    const f = field((x, y) => (inside(x, y) ? -1.5 + round(x) : 0))
+    const around = (z: number) => ({ rings: [box(0, 0, 80, 40)], plane: [z, 0, 0] as const })
+    // cut into a floor at 0: its edge is a wall; between two floors as deep a fin stands
+    expect(standingMaterial(f, B6, { ...finish, others: [around(0)] }, true)).toBeUndefined()
+    expect(standingMaterial(f, B6, { ...finish, others: [around(-1.5)] }, true)).toMatchObject({
+      kind: 'floor',
+    })
+  })
+
   it('what stands off the wall, or at an edge without one, is', () => {
     const hump = field((x, y) => (!inside(x, y) ? 0 : x > 24 && x < 28 ? -0.5 : -1.5))
     expect(standingMaterial(hump, B6, finish, true)).toMatchObject({ kind: 'floor' })

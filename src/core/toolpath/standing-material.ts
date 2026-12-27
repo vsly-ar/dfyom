@@ -56,6 +56,11 @@ export interface FloorTarget {
    * one lower than the round of its tool, whose rim the tool could stand over.
    */
   readonly offWalls?: true
+  /**
+   * With `offWalls`: the setup's other floors. Beside one, the wall is the step from this floor up
+   * to it at their edge: what stands higher over it (the fin between two pockets) is none.
+   */
+  readonly others?: readonly Pick<FloorTarget, 'rings' | 'plane'>[]
 }
 
 /** Material standing after an operation. */
@@ -83,7 +88,7 @@ export interface MaterialStanding {
 }
 
 /** The cells of `f` whose centre lies in the rings (1). */
-function regionMask(f: StockHeights, t: FloorTarget): Uint8Array {
+function regionMask(f: StockHeights, t: Pick<FloorTarget, 'rings'>): Uint8Array {
   const mask = new Uint8Array(f.nx * f.ny)
   const c = f.cell
   // PF1: each edge gives its crossings to the rows it spans
@@ -236,15 +241,39 @@ export function* findingStanding(
   const R = tool.diameter / 2
   const beside = t.offWalls === true ? nearEdge(t.rings, R - 0.01) : undefined
   const m = Math.ceil(R / c) + 1
+  const others = (beside === undefined ? [] : (t.others ?? [])).map((o) => ({
+    mask: regionMask(f, o),
+    plane: o.plane,
+    rise: c * Math.hypot(o.plane[1], o.plane[2]),
+  }))
+  const atEdge = (a: number, b: number): boolean =>
+    [-1, 0, 1].some((dj) =>
+      [-1, 0, 1].some(
+        (di) =>
+          a + di >= 0 &&
+          a + di < nx &&
+          b + dj >= 0 &&
+          b + dj < ny &&
+          mask[(b + dj) * nx + a + di] === 1,
+      ),
+    )
+  /** Whether the design's wall stands over cell (a, b) outside the region. */
+  const isWall = (a: number, b: number): boolean => {
+    const k = b * nx + a
+    const least = floor(a, b) + slack
+    if (!(f.top[k]! > least)) return false
+    const over = others.filter((o) => o.mask[k] === 1)
+    if (over.length === 0) return true
+    return (
+      atEdge(a, b) &&
+      over.every((o) => o.plane[0] + o.plane[1] * X(a) + o.plane[2] * Y(b) - o.rise > least)
+    )
+  }
   const atWall = (i: number, j: number): boolean => {
     if (beside?.(X(i), Y(j)) !== true) return false
     for (let b = Math.max(0, j - m); b <= Math.min(ny - 1, j + m); b++)
       for (let a = Math.max(0, i - m); a <= Math.min(nx - 1, i + m); a++)
-        if (
-          mask[b * nx + a] === 0 &&
-          Math.hypot(a - i, b - j) * c <= R + c &&
-          f.top[b * nx + a]! > floor(a, b) + slack
-        )
+        if (mask[b * nx + a] === 0 && Math.hypot(a - i, b - j) * c <= R + c && isWall(a, b))
           return true
     return false
   }

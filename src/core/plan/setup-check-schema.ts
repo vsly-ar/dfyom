@@ -195,6 +195,14 @@ const Floor = z.strictObject({
   scallop: z.number(),
   smear: z.number(),
   offWalls: z.literal(true).exactOptional(),
+  others: z
+    .array(
+      z.strictObject({
+        rings: z.array(z.array(Vec2Schema)),
+        plane: z.tuple([z.number(), z.number(), z.number()]),
+      }),
+    )
+    .exactOptional(),
   later: z.boolean(),
   last: z.boolean(),
   wcs: Wcs,
