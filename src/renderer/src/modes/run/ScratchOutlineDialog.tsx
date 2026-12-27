@@ -88,6 +88,7 @@ import { traceGate } from './OutlineTraceDialog'
 import { formatLength, isConnected, runGates, withMinus } from './machine-state'
 import { holdsCopy } from '../../../../core/run/spindle-tool'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
+import { cuttingMachine, suggestFeeds } from './cutting-feeds'
 import { Fact } from './QuickCutsPanel'
 import { surfaceRange as mapRange } from './SurfaceHeatMap'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -306,7 +307,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
-  const machineId = useRun((s) => s.machineId)
+  const chosenMachine = useRun((s) => s.machineId)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
   // SO5: opened from the setup-change prompt, and the setup change still pending
@@ -316,6 +317,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const unit = runMessages.dro.units[units]
   const feedUnit = units === 'inch' ? 'in/min' : 'mm/min'
   const wh = useRunWorkholding()
+  const machine = cuttingMachine(wh?.plan.dto, chosenMachine)
   const port = useRegion2d()
   const library = useScratchTools()
 
@@ -356,6 +358,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const hasPart = profiles.some((p) => !p.cut)
   // DF649: why Part and Both wait, as a chip beside them and the disabled segments' description
   const noPartId = `${useId()}-no-part`
+  const noMachineId = `${useId()}-no-machine`
 
   // ── The fields ──────────────────────────────────────────────────────────────────────────────
   const [outline, setOutline] = useState<ScratchOutlineChoice>('stock')
@@ -421,20 +424,21 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const suggest = async (t: ScratchTool | undefined) => {
     if (t === undefined) return
     if (t.preset !== undefined) fill(t.preset)
-    if (t.libraryId === undefined || depth === undefined || !(depth > 0)) return
+    // DF1497: without a machine the calculator knows no spindle limit
+    if (t.libraryId === undefined || machine === undefined || depth === undefined || !(depth > 0))
+      return
     const { engagement, locked } = scratchEngagement(t.tool, depth)
     setSuggesting(true)
-    const r = await bridge.call('feedsSpeeds.suggest', {
-      toolLibraryItemId: t.libraryId,
+    const r = await suggestFeeds(bridge, {
+      toolId: t.libraryId,
       materialClass: material,
       engagement,
-      ...(locked === undefined ? {} : { locked }),
-      ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
+      locked,
+      machine,
     })
     setSuggesting(false)
-    if (!r.ok) return
-    type F = { value: number } | null
-    const s = r.value as { spindleSpeed: F; feedRate: F; plungeRate: F }
+    if (r.isErr()) return
+    const s = r.unwrap()
     const suggested =
       s.spindleSpeed === null || s.feedRate === null || s.plungeRate === null
         ? undefined
@@ -686,21 +690,25 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
         ? m.why.noTool
         : stock === undefined
           ? m.why.noStock
-          : badText || badFeeds || !feedsOk || gap === undefined || depth === undefined
+          : badText || badFeeds || gap === undefined || depth === undefined
             ? m.why.invalid
-            : (refused ??
-              (!connected
-                ? runMessages.why.notConnected
-                : (gates.start ??
-                  (status.workZero.every((v) => v === 0)
-                    ? m.why.zeroUnset
-                    : current === undefined
-                      ? m.why.checking
-                      : current.findings.length > 0 ||
-                          !current.travelChecked ||
-                          guard.kind === 'hit'
-                        ? m.why.fixFirst
-                        : null))))
+            : [feeds.spindle, feeds.feed, feeds.plunge].some((t) => t.trim() === '')
+              ? m.why.noFeeds
+              : !feedsOk
+                ? m.why.invalid
+                : (refused ??
+                  (!connected
+                    ? runMessages.why.notConnected
+                    : (gates.start ??
+                      (status.workZero.every((v) => v === 0)
+                        ? m.why.zeroUnset
+                        : current === undefined
+                          ? m.why.checking
+                          : current.findings.length > 0 ||
+                              !current.travelChecked ||
+                              guard.kind === 'hit'
+                            ? m.why.fixFirst
+                            : null))))
   const canStart = why === null && current !== undefined && args !== undefined
   const traceWhy = busy
     ? m.why.running
@@ -1023,12 +1031,29 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
                 onValueChange={setMaterial}
               />
             </Field>
-            <Button size="sm" disabled={busy || suggesting} onClick={() => void suggest(chosen)}>
+            <Button
+              size="sm"
+              disabled={busy || suggesting || machine === undefined}
+              {...(machine === undefined ? { 'aria-describedby': noMachineId } : {})}
+              onClick={() => void suggest(chosen)}
+            >
               {m.suggest}
             </Button>
             <Info label={runMessages.about(m.suggest)} align="start">
-              {runTip('quickCuts', m.info.feeds)}
+              {runTip(
+                'quickCuts',
+                machine === undefined ? runMessages.quickCuts.info.noMachine : m.info.feeds,
+              )}
             </Info>
+            {/* DF1509: no machine, no limit to keep to: the feeds are the user's (or the preset's) */}
+            {machine === undefined ? (
+              <span className={styles['quickCutsFact']} data-no-machine="">
+                <StatusChip tone="neutral">{runMessages.quickCuts.noMachine}</StatusChip>
+                <span id={noMachineId} hidden>
+                  {runMessages.quickCuts.info.noMachine}
+                </span>
+              </span>
+            ) : null}
           </div>
         )}
 

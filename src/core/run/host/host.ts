@@ -1940,9 +1940,25 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             data: { state },
             issues: [{ path: [], rule: 'backingOff', message: 'backing off the limit switch' }],
           })
+        // the jog's end in MPos: relative jogs from the end of the queued ones, else the report
+        const base = c.jogEnd ?? c.sender.status?.mpos
+        // DF1479: an axis left out ends where the machine is by then
+        const named = (i: 0 | 1 | 2): boolean =>
+          action.to === undefined || action.axes === undefined || action.axes.includes(AXES[i]!)
+        if (action.axes !== undefined && (action.to === undefined || base === undefined))
+          return fail('input.malformed', 'axes go with to and a known position', {
+            where: 'machineHost.jog',
+            issues: [{ path: ['axes'], rule: 'axesNeedTo', message: 'axes go with to' }],
+          })
+        const to: Vec3 | undefined =
+          action.to === undefined
+            ? undefined
+            : ([0, 1, 2].map((i) =>
+                named(i as 0 | 1 | 2) ? action.to![i]! : base![i]!,
+              ) as unknown as Vec3)
         const dir =
-          action.to !== undefined
-            ? jogDirection(action.to, c.jogEnd ?? c.sender.status?.mpos ?? [0, 0, 0])
+          to !== undefined
+            ? jogDirection(to, base ?? [0, 0, 0])
             : jogDirection(action.by ?? [0, 0, 0])
         {
           // DF173 G8: never further into a pressed limit switch at a known end: after `$X` GRBL
@@ -1952,14 +1968,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }
         c.lastJog = { dir, at: timers.now() }
         if (action.continuous === true) return jogToEdge(c, action.by ?? [0, 0, 0], action.feed)
-        const v = action.to ?? action.by ?? [0, 0, 0]
-        const mode = action.to !== undefined ? 'G53 G90' : 'G91'
-        const line = `$J=G21 ${mode} X${fmt(v[0])} Y${fmt(v[1])} Z${fmt(v[2])} F${fmt(action.feed)}`
-        // the jog's end in MPos: relative jogs from the end of the queued ones, else the report
-        const base = c.jogEnd ?? c.sender.status?.mpos
+        const v = to ?? action.by ?? [0, 0, 0]
+        const mode = to !== undefined ? 'G53 G90' : 'G91'
+        const words = AXES.flatMap((a, i) =>
+          named(i as 0 | 1 | 2) ? [`${a.toUpperCase()}${fmt(v[i]!)}`] : [],
+        ).join(' ')
+        const line = `$J=G21 ${mode} ${words} F${fmt(action.feed)}`
         const end: Vec3 | undefined =
-          action.to ??
-          (base === undefined ? undefined : [base[0] + v[0], base[1] + v[1], base[2] + v[2]])
+          to ?? (base === undefined ? undefined : [base[0] + v[0], base[1] + v[1], base[2] + v[2]])
         const outside = end === undefined ? undefined : jogViolation(c, end, base)
         if (outside !== undefined) return travelError(outside)
         // DF214: queued after the jogs still running (a fresh queue when none is)

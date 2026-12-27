@@ -70,57 +70,19 @@ Found with SF1 (2026-12-26). Programs lift in machine coordinates at each stop a
 
 Doc: [grbl.md](../../architecture/grbl.md#tool-change-position-hardening-df169)
 
-### DF1475
-
-User 2026-12-26 (Telegram, "for later, not important right now"). The fields of Quick cuts get the dropdown adjustments that other fields have.
-
-Doc: [run.md](../../modes/run.md)
-
-### DF1476
-
-User 2026-12-26 (Telegram, "for later, not important right now"). Set the work position to a typed value where the spindle stands, for example in a dialog that opens with a click on "Work" in the Position panel. Today "=0" sets an axis to zero only, and a click on a value opens Go to.
-
-Doc: [run-goto.md](../../modes/run-goto.md)
-
 ### DF1477
 
 User 2026-12-26 (Telegram, "for later, not important right now"). For work at the machine with a wireless keyboard, away from the PC. Today Run has keys for start, stop, go to zero, probe Z and home, besides jogging. Which actions, and which keys are safe to press by accident, is to be decided first.
 
 Doc: [ui.md § App hotkeys](../../conventions/ui.md#app-hotkeys-df677)
 
-### DF1478
-
-User 2026-12-26 (Telegram, "for later, not important right now"). The Position panel shows for example 9.999 where 10 is meant. Not looked into yet. Supposed cause: the machine position and the work offset are each rounded to 0.001 in the reports, and the work position is their difference. A real difference, such as a motor step that does not fall on the value, must stay visible.
-
-Doc: [run-v0.1.md](../../modes/run-v0.1.md)
-
-### DF1479
-
-User 2026-12-26 (Telegram, "for later, not important right now"). An empty coordinate shows an error. It should keep the current value: 33 / 25 / empty does not move Z.
-
-Doc: [run-goto.md](../../modes/run-goto.md)
-
-### DF1480
-
-User 2026-12-26 (Telegram, "for later, not important right now"). After the first automatic scan and after Refresh, the port last used by the current machine should be selected when it is there. The user has to refresh and open the list to see whether it has appeared. `portChoice` (`run-store.ts`, DF363) is meant to do this: find out first why it does not for the user, for example an adapter without a serial number that comes back under another path.
-
-Doc: [run-machine.md](../../modes/run-machine.md)
-
-### DF1481
-
-User 2026-12-26 (Telegram, "for later, not important right now"). After an edit of a machine in the Library, Run says that the library machine differs and offers only Update library machine, which undoes the edit. Offer the other direction too: write the library's values to the controller, through the checks, backup, confirmation and read-back of the settings write. That write exists in Run › Machine settings (DF233), one typed value at a time; the user knew only the Console, so its place needs a look as well.
-
-Doc: [run-machine.md § Library machine differs](../../modes/run-machine.md#library-machine-differs-df264), [run-grbl-settings.md](../../modes/run-grbl-settings.md)
+Proposal (2026-12-27, for the user to decide): no key moves the machine or changes a zero at a plain press. Alt keys that only open a dialog: Set work position, Set X/Y zero, Check alignment. Alt keys that act at once and move nothing: jog step smaller and larger, feed override −10 % (never +). No key: "=0", Unlock, spindle on, laser, Resume, settings writes. To check first: a held jog must end when the wireless keyboard loses its link.
 
 ### DF1488
 
 From reading the code with DF1483 (2026-12-26), not tried: on a controller built with parking, an open door lifts Z. At an M0 whose prompt has not shown yet, the position then looks as if the program had not arrived, and Resume could pass the M0. Parking is off in standard GRBL, and the emulator does not model it.
 
 Doc: [run.md § A pause that meets a program pause](../../modes/run.md#a-pause-that-meets-a-program-pause-df683)
-
-### DF1497
-
-Quick cuts: with no machine chosen no spindle limit applies, so Suggest feeds gave a 1 mm tool 97 021 rpm. The automatic fill waits for a machine since UXR13; the button does not. Refuse, or say that no limit is known. Found with UXR13 (2026-12-26).
 
 ### DF1499
 
@@ -133,6 +95,22 @@ Seen while testing the Run items of alpha stage 2 (2026-12-26), not investigated
 ### DF1502
 
 Measured 2026-12-27 after PF3: this is work outside the export; the first opening takes 5 s. DF1435 (the export blocks the main process) is related.
+
+### DF1506
+
+Follows DF1478. For the user to choose: as now (rec), two decimals with the full value on hover, or work position reports of the controller (`$10=0`, which DFYOM refuses today).
+
+### DF1507
+
+An axis whose filled value was not touched can move by a little more than 0.001 mm. Send its reported position, or leave it out as an empty field is (DF1479).
+
+### DF1508
+
+Found with DF1480 (2026-12-27). Leave out ports without a device behind them, or list them last.
+
+### DF1510
+
+"Soft limits and the settings check use the travel; the library machine may then differ" stands three times, and is wrong when the values come from the library (DF1481).
 
 ### X1
 

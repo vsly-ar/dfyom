@@ -209,6 +209,44 @@ describe('Go to (DF128)', () => {
     expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull()
   })
 
+  it('an empty field keeps its axis: left out of the jog; all empty is nothing to do (DF1479)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X -50.000 work' }))
+    await t.user.keyboard('33')
+    await t.user.clear(field('Y'))
+    await t.user.type(field('Y'), '25')
+    await t.user.clear(field('Z'))
+    expect(field('Z')).toHaveAttribute('placeholder', 'Stays')
+    expect(field('Z')).not.toHaveAttribute('aria-invalid', 'true')
+    // the frames and the relative mode keep it empty
+    await t.user.click(within(dialog()).getByRole('radio', { name: 'Machine (G53)' }))
+    expect([field('X').value, field('Z').value]).toEqual(['-217.000', ''])
+    await t.user.click(within(dialog()).getByRole('radio', { name: 'Work (G54)' }))
+    await t.user.click(field('Z'))
+    await t.user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.jog')).toEqual([
+        { to: [-217, -125, -82], axes: ['x', 'y'], feed: 2000 },
+      ]),
+    )
+    t.push({ state: 'Idle', mpos: [-217, -125, -82], wpos: [33, 25, -2] })
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull()
+
+    await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X 33.000 work' }))
+    for (const axis of ['X', 'Y', 'Z']) await t.user.clear(field(axis))
+    expect(goButton()).toBeDisabled()
+    expect(within(dialog()).getByText(runMessages.goTo.nothing)).toBeInTheDocument()
+    await t.user.type(field('Y'), '5')
+    const steps = within(dialog()).getByRole('list', { name: 'Steps' })
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((x) => x.textContent),
+    ).toEqual([expect.stringMatching(/^1 · To Y 5\.000 /)])
+    await expectNoAxeViolations()
+  })
+
   it('Escape while moving stops (jog cancel) and closes; a stop short of the target says where', async () => {
     const t = await renderRun()
     await connectAndHome(t)

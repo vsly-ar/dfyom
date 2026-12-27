@@ -10,7 +10,8 @@ import { z } from 'zod'
 import type { Issue } from '../../../shared/errors/app-error'
 import type { AppError } from '../../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
-import { GRBL_SETTINGS } from './settings-catalog'
+import type { MachineValuesDTO } from '../../library/machine.dto'
+import { controllerSettingsTable, GRBL_SETTINGS } from './settings-catalog'
 import { parseSettingsText } from './settings'
 
 /** At most this many changes per batch. */
@@ -313,4 +314,21 @@ export function settingsFileChanges(
     }
   }
   return Ok({ changes, unknown, same })
+}
+
+/**
+ * DF1481: the library machine's values the controller has otherwise, as changes to write. Only
+ * values the machine sets: `$20`/`$23` it leaves unset are DFYOM's assumption, and `$32` is no
+ * library value. Doc: docs/modes/run-machine.md#library-machine-differs-df264
+ */
+export function libraryMachineChanges(
+  settings: Readonly<Record<string, number>>,
+  machine: MachineValuesDTO,
+): SettingChange[] {
+  return controllerSettingsTable(settings, machine).flatMap(({ n, setting, copy }) => {
+    if (copy === undefined || n === 32) return []
+    const value = Number(copy.slice(setting.length + 1))
+    const now = settings[String(n)]
+    return now !== undefined && sameSettingValue(now, value) ? [] : [{ n, value }]
+  })
 }

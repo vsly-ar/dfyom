@@ -7,9 +7,12 @@
 // inspector's Quick cuts tab. Labels, not sentences (DF228 RL4): the summary is label: value rows
 // and the status a reason chip; the sentences are behind (i)s and in Start's description.
 // Doc: docs/modes/run-quick-cuts.md
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Engagement } from '../../../../core/feeds-speeds/suggest'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import { Quantity } from '../../../../core/quantity/quantity'
+import { quantityFromSource } from '../../../../core/expression/quantity'
+import { UNITS, type UnitId } from '../../../../core/quantity/units'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { machineTopZ } from '../../../../core/run/goto'
 import {
@@ -34,15 +37,18 @@ import {
   ConfirmDialog,
   ErrorMessage,
   Field,
-  FieldInput,
   Icon,
   Info,
   Progress,
+  QuantityInput,
   SegmentedControl,
   Select,
   StatusChip,
   Tooltip,
+  type StepKind,
 } from '../../ui'
+import { NO_REFERENCES } from '../../ui/QuantityInput/reading'
+import { cuttingMachine, suggestFeeds } from './cutting-feeds'
 import { LaserPowerLine } from './LaserHead'
 import { formatLength, isConnected, runGates, type ReasonTone } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -414,18 +420,15 @@ export function QuickCutsPanel(): React.JSX.Element {
   const doc = replica.status === 'open' ? replica.doc : undefined
   const units = useRunUnits(doc)
   const unit = runMessages.dro.units[units]
-  const feedUnit = units === 'inch' ? 'in/min' : 'mm/min'
+  const lengthUnit: UnitId = units === 'inch' ? 'in' : 'mm'
+  const feedUnit: UnitId = units === 'inch' ? 'in/min' : 'mm/min'
   const status = useRun((s) => s.status)
   const chosenMachine = useRun((s) => s.machineId)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
   const wh = useRunWorkholding()
   // whose limits the calculator keeps to: the plan's machine, without a plan the chosen one
-  const planDto = wh?.plan.dto
-  const machineId =
-    planDto === undefined
-      ? chosenMachine
-      : planDto.snapshots.find((s) => s.id === planDto.machine)?.libraryItemId
+  const machine = cuttingMachine(wh?.plan.dto, chosenMachine)
   const tools = useLibraryTools()
 
   const [draft, setDraftState] = useState<Draft>(() =>
@@ -446,6 +449,13 @@ export function QuickCutsPanel(): React.JSX.Element {
   const [ended, setEnded] = useState<'done' | 'stopped' | undefined>()
   const [confirm, setConfirm] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const noMachineId = useId()
+  /** The fields whose typed text does not read: the cut waits. */
+  const [unread, setUnread] = useState<readonly string[]>([])
+  const onInvalid = (field: string, invalid: boolean) =>
+    setUnread((u) =>
+      u.includes(field) === invalid ? u : invalid ? [...u, field] : u.filter((f) => f !== field),
+    )
   const busy = jobId !== undefined
   // A run's start and end make every check still on its way stale at once: the effect's `live`
   // flag only drops when React applies the run's state, and a reply landing before that set the
@@ -455,7 +465,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   const toUnit = (mm: number) => (units === 'inch' ? mm / MM_PER_INCH : mm)
   const short = (mm: number) => String(Number(toUnit(mm).toFixed(units === 'inch' ? 4 : 3)))
   const tool = tools.find((t) => t.id === draft.toolId)
-  const bad = invalidTexts(draft)
+  const bad = unread.length > 0 || invalidTexts(draft)
   const spec = useMemo(
     () => (bad ? undefined : specOf(draft, units, tool)),
     [draft, units, tool, bad],
@@ -582,11 +592,12 @@ export function QuickCutsPanel(): React.JSX.Element {
 
   /** What the calculator suggests for the tool, material and cut shown; undefined: refused. */
   const askFeeds = async (): Promise<Result<Feeds, AppErrorData> | undefined> => {
-    if (tool === undefined) return undefined
+    // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
+    if (tool === undefined || machine === undefined) return undefined
     const D = tool.diameter
     const stepover = num(draft.stepover) ?? 40
     const pitch = (num(draft.pitch) ?? 0.5) * (units === 'inch' ? MM_PER_INCH : 1)
-    const engagement =
+    const engagement: Engagement =
       draft.kind === 'surface'
         ? { kind: 'stepover', ae: (Math.min(90, Math.max(10, stepover)) / 100) * D }
         : draft.kind === 'drill' && draft.method === 'helix'
@@ -595,16 +606,15 @@ export function QuickCutsPanel(): React.JSX.Element {
             ? { kind: 'drill' }
             : { kind: 'slot' }
     setSuggesting(true)
-    const r = await bridge.call('feedsSpeeds.suggest', {
-      toolLibraryItemId: tool.id,
+    const r = await suggestFeeds(bridge, {
+      toolId: tool.id,
       materialClass: material,
       engagement,
-      ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
+      machine,
     })
     setSuggesting(false)
-    if (!r.ok) return Err(r.error)
-    type F = { value: number } | null
-    const s = r.value as { spindleSpeed: F; feedRate: F; plungeRate: F; stepdown: F }
+    if (r.isErr()) return Err(r.unwrapErr())
+    const s = r.unwrap()
     return Ok({
       ...(s.spindleSpeed === null ? {} : { spindle: String(Math.round(s.spindleSpeed.value)) }),
       ...(s.feedRate === null ? {} : { feed: short(s.feedRate.value) }),
@@ -625,7 +635,8 @@ export function QuickCutsPanel(): React.JSX.Element {
   // The feeds for the tool and material shown, whichever of them changed (the tool, the Material
   // field, the plan's stock): the preset, and the calculator for what it does not say. What
   // neither knows stays unset, and Start waits (docs/modes/run-quick-cuts.md#tool-and-feeds).
-  const wanted = tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machineId)
+  const wanted =
+    tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machine?.key)
   const wantedNow = useRef(wanted)
   useEffect(() => {
     wantedNow.current = wanted
@@ -642,8 +653,7 @@ export function QuickCutsPanel(): React.JSX.Element {
           }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the plan's stock changes it too
     setDraft({ filledFor: wanted, ...refilled(draft, preset) })
-    // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
-    if (machineId === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
+    if (machine === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
     void askFeeds().then((answer) => {
       // another tool or material was chosen meanwhile: its own answer comes. A refusal leaves
       // the fields marked; Suggest feeds says why
@@ -708,13 +718,19 @@ export function QuickCutsPanel(): React.JSX.Element {
   const xyFields = (field: 'c1' | 'c2' | 'at' | 'a' | 'b', label: string) => (
     <div className={styles['quickCutsPair']} data-point={field}>
       <NumberField
-        label={`${label} ${m.x} (${unit})`}
+        label={`${label} ${m.x}`}
+        unit={lengthUnit}
+        stepKind="xy"
+        onInvalid={onInvalid}
         value={draft[field].x}
         disabled={busy}
         onChange={(x) => setDraft({ [field]: { ...draft[field], x } })}
       />
       <NumberField
-        label={`${label} ${m.y} (${unit})`}
+        label={`${label} ${m.y}`}
+        unit={lengthUnit}
+        stepKind="xy"
+        onInvalid={onInvalid}
         value={draft[field].y}
         disabled={busy}
         onChange={(y) => setDraft({ [field]: { ...draft[field], y } })}
@@ -733,6 +749,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   )
   const lengthField = (
     label: string,
+    stepKind: StepKind,
     value: string,
     onChange: (v: string) => void,
     placeholder?: string,
@@ -740,7 +757,10 @@ export function QuickCutsPanel(): React.JSX.Element {
   ) => (
     <NumberField
       needed={needed}
-      label={`${label} (${unit})`}
+      label={label}
+      unit={lengthUnit}
+      stepKind={stepKind}
+      onInvalid={onInvalid}
       value={value}
       disabled={busy}
       onChange={onChange}
@@ -789,13 +809,14 @@ export function QuickCutsPanel(): React.JSX.Element {
         )}
 
         <div className={styles['quickCutsGrid']}>
-          {lengthField(m.depth, draft.depth[draft.kind], (v) =>
+          {lengthField(m.depth, 'depth', draft.depth[draft.kind], (v) =>
             setDraft({ depth: { ...draft.depth, [draft.kind]: v } }),
           )}
           {draft.kind === 'drill'
             ? null
             : lengthField(
                 m.stepdown,
+                'stepdown',
                 draft.stepdown,
                 (v) => typeFeed('stepdown', v),
                 undefined,
@@ -804,21 +825,30 @@ export function QuickCutsPanel(): React.JSX.Element {
           {draft.kind === 'surface' ? (
             <NumberField
               label={m.stepover}
+              unit="%"
+              stepKind="percent"
+              onInvalid={onInvalid}
               value={draft.stepover}
               disabled={busy}
               onChange={(stepover) => setDraft({ stepover })}
             />
           ) : null}
           {draft.kind === 'drill' && draft.method === 'peck'
-            ? lengthField(m.peck, draft.peck, (peck) => setDraft({ peck }), draft.diameter)
+            ? lengthField(
+                m.peck,
+                'stepdown',
+                draft.peck,
+                (peck) => setDraft({ peck }),
+                draft.diameter,
+              )
             : null}
           {draft.kind === 'drill'
-            ? lengthField(m.retract, draft.retract, (retract) => setDraft({ retract }))
+            ? lengthField(m.retract, 'small', draft.retract, (retract) => setDraft({ retract }))
             : null}
           {draft.kind === 'drill' && draft.method === 'helix' ? (
             <>
-              {lengthField(m.holeDiameter, draft.hole, (hole) => setDraft({ hole }))}
-              {lengthField(m.pitch, draft.pitch, (pitch) => setDraft({ pitch }))}
+              {lengthField(m.holeDiameter, 'small', draft.hole, (hole) => setDraft({ hole }))}
+              {lengthField(m.pitch, 'stepdown', draft.pitch, (pitch) => setDraft({ pitch }))}
             </>
           ) : null}
         </div>
@@ -885,30 +915,39 @@ export function QuickCutsPanel(): React.JSX.Element {
         </Field>
         <div className={styles['quickCutsGrid']}>
           {tool === undefined
-            ? lengthField(m.diameter, draft.diameter, (diameter) => setDraft({ diameter }))
+            ? lengthField(m.diameter, 'small', draft.diameter, (diameter) => setDraft({ diameter }))
             : null}
           <NumberField
             label={m.spindle}
+            unit="rpm"
+            stepKind="rpm"
+            onInvalid={onInvalid}
             value={draft.spindle}
             disabled={busy}
             needed
             onChange={(v) => typeFeed('spindle', v)}
           />
           <NumberField
-            label={`${m.feed} (${feedUnit})`}
+            label={m.feed}
+            unit={feedUnit}
+            stepKind="feed"
+            onInvalid={onInvalid}
             value={draft.feed}
             disabled={busy}
             needed
             onChange={(v) => typeFeed('feed', v)}
           />
           <NumberField
-            label={`${m.plunge} (${feedUnit})`}
+            label={m.plunge}
+            unit={feedUnit}
+            stepKind="feed"
+            onInvalid={onInvalid}
             value={draft.plunge}
             disabled={busy}
             needed
             onChange={(v) => typeFeed('plunge', v)}
           />
-          {lengthField(m.safeZ, draft.safeZ, (safeZ) => setDraft({ safeZ }))}
+          {lengthField(m.safeZ, 'small', draft.safeZ, (safeZ) => setDraft({ safeZ }))}
         </div>
         {tool === undefined ? null : (
           <div className={styles['buttons']}>
@@ -924,10 +963,27 @@ export function QuickCutsPanel(): React.JSX.Element {
               />
             </Field>
             <Tooltip content={m.suggest} line={runMessages.controlTips.suggest}>
-              <Button size="sm" disabled={busy || suggesting} onClick={() => void suggest()}>
+              <Button
+                size="sm"
+                disabled={busy || suggesting || machine === undefined}
+                {...(machine === undefined ? { 'aria-describedby': noMachineId } : {})}
+                onClick={() => void suggest()}
+              >
                 {m.suggest}
               </Button>
             </Tooltip>
+            {/* DF1497: no speeds without the machine's spindle limit */}
+            {machine === undefined ? (
+              <span className={styles['quickCutsFact']} data-no-machine="">
+                <StatusChip tone="neutral">{m.noMachine}</StatusChip>
+                <Info label={runMessages.about(m.suggest)} align="start">
+                  {runTip('quickCuts', m.info.noMachine)}
+                </Info>
+                <span id={noMachineId} hidden>
+                  {m.info.noMachine}
+                </span>
+              </span>
+            ) : null}
           </div>
         )}
       </div>
@@ -1094,46 +1150,83 @@ export function QuickCutsPanel(): React.JSX.Element {
   )
 }
 
+/** The unit a panel field counts in: what a bare number means and what the draft keeps. */
+const kindOf = (unit: UnitId) => UNITS[unit].kind
+
+/** A committed value as the draft keeps it: a plain number in the field's unit. */
+const plainNumber = (q: Quantity, unit: UnitId): string =>
+  String(Number((q.canonical / UNITS[unit].factor.toNumber()).toFixed(6)))
+
+/**
+ * A field of the panel: the quantity field of the inspectors, with its expressions and its adjust
+ * steps under the box (DF1475). Steps are live, typing commits on Enter or when the field is left.
+ */
 function NumberField({
   label,
+  unit,
+  stepKind,
   value,
   onChange,
-  disabled,
+  onInvalid,
+  disabled = false,
   placeholder,
   needed = false,
 }: {
   label: string
+  unit: UnitId
+  stepKind: StepKind
   value: string
   onChange: (v: string) => void
+  /** The field holds a text that does not read (the cut waits), or no longer does. */
+  onInvalid: (field: string, invalid: boolean) => void
   disabled?: boolean
   placeholder?: string
   /** An empty field is marked: the cut does not start without it. */
   needed?: boolean
 }): React.JSX.Element {
-  const empty = value.trim() === ''
-  const invalid = !empty && !Number.isFinite(Number(value))
+  const read = num(value)
+  // the inspectors keep what was typed ("10 + 20"); the draft keeps the number it stands for
+  const [typed, setTyped] = useState<{ readonly source: string; readonly plain: string }>()
+  const source = typed?.plain === value ? typed.source : value
+  const parsed = quantityFromSource(
+    source,
+    { kind: kindOf(unit), defaultUnit: unit },
+    NO_REFERENCES,
+  )
+  const quantity =
+    read !== undefined && !Number.isNaN(read) && parsed.isOk() ? parsed.unwrap() : undefined
+  // a field that goes away takes its bad text with it
+  const report = useRef(onInvalid)
+  useEffect(() => {
+    report.current = onInvalid
+  })
+  useEffect(() => () => report.current(label, false), [label])
   // DF228 RL6: its own container, so a field half a pane wide puts its label above the input
   // (Field's narrow-container rule) instead of squashing the input beside the label
   return (
     <div className={styles['quickCutsCell']}>
-      <Field
+      <QuantityInput
         label={label}
+        kind={kindOf(unit)}
+        defaultUnit={unit}
+        stepKind={stepKind}
+        stepKey={`quickCuts.${label}`}
+        value={quantity}
+        optional
+        readOnly={disabled}
+        {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
         messages={
-          invalid
-            ? [{ id: 'invalid', severity: 'error', text: m.invalid }]
-            : empty && needed
-              ? [{ id: 'unset', severity: 'error', text: m.unset }]
-              : []
+          needed && quantity === undefined
+            ? [{ id: 'unset', severity: 'error', text: m.unset }]
+            : []
         }
-      >
-        <FieldInput
-          inputMode="decimal"
-          value={value}
-          disabled={disabled}
-          {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </Field>
+        onInvalidChange={(invalid) => onInvalid(label, invalid)}
+        onCommit={(q) => {
+          const plain = q === undefined ? '' : plainNumber(q, unit)
+          setTyped(q === undefined ? undefined : { source: q.source, plain })
+          onChange(plain)
+        }}
+      />
     </div>
   )
 }

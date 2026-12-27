@@ -225,13 +225,15 @@ interface ControllerRead {
   readonly settings?: Readonly<Record<string, number>>
   /** DF174: `$I`'s version, user string and `[OPT:]`. */
   readonly controller?: BuildInfo
+  /** DF1481: the library machine the connection was opened with. */
+  readonly libraryMachineId?: string
 }
 
 /**
  * The open connection's `$$` and `$I` (`run.settings.check {}`), read once per connection and again
  * after each settings write (DF233: `RunStatus.settingsWrites`).
  */
-function useControllerRead(): ControllerRead | undefined {
+export function useControllerRead(): ControllerRead | undefined {
   const { bridge } = useShell()
   const open = useRun((s) => s.status.connection.state === 'open')
   const writes = useRun((s) => s.status.settingsWrites ?? 0)

@@ -57,6 +57,7 @@ const RUN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
   checkAlign: 'the Check alignment dialog',
   scratch: 'the Scratch outline dialog (its button sits in the Probing tab)',
   touchOff: 'the touch-off confirmation',
+  workPosition: 'the Set work position dialog',
   goTo: 'the Go to dialog (its gates feed reason chips and descriptions)',
   startAt: 'the pre-flight’s Start at section',
   preflight: 'the pre-flight dialogs (plan and file) and the all-cut offer in them',

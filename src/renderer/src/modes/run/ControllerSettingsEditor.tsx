@@ -4,7 +4,7 @@
 // rows' results; the prompt to update the library machine's mapped fields; Restore… and
 // Import… / Export… of a settings file. Refusals are short chips with their sentence in the (i).
 // Doc: docs/modes/run-grbl-settings.md#ui
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import type { ControllerSettingsBackupDTO } from '../../../../core/library/controller-settings'
 import type { ControllerSettingRow } from '../../../../core/run/grbl/settings-catalog'
@@ -40,6 +40,7 @@ import {
   type LibraryDiff,
   type PreviewChange,
 } from './LibraryDiffers'
+import { useRun, useRunStore, type SettingsProposal } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.machineSettings
@@ -177,6 +178,28 @@ export function ControllerSettingsEditor({
     setReason(why)
     setTexts(Object.fromEntries(loaded.map((c) => [c.n, settingNumber(c.value)])))
   }
+  // DF1481: the library machine's values from the connection's notice: pending changes as a file's
+  // or a backup's, then the usual confirmation (never a write of its own)
+  const store = useRunStore()
+  const proposal = useRun((s) => s.settingsProposal)
+  const itemId = item?.id
+  const [seen, setSeen] = useState<SettingsProposal | undefined>()
+  const arrived = proposal !== undefined && itemId !== undefined
+  if (arrived && proposal !== seen) {
+    setSeen(proposal)
+    if (proposal.machineId === itemId && !writing) {
+      load(proposal.changes, 'edit')
+      const next = pendingChanges(
+        Object.fromEntries(proposal.changes.map((c) => [c.n, settingNumber(c.value)])),
+        settings,
+      )
+      const valid = next.changes.length > 0 && Object.keys(next.issues).length === 0
+      if (valid && status.state === 'Idle' && status.job === undefined) setConfirm(true)
+    }
+  }
+  useEffect(() => {
+    if (arrived) store.getState().settingsProposalTaken()
+  }, [arrived, store])
   const discard = () => {
     setTexts({})
     setReason('edit')

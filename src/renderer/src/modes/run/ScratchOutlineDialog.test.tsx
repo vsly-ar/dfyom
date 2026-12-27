@@ -25,7 +25,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { runStoreOf } from './run-store'
+import { NO_PLAN, runStoreOf } from './run-store'
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = { travel: [800, 600, 100] as const, homingMask: 0, pullOff: 1, softLimits: true }
@@ -112,6 +112,7 @@ async function renderRun(opts: { zero?: boolean } = {}) {
   return {
     ...r,
     s,
+    bridge,
     setupId,
     nav,
     dock,
@@ -181,6 +182,51 @@ describe('Scratch outline dialog (SO4)', () => {
     expect((t.callsOf('run.quickCut.start')[0] as { cut: Cut }).cut).toEqual(lastCut(t))
     expect(await within(d).findByRole('button', { name: 'Scratch again' })).toBeVisible()
     expect(within(d).getByText('Done')).toBeVisible()
+  })
+
+  it('without a machine the feeds are the preset’s: the calculator is not asked (DF1497)', async () => {
+    const t = await renderRun()
+    await act(async () => {
+      expectOk(
+        await t.s.d.dispatch(
+          'library.machine.remove',
+          { id: t.s.machineId, confirm: true, revision: 1 },
+          { kind: 'ui', id: 'test' },
+        ),
+      )
+      t.bridge.emitLibraryChange({ kind: 'machine', id: t.s.machineId, change: 'removed' })
+    })
+    act(() => t.store().setState({ planId: NO_PLAN, machineId: undefined }))
+    await waitFor(() => expect(t.store().getState().machineId).toBeUndefined())
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    await t.user.click(within(dialog()).getByRole('combobox', { name: 'Tool' }))
+    await t.user.click((await screen.findAllByRole('option', { name: /flat/i }))[0]!)
+    expect(within(dialog()).getByRole('textbox', { name: 'Feed' })).not.toHaveValue('')
+    expect(t.callsOf('feedsSpeeds.suggest')).toHaveLength(0)
+  })
+
+  it('a plan without a machine: no suggestion, Scratch names the missing feeds, typed ones start it (DF1509)', async () => {
+    const t = await renderRun()
+    expect(t.s.plan(t.store().getState().planId!).machine).toBeUndefined()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const go = within(d).getByRole('button', { name: 'Scratch' })
+    const suggest = within(d).getByRole('button', { name: 'Suggest feeds' })
+    expect(suggest).toBeDisabled()
+    expect(suggest).toHaveAccessibleDescription(/spindle speed and feed limits/)
+    expect(within(d).getByText('No machine')).toBeVisible()
+    const fields = ['Spindle (rpm)', 'Feed', 'Plunge'].map((name) =>
+      within(d).getByRole('textbox', { name }),
+    )
+    // the tool's own preset still fills them
+    for (const field of fields) expect(field).not.toHaveValue('')
+    for (const field of fields) await t.user.clear(field)
+    expect(within(d).getByText('No feeds')).toBeVisible()
+    expect(go).toBeDisabled()
+    expect(go).toHaveAccessibleDescription('Enter the spindle speed, feed and plunge first.')
+    for (const [i, value] of ['12000', '500', '150'].entries()) await t.user.type(fields[i]!, value)
+    await waitFor(() => expect(go).toBeEnabled())
+    expect(t.callsOf('feedsSpeeds.suggest')).toHaveLength(0)
   })
 
   it('stays inside its width: the feeds on one row, footers that wrap beside Stop (DF632)', async () => {

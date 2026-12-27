@@ -362,6 +362,8 @@ export async function renderRun(
     settings?: (machineId: string) => Partial<AppSettings>
     /** DF363: the library machine's last serial port (app state, an earlier launch). */
     lastPort?: RememberedPort
+    /** DF1509: the plan's machine is only its own copy: the library no longer has it. */
+    ownMachine?: boolean
     /** DF655: the first setup's operations at 50000 rpm, above the machine's spindle. */
     spindleOver?: boolean
   } = {},
@@ -395,10 +397,12 @@ export async function renderRun(
   if (opts.cut !== undefined)
     await s.run('design.part.update', { partId: s.partId, alreadyCut: [...opts.cut] })
   const planId = await s.create(
-    opts.plate === undefined && opts.spindleOver !== true
+    opts.plate === undefined && opts.spindleOver !== true && opts.ownMachine !== true
       ? {}
       : { machineLibraryItemId: s.machineId },
   )
+  if (opts.ownMachine === true)
+    await s.run('library.machine.remove', { id: s.machineId, confirm: true, revision: 1 })
   if (opts.allCut === 'settledDesign')
     await s.run('plan.status.set', { planId, status: 'settledDesign' })
   if (opts.bottomTool === true)

@@ -124,6 +124,15 @@ describe('parseStatusReport', () => {
     expect(positions(parseStatusReport('<Idle|FS:0,0>')!, wco, false)).toBeUndefined()
   })
 
+  it('keeps a last digit that is off: 10 is not made of 9.999 (DF1478)', () => {
+    const p = positions(
+      parseStatusReport('<Idle|MPos:-190.001,-140.000,-34.493|WCO:-200.000,-150.000,-46.492>')!,
+      [0, 0, 0],
+      false,
+    )!
+    expect(p.wpos.map((v) => v.toFixed(3))).toEqual(['9.999', '10.000', '11.999'])
+  })
+
   it('reads every $10 report form and builds with more axes (DF87)', () => {
     const wco: [number, number, number] = [-100, -50, -20]
     const forms = [

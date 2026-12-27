@@ -123,7 +123,8 @@ export function suggestionToDTO(s: CuttingSuggestion): SuggestionResultDTO {
   }
 }
 
-function lockedInputs(l: z.output<typeof LockedSchema>): LockedInputs {
+/** The locked fields as the calculator's own names. */
+export function lockedInputs(l: z.output<typeof LockedSchema>): LockedInputs {
   return {
     ...(l.spindleSpeed === undefined ? {} : { n: l.spindleSpeed }),
     ...(l.feedRate === undefined ? {} : { vf: l.feedRate }),

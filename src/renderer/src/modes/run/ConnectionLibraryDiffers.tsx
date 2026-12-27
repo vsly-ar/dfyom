@@ -1,11 +1,16 @@
 // Hardening DF264: under an open serial connection, the connection's library machine against the
 // controller's `$$` (read again after every library change and settings write), with
-// "Update library machine" (LibraryDiffers.tsx). Doc: docs/modes/run-machine.md#library-machine-differs-df264
+// "Update library machine" (LibraryDiffers.tsx) and, the other way (DF1481), "Write to
+// controller…": it only hands the library's values to Machine settings, whose confirmation, backup
+// and read-back write them. Doc: docs/modes/run-machine.md#library-machine-differs-df264
 import { useEffect, useState } from 'react'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
+import type { MachineValuesDTO } from '../../../../core/library/machine.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { settingsFileText } from '../../../../core/run/grbl/settings-write'
+import { libraryMachineChanges, settingsFileText } from '../../../../core/run/grbl/settings-write'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { itemValues } from '../../library/form'
+import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import { ErrorMessage } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
@@ -16,8 +21,10 @@ import {
   type LibraryDiff,
   type PreviewChange,
 } from './LibraryDiffers'
-import { useControllerSettings } from './MachineSettingsGroup'
-import { useRun } from './run-store'
+import { useControllerRead } from './MachineSettingsGroup'
+import { useRun, useRunStore } from './run-store'
+
+const w = runMessages.machineSettings.write
 
 /**
  * Under an open serial connection: the connection's library machine against the controller's
@@ -33,7 +40,11 @@ export function ConnectionLibraryDiffers({
   const [writes, setWrites] = useState(0)
   const machines = useLibraryItems('machine', writes)
   const item = machines?.find((x) => x.id === machineKey) as LibraryItemDTO | undefined
-  const settings = useControllerSettings()
+  const controller = useControllerRead()
+  const settings = controller?.settings
+  const store = useRunStore()
+  const state = useRun((s) => s.status.state)
+  const job = useRun((s) => s.status.job)
   const serial = useRun((s) => s.status.connection.target === 'serial')
   // the diff of one comparison (machine revision and controller `$$`); another one hides it
   const [read, setRead] = useState<{ key: string; diff: LibraryDiff | undefined } | undefined>()
@@ -74,9 +85,27 @@ export function ConnectionLibraryDiffers({
       setWrites((n) => n + 1)
     } else setError(r.error)
   }
+  const changes =
+    settings === undefined
+      ? []
+      : libraryMachineChanges(settings, itemValues(item) as MachineValuesDTO)
+  const write = {
+    refusal:
+      controller?.libraryMachineId !== item.id
+        ? { label: w.otherMachine, info: w.otherMachineHint }
+        : state !== 'Idle' || job !== undefined
+          ? { label: w.notIdle, info: w.notIdleHint }
+          : undefined,
+    onWrite: () => store.getState().proposeSettings({ machineId: item.id, changes }),
+  }
   return (
     <>
-      <LibraryDiffersNotice diff={diff} busy={busy} onUpdate={() => void update()} />
+      <LibraryDiffersNotice
+        diff={diff}
+        busy={busy}
+        onUpdate={() => void update()}
+        write={changes.length === 0 ? undefined : write}
+      />
       {error === undefined ? null : <ErrorMessage error={error} />}
     </>
   )

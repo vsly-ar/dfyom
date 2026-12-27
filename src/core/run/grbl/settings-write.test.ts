@@ -1,6 +1,8 @@
 // Hardening DF233: GRBL settings writes – checks, warnings, order, the runner (on the emulator and
 // a scripted port), the settings file. Doc: docs/modes/run-grbl-settings.md
 import { describe, expect, it } from 'vitest'
+import type { MachineValuesDTO } from '../../library/machine.dto'
+import { len, machineValues } from '../../library/library.fixture'
 import { fail, Ok } from '../../../shared/result'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 
@@ -10,6 +12,7 @@ import { connected, drive, machine } from './sender.fixture'
 import { GRBL_SETTINGS } from './settings-catalog'
 import {
   checkSettingChanges,
+  libraryMachineChanges,
   orderChanges,
   settingsFileChanges,
   settingsFileText,
@@ -255,5 +258,29 @@ describe('settings file', () => {
     expect(read.unknown).toEqual([999])
     expect(read.same).toBe(1)
     expect(expectErr(settingsFileChanges('hello', CURRENT)).issues[0]?.rule).toBe('noSettings')
+  })
+})
+
+describe('libraryMachineChanges (DF1481)', () => {
+  const machine = (over: object = {}) => ({ ...machineValues(), ...over }) as MachineValuesDTO
+  // $130–$132 of the fixture's 800 mm travel, a controller calibrated and in laser mode
+  const now = { '20': 0, '23': 5, '32': 1, '110': 5000, '130': 304.3, '131': 800.0004 }
+
+  it('gives the values the machine sets and the controller has otherwise', () => {
+    // equal within GRBL's 3 decimals, laser mode and a Z that homes down: nothing
+    expect(libraryMachineChanges(now, machine())).toEqual([{ n: 130, value: 800 }])
+    const inch = machine({ travel: { ...machineValues().travel, x: len('304.30049') } })
+    expect(libraryMachineChanges(now, inch)).toEqual([])
+  })
+
+  it('writes soft limits and the homing corner only when the machine says them', () => {
+    const at = { '20': 0, '23': 3 }
+    expect(libraryMachineChanges(at, machine())).toEqual([])
+    expect(
+      libraryMachineChanges(at, machine({ softLimits: true, homingCorner: 'backRight' })),
+    ).toEqual([
+      { n: 20, value: 1 },
+      { n: 23, value: 0 },
+    ])
   })
 })

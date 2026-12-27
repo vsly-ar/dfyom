@@ -10,7 +10,7 @@ import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
-import { matchPort } from '../../../../core/run/host/reconnect'
+import { matchPort, sameKind } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
 import {
   stopResumePoint,
@@ -68,6 +68,7 @@ import type { Vec3 } from '../../../../core/toolpath/model'
 import { entryTo, pointerMoves } from '../../../../core/run/alignment'
 import { TOOL_OUT_TEXT } from '../../../../core/post/grbl/head-change'
 import { machineTopZ, type GoToStep } from '../../../../core/run/goto'
+import type { SettingChange } from '../../../../core/run/grbl/settings-write'
 import {
   arrived,
   contactItem,
@@ -315,35 +316,79 @@ function nextReveal(last: DockReveal | undefined): DockReveal {
   return { tab: 'gcode', seq: (last?.seq ?? 0) + 1 }
 }
 
-/** What a connection emulates or is checked against: the chosen plan, else the library machine. */
 /**
- * DF363: the port (and baud) to show: the window's own choice if its port is still there, else the
- * machine's last port when present, else the port shown before if still there, else the first USB
- * port. Without a scan yet only a remembered port's baud applies.
+ * DF1480: why the selected port may not be the machine's, shown under the port select: the same kind
+ * of adapter under another path, or several of that kind without serial numbers to tell them apart.
+ */
+export type PortNote = 'otherPath' | 'severalAlike'
+
+export interface PortChoice {
+  readonly portPath: string | undefined
+  readonly baud: number
+  /** The port chosen in the window, while it is there: a scan without it drops the choice. */
+  readonly chosenPort: string | undefined
+  readonly portNote: PortNote | undefined
+}
+
+/**
+ * DF363, DF1480: the port (and baud) to show: the window's own choice while its port is there, else
+ * the machine's last port. Without a serial number it is known by its path and kind (VID:PID); under
+ * another path only as the one adapter of that kind, with a note. A machine whose last port is not
+ * there gets no port (never another device in its place). A machine without memory: the port shown
+ * before if still there, else the first USB port, else none (a PC's built-in ports are never it).
+ * Without a scan yet nothing changes. Selecting never connects.
  */
 export function portChoice(s: {
   readonly ports: readonly SerialPortInfo[] | undefined
   readonly portPath: string | undefined
   readonly baud: number
   readonly rememberedPort: RememberedPort | undefined
-  readonly portChosen: boolean
-}): { portPath: string | undefined; baud: number } {
-  const ports = s.ports
-  if (ports === undefined) return { portPath: s.portPath, baud: s.baud }
-  const present = ports.some((p) => p.path === s.portPath)
-  if (s.portChosen && present) return { portPath: s.portPath, baud: s.baud }
-  const remembered = s.rememberedPort === undefined ? undefined : matchPort(ports, s.rememberedPort)
-  if (remembered !== undefined)
+  readonly chosenPort: string | undefined
+  readonly baudChosen: boolean
+}): PortChoice {
+  const { ports, rememberedPort: last } = s
+  if (ports === undefined)
     return {
-      portPath: remembered,
-      baud: s.portChosen ? s.baud : (s.rememberedPort?.baud ?? s.baud),
+      portPath: s.portPath,
+      baud: s.baud,
+      chosenPort: s.chosenPort,
+      portNote: undefined,
     }
-  return {
-    portPath: present ? s.portPath : (ports.find((p) => p.usb) ?? ports[0])?.path,
-    baud: s.baud,
-  }
+  const there = (path: string | undefined): boolean => ports.some((p) => p.path === path)
+  if (s.chosenPort !== undefined && there(s.chosenPort))
+    return {
+      portPath: s.chosenPort,
+      baud: s.baud,
+      chosenPort: s.chosenPort,
+      portNote: undefined,
+    }
+  const none = { chosenPort: undefined, portNote: undefined }
+  if (last === undefined)
+    return {
+      ...none,
+      portPath: there(s.portPath) ? s.portPath : ports.find((p) => p.usb)?.path,
+      baud: s.baud,
+    }
+  const baud = s.baudChosen ? s.baud : last.baud
+  // the ports that could be it, when nothing but the kind tells
+  const alike =
+    last.serialNumber !== undefined || last.vendorId === undefined || last.productId === undefined
+      ? []
+      : ports.filter((p) => p.usb && p.vendorId !== undefined && sameKind(p, last))
+  const own = matchPort(ports, last)
+  if (own !== undefined)
+    return {
+      ...none,
+      portPath: own,
+      baud,
+      portNote: alike.length > 1 ? 'severalAlike' : undefined,
+    }
+  return alike.length === 1
+    ? { ...none, portPath: alike[0]!.path, baud, portNote: 'otherPath' }
+    : { ...none, portPath: undefined, baud }
 }
 
+/** What a connection emulates or is checked against: the chosen plan, else the library machine. */
 function connectWhat(
   planId: string | undefined,
   machineId: string | undefined,
@@ -649,10 +694,22 @@ export interface GcodePanelState {
   readonly follow: boolean
 }
 
+/**
+ * DF1481: the library machine's values on their way to the controller settings editor, which shows
+ * its usual confirmation. Nothing is written from here (docs/modes/run-machine.md#library-machine-differs-df264).
+ */
+export interface SettingsProposal {
+  readonly machineId: string
+  readonly changes: readonly SettingChange[]
+}
+
 /** DF228 RL1: a user-initiated request to show a dock tab; `seq` makes each one new. */
 export interface DockReveal {
-  /** RL2: also the Simulation tab, the first time a simulation shows in a window. */
-  readonly tab: 'gcode' | 'simulation'
+  /**
+   * RL2: also the Simulation tab, the first time a simulation shows in a window; DF1481: also
+   * Machine settings, where the library's values are written.
+   */
+  readonly tab: 'gcode' | 'simulation' | 'machineSettings'
   readonly seq: number
 }
 
@@ -830,8 +887,12 @@ export interface RunState {
   readonly portMachine: string | undefined
   /** DF363: `portMachine`'s last serial port (app state), once read. */
   readonly rememberedPort: RememberedPort | undefined
-  /** DF363: the port or baud was chosen in this window for `portMachine`: it wins over memory. */
-  readonly portChosen: boolean
+  /** DF363: the port chosen in this window for `portMachine`: it wins over memory while it is there. */
+  readonly chosenPort: string | undefined
+  /** DF363: the baud was chosen in this window for `portMachine`: it wins over memory. */
+  readonly baudChosen: boolean
+  /** DF1480: the selected port may not be the machine's: say so under the select. */
+  readonly portNote: PortNote | undefined
   /** Last `run.ports.scan`; `undefined` = not scanned yet. */
   readonly ports: readonly SerialPortInfo[] | undefined
   /** The serial connection's settings check (`run.connection.open`), until it closes. */
@@ -938,6 +999,8 @@ export interface RunState {
    * start (docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour).
    */
   readonly dockReveal: DockReveal | undefined
+  /** DF1481: taken by the Machine settings tab at once; dropped when the connection closes. */
+  readonly settingsProposal: SettingsProposal | undefined
   /** DF228 RL2: whether this window's dock showed the Simulation tab once (`revealSimulationTab`). */
   readonly simulationTabShown: boolean
   /**
@@ -1305,6 +1368,11 @@ export interface RunState {
   jogHoldStart(axis: Axis, sign: 1 | -1, feed: number): Promise<void>
   jogHoldEnd(): void
   setWorkZero(axes: readonly Axis[]): Promise<void>
+  /**
+   * DF1476: the work position of the given axes where the spindle stands (mm): the "=0" with a
+   * value; nothing moves. False when it was refused (the banner has why).
+   */
+  setWorkPosition(at: Readonly<Partial<Record<Axis, number>>>): Promise<boolean>
   /** Z touch plate (`run.machine.probeZ`, M4): a job; a miss shows in the alarm panel. */
   probeZ(plateThickness: number): Promise<void>
   /**
@@ -1320,7 +1388,12 @@ export interface RunState {
    * armed (used up here).
    */
   moveTo(
-    moves: readonly { readonly to: readonly [number, number, number]; readonly feed: number }[],
+    moves: readonly {
+      readonly to: readonly [number, number, number]
+      /** DF1479: command only these axes; the others stay where they are. */
+      readonly axes?: readonly Axis[]
+      readonly feed: number
+    }[],
     opts?: { readonly anyway?: boolean },
   ): Promise<boolean>
   /** DF78 alignment step: `run.align.goto` (the pointer to `zero`, a point, `next`, `previous`). */
@@ -1337,6 +1410,10 @@ export interface RunState {
   /** "Zero on this point": G54 X/Y so the current position gets these work coordinates. */
   setWorkZeroAt(x: number, y: number): Promise<void>
   setXyZeroOpen(open: boolean): void
+  /** DF1481: shows the Machine settings tab with these changes and its confirmation. */
+  proposeSettings(proposal: SettingsProposal): void
+  /** DF1481: the editor took the proposal. */
+  settingsProposalTaken(): void
   /**
    * DF228 RL2: the first simulation with a stock in this window shows the dock's Simulation tab
    * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
@@ -1922,7 +1999,9 @@ export function createRunStore(
       baud: DEFAULT_BAUD,
       portMachine: undefined,
       rememberedPort: undefined,
-      portChosen: false,
+      chosenPort: undefined,
+      baudChosen: false,
+      portNote: undefined,
       ports: undefined,
       settingsCheck: undefined,
       jogStep: undefined,
@@ -2000,6 +2079,7 @@ export function createRunStore(
       probeJobId: undefined,
       gcode: { follow: true },
       dockReveal: undefined,
+      settingsProposal: undefined,
       simulationTabShown: false,
       simFindingsReveal: 0,
       program: undefined,
@@ -2164,8 +2244,8 @@ export function createRunStore(
         // choosing the serial port lists the ports again (one plugged in meanwhile shows)
         if (connectTo === 'serial') void get().scanPorts()
       },
-      setPort: (portPath) => set({ portPath, portChosen: true }),
-      setBaud: (baud) => set({ baud, portChosen: true }),
+      setPort: (portPath) => set({ portPath, chosenPort: portPath, portNote: undefined }),
+      setBaud: (baud) => set({ baud, baudChosen: true }),
       async scanPorts() {
         const r = await call('run.ports.scan')
         if (!r.ok) return
@@ -2174,7 +2254,13 @@ export function createRunStore(
       },
       async followPortMachine(machineId) {
         if (machineId === get().portMachine) return
-        set({ portMachine: machineId, rememberedPort: undefined, portChosen: false })
+        set({
+          portMachine: machineId,
+          rememberedPort: undefined,
+          chosenPort: undefined,
+          baudChosen: false,
+          portNote: undefined,
+        })
         if (machineId === undefined) return
         const remembered = (await bridge.run.lastPort(machineId)) ?? undefined
         if (get().portMachine !== machineId) return
@@ -2516,6 +2602,12 @@ export function createRunStore(
       closeFailure: () => set({ failureOpen: false }),
       setCutMarks: (cutMarks) => set({ cutMarks }),
       clearActionError: () => set({ actionError: undefined }),
+      proposeSettings: (settingsProposal) =>
+        set((s) => ({
+          settingsProposal,
+          dockReveal: { tab: 'machineSettings', seq: (s.dockReveal?.seq ?? 0) + 1 },
+        })),
+      settingsProposalTaken: () => set({ settingsProposal: undefined }),
 
       async connect() {
         const { planId, machineId, connectTo, portPath, baud } = get()
@@ -2544,7 +2636,8 @@ export function createRunStore(
           ...(info?.vendorId === undefined ? {} : { vendorId: info.vendorId }),
           ...(info?.productId === undefined ? {} : { productId: info.productId }),
         }
-        set({ rememberedPort: port })
+        // DF1480: connected, the memory takes over from the choice (it knows the device's kind too)
+        set({ rememberedPort: port, chosenPort: undefined, portNote: undefined })
         void bridge.run.rememberPort(machine, port)
       },
       disconnect: async () => void (await call('run.connection.close')),
@@ -2649,6 +2742,15 @@ export function createRunStore(
       async setWorkZero(axes) {
         zeroSet(await call('run.workZero.set', { axes: [...axes] }), axes)
       },
+      async setWorkPosition(at) {
+        const axes = AXES.filter((a) => at[a] !== undefined)
+        if (axes.length === 0) return false
+        // an axis not named is not sent: its value here says nothing
+        const values = AXES.map((a) => at[a] ?? 0)
+        const r = await call('run.workZero.set', { axes, values })
+        zeroSet(r, axes)
+        return r.ok
+      },
       spindle: async (on, rpm) =>
         void (await call('run.machine.spindle', on ? { on, rpm } : { on: false })),
       probeZ: (plateThickness) =>
@@ -2662,10 +2764,14 @@ export function createRunStore(
         )
           return false
         const epoch = moveEpoch
-        for (const { to, feed } of moves) {
+        for (const { to, axes, feed } of moves) {
           // stopped, or the run went on, between two steps: the rest is never sent
           if (moveEpoch !== epoch) return false
-          const r = await call('run.machine.jog', { to: [...to], feed })
+          const r = await call('run.machine.jog', {
+            to: [...to],
+            ...(axes === undefined ? {} : { axes: [...axes] }),
+            feed,
+          })
           if (!r.ok) return false
           queued = { end: [to[0], to[1], to[2]], sentAt: Date.now() }
           // DF1230: a new place, a new point
@@ -3607,6 +3713,8 @@ export function createRunStore(
     if (rewritten && status.settingsWrites !== undefined) void recheckSettings()
     onJogStatus(status)
     laserAimOnStatus(status)
+    if (status.connection.state !== 'open' && store.getState().settingsProposal !== undefined)
+      store.setState({ settingsProposal: undefined })
     // a closed connection ends the setup sequence (the stock is no longer on a known machine)
     if (status.connection.state === 'closed' && store.getState().settingsCheck !== undefined)
       store.setState({ settingsCheck: undefined })

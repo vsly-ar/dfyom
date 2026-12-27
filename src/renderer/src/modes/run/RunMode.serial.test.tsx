@@ -293,6 +293,77 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await waitFor(() => expect(t.nav().querySelector('[data-library-differs]')).toBeNull())
   })
 
+  /** Connected with the controller's $$ of a calibration: travel and soft limits differ. */
+  async function differing(libraryMachineId?: string) {
+    const t = await renderRun({ plate: '10' })
+    scriptSerial(t, true)
+    t.bridge.handle('run.settings.check', () =>
+      ok({
+        settings: { '20': 0, '21': 0, '22': 1, '130': 304.3, '131': 201.741, '132': 100 },
+        libraryMachineId: libraryMachineId ?? t.s.machineId,
+      }),
+    )
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    const button = await nav.findByRole('button', { name: 'Write to controller…' })
+    return { ...t, button }
+  }
+
+  it('DF1481: the library’s values go to the controller through the settings write only', async () => {
+    const t = await differing()
+    // in Alarm after the connect: it waits
+    expect(t.button).toBeDisabled()
+    expect(within(t.nav()).getByText('Not idle')).toBeInTheDocument()
+    act(() => t.machine.push({ state: 'Idle' }))
+    await waitFor(() => expect(t.button).toBeEnabled())
+    t.bridge.handle('run.settings.write', () =>
+      ok({
+        results: [
+          { n: 130, from: 304.3, to: 800, status: 'written', readBack: 800 },
+          { n: 131, from: 201.741, to: 800, status: 'error', error: { code: 3, message: 'no' } },
+        ],
+        warnings: [],
+      }),
+    )
+    await t.user.click(t.button)
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Write 2 settings to the controller?',
+    })
+    // old → new; the soft limits the machine leaves unset are DFYOM's default, not written
+    expect(confirm).toHaveTextContent('$130 X max travel 304.3 → 800 mm')
+    expect(confirm).toHaveTextContent('$131 Y max travel 201.741 → 800 mm')
+    expect(confirm).not.toHaveTextContent('$20')
+    expect(confirm).toHaveTextContent('saved as a backup on')
+    expect(t.callsOf('run.settings.write')).toHaveLength(0)
+    // Cancel sends nothing and leaves them pending
+    await t.user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+    expect(t.callsOf('run.settings.write')).toHaveLength(0)
+    expect(await screen.findByText('2 pending')).toBeInTheDocument()
+    // again, and confirmed; a part that failed is said
+    await t.user.click(t.button)
+    const again = await screen.findByRole('alertdialog')
+    await t.user.click(within(again).getByRole('button', { name: 'Write 2 settings' }))
+    expect(await screen.findByText('1 written · 1 failed')).toBeInTheDocument()
+    expect(t.callsOf('run.settings.write')).toEqual([
+      {
+        changes: [
+          { n: 130, value: 800 },
+          { n: 131, value: 800 },
+        ],
+        reason: 'edit',
+      },
+    ])
+  })
+
+  it('DF1481: the values of another machine than the connected one are not offered', async () => {
+    const t = await differing('another')
+    act(() => t.machine.push({ state: 'Idle' }))
+    expect(await within(t.nav()).findByText('Another machine')).toBeInTheDocument()
+    expect(t.button).toBeDisabled()
+  })
+
   it('DF363: preselects the machine’s last port and baud when present; a connect remembers them', async () => {
     const other = '/dev/tty.Bluetooth-Incoming-Port'
     const t = await renderRun({ plate: '10', lastPort: { path: other, baud: 57_600 } })
@@ -319,6 +390,34 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
         vendorId: '2341',
       }),
     )
+  })
+
+  it('DF1480: the last port is selected again after Refresh; another path is marked', async () => {
+    const ch340 = (path: string) => ({ path, vendorId: '1a86', productId: '7523', usb: true })
+    const built = { path: '/dev/ttyS0', usb: false }
+    const t = await renderRun({
+      plate: '10',
+      lastPort: { path: '/dev/ttyUSB0', baud: 115_200, vendorId: '1a86', productId: '7523' },
+    })
+    let ports: object[] = [built]
+    t.bridge.handle('run.ports.scan', () => ok({ ports }))
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    const select = nav.getByRole('combobox', { name: 'Serial port' })
+    // not there: nothing is selected in its place, and the select names what is missing
+    await waitFor(() => expect(select).toHaveTextContent('ttyUSB0 not found'))
+    expect(nav.getByRole('button', { name: 'Connect' })).toBeDisabled()
+    ports = [ch340('/dev/ttyUSB0'), built]
+    await t.user.click(nav.getByRole('button', { name: 'Refresh ports' }))
+    await waitFor(() => expect(select).toHaveTextContent('/dev/ttyUSB0'))
+    expect(nav.queryByText('Other port than last time')).toBeNull()
+    ports = [ch340('/dev/ttyUSB1'), built]
+    await t.user.click(nav.getByRole('button', { name: 'Refresh ports' }))
+    await waitFor(() => expect(select).toHaveTextContent('/dev/ttyUSB1'))
+    expect(select).toHaveAccessibleDescription('Other port than last time')
+    // selecting never connects
+    expect(t.callsOf('run.connection.open')).toEqual([])
+    await expectNoAxeViolations(t.container)
   })
 
   it('picks a USB port, connects, warns about differing settings and confirms the first Home', async () => {

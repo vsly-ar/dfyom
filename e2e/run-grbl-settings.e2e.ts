@@ -196,6 +196,31 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore… 
       ['edit', original],
     ])
 
+    // DF1481: the connection's notice writes the library's value the same way: the tab, the
+    // confirmation, the read-back; then nothing differs
+    await dock.getByRole('tab', { name: 'Probing' }).click()
+    const connection = navigator.locator('[data-library-differs]')
+    await expect(connection).toContainText(`Max rate X ($110): 4321 mm/min → ${before} mm/min`)
+    const toController = connection.getByRole('button', { name: 'Write to controller…' })
+    // in Alarm until homed
+    await expect(toController).toBeDisabled()
+    await capture(page, 'library-differs', 'df1481')
+    await navigator.getByRole('button', { name: 'Home', exact: true }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Home the machine?' })
+      .getByRole('button', { name: 'Home' })
+      .click()
+    await expect(toController).toBeEnabled({ timeout: 60_000 })
+    await toController.click()
+    const library = page.getByRole('alertdialog', { name: 'Write 6 settings to the controller?' })
+    await expect(library).toContainText(`$110 X max rate ${before} → 4321 mm/min`)
+    await expect(library).toContainText('backup on Router')
+    await capture(page, 'confirm', 'df1481')
+    await library.getByRole('button', { name: 'Write 6 settings' }).click()
+    await expect(panel.getByText('6 written')).toBeVisible()
+    await expect(connection).toHaveCount(0)
+    await expect(x).toHaveValue('4321')
+
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])
