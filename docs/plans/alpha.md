@@ -51,10 +51,10 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 ## Stage 2 · Worth having in DFYSM
 
 - Run: hard limit text (UXR6), reason for a disabled Start (UXR8), continue after a restart (UXR12), Home visible (UXR7, DF922), quick-cut feeds (UXR13), pre-flight facts (SF8, SF9): **built 2026-12-26**, not tried on a real machine.
-- Plan: depth beyond the Z travel shown before export (UXP2); export returns the plan's warnings (SF5, AI10); roughing counted in an operation's time (AI3); stickout against the module check (SF7).
+- Plan: depth beyond the Z travel shown before export (UXP2); export returns the plan's warnings (SF5, AI10); roughing counted in an operation's time (AI3); stickout against the module check (SF7): **built 2026-12-26**.
 - Design: thin parts can be recreated (UXD-02); engraved 6, 8, 9 (TP2); empty pattern, pattern off the edge (FT5, FT4); refused Add (UXD-13); Edit plane (UXD-09): **built 2026-12-26**.
-- Slopes: shallow clearing (SL7), strip at the top edge (SL6), messages (SL11, SL12).
-- Speed and trust: pattern generation (PF1); late Feed hold and Stop in large jobs (PF4, DF906: **built 2026-12-26**); Compare never reports a match for a model it could not measure (PF9: **built 2026-12-26**).
+- Slopes: shallow clearing (SL7), strip at the top edge (SL6), messages (SL11, SL12): **built 2026-12-26**.
+- Speed and trust: pattern generation (PF1: **built 2026-12-26**); late Feed hold and Stop in large jobs (PF4, DF906: **built 2026-12-26**); Compare never reports a match for a model it could not measure (PF9: **built 2026-12-26**).
 - Whole app: unsaved work after a crash (QL1, QL9); the view stays when changing modes (QL2: **built 2026-12-26**, [how](../conventions/ui.md#mode-switching)).
 
 If this stage drags on, DFYSM is frozen without its rest.
