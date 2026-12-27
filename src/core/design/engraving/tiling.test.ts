@@ -12,7 +12,9 @@ import { ClipBoundary } from '../../geometry/2d/clip-lines'
 import { elementPointAt } from '../../geometry/2d/measure'
 import { elementLength, regionLoops, type Element } from '../../geometry/2d/model'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
+import { evaluatePart } from '../../geometry/evaluate'
 import { lineChains } from '../../geometry/line'
+import { loadManifold } from '../../geometry/manifold'
 import type { LineGeometry } from '../../geometry/model'
 import { designSetup, type DesignSetup } from '../design.fixture'
 import { partGeometryInput } from '../load'
@@ -175,6 +177,69 @@ describe('tiles on a lattice (E4)', () => {
     // 24 distinct edges of 10 mm
     expect(r.facts.length).toBeCloseTo(240, 6)
     expect(lineChains(lineOf(s)).coincident).toBe(0)
+  })
+
+  it.each([
+    [
+      'level',
+      [
+        ['0', '0'],
+        ['4', '0'],
+      ],
+      'square',
+    ],
+    [
+      'upright',
+      [
+        ['0', '0'],
+        ['0', '4'],
+      ],
+      'square',
+    ],
+    [
+      'upright',
+      [
+        ['0', '0'],
+        ['0', '4'],
+      ],
+      'polar',
+    ],
+  ])('a motif of one %s line is a tile (FT5): %s, %s', async (_, points, lattice) => {
+    const s = await setup(LID)
+    const { shapeId } = (await s.run('design.shape.add', {
+      partId: s.partId,
+      items: [
+        {
+          kind: 'path',
+          op: 'add',
+          closed: false,
+          start: points[0],
+          segments: [{ kind: 'line', to: points[1] }],
+        },
+      ],
+    })) as { shapeId: string }
+    const out = await add(s, {
+      motif: { shapeIds: [shapeId] },
+      layout: { lattice, spacing: { gap: '6' } },
+      depth: '0.3',
+    })
+    expect(out.tiles).toBeGreaterThan(50)
+    expect(out.warnings.map((w) => w.code)).not.toContain('dfm.engravingEmpty')
+  })
+
+  it('a pattern none of whose lines fits cuts nothing; the part is evaluated (FT5)', async () => {
+    const s = await setup(LID)
+    const out = await add(s, {
+      motif: { preset: 'crosshatch' },
+      fit: 'whole',
+      margin: '49.9',
+      depth: '0.4',
+    })
+    expect(out.warnings.map((w) => w.code)).toContain('dfm.engravingEmpty')
+    const kernel = expectOk(await loadManifold())
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    const e = expectOk(kernel.withSolids((k) => evaluatePart(input, k, undefined, region2d)))
+    expect(e.volume).toBeCloseTo(150 * 100 * 6, 3)
   })
 
   it('whole keeps only tiles inside; clip cuts the lines at the area', async () => {

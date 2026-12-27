@@ -791,7 +791,8 @@ function tiled(
   const a0 = area.box
   const none = (): AppResult<ResolvedEngraving> =>
     Ok({ lines: [], facts: factsOf([], w, a0, 0, 0) })
-  if (a0 === undefined || !(w > 0 && h > 0)) return none()
+  // one level or upright line is a tile too (FT5)
+  if (a0 === undefined || !(w > 0 || h > 0)) return none()
   let pa: number
   let pb: number
   if ('gap' in layout.spacing) {

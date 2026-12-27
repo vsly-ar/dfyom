@@ -458,7 +458,8 @@ function composeOnce(
     const r = key === undefined ? fresh() : cache!.solids(key, fresh, region2d)
     if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE, { operation: op.id }))
     // a chamfer whose sides or outline are gone cuts nothing (the design's `dfm.edgeBreakStale`)
-    if (op.kind === 'chamfer' && r.unwrap().removal.length === 0) continue
+    // and a Line without lines (an engraved pattern none of whose lines fits) neither (FT5)
+    if ((op.kind === 'chamfer' || op.kind === 'line') && r.unwrap().removal.length === 0) continue
     // DF631: a build through a 2D-library trap keys no kept solid either
     if (key !== undefined && keepable(region2d, before)) keys.set(r.unwrap(), key)
     ops.push(limited(r.unwrap()))

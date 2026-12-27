@@ -167,6 +167,7 @@ Cells are clipped at the stock edge, and the planner then looks for a tool that 
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
 If no line fits the area, the app shows a mild warning and the part's geometry fails. A motif of one straight horizontal or vertical line always ends this way. Treat an empty pattern as nothing to cut, and accept boxes without width. `src/core/design/engraving/resolve.ts` · 09
+Done 2026-12-26 ([findings](../../modes/engraved-patterns.md#implementation-e1)).
 
 ### FT1 · A rounded pocket floor needs a bull nose of exactly that radius
 
