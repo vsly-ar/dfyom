@@ -142,6 +142,10 @@ User, 2026-12-27 (polish, not urgent): a Markdown note on each, shown under the 
 
 User, 2026-12-27: a few languages for the alpha release, since its users will come from different countries; Spanish and German first (decided), more after the release, also by contributors. Settings › Language, from the system by default, English for what is missing; plain files with a check for missing and outdated texts and a guide for contributors; the interface, warnings and errors first, near the end of the alpha when the texts stop changing; help articles (about 79,000 words) in English until translated one by one; a list of CNC terms per language; "beta" until a native speaker who knows CNC has checked it. gCode, files and commands stay the same. A decimal comma must never be misread. Base: [ui.md](../../conventions/ui.md#internationalization).
 
+### DF1536
+
+Found with DFYSM, 2026-12-27: each app keeps its own record of the [tool in the spindle](../../modes/run.md#the-tool-in-the-spindle-hardening-df712). After a tool change in one, the other still takes its old tool as in, so the same job there does not wait at its first tool and cuts with the wrong one. Fix: a record counts only while no other copy of the app has used that machine since, e.g. each app writes the time of its last connection to a machine to a place both read; a doubt means "not known", so the run waits. Until then: tick "Wait at the tool first". Also to DFYSM.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

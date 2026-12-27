@@ -89,6 +89,7 @@ Files break here, once.
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
 - **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27** (left: DF1501 for drilling); then PF6, PF7, PF10. The release notes name the comfortable size.
 - **App and libraries, wishes of 2026-12-27:** sidebar sizes (DF1525), start screen (DF1526), Close project (DF1527), Settings dialog (DF1528), library grouping (DF1529, DF1530), variables dialog (DF1534). No file changes, so they also go to DFYSM.
+- **Two apps, one machine:** a tool changed in one is unknown to the other (DF1536), first of this stage.
 - **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
 - **If there is room:** the other rows with gate `alpha`.
 

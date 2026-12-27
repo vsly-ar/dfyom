@@ -455,6 +455,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1535](backlog/app.md#df1535) · S3 · App · alpha 6 · The app speaks English only
 
+- [DF1536](backlog/app.md#df1536) · S2 · App · alpha 5 · A tool changed in DFYSM is not known in DFYOM, and the other way round
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
