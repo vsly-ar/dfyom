@@ -329,10 +329,12 @@ describe('app hotkeys (DF677)', () => {
       expect(before).toBeDefined()
       await t.user.keyboard('{Alt>}1{/Alt}')
       expect(chosen()).not.toBe(before)
-      const calls = t.bridge.calls.length
+      // the run job's progress poll goes on by itself
+      const calls = () => t.bridge.calls.filter((c) => c.name !== 'job.get').length
+      const sent = calls()
       await t.user.keyboard('{Alt>}zxtr{/Alt}')
       await settle()
-      expect(t.bridge.calls.length).toBe(calls)
+      expect(calls()).toBe(sent)
       expect(screen.getAllByRole('dialog')).toHaveLength(1)
     })
 
