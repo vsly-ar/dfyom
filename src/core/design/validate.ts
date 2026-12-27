@@ -1125,8 +1125,12 @@ export function operationIssues(
         op.owner.isNone() &&
         (edge?.kind === 'pocket' || edge?.kind === 'profile')
       ) {
+        // a piece's chamfer counts the loops of the whole edge, not of its clipped part (E2)
+        const whole = op.sourceEdge.isSome()
+          ? { id: op.id, shape: op.sourceEdge.unwrap().shape }
+          : edge
         const count =
-          edge.kind === 'profile' && edge.side === 'outside' ? 1 : factsOf(edge, shapeFacts).loops
+          edge.kind === 'profile' && edge.side === 'outside' ? 1 : factsOf(whole, shapeFacts).loops
         const loops = op.loops.unwrap()
         if (count !== undefined)
           c.check(

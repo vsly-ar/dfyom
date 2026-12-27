@@ -280,3 +280,46 @@ describe('Detach (4d)', () => {
     expect(e.issues.map((i) => i.rule)).toEqual(['pieceOnly'])
   })
 })
+
+describe('a layer joint across a split line', () => {
+  it('each piece keeps the bevels of the whole ridge, valid on its blank', async () => {
+    const s = await designSetup({
+      stock: {
+        name: 'Plate',
+        shape: 'block',
+        length: '60',
+        width: '50',
+        thickness: '12',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+      services: { region2d },
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['30', '25'],
+        length: '40',
+        width: '30',
+        cornerRadius: '4',
+      },
+      slotWidth: '6',
+      tabs: { count: '2', width: '5', thickness: '3' },
+    })
+    await s.run('design.joint.set', { partId: s.partId, outline: 'profile1' })
+    await split(s, { lines: [{ axis: 'x', at: '30' }] })
+    // the bevels follow the uncut steps, so each piece has those shapes too
+    await s.run('project.apply', {})
+    expect(pieces(s)).toHaveLength(2)
+    for (const p of pieces(s)) {
+      expect(p.shapes!.map((x) => x.id)).toEqual(
+        expect.arrayContaining(['joint1_outerStep', 'joint1_innerStep']),
+      )
+      expect(p.operations.find((o) => o.id === 'joint1_outerBevel')).toMatchObject({
+        loops: [1],
+        sourceEdge: { shape: { shapeId: 'joint1_outerStep' } },
+      })
+    }
+    valid(s)
+  })
+})
