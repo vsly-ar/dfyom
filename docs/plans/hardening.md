@@ -115,6 +115,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1524](backlog/design.md#df1524) · S4 · Design · later · DXF import does not report overlaps that become a hole
 
+- [DF1532](backlog/design.md#df1532) · S3 · Design · alpha 4 · Stock can only be a rectangular block
+
+- [DF1534](backlog/design.md#df1534) · S4 · Design · alpha 5 · Variables: names as labels, a dialog to add and edit
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -432,6 +436,24 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1512](backlog/app.md#df1512) · S3 · App · alpha 5 · An agent's change of an operation takes 3.6 s in the main process at 41 copies
 
 - [DF1521](backlog/app.md#df1521) · S3 · App · later · tools/list is almost at its size budget
+
+- [DF1525](backlog/app.md#df1525) · S3 · App · alpha 5 · Sidebar sizes seem to reset at every launch
+
+- [DF1526](backlog/app.md#df1526) · S3 · App · alpha 5 · Discarding unsaved work on the start screen opens that project
+
+- [DF1527](backlog/app.md#df1527) · S4 · App · alpha 5 · No way to close a project
+
+- [DF1528](backlog/app.md#df1528) · S3 · App · alpha 5 · The Settings dialog needs a design pass
+
+- [DF1529](backlog/app.md#df1529) · S4 · App · alpha 5 · Tool library: grouping and a Shank diameter column
+
+- [DF1530](backlog/app.md#df1530) · S4 · App · alpha 5 · Stock library: grouping and suggested names
+
+- [DF1531](backlog/app.md#df1531) · S4 · App · alpha 4 · Stock has no form (sheet, plate, bar, strip)
+
+- [DF1533](backlog/app.md#df1533) · S3 · App · alpha 4 · Notes on operations, features, passes and setups
+
+- [DF1535](backlog/app.md#df1535) · S3 · App · alpha 6 · The app speaks English only
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

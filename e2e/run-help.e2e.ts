@@ -72,7 +72,9 @@ test('HL4: a Run control tooltip is name + line; a Run (i) More › opens its ar
   await setX.hover()
   const control = page.locator('[data-control][data-state][data-side]', { hasText: 'Set X zero' })
   await expect(control).toBeVisible()
-  await expect(control).toHaveText('Set X zeroWork X 0 here (G54) · nothing moves')
+  // DF1518: with its key
+  const key = process.platform === 'darwin' ? '⌥⇧X' : 'Alt+Shift+X'
+  await expect(control).toHaveText(`Set X zero${key}Work X 0 here (G54) · nothing moves`)
   await shoot(page, 'hl4-run-control-tip')
   await page.mouse.move(640, 790)
   await expect(control).toHaveCount(0)

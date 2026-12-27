@@ -78,6 +78,8 @@ Files break here, once.
 5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason.
 6. If time is left, in this order: one word for chamfer (F4), one way to name a face (G3, G4), shorter replies (G7, AI14), other names (F3, F5, F6, G5), DF693, formulas for clone count and scale (E4, FT6, UXD-04).
 
+7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box, by proposal (DF1532).
+
 **Done when:** programs of the fixed set of projects equal DFYSM's, or each difference has a named reason.
 
 ## Stage 5 · Polish
@@ -86,6 +88,7 @@ Files break here, once.
 - **Run, wishes of 2026-12-26:** library values written to the machine (DF1481), last port selected (DF1480), work zero edited in place (DF1476), empty field in Go to (DF1479), positions off by 0.001 explained (DF1478), adjustments in Quick cuts (DF1475), hotkeys that never move the machine (DF1477): **built 2026-12-27**, not tried on a real machine. Second round: keys for the jog steps, jog feed and axis zeros (DF1518), orange set zero buttons (DF1519), a held jog ends when the window hangs (DF1514): **built 2026-12-27**. Left: a limit for a jog held by key (DF1513), the main process dying in a held jog (DF1517).
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
 - **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27** (left: DF1501 for drilling); then PF6, PF7, PF10. The release notes name the comfortable size.
+- **App and libraries, wishes of 2026-12-27:** sidebar sizes (DF1525), start screen (DF1526), Close project (DF1527), Settings dialog (DF1528), library grouping (DF1529, DF1530), variables dialog (DF1534). No file changes, so they also go to DFYSM.
 - **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
 - **If there is room:** the other rows with gate `alpha`.
 
@@ -94,7 +97,8 @@ Files break here, once.
 1. Migration steps connected and proven with one trivial step on real files (A3, EX3).
 2. Real-machine checks: skip and resume (DF226), one two-sided part, one part recreated from a model.
 3. Black-box walks by agents that have not read the plans.
-4. Rules switched in CLAUDE.md: migrations on, version only at a release. Tag v0.7.0.
+4. Spanish and German, once the texts no longer change (DF1535).
+5. Rules switched in CLAUDE.md: migrations on, version only at a release. Tag v0.7.0.
 
 ## Stage 7 · Public download
 
