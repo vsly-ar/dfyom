@@ -23,6 +23,31 @@ describe('Tooltip', () => {
     )
   })
 
+  it('DF1542: the focus a dialog opens with shows no tip; Tab and hovering do', async () => {
+    const { user } = renderUi(
+      <Dialog title="Add variable" defaultOpen>
+        <Tooltip content="A letter first">
+          <input aria-label="Name" />
+        </Tooltip>
+        <Tooltip content="A number or a formula">
+          <input aria-label="Value" />
+        </Tooltip>
+      </Dialog>,
+    )
+    const name = screen.getByRole('textbox', { name: 'Name' })
+    await waitFor(() => expect(name).toHaveFocus())
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await user.hover(name)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A letter first')
+    await user.hover(screen.getByRole('heading', { name: 'Add variable' }))
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await user.tab()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A number or a formula')
+    await user.tab({ shift: true })
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('A letter first'))
+  })
+
   it('opens on hover only after --delay-tooltip (450 ms)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

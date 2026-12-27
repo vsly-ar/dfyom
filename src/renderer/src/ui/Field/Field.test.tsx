@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Checkbox } from '../Checkbox/Checkbox'
+import { Dialog } from '../Dialog/Dialog'
 import { FieldIcon } from '../icons/field/FieldIcon'
 import { Field, type FieldMessage } from './Field'
 import { FieldInput } from './FieldInput'
@@ -370,6 +371,27 @@ describe('Field: (i) info tip and provenance tag', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(INFO)
     await user.keyboard('4')
     await waitFor(() => expect(tip()).toBeNull())
+  })
+
+  it('DF1542: no tip for the focus a dialog opens with; Tab there and back opens it', async () => {
+    const { user } = renderUi(
+      <Dialog title="Edit variable" defaultOpen>
+        <Field label="Name" info={INFO}>
+          <FieldInput autoFocus defaultValue="gap" />
+        </Field>
+        <Field label="Value">
+          <FieldInput defaultValue="3" />
+        </Field>
+      </Dialog>,
+    )
+    const name = screen.getByRole('textbox', { name: 'Name' })
+    await waitFor(() => expect(name).toHaveFocus())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(tip()).toBeNull()
+    await user.tab()
+    await user.tab({ shift: true })
+    expect(name).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(INFO)
   })
 
   it('a press on (i) neither focuses the control nor is a Tab stop', async () => {
