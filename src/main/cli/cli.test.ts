@@ -11,6 +11,7 @@ import { afterAll, describe, expect, inject, it } from 'vitest'
 import { testStock } from '../../core/design/design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from '../../core/design/enclosure-sections.testing'
 import { ENCLOSURE_STL } from '../../core/design/stl.testing'
+import { CODE_PRIMER } from '../../core/agent/primer'
 import { fixtureFontBytes } from '../../core/text/font.fixture'
 import { APP_ID, APP_NAME } from '../../shared/identity'
 import { tempDir } from '../host/host.fixture'
@@ -438,6 +439,14 @@ throw new Error('boom')`
     const r = await cli(['mcp'])
     expect(r.code).toBe(0)
     expect(r.stdout).toBe('')
+  })
+
+  it('primer prints the primer or a topic; an unknown topic lists them (AI4)', async () => {
+    expect((await cli(['primer'])).stdout).toBe(`${CODE_PRIMER}\n`)
+    expect((await cli(['primer', 'frames'])).stdout).toContain('Frames (mm)')
+    const r = await cli(['primer', 'nope'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('frames, operations')
   })
 
   it('stderr carries the code: message line only; --log-level adds the log copy', async () => {

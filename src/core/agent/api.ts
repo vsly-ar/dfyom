@@ -10,6 +10,7 @@
 import { DETAIL_DEFAULT } from './shape'
 import { functionSearch, SEARCH_TYPES_BUDGET_CHARS, type SearchHits } from './api-search'
 import { nearestFunctions, unknownName } from './nearest'
+import { guideTopicsFor } from './primer'
 import type { AgentTool, JsonObject } from './tools'
 
 export type ApiDetail = 'names' | 'summaries' | 'types'
@@ -34,6 +35,8 @@ export interface ApiSearchArgs {
 }
 
 export interface ApiSearchResult {
+  /** Guide topics about the query (`api_search { guide }`). */
+  readonly guides?: readonly string[]
   readonly functions: readonly {
     readonly name: string
     readonly call: string
@@ -404,6 +407,7 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
           typed += 1
         }
       const untyped = detail === 'types' ? capped.length - typed : 0
+      const guides = hits === undefined ? [] : guideTopicsFor(query)
       const notes = [
         ...(hits === undefined ? [] : matchNote(hits)),
         ...unknown.map((name) => unknownName(name, nearestFunctions(name, names))),
@@ -422,6 +426,7 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
         })),
         total: found.length,
         more: capped.length < found.length,
+        ...(guides.length > 0 ? { guides } : {}),
         ...(unknown.length > 0 ? { unknown } : {}),
         ...(hits !== undefined && hits.unmatched.length > 0 ? { unmatched: hits.unmatched } : {}),
         ...(notes.length > 0 ? { note: notes.join('. ') } : {}),

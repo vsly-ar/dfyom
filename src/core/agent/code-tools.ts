@@ -11,6 +11,7 @@ import { AppError } from '../../shared/errors/app-error'
 import { parseArgs } from '../commands/args'
 import type { AgentApi } from './api'
 import { agentError, errorText, resultText, type ToolCallResult } from './results'
+import { GUIDE_TOPICS, guideText } from './primer'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS, type ScriptResult } from './script'
 import {
   compactSchema,
@@ -47,6 +48,10 @@ export const ApiSearchArgs = z.object({
     .describe(
       'names (default for a query), summaries, or types: the .d.ts (default for names; capped, so ask by names)',
     ),
+  guide: z
+    .string()
+    .optional()
+    .describe(`Instead: the rules of a topic: ${GUIDE_TOPICS.map((t) => t.id).join(', ')}`),
 })
 
 export interface CodeToolDef {
@@ -59,13 +64,17 @@ export interface CodeToolDef {
 export const API_SEARCH_TOOL: CodeToolDef = {
   name: API_SEARCH,
   description:
-    'Find functions of the dfyom API for execute scripts: names, summaries or their TypeScript types (args with descriptions, result). Read-only.',
+    'Find functions of the dfyom API by ordinary words: names, summaries or their TypeScript types (args with descriptions, result); or read a topic of the guide. Read-only.',
   args: ApiSearchArgs,
   annotations: { readOnlyHint: true, idempotentHint: true },
 }
 
 /** `api_search`: never throws; a bad arg is a tool error like any other. */
-export function apiSearchResult(api: AgentApi, rawArgs: unknown): ToolCallResult {
+export function apiSearchResult(
+  api: AgentApi,
+  rawArgs: unknown,
+  mode: ToolsMode = DEFAULT_TOOLS_MODE,
+): ToolCallResult {
   const parsed = parseArgs(ApiSearchArgs, rawArgs ?? {}, API_SEARCH)
   if (parsed.isErr()) {
     const e = parsed.unwrapErr()
@@ -75,7 +84,26 @@ export function apiSearchResult(api: AgentApi, rawArgs: unknown): ToolCallResult
       content: [{ type: 'text', text: errorText(e) }],
     }
   }
-  const value = api.search(parsed.unwrap() as z.infer<typeof ApiSearchArgs>)
+  const args = parsed.unwrap() as z.infer<typeof ApiSearchArgs>
+  if (args.guide !== undefined) {
+    const text = guideText(args.guide, mode)
+    if (text === undefined) {
+      const topics = GUIDE_TOPICS.map((t) => t.id)
+      const message = `no topic "${args.guide}"; the topics are ${topics.join(', ')}`
+      return toolError(
+        new AppError('input.malformed', `${API_SEARCH}: ${message}`, {
+          where: API_SEARCH,
+          issues: [{ path: ['guide'], rule: 'unknownTopic', message, params: { valid: topics } }],
+        }),
+      ).result
+    }
+    return {
+      isError: false,
+      structuredContent: { value: { guide: args.guide, text } },
+      content: [{ type: 'text', text }],
+    }
+  }
+  const value = api.search(args)
   const structured = { value }
   return {
     isError: false,

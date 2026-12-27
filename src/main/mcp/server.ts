@@ -41,7 +41,7 @@ import {
 } from '../../core/agent/code-tools'
 import { ScriptRunner } from '../../core/agent/script'
 import { helpLibrary } from '../../core/help/bundled'
-import { primerFor } from '../../core/agent/primer'
+import { GUIDE_TOPICS, guideText, primerFor } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
 import type { AgentSession } from '../../core/agent/session'
@@ -66,6 +66,8 @@ const SCHEMA_URI = /^dfyom:\/\/schema\/([A-Za-z0-9._-]+)$/
 const API_URI = /^dfyom:\/\/api\/([A-Za-z0-9.]+)\.d\.ts$/
 /** Help articles (DF229): the index, or one article's Markdown by id or alias (`$27`). */
 const HELP_INDEX_URI = 'dfyom://help/index'
+/** A topic of the guide (docs/architecture/llm-api.md#primer-and-guide). */
+const GUIDE_URI = /^dfyom:\/\/guide\/([a-z]+)$/
 const HELP_URI = /^dfyom:\/\/help\/([^?#]+)$/
 
 export interface McpServerOptions {
@@ -175,7 +177,7 @@ export function createMcpServer(o: McpServerOptions): Server {
   }
 
   const callTool = async (req: CallToolRequest, extra: Extra) => {
-    if (req.params.name === API_SEARCH) return apiSearchResult(api(), req.params.arguments)
+    if (req.params.name === API_SEARCH) return apiSearchResult(api(), req.params.arguments, mode)
     if (req.params.name === EXECUTE || req.params.name === EXECUTE_READ) return execute(req, extra)
     if (req.params.name === CONFIRM) {
       // a call with confirm: true as one classic call (llm-api.md#code-tools)
@@ -238,6 +240,12 @@ export function createMcpServer(o: McpServerOptions): Server {
         mimeType: 'text/plain',
       },
       {
+        uriTemplate: 'dfyom://guide/{topic}',
+        name: 'guide',
+        description: `The rules of a topic: ${GUIDE_TOPICS.map((t) => t.id).join(', ')}`,
+        mimeType: 'text/markdown',
+      },
+      {
         uriTemplate: 'dfyom://help/{id}',
         name: 'help article',
         description:
@@ -274,6 +282,12 @@ export function createMcpServer(o: McpServerOptions): Server {
       const text = name === 'index' ? api().index : api().byName(name)?.types
       if (text === undefined) throw new McpError(ErrorCode.InvalidParams, `no API function ${name}`)
       return { contents: [{ uri, mimeType: 'text/plain', text }] }
+    }
+    const guideMatch = GUIDE_URI.exec(uri)
+    if (guideMatch !== null) {
+      const text = guideText(guideMatch[1] ?? '', mode)
+      if (text === undefined) throw new McpError(ErrorCode.InvalidParams, `no guide in ${uri}`)
+      return { contents: [{ uri, mimeType: 'text/markdown', text }] }
     }
     if (uri === HELP_INDEX_URI) return json(uri, helpLibrary().entries())
     const helpMatch = HELP_URI.exec(uri)

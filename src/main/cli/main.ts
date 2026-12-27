@@ -12,6 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { EXIT, exitCodeOf } from '../../core/agent/exit-codes'
 import { buildApi } from '../../core/agent/api'
+import { CODE_PRIMER, GUIDE_TOPICS, guideAll, guideText } from '../../core/agent/primer'
 import { helpLibrary } from '../../core/help/bundled'
 import { isToolsMode, scriptToolResult, type ToolsMode } from '../../core/agent/code-tools'
 import { agentError, errorText } from '../../core/agent/results'
@@ -99,6 +100,7 @@ export const USAGE = `Usage:
   ${APP_ID} mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   ${APP_ID} tools [--json] [<name>]
   ${APP_ID} api [<name>]
+  ${APP_ID} primer [<topic> | all]
   ${APP_ID} help [<id>]
   ${APP_ID} --version
 Common: --data-dir <dir>, --log-level <level>. Names: ${APP_ID} tools.
@@ -174,6 +176,7 @@ export async function runCli(
   const ctx: Ctx = { p, io, entries, dataDir, out, printError }
   if (command === 'tools') return toolsCommand(ctx, rest)
   if (command === 'api') return apiCommand(ctx, rest)
+  if (command === 'primer') return primerCommand(ctx, rest)
   if (command === 'help') return helpCommand(ctx, rest)
   if (command === 'mcp') return mcpCommand(ctx)
   if (command === 'batch') return batchCommand(ctx)
@@ -245,6 +248,28 @@ function apiCommand(c: Ctx, rest: readonly string[]): number {
     return EXIT.input
   }
   c.io.stdout.write(text)
+  return EXIT.ok
+}
+
+// --- primer -------------------------------------------------------------------------------
+
+/** `dfyom primer [<topic> | all]`: what agents are told, or a topic of the guide. */
+function primerCommand(c: Ctx, rest: readonly string[]): number {
+  const topic = rest[0]
+  const text =
+    topic === undefined
+      ? CODE_PRIMER
+      : topic === 'all'
+        ? guideAll('code')
+        : guideText(topic, 'code')
+  if (text === undefined) {
+    const topics = GUIDE_TOPICS.map((t) => t.id).join(', ')
+    c.printError(
+      usage(`no topic ${topic}; the topics are ${topics}, or all of them: all`).unwrapErr(),
+    )
+    return EXIT.input
+  }
+  c.io.stdout.write(`${text}\n`)
   return EXIT.ok
 }
 

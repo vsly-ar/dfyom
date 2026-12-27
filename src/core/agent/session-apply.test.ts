@@ -23,7 +23,7 @@ import { createMemoryLibraryStorage } from '../library/memory-storage'
 import { newProjectDoc } from '../project/document'
 import { toToolResult } from './results'
 import { AgentSession, type SessionHost } from './session'
-import { PRIMER } from './primer'
+import { guideAll } from './primer'
 import { APPLY_KEY, buildAgentTools } from './tools'
 import { SESSION_TOOLS } from './session'
 
@@ -195,8 +195,8 @@ describe('the reserved apply key', () => {
       const props = (t.inputSchema['properties'] ?? {}) as Record<string, unknown>
       expect(APPLY_KEY in props, t.name).toBe(false)
     }
-    expect(PRIMER).toContain('apply: false')
-    expect(PRIMER).toContain('"Undoable."')
+    expect(guideAll('all')).toContain('apply: false')
+    expect(guideAll('all')).toContain('"Undoable."')
     for (const reg of [createAppScopeRegistry(), createProjectRegistry()])
       for (const c of expectOk(reg).commands) {
         const shape = (c.args as { shape?: Record<string, unknown> }).shape ?? {}

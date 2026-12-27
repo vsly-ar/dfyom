@@ -7,7 +7,7 @@ import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODE_TOOLS_LIST_BUDGET_CHARS, type ToolsMode } from '../../core/agent/code-tools'
 import { toMcpName } from '../../core/agent/tools'
-import { CODE_PRIMER, PRIMER } from '../../core/agent/primer'
+import { CODE_PRIMER, guideText, PRIMER } from '../../core/agent/primer'
 import { uiSource } from '../../core/commands/testing'
 import { noopLogger } from '../../shared/logging'
 import type { AppHost } from '../host/app-host'
@@ -122,6 +122,20 @@ describe('MCP server', () => {
     expect((one.contents[0] as { text: string }).text).toContain('"job.wait"(args: JobWaitArgs)')
     const index = await client.readResource({ uri: 'dfyom://api/index.d.ts' })
     expect((index.contents[0] as { text: string }).text).toContain('declare const dfyom')
+    // the guide: a topic by search and as a resource (AI4)
+    const topic = (await client.callTool({
+      name: 'api_search',
+      arguments: { guide: 'frames' },
+    })) as Result
+    expect(topic.content[0]!.text).toBe(guideText('frames', 'all'))
+    expect(templates).toContain('dfyom://guide/{topic}')
+    const guide = await client.readResource({ uri: 'dfyom://guide/frames' })
+    expect((guide.contents[0] as { text: string }).text).toBe(topic.content[0]!.text)
+    const none = (await client.callTool({
+      name: 'api_search',
+      arguments: { guide: 'nope' },
+    })) as Result
+    expect(none.content[0]!.text).toContain('frames, operations')
     await expect(client.readResource({ uri: 'dfyom://api/nope.d.ts' })).rejects.toThrow(
       /no API function/,
     )

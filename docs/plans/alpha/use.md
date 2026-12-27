@@ -571,6 +571,8 @@ It is 16,300 characters; Claude Code's documentation, as cited in the report, gi
 Direction: under 4,000 characters with the rules every task needs, then topics on demand. Test the length.
 Code: `src/core/agent/primer.ts`. Source: 13.
 
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#primer-and-guide)): 15,233 → 2,935 characters, code mode 16,656 → 3,328; the rest is a guide in 11 topics.
+
 ### AI1 · The API returns numbers but refuses them as input
 
 sev 5 · gate: alpha · effort S · breaks no · tracked no · checked yes (the documented rule; the refusal not run)
