@@ -156,7 +156,7 @@ export function Dro({
                     >
                       <button
                         type="button"
-                        className={styles['droZero']}
+                        className={`${styles['droZero']} ${styles['setZero']}`}
                         aria-label={m.setZero(axis)}
                         disabled={zeroDisabled}
                         {...(zeroDisabled ? { 'aria-describedby': whyId } : {})}

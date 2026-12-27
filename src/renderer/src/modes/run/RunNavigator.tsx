@@ -1171,6 +1171,7 @@ export function WorkZeroButtons({
             shortcut={marks(ZERO_KEY[axis]).shortcut}
           >
             <Button
+              className={styles['setZero']}
               size="lg"
               disabled={disabled}
               {...describe}
