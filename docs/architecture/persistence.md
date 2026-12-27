@@ -85,7 +85,7 @@ Implementation (task R1):
 
 ## Open
 
-1. Read and verify the archive, streamed (zip-slip, manifest, entry set, sizes, hashes incl. assets, load pipeline); nothing is written yet, so a bad file changes nothing.
+1. Read the manifest's `schemaVersion` first, before any other entry is judged: a higher one than this app's is `persist.newer`, whatever else the file holds (EX2). It is never reset, also not with `reset: true`, and Save As never replaces it. Then read and verify the archive, streamed (zip-slip, manifest, entry set, sizes, hashes incl. assets, load pipeline); nothing is written yet, so a bad file changes nothing.
 2. Resolve the file's canonical path (`realpath`: symlinks and `..` resolved; compared case-folded on macOS and Windows, whose volumes are case-insensitive by default), so one file always maps to one folder and lock. Resolve the project folder: the one whose `state.json` names this file, else the first free `<id>`, `<id>~2`, …; an unreadable folder is skipped, never reused. Take the [lock](#lock) or fail with `persist.locked`.
 3. If `state.json` says `dirty: true` → release the lock and return **recovery** ([below](#crash-recovery)) instead of opening.
 4. Otherwise unpack into a new folder (assets streamed from the archive again, only those a record references: [assets](#assets-and-references-v02)), swap it in as `work/`, then write `state.json`. Zip-slip: entry names must be relative forward-slash paths without `.`/`..`/empty segments or drive letters, and every write is checked to stay inside `work/`.
@@ -146,7 +146,7 @@ Fixed in v0.1 (no settings): keep at most **20 saves** and **200 MB per project*
 
 ## Schema version (pre-alpha)
 
-Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.migration`).
+Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.newer`).
 
 ## Error codes
 
@@ -154,7 +154,8 @@ Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-except
 | ------------------- | -------------------------------------------------------------- | ------------------ |
 | `persist.io`        | Read, write, rename, fsync failed; disk full; permission       | existing           |
 | `input.malformed`   | Not a zip, missing or malformed manifest or document, zip-slip | existing           |
-| `persist.migration` | Newer `schemaVersion` than the app                             | existing           |
+| `persist.newer`     | Newer `schemaVersion` than the app                             | `warn`             |
+| `persist.migration` | No step from an older `schemaVersion`, or a step failed        | existing           |
 | `model.invariant`   | Document fails a model invariant                               | existing           |
 | `persist.locked`    | Project open in another live instance                          | `warn`, retryable  |
 | `persist.verify`    | Temp archive failed verification (hash, entry set, load)       | `error`, retryable |

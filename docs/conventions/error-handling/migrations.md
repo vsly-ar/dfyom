@@ -39,7 +39,7 @@ Migration rules:
 4. Migrations return `AppResult`; a throwing migration is a bug and is classified via `tryCatch` (`persist.migration`, frame with `from` and the step description).
 5. When a migration has to **change user data** (e.g. an invariant became stricter), it records a `MigrationNote` instead of failing silently; notes are shown to the user on open and logged.
 6. If data cannot be repaired automatically, the load returns `model.invariant` with full paths (`chamfer.sizeMm`) – the UI offers a repair flow; data is never dropped silently.
-7. A document with a **newer** `schemaVersion` than the app is refused (`persist.migration`), never "best-effort" loaded.
+7. A document with a **newer** `schemaVersion` than the app is refused (`persist.newer`), never "best-effort" loaded.
 8. Before writing a migrated document back, the original file is backed up.
 9. Every migration has a test with a fixture of the old version.
 

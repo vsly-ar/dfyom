@@ -21,6 +21,13 @@ import { useReplica, useShell } from '../ShellContext'
 import { startFromFile } from './start-from-file'
 import styles from './Project.module.css'
 
+/** EX2: a newer DFYOM's file, with the version it names; else the code's own text. */
+function newerText(e: AppErrorData): string | undefined {
+  if (e.code !== 'persist.newer') return undefined
+  const by = e.frames.map((f) => f.data?.['savedBy']).find((v) => typeof v === 'string')
+  return by === undefined ? undefined : m.failed.newer(String(by))
+}
+
 export function ProjectDialogs(): React.JSX.Element | null {
   const shell = useShell()
   const { files } = shell
@@ -89,7 +96,7 @@ export function ProjectDialogs(): React.JSX.Element | null {
             </DialogClose>
           }
         >
-          <ErrorMessage error={dialog.error} />
+          <ErrorMessage error={dialog.error} message={newerText(dialog.error)} />
         </Dialog>
       )
     case 'notProject':

@@ -620,6 +620,8 @@ class MainSession implements ProjectSession {
         issues: [{ path: ['confirm'], rule: 'confirmOverwrite', message: 'set confirm: true' }],
       })
     const read = await readArchive(fs, file)
+    // a newer version's project is one: said as such, and never replaced (EX2)
+    if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     if (read.isErr())
       return fail('input.malformed', 'refusing to replace a file that is not a DFYOM project', {
         data: { target: file },

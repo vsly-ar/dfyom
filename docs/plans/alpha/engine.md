@@ -311,6 +311,7 @@ Unknown fields in most records are dropped on opening, and the next save writes 
 
 sev 7 · gate: before-DFYSM · effort S–M · breaks no · tracked no · checked yes
 A file with a higher version is refused safely, but with an unclear text. A file of the same version with unknown content is offered for "Discard and start fresh". The version is read only after the list of files, so some newer files fail before it. Read the version first, give "newer" its own text, and never offer a reset for it. `src/main/persistence/archive.ts:480`, `src/renderer/src/messages/project.ts:107` · 16
+Done, but for a file of the same version with unknown content: nothing in it tells a newer file from an old one ([persistence.md](../../architecture/persistence.md#open)); it needs version 2 (stage 4).
 
 ### EX4 · Two installed versions overwrite each other's saves
 

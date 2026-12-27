@@ -67,6 +67,14 @@ export const ERROR_CODES = {
     userMessage: 'The data has an unexpected format.',
     retryable: false,
   },
+  // docs/architecture/persistence.md#open: refused, never reset
+  'persist.newer': {
+    severity: 'warn',
+    title: 'Made by a newer DFYOM',
+    userMessage:
+      'This was made by a newer version of DFYOM. Open it with that version; nothing in it was changed.',
+    retryable: false,
+  },
   'persist.migration': {
     severity: 'error',
     title: 'File not upgraded',

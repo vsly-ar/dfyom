@@ -77,11 +77,11 @@ describe('unpack / readWork / readState', () => {
     expect([...work.keys()].sort()).toEqual(['parts/part-1.json', 'project.json'])
   })
 
-  it('readState: None when missing, persist.migration when newer', async () => {
+  it('readState: None when missing, persist.newer when newer', async () => {
     expect(expectOk(await readState(testFs, paths())).isNone()).toBe(true)
     await mkdir(paths().folder, { recursive: true })
     await writeFile(paths().state, JSON.stringify({ ...state, schemaVersion: 2 }))
-    expectErrCode(await readState(testFs, paths()), 'persist.migration')
+    expectErrCode(await readState(testFs, paths()), 'persist.newer')
     await writeFile(paths().state, '{')
     expectErrCode(await readState(testFs, paths()), 'input.malformed')
   })

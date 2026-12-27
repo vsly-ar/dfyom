@@ -418,6 +418,27 @@ describe('project files', () => {
     await screen.findByRole('dialog', { name: 'The project is open elsewhere' })
   })
 
+  it('a file of a newer DFYOM says so and offers nothing that changes it (EX2)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.setFileChoice({ open: '/p/bracket.dfyom' })
+    bridge.handle('project.open', () =>
+      errorReply({
+        code: 'persist.newer',
+        message: 'project schema 2 is newer than this app (1)',
+        issues: [],
+        frames: [{ where: 'layout.manifest', data: { savedBy: '0.9.1' } }],
+      }),
+    )
+    const { user } = renderApp(bridge)
+    await user.click(await screen.findByRole('button', { name: 'Open project' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'bracket.dfyom could not be opened',
+    })
+    expect(dialog).toHaveTextContent('saved by DFYOM 0.9.1, which is newer than this one')
+    expect(within(dialog).queryByRole('button', { name: /Discard|Reset/ })).toBeNull()
+  })
+
   it('a foreign lock offers to try again now or in 2 minutes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

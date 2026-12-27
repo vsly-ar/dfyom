@@ -189,7 +189,9 @@ async function prepare(root: string, opts: Required<FsLibraryOptions>): AsyncApp
   if (m.schemaVersion !== LIBRARY_MANIFEST.schemaVersion)
     // Pre-alpha: no migrations; an incompatible library is reset only after user confirmation.
     return fail(
-      'persist.migration',
+      typeof m.schemaVersion === 'number' && m.schemaVersion > LIBRARY_MANIFEST.schemaVersion
+        ? 'persist.newer'
+        : 'persist.migration',
       `library schemaVersion ${String(m.schemaVersion)} is not supported`,
       {
         where: manifest,

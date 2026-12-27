@@ -381,6 +381,52 @@ async function readCentralDirectory(
   return out
 }
 
+/** The manifest is read ahead of the rest up to this size (inflated); a real one is far smaller. */
+const MAX_PEEKED_MANIFEST = 16 * 1024 * 1024
+
+/**
+ * EX2: the manifest's version before anything else is judged, so that a newer file is called
+ * newer (`persist.newer`) even when it holds files or a compression this version does not know.
+ * A manifest that cannot be read here is left to the full read, which names what is wrong.
+ */
+async function refuseNewer(
+  fs: PersistFs,
+  path: string,
+  central: readonly CentralEntry[],
+): Promise<void> {
+  const c = central.find((e) => e.name === MANIFEST_FILE)
+  if (c === undefined || c.compressedSize > MAX_PEEKED_MANIFEST) return
+  const header = await fs.readRange(path, c.offset, 30)
+  if (header.length < 30 || view(header).getUint32(0, true) !== SIG_LOCAL) return
+  const h = view(header)
+  const start = c.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true)
+  const data = await fs.readRange(path, start, c.compressedSize)
+  const parts: Uint8Array[] = []
+  if (c.compression === 0) parts.push(data)
+  else if (c.compression === 8) {
+    let size = 0
+    const inflate = new Inflate((d) => {
+      size += d.length
+      if (size <= MAX_PEEKED_MANIFEST) parts.push(d)
+    })
+    try {
+      for (let at = 0; at < data.length && size <= MAX_PEEKED_MANIFEST; at += PUSH_BYTES)
+        inflate.push(data.subarray(at, at + PUSH_BYTES), at + PUSH_BYTES >= data.length)
+    } catch {
+      return
+    }
+    if (size > MAX_PEEKED_MANIFEST) return
+  } else return
+  const raw = tryCatch(
+    () => JSON.parse(new TextDecoder().decode(join8(parts))) as unknown,
+    'input.malformed',
+    'manifest.json is not JSON',
+  )
+  if (raw.isErr()) return
+  const manifest = parseManifest(raw.unwrap())
+  if (manifest.isErr() && manifest.unwrapErr().code === 'persist.newer') throw manifest.unwrapErr()
+}
+
 /** Reads a file front to back once in `CHUNK_BYTES` reads, hashing every byte. */
 class SequentialReader {
   pos = 0
@@ -470,6 +516,7 @@ async function readEntries(fs: PersistFs, path: string, opts: ReadOptions): Prom
   if (stat === undefined || stat.isDirectory) await fs.readRange(path, 0, 1)
   if (stat === undefined || stat.isDirectory) throw notZip()
   const central = await readCentralDirectory(fs, path, stat.size)
+  await refuseNewer(fs, path, central)
 
   for (const c of central) {
     const name = c.name

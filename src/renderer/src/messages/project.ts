@@ -152,6 +152,9 @@ export const projectMessages = {
     create: 'The project could not be created',
     /** UX audit 3 M10: the file named. */
     openFile: (name: string) => `${name} could not be opened`,
+    /** EX2: with the version the file names. */
+    newer: (version: string) =>
+      `It was saved by DFYOM ${version}, which is newer than this one. Open it there; nothing in it was changed.`,
     close: 'Back to the project',
     /** With no project open there is none to go back to. */
     closeNone: 'Close',

@@ -25,3 +25,7 @@ DFYOM keeps your unsaved changes aside while you work. When it closed without sa
 ## The project is open elsewhere
 
 A project file is locked while one DFYOM has it open, so two copies never write over each other. Opening it again brings its window to the front; a lock left by a stopped DFYOM on another computer can be taken over after 2 minutes.
+
+## A file from a newer DFYOM
+
+A project saved by a newer DFYOM with a newer file format does not open here. DFYOM says which version saved it and leaves the file as it is; open it with that version.

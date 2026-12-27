@@ -151,7 +151,7 @@ describe('open', () => {
     await mkdir(join(tmp.dir, 'docs'), { recursive: true })
     const bytes = zipSync(entries)
     await writeFile(file(), bytes)
-    expectErrCode(await storage().open(file()), 'persist.migration')
+    expectErrCode(await storage().open(file()), 'persist.newer')
     expect(new Uint8Array(await readFile(file()))).toEqual(bytes)
   })
 })
