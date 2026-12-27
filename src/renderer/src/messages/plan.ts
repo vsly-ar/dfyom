@@ -1044,6 +1044,8 @@ export const planMessages = {
     /** "Facing 1 floor · −0.5 mm" */
     zValue: (label: string, level: string) => `${label} · ${level}`,
     zNone: 'No flat surface',
+    /** DF1562: a tilted setup without a level surface. */
+    zOnPlane: 'The plane',
     zButton: (tool: string, value: string, chosen: boolean) =>
       `Z from for ${tool}: ${value}${chosen ? '' : ' (default)'}. Choose the surface`,
     zDefault: (value: string | undefined) =>
@@ -3649,6 +3651,8 @@ export const FINDING_TITLES: Readonly<
       notYetCut: 'Z reference not cut yet',
       spotNotFlat: 'Touch-off spot not flat',
       none: 'No surface to touch off',
+      notLevel: 'Z reference not level',
+      onPlane: 'Touch-off on the plane',
       chosen: 'Touch-off to check',
       inert: 'Z reference ignored',
       bridged: 'Touch plate across holes',

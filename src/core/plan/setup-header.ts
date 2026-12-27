@@ -131,12 +131,14 @@ export function hingeOnMachine(
 /**
  * SM-10c: a tilted setup's header: the tilt line (plane, angle, hinge edge, fixture, DF291 the
  * hinge on the machine) and the stock as it sits on the machine (its footprint turned as the
- * WCS, the plane's material below Z0 and the stock above it). Empty for an axis setup.
+ * WCS, the plane's material below Z0 and the stock above it); `onPlane`: its first tool's Z0, for
+ * the height earlier cuts left (DF1562). Empty for an axis setup.
  */
 export function setupTiltLines(
   plan: Pick<LoadedPlan, 'stock' | 'part'>,
   setup: SetupDTO,
   tilt: TiltGeometry | undefined,
+  onPlane?: { readonly below?: number },
 ): Partial<Pick<SetupHeader, 'tilt' | 'stock'>> {
   const plane = plan.part.planes?.find((p) => p.id === setup.plane)
   if (tilt === undefined || plane === undefined) return {}
@@ -155,10 +157,26 @@ export function setupTiltLines(
   const { length: L, width: W, thickness: T } = tilt.stock
   const turned = setupRotation(setup) % 180 !== 0
   return {
-    ...(header === undefined ? {} : { tilt: header }),
+    ...(header === undefined
+      ? {}
+      : { tilt: { ...header, ...(onPlane === undefined ? {} : heightLeftOf(onPlane, tilt.top)) } }),
     stock: [turned ? W : L, turned ? L : W, T + tilt.top],
   }
 }
+
+/**
+ * DF1562: `SetupHeader.tilt.left`: the height above the plane where earlier cuts took the stock's
+ * highest point away, `unknown` where none is known; empty while the whole height stands.
+ */
+export const heightLeftOf = (
+  onPlane: { readonly below?: number },
+  top: number,
+): Pick<NonNullable<SetupHeader['tilt']>, 'left'> =>
+  onPlane.below === undefined
+    ? { left: 'unknown' }
+    : onPlane.below < top - 1e-6
+      ? { left: onPlane.below }
+      : {}
 
 /**
  * Hardening DF291: a setup's header as the export writes it, without the program's own lines

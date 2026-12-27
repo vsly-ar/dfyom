@@ -76,6 +76,8 @@ export interface ZRefRunView {
         readonly manual?: boolean
       })
     | null
+  /** DF1562: Z0 is on the tilted setup's plane, `below` the stock's highest point (mm). */
+  readonly onPlane?: { readonly below?: number }
   /** DF978: where the run touches off on the stock top. */
   readonly place?: TouchOffPlace
   readonly candidates: readonly ZRefCandidateView[]

@@ -101,6 +101,8 @@ export type Block = (
       readonly tool: ProgramTool
       /** The run's Z reference (DF69); absent = Z0 on the up face, no spot. */
       readonly zRef?: ProgramZRef
+      /** DF1562: Z0 is on the setup's plane: no surface in it is level (`ToolRunZRef.onPlane`). */
+      readonly onPlane?: { readonly below?: number }
       /**
        * DF978: where to touch off on the up face, for Run; the post does not write it
        * (docs/modes/z-reference.md#the-place-on-the-stock-top-df978).
@@ -320,6 +322,11 @@ export interface SetupHeader {
     readonly hinge: string
     readonly fixture: string
     readonly top: number
+    /**
+     * DF1562: how far Z0 lies below the highest point that earlier cuts left (`top`: of the whole
+     * stock box); `unknown`: nothing known stands above the plane. Absent: `top`.
+     */
+    readonly left?: number | 'unknown'
     /** Hardening DF291: the footprint's side the hinge edge lies on (the fixture's low side). */
     readonly side: 'front' | 'back' | 'left' | 'right'
     /** DF291: the zero corner is this end of the hinge edge (absent: not on it). */

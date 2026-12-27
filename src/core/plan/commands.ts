@@ -3525,6 +3525,10 @@ const ZRefRunSchema = z.object({
     rule: z.enum(['top', 'facing', 'largest', 'chosen']),
     manual: z.boolean().describe('Confirmed by the user although the rules reject it (DF670)'),
   }).nullable(),
+  onPlane: z
+    .object({ below: z.number().optional() })
+    .optional()
+    .describe('DF1562: Z0 on the tilted setup’s plane, mm below the highest point left'),
   place: z
     .object({
       at: ZRefPoint.optional(),
@@ -3986,6 +3990,7 @@ export const warningList = defineQuery({
                   rule: r.zRef.rule,
                   manual: r.zRef.manual,
                 },
+          ...(r.onPlane === undefined ? {} : { onPlane: { ...r.onPlane } }),
           ...placeDTO(places.get(r.setupId)?.get(r.planOperationId)),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({

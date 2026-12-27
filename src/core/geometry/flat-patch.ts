@@ -22,10 +22,14 @@ import {
   type Region,
 } from './2d/model'
 import { distanceWithin } from './2d/measure'
+import { sectionPolygon } from './plane'
 import {
   EPSILON,
-  onAxisFace,
+  unapplyPlacement,
+  applyPlacement,
   type OperationGeometry,
+  type OperationPlane,
+  type Placement,
   type StockGeometry,
   type Vec2,
   type Vec3,
@@ -60,6 +64,11 @@ export interface FlatSurface {
   /** The design operation that cut it; undefined for a stock face. */
   readonly owner: string | undefined
   readonly direction: Direction
+  /**
+   * DF1562: the user plane the surface is parallel to: `level` and `patch` are in that plane's
+   * frame, and only its own tilted setup has it level. Absent: parallel to the stock face.
+   */
+  readonly plane?: OperationPlane
   /** z in the face frame of its direction (the stock face at 0), ≤ 0. */
   readonly level: number
   /** What is still at the level, clipped to the stock face rectangle. */
@@ -76,7 +85,7 @@ interface Cut {
 /** A cut in the history: the operation it belongs to, and whether that stands on a user plane. */
 interface MadeCut extends Cut {
   readonly by: string
-  readonly tilted: boolean
+  readonly plane: OperationPlane | undefined
 }
 
 /** A stock face as the cuts so far leave it (`FlatPatches.stockFace`, DF952). */
@@ -92,6 +101,9 @@ export interface StockFaceLeft {
  * (mm): less is float noise of a wall flush with the surface.
  */
 const SIDE_STRIP = 0.02
+
+/** Past every stock (mm). */
+const FAR = 1e4
 
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -111,13 +123,18 @@ const box = (x0: number, y0: number, x1: number, y1: number): Region => ({
   ],
 })
 
+const polygon = (p: readonly Vec2[]): Region => ({
+  pieces: [{ outer: { elements: p.map((a, i) => line(a, p[(i + 1) % p.length]!)) }, holes: [] }],
+})
+
 /** The material a design operation cuts away, for the patches. */
 function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort): Cut[] {
   const direction = op.direction ?? '+z'
   const face = localStock(direction, stock)
   const clip = (r: Region | undefined) =>
-    r === undefined
-      ? undefined
+    r === undefined || op.plane !== undefined
+      ? // DF1562: a plane's section reaches past the face's rectangle
+        r
       : port.intersect(r, rectangle(face.length, face.width)).mapOr(undefined, (x) => x)
   switch (op.kind) {
     case 'line':
@@ -218,7 +235,11 @@ function floorOf(
 ): { level: number; region: Region | undefined } | undefined {
   const direction = op.direction ?? '+z'
   const face = localStock(direction, stock)
-  const rect = rectangle(face.length, face.width)
+  // DF1562: on a plane, what the stock has at the floor's height
+  const at = (level: number) =>
+    op.plane === undefined
+      ? rectangle(face.length, face.width)
+      : polygon(sectionPolygon(op.plane.frame, stock, level))
   // DF280: a sloped floor is no flat patch (docs/modes/sloped-floor.md#model)
   if ((op.kind === 'facing' || op.kind === 'pocket') && op.slope !== undefined) return undefined
   if (op.kind === 'facing')
@@ -226,9 +247,9 @@ function floorOf(
       level: -op.depth,
       region:
         op.region === undefined
-          ? rect
+          ? at(-op.depth)
           : port
-              .intersect(pocketRegion(regionPocket(op, op.region)).region, rect)
+              .intersect(pocketRegion(regionPocket(op, op.region)).region, at(-op.depth))
               .mapOr(undefined, (x) => x),
     }
   if (op.kind === 'pocket') {
@@ -238,10 +259,13 @@ function floorOf(
     return {
       level: op.onZ - op.depth,
       region:
-        flat === undefined ? undefined : port.intersect(flat, rect).mapOr(undefined, (x) => x),
+        flat === undefined
+          ? undefined
+          : port.intersect(flat, at(op.onZ - op.depth)).mapOr(undefined, (x) => x),
     }
   }
-  if (op.kind === 'profile' && op.depth !== undefined)
+  // DF1562: a slot on a plane is known only within the face's rectangle: no floor to name
+  if (op.kind === 'profile' && op.depth !== undefined && op.plane === undefined)
     return { level: -op.depth, region: slotRegion(op, stock, port) }
   return undefined
 }
@@ -280,11 +304,36 @@ export class FlatPatches {
     }
   }
 
-  /** The surfaces of `direction` with a patch left. */
-  of(direction: Direction): readonly FlatSurface[] {
+  /**
+   * The surfaces with a patch left that lie level when `direction` is up; with `plane`, those level
+   * in that plane's tilted setup, in the plane's frame (DF1562).
+   */
+  of(direction: Direction, plane?: string): readonly FlatSurface[] {
     return this.surfaces.filter(
-      (s) => s.direction === direction && regionArea(s.patch) > PATCH_AREA,
+      (s) => s.direction === direction && s.plane?.id === plane && regionArea(s.patch) > PATCH_AREA,
     )
+  }
+
+  /**
+   * DF1562: the highest point (along `frame.n`, from its origin) of the flat surfaces that are
+   * left; undefined when none is. Never above the real one: what is not known to stand is not
+   * counted.
+   */
+  highest(frame: Placement): number | undefined {
+    let top: number | undefined
+    for (const s of this.surfaces) {
+      if (regionArea(s.patch) <= PATCH_AREA) continue
+      const own = this.frameOf(s)
+      for (const e of regionLoops(s.patch).flatMap((l) => l.elements)) {
+        const w = unapplyPlacement(frame, applyPlacement(own, [e.a[0], e.a[1], s.level]))[2]
+        if (top === undefined || w > top) top = w
+      }
+    }
+    return top
+  }
+
+  private frameOf(x: { direction: Direction; plane?: OperationPlane | undefined }): Placement {
+    return x.plane?.frame ?? faceFrame(x.direction, this.stock)
   }
 
   /**
@@ -309,13 +358,13 @@ export class FlatPatches {
       within === undefined || r === undefined
         ? r
         : this.port.intersect(r, within).mapOr<Region | undefined>(undefined, (x) => x)
-    const made = { by: op.id, tilted: !onAxisFace(op) }
+    const made = { by: op.id, plane: op.plane }
     const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut =>
       within === undefined || c.direction !== direction
         ? { ...c, ...made }
         : { ...c, ...made, region: c.region === 'face' ? within : inside(c.region) },
     )
-    if (cuts.some((c) => c.tilted || c.region === undefined)) this.sure = false
+    if (cuts.some((c) => c.plane !== undefined || c.region === undefined)) this.sure = false
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       let patch = s.patch
@@ -329,7 +378,10 @@ export class FlatPatches {
       const f = floorOf(op, this.stock, this.port)
       const region = inside(f?.region)
       if (f !== undefined && region !== undefined) {
-        const base = { id: `${op.id}.floor`, owner: op.id, direction, level: f.level }
+        const base = {
+          ...{ id: `${op.id}.floor`, owner: op.id, direction, level: f.level },
+          ...(op.plane === undefined ? {} : { plane: op.plane }),
+        }
         let patch: Region = region
         for (const c of this.history) patch = this.lower({ ...base, patch }, patch, c)
         const i = this.surfaces.findIndex((s) => s.id === base.id)
@@ -352,7 +404,7 @@ export class FlatPatches {
     const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut => ({
       ...c,
       by: op.id,
-      tilted: !onAxisFace(op),
+      plane: op.plane,
     }))
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
@@ -371,7 +423,11 @@ export class FlatPatches {
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       if (s.direction !== direction || s.patch.pieces.length === 0) continue
-      const patch = this.less(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
+      // DF1562: which part of a plane's floor goes with the offcut is not worked out
+      const patch =
+        s.plane === undefined
+          ? this.less(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
+          : EMPTY_REGION
       this.surfaces[i] = { ...s, patch }
     }
   }
@@ -380,7 +436,8 @@ export class FlatPatches {
   private lower(s: FlatSurface, patch: Region, c: MadeCut): Region {
     if (patch.pieces.length === 0) return patch
     let region: 'face' | Region | undefined
-    if (c.direction === s.direction) {
+    if (c.plane?.id !== s.plane?.id) region = this.slanted(s, c)
+    else if (c.direction === s.direction) {
       if (!(c.lowest < s.level - EPSILON)) return patch
       region = c.region
     } else if (c.direction === OPPOSITE[s.direction]) {
@@ -402,12 +459,40 @@ export class FlatPatches {
   }
 
   /**
+   * DF1562: what a cut that is not parallel to `s` (one of the two on a user plane) takes of it, in
+   * the frame of `s`: the box round the cut, open upwards, where the surface runs through it. Never
+   * less than the cut takes.
+   */
+  private slanted(s: FlatSurface, c: MadeCut): Region | undefined {
+    if (c.region === undefined) return undefined
+    const b =
+      c.region === 'face'
+        ? { min: [-FAR, -FAR] as const, max: [FAR, FAR] as const }
+        : chainBounds(regionLoops(c.region).flatMap((l) => l.elements))
+    if (b === undefined) return EMPTY_REGION
+    const cut = this.frameOf(c)
+    const own = this.frameOf(s)
+    const low = Math.max(c.lowest, -FAR)
+    const at = unapplyPlacement(cut, own.origin)
+    const turned = (v: Vec3): Vec3 => [dot(v, cut.u), dot(v, cut.v), dot(v, cut.n)]
+    const points = sectionPolygon(
+      {
+        origin: [at[0] - b.min[0], at[1] - b.min[1], at[2] - FAR],
+        ...{ u: turned(own.u), v: turned(own.v), n: turned(own.n) },
+      },
+      { length: b.max[0] - b.min[0], width: b.max[1] - b.min[1], thickness: FAR - low },
+      s.level,
+    )
+    return points.length < 3 ? EMPTY_REGION : polygon(points)
+  }
+
+  /**
    * DF952: `patch` of `s` less what a cut of a side direction takes of it. Seen from the cut's face
    * the surface is a line: where the cut's region covers the material just under that line, it
    * takes the surface from the cut's face down to its floor. Unchanged when the region is unknown.
    */
   private crossed(s: FlatSurface, patch: Region, c: MadeCut): Region {
-    if (c.tilted || c.region === undefined) return patch
+    if (c.region === undefined) return patch
     const cut = faceFrame(c.direction, this.stock)
     const own = faceFrame(s.direction, this.stock)
     const face = localStock(c.direction, this.stock)

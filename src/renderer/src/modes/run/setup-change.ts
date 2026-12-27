@@ -2,6 +2,7 @@
 // (`planSetupHeader`, the same data the program's header comments are written from), so the
 // cards, the facts and the picture's label say what the program says. Pure.
 // Doc: docs/modes/run.md#tool-and-setup-change-dialogs-df206
+import { heightLeftOf } from '../../../../core/plan/setup-header'
 import type { SetupHeader } from '../../../../core/post/program'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -18,8 +19,14 @@ export function setupChangeWords(
   header: SetupHeader,
   setup: Pick<SetupDTO, 'fixture'> | undefined,
   units: UnitSystem,
+  onPlane?: { readonly below?: number },
 ): { readonly zero: SetupZero; readonly tilt?: SetupTiltStep } {
   const t = header.tilt
+  // DF1562: what earlier cuts left above the plane, as the program's header says it
+  const left =
+    (t === undefined || onPlane === undefined ? undefined : heightLeftOf(onPlane, t.top).left) ??
+    t?.top ??
+    'unknown'
   const zero: SetupZero = {
     up: header.up,
     corner: header.corner,
@@ -32,7 +39,7 @@ export function setupChangeWords(
       ? {}
       : {
           tilt: {
-            below: lengthText(t.top, units),
+            ...(left === 'unknown' ? {} : { below: lengthText(left, units) }),
             ...(t.zeroEnd === undefined ? {} : { end: t.zeroEnd }),
           },
         }),
