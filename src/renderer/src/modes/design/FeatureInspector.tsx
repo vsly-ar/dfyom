@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { featureKind } from '../../../../core/design/feature'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
+import { SPLIT_CODE } from '../../../../core/design/split/pieces'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
@@ -73,12 +74,13 @@ function useOpenFeature(): (featureId: string, field: string | undefined) => voi
  * UXD-05: `outlineMismatch`'s fix **Match the part** puts the outline on the part's border.
  * PFQ5 (stock and part PF5): `notCutFree`'s fix **Add outline** adds the outside profile on the
  * part's border (tabs by default) and selects it. DF1198: a loose piece inside a closed through
- * Line gets **Add tabs**. DF1405: an item of a shape that is gone gets **Edit shape**.
+ * Line gets **Add tabs**. An old split of a framed part gets **Remake pieces at the same cuts**. DF1405: an item of a shape that is gone gets **Edit shape**.
  */
 export function useFixIn(part: DesignPart | undefined): FixIn {
   const open = useOpenFeature()
   const call = useCommand()
   const openShape = useOpenShape()
+  const showInspector = useUi((st) => st.showInspector)
   const [, select] = useDesignSelection()
   return (w) => {
     // DF1405: the order of a shape's items is changed in the Shape Editor
@@ -87,6 +89,17 @@ export function useFixIn(part: DesignPart | undefined): FixIn {
       return {
         label: m.inspector.picker.editShape,
         onApply: () => openShape(part.dto.id, shapeId),
+      }
+    if (part !== undefined && w.code === SPLIT_CODE && w.params['rule'] === 'splitFramed')
+      return {
+        label: m.split.remake,
+        onApply: () =>
+          void call('design.split.remake', { partId: part.dto.id }).then((r) => {
+            // a piece with plans would go: the Split section asks
+            if (r.ok) return
+            select(null)
+            showInspector()
+          }),
       }
     if (part !== undefined && w.code === 'dfm.notCutFree') {
       const border = borderProfileArgs(part)

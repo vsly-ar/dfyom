@@ -1713,13 +1713,11 @@ export const designMessages = {
     title: 'Split',
     /** Why a part cannot be split (core split/refusals.ts), by rule: title, sentence, menu reason. */
     refused: {
+      /** An old split of a framed part: nothing of it changes before it is remade. */
       splitFramed: {
-        title: 'Part smaller than its stock',
+        title: 'Pieces in the wrong place',
         description:
-          'A part smaller than its stock cannot be split yet. In Stock, set the part length and width to the stock’s.',
-        /** The part was split already: the edit is refused. */
-        editDescription:
-          'This part is split, so it has to be as large as its stock. Keep its size, or remove the split first.',
+          'The lines of this split count from the stock, so its pieces have their holes in the wrong place. Remake the pieces first: every cut stays where it is.',
       },
       splitSlope: {
         title: 'Part with a slope',
@@ -1727,19 +1725,6 @@ export const designMessages = {
           'A part with cuts on a slope cannot be split yet: pieces do not take them. Disable those cuts, or design the pieces as parts of their own.',
         editDescription:
           'This part is split, and its pieces do not take cuts on a slope yet. Remove the split first, or keep the cut flat.',
-      },
-      /** SP4: the plans (or own names) that a new numbering would give to another piece. */
-      piecesMove: {
-        title: 'Pieces change their numbers',
-        description: (plans: string, pieces: string) =>
-          [
-            ...(plans === '' ? [] : [`${plans} would then be for another piece: remove it first.`]),
-            ...(pieces === ''
-              ? []
-              : [
-                  `${pieces} would then name another piece: give the piece its default name back first.`,
-                ]),
-          ].join(' '),
       },
     },
     action: 'Split part…',
@@ -1855,7 +1840,14 @@ export const designMessages = {
     fit: 'Split to fit…',
     fitNoStocks: 'No library stock of this material class yet',
     pieceTitle: 'Piece',
-    pieceOf: (n: number, of: number, source: string) => `Piece ${n} of ${of} of ${source}`,
+    /** `of` undefined: the pieces have numbers of their own, which is no count. */
+    pieceOf: (n: number, of: number | undefined, source: string) =>
+      of === undefined ? `Piece ${n} of ${source}` : `Piece ${n} of ${of} of ${source}`,
+    /** An old split of a framed part: its finding's action. */
+    remake: 'Remake pieces at the same cuts',
+    fromStock: 'Lines count from the stock',
+    fromStockHint:
+      'This split is from before its lines counted from the part. The holes of its pieces are in the wrong place, so nothing of it can be edited. Remaking keeps every cut where it is in the stock and puts the holes right; plans of the pieces then need an update.',
     editSplit: 'Edit the split',
     /** Detach (split parts 4d). */
     detach: 'Detach',

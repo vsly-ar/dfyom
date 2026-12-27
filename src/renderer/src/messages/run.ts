@@ -2939,6 +2939,11 @@ export const runMessages = {
     notComparedHint:
       'Whether the program cuts into the part is not known. Tick it only after a look in Simulation; it counts for this start.',
     notComparedGate: 'Not compared with the design: tick Continue anyway',
+    /** Rule `oldSplit`: a piece of an old split of a framed part. */
+    oldSplit: 'Holes in the wrong place',
+    oldSplitHint:
+      'The holes of this piece are not where the design has them. Tick it only if that is fine for this piece; it counts for this start.',
+    oldSplitGate: 'Holes in the wrong place: update the plan or tick Continue anyway',
     /** DF702: the changed stock's own list, above the facts. */
     stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */

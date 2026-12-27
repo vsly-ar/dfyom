@@ -13,10 +13,10 @@ import type { DfmWarning, Vec2 } from '../../geometry/model'
 import { STOCK_FACE } from '../../geometry/face'
 import { DOWEL_DEFAULT, DOWEL_SIZES, DOWEL_WALL_MIN, dowelDepthDefault, dowelHole } from '../dowel'
 import type { OperationDTO, SplitDTO } from '../part.dto'
-import { toGeometryInput } from '../geometry-input'
 import type { LoadedPart } from '../load'
-import { EPS, regionBounds, splitLayout, splitNumbersOf, type Cell, type Layout } from './layout'
+import { EPS, layoutOf, regionBounds, type Cell, type Layout } from './layout'
 import { removals, type Removal } from './removals'
+import { splitSource } from './source'
 
 const mmOf = (q: { exact: { num: string; den: string } }) =>
   Number(BigInt(q.exact.num)) / Number(BigInt(q.exact.den))
@@ -402,27 +402,18 @@ export { HOLES_MIN as DOWELS_PER_FACE_MIN }
 
 /** The layout and removals of a loaded source part for a split (what placement needs). */
 export function splitGeometry(
-  loaded: LoadedPart,
+  source: LoadedPart,
   split: SplitDTO,
   port: Region2dPort,
 ): AppResult<{ readonly layout: Layout; readonly removals: Removal[]; readonly W: number }> {
-  const input = toGeometryInput(loaded.part, loaded.stock, port)
-  if (input.isErr()) return Err(input.unwrapErr().withContext('splitGeometry'))
-  const geometry = input.unwrap().operations
-  const stock = {
-    length: loaded.stock.length.canonical,
-    width: loaded.stock.width.canonical,
-    thickness: loaded.stock.thickness.canonical,
-  }
-  const numbers = splitNumbersOf(port, split, loaded.dto.shapes, stock)
-  if (numbers.isErr()) return Err(numbers.unwrapErr().withContext('splitGeometry'))
-  const layout = splitLayout(port, numbers.unwrap(), stock, loaded.part.operations, geometry)
-  if (layout.isErr()) return Err(layout.unwrapErr().withContext('splitGeometry'))
-  return Ok({
-    layout: layout.unwrap(),
-    removals: removals(loaded, geometry, layout.unwrap().footprint.outline),
-    W: stock.width,
-  })
+  const loaded = splitSource(source)
+  return layoutOf(loaded, split, port)
+    .mapErr((e) => e.withContext('splitGeometry'))
+    .map(({ layout, geometry }) => ({
+      layout,
+      removals: removals(loaded, geometry, layout.footprint.outline),
+      W: layout.stock.width,
+    }))
 }
 
 /**

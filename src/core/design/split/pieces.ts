@@ -16,11 +16,11 @@ import {
   chainBounds,
   regionArea,
   type Bounds2,
+  type Loop,
   type Region,
 } from '../../geometry/2d/model'
 import { clipWithin, grooveWidth, lineChains, lineMaxDepth } from '../../geometry/line'
 import { isLoopChamfer, type DfmWarning, type OperationGeometry } from '../../geometry/model'
-import { toGeometryInput } from '../geometry-input'
 import type { LoadedPart } from '../load'
 import {
   defaultTabThickness,
@@ -59,12 +59,11 @@ import { parseLiteral } from '../../quantity/parse'
 import {
   chainPoints,
   EPS,
+  layoutOf,
   regionBounds,
   rectRegion,
   shapeRegion,
-  splitLayout,
   splitNumbers,
-  splitNumbersOf,
   type Cell,
   type Layout,
   type Rect,
@@ -73,6 +72,7 @@ import { dowelOperations } from './dowels'
 import { keyItems, keyPreviewPoints, planKeys, type KeyPlan, type PathItem } from './keys'
 import { lapBounds, lapOperations, lapRect, planLaps, type Lap } from './laps'
 import { removals } from './removals'
+import { splitSource } from './source'
 
 /** Rounding of computed lengths: 1 µm (exact rationals over 10⁶). */
 const MICRO = 1_000_000
@@ -287,10 +287,12 @@ const centreOf = (b: Bounds2): [number, number] => [
 
 /**
  * A cell's cut (4e) as a closed path item of the part frame: `intersect` on the piece outline's
- * shape, before its keys. Lengths to 1 µm; an arc's radius rounded up, so it still spans its chord.
+ * shape, before its keys.
  */
-function cutItem(cut: Region): PathItem {
-  const loop = cut.pieces[0]!.outer
+const cutItem = (cut: Region): PathItem => pathItem(cut.pieces[0]!.outer, 'intersect', true)
+
+/** A path as an item. Lengths to 1 µm; an arc's radius rounded up, so it still spans its chord. */
+export function pathItem(loop: Loop, op: PathItem['op'], closed: boolean): PathItem {
   const P = (p: readonly [number, number]): [number, number] => [micro(p[0]), micro(p[1])]
   const segments: PathItem['segments'] = []
   let at = P(loop.elements[0]!.a)
@@ -310,7 +312,7 @@ function cutItem(cut: Region): PathItem {
     )
     at = to
   }
-  return { kind: 'path', op: 'intersect', start: P(loop.elements[0]!.a), segments, closed: true }
+  return { kind: 'path', op, start: P(loop.elements[0]!.a), segments, closed }
 }
 
 const micro = (v: number) => Math.round(v * 1e6) / 1e6
@@ -682,7 +684,7 @@ function framePath(
 }
 
 /** A path item as a record. */
-function pathDTO(it: PathItem, L: (mm: number) => LengthDTO): ShapeItemDTO {
+export function pathDTO(it: PathItem, L: (mm: number) => LengthDTO): ShapeItemDTO {
   const P = (p: readonly [number, number]): [LengthDTO, LengthDTO] => [L(p[0]), L(p[1])]
   return {
     kind: 'path',
@@ -699,7 +701,7 @@ function pathDTO(it: PathItem, L: (mm: number) => LengthDTO): ShapeItemDTO {
           }
         : { kind: 'line', to: P(s.to) },
     ),
-    closed: true,
+    closed: it.closed,
     ...(it.fillets === undefined
       ? {}
       : { fillets: it.fillets.map((f) => ({ vertex: f.vertex, radius: L(f.radius) })) }),
@@ -1356,7 +1358,7 @@ function keysOf(
  * read-out; the pieces themselves come from `planPieces`.
  */
 export function splitKeys(
-  loaded: LoadedPart,
+  source: LoadedPart,
   split: SplitDTO,
   port: Region2dPort,
 ): AppResult<{
@@ -1372,45 +1374,35 @@ export function splitKeys(
   /** With a shape line (4e): every line's path as points, by its index in `split.lines`. */
   readonly paths?: ReadonlyMap<number, readonly (readonly [number, number])[]>
 }> {
-  const input = toGeometryInput(loaded.part, loaded.stock, port)
-  if (input.isErr()) return Err(input.unwrapErr().withContext('splitKeys'))
-  const geometry = input.unwrap().operations
-  const stock = {
-    length: loaded.stock.length.canonical,
-    width: loaded.stock.width.canonical,
-    thickness: loaded.stock.thickness.canonical,
-  }
-  const numbers = splitNumbersOf(port, split, loaded.dto.shapes, stock)
-  if (numbers.isErr()) return Err(numbers.unwrapErr().withContext('splitKeys'))
-  const layout = splitLayout(port, numbers.unwrap(), stock, loaded.part.operations, geometry)
-  if (layout.isErr()) return Err(layout.unwrapErr().withContext('splitKeys'))
+  const loaded = splitSource(source)
+  const made = layoutOf(loaded, split, port)
+  if (made.isErr()) return Err(made.unwrapErr().withContext('splitKeys'))
+  const { layout, geometry } = made.unwrap()
   const tools = operationTools(loaded.part.operations, loaded.snapshots ?? {})
   const k = keysOf(
     loaded,
     geometry,
-    layout.unwrap(),
+    layout,
     split,
     (op) => tools[op.id]?.tool.diameter ?? (op.kind === 'profile' ? op.slotWidth.canonical : 6),
   )
   const margin = splitNumbers(split).margin
-  const paths = layout.unwrap().paths
+  const paths = layout.paths
   return Ok({
     ...k,
     ...(paths === undefined
       ? {}
       : {
           outlines: new Map(
-            layout.unwrap().cells.flatMap((c) => {
+            layout.cells.flatMap((c) => {
               const outer = c.region.pieces[0]?.outer
               return outer === undefined ? [] : [[c.n, chainPoints(outer.elements)] as const]
             }),
           ),
           paths: new Map(paths.map((p) => [p.index, chainPoints(p.path.elements)] as const)),
         }),
-    outline: layout.unwrap().footprint.outline,
-    needs: new Map(
-      layout.unwrap().cells.map((c) => [c.n, cellNeed(c, k.keys, k.laps, margin).need]),
-    ),
+    outline: layout.footprint.outline,
+    needs: new Map(layout.cells.map((c) => [c.n, cellNeed(c, k.keys, k.laps, margin).need])),
   })
 }
 
@@ -1455,7 +1447,7 @@ export const pieceName = (source: string, n: number): string => `${source} · ${
  * clips shapes (required: the layout intersects regions).
  */
 export function planPieces(
-  loaded: LoadedPart,
+  source: LoadedPart,
   split: SplitDTO,
   port: Region2dPort,
   /**
@@ -1468,20 +1460,12 @@ export function planPieces(
   ) => readonly [number, number, number] | undefined,
 ): AppResult<PiecesResult> {
   const where = 'planPieces'
-  const input = toGeometryInput(loaded.part, loaded.stock, port)
-  if (input.isErr()) return Err(input.unwrapErr().withContext(where))
-  const geometry = input.unwrap().operations
-  const stock = {
-    length: loaded.stock.length.canonical,
-    width: loaded.stock.width.canonical,
-    thickness: loaded.stock.thickness.canonical,
-  }
-  const nums = splitNumbersOf(port, split, loaded.dto.shapes, stock)
-  if (nums.isErr()) return Err(nums.unwrapErr().withContext(where))
-  const numbers = nums.unwrap()
-  const layout = splitLayout(port, numbers, stock, loaded.part.operations, geometry)
-  if (layout.isErr()) return Err(layout.unwrapErr().withContext(where))
-  const fb = regionBounds(layout.unwrap().footprint.region) ?? {
+  const loaded = splitSource(source)
+  const made = layoutOf(loaded, split, port)
+  if (made.isErr()) return Err(made.unwrapErr().withContext(where))
+  const { layout: L, numbers, geometry } = made.unwrap()
+  const { stock } = L
+  const fb = regionBounds(L.footprint.region) ?? {
     min: [0, 0],
     max: [stock.length, stock.width],
   }
@@ -1497,9 +1481,9 @@ export function planPieces(
     split: numbers,
     units: loaded.units,
     footprintBounds: fb,
-    cells: layout.unwrap().cells,
+    cells: L.cells,
     outlineId: (() => {
-      const at = layout.unwrap().footprint.outline
+      const at = L.footprint.outline
       return at === undefined ? undefined : loaded.part.operations[at]?.id
     })(),
     toolDiameter: (op) =>
@@ -1515,7 +1499,6 @@ export function planPieces(
         )
     },
   }
-  const L = layout.unwrap()
   const outlineAt = L.footprint.outline
   const outline =
     outlineAt === undefined
@@ -1673,7 +1656,12 @@ export function pieceRecord(
     ...(source.generalTolerance === undefined ? {} : { generalTolerance: source.generalTolerance }),
     ...(plan.shapes.length === 0 ? {} : { shapes: plan.shapes }),
     operations: plan.operations,
-    derivedFrom: { partId: source.id, splitId: split.id, index: plan.n },
+    derivedFrom: {
+      partId: source.id,
+      splitId: split.id,
+      index: plan.n,
+      ...(split.remade === undefined ? {} : { remade: split.remade }),
+    },
     offset: [
       lengthDTO(plan.offset[0], units),
       lengthDTO(plan.offset[1], units),
@@ -1682,4 +1670,4 @@ export function pieceRecord(
   }
 }
 
-export { lengthDTO }
+export { lengthDTO, shifted }

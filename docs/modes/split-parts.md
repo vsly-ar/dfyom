@@ -189,9 +189,8 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in                                                                                                                   | 4b    |
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut                                                                                                                | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear                                                                                                                 | 4b-2  |
-
-| `splitFramed` | An [old split of a framed part](#old-splits-of-a-framed-part): outline and holes of its pieces do not meet; action Remake pieces at the same cuts | SP1 |
-| `splitSlope` | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned | SL4 |
+| `splitFramed`   | An [old split of a framed part](#old-splits-of-a-framed-part): outline and holes of its pieces do not meet; action Remake pieces at the same cuts                                                                            | SP1   |
+| `splitSlope`    | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned                                                                                                                             | SL4   |
 
 ### What cannot be split yet
 

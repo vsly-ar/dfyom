@@ -31,6 +31,7 @@ import {
   type KeySize,
 } from './keys'
 import { lengthDTO, literal, splitKeys } from './pieces'
+import { isOldFramed, oldSplitIssue } from './source'
 
 /** At most this many coupons per call (side by side clearances, e.g. 0.1, 0.15, 0.2 mm). */
 export const TEST_FIT_MAX = 3
@@ -133,6 +134,7 @@ const testFit = defineCommand({
         ],
         where,
       )
+    if (isOldFramed(l)) return invalid([oldSplitIssue(l.dto)], where)
     const kind = split.joint.kind
     const port = requirePort(ctx.services.region2d, where)
     if (port.isErr()) return port
@@ -245,8 +247,9 @@ const testFit = defineCommand({
         operations: [profile],
         split: {
           id: SPLIT_ID,
-          lines: [{ axis: at.axis, at: L(m + size.side) }],
+          lines: [{ id: 'cut1', axis: at.axis, at: L(m + size.side) }],
           levels: [],
+          levelIds: [],
           margin: literal(split.margin, units),
           joint: { kind, clearance: c.dto },
         },

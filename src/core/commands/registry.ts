@@ -34,6 +34,7 @@ import { JOINT_COMMANDS } from '../design/joint/commands'
 import { EDGE_BREAK_COMMANDS, edgeBreakFollowHook } from '../design/edge-break-commands'
 import { edgeList } from '../design/face-edges'
 import { PLANE_COMMANDS } from '../design/plane-commands'
+import { REMAKE_COMMANDS } from '../design/split/remake'
 import { SPLIT_COMMANDS, splitFollowApply, splitFollowHook } from '../design/split/commands'
 import { patternFollowHook } from '../design/pattern/follow'
 import { lastIdsHook } from '../design/last-ids'
@@ -112,6 +113,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   edgeList,
   ...PLANE_COMMANDS,
   ...SPLIT_COMMANDS,
+  ...REMAKE_COMMANDS,
   ...TEST_FIT_COMMANDS,
   ...REFERENCE_COMMANDS,
   ...SOURCE_COMMANDS,

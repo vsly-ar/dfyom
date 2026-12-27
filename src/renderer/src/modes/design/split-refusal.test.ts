@@ -17,21 +17,13 @@ const error = (rule: string, params?: Record<string, unknown>): AppErrorData =>
 describe('a refused split in words', () => {
   it('names the reason and the way out of the split, or of the edit', () => {
     expect(refusalWords(error('splitFramed'))).toMatchObject({
-      title: 'Part smaller than its stock',
-      message: expect.stringContaining('set the part length and width') as string,
+      title: 'Pieces in the wrong place',
+      message: expect.stringContaining('Remake the pieces first') as string,
     })
     expect(refusalWords(error('splitSlope', { split: true }))?.message).toMatch(
       /Remove the split first/,
     )
     expect(refusalWords(error('range'))).toBeUndefined()
-  })
-
-  it('names the plans that would go to another piece (SP4)', () => {
-    const e = error('piecesMove', { plans: ['Plan 2', 'Plan 3'], pieces: [] })
-    expect(refusalWords(e)?.message).toMatch(/^Plan 2, Plan 3 would then be for another piece/)
-    expect(refusalWords(error('piecesMove', { plans: [], pieces: ['Lid'] }))?.message).toMatch(
-      /^Lid would then name another piece/,
-    )
   })
 
   it('an inspector’s refused edit says it too', () => {

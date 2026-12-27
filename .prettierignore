@@ -8,3 +8,4 @@ docs/conventions/ui-design-system.html
 temp/
 .vitest/
 src/core/text/hershey/fonts.json
+src/core/design/split/__fixtures__/

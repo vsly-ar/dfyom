@@ -1220,6 +1220,8 @@ export const planMessages = {
     overcut: 'Cuts into the part',
     /** Rule `failed`: nobody knows whether it does (DF1482). */
     notCompared: 'Not compared with the design',
+    /** Rule `oldSplit`: a piece of an old split of a framed part. */
+    oldSplit: 'Holes in the wrong place',
     /** `plan.overcut`: writes the program as it is. */
     continueAnyway: 'Continue anyway',
     lines: (n: number) => `${n} lines`,
@@ -3086,6 +3088,12 @@ export function findingText(
         return p['part'] === 1
           ? 'The part’s geometry can’t be made, so the program could not be compared with it: an overcut would not be seen. Fix the part, or check the program in Simulation.'
           : 'The program could not be compared with the design: an overcut would not be seen. Check it in Simulation.'
+      if (w.rule === 'oldSplit')
+        return `The holes of ${String(p['piece'])} are in the wrong place: the lines of its split counted from the stock. ${
+          p['remade'] === 1
+            ? 'Its pieces are remade: update this plan from the design.'
+            : `In Design, remake the pieces of ${String(p['source'])}, then update this plan.`
+        }`
       const n = (k: string) => Number(p[k])
       if (typeof p['into'] !== 'number') return sentence(message)
       const what =
@@ -3534,6 +3542,7 @@ export const FINDING_TITLES: Readonly<
       otherPart: 'Cuts into another part',
       pending: 'Comparing with the design…',
       failed: 'Not compared with the design',
+      oldSplit: 'Holes in the wrong place',
     },
   },
   // FR5

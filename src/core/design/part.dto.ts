@@ -512,15 +512,29 @@ export const SPLIT_JOINTS = ['butt', 'puzzle', 'dovetail', 'finger', 'halfLap'] 
 export type SplitJoint = (typeof SPLIT_JOINTS)[number]
 
 /**
+ * A line's and a level's own id (docs/modes/split-parts.md#a-piece-keeps-its-plans); absent on
+ * splits made before it.
+ */
+export const SplitLineIdSchema = z.string().regex(/^cut[1-9]\d{0,8}$/)
+export const SplitLevelIdSchema = z.string().regex(/^level[1-9]\d{0,8}$/)
+
+/**
  * A straight vertical split line through the whole part (4a): `axis` is the coordinate it fixes,
  * `{ axis: 'x', at: 125 }` is the plane x = 125 (it runs along Y).
  */
-export const StraightSplitLineDtoSchema = z.object({ axis: z.enum(['x', 'y']), at: length() })
+export const StraightSplitLineDtoSchema = z.object({
+  id: SplitLineIdSchema.optional(),
+  axis: z.enum(['x', 'y']),
+  at: length(),
+})
 /**
  * A split line along an open named shape of the source part, read in the part frame's top view,
  * edge to edge (split parts 4e, docs/modes/split-parts.md#implementation-4e).
  */
-export const ShapeSplitLineDtoSchema = z.object({ shape: ShapeIdSchema })
+export const ShapeSplitLineDtoSchema = z.object({
+  id: SplitLineIdSchema.optional(),
+  shape: ShapeIdSchema,
+})
 export const SplitLineDtoSchema = z.union([StraightSplitLineDtoSchema, ShapeSplitLineDtoSchema])
 export type SplitLineDTO = z.output<typeof SplitLineDtoSchema>
 export type StraightSplitLineDTO = z.output<typeof StraightSplitLineDtoSchema>
@@ -547,6 +561,11 @@ export const SplitDtoSchema = z.object({
   id: SplitIdSchema,
   lines: z.array(SplitLineDtoSchema),
   levels: z.array(length()),
+  /**
+   * The levels' ids, by index. Absent on splits made before lines and levels had ids; on a framed
+   * part those count from the stock (docs/modes/split-parts.md#old-splits-of-a-framed-part).
+   */
+  levelIds: z.array(SplitLevelIdSchema).optional(),
   margin: length(),
   /**
    * `kind`: the lines' joint; `clearance`: a key's socket offset (keys only, absent = 0.15 mm);
@@ -564,14 +583,22 @@ export const SplitDtoSchema = z.object({
    * dropped when the lines or levels change. Absent = none.
    */
   detached: z.array(z.number().int().min(1)).optional(),
+  /**
+   * The pieces' numbers in the order of their positions, once they are not the positions
+   * (docs/modes/split-parts.md#a-piece-keeps-its-plans).
+   */
+  numbers: z.array(z.number().int().min(1)).optional(),
+  /** The pieces of an old split of a framed part were made anew: older copies are wrong. */
+  remade: z.literal(true).optional(),
 })
 export type SplitDTO = z.output<typeof SplitDtoSchema>
 
-/** A piece's source: the part, its split and the piece's number (1-based, by position). */
+/** A piece's source: the part, its split, the piece's number and whether that split was `remade`. */
 export const DerivedFromDtoSchema = z.object({
   partId: z.string().regex(RECORD_ID_PATTERN),
   splitId: SplitIdSchema,
   index: z.number().int().min(1),
+  remade: z.literal(true).optional(),
 })
 export type DerivedFromDTO = z.output<typeof DerivedFromDtoSchema>
 

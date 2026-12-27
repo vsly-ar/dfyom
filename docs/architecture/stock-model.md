@@ -932,6 +932,8 @@ No other tool or pass cures it, so the finding names what does: "face Plane 1 be
 
 **A check that could not be made is not a clean one (DF1482).** A comparison that failed, and a part that [cannot be evaluated](workers.md#a-failed-evaluation-is-said-df1293) (`params.part` 1), stop the export and the start as an overcut does, with the reason and [Continue anyway](#continue-anyway): nobody knows whether the program cuts into the part.
 
+**A piece with its holes in the wrong place (rule `oldSplit`)** stops the export and the start the same way: the plan's piece comes from an [old split of a framed part](../modes/split-parts.md#old-splits-of-a-framed-part), and the comparison cannot see it, since the program cuts the piece as it is stored. It is found from the document alone (`oldSplitFindings`), also without a comparison.
+
 It blocks no generation: the toolpaths exist and are shown. It cannot be dismissed (DF893 dismisses no errors).
 
 ### Where it runs

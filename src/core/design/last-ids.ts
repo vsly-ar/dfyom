@@ -14,6 +14,7 @@ import type { PlanDTO } from '../plan/plan.dto'
 import { baseOf, memoByRecord } from './frozen-memo'
 import { PART_ID_STEP } from './merged-ids'
 import type { PartDTO } from './part.dto'
+import { levelIds, lineIds } from './split/identity'
 
 type Numbers = ReadonlyMap<string, number>
 
@@ -33,6 +34,10 @@ function* idsOf(part: PartDTO): Generator<string> {
   for (const f of part.features ?? []) yield f.id
   for (const s of part.shapes ?? []) yield s.id
   for (const p of part.planes ?? []) yield p.id
+  if (part.split === undefined) return
+  yield* lineIds(part.split)
+  yield* levelIds(part.split)
+  for (const n of part.split.numbers ?? []) yield `piece${n}`
 }
 
 /** The highest number in use per prefix. */
@@ -129,8 +134,11 @@ export function keptLastIds(before: ProjectDoc, after: ProjectDoc): LastIds | un
       if (n > (next?.[prefix] ?? 0)) next = { ...next, [prefix]: n }
     if (was !== undefined && was !== now)
       next =
-        gone(was, now ?? { ...was, operations: [], features: [], shapes: [], planes: [] }, next) ??
-        next
+        gone(
+          was,
+          now ?? { ...was, operations: [], features: [], shapes: [], planes: [], split: undefined },
+          next,
+        ) ?? next
     if (next !== undefined && next !== out?.[partId]) out = { ...out, [partId]: next }
   }
   return out

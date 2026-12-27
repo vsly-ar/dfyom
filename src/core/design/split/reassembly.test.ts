@@ -15,6 +15,7 @@ import type { SolidKernel } from '../../geometry/solid-port'
 import { nodeManifoldSource } from '../../geometry/testing/node-wasm'
 import { designSetup, type DesignSetup } from '../design.fixture'
 import { loadPart, partGeometryInput } from '../load'
+import { inside, lcg } from './mesh.fixture'
 import { toGeometryInput } from '../geometry-input'
 import { regionLoops } from '../../geometry/2d/model'
 import { elementPoint, lineChains } from '../../geometry/line'
@@ -44,49 +45,6 @@ const mm = (q: { exact: { num: string; den: string } }) =>
 function evaluate(s: DesignSetup, partId: string): PartEvaluation {
   const input = expectOk(partGeometryInput(s.d.doc, partId, region2d))
   return expectOk(kernel.withSolids((solids) => evaluatePart(input, solids, undefined, region2d)))
-}
-
-/** Inside the closed mesh: parity of crossings of a slightly skewed ray (Möller–Trumbore). */
-function inside(e: PartEvaluation, p: readonly [number, number, number]): boolean {
-  const d = [1, 0.000_123_7, 0.000_071_3] as const
-  const P = e.positions
-  let n = 0
-  for (let t = 0; t < e.indices.length; t += 3) {
-    const a = 3 * e.indices[t]!
-    const b = 3 * e.indices[t + 1]!
-    const c = 3 * e.indices[t + 2]!
-    const e1 = [P[b]! - P[a]!, P[b + 1]! - P[a + 1]!, P[b + 2]! - P[a + 2]!]
-    const e2 = [P[c]! - P[a]!, P[c + 1]! - P[a + 1]!, P[c + 2]! - P[a + 2]!]
-    const h = [
-      d[1] * e2[2]! - d[2] * e2[1]!,
-      d[2] * e2[0]! - d[0] * e2[2]!,
-      d[0] * e2[1]! - d[1] * e2[0]!,
-    ]
-    const det = e1[0]! * h[0]! + e1[1]! * h[1]! + e1[2]! * h[2]!
-    if (Math.abs(det) < 1e-12) continue
-    const f = 1 / det
-    const sv = [p[0] - P[a]!, p[1] - P[a + 1]!, p[2] - P[a + 2]!]
-    const u = f * (sv[0]! * h[0]! + sv[1]! * h[1]! + sv[2]! * h[2]!)
-    if (u < 0 || u > 1) continue
-    const q = [
-      sv[1]! * e1[2]! - sv[2]! * e1[1]!,
-      sv[2]! * e1[0]! - sv[0]! * e1[2]!,
-      sv[0]! * e1[1]! - sv[1]! * e1[0]!,
-    ]
-    const v = f * (d[0] * q[0]! + d[1] * q[1]! + d[2] * q[2]!)
-    if (v < 0 || u + v > 1) continue
-    if (f * (e2[0]! * q[0]! + e2[1]! * q[1]! + e2[2]! * q[2]!) > 0) n++
-  }
-  return n % 2 === 1
-}
-
-/** A small deterministic generator (the oracle must not flake). */
-function lcg(seed: number): () => number {
-  let x = seed
-  return () => {
-    x = (x * 1_103_515_245 + 12_345) % 2_147_483_648
-    return x / 2_147_483_648
-  }
 }
 
 async function enclosure(): Promise<DesignSetup> {

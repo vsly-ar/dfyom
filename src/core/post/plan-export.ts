@@ -77,6 +77,7 @@ import {
   failedFinding,
   overcutAsk,
   overcutFindings,
+  oldSplitFindings,
   overcutHints,
   overcutPart,
 } from '../plan/overcut'
@@ -1486,8 +1487,10 @@ async function programOvercuts(o: {
 }): AsyncAppResult<PlanWarning[]> {
   const { stored, plan, setup, program, services } = o
   const planId = plan.dto.id
-  if (services.overcut === undefined || program.length === 0) return Ok([])
-  const answered = (findings: PlanWarning[]): AppResult<PlanWarning[]> => {
+  // said also for a program that mills nothing: the laser draws in the wrong place too
+  const old = oldSplitFindings(stored, plan.dto, setup)
+  const answered = (compared: PlanWarning[]): AppResult<PlanWarning[]> => {
+    const findings = [...old, ...compared]
     const first = findings[0]
     if (first === undefined || o.accept) return Ok(findings)
     return fail('plan.overcut', first.message, {
@@ -1501,8 +1504,9 @@ async function programOvercuts(o: {
       })),
     })
   }
+  if (program.length === 0 || services.overcut === undefined) return answered([])
   const part = overcutPart(stored, planId, services)
-  if (part === undefined) return Ok([])
+  if (part === undefined) return answered([])
   // `awaitPartFailed` has waited: an edit since then, whose program this is not any more
   if (part === 'pending')
     return fail('op.aborted', 'the part changed while its program was compared with it', {
@@ -2123,10 +2127,12 @@ function pieceLine(doc: ProjectDoc, part: PartDTO): { piece?: string } {
   if (from === undefined) return {}
   const source = Object.hasOwn(doc.parts, from.partId) ? doc.parts[from.partId] : undefined
   const count = Object.values(doc.parts).filter((p) => p.derivedFrom?.partId === from.partId).length
+  // numbers of their own are not "n of m"
+  const of = source?.split?.numbers === undefined ? ` of ${Math.max(count, from.index)}` : ''
   const sourceName = source?.name ?? part.name
   const renamed = part.name !== `${sourceName} · ${from.index}`
   return {
-    piece: `Piece ${from.index} of ${Math.max(count, from.index)} of ${sourceName}${renamed ? `: ${part.name}` : ''}`,
+    piece: `Piece ${from.index}${of} of ${sourceName}${renamed ? `: ${part.name}` : ''}`,
   }
 }
 

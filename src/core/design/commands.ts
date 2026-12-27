@@ -126,6 +126,7 @@ import { partsOnWorkpiece } from './shared-stock'
 import { DfmWarningSchema, libraryTools, partWarnings } from './warnings'
 import { derivedPartError } from './split/derived'
 import { splitWarnings } from './split/findings'
+import { isOldFramed, oldSplitIssue } from './split/source'
 import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './tool-args'
 import { designToolToDTO, type DesignTool } from './tool'
 import { SPOT_ANGLE, spotDiameter } from './spot'
@@ -2697,7 +2698,7 @@ const partUpdate = defineCommand({
     }
     if (args.name !== undefined) target.name = args.name
     if (args.blank !== undefined) {
-      const set = pieceBlankChoice(target, args.blank, ctx, where)
+      const set = pieceBlankChoice(draft, target, args.blank, ctx, where)
       if (set.isErr()) return set
     }
     if (args.detach === true) {
@@ -2906,6 +2907,7 @@ const malformed = (issues: Issue[], where: string): AppResult<never> =>
   fail('input.malformed', issues.map((x) => x.message).join('; '), { issues, where })
 
 function pieceBlankChoice(
+  draft: Draft<ProjectDoc>,
   target: Draft<PartDTO>,
   blank: 'auto' | 'own' | { stockLibraryItemId: string },
   ctx: CommandContext,
@@ -2930,6 +2932,8 @@ function pieceBlankChoice(
         where,
       )
   }
+  const old = oldSplitOf(draft, target.derivedFrom.partId, where)
+  if (old.isErr()) return old
   const { choice: _, ...rest } = target.blank ?? {}
   const choice =
     blank === 'auto'
@@ -2941,6 +2945,15 @@ function pieceBlankChoice(
   if (Object.keys(next).length === 0) delete target.blank
   else target.blank = next
   return Ok(undefined)
+}
+
+/** Refuses a change of a piece that an old split of a framed part made: it is wrong as it is. */
+function oldSplitOf(draft: Draft<ProjectDoc>, sourceId: string, where: string): AppResult<void> {
+  const source = load(draft, sourceId, where)
+  if (source.isErr()) return source
+  return isOldFramed(source.unwrap())
+    ? invalid([oldSplitIssue(source.unwrap().dto)], where)
+    : Ok(undefined)
 }
 
 /**
@@ -2959,6 +2972,8 @@ function detachPiece(
       [{ path: ['detach'], rule: 'pieceOnly', message: 'only a split piece can be detached' }],
       where,
     )
+  const old = oldSplitOf(draft, from.partId, where)
+  if (old.isErr()) return old
   const source = Object.hasOwn(draft.parts, from.partId) ? draft.parts[from.partId] : undefined
   if (source?.split !== undefined) {
     const detached = new Set([...(source.split.detached ?? []), from.index])

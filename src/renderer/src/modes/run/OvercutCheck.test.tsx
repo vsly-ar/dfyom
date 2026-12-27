@@ -85,3 +85,23 @@ it('a check that could not be made says so and waits for Continue anyway too (DF
   await t.user.click(within(group).getByRole('checkbox', { name: 'Continue anyway' }))
   await waitFor(() => expect(start).toBeEnabled())
 })
+
+it('a piece of an old split of a framed part says that its holes are wrong', async () => {
+  const t = await renderRun()
+  await connectAndHome(t)
+  const params = { setupId: 's', piece: 'Lid · 2', source: 'Lid', remade: 0 }
+  const old = { code: 'plan.overcut', severity: 'error', message: 'x', rule: 'oldSplit', params }
+  t.bridge.handle('run.job.check', () => ok({ findings: [], warnings: [old] }))
+  t.machine.push({ state: 'Idle', workZero: [1, 1, 1] })
+  await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+  await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+  const dialog = await screen.findByRole('dialog')
+  const group = await within(dialog).findByRole('region', { name: 'Holes in the wrong place' })
+  expect(group).toHaveTextContent('The holes of Lid · 2 are in the wrong place')
+  expect(group).toHaveTextContent('In Design, remake the pieces of Lid, then update this plan.')
+  const start = within(dialog).getByRole('button', { name: 'Start simulation' })
+  expect(start).toBeDisabled()
+  await t.user.click(within(group).getByRole('checkbox', { name: 'Continue anyway' }))
+  await waitFor(() => expect(start).toBeEnabled())
+})

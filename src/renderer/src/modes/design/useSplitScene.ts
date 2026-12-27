@@ -7,6 +7,8 @@
 // core refuses (removing pieces with plans) ends the drag and reverts it; the fields keep that path.
 // Doc: docs/conventions/ui.md#split-part-split-parts-4a, docs/modes/split-parts.md#implementation-4a-polish
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isOldFramed, splitSource } from '../../../../core/design/split/source'
+import { frameBox } from '../../../../core/design/workpiece'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
@@ -67,9 +69,24 @@ export function useSplitScene(
     failed: boolean
   } | null>(null)
   const split = part?.dto.split
-  const stock = part?.loaded?.stock
+  // the split is measured from the part, whose corner lies at `corner` in the scene's stock
+  const loaded = part?.loaded
+  const stock = useMemo(
+    () => (loaded === undefined ? undefined : splitSource(loaded).stock),
+    [loaded],
+  )
+  const [cornerX, cornerY] = useMemo(() => {
+    if (loaded === undefined) return [0, 0]
+    const box = frameBox(loaded.part.frame, loaded.stock)
+    return [box.x.toNumber(), box.y.toNumber()]
+  }, [loaded])
   const active =
-    shown && part !== undefined && part.dto.derivedFrom === undefined && split !== undefined
+    shown &&
+    part !== undefined &&
+    part.dto.derivedFrom === undefined &&
+    split !== undefined &&
+    // an old split of a framed part takes no edit: the part is shown as it is
+    (loaded === undefined || !isOldFramed(loaded))
   // a part switch or the section closing drops a drag in progress
   useEffect(() => {
     if (!active) setDraft(null)
@@ -89,6 +106,10 @@ export function useSplitScene(
   const overlay = useMemo((): SplitOverlay | null => {
     if (!active || split === undefined || size === undefined || part === undefined) return null
     const gap = explodeGap(size)
+    const corner = [cornerX, cornerY, 0] as const
+    const placed = (v: readonly [number, number, number]) =>
+      [v[0] + corner[0], v[1] + corner[1], v[2]] as const
+    const along = (axis: 'x' | 'y' | 'z') => corner[axis === 'x' ? 0 : axis === 'y' ? 1 : 2]
     const send = async (cut: CutDraft) => {
       const s = session.current
       if (s === null || s.failed) return
@@ -120,7 +141,7 @@ export function useSplitScene(
       const cut = committedCuts.find((c) => cutKey(c) === key)
       if (cut === undefined) return
       const at = snapCut(
-        value,
+        value - along(cut.axis),
         cut.axis,
         size,
         snapOn && !mods.alt,
@@ -163,7 +184,11 @@ export function useSplitScene(
         ? `${t.lineAt(c.axis as 'x' | 'y')} ${cutSource(c.at, units)}`
         : `${t.levelAt} ${cutSource(c.at, units)}`
     return {
-      cells: explodedCells(cuts, size, gap),
+      cells: explodedCells(cuts, size, gap).map((c) => ({
+        ...c,
+        min: placed(c.min),
+        max: placed(c.max),
+      })),
       cuts: cuts.map((c) => {
         const key = cutKey(c)
         // findings are of the committed value: none shown while the preview is ahead of it
@@ -175,7 +200,7 @@ export function useSplitScene(
         return {
           key,
           axis: c.axis,
-          at: c.at,
+          at: c.at + along(c.axis),
           shift: cutShift(cuts, c, size, gap),
           caption:
             findings.length === 0 ? label(c) : `${label(c)} · ${t.cutFindings(findings.length)}`,
@@ -183,7 +208,7 @@ export function useSplitScene(
           dragging: draft?.kind === c.kind && draft.index === c.index,
         }
       }),
-      stock: { min: [0, 0, -size.T], max: [size.L, size.W, 0] },
+      stock: { min: placed([0, 0, -size.T]), max: placed([size.L, size.W, 0]) },
       onDrag,
       onHover: setHover,
     }
@@ -191,6 +216,8 @@ export function useSplitScene(
     active,
     split,
     size,
+    cornerX,
+    cornerY,
     part,
     cuts,
     committedCuts,

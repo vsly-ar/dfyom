@@ -21,7 +21,7 @@ Ids point to the review of 2026-12-25: [use](alpha/use.md) (UXR, UXD, UXP, QL, U
 | DFYSM                                 | A separately installed stable copy with its own branch, frozen just before files break                                                                 |
 | Migrations                            | None until stage 4 is done; connected and proven in stage 6                                                                                            |
 
-Taken on the recommendation, open to objection: the start dialog always asks about operations marked as cut in Design (UXR2); Continue becomes "Z is already right" in the same dialog while Z is unset (UXR4); Z− moves from Shift to an ordinary key (UXR1); a new part's margin follows the outline slot (UXD-10); outlines may still be cloned (B6); a bare number from an agent is millimetres (G2); splitting a framed part is refused until stage 4 (SP1); "Stop and start next" is removed (DF693); the selection follows between modes (QL4).
+Taken on the recommendation, open to objection: the start dialog always asks about operations marked as cut in Design (UXR2); Continue becomes "Z is already right" in the same dialog while Z is unset (UXR4); Z− moves from Shift to an ordinary key (UXR1); a new part's margin follows the outline slot (UXD-10); outlines may still be cloned (B6); a bare number from an agent is millimetres (G2); splitting a framed part is refused until stage 4 (SP1; built there); "Stop and start next" is removed (DF693); the selection follows between modes (QL4).
 
 ## Stage 0 · Groundwork
 
@@ -72,7 +72,7 @@ If this stage drags on, DFYSM is frozen without its rest.
 Files break here, once.
 
 1. Unknown content is refused as newer; file version 2 (A1, A2, EX1).
-2. Ids are never used twice (C1, DIR2): **built 2026-12-27** ([how](../modes/design.md#ids-are-never-used-twice)). Split lines are measured from the part, with permanent ids for lines and pieces, and splitting framed parts is really repaired (C2, C3, SP1, SP3, SP4).
+2. Ids are never used twice (C1, DIR2): **built 2026-12-27** ([how](../modes/design.md#ids-are-never-used-twice)). Split lines are measured from the part, lines and pieces have permanent ids, and framed parts are split right (C2, C3, SP1, SP3, SP4, DF1457, DF1458): **built 2026-12-27**, not cut ([how](../modes/split-parts.md#measured-from-the-part)); splits of framed parts from before are kept, said and [remade on request](../modes/split-parts.md#old-splits-of-a-framed-part).
 3. A failed `dfyom exec` does not save (G1, AI7): **built 2026-12-27** (`--save-failed` saves it).
 4. Left-over roughing fields and the old conversion go (D4, DIR11, EX15). Written decisions: clones of outlines stay (B6); pass targets and ids are open for more kinds (C6, C7); a second form of plane may come (E1); bare numbers from agents (G2, AI1).
 5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason.

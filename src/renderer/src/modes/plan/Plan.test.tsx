@@ -792,6 +792,22 @@ describe('Plan mode', () => {
     const alert = within(stopped).getByRole('alert', { name: 'Not compared with the design' })
     expect(alert).toHaveTextContent('The part’s geometry can’t be made')
     expect(within(stopped).getByRole('button', { name: 'Continue anyway' })).toBeVisible()
+    await t.user.keyboard('{Escape}')
+
+    // a piece of an old split of a framed part: stopped the same way, with its way out
+    const of = { piece: 'Lid · 2', source: 'Lid', remade: 0 }
+    const old = { path: ['s', 'overcut'], rule: 'oldSplit', message: 'x', params: of }
+    t.bridge.handle('plan.export', () => ({
+      ok: false,
+      error: { code: 'plan.overcut', message: 'x', issues: [old], frames: [] },
+      retryable: false,
+    }))
+    await t.user.click(exportButton)
+    const wrong = await screen.findByRole('dialog', { name: 'The gCode could not be exported' })
+    expect(
+      within(wrong).getByRole('alert', { name: 'Holes in the wrong place' }),
+    ).toHaveTextContent('In Design, remake the pieces of Lid, then update this plan.')
+    expect(within(wrong).getByRole('button', { name: 'Continue anyway' })).toBeVisible()
   })
 
   it('offers a rebuild when a settled plan’s design changed', async () => {

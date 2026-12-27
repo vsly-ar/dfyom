@@ -22,6 +22,8 @@ import {
 } from '../../geometry/2d/model'
 import { translateRegion } from '../../geometry/2d/place'
 import type { OperationGeometry, Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
+import { toGeometryInput } from '../geometry-input'
+import type { LoadedPart } from '../load'
 import type { Operation } from '../operation'
 import { isShapeLine, type SplitDTO } from '../part.dto'
 import type { ShapeDTO } from '../shape.dto'
@@ -53,6 +55,8 @@ export interface SplitNumbers {
   readonly ys: readonly number[]
   readonly levels: readonly number[]
   readonly margin: number
+  /** The pieces' numbers by position (`split.numbers`); undefined = the positions. */
+  readonly numbers?: readonly number[] | undefined
   /**
    * Every line as a path in the part frame when one of them is a shape line (4e): the layout's
    * cells are then regions; undefined = straight lines only, 4a's rectangles.
@@ -79,6 +83,7 @@ export function splitNumbers(split: SplitDTO): SplitNumbers {
     ys: sorted(split.lines.flatMap((l) => (!isShapeLine(l) && l.axis === 'y' ? [mm(l.at)] : []))),
     levels: sorted(split.levels.map(mm)),
     margin: mm(split.margin),
+    ...(split.numbers === undefined ? {} : { numbers: split.numbers }),
   }
 }
 
@@ -100,7 +105,7 @@ export function splitNumbersOf(
 
 /** One non-empty cell: a piece-to-be. */
 export interface Cell {
-  /** 1-based, by position: X, then Y, then Z, from the front-left bottom. */
+  /** 1-based, by position (X, then Y, then Z, from the front-left bottom) or `split.numbers`. */
   readonly n: number
   readonly ix: number
   readonly iy: number
@@ -113,6 +118,8 @@ export interface Cell {
    * holes), the region its lines' sides make; undefined for 4a's rectangles.
    */
   readonly cut?: Region | undefined
+  /** With shape lines (4e): the lines (their indexes) whose left side the cell is on. */
+  readonly left?: ReadonlySet<number> | undefined
   /** The footprint inside `rect` (part frame). */
   readonly region: Region
   /** Bounds of `region`. */
@@ -226,8 +233,50 @@ export function outlinesOf(g: OperationGeometry | undefined): number {
   return g?.kind === 'profile' ? (shapeRegion(g.shape)?.pieces.length ?? 1) : 1
 }
 
+/**
+ * The layout of `split` on a loaded part (`splitSource`'s; an old split of a framed part as it was
+ * made: the part itself), with its operations' geometry.
+ */
+export function layoutOf(
+  loaded: LoadedPart,
+  split: SplitDTO,
+  port: Region2dPort,
+): AppResult<{
+  readonly layout: Layout
+  readonly numbers: SplitNumbers
+  readonly geometry: readonly OperationGeometry[]
+}> {
+  const input = toGeometryInput(loaded.part, loaded.stock, port)
+  if (input.isErr()) return Err(input.unwrapErr().withContext('layoutOf'))
+  const geometry = input.unwrap().operations
+  const stock = {
+    length: loaded.stock.length.canonical,
+    width: loaded.stock.width.canonical,
+    thickness: loaded.stock.thickness.canonical,
+  }
+  const numbers = splitNumbersOf(port, split, loaded.dto.shapes, stock)
+  if (numbers.isErr()) return Err(numbers.unwrapErr().withContext('layoutOf'))
+  return splitLayout(port, numbers.unwrap(), stock, loaded.part.operations, geometry).map(
+    (layout) => ({ layout, numbers: numbers.unwrap(), geometry }),
+  )
+}
+
 /** The layout of a split on a part (stock sizes in mm, geometry input of its operations). */
 export function splitLayout(
+  port: Region2dPort,
+  split: SplitNumbers,
+  stock: Layout['stock'],
+  ops: readonly Operation[],
+  geometry: readonly OperationGeometry[],
+): AppResult<Layout> {
+  return positionedLayout(port, split, stock, ops, geometry).map((l) =>
+    split.numbers?.length !== l.cells.length
+      ? l
+      : { ...l, cells: l.cells.map((c, i) => ({ ...c, n: split.numbers![i]! })) },
+  )
+}
+
+function positionedLayout(
   port: Region2dPort,
   split: SplitNumbers,
   stock: Layout['stock'],
@@ -485,29 +534,35 @@ function regionLayout(
   top: number,
   bottom: number,
 ): AppResult<Layout> {
-  let parts: Region[] = [rectRegion({ x0: 0, x1: stock.length, y0: 0, y1: stock.width })]
+  let parts: { cut: Region; left: ReadonlySet<number> }[] = [
+    { cut: rectRegion({ x0: 0, x1: stock.length, y0: 0, y1: stock.width }), left: new Set() },
+  ]
   for (const p of paths) {
     const side = lineSide(port, p.path, stock)
     if (side.isErr()) return Err(side.unwrapErr().withContext('splitLayout'))
-    const next: Region[] = []
-    for (const r of parts) {
+    const next: typeof parts = []
+    for (const { cut: r, left } of parts) {
       const a = port.intersect(r, side.unwrap())
       if (a.isErr()) return Err(a.unwrapErr().withContext('splitLayout'))
       const b = port.difference(r, side.unwrap())
       if (b.isErr()) return Err(b.unwrapErr().withContext('splitLayout'))
-      for (const x of [a.unwrap(), b.unwrap()])
-        for (const piece of x.pieces) {
+      const sides = [
+        { region: a.unwrap(), left: new Set([...left, p.index]) },
+        { region: b.unwrap(), left },
+      ]
+      for (const x of sides)
+        for (const piece of x.region.pieces) {
           const one = { pieces: [piece] }
-          if (regionArea(one) >= 1e-3) next.push(one)
+          if (regionArea(one) >= 1e-3) next.push({ cut: one, left: x.left })
         }
     }
     parts = next
   }
-  const cuts = parts.flatMap((cut) => {
+  const cuts = parts.flatMap(({ cut, left }) => {
     const b = regionBounds(cut)
     return b === undefined
       ? []
-      : [{ cut, b, cx: (b.min[0] + b.max[0]) / 2, cy: (b.min[1] + b.max[1]) / 2 }]
+      : [{ cut, left, b, cx: (b.min[0] + b.max[0]) / 2, cy: (b.min[1] + b.max[1]) / 2 }]
   })
   cuts.sort((p, q) => (Math.abs(p.cy - q.cy) > 1e-6 ? p.cy - q.cy : p.cx - q.cx))
   const zs = [-stock.thickness, ...split.levels, 0]
@@ -523,7 +578,9 @@ function regionLayout(
       const bounds = regionBounds(region)
       if (bounds === undefined) continue
       const rect = { x0: c.b.min[0], x1: c.b.max[0], y0: c.b.min[1], y1: c.b.max[1] }
-      cells.push({ n: cells.length + 1, ix, iy: 0, iz, rect, band, region, bounds, cut: c.cut })
+      const { cut, left } = c
+      const n = cells.length + 1
+      cells.push({ n, ix, iy: 0, iz, rect, band, region, bounds, cut, left })
     }
   }
   return Ok({ footprint: { outline, region: footprint }, cells, stock, paths })

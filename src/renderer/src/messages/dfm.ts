@@ -551,7 +551,7 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
       : `the line at ${String(p['axis']).toUpperCase()} ${L(p['at'])}`
   switch (p['rule']) {
     case 'noOutline':
-      return 'The part has no through outline profile, so the pieces are cut along the stock edges. Add the outline first.'
+      return 'The part has no through outline profile, so the pieces are cut along the part’s edges. Add the outline first.'
     case 'cutsFeature':
       return `${op}: ${CUTS[String(p['reason'])] ?? 'a split cuts it.'}`
     case 'featureNear': {
@@ -574,7 +574,7 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
         : `The glue face at ${where} is ${L(p['width'])} wide at its narrowest, less than ${L(p['limit'])}: a weak butt joint. Move the split.`
     }
     case 'splitFramed':
-      return 'The part is smaller than its stock, so its pieces are cut in the wrong place: do not cut them. Remove the split, or set the part length and width to the stock’s.'
+      return 'The lines of this split count from the stock, so its pieces have their holes in the wrong place: do not cut them. Remake the pieces: every cut stays where it is.'
     case 'splitSlope':
       return 'The part has cuts on a slope: its pieces miss them or cannot be planned. Disable those cuts, or design the pieces as parts of their own.'
     // design review U9: these three fell back to "A split finding on this part."

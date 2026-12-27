@@ -16,12 +16,14 @@ import {
 } from '../../commands/define'
 import { freshId, type CommandContext } from '../../commands/context'
 import { deepEqual } from '../../library/snapshot'
+import { translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
-import type { DfmWarning } from '../../geometry/model'
+import type { DfmWarning, Vec2 } from '../../geometry/model'
 import type { SnapshotDTO } from '../../library/snapshot'
 import type { ProjectDoc, UnitSystem } from '../../project/document'
 import { Fields, invalid, load, PartArg, Src, withWarnings, Warnings } from '../commands'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
+import { nextIdNumber } from '../last-ids'
 import { loadEnabledPart, loadPart, unknownPart, type LoadedPart } from '../load'
 import { isShapeLine, type PartDTO, PartIdSchema, type SplitDTO, SPLIT_JOINTS } from '../part.dto'
 import { outlineMarginSource } from '../outline-margin'
@@ -32,9 +34,10 @@ import { dropUnusedToolSnapshot } from '../tool-args'
 import { DfmWarningSchema } from '../warnings'
 import { lengthDTO, pieceName, pieceRecord, planPieces, type PiecePlan } from './pieces'
 import { splitWarnings } from './findings'
-import type { Cell } from './layout'
-import { movedPieces } from './moved'
+import { carryIds, matchCells, withIds, type CellsOf } from './identity'
+import { layoutOf, rectRegion, type Cell } from './layout'
 import { splitRefusal } from './refusals'
+import { isOldFramed, isOldSplit, oldSplitIssue, splitSource } from './source'
 import { derivedPartError } from './derived'
 import { completeDowels } from './dowels'
 import { blankValues, libraryStockOptions, resolveBlank, type ResolvedBlank } from './blanks'
@@ -166,70 +169,128 @@ function removePieces(
 }
 
 /**
- * SP4: refuses a change that would give the number of a piece with plans or a name of its own to
- * another piece (moved.ts). The pieces as they are come from the document before the command.
+ * The cells before this command: from the document before it, whose pieces are in step with their
+ * source. Where they are not (an old split of a framed part), and for a part that this command
+ * split, the stored pieces' own.
  */
-function keepsPieces(
+function cellsBefore(
+  draft: Draft<ProjectDoc>,
+  sourceId: string,
+  port: Region2dPort,
+  where: string,
+): AppResult<CellsOf | 'unchanged'> {
+  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
+  const was =
+    doc !== undefined && Object.hasOwn(doc.parts, sourceId) ? doc.parts[sourceId] : undefined
+  if (doc === undefined || was?.split === undefined) {
+    const now = draft as ProjectDoc
+    return Ok({ cells: piecesOf(now, sourceId).flatMap((p) => storedCell(now, p)) })
+  }
+  const now = draft.parts[sourceId]!
+  if (
+    baseOf(now) === was &&
+    baseOf(draft.snapshots[now.stock]) === doc.snapshots[was.stock] &&
+    baseOf(draft.variables) === doc.variables
+  )
+    return Ok('unchanged')
+  const loaded = loadEnabledPart(doc, sourceId, where)
+  if (loaded.isErr()) return loaded
+  const l = loaded.unwrap()
+  const made = layoutOf(isOldFramed(l) ? l : splitSource(l), was.split, port)
+  if (made.isErr()) return made
+  const { cells } = made.unwrap().layout
+  // its stored pieces do not follow the source: where they are, not where they would be now
+  if (isOldFramed(l))
+    return Ok({
+      cells: [
+        ...piecesOf(doc, sourceId).flatMap((p) => storedCell(doc, p)),
+        ...cells.filter((c) => was.split!.detached?.includes(c.n)),
+      ],
+    })
+  return Ok({ cells, split: was.split })
+}
+
+/** A piece's blank as a cell of its source. */
+function storedCell(doc: ProjectDoc, piece: PartDTO): Cell[] {
+  const values = doc.snapshots[piece.stock]?.values
+  if (values?.kind !== 'stock' || piece.offset === undefined) return []
+  const [x, y, z] = piece.offset.map((q) => -mmOf(q)) as [number, number, number]
+  const rect = { x0: x, x1: x + mmOf(values.length), y0: y, y1: y + mmOf(values.width) }
+  const region = rectRegion(rect)
+  return [
+    {
+      n: piece.derivedFrom!.index,
+      ix: 0,
+      iy: 0,
+      iz: 0,
+      rect,
+      band: { zb: z - mmOf(values.thickness), zt: z },
+      region,
+      bounds: { min: [rect.x0, rect.y0], max: [rect.x1, rect.y1] },
+    },
+  ]
+}
+
+/** `cell` moved by `d` in X and Y. */
+const movedCell = (cell: Cell, d: Vec2): Cell => ({
+  ...cell,
+  region: translateRegion(cell.region, d),
+})
+
+/**
+ * Which piece each cell of the split is now (SP4): the numbers of the cells, and by number the
+ * piece that keeps its record. Numbers are the positions until a piece has something of its own;
+ * then they stay, and a new piece gets one never used. Writes `split.numbers` and `lastIds`.
+ * Doc: docs/modes/split-parts.md#a-piece-keeps-its-plans
+ */
+function identify(
   draft: Draft<ProjectDoc>,
   sourceId: string,
   existing: readonly PartDTO[],
   now: readonly Cell[],
+  before: CellsOf,
   port: Region2dPort,
-  where: string,
-): AppResult<void> {
+): ReadonlyMap<number, PartDTO> {
+  const split = draft.parts[sourceId]!.split!
+  const matched = matchCells(port, before, { cells: now, split: baseOf(split) })
+  const byNumber = new Map(existing.map((p) => [p.derivedFrom!.index, p]))
   const plans = Object.values(draft.plans)
-  const owned = existing.filter(
-    (p) => !isDefaultName(p.name) || plans.some((q) => plansPart(q, p.id)),
-  )
-  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
-  if (owned.length === 0 || doc === undefined || !Object.hasOwn(doc.parts, sourceId))
-    return Ok(undefined)
-  const before = loadEnabledPart(doc, sourceId, where)
-  if (before.isErr()) return before
-  const was = before.unwrap()
-  if (was.dto.split === undefined) return Ok(undefined)
-  const cells = planPieces(was, was.dto.split, port)
-  if (cells.isErr()) return cells
-  const moved = new Set(
-    movedPieces(
-      port,
-      cells.unwrap().layout.cells,
-      now,
-      owned.map((p) => p.derivedFrom!.index),
-    ),
-  )
-  const hit = owned.filter((p) => moved.has(p.derivedFrom!.index))
-  if (hit.length === 0) return Ok(undefined)
-  const theirs = plans.filter((q) => hit.some((p) => plansPart(q, p.id)))
-  const named = hit.filter((p) => !isDefaultName(p.name))
-  const names = (of: readonly { readonly name: string }[]) => of.map((x) => x.name).join(', ')
-  const what = [
-    ...(theirs.length === 0 ? [] : [`the plans ${names(theirs)}`]),
-    ...(named.length === 0 ? [] : [`the names ${names(named)}`]),
-  ].join(' and ')
-  const next = [
-    ...(theirs.length === 0 ? [] : ['remove those plans']),
-    ...(named.length === 0
-      ? []
-      : ['give those pieces their default name ("<part> · <number>") back']),
-  ].join(' and ')
-  return invalid(
-    [
-      {
-        path: ['split'],
-        rule: 'piecesMove',
-        message: `this renumbers the pieces and would move ${what} to another piece: ${next} first`,
-        params: { plans: theirs.map((p) => p.name), pieces: named.map((p) => p.name) },
-      },
-    ],
-    where,
+  const owned =
+    (split.detached ?? []).length > 0 ||
+    existing.some(
+      (p) =>
+        !isDefaultName(p.name) ||
+        p.blank?.choice !== undefined ||
+        plans.some((q) => plansPart(q, p.id)),
+    )
+  let numbers = now.map((_, i) => i + 1)
+  if (owned) {
+    const was = before.cells.map((c) => c.n)
+    const last = draft.lastIds?.[sourceId]?.['piece'] ?? 0
+    const max = Math.max(last, ...was, ...byNumber.keys(), ...(split.numbers ?? []))
+    let next = max + 1
+    numbers = matched.map((c) => c?.n ?? next++)
+    // a number that goes is not given again
+    if (max > last && !numbers.includes(max)) {
+      const lastIds = (draft.lastIds ??= {})
+      lastIds[sourceId] = { ...lastIds[sourceId], piece: max }
+    }
+  }
+  if (numbers.every((n, i) => n === i + 1)) delete split.numbers
+  else if (!deepEqual(split.numbers, numbers)) split.numbers = numbers
+  return new Map(
+    matched.flatMap((c, i) => {
+      const piece = c === undefined ? undefined : byNumber.get(c.n)
+      return piece === undefined ? [] : [[numbers[i]!, piece] as const]
+    }),
   )
 }
 
 /**
  * Regenerates the pieces of `sourceId` from its split (none when it has no split) in the draft:
- * a piece keeps its id, blank snapshot id, a renamed name and its generated operations' tool
- * fields by its number; records are written only when they change.
+ * a piece keeps its id, number, blank snapshot id, a renamed name, its blank choice and its
+ * generated operations' tool fields (`identify`); records are written only when they change.
+ * `moved`: how far the part frame's X and Y are from what the pieces were made in.
  */
 export function regeneratePieces(
   draft: Draft<ProjectDoc>,
@@ -237,11 +298,11 @@ export function regeneratePieces(
   ctx: CommandContext,
   confirm: boolean,
   where: string,
+  moved?: Vec2,
 ): AppResult<SplitOutcome> {
   const existing = piecesOf(draft as ProjectDoc, sourceId)
   const source = Object.hasOwn(draft.parts, sourceId) ? draft.parts[sourceId] : undefined
-  const split = source?.split
-  if (source === undefined || split === undefined) {
+  if (source?.split === undefined) {
     const removed = removePieces(draft, existing, confirm, where)
     if (removed.isErr()) return removed
     return Ok({ pieces: [], removedPlans: removed.unwrap(), findings: [] })
@@ -251,7 +312,21 @@ export function regeneratePieces(
   if (loaded.isErr()) return loaded
   const port = requirePort(ctx.services.region2d, where)
   if (port.isErr()) return port
-  const byIndex = new Map(existing.map((p) => [p.derivedFrom!.index, p]))
+  const was = cellsBefore(draft, sourceId, port.unwrap(), where)
+  if (was.isErr()) return was
+  const before = was.unwrap()
+  let pieceOf: ReadonlyMap<number, PartDTO>
+  if (before === 'unchanged') pieceOf = new Map(existing.map((p) => [p.derivedFrom!.index, p]))
+  else {
+    const made = layoutOf(splitSource(loaded.unwrap()), baseOf(source.split), port.unwrap())
+    if (made.isErr()) return Err(made.unwrapErr().withContext(where))
+    const from =
+      moved === undefined
+        ? before
+        : { ...before, cells: before.cells.map((c) => movedCell(c, moved)) }
+    pieceOf = identify(draft, sourceId, existing, made.unwrap().layout.cells, from, port.unwrap())
+  }
+  const split = baseOf(source.split)
   // blanks (4c): the user's choice kept by number, else with useStocks the automatic one
   const options = libraryStockOptions(ctx.services.library)
   const material = loaded.unwrap().stock.material
@@ -259,7 +334,7 @@ export function regeneratePieces(
   const planned = planPieces(loaded.unwrap(), split, port.unwrap(), (n, need) => {
     const r = resolveBlank(
       need,
-      byIndex.get(n)?.blank?.choice,
+      pieceOf.get(n)?.blank?.choice,
       split.useStocks === true,
       options,
       material,
@@ -269,23 +344,15 @@ export function regeneratePieces(
   })
   if (planned.isErr()) return Err(planned.unwrapErr().withContext(where))
   const { pieces } = planned.unwrap()
-  const kept = keepsPieces(
-    draft,
-    sourceId,
-    existing,
-    planned.unwrap().layout.cells,
-    port.unwrap(),
-    where,
-  )
-  if (kept.isErr()) return kept
-  const gone = existing.filter((p) => !pieces.some((q) => q.n === p.derivedFrom!.index))
+  const kept = new Set(pieces.flatMap((p) => pieceOf.get(p.n)?.id ?? []))
+  const gone = existing.filter((p) => !kept.has(p.id))
   const removed = removePieces(draft, gone, confirm, where)
   if (removed.isErr()) return removed
   const sourceStock = draft.snapshots[source.stock] as SnapshotDTO
   const units = draft.unitSystem
   const out: PieceInfo[] = []
   for (const plan of pieces) {
-    const prev = byIndex.get(plan.n)
+    const prev = pieceOf.get(plan.n)
     const partId = prev?.id ?? ctx.ids.next('part')
     const snapshotId =
       prev?.stock ?? freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
@@ -332,7 +399,11 @@ export function regeneratePieces(
       blank: [plan.blank.length, plan.blank.width, plan.blank.thickness],
     })
   }
-  return Ok({ pieces: out, removedPlans: removed.unwrap(), findings: planned.unwrap().findings })
+  return Ok({
+    pieces: out.sort((a, b) => a.index - b.index),
+    removedPlans: removed.unwrap(),
+    findings: planned.unwrap().findings,
+  })
 }
 
 // ── design.split.set ──────────────────────────────────────────────────────────────────────
@@ -376,7 +447,7 @@ const SplitArg = z
   .nullable()
   .describe('Whole split; null removes it and its pieces')
 
-const PieceOut = z.object({
+export const PieceOut = z.object({
   partId: PartIdSchema,
   name: z.string(),
   index: z.number(),
@@ -410,9 +481,11 @@ const splitSet = defineCommand({
     const target = draft.parts[args.partId]!
     if (args.split === null) delete target.split
     else {
+      if (isOldFramed(l)) return invalid([oldSplitIssue(l.dto)], where)
       const refused = splitRefusal(l)
       if (refused !== undefined) return invalid([refused], where)
-      const parsed = parseSplit(args.split, l, baseOf(target).split)
+      const prev = baseOf(target).split
+      const parsed = parseSplit(args.split, l, prev)
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
       const port = requirePort(ctx.services.region2d, where)
       if (port.isErr()) return port
@@ -421,7 +494,10 @@ const splitSet = defineCommand({
         lengthDTO(mm, units),
       )
       if (done.isErr()) return Err(done.unwrapErr().withContext(where))
-      if (!deepEqual(baseOf(target).split, done.unwrap())) target.split = done.unwrap()
+      const next = carryIds(prev, done.unwrap(), (prefix) =>
+        nextIdNumber(draft as ProjectDoc, args.partId, prefix),
+      )
+      if (!deepEqual(prev, next)) target.split = next
     }
     const r = regeneratePieces(draft, args.partId, ctx, args.confirm === true, where)
     if (r.isErr()) return r
@@ -500,9 +576,11 @@ function parseSplit(
   }))
   const done = f.done()
   if (done.isErr()) return done
-  const L = l.stock.length.canonical
-  const W = l.stock.width.canonical
-  const T = l.stock.thickness.canonical
+  // the part, which is its stock without a frame
+  const { stock } = splitSource(l)
+  const L = stock.length.canonical
+  const W = stock.width.canonical
+  const T = stock.thickness.canonical
   const issues: Issue[] = []
   const seen = new Set<string>()
   lines.forEach((line, i) => {
@@ -521,7 +599,7 @@ function parseSplit(
       issues.push({
         path: ['split', 'lines', i, 'at'],
         rule: 'range',
-        message: `must lie inside the stock: between 0 and ${+max.toFixed(3)} mm`,
+        message: `must lie inside the part: between 0 and ${+max.toFixed(3)} mm`,
         params: { min: 0, max },
       })
     const key = `${line.axis}:${v}`
@@ -539,7 +617,7 @@ function parseSplit(
       issues.push({
         path: ['split', 'levels', i],
         rule: 'range',
-        message: `must lie inside the stock: between ${-T} and 0 mm (z down from the top)`,
+        message: `must lie inside the part: between ${-T} and 0 mm (z down from the top)`,
         params: { min: -T, max: 0 },
       })
     if (levels.slice(0, i).some((p) => p.canonical === v))
@@ -637,6 +715,8 @@ function parseSplit(
       ...(prev?.detached !== undefined && sameCuts(prev, lines.map(lineDto), levels.map(D))
         ? { detached: prev.detached }
         : {}),
+      ...(prev?.numbers === undefined ? {} : { numbers: prev.numbers }),
+      ...(prev?.remade === undefined ? {} : { remade: prev.remade }),
     },
     diameter: diaDto === undefined ? undefined : mmOf(diaDto),
     depth: depthDto === undefined ? undefined : mmOf(depthDto),
@@ -735,6 +815,35 @@ function newlyRefused(draft: Draft<ProjectDoc>, id: string, where: string): AppR
   )
 }
 
+/** Was the split of part `id` an old one of a framed part before this command? */
+function wasOldFramed(draft: Draft<ProjectDoc>, id: string, where: string): AppResult<boolean> {
+  const doc = isDraft(draft) ? (original(draft) as ProjectDoc | undefined) : undefined
+  if (doc === undefined || !Object.hasOwn(doc.parts, id)) return Ok(false)
+  return isOldSplit(doc.parts[id]!.split) ? loadPart(doc, id, where).map(isOldFramed) : Ok(false)
+}
+
+/**
+ * An old split (no ids) in this command: that of a framed part keeps its stored pieces (true). One
+ * whose part gets a frame now is measured from the part from here on, and one whose part loses its
+ * frame has one corner to measure from again: they get their ids, the latter's pieces are `remade`.
+ * Doc: docs/modes/split-parts.md#old-splits-of-a-framed-part
+ */
+function oldSplitKept(draft: Draft<ProjectDoc>, id: string, where: string): AppResult<boolean> {
+  const part = draft.parts[id]!
+  if (!isOldSplit(part.split)) return Ok(false)
+  const was = wasOldFramed(draft, id, where)
+  const now = loadPart(draft as ProjectDoc, id, where).map(isOldFramed)
+  if (was.isErr()) return was
+  if (now.isErr()) return now
+  if (was.unwrap() && now.unwrap()) return Ok(true)
+  if (was.unwrap() || now.unwrap())
+    part.split = {
+      ...withIds(baseOf(part.split)),
+      ...(was.unwrap() ? { remade: true as const } : {}),
+    }
+  return Ok(false)
+}
+
 /**
  * Regenerates the pieces of every split source whose record or stock this command changed (an
  * unchanged source is a committed document's frozen record); removes orphan pieces. `refuse`:
@@ -767,7 +876,9 @@ export function followSplits(
     ),
   )
   for (const id of Object.keys(draft.parts)) {
-    const part = draft.parts[id]!
+    const part = draft.parts[id]
+    // a piece that went with its source's change
+    if (part === undefined) continue
     if (part.derivedFrom !== undefined) {
       const src = Object.hasOwn(draft.parts, part.derivedFrom.partId)
         ? draft.parts[part.derivedFrom.partId]
@@ -786,6 +897,9 @@ export function followSplits(
     if (isFrozenRecord(record) && isFrozenRecord(stock) && !touched.has(id)) continue
     const blocked = newlyRefused(draft, id, where)
     if (blocked.isErr()) return blocked
+    const kept = oldSplitKept(draft, id, where)
+    if (kept.isErr()) return kept
+    if (kept.unwrap()) continue
     const r = regeneratePieces(draft, id, ctx, false, where)
     if (r.isErr()) return r
   }
@@ -795,7 +909,10 @@ export function followSplits(
 export const splitFollowHook: DocumentHook = {
   name: 'design.splitFollow',
   after: (draft, command, ctx) =>
-    command.name === 'design.split.set' ? Ok(undefined) : followSplits(draft, ctx, command),
+    // these made the pieces themselves
+    command.name === 'design.split.set' || command.name === 'design.split.remake'
+      ? Ok(undefined)
+      : followSplits(draft, ctx, command),
 }
 
 /** After the tool choice on Apply: mapped operations take their source's chosen tool. */
@@ -804,6 +921,9 @@ export const splitFollowApply: ApplyHook = {
   apply: (draft, _pending, ctx) => {
     for (const id of Object.keys(draft.parts)) {
       if (draft.parts[id]!.split === undefined) continue
+      const kept = oldSplitKept(draft, id, 'design.splitFollow')
+      if (kept.isErr()) return kept
+      if (kept.unwrap()) continue
       const r = regeneratePieces(draft, id, ctx, false, 'design.splitFollow')
       if (r.isErr()) return r
     }

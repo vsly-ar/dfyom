@@ -10,6 +10,8 @@ import { AppError } from '../../shared/errors/app-error'
 import type { Services } from '../commands/context'
 import { sizeGive, wallGive } from '../design/cut-size'
 import type { PartFrame } from '../design/operation'
+import { loadPart } from '../design/load'
+import { isOldFramed, isOldSplit } from '../design/split/source'
 import { planeFacedBefore } from '../design/surfaces'
 import { lineCutter } from '../design/tool-choice'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -46,7 +48,7 @@ import { currentSetup, currentSetupTravel, type CurrentSetup } from './material-
 import type { OvercutAsk, OvercutState } from './overcut-service'
 import { loadPlan, planGeometryInput, type LoadedPlan } from './plan'
 import { partIndexOf } from './plan-parts'
-import type { SetupDTO } from './plan.dto'
+import type { PlanDTO, SetupDTO } from './plan.dto'
 import { currentSetupLinks } from './setup-links'
 import { aidsWithoutWaste } from './tiling'
 
@@ -354,7 +356,20 @@ export function currentOvercutFindings(
   services: OvercutServices,
 ): PlanWarning[] {
   const { overcut } = services
-  if (overcut === undefined) return []
+  const old = oldSplitFindings(stored, plan.dto, setup)
+  if (overcut === undefined) return old
+  return [...old, ...comparedFindings(stored, plan, inputs, setup, current, services, overcut)]
+}
+
+function comparedFindings(
+  stored: ProjectDoc,
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+  current: Pick<CurrentSetup, 'own' | 'paths'>,
+  services: OvercutServices,
+  overcut: NonNullable<OvercutServices['overcut']>,
+): PlanWarning[] {
   const ask = currentAsk(stored, plan, inputs, current, services)
   if (ask === undefined) return []
   if (ask instanceof AppError) return [failedFinding(setup, ask, true)]
@@ -442,6 +457,7 @@ export async function overcutsOfPlan(
   for (const setup of plan.setups) {
     const current = programSetup(plan, all, toolpaths, setup, region2d)
     if (current === undefined) continue
+    out.push(...oldSplitFindings(stored, plan.dto, setup))
     const ask = currentAsk(stored, plan, all, current, services)
     if (ask === undefined) continue
     // an edit of the part meanwhile: the list asks for the new one
@@ -509,6 +525,37 @@ export const failedFinding = (
   rule: 'failed',
   params: { setupId: setup.id, error: error.message, ...(part ? { part: 1 } : {}) },
 })
+
+/**
+ * A plan of a piece that an old split of a framed part made: its holes are where the design does
+ * not have them, and the comparison cannot see it (the piece is what the plan cuts). So it stops
+ * the program as an overcut does. Also the copy a plan kept after the pieces were remade.
+ * Doc: docs/modes/split-parts.md#old-splits-of-a-framed-part
+ */
+export function oldSplitFindings(
+  doc: ProjectDoc,
+  plan: Pick<PlanDTO, 'design'>,
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+): PlanWarning[] {
+  const piece = plan.design.part
+  const from = piece.derivedFrom
+  const source = from && Object.hasOwn(doc.parts, from.partId) ? doc.parts[from.partId] : undefined
+  if (from === undefined || source?.split === undefined) return []
+  const remade = source.split.remade === true
+  const wrong = remade
+    ? from.remade !== true
+    : isOldSplit(source.split) && loadPart(doc, source.id, 'plan.overcut').mapOr(false, isOldFramed)
+  if (!wrong) return []
+  return [
+    {
+      code: 'plan.overcut',
+      severity: 'error',
+      message: `${setup.name}: the holes of ${piece.name} are in the wrong place, the lines of its split were measured from the stock and not from the part: ${remade ? 'update the plan from the design' : `remake the pieces of ${source.name} (design.split.remake) and update the plan`}`,
+      rule: 'oldSplit',
+      params: { setupId: setup.id, piece: piece.name, source: source.name, remade: remade ? 1 : 0 },
+    },
+  ]
+}
 
 const RULES = { part: 'part', tab: 'tab', other: 'otherPart' } as const
 const WHAT = {

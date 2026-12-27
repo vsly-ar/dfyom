@@ -9,6 +9,14 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { Ok } from '../../../../shared/result'
+import { expectOk } from '../../../../shared/testing/result'
+import { createDispatcher } from '../../../../core/commands/dispatcher'
+import { inProcessWorkers } from '../../../../core/commands/jobs'
+import { createAppRegistry } from '../../../../core/commands/registry'
+import { fakeIds } from '../../../../core/commands/testing'
+import { Library } from '../../../../core/library/library'
+import { createMemoryLibraryStorage } from '../../../../core/library/memory-storage'
+import { loadProjectFiles } from '../../../../core/project/layout'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { testStock } from '../../../../core/design/design.fixture'
 import { App } from '../../App'
@@ -38,9 +46,42 @@ const port = loadRegion2dSync(
   fs.getBuiltinModule('node:fs').readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
 ).expect('the vendored 2D module loads')
 
-async function renderSplit(before?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>) {
-  const s = await planSetup({ services: { region2d: port } })
-  await before?.(s)
+type Setup = Awaited<ReturnType<typeof planSetup>>
+type Opened = Pick<Setup, 'd' | 'partId' | 'part'>
+
+/** A project whose framed part was split when lines counted from the stock (core fixture). */
+async function oldFramed(): Promise<Opened> {
+  const files = JSON.parse(
+    new TextDecoder().decode(
+      fs
+        .getBuiltinModule('node:fs')
+        .readFileSync('src/core/design/split/__fixtures__/old-framed-butt.json'),
+    ),
+  ) as Record<string, unknown>
+  const doc = expectOk(
+    loadProjectFiles(new Map(Object.entries(files).map(([k, v]) => [k, JSON.stringify(v)]))),
+  )
+  const d = createDispatcher({
+    registry: expectOk(createAppRegistry()),
+    doc,
+    ids: fakeIds(),
+    services: {
+      region2d: port,
+      workers: inProcessWorkers,
+      library: expectOk(await Library.open(createMemoryLibraryStorage())),
+    },
+  })
+  const partId = Object.values(doc.parts).find((p) => p.split !== undefined)!.id
+  return { d, partId, part: () => d.doc.parts[partId]! }
+}
+
+async function renderSplit(before?: (s: Setup) => Promise<void>, open?: () => Promise<Opened>) {
+  let s: Opened
+  if (open === undefined) {
+    const made = await planSetup({ services: { region2d: port } })
+    await before?.(made)
+    s = made
+  } else s = await open()
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   const shell = createShell(bridge, { region2d: Promise.resolve(Ok(port)) })
@@ -690,17 +731,64 @@ describe('split part (split parts 4a)', () => {
     await expectNoAxeViolations()
   })
 
-  it('a part smaller than its stock is not split: the reason at the button and in the menu (SP1)', async () => {
+  it('a part smaller than its stock: lines count from the part, drawn at its place (SP1)', async () => {
     const t = await renderSplit(async (s) => {
-      await s.run('design.part.update', { partId: s.partId, frame: { size: ['90', '50'] } })
+      // 100 × 60 stock, the part's corner at 4, 6
+      await s.run('design.part.update', {
+        partId: s.partId,
+        frame: { size: ['90', '50'], at: ['4', '6'] },
+      })
     })
     await t.user.click(within(t.split()).getByRole('button', { name: 'Split part…' }))
-    const alert = await within(t.split()).findByRole('alert')
-    expect(within(alert).getByText('Part smaller than its stock')).toBeVisible()
-    expect(alert).toHaveTextContent('In Stock, set the part length and width to the stock’s.')
-    expect(t.pieces()).toHaveLength(0)
-    const item = within(await t.openMenu()).getByRole('menuitem', { name: /^Split part…/ })
-    expect(item).toHaveAttribute('aria-disabled', 'true')
+    await waitFor(() => expect(t.pieces()).toHaveLength(2))
+    await t.user.click(within(t.split()).getByRole('button', { name: 'Add line at X' }))
+    await waitFor(() => expect(t.pieces()).toHaveLength(4))
+    expect(within(t.split()).getByLabelText('Line at X', { selector: 'input' })).toHaveValue(
+      '45 mm',
+    )
+    let scene: ReturnType<typeof useSplitScene> | undefined
+    function Probe() {
+      scene = useSplitScene(useDesignPart(), true, [])
+      return null
+    }
+    renderUi(
+      <ShellProvider shell={t.shell}>
+        <Probe />
+      </ShellProvider>,
+    )
+    await waitFor(() => expect(scene?.split?.cuts).toHaveLength(2))
+    // the viewport draws the stock's frame
+    expect(scene!.split!.stock).toEqual({ min: [4, 6, -20], max: [94, 56, 0] })
+    expect(scene!.split!.cuts[0]).toMatchObject({ axis: 'x', at: 49 })
+    expect(scene!.split!.cells[0]!.min).toEqual([4, 6, -20])
+    act(() => scene!.split!.onDrag('start', 'line-0', 49, { alt: false }))
+    act(() => scene!.split!.onDrag('end', 'line-0', 34.2, { alt: false }))
+    await waitFor(() =>
+      expect(t.callsOf('design.split.set').at(-1)).toMatchObject({
+        split: { lines: [{ axis: 'x', at: '30 mm' }] },
+      }),
+    )
+  })
+
+  it('an old split of such a part: no fields, the finding’s action remakes the pieces', async () => {
+    const t = await renderSplit(undefined, oldFramed)
+    const ids = t.pieces().map((p) => p.id)
+    const split = await screen.findByRole('region', { name: /^Split/ })
+    expect(within(split).getByText('Lines count from the stock')).toBeVisible()
+    expect(within(split).queryByLabelText('Line at X', { selector: 'input' })).toBeNull()
+    const warnings = within(t.editor()).getByRole('list', { name: 'Warnings' })
+    expect(within(warnings).getByText('Pieces in the wrong place')).toBeVisible()
     await expectNoAxeViolations()
+    await t.user.click(
+      within(warnings).getByRole('button', { name: /^Remake pieces at the same cuts/ }),
+    )
+    await waitFor(() =>
+      expect(within(t.split()).getByLabelText('Line at X', { selector: 'input' })).toHaveValue(
+        '305 mm',
+      ),
+    )
+    expect(t.callsOf('design.split.remake')).toEqual([{ partId: t.s.partId }])
+    expect(t.pieces().map((p) => p.id)).toEqual(ids)
+    expect(within(t.editor()).queryByText('Pieces in the wrong place')).toBeNull()
   })
 })

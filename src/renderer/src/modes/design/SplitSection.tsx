@@ -84,6 +84,7 @@ import {
 import type { Lap } from '../../../../core/design/split/laps'
 import { lengthDTO, splitKeys } from '../../../../core/design/split/pieces'
 import { splitRefusal } from '../../../../core/design/split/refusals'
+import { isOldFramed, splitSource } from '../../../../core/design/split/source'
 import { refusalWords } from './split-refusal'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 
@@ -204,7 +205,8 @@ export function SplitSection({
   const openShape = useOpenShape()
   const shapeName = (id: string) => part.dto.shapes?.find((x) => x.id === id)?.name ?? id
   const split = part.dto.split
-  const stock = part.loaded?.stock
+  // the split is measured from the part (split-parts.md#measured-from-the-part)
+  const stock = part.loaded === undefined ? undefined : splitSource(part.loaded).stock
   // keys on the lines (4b-2): placed by the core from the source, for the preview and read-outs
   const port = useRegion2d()
   const loaded = part.loaded
@@ -255,6 +257,13 @@ export function SplitSection({
         {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
         {confirmDialog}
       </InspectorGroup>
+    )
+  if (loaded !== undefined && isOldFramed(loaded))
+    return (
+      <OldSplit part={part} onRemove={() => void send(null)}>
+        {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
+        {confirmDialog}
+      </OldSplit>
     )
   const args = splitArgs(split)
   const L = stock.length.canonical
@@ -607,6 +616,73 @@ export function SplitSection({
         </Button>
       </section>
     </>
+  )
+}
+
+/**
+ * An old split of a framed part (split-parts.md#old-splits-of-a-framed-part): nothing of it is
+ * edited; its pieces are remade at the same cuts, or it is removed.
+ */
+function OldSplit({
+  part,
+  onRemove,
+  children,
+}: {
+  part: DesignPart
+  onRemove: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  const call = useCommand()
+  const [error, setError] = useState<AppErrorData | undefined>(undefined)
+  const [plans, setPlans] = useState<number | null>(null)
+  const remake = async (confirmed = false) => {
+    const r = await call('design.split.remake', {
+      partId: part.dto.id,
+      ...(confirmed ? { confirm: true } : {}),
+    })
+    const gone = r.ok ? undefined : r.error.issues.find((i) => i.rule === 'pieceHasPlans')
+    if (gone !== undefined)
+      setPlans((gone.params?.['plans'] as readonly string[] | undefined)?.length ?? 1)
+    setError(r.ok || gone !== undefined ? undefined : r.error)
+  }
+  return (
+    <InspectorGroup
+      title={t.title}
+      heading={`${t.title} · ${t.pieces(piecesOf(part.doc, part.dto.id).length)}`}
+      className={styles['splitSection']}
+      info={tips.group}
+    >
+      <LabelInfo
+        className={styles['muted']}
+        label={infoMessages.about(t.fromStock)}
+        info={designTip('split', t.fromStockHint)}
+      >
+        {t.fromStock}
+      </LabelInfo>
+      <div className={styles['addRow']}>
+        <Button size="sm" icon={<Icon name="refresh" />} onClick={() => void remake()}>
+          {t.remake}
+        </Button>
+        <Button size="sm" variant="danger" icon={<Icon name="delete" />} onClick={onRemove}>
+          {t.remove}
+        </Button>
+      </div>
+      {error ? <ErrorMessage error={error} {...refusalWords(error)} /> : null}
+      {children}
+      <ConfirmDialog
+        enterKey={false}
+        open={plans !== null}
+        onOpenChange={(o) => {
+          if (!o) setPlans(null)
+        }}
+        title={t.confirmTitle}
+        description={t.confirmDescription(plans ?? 1)}
+        confirmLabel={t.confirmAction}
+        cancelLabel={m.setup.cancel}
+        destructive
+        onConfirm={() => void remake(true)}
+      />
+    </InspectorGroup>
   )
 }
 
@@ -1186,8 +1262,8 @@ function SplitPreview({
     const id = requestAnimationFrame(() => setApart(true))
     return () => cancelAnimationFrame(id)
   }, [])
-  const stock = part.loaded?.stock
-  if (stock === undefined || pieces.length === 0) return null
+  if (part.loaded === undefined || pieces.length === 0) return null
+  const { stock } = splitSource(part.loaded)
   const L = stock.length.canonical
   const W = stock.width.canonical
   const T = stock.thickness.canonical
@@ -1376,7 +1452,13 @@ export function PieceInspector({
             )
           }
         />
-        <p className={styles['muted']}>{t.pieceOf(from.index, total, source?.name ?? '')}</p>
+        <p className={styles['muted']}>
+          {t.pieceOf(
+            from.index,
+            source?.split?.numbers === undefined ? total : undefined,
+            source?.name ?? '',
+          )}
+        </p>
         {view !== undefined ? (
           <p className={styles['muted']}>
             {m.stock.title}: {blankText(view.blank, part.units)} · {blankName(view)}

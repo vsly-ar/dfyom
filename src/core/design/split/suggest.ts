@@ -26,6 +26,7 @@ import { machines as projectMachines, type MachineTravel } from './findings'
 import { EPS, regionBounds, splitLayout, type SplitNumbers } from './layout'
 import { lengthDTO, planPieces } from './pieces'
 import { isKeyKind } from './keys'
+import { splitSource } from './source'
 
 const malformed = (issues: Issue[], where: string): AppResult<never> =>
   fail('input.malformed', issues.map((i) => i.message).join('; '), { issues, where })
@@ -68,11 +69,12 @@ const STEPS = [1, 0.01, 0] as const
  * `noFit` when nothing within 20 lines per axis and 20 levels fits.
  */
 export function suggestSplit(
-  loaded: LoadedPart,
+  source: LoadedPart,
   port: Region2dPort,
   box: FitBox,
   where: string,
 ): AppResult<Suggestion> {
+  const loaded = splitSource(source)
   const input = toGeometryInput(loaded.part, loaded.stock, port)
   if (input.isErr()) return Err(input.unwrapErr().withContext(where))
   const geometry = input.unwrap().operations

@@ -29,6 +29,7 @@ import { lapLength } from './laps'
 import { DOWEL_WALL_MIN } from '../dowel'
 import { planPieces, splitFinding, type PiecesResult } from './pieces'
 import { splitRefusal } from './refusals'
+import { isOldFramed, oldSplitIssue, splitSource } from './source'
 
 /** A glue face narrower than this is thin (split-parts.md § DFM; butt joints have no joint tool). */
 export const THIN_JOINT_MM = 10
@@ -211,11 +212,12 @@ interface GeometricDfm {
  * record; undefined when the part has no geometry input.
  */
 function geometricDfm(
-  loaded: LoadedPart,
+  source: LoadedPart,
   split: SplitDTO,
   planned: PiecesResult,
   port: Region2dPort,
 ): GeometricDfm | undefined {
+  const loaded = splitSource(source)
   const id = split.id
   const nums = splitNumbers(split)
   const out: DfmWarning[] = []
@@ -241,8 +243,8 @@ function geometricDfm(
         'noOutline',
         'warning',
         several === undefined
-          ? 'The part has no through outline profile: the pieces are cut along the stock edges. Add the outline first.'
-          : `${several.name} cuts ${outlinesOf(geometry[loaded.part.operations.indexOf(several)])} outlines: a split takes a part of one outline, so the pieces are cut along the stock edges.`,
+          ? "The part has no through outline profile: the pieces are cut along the part's edges. Add the outline first."
+          : `${several.name} cuts ${outlinesOf(geometry[loaded.part.operations.indexOf(several)])} outlines: a split takes a part of one outline, so the pieces are cut along the part's edges.`,
       ),
     )
   const anyCut = split.lines.length + nums.levels.length > 0
@@ -854,6 +856,11 @@ export function splitWarnings(
   const split = loaded.dto.split
   const port = services.region2d
   if (split === undefined || port === undefined) return []
+  // its stored pieces are not what the lines would make now, so nothing else is said of them
+  if (isOldFramed(loaded)) {
+    const { rule, message } = oldSplitIssue(loaded.dto)
+    return [splitFinding(split.id, rule, 'warning', message, { partId: loaded.dto.id })]
+  }
   const geo = geometricOf(loaded, split, port)
   if (geo === undefined) return []
   const { planned, g } = geo
