@@ -65,9 +65,19 @@ interface Numbers {
 
 /**
  * The numbers of the shown pass and of the whole toolpath. `passType` undefined: the toolpath is
- * the pass's own. A toolpath that names no passes is the shown one's as a whole.
+ * the pass's own. A toolpath that names no passes is the shown one's as a whole. Kept with the
+ * toolpath, which never changes: each selection asks for them, twice (DF1501).
  */
-function numbersOf(toolpath: Toolpath, passType: string | undefined): Numbers {
+export function numbersOf(toolpath: Toolpath, passType: string | undefined): Numbers {
+  let kept = keptNumbers.get(toolpath)
+  if (kept === undefined) keptNumbers.set(toolpath, (kept = new Map()))
+  let numbers = kept.get(passType)
+  if (numbers === undefined) kept.set(passType, (numbers = countNumbers(toolpath, passType)))
+  return numbers
+}
+const keptNumbers = new WeakMap<Toolpath, Map<string | undefined, Numbers>>()
+
+function countNumbers(toolpath: Toolpath, passType: string | undefined): Numbers {
   const whole = toolpathInfo(toolpath)
   const named = toolpath.passes.some((p) => p.passId !== undefined)
   const pass = passType === undefined || !named ? whole : toolpathInfo(toolpath, passType)

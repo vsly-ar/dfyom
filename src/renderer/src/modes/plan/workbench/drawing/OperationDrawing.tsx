@@ -75,7 +75,6 @@ import {
   bandTops,
   dragDelta,
   draggedOffset,
-  engagementBand,
   engagementShares,
   ENGAGEMENT_BANDS,
   EXT_GAP_PX,
@@ -93,7 +92,6 @@ import {
   wallMoves,
   type Box2,
   type Dimension,
-  type DrawSegment,
   type DrawingView,
   type EngagementBand,
   type PassMoves,
@@ -103,7 +101,7 @@ import {
 } from './drawing-model'
 import { useDrawingToolpaths } from './useDrawingToolpaths'
 import { EXPLAIN_ENTRIES, explainMarks, type ExplainMarks } from './explain-overlay'
-import { segmentsPath } from './segments-path'
+import { movesPath, type PathOf } from './moves-path'
 import styles from './OperationDrawing.module.css'
 
 /** A press that moves less than this (px) is a click (ui.md). */
@@ -1259,19 +1257,10 @@ interface Place {
   readonly sy: number
 }
 
-/** Which moves a path draws: a role group, an engagement band, or all that touch the material. */
-type PathOf = DrawSegment['group'] | EngagementBand | 'touching'
-
-const drawnBy = (of: PathOf, limit: number): ((s: DrawSegment) => boolean) =>
-  of === 'touching'
-    ? (s) => s.group !== 'nonCutting'
-    : (ENGAGEMENT_BANDS as readonly PathOf[]).includes(of)
-      ? (s) => s.engagement !== undefined && engagementBand(s.engagement, limit) === of
-      : (s) => s.group === of
-
 /**
  * One path of a pass's moves. Its text is made again only for other moves or another scale (alpha
- * PF2): not with a render of the sheet, nor by a pan, which moves it.
+ * PF2): not with a render of the sheet, nor by a pan, which moves it, nor when the operation is
+ * selected again (`movesPath`).
  */
 const MovesPath = memo(function MovesPath({
   moves,
@@ -1294,15 +1283,7 @@ const MovesPath = memo(function MovesPath({
   'data-band'?: string
 }): React.JSX.Element {
   const d = useMemo(
-    () =>
-      segmentsPath(
-        moves.segments,
-        drawnBy(of, limit),
-        view,
-        { x: sx, y: sy },
-        // (dashed)
-        of === 'nonCutting',
-      ),
+    () => movesPath(moves, of, limit, view, { x: sx, y: sy }),
     [moves, of, limit, view, sx, sy],
   )
   return <path {...path} transform={`translate(${x0} ${y0})`} d={d} />

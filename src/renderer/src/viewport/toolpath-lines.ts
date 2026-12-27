@@ -342,8 +342,20 @@ export function toolpathOfSegment(lines: Pick<ToolpathLines, 'starts'>, segment:
   return lo
 }
 
-/** v0.7 PW5: the box (WCS) of toolpath `index`'s segments; undefined without any. */
+const keptBounds = new WeakMap<ToolpathLines, Map<number, Box | undefined>>()
+
+/**
+ * v0.7 PW5: the box (WCS) of toolpath `index`'s segments; undefined without any. Kept with the
+ * lines, which never change: each selection asks for it (DF1501).
+ */
 export function toolpathBounds(lines: ToolpathLines, index: number): Box | undefined {
+  let kept = keptBounds.get(lines)
+  if (kept === undefined) keptBounds.set(lines, (kept = new Map()))
+  if (!kept.has(index)) kept.set(index, measuredBounds(lines, index))
+  return kept.get(index)
+}
+
+function measuredBounds(lines: ToolpathLines, index: number): Box | undefined {
   if (index < 0 || index >= lines.starts.length) return undefined
   const from = lines.starts[index]!
   const to = index + 1 < lines.starts.length ? lines.starts[index + 1]! : lines.segments
