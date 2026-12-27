@@ -842,6 +842,8 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
   const poly = emptyPolylineStats()
   const shapes: SvgShape[] = []
   let repaired = 0
+  let overlapping = 0
+  const overlapIn = new Set<string>()
   let dropped = 0
   let unclosed = 0
   for (const g of groups) {
@@ -883,6 +885,8 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     }
     const fill = fillLoops(sources)
     repaired += fill.repaired
+    overlapping += fill.overlapping
+    if (fill.overlapping > 0) overlapIn.add(g.element)
     dropped += fill.dropped
     unclosed += fill.unclosed
     const items: SvgShapeItem[] = fill.loops.map((l) => {
@@ -939,6 +943,13 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     w.warnings.push({
       rule: 'loopsRepaired',
       message: `${repaired} crossing or overlapping loop(s) were rebuilt by the fill rule`,
+    })
+  // DF1265: right for a CAM drawing, wrong for artwork, so it is said
+  if (overlapping > 0)
+    w.warnings.push({
+      rule: 'overlapHole',
+      message: `${overlapping} overlapping elements: their overlap is a hole`,
+      ...(overlapIn.size === 1 ? { element: [...overlapIn][0]! } : {}),
     })
   if (unclosed > 0)
     w.warnings.push({

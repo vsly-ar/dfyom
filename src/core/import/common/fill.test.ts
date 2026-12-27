@@ -3,7 +3,7 @@ import { arc, line, regionArea, signedArea, type Loop } from '../../geometry/2d/
 import { checkChain } from '../../geometry/2d/wire'
 import { circle, hole, rect } from '../../geometry/2d/testing/fixtures'
 import { crossings } from '../../geometry/2d/testing/oracles'
-import { fillLoops, type FillResult } from './fill'
+import { fillLoops, type FillResult, type FillSource } from './fill'
 import { intersect } from './intersect'
 
 const poly = (...p: [number, number][]): Loop => ({
@@ -84,6 +84,31 @@ describe('fillLoops without crossings', () => {
       { rule: 'nonzero', loops: [circle(5, 5, 2)] },
     ])
     expect(ops(r)).toEqual(['add', 'subtract'])
+  })
+})
+
+describe('fillLoops counts the elements whose overlap it leaves out (DF1265)', () => {
+  const el = (...loops: Loop[]): FillSource => ({ rule: 'nonzero', loops })
+  const overlapping = (...s: FillSource[]) => fillLoops(s).overlapping
+
+  it('two that cross, or are drawn twice', () => {
+    expect(overlapping(el(rect(0, 0, 10, 10)), el(rect(5, 5, 10, 10)))).toBe(2)
+    expect(overlapping(el(circle(0, 0, 5)), el(circle(4, 0, 5)))).toBe(2)
+    expect(overlapping(el(rect(0, 0, 10, 10)), el(rect(0, 0, 10, 10)))).toBe(2)
+  })
+
+  it('not a hole drawn as its own element, also beside a pair that crosses', () => {
+    const plate = el(rect(0, 0, 40, 40))
+    expect(overlapping(plate, el(circle(10, 10, 3)))).toBe(0)
+    expect(overlapping(plate, el(circle(10, 10, 3)), el(rect(35, 35, 10, 10)))).toBe(2)
+  })
+
+  it('not neighbours that touch, nor what one element does by its own rule', () => {
+    expect(overlapping(el(rect(0, 0, 10, 10)), el(rect(10, 2, 10, 5)))).toBe(0)
+    expect(overlapping(el(rect(0, 0, 10, 10), rect(5, 5, 10, 10)))).toBe(0)
+    expect(overlapping({ rule: 'evenodd', loops: [rect(0, 0, 10, 10), rect(5, 5, 10, 10)] })).toBe(
+      0,
+    )
   })
 })
 

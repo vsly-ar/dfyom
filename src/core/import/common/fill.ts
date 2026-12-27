@@ -49,6 +49,11 @@ export interface FillResult {
   readonly repaired: number
   /** Source loops dropped because both sides had the same fill. */
   readonly dropped: number
+  /**
+   * Sources (elements) that cross or coincide and whose common area is left out (DF1265). A loop
+   * that lies inside another without touching it is a hole as drawn and does not count.
+   */
+  readonly overlapping: number
   /** Edge chains that did not close after the repair (dropped; expected 0). */
   readonly unclosed: number
 }
@@ -63,36 +68,36 @@ interface Indexed {
 }
 
 /**
- * Whether `p` is inside the shape: each source fills by its own rule, and the sources combine
- * even-odd (a point filled by two elements is outside), so a loop drawn as its own element inside
- * another becomes a hole, as CAM users draw holes.
+ * The sources that fill `p`, each by its own rule. They combine even-odd (`inside`: a point filled
+ * by two elements is outside), so a loop drawn as its own element inside another becomes a hole, as
+ * CAM users draw holes.
  */
-function filled(all: readonly Indexed[], rules: readonly FillRule[], p: Vec2): boolean {
+function covering(all: readonly Indexed[], rules: readonly FillRule[], p: Vec2): number[] {
   const w = new Array<number>(rules.length).fill(0)
   for (const l of all) {
     const b = l.bounds
     if (p[0] < b.min[0] || p[0] > b.max[0] || p[1] < b.min[1] || p[1] > b.max[1]) continue
     w[l.source]! += windingNumber(l.loop, p)
   }
-  let inside = false
-  rules.forEach((r, i) => {
-    if (r === 'nonzero' ? w[i] !== 0 : Math.abs(w[i]!) % 2 === 1) inside = !inside
-  })
-  return inside
+  return rules.flatMap((r, i) =>
+    (r === 'nonzero' ? w[i] !== 0 : Math.abs(w[i]!) % 2 === 1) ? [i] : [],
+  )
 }
 
-/** Fill just left and right of the middle of element `e`. */
+const inside = (sources: readonly number[]): boolean => sources.length % 2 === 1
+
+/** The sources that fill just left and right of the middle of element `e`. */
 function sides(
   all: readonly Indexed[],
   rules: readonly FillRule[],
   e: Element,
-): { left: boolean; right: boolean } {
+): { left: number[]; right: number[] } {
   const { point: m, tangent: t } = elementPointAt(e, 0.5)
   const d = Math.min(1e-5, elementLength(e) / 8)
   const n: Vec2 = [-t[1], t[0]]
   return {
-    left: filled(all, rules, [m[0] + n[0] * d, m[1] + n[1] * d]),
-    right: filled(all, rules, [m[0] - n[0] * d, m[1] - n[1] * d]),
+    left: covering(all, rules, [m[0] + n[0] * d, m[1] + n[1] * d]),
+    right: covering(all, rules, [m[0] - n[0] * d, m[1] - n[1] * d]),
   }
 }
 
@@ -120,7 +125,11 @@ interface Hits {
   readonly split: Map<string, Hit[]>
   /** Loops with a crossing, a touch inside an element or a coincident element. */
   readonly loops: Set<number>
+  /** Pairs of sources whose loops meet so (`pairKey`). */
+  readonly pairs: Set<string>
 }
+
+const pairKey = (a: number, b: number): string => (a < b ? `${a}:${b}` : `${b}:${a}`)
 
 /**
  * Where elements meet other than end to end: hits inside an element split it; elements that
@@ -136,6 +145,13 @@ function findHits(all: readonly Indexed[]): Hits {
   refs.sort((a, b) => a.box.min[0] - b.box.min[0])
   const hits = new Map<string, Hit[]>()
   const loops = new Set<number>()
+  const pairs = new Set<string>()
+  const meet = (a: number, b: number): void => {
+    loops.add(a)
+    loops.add(b)
+    const [s, t] = [all[a]!.source, all[b]!.source]
+    if (s !== t) pairs.add(pairKey(s, t))
+  }
   const push = (key: string, h: Hit): void => {
     const list = hits.get(key)
     if (list) list.push(h)
@@ -152,16 +168,12 @@ function findHits(all: readonly Indexed[]): Hits {
       const e = all[q.loop]!.loop.elements[q.element]!
       const f = all[r.loop]!.loop.elements[r.element]!
       const found = intersect(e, f)
-      if (found.length >= 2 && coincide(e, f)) {
-        loops.add(q.loop)
-        loops.add(r.loop)
-      }
+      if (found.length >= 2 && coincide(e, f)) meet(q.loop, r.loop)
       for (const h of found) {
         const endE = isEnd(h.s) || near(h.p, e.a) || near(h.p, e.b)
         const endF = isEnd(h.t) || near(h.p, f.a) || near(h.p, f.b)
         if (endE && endF) continue
-        loops.add(q.loop)
-        loops.add(r.loop)
+        meet(q.loop, r.loop)
         // the point is shared by both elements, so both split at the same coordinates
         if (!endE) push(`${q.loop}:${q.element}`, { p: h.p, s: h.s, t: h.s })
         if (!endF) push(`${r.loop}:${r.element}`, { p: h.p, s: h.t, t: h.t })
@@ -169,7 +181,7 @@ function findHits(all: readonly Indexed[]): Hits {
     }
     active.push(r)
   }
-  return { split: hits, loops }
+  return { split: hits, loops, pairs }
 }
 
 /** Same end points (either way) and the same middle point: one element drawn twice. */
@@ -233,8 +245,18 @@ const angle = (u: Vec2, v: Vec2): number =>
 function repair(
   all: readonly Indexed[],
   rules: readonly FillRule[],
-  hits: ReadonlyMap<string, readonly Hit[]>,
-): { loops: Loop[]; unclosed: number } {
+  { split: hits, pairs }: Hits,
+): { loops: Loop[]; unclosed: number; overlapping: number } {
+  const overlapping = new Set<number>()
+  /** Notes the sources that meet and leave their common area out. */
+  const note = (sources: readonly number[]): void => {
+    if (inside(sources)) return
+    sources.forEach((a, i) =>
+      sources.slice(i + 1).forEach((b) => {
+        if (pairs.has(pairKey(a, b))) overlapping.add(a).add(b)
+      }),
+    )
+  }
   const verts = new Vertices()
   const seen = new Set<string>()
   const edges: Edge[] = []
@@ -249,7 +271,10 @@ function repair(
         const key = `${Math.min(from, to)},${Math.max(from, to)},${Math.round(mid[0] / 1e-6)},${Math.round(mid[1] / 1e-6)}`
         if (seen.has(key)) continue
         seen.add(key)
-        const s = sides(all, rules, e)
+        const by = sides(all, rules, e)
+        note(by.left)
+        note(by.right)
+        const s = { left: inside(by.left), right: inside(by.right) }
         if (s.left === s.right) continue
         const a = verts.points[from]!
         const b = verts.points[to]!
@@ -304,7 +329,7 @@ function repair(
     if (ok) loops.push({ elements: chain })
     else unclosed++
   }
-  return { loops, unclosed }
+  return { loops, unclosed, overlapping: overlapping.size }
 }
 
 /** Classifies (and if needed repairs) the closed loops of one shape. */
@@ -323,14 +348,17 @@ export function fillLoops(sources: readonly FillSource[]): FillResult {
   let repaired = 0
   let dropped = 0
   let unclosed = 0
+  let overlapping = 0
   if (hits.loops.size > 0) {
     repaired = hits.loops.size
-    const r = repair(all, rules, hits.split)
+    const r = repair(all, rules, hits)
     out = r.loops
     unclosed = r.unclosed
+    overlapping = r.overlapping
   } else {
     for (const l of all) {
-      const s = sides(all, rules, longest(l.loop))
+      const by = sides(all, rules, longest(l.loop))
+      const s = { left: inside(by.left), right: inside(by.right) }
       if (s.left === s.right) dropped++
       else {
         const loop = s.left ? l.loop : reverseLoop(l.loop)
@@ -347,5 +375,5 @@ export function fillLoops(sources: readonly FillSource[]): FillResult {
       const from = origin.get(l.loop)
       return { loop: l.loop, op: l.area > 0 ? 'add' : 'subtract', ...(from ? { from } : {}) }
     })
-  return { loops, repaired, dropped, unclosed }
+  return { loops, repaired, dropped, overlapping, unclosed }
 }

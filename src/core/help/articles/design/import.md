@@ -13,7 +13,7 @@ File › Import… (Ctrl/Cmd+I), or drop a file on the window. A drawing ([[dxf|
 ## SVG and DXF options
 
 - **Unit when the file has none**: DXF files usually count in mm (sometimes inches). An SVG counts in px: 96 px per inch from Inkscape and browsers, 72 px from Illustrator. A wrong unit shows as a part 3.78 or 25.4 times too large or small.
-- **Shapes**: how the drawing is split into shapes. One per layer suits a CAM drawing whose layers say what to cut; one per loop gives every closed outline its own shape; one per file keeps it together.
+- **Shapes**: how the drawing is split into shapes. One per layer suits a CAM drawing whose layers say what to cut; one per loop gives every closed outline its own shape; one per file keeps it together. Where two filled elements of one SVG shape overlap, the overlap becomes a hole, as in a CAM drawing; the report says so ("2 overlapping elements: their overlap is a hole"). For artwork, join them in the drawing program first, or ungroup them so that each becomes a shape of its own.
 - **Fit arcs to dense polylines**: many exports turn arcs into hundreds of short lines. DFYOM replaces them with arcs within 0.01 mm, so the toolpath runs smoothly instead of stuttering through tiny segments.
 
 ## Placement and faces
