@@ -5,6 +5,7 @@
 // Doc: docs/conventions/ui.md#connect-an-agent-hardening-a4
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
+import { APP_ID } from '../src/shared/identity'
 import type { ConnectInfo } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
@@ -39,12 +40,14 @@ test('Help → Connect an agent… shows the claude mcp add lines with the real 
   let dialog = await openDialog()
   const connect = dialog.getByRole('textbox', { name: 'Work in this app' })
   const launcher = process.env['DFYOM_E2E_APP']
-    ? /\/(Contents\/Resources|resources)\/bin\/dfyom$/
+    ? new RegExp(`/(Contents/Resources|resources)/bin/${APP_ID}$`)
     : /^node \S+\/out\/main\/cli\.js$/
   await expect(dialog.getByRole('textbox', { name: 'Command line' })).toHaveValue(launcher)
-  await expect(connect).toHaveValue(/^claude mcp add --scope user dfyom -- .+ mcp --connect$/)
+  await expect(connect).toHaveValue(
+    new RegExp(`^claude mcp add --scope user ${APP_ID} -- .+ mcp --connect$`),
+  )
   await expect(dialog.getByRole('textbox', { name: 'Without the app' })).toHaveValue(
-    /^claude mcp add --scope user dfyom -- .+ mcp$/,
+    new RegExp(`^claude mcp add --scope user ${APP_ID} -- .+ mcp$`),
   )
   // local HTTP is on by default: no note about the setting
   await expect(dialog.getByText(/is off/)).toHaveCount(0)

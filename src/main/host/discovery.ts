@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
+import { APP_NAME } from '../../shared/identity'
 import { errnoCode } from '../persistence/fs'
 import { isPidAlive as realIsPidAlive } from '../persistence/lock'
 
@@ -146,7 +147,7 @@ function pick(live: readonly InstanceRecord[], id: string | undefined): AppResul
   return fail(
     'input.malformed',
     live.length === 0
-      ? 'no running DFYOM instance serves local HTTP'
+      ? `no running ${APP_NAME} instance serves local HTTP`
       : `several instances are running; pass one of: ${live.map((r) => r.instanceId).join(', ')}`,
     { where, data: { live: live.map((r) => r.instanceId) } },
   )

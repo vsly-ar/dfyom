@@ -1,6 +1,7 @@
 // Menu actions without a window: New / Open open an empty window, other items do nothing.
 // Doc: docs/conventions/ui.md#project-files
 import { describe, expect, it, vi } from 'vitest'
+import { APP_NAME } from '../shared/identity'
 
 const windows = vi.hoisted(() => ({
   list: [] as { isDestroyed(): boolean; webContents: { send: (...a: unknown[]) => void } }[],
@@ -82,7 +83,7 @@ describe('menu actions', () => {
       click?: () => void
     }[]
     const help = items[0]
-    expect(help).toMatchObject({ label: 'DFYOM Help', accelerator: 'F1' })
+    expect(help).toMatchObject({ label: `${APP_NAME} Help`, accelerator: 'F1' })
     help?.click?.()
     expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'help.open')
     target = undefined
@@ -151,7 +152,7 @@ describe('menu actions', () => {
           target: () => target,
         }) as Item[]
       ).find((m) => m.role === role)
-      return ((menu?.submenu ?? []) as Item[]).filter((i) => i.label === 'About DFYOM')
+      return ((menu?.submenu ?? []) as Item[]).filter((i) => i.label === `About ${APP_NAME}`)
     }
     const items = [
       ...abouts('linux', 'help'),

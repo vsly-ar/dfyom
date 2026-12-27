@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { APP_NAME } from '../src/shared/identity'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, launchApp, launchEnv, SPAWN_ARGS, test } from './app.fixture'
 
@@ -32,7 +33,7 @@ async function projectFile(page: Page, dir: string, name: string): Promise<strin
   await bridgeCall(page, 'project.create', { name, unitSystem: 'mm' })
   await bridgeCall(page, 'project.save', { target: file })
   await bridgeCall(page, 'project.close', {})
-  await expect(page).toHaveTitle('DFYOM')
+  await expect(page).toHaveTitle(APP_NAME)
   return file
 }
 
@@ -111,7 +112,7 @@ test('a second launch hands its file to the running app and quits; open-file tak
   await bridgeCall(pageB, 'project.create', { name: 'Gamma', unitSystem: 'mm' })
   await bridgeCall(pageB, 'project.save', { target: fileC })
   await bridgeCall(pageB, 'project.close', {})
-  await expect(pageB).toHaveTitle('DFYOM')
+  await expect(pageB).toHaveTitle(APP_NAME)
   // Beta's window is empty now and is reused: open Beta there again first
   await app.evaluate(({ app: electronApp }, f) => {
     electronApp.emit('open-file', { preventDefault: () => {} }, f)
@@ -158,7 +159,7 @@ test('the start panel lists the recent projects; one that is gone can be removed
   // Alpha's file is gone: greyed, not openable, "Remove from list" drops it (and from the menu)
   await rm(fileA, { force: true })
   await bridgeCall(page, 'project.close', {})
-  await expect(page).toHaveTitle('DFYOM')
+  await expect(page).toHaveTitle(APP_NAME)
   await expect(rows).toHaveText([/^Beta/, /^Gamma/])
   await expect(recent).toContainText('File not found')
   if (RENDERS)

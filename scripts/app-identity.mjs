@@ -4,9 +4,15 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** `name`: what people see; `id`: files and commands; `appId`: the macOS bundle identifier. */
-export function identityOf({ name, productName }) {
-  return { name: productName, id: name, appId: `app.${name}` }
+/**
+ * `name`: what people see; `id`: files and commands; `appId`: the macOS bundle identifier.
+ * `appCopy` in package.json marks a second copy of the app, installed beside the main one
+ * (packaging.md#a-second-copy-of-the-app): `ownsFileType` false leaves `.dfyom` files to the main
+ * app, `dataFrom` names the app whose data the first install copies. The main app has no such entry.
+ */
+export function identityOf({ name, productName, appCopy = {} }) {
+  const { ownsFileType = true, dataFrom } = appCopy
+  return { name: productName, id: name, appId: `app.${name}`, ownsFileType, dataFrom }
 }
 
 export const IDENTITY = identityOf(
@@ -15,14 +21,15 @@ export const IDENTITY = identityOf(
 
 /**
  * What a Linux desktop needs to list and start the app and to open `.dfyom` files with it, as
- * paths under $XDG_DATA_HOME (packaging.md#linux). `executable` is the installed binary.
+ * paths under $XDG_DATA_HOME (packaging.md#linux). `executable` is the installed binary. A copy that
+ * does not own the file type has no `mime` file and claims no type in its entry.
  */
-export function linuxDesktopFiles(executable, { name, id } = IDENTITY) {
+export function linuxDesktopFiles(executable, { name, id, ownsFileType } = IDENTITY) {
   return {
     // in the theme's apps folder: launchers index only those (Omarchy's lists no unthemed icon)
     icon: join('icons', 'hicolor', '512x512', 'apps', `${id}.png`),
     // the file type is the format's, not the app's
-    mime: {
+    mime: ownsFileType && {
       path: join('mime', 'packages', `${id}.xml`),
       content: `<?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
@@ -46,8 +53,7 @@ Exec="${executable}" %F
 Icon=${id}
 Terminal=false
 Categories=Graphics;Engineering;
-MimeType=application/x-dfyom;
-StartupWMClass=${name}
+${ownsFileType ? 'MimeType=application/x-dfyom;\n' : ''}StartupWMClass=${name}
 `,
     },
   }

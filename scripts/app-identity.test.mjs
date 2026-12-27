@@ -1,5 +1,5 @@
-// EX6: every name and path of the present app as it was before they came from one place, and a
-// second identity that shares none of them. Doc: docs/conventions/packaging.md#app-identity
+// EX6: every name and path of the main app as it was before they came from one place, and a second
+// copy of the app that shares none of them. Doc: docs/conventions/packaging.md#app-identity
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,34 +10,50 @@ import { IDENTITY, identityOf, linuxDesktopFiles } from './app-identity.mjs'
 import { packagedApp } from './packaged-app.mjs'
 
 const ROOT = join(import.meta.dirname, '..')
-const OTHER = identityOf({ name: 'other', productName: 'OTHER' })
+const MAIN = identityOf({ name: 'dfyom', productName: 'DFYOM' })
+/** A second copy of the app beside it (packaging.md#a-second-copy-of-the-app). */
+const COPY = identityOf({
+  name: 'other',
+  productName: 'OTHER',
+  appCopy: { ownsFileType: false, dataFrom: 'DFYOM' },
+})
 
 const dirs = []
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-describe('the present app keeps its names and paths', () => {
-  it('identity and package', () => {
-    expect(IDENTITY).toEqual({ name: 'DFYOM', id: 'dfyom', appId: 'app.dfyom' })
-    expect(builder).toMatchObject({
+it('this checkout builds the main app', () => {
+  expect(IDENTITY).toEqual(MAIN)
+  expect(builder).toMatchObject({
+    appId: 'app.dfyom',
+    productName: 'DFYOM',
+    linux: { executableName: 'dfyom' },
+    fileAssociations: [{ ext: 'dfyom', name: 'DFYOM Project' }],
+  })
+  expect(builder.extraResources).toContainEqual({ from: 'build/bin/dfyom', to: 'bin/dfyom' })
+})
+
+describe('the main app keeps its names and paths', () => {
+  it('identity', () => {
+    expect(MAIN).toEqual({
+      name: 'DFYOM',
+      id: 'dfyom',
       appId: 'app.dfyom',
-      productName: 'DFYOM',
-      linux: { executableName: 'dfyom' },
-      fileAssociations: [{ ext: 'dfyom', name: 'DFYOM Project' }],
+      ownsFileType: true,
+      dataFrom: undefined,
     })
-    expect(builder.extraResources).toContainEqual({ from: 'build/bin/dfyom', to: 'bin/dfyom' })
   })
 
   it('install folders', () => {
-    expect(packagedApp('darwin', 'arm64', '/h')).toEqual({
+    expect(packagedApp('darwin', 'arm64', '/h', MAIN)).toEqual({
       source: join(ROOT, 'release', 'mac-arm64', 'DFYOM.app'),
       target: '/h/Applications/DFYOM.app',
       executable: 'Contents/MacOS/DFYOM',
       resources: 'Contents/Resources',
       launcher: 'Contents/Resources/bin/dfyom',
     })
-    expect(packagedApp('linux', 'x64', '/h')).toEqual({
+    expect(packagedApp('linux', 'x64', '/h', MAIN)).toEqual({
       source: join(ROOT, 'release', 'linux-unpacked'),
       target: '/h/.local/opt/dfyom',
       executable: 'dfyom',
@@ -47,7 +63,7 @@ describe('the present app keeps its names and paths', () => {
   })
 
   it('Linux menu entry, icon and file type', () => {
-    expect(linuxDesktopFiles('/h/.local/opt/dfyom/dfyom')).toEqual({
+    expect(linuxDesktopFiles('/h/.local/opt/dfyom/dfyom', MAIN)).toEqual({
       icon: 'icons/hicolor/512x512/apps/dfyom.png',
       mime: {
         path: 'mime/packages/dfyom.xml',
@@ -80,20 +96,20 @@ StartupWMClass=DFYOM
   })
 })
 
-it('another identity installs beside it, with no path in common', () => {
+it('a copy of the app installs beside it, with no path in common and no claim on the file type', () => {
   for (const platform of ['darwin', 'linux']) {
-    const mine = packagedApp(platform, 'arm64', '/h')
-    const other = packagedApp(platform, 'arm64', '/h', OTHER)
+    const mine = packagedApp(platform, 'arm64', '/h', MAIN)
+    const other = packagedApp(platform, 'arm64', '/h', COPY)
     expect(other.target).not.toBe(mine.target)
     expect(other.executable).not.toBe(mine.executable)
     expect(other.launcher).not.toBe(mine.launcher)
   }
-  const files = linuxDesktopFiles('/h/.local/opt/other/other', OTHER)
-  expect([files.icon, files.mime.path, files.entry.path]).toEqual([
-    'icons/hicolor/512x512/apps/other.png',
-    'mime/packages/other.xml',
-    'applications/other.desktop',
-  ])
+  const files = linuxDesktopFiles('/h/.local/opt/other/other', COPY)
+  expect(files.icon).toBe('icons/hicolor/512x512/apps/other.png')
+  expect(files.entry.path).toBe('applications/other.desktop')
+  expect(files.mime).toBeFalsy()
+  expect(files.entry.content).not.toMatch(/MimeType|x-dfyom/)
+  expect(files.entry.content).toContain('\nCategories=Graphics;Engineering;\nStartupWMClass')
   expect(files.entry.content).toContain('\nName=OTHER\n')
   expect(files.entry.content).toContain('\nStartupWMClass=OTHER\n')
 })
@@ -118,10 +134,10 @@ describe.skipIf(process.platform === 'win32')('the launcher starts the app it sh
   }
 
   it.each([
-    ['linux', IDENTITY, 'dfyom'],
-    ['darwin', IDENTITY, 'DFYOM'],
-    ['linux', OTHER, 'other'],
-    ['darwin', OTHER, 'OTHER'],
+    ['linux', MAIN, 'dfyom'],
+    ['darwin', MAIN, 'DFYOM'],
+    ['linux', COPY, 'other'],
+    ['darwin', COPY, 'OTHER'],
   ])('%s %o', (platform, identity, binary) => {
     const resources = basename(packagedApp(platform, 'arm64', '/h').resources)
     expect(start(platform, identity)).toBe(

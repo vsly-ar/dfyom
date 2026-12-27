@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, describe, expect, inject, it } from 'vitest'
 import { uiSource } from '../../core/commands/testing'
+import { APP_ID } from '../../shared/identity'
 import { noopLogger } from '../../shared/logging'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { startMcpHttp } from '../mcp/http'
@@ -50,7 +51,7 @@ describe('coexistence', () => {
     e = expectErrCode((await sb.call('project.open', { file })).result, 'persist.locked')
     expect(hint(e)).toEqual({
       holder: a.instanceId,
-      connect: `dfyom mcp --connect ${a.instanceId}`,
+      connect: `${APP_ID} mcp --connect ${a.instanceId}`,
     })
   })
 

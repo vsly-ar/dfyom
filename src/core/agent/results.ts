@@ -5,6 +5,7 @@
  */
 import type { AppError, AppErrorData } from '../../shared/errors/app-error'
 import { ERROR_CODES } from '../../shared/errors/codes'
+import { APP_ID } from '../../shared/identity'
 import type { SessionCallResult } from './session'
 
 export interface ToolCallResult {
@@ -36,8 +37,7 @@ const NEXT_STEP: Partial<Record<AppError['code'], string>> = {
   'command.conflict': 'Re-query the project and retry.',
   'run.notConnected':
     'Next: run_connection_open { target: "virtual", planId } opens the virtual machine.',
-  'persist.locked':
-    'Next: another instance holds the project; attach to it (dfyom mcp --connect, see the error data) or close it there.',
+  'persist.locked': `Next: another instance holds the project; attach to it (${APP_ID} mcp --connect, see the error data) or close it there.`,
   'persist.changed':
     'Next: ask the user; then project_save { replaceChanged: true } replaces the file, or { target } saves to another one.',
   'op.timeout': 'Next: job_get { jobId } shows the job; it may still be running.',

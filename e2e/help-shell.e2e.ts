@@ -6,6 +6,7 @@
 // With DFYOM_HL7_SHOTS=<dir>: hl7-settings-tip, hl7-truncated-name and df960-about, light and dark, 1280 × 800.
 import type { Page } from '@playwright/test'
 import { version } from '../package.json'
+import { APP_NAME } from '../src/shared/identity'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { builtVersion, expect, test } from './app.fixture'
 
@@ -197,11 +198,11 @@ test('DF960: Help → About DFYOM shows the version, selectable, and the licence
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible()
-  await dfyom.app.evaluate(({ Menu }) => {
+  await dfyom.app.evaluate(({ Menu }, label) => {
     const help = Menu.getApplicationMenu()?.items.find((i) => i.role === 'help')
-    help?.submenu?.items.find((i) => i.label === 'About DFYOM')?.click()
-  })
-  const dialog = page.getByRole('dialog', { name: 'About DFYOM' })
+    help?.submenu?.items.find((i) => i.label === label)?.click()
+  }, `About ${APP_NAME}`)
+  const dialog = page.getByRole('dialog', { name: `About ${APP_NAME}` })
   await expect(dialog).toBeVisible()
   const value = dialog.locator('[data-about-version]')
   await expect(value).toHaveText(builtVersion(version))

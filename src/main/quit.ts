@@ -3,6 +3,7 @@
 // asks them with native message boxes, src/main/ipc.ts saves.
 import type { AppError } from '../shared/errors/app-error'
 import { ERROR_CODES } from '../shared/errors/codes'
+import { APP_NAME } from '../shared/identity'
 
 /** The run states that make quitting ask first (docs/modes/run-v0.1.md#machine-host-and-protocol). */
 export function runIsActive(phase: string | undefined): boolean {
@@ -35,7 +36,7 @@ export interface QuitDialog {
 export const STOP_RUN_DIALOG: QuitDialog = {
   type: 'warning',
   message: 'A run is in progress',
-  detail: 'Quitting stops the run: DFYOM holds the feed, then resets the machine.',
+  detail: `Quitting stops the run: ${APP_NAME} holds the feed, then resets the machine.`,
   buttons: ['Cancel', 'Stop run and quit'],
   defaultId: 0,
   cancelId: 0,
@@ -59,7 +60,7 @@ export function unsavedChangesDialog(names: readonly string[]): QuitDialog {
     detail:
       (one ? '' : `${quoted.join(', ')}.\n\n`) +
       'Save all saves each project to its file; an untitled project asks where to save it. ' +
-      'Quitting without saving keeps the changes recoverable: DFYOM offers to restore them when you open the project again.',
+      `Quitting without saving keeps the changes recoverable: ${APP_NAME} offers to restore them when you open the project again.`,
     buttons: [...UNSAVED_BUTTONS],
     defaultId: UNSAVED_BUTTONS.indexOf('Cancel'),
     cancelId: UNSAVED_BUTTONS.indexOf('Cancel'),
@@ -91,7 +92,7 @@ export function saveFailedDialog(name: string, message: string): QuitDialog {
   return {
     type: 'warning',
     message: `“${name}” could not be saved`,
-    detail: `${message}\n\nDFYOM keeps running so you can save it another way.`,
+    detail: `${message}\n\n${APP_NAME} keeps running so you can save it another way.`,
     buttons: ['OK'],
     defaultId: 0,
     cancelId: 0,

@@ -12,6 +12,7 @@ import {
 import { cssRule } from '../test/css'
 import { untipped } from '../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../test/render'
+import { APP_NAME } from '../../../shared/identity'
 import { createShell, ShellProvider } from './ShellContext'
 
 // WebGL does not run in jsdom: the canvas and the scene are stubbed (ui.md#testing)
@@ -65,7 +66,7 @@ describe('AppShell', () => {
     const status = screen.getByRole('contentinfo', { name: 'Status bar' })
     expect(await within(status).findByText('No project')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'No project open' })).toBeInTheDocument()
-    expect(document.title).toBe('DFYOM')
+    expect(document.title).toBe(APP_NAME)
   })
 
   it('paints the side background on the side panels’ scroll box (DF893 PR6)', () => {
@@ -261,7 +262,7 @@ describe('AppShell', () => {
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
     // DF962: the version, without scrolling, in the footer
-    expect(within(dialog).getByText('DFYOM 1.2.3')).toBeVisible()
+    expect(within(dialog).getByText(`${APP_NAME} 1.2.3`)).toBeVisible()
     // grouped with the inspectors' group header style (DF110 S6)
     expect(
       within(dialog)

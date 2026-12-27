@@ -17,7 +17,7 @@ How the app is packaged (macOS: `DFYOM.app`; Linux: an unpacked folder, [below](
 
 ## Install
 
-- The installed copy is replaced only while it is not running: `pgrep -f <installed path>` finds a process → the script refuses with a message and exits 1; quit DFYOM and run it again.
+- The installed copy is replaced only while it is not running: a process whose own binary lies in the installed folder ([`scripts/running-app.mjs`](../../scripts/running-app.mjs): `/proc/<pid>/exe`, macOS `ps`; not its command line, which an editor or an agent may fill with that path) → the script refuses with a message and exits 1; quit DFYOM and run it again. Its CLI and MCP servers count too: they run the same binary.
 - It copies (macOS `ditto`, Linux `cp -a`) to a hidden `.<name>.installing` next to the target, then swaps it in, so a failed copy keeps the old app.
 - On Linux it also writes the desktop entry, icon and MIME type ([Linux](#linux)).
 - App data (projects, library, settings, logs) lives in the user's app data folder ([persistence.md](../architecture/persistence.md#files-and-folders)), not in the bundle, so it survives reinstalling.
@@ -43,10 +43,30 @@ What the app is called comes from `package.json` alone (alpha EX6): `productName
 | `name`        | `dfyom`     | Linux binary and install folder, [launcher](#launcher), the names of the desktop entry, icon and MIME file, the server name in the [agent connection](ui.md#connect-an-agent-hardening-a4) and in MCP |
 | `app.<name>`  | `app.dfyom` | macOS bundle identifier                                                                                                                                                                               |
 
-- Another copy of the app with other values shares no folder, menu entry or agent name with this one.
+- Another copy of the app with other values shares no folder, menu entry or agent name with this one ([below](#a-second-copy-of-the-app)).
 - **Not identity** but format, the same in every copy: the `.dfyom` file type (`application/x-dfyom`, "DFYOM Project"), the `dfyom://` addresses and the `dfyom` object of scripts, the header of written gCode, `DFYOM_*` environment variables.
-- `src/renderer/index.html` has the name as its first title; sentences in help and messages say DFYOM as a word. Neither follows by itself.
+- `src/renderer/index.html` has the name as its first title; sentences in help and messages say DFYOM as a word. Neither follows by itself, but the texts that tell which app is meant do: titles, the Help menu, quitting, unsaved changes, connecting an agent.
 - Tests pin every present name and path: `src/main/identity.test.ts`, `scripts/app-identity.test.mjs`. Changing one leaves the user's data behind in the old folder.
+
+## A second copy of the app
+
+A build whose `package.json` has other names and an `appCopy` entry installs beside the main app. The main app has no such entry.
+
+| `appCopy`             | Meaning                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ownsFileType: false` | `.dfyom` stays with the main app: no MIME file, no `MimeType` in the desktop entry, no document type in the bundle. The copy opens projects from its own menu, by drop and from its command line |
+| `dataFrom: "DFYOM"`   | At its first install the copy's data folder starts as a copy of that app's                                                                                                                       |
+
+**The data copy** ([`scripts/copy-app-data.mjs`](../../scripts/copy-app-data.mjs), run by `install:local` before the app is put in place; alone: `node scripts/copy-app-data.mjs <from> <to>`):
+
+- The source is only read. An existing target is left as it is, whatever it holds. The copy is made beside the target and renamed at the end, so it is there completely or not at all.
+- **While the main app runs** it is safe: that app replaces its files whole, and when one changed during the copy, the copy is made again; after five tries it is refused.
+- **Copied:** settings, remembered state (windows, folders, recent files), the library with its machines, the record of the last run if it finished, and each project's save history. A path in them that leads into the source folder is moved to the copy; links are copied as the files they lead to.
+- **Not copied:** unsaved work and locks (the main app offers that work, once); a run that did not finish (only one app may go on with it); the tool in the spindle (an old record would skip a tool change; without one the first run waits); running instances and their tokens, logs, Chromium's own files.
+- **Refused** while the source still has settings to write back to a controller: connect that machine there first. When the copy is refused, nothing is installed.
+- A new file in the data folder needs its rule in `DATA_FILES`; a test finds a missing one.
+
+After that the two know nothing of each other. Both open the same project files: a save over a version the other wrote asks first ([changed on disk](../architecture/persistence.md#changed-on-disk-ex4)). A serial port is held by one of them at a time. Each keeps its own record of the [tool in the spindle](../modes/run.md#the-tool-in-the-spindle-hardening-df712): after a tool change in one, tick "Wait at the tool first" in the other.
 
 ## Linux
 
@@ -54,7 +74,7 @@ Packaged with the `linux` section of the config: target `dir`, `executableName` 
 
 - `applications/dfyom.desktop`: `Exec="~/.local/opt/dfyom/dfyom" %F` (absolute), `Icon=dfyom`, `MimeType=application/x-dfyom`, `StartupWMClass=DFYOM` (Electron's window class is the product name).
 - `icons/hicolor/512x512/apps/dfyom.png`: `build/icon-512.png`. It has to be in a theme's `apps` folder: Omarchy's launcher and dock index only those, so an unthemed `icons/dfyom.png` (installs before 2026-12-27) is not found there.
-- `mime/packages/dfyom.xml`: `application/x-dfyom` for `*.dfyom` (a project file is a zip, so without it a file manager offers an archive tool), then `update-mime-database` and `update-desktop-database` when installed.
+- `mime/packages/dfyom.xml` (not for a [second copy](#a-second-copy-of-the-app)): `application/x-dfyom` for `*.dfyom` (a project file is a zip, so without it a file manager offers an archive tool), then `update-mime-database` and `update-desktop-database` when installed.
 
 The app opens a `.dfyom` given on its command line ([ui.md § Project files](ui.md#project-files)), so the desktop's "Open With" works. Chromium's sandbox needs unprivileged user namespaces (on by default on Arch and Fedora; Ubuntu 24.04 restricts them, see [testing.md](testing.md#ci-e2e-job)); `chrome-sandbox` is not made setuid, which would need root. The CLI launcher is not put on the `PATH`: `ln -s ~/.local/opt/dfyom/resources/bin/dfyom ~/.local/bin/dfyom` does it.
 

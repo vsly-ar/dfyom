@@ -6,6 +6,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { APP_NAME } from '../../../../shared/identity'
 import { App } from '../../App'
 import {
   createFakeBridge,
@@ -475,7 +476,7 @@ describe('project files', () => {
     await user.keyboard('{Control>}{Shift>}s{/Shift}{/Control}')
     const name = '“Bracket.dfyom” changed on disk'
     let dialog = await screen.findByRole('dialog', { name })
-    expect(dialog).toHaveTextContent('keeps a copy of that version in DFYOM’s save history')
+    expect(dialog).toHaveTextContent(`keeps a copy of that version in ${APP_NAME}’s save history`)
     await expectNoAxeViolations()
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     keepable = false

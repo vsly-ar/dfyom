@@ -22,7 +22,7 @@ import { buildAgentTools, toMcpName, type AgentTool } from '../../core/agent/too
 import type { CommandOutcome } from '../../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../../core/project/lifecycle'
 import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
-import { APP_ID } from '../../shared/identity'
+import { APP_ID, APP_NAME } from '../../shared/identity'
 import { AppError, type AppErrorData } from '../../shared/errors/app-error'
 import { Err, fail, fromWire, Ok, type AppResult, type ResultWire } from '../../shared/result'
 import { findInstance } from '../host/discovery'
@@ -303,7 +303,8 @@ async function mcpCommand(c: Ctx): Promise<number> {
       listing: { tools, ...(areas === undefined ? {} : { areas }) },
     })
     logging.flushSync()
-    if (!clean) c.io.stderr.write('external.failure: the DFYOM instance failed or went away\n')
+    if (!clean)
+      c.io.stderr.write(`external.failure: the ${APP_NAME} instance failed or went away\n`)
     return clean ? EXIT.ok : EXIT.other
   }
   const h = await headless(c)
@@ -649,10 +650,10 @@ async function execCommand(c: Ctx, rest: readonly string[]): Promise<number> {
   }
   const [file, ...extra] = rest
   if (file === undefined || extra.length > 0)
-    return printFail(usage('dfyom exec needs one script file (or - for stdin)').unwrapErr())
+    return printFail(usage(`${APP_ID} exec needs one script file (or - for stdin)`).unwrapErr())
   if (c.p.opts.has('--connect'))
     return printFail(
-      usage('dfyom exec runs headless; over --connect call the execute tool').unwrapErr(),
+      usage(`${APP_ID} exec runs headless; over --connect call the execute tool`).unwrapErr(),
     )
   const timeout = str(c.p, '--timeout')
   if (

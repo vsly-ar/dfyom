@@ -127,8 +127,11 @@ export default {
     { from: 'build/bin/dfyom', to: `bin/${IDENTITY.id}` },
   ],
   // `.dfyom` project files open with the app from Finder (packaging.md#file-association, U5); on
-  // Linux the desktop entry and MIME type that install:local writes declare it
-  fileAssociations: [{ ext: 'dfyom', name: 'DFYOM Project', role: 'Editor', rank: 'Owner' }],
+  // Linux the desktop entry and MIME type that install:local writes declare it. Not with a second
+  // copy of the app (packaging.md#a-second-copy-of-the-app)
+  fileAssociations: IDENTITY.ownsFileType
+    ? [{ ext: 'dfyom', name: 'DFYOM Project', role: 'Editor', rank: 'Owner' }]
+    : [],
   // pure JS and WASM, plus serialport's N-API prebuilds (ABI-stable): nothing to rebuild
   npmRebuild: false,
   mac: {

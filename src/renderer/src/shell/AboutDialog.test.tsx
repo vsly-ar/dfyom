@@ -7,6 +7,7 @@ import { license } from '../../../../package.json'
 import { App } from '../App'
 import { createFakeBridge } from '../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../test/render'
+import { APP_NAME } from '../../../shared/identity'
 import { createShell, ShellProvider } from './ShellContext'
 
 vi.mock('@react-three/fiber', () => ({
@@ -33,7 +34,7 @@ it('About DFYOM shows the version and licence, opens the licences window and clo
   )
   await screen.findByRole('heading', { name: 'No project open' })
   act(() => bridge.emitMenu('help.about'))
-  const dialog = await screen.findByRole('dialog', { name: 'About DFYOM' })
+  const dialog = await screen.findByRole('dialog', { name: `About ${APP_NAME}` })
   expect(
     within(dialog)
       .getAllByRole('definition')
@@ -49,6 +50,6 @@ it('About DFYOM shows the version and licence, opens the licences window and clo
 
   await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'About DFYOM' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('dialog', { name: `About ${APP_NAME}` })).not.toBeInTheDocument(),
   )
 })

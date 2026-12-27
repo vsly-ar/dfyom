@@ -8,6 +8,8 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import pkg from '../package.json'
+import { APP_ID, APP_NAME } from '../src/shared/identity'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import {
   answerMessageBoxes,
@@ -54,7 +56,7 @@ test('app opens its window, renders without console errors and quits @shell', as
   const page = await app.firstWindow()
 
   await page.waitForLoadState('domcontentloaded')
-  await expect(page).toHaveTitle('DFYOM')
+  await expect(page).toHaveTitle(APP_NAME)
   await expect(page.locator('#root > *').first()).toBeAttached()
   // Main-process view: the window finished loading; it stays hidden in tests unless DFYOM_E2E_SHOW=1.
   await expect
@@ -95,16 +97,16 @@ test('app opens its window, renders without console errors and quits @shell', as
         name: a.getName(),
         asar: a.getAppPath().endsWith('app.asar'),
       })),
-    ).toEqual({ packaged: true, name: 'DFYOM', asar: true })
+    ).toEqual({ packaged: true, name: APP_NAME, asar: true })
     // the `.dfyom` document type (packaging.md#file-association, U5); on Linux install:local
-    // declares it (desktop entry, MIME type), not the package
-    if (process.platform === 'darwin') {
+    // declares it (desktop entry, MIME type), not the package. A second copy of the app has none.
+    if (process.platform === 'darwin' && !('appCopy' in pkg)) {
       const plist = await readFile(join(resources, '..', 'Info.plist'), 'utf8')
       expect(plist).toContain('<string>dfyom</string>')
       expect(plist).toContain('<string>DFYOM Project</string>')
     }
     // the launcher runs the headless CLI with the app's binary (packaging.md#launcher, A4)
-    const launcher = join(resources, 'bin', 'dfyom')
+    const launcher = join(resources, 'bin', APP_ID)
     expect((await stat(launcher)).mode & 0o111).toBe(0o111)
     const tools = await new Promise<string>((resolve, reject) =>
       execFile(launcher, ['tools'], { env: { PATH: process.env['PATH'] ?? '' } }, (e, out) =>
@@ -126,7 +128,7 @@ test('Help → Open-source licences opens the third-party notices read-only @she
   })
   const notices = await dfyom.app.waitForEvent('window')
   await notices.waitForLoadState('domcontentloaded')
-  expect(await notices.title()).not.toBe('DFYOM')
+  expect(await notices.title()).not.toBe(APP_NAME)
   // packaged (or after `npm run notices`): the generated file; else the hint to generate it
   // (docs/conventions/packaging.md#third-party-notices)
   const text = await notices.locator('body').innerText()
@@ -199,7 +201,9 @@ test('the shell switches the three modes and applies the theme setting @shell @d
   const settings = page.getByRole('dialog', { name: 'Settings' })
   // DF962: the real version, also in the packaged app, with its commit (versioning.md)
   const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string }
-  await expect(settings.locator('[data-app-version]')).toHaveText(builtVersion(version, 'DFYOM '))
+  await expect(settings.locator('[data-app-version]')).toHaveText(
+    builtVersion(version, `${APP_NAME} `),
+  )
   await settings.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   // the tokens follow: Jet background
@@ -304,8 +308,8 @@ test('the native title has the version; window bounds and the project folder sur
   const page = await app.firstWindow()
   const nativeTitle = (a: typeof app) =>
     a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle())
-  await expect(page).toHaveTitle('DFYOM')
-  await expect.poll(() => nativeTitle(app)).toMatch(/^DFYOM \d+\.\d+\.\d+/)
+  await expect(page).toHaveTitle(APP_NAME)
+  await expect.poll(() => nativeTitle(app)).toMatch(new RegExp(`^${APP_NAME} \\d+\\.\\d+\\.\\d+`))
 
   // still hidden: setBounds does not show the window
   const bounds = await app.evaluate(({ BrowserWindow, screen }) => {
@@ -315,7 +319,7 @@ test('the native title has the version; window bounds and the project folder sur
     return win.getNormalBounds()
   })
   await editedProject(page, 'Lid')
-  await expect.poll(() => nativeTitle(app)).toMatch(/^Lid — Edited — DFYOM \d/)
+  await expect.poll(() => nativeTitle(app)).toMatch(new RegExp(`^Lid — Edited — ${APP_NAME} \\d`))
 
   const folder = join(dataDir, 'parts')
   await mkdir(folder)
