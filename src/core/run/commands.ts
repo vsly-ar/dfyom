@@ -86,6 +86,7 @@ import { cornerZero, stockCorner, type StockCorner } from './stock-corner'
 import { placeFromZero } from './place-from-zero'
 import { consoleSend, runConsoleCheck } from './console-commands'
 import { spindleRange } from './spindle-range'
+import { stockTopKnown } from './zero-level'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { spindleModeChanges } from './laser-switch'
@@ -1093,6 +1094,8 @@ async function laserPartFloor(
   const { workZero } = status
   if (status.workZeroSet !== true && workZero.every((v) => v === 0))
     return refuse('set the work zero first', 'noWorkZero')
+  const top = stockTopKnown(status, where)
+  if (top.isErr()) return Err(top.unwrapErr())
   if (Math.abs((status.zeroLevel ?? 0) - read.zeroLevel) > 1e-3)
     return refuse("the Z zero is on another surface than the laser part's", 'zeroLevel')
   const tool = laserToolRule(read, status.toolInSpindle)

@@ -134,10 +134,16 @@ export function useRunWorkholding(): RunWorkholding | undefined {
   const setupChange = useRun((s) => s.setupChange)
   const changeZero = useRun((s) => s.setupChangeZero)
   const staleZero = base !== undefined && setupChange === base.setup.id ? changeZero : undefined
+  // DF1558: outlined and unchecked too while the zero's surface is not known
+  const levelUnknown = status.zeroLevelUnknown === true
   const trust =
     holding === undefined
       ? undefined
-      : workholdingTrust(status, holding.prisms.length > 0, zeroStale(status.workZero, staleZero))
+      : workholdingTrust(
+          status,
+          holding.prisms.length > 0,
+          levelUnknown || zeroStale(status.workZero, staleZero),
+        )
   const n = useRun((s) => s.spindleTool)
   const off = useRun((s) => s.guardOff)
   const zUnset = useRun((s) => s.zUnset)
@@ -164,7 +170,9 @@ export function useRunWorkholding(): RunWorkholding | undefined {
           : zUnset
             ? `${g.trusted} ${g.zUnset}`
             : g.trusted
-        : trustLine[trust]
+        : trust === 'zeroStale' && levelUnknown
+          ? g.zeroUnset
+          : trustLine[trust]
     const short =
       trust === 'noItems'
         ? g.short.noItems
@@ -174,7 +182,7 @@ export function useRunWorkholding(): RunWorkholding | undefined {
             : g.short.checked
           : g.short.notChecked
     return { ...head, ...(line === undefined ? {} : { line, short }) }
-  }, [base, holding, trust, tool, off, zUnset, staleZero])
+  }, [base, holding, trust, tool, off, zUnset, staleZero, levelUnknown])
 }
 
 /**

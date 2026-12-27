@@ -456,6 +456,14 @@ export const HostStatusSchema = z.object({
    * (docs/modes/z-reference.md#dfyom-run).
    */
   zeroLevel: Num.exactOptional(),
+  /** DF1558: that surface's name as the program gave it (absent with `zeroLevel`: not known). */
+  zeroSurface: z.string().max(500).exactOptional(),
+  /**
+   * DF1558: the last known Z zero was on a surface below the stock top, and G54 Z is another one
+   * since (set outside DFYOM): neither the surface nor the stock top is known until Z zero is set
+   * (docs/modes/z-reference.md#the-zero-level-over-connections-df1558).
+   */
+  zeroLevelUnknown: z.literal(true).exactOptional(),
   /**
    * Hardening DF172 R2: the tool setter reference of this connection: the setter height (mm,
    * setup frame), the plan setup it was measured in, when (epoch ms), why it is stale (host-side
@@ -948,6 +956,16 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    */
   z.object({ kind: z.literal('workArea'), area: WorkAreaSettingSchema.exactOptional() }),
   /**
+   * DF1558: the zero level main kept from an earlier connection and the G54 Z it belonged to; the
+   * host takes it when G54 Z is still that one, else the level is not known. Moves nothing.
+   */
+  z.object({
+    kind: z.literal('keptZeroLevel'),
+    workZeroZ: Num,
+    level: Num,
+    surface: z.string().max(500).exactOptional(),
+  }),
+  /**
    * Hardening DF221: Work area calibration: `$20=0` `$21=0`, the seek between the stop switches of
    * each axis, the settings back (docs/modes/run.md#work-area-calibration-df221). Homed, Idle, no
    * run; other machine actions but Stop, jog cancel and `workAreaCalibrateStop` wait meanwhile.
@@ -1064,6 +1082,8 @@ export const MainMessage = z.discriminatedUnion('type', [
         line: z.number().int().exactOptional(),
         /** UXR4: the live Z zero is already right for the tool at this tool change. */
         zIsRight: z.boolean().exactOptional(),
+        /** AP2: an air pass goes on with the tool and the Z zero of the last one. */
+        keptTool: z.literal(true).exactOptional(),
       })
       .exactOptional(),
     /**

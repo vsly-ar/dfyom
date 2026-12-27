@@ -204,6 +204,8 @@ export interface AirPassView {
   readonly low: boolean
   /** Retracts lowered to the Z top. */
   readonly lowered: number
+  /** A file: the stock's highest point above Z0 it was raised for (DF1557). */
+  readonly stockTop?: number
   /** The soft-limit findings the cut itself has at this work zero. */
   readonly cut: readonly SoftLimitFinding[]
 }
@@ -835,12 +837,14 @@ export const planLaserMove = (
 
 /**
  * DF1199: the work zero's Z is the last tool's or setup's: a tool change waits and Z was not set
- * since, or a setup change is pending and Z was not. Go to then never comes down to a work Z.
+ * since, or a setup change is pending and Z was not; or the surface it is on is not known (DF1558).
+ * Go to then never comes down to a work Z.
  * Doc: docs/modes/run-goto.md#at-a-tool-or-setup-change-df1199
  */
 export const workZStale = (
   s: Pick<RunState, 'status' | 'zUnset' | 'setupChange' | 'zeroSinceChange'>,
 ): boolean =>
+  s.status.zeroLevelUnknown === true ||
   (s.zUnset && activeJob(s.status)?.phase === 'toolChange') ||
   (s.setupChange !== undefined && !s.zeroSinceChange.includes('z'))
 

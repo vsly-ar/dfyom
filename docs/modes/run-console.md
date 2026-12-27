@@ -91,12 +91,12 @@ What GRBL would refuse is refused before it is sent (`consoleError`, by the emul
 
 ### After a line
 
-| Read   | Always?       | Updates                                                                                                              |
-| ------ | ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Status | yes           | Wait for Idle after motion, then position, spindle and coolant                                                       |
-| `$G`   | yes           | Leftover modes; `S` and `M3` for the manual spindle                                                                  |
-| `$#`   | yes           | Work zero, `G92`, tool length; a changed G54 Z drops the tool setter's reference and the zero's level, as a new zero |
-| `$$`   | settings only | By the settings write                                                                                                |
+| Read   | Always?       | Updates                                                                                                                                                                       |
+| ------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status | yes           | Wait for Idle after motion, then position, spindle and coolant                                                                                                                |
+| `$G`   | yes           | Leftover modes; `S` and `M3` for the manual spindle                                                                                                                           |
+| `$#`   | yes           | Work zero, `G92`, tool length; a changed G54 Z drops the tool setter's reference; the zero's level follows [L20 or L2](z-reference.md#the-zero-level-over-connections-df1558) |
+| `$$`   | settings only | By the settings write                                                                                                                                                         |
 
 GRBL answers `$#` only in Idle or Alarm, so the read waits for the motion's end. A read that fails marks the state unknown: the next app action reads again and is refused if it cannot.
 

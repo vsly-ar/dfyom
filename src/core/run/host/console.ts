@@ -50,8 +50,11 @@ export interface ConsolePort {
   begin(kind: 'jog' | 'feed'): void
   /** The motion's end: standing still at `to`; stopped or in an alarm, an error. */
   rest(to: Vec3): Promise<AppResult<void>>
-  /** The line changed G54: what the app keeps about it follows. */
-  zeroSet(z: boolean): void
+  /**
+   * The line changed G54: what the app keeps about it follows. `z`: G54 Z too; `atTool`: from the
+   * tool's position (`L20`), as Set zero does, not as a number (`L2`).
+   */
+  zeroSet(z: boolean, atTool: boolean): void
   /** The app's own guarded actions. */
   home(axis: 'X' | 'Y' | 'Z' | undefined): Promise<AppResult<unknown>>
   unlock(): Promise<AppResult<unknown>>
@@ -185,7 +188,11 @@ async function block(
   if (port.stopped()) return aborted()
   const sent = await go(port, line, plan, machine)
   const zero = plan.effects.find((e) => e.kind === 'zero' && e.system === 'G54')
-  if (sent.isOk() && zero?.kind === 'zero') port.zeroSet(zero.from[2] !== zero.to[2])
+  if (sent.isOk() && zero?.kind === 'zero') {
+    const atTool =
+      line.kind === 'gcode' && line.words.some((w) => w.letter === 'L' && w.value === 20)
+    port.zeroSet(zero.from[2] !== zero.to[2], atTool)
+  }
   // a failed read leaves the modes unknown: the app's next own action reads them first
   const after = await port.machine()
   const left = after.isErr() ? [] : leftOf(after.unwrap().modes)

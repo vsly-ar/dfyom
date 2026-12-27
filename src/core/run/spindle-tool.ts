@@ -15,7 +15,7 @@ const ToolSchema = z.object({ key: z.string().min(1).max(400), name: z.string().
 export type SpindleTool = Readonly<z.output<typeof ToolSchema>>
 
 /** The machine a record belongs to: its library machine (else its values) and the cable. */
-const SpindleMachineSchema = z.object({
+export const SpindleMachineSchema = z.object({
   id: z.string().min(1).max(250),
   /** The controller's USB serial number; else (many have none) the port it is on. */
   link: z.string().min(1).max(4200),

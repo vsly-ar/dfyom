@@ -26,17 +26,26 @@ import {
   type PreparedGcodeFile,
 } from './gcode-file'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
+import { zeroLevelAt } from './grbl/sender'
 import { markerOf } from './recovery'
 
 type V3 = readonly [number, number, number]
 
 const MM_PER_INCH = 25.4
 const EPS = 1e-6
+/** The header lines of a tilted setup (GrblPost: `Tilt:`, `planeZero`) and the end of the header. */
+const TILTED = /^\(Tilt: .* deg about the /
+const PLANE_ZERO = /^\(Z0 on the plane: ([\d.]+) (mm|in) below the stock's highest point\)/
+const RAW_STOCK = /^\(Raw stock: ([\d.]+) (mm|in) above the plane\)/
+const MARKER_LINE = /^\(DFYOM TOOL CHANGE /
 /** How far a position carried by relative moves may be off the lift (mm): rounding only. */
 const CARRIED = 0.01
 
 export interface AirPassFileOptions extends AirPassOptions {
-  /** The stock's highest point above the work zero (mm); absent: the work zero is on it. */
+  /**
+   * The stock's highest point above the zero of a tool zeroed on the stock top (mm); absent: what
+   * the file says of a tilted setup (`fileStockTop`), else 0.
+   */
   readonly stockTop?: number | undefined
 }
 
@@ -58,7 +67,7 @@ export interface AirPassFile {
   readonly lifted: readonly number[]
   readonly summary: AirPassSummary
   readonly stockTop: number
-  /** Nothing goes lower than this (mm above the work zero). */
+  /** Nothing goes lower than this (mm above the zero of a tool zeroed on the stock top). */
   readonly floor: number
   readonly waits: readonly AirPassWait[]
 }
@@ -101,8 +110,47 @@ const isPause = (w: CodeWord): boolean => w.letter === 'M' && w.value === 0
 const parse = (code: string, state: ParserState) =>
   parseBlock(code, state, { arcTolerance: DEFAULT_ARC_TOLERANCE })
 
-/** The deepest point the file reaches by its own absolute Z (mm above the work zero). */
-function deepestOf(file: PreparedGcodeFile): number | undefined {
+/**
+ * DF1557: the level of the surface each line's Z0 lies on (mm, ≤ 0; 0: the stock top), from the
+ * file's `Z0 for tool` lines: set at each tool change that waits, and by the tool the file starts
+ * with. All 0 without such lines (docs/modes/run-air-pass.md#zeros-on-other-surfaces-df1557).
+ */
+export function zeroLevels(lines: readonly string[]): readonly number[] {
+  let level = 0
+  let first = true
+  return lines.map((raw, i) => {
+    const marker = markerOf(lines[i - 1] ?? '', raw)
+    if (marker !== undefined) {
+      if (first || marker.pauses) level = zeroLevelAt({ lines }, i)
+      first = false
+    }
+    return level
+  })
+}
+
+/**
+ * How far the stock reaches above the setup's Z0 by the file's header (mm): 0 but for a tilted
+ * setup, whose Z0 is on the plane with stock above it. The whole stock's height where the file says
+ * it: the one earlier cuts left is a lower bound, for setting Z0. Undefined: tilted, and the file does not say
+ * how far (docs/modes/run-air-pass.md#zeros-on-other-surfaces-df1557).
+ */
+export function fileStockTop(lines: readonly string[]): number | undefined {
+  const mm = (said: RegExpExecArray) => Number(said[1]) * (said[2] === 'in' ? MM_PER_INCH : 1)
+  let tilted = false
+  let left: number | undefined
+  for (const l of lines) {
+    const raw = RAW_STOCK.exec(l)
+    if (raw !== null) return mm(raw)
+    const said = PLANE_ZERO.exec(l)
+    if (said !== null) left = mm(said)
+    if (TILTED.test(l)) tilted = true
+    if (MARKER_LINE.test(l)) break
+  }
+  return left ?? (tilted ? undefined : 0)
+}
+
+/** The deepest point the file reaches by its own absolute Z (mm above the stock top's zero). */
+function deepestOf(file: PreparedGcodeFile, levels: readonly number[]): number | undefined {
   let state = initialParserState([0, 0, 0], [0, 0, 0])
   let known = false
   let deepest = Infinity
@@ -117,7 +165,8 @@ function deepestOf(file: PreparedGcodeFile): number | undefined {
     const block = parsed.unwrap()
     if (r.has('Z')) known = r.g53 ? false : known || block.state.absolute
     if (!r.g53 && known)
-      for (const a of block.actions) if (a.kind === 'move') deepest = Math.min(deepest, a.target[2])
+      for (const a of block.actions)
+        if (a.kind === 'move') deepest = Math.min(deepest, a.target[2] + levels[i]!)
     state = block.state
   })
   return Number.isFinite(deepest) ? deepest : undefined
@@ -126,6 +175,7 @@ function deepestOf(file: PreparedGcodeFile): number | undefined {
 /**
  * Lifts `file` at the live work zero, from the machine position (mm). Refused with `run.airPass`:
  * the lift's own rules (`airPassLow`, `airPassTooLow`, `airPassNoRoom`, as for a plan), and
+ * `airPassStockHeight` (a tilted setup's file that does not say how high the stock is),
  * `airPassUnits` (moves before G20/G21), `airPassRelative` (a G91 Z from a height that was not
  * raised by the lift), `airPassStart` (moves across before the tool is up), `airPassBelow` (a move
  * lower than the lifted program's deepest point, e.g. a G53 Z), `airPassLine` (too long to raise).
@@ -135,16 +185,27 @@ export function liftFile(
   opts: AirPassFileOptions,
   at: { readonly workZero: V3; readonly mpos: V3 },
 ): AppResult<AirPassFile> {
-  const stockTop = opts.stockTop ?? 0
-  const deepest = deepestOf(file) ?? stockTop
+  const stockTop = opts.stockTop ?? fileStockTop(file.lines)
+  if (stockTop === undefined) {
+    const message =
+      'the stock reaches above Z0, and the file does not say how far: enter the stock top'
+    return fail('run.airPass', message, {
+      where: 'airPassFile',
+      issues: [{ path: ['airPass', 'stockTop'], rule: 'airPassStockHeight', message }],
+    })
+  }
+  const levels = zeroLevels(file.lines)
+  const deepest = deepestOf(file, levels) ?? stockTop
   const chosen = chooseLift(deepest, stockTop, file.units === 'inch' ? 'in' : 'mm', opts)
   if (chosen.isErr()) return Err(chosen.unwrapErr())
   const { lift } = chosen.unwrap()
   const zero = at.workZero[2]
-  const top = opts.ceiling === undefined ? Infinity : opts.ceiling - zero
-  const fits = liftFits(lift, top, deepest, stockTop)
+  /** The machine top above the stock top's zero; the live zero is that of the tool it starts with. */
+  const start = levels[(file.toolChanges[0]?.line ?? file.lines.length) - 1] ?? 0
+  const roof = opts.ceiling === undefined ? Infinity : opts.ceiling - zero + start
+  const fits = liftFits(lift, roof, deepest, stockTop)
   if (fits.isErr()) return Err(fits.unwrapErr())
-  /** Nothing may go lower than this (mm above the work zero). */
+  /** Nothing may go lower than this (mm above the stock top's zero). */
   const floor = stockTop + Math.min(chosen.unwrap().gap, airPassGap('mm'))
 
   let original = initialParserState(at.mpos, at.workZero)
@@ -185,6 +246,7 @@ export function liftFile(
     if (r.has('Z') && !r.g53) {
       if (was.state.absolute) {
         const z = was.state.position[2] - zero
+        const top = roof - levels[i]!
         const to = Math.max(z, Math.min(z + lift, top))
         const under = to < z + lift - EPS
         if (under && !atTop) lowered++
@@ -244,7 +306,7 @@ export function liftFile(
 /**
  * Where a raised program goes, line by line with the controller's own parser from the machine
  * position: what Continue must check at each tool change that waits; with `floor` (mm above the
- * work zero) refused when a move goes lower or moves across lower (`airPassBelow`, `airPassStart`).
+ * stock top's zero) refused when a move goes lower or moves across lower (`airPassBelow`, `airPassStart`).
  * Also for a raised program started at a line, whose lead-in is none of the original's lines.
  */
 export function surveyAirPass(
@@ -253,18 +315,20 @@ export function surveyAirPass(
   at: { readonly workZero: V3; readonly mpos: V3 },
 ): AppResult<AirPassWait[]> {
   const zero = at.workZero[2]
-  const least = floor ?? -Infinity
+  const levels = zeroLevels(lines)
   let state = initialParserState(at.mpos, at.workZero)
   /** After a tool change the new tool's height is not known until a Z is given. */
   let height = true
-  const waits: { line: number; top: number; start?: number; low?: number }[] = []
+  const waits: { line: number; top: number; above: number; start?: number; low?: number }[] = []
   for (const [i, raw] of lines.entries()) {
     const n = i + 1
     const { code } = splitLine(raw)
     if (code === '') continue
+    /** The floor above this line's zero. */
+    const least = (floor ?? -Infinity) - levels[i]!
     if (markerOf(lines[i - 1] ?? '', raw)?.pauses === true) {
       // zeroed again by hand here, for another tool: its height and zero are checked at Continue
-      waits.push({ line: n - 1, top: -Infinity })
+      waits.push({ line: n - 1, top: -Infinity, above: least })
       height = false
     }
     const r = readingOf(code)
@@ -319,7 +383,7 @@ export function surveyAirPass(
       ...(w.start === undefined || floor === undefined ? {} : { start: w.start }),
       ...(w.low === undefined || floor === undefined
         ? {}
-        : { machineLow: { z: w.low, above: floor } }),
+        : { machineLow: { z: w.low, above: w.above } }),
     })),
   )
 }

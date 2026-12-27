@@ -819,7 +819,13 @@ function RecoveryGoTo({
     status.mpos[2] - status.wpos[2],
   ]
   const envelope = status.envelope
-  const safeZ = goToSafeZ({ wcoZ: wco[2], zeroLevel: status.zeroLevel, clearance, envelope })
+  const safeZ = goToSafeZ({
+    wcoZ: wco[2],
+    zeroLevel: status.zeroLevel,
+    clearance,
+    envelope,
+    workZUnset: status.zeroLevelUnknown,
+  })
   const from: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
   const planned = goToMoves({
     from,

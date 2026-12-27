@@ -952,6 +952,11 @@ export class GrblSender {
     return Ok(g54)
   }
 
+  /** Whether the last report's work offset is the controller's of now (no `WCO` outstanding). */
+  get offsetKnown(): boolean {
+    return !this.wcoPending
+  }
+
   /**
    * A status report requested after this call (e.g. after `$H`, so the state is not stale);
    * undefined if none comes within the status timeout (wall).
