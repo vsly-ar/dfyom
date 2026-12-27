@@ -24,7 +24,7 @@ import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { clearedElsewhere, type Elsewhere, type Left, type PathOf } from '../cleared-elsewhere'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
-import { findingScope, nameToken, placeToken } from '../finding-key'
+import { findingScope, gradedToken, nameToken, placeToken, roughly } from '../finding-key'
 import type { PlanOperationInput } from '../inputs'
 import { keptByContent } from '../kept-by-content'
 import { aidName, planOpLabel } from '../labels'
@@ -340,8 +340,11 @@ export function moveFindings(
       message: `${label(c.planOperationId)}: ${KIND_WORD[c.kind]} passes ${mm(c.gap)} mm from ${itemName(h, c.itemId)}`,
       planOperationId: c.planOperationId,
       rule: c.kind,
-      // DF1415: dismissed for one item, it still comes for another
-      params: { ...params(c), scope: findingScope([nameToken(c.itemId)]) },
+      // DF1415: dismissed for one item, it still comes for another; SF3: and at another distance
+      params: {
+        ...params(c),
+        scope: findingScope([gradedToken(nameToken(c.itemId), roughly(c.gap))]),
+      },
     })
   return out
 }

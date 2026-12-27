@@ -162,11 +162,9 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   // ── Fit mode: scale to fit X and Y (the box is now 177.1 × 249.5), preview, Apply ─────────
   await panel.getByRole('button', { name: 'Fit to stock…' }).click()
   const fit = panel.getByRole('region', { name: 'Fit to stock' })
-  // DF912: a fit fills the part frame, the stock less 5 mm per side (250 × 180):
-  // min(250 / 177.1, 180 / 249.5) ≈ 0.7215 → 127.7 × 180 × 28.1
-  await expect(fit.getByRole('status')).toHaveText(
-    /^Scale 0\.7214\d+ · 127\.\d × 180 × 28\.\d+ mm$/,
-  )
+  // DF912: a fit fills the part frame, the stock less 9 mm per side (242 × 172):
+  // min(242 / 177.1, 172 / 249.5) ≈ 0.6894 → 122.1 × 172 × 26.9
+  await expect(fit.getByRole('status')).toHaveText(/^Scale 0\.689\d+ · 122\.\d × 172 × 26\.\d+ mm$/)
   await expect(panel.getByLabel('Position X', { exact: true })).toHaveCount(0)
   await render(page, 'reference-fit')
   await fit.getByRole('button', { name: 'Cancel' }).click()

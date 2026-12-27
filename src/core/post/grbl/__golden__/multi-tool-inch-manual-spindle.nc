@@ -4,6 +4,7 @@
 (Tool 1: 10 mm flat end mill, dia 0.3937 in)
 (Tool 2: 6 mm drill, dia 0.2362 in, Z0 on Facing 1 floor)
 (Tool 3: 6 mm flat end mill, dia 0.2362 in, Z0 on Facing 1 floor)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM test)
 G90 G94 G17 G20
 G54

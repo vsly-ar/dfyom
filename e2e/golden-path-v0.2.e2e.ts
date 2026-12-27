@@ -144,7 +144,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await setup.getByRole('textbox', { name: 'Material name' }).fill('Walnut')
   await setup.getByRole('combobox', { name: 'Material class' }).click()
   await page.getByRole('option', { name: 'Hardwood' }).click()
-  // the Stock dialog's part: the board less 5 mm per side (DF913: the frame facing's links keep
+  // the Stock dialog's part: the board less 9 mm per side (DF913: the frame facing's links keep
   // the material check clean on the Top setup after the Bottom and Right ones)
   await page
     .getByRole('dialog', { name: 'Stock' })

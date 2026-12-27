@@ -51,7 +51,7 @@ test('shared stock: a second part on the sheet beside the first, drawn as a neig
   const stock = page.getByRole('dialog', { name: 'Stock' })
   await stock.getByRole('textbox', { name: 'Part name' }).fill('Bracket')
   const part = stock.getByRole('region', { name: 'Part' })
-  await setField(part, 'Part length (X)', '40')
+  await setField(part, 'Part length (X)', '35')
   await setField(part, 'Part width (Y)', '40')
   await part.getByRole('radio', { name: 'At corner' }).click()
   await setField(part, 'Corner X', '5')
@@ -59,7 +59,7 @@ test('shared stock: a second part on the sheet beside the first, drawn as a neig
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
 
-  // New part on this stock…: the dialog starts beside Bracket, its size
+  // New part on this stock…: the dialog starts beside Bracket, its size, a 9 mm margin between
   const partRow = navigator.getByRole('region', { name: 'Part' })
   await partRow.getByRole('button', { name: /^Parts/ }).click()
   const menu = page.getByRole('menu', { name: /^Parts/ })
@@ -67,8 +67,8 @@ test('shared stock: a second part on the sheet beside the first, drawn as a neig
   await menu.getByRole('menuitem', { name: 'New part on this stock…' }).click()
   const dialog = page.getByRole('dialog', { name: 'New part on this stock' })
   await expect(dialog.getByRole('textbox', { name: 'Stock' })).toHaveValue(/^100 × 60 × 20/)
-  await expect(dialog.getByLabel('Part length (X)', { exact: true })).toHaveValue('40')
-  await expect(dialog.getByLabel('Corner X', { exact: true })).toHaveValue('50')
+  await expect(dialog.getByLabel('Part length (X)', { exact: true })).toHaveValue('35')
+  await expect(dialog.getByLabel('Corner X', { exact: true })).toHaveValue('49')
   await expect(dialog.getByLabel('Corner Y', { exact: true })).toHaveValue('10')
   await dialog.getByRole('textbox', { name: 'Part name' }).fill('Lid')
   await shot(dialog, 'pf5-dialog')

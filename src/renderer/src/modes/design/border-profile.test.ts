@@ -8,7 +8,7 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
 import { designPart } from './model'
 import { newFrameOnStock } from './SharedStockDialog'
-import { borderProfileArgs, stockDims } from './useAddOperation'
+import { borderProfileArgs, matchedOutline, stockDims } from './useAddOperation'
 
 const warnings = (s: Awaited<ReturnType<typeof designSetup>>) =>
   (
@@ -33,7 +33,13 @@ describe('the default Profile on the part border (PFQ5)', () => {
     expect(stockDims(part)).toEqual({ length: 80, width: 40, thickness: 20 })
     const args = borderProfileArgs(part)
     expect(args).toEqual({
-      shape: { kind: 'rectangle', center: ['40 mm', '20 mm'], length: '80 mm', width: '40 mm' },
+      shape: {
+        kind: 'rectangle',
+        center: ['40 mm', '20 mm'],
+        length: '80 mm',
+        width: '40 mm',
+        cornerRadius: '0',
+      },
       side: 'outside',
     })
     expect(warnings(s)).toContain('dfm.notCutFree')
@@ -43,22 +49,50 @@ describe('the default Profile on the part border (PFQ5)', () => {
   })
 })
 
+describe('an outline that does not match the part (UXD-05)', () => {
+  it('Match the part puts it on the border, keeps its corners, and clears the finding', async () => {
+    const s = await designSetup({ services: { region2d: nodeRegion2d() } })
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['80', '40'], at: ['10', '10'] },
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['2', '3'],
+        length: '70',
+        width: '30',
+        cornerRadius: '4',
+      },
+      anchor: { u: 'min', v: 'max' },
+      side: 'outside',
+    })
+    expect(warnings(s)).toContain('dfm.outlineMismatch')
+    const shape = matchedOutline(designPart(s.d.doc, s.partId)!, 'profile1')
+    await s.run('design.profile.update', { partId: s.partId, operationId: 'profile1', shape })
+    expect(warnings(s)).not.toContain('dfm.outlineMismatch')
+    expect(s.op('profile1')).toMatchObject({ shape: { cornerRadius: { source: '4' } } })
+    expect(matchedOutline(designPart(s.d.doc, s.partId)!, 'nothing')).toBeUndefined()
+  })
+})
+
 describe('New part on this stock: the start frame (PF5)', () => {
   it('beside the shown part, its size; the margin corner when nothing fits', async () => {
     const s = await designSetup()
     await s.run('design.part.update', {
       partId: s.partId,
-      frame: { size: ['40', '40'], at: ['5', '10'] },
+      frame: { size: ['35', '40'], at: ['5', '10'] },
     })
     expect(newFrameOnStock(designPart(s.d.doc, s.partId)!)).toEqual({
-      size: [40, 40],
-      at: [50, 10],
+      size: [35, 40],
+      at: [49, 10],
     })
     // a part with the whole stock: the stock less the margin at the margin corner (it overlaps)
     const t = await designSetup()
     expect(newFrameOnStock(designPart(t.d.doc, t.partId)!)).toEqual({
-      size: [90, 50],
-      at: [5, 5],
+      size: [82, 42],
+      at: [9, 9],
     })
   })
 })

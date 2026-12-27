@@ -9,6 +9,7 @@ import {
   agentSession,
   type Call,
   FIRST_TOOL_WAIT_LINES,
+  HOMING_LINE,
   programEnd,
   type RunJobStatus,
 } from './exit-criteria.fixture'
@@ -326,9 +327,12 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
   ).value
   // no errors, and no machine or feeds warnings (the presets keep the chip load in range); the
   // later faces have no alignment points yet (DF78 info `none`); the flow sets no workholding:
-  // one info finding per setup says so (workholding.md#findings)
+  // one info finding per setup says so (workholding.md#findings), and the outline's slot leaves no
+  // frame for its tabs: the part comes loose (UXP3)
   const infos = ['plan.alignment', 'plan.workholding.none']
-  expect(findings.warnings.filter((f) => !infos.includes(f.code))).toEqual([])
+  expect(
+    findings.warnings.filter((f) => !infos.includes(f.code)).map((f) => [f.code, f.severity]),
+  ).toEqual([['plan.workholding.partLoose', 'warning']])
   expect(
     findings.warnings.filter((f) => f.code === 'plan.alignment').map((f) => [f.severity, f.rule]),
   ).toEqual([
@@ -427,7 +431,7 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     expect(ended.ok, JSON.stringify(ended)).toBe(true)
     expect(ended.value).toMatchObject({
       setupId,
-      lines: exported.lines + extra * FIRST_TOOL_WAIT_LINES,
+      lines: exported.lines + extra * (FIRST_TOOL_WAIT_LINES + HOMING_LINE),
       toolChanges: exported.stats.toolChanges + extra,
       warnings: [],
     })

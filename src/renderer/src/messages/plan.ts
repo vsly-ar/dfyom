@@ -1247,6 +1247,8 @@ export const planMessages = {
       zHeadroomNoSpoilboard: 'Z headroom without spoilboard',
       lowLinks: 'Low links',
       airCutFirst: 'Air cut first',
+      homing: 'Homing',
+      homeFirst: 'Home the machine first',
     },
     softLimitChecked: 'Soft limits checked at the connected machine’s work zero.',
     softLimitNotChecked:
@@ -1260,6 +1262,9 @@ export const planMessages = {
     /** DF64 (safe-links.md): links run low; the first real cut gets an air pass. */
     linksNote:
       'Links between operations run low over the stock. Before the first real cut with this program, run it once in the air with Z0 set 30 mm above the stock.',
+    /** Alpha SF1: the stops lift with `G53`. */
+    homingNote:
+      'The program lifts in machine coordinates (G53) at each stop. Run mode homes first. In another sender, home the machine before the run: unhomed, the lift can go down into the stock.',
     warnings: 'Export warnings',
     /** DF1399: first in the dialog, with what stays and where. */
     uncut: (n: number) =>
@@ -3161,6 +3166,9 @@ export function findingText(
       // DF1452: a cut on a user plane into another part on the stock
       if (w.rule === 'planeCutsOtherPart' && typeof p['partName'] === 'string')
         return `This cut on a plane reaches into ${p['partName']}, another part on this stock. Move the parts apart, or change the plane.`
+      // DF1462: a cut on a face into another part on the stock
+      if (w.rule === 'cutsOtherPart' && typeof p['partName'] === 'string')
+        return `This cut reaches into ${p['partName']}, another part on this stock. Move the parts apart, or change the cut.`
       // SL10: how deep the slope finish cuts into the fin of a valley
       if (w.rule === 'valleyCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -3337,6 +3345,7 @@ export const FINDING_TITLES: Readonly<
       unknownPreset: 'Preset not on the tool',
       stockFit: 'Part past the stock copy',
       planeCutsOtherPart: 'Cuts into another part',
+      cutsOtherPart: 'Cuts into another part',
       slopeSteps: 'Slope left stepped',
       // DF1123: a bevel wider than the V-bit's cutting edge
       bevelNoRough: 'Wide chamfer without roughing',
@@ -3665,7 +3674,10 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.workholding.breakthrough': { default: 'Breakthrough into the workholding' },
   'plan.workholding.inPart': { default: 'Screw through the part' },
-  'plan.workholding.partLoose': { default: 'Part cut free' },
+  'plan.workholding.partLoose': {
+    default: 'Part cut free',
+    rules: { offcutsLoose: 'Offcuts come loose' },
+  },
   'plan.workholding.cutOffLoose': { default: 'Pieces come loose' },
   'plan.workholding.outOfRange': {
     default: 'Outside the device’s range',

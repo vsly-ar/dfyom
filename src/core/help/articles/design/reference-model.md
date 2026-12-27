@@ -42,7 +42,7 @@ Rotation turns the model about the part's X, Y and Z axes, in that order, in deg
 
 Fitting places the reference once. If you change the stock afterwards, the reference stays where it is; fit again to follow.
 
-**Size stock to model** does the opposite: it makes the stock the model's size plus a margin on every side (by default the smallest flat end mill plus 4 mm, 10 mm without one), keeps the stock's thickness when the model fits in it, and centres the model. It is also the fix on a "Sticks out of the stock" warning. When the model fits, the warnings line says how much is free on the narrowest side.
+**Size stock to model** does the opposite: it makes the stock the model's size plus a margin on every side (by default 9 mm, 0.35″: the outline's slot and a frame), keeps the stock's thickness when the model fits in it, and centres the model. It is also the fix on a "Sticks out of the stock" warning. When the model fits, the warnings line says how much is free on the narrowest side.
 
 ## See through stock
 

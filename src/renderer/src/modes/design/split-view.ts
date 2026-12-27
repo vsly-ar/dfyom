@@ -3,6 +3,7 @@
 // blanks and the preview's rectangles. Pure. Doc: docs/conventions/ui.md#split-part-split-parts-4a,
 // docs/modes/split-parts.md#ui-summary-design
 import { holds } from '../../../../core/design/split/blanks'
+import { outlineMarginSource } from '../../../../core/design/outline-margin'
 import { isShapeLine, type PartDTO, type SplitDTO } from '../../../../core/design/part.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 
@@ -138,7 +139,7 @@ export function firstSplit(thicknessMm: number, units: 'mm' | 'inch'): SplitArgs
   return {
     lines: [],
     levels: [units === 'mm' ? `${-+half.toFixed(3)} mm` : `${-+(half / 25.4).toFixed(4)}"`],
-    margin: units === 'mm' ? '5 mm' : '0.2"',
+    margin: outlineMarginSource(units),
   }
 }
 

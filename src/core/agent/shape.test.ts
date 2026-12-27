@@ -1,6 +1,7 @@
 // Result shaping at the agent boundary: compact quantities and numbers, DFM warnings as changes,
 // the plan.get and plan.toolpath.get summaries and move ranges, the reserved detail args.
 // Spec: docs/architecture/llm-api.md#result-size
+import { findingKey } from '../plan/finding-key'
 import { NO_CLASS_STATS } from '../toolpath/stats'
 import { z } from 'zod'
 import { describe, expect, it } from 'vitest'
@@ -950,6 +951,30 @@ describe('plan.get', () => {
     expect(valueOf(full)).toMatchObject({ links: [{ setupId: 's1', links: summary }] })
     expect(JSON.stringify(valueOf(full))).not.toContain('lowered')
     expect(JSON.stringify(valueOf(full))).not.toContain('raisedRuns')
+  })
+
+  // SF3: docs/conventions/ui.md#warnings-and-dfm
+  it('plan.warning.list gives the scope of the dismissal key, also where it has the values', () => {
+    const w = {
+      code: 'plan.machine',
+      severity: 'warning',
+      rule: 'spindleRange',
+      message: 'too fast',
+      planOperationId: 'op1',
+      params: { value: 40000, max: 24000 },
+    } as const
+    const seen = (detail: 'summary' | 'full') => {
+      const shaper = new ResultShaper(fakeSession({}))
+      const r = shaper.shape(
+        call('plan.warning.list', { warnings: [w], dismissed: [] }),
+        { planId: 'plan-1' },
+        { ...SUMMARY, detail },
+      )
+      const v = valueOf(r) as { warnings?: { params: object }[]; groups?: { params: object }[] }
+      return (v.warnings ?? v.groups)![0]!.params as { scope: string }
+    }
+    for (const detail of ['summary', 'full'] as const)
+      expect(findingKey(w)).toBe(`plan.machine|spindleRange|op1|||${seen(detail).scope}`)
   })
 
   it('plan.warning.list detail "full" leaves the viewport outline out of the Z references', () => {

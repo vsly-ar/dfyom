@@ -1,5 +1,8 @@
 // Spec: docs/modes/workholding.md#held-pieces-and-screws-in-the-part-w5 (v0.4-llm-first W5)
 import { describe, expect, it } from 'vitest'
+import type { Services } from '../../commands/context'
+import { createInProcessWorkers } from '../../commands/jobs'
+import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import type { PlanWarning } from '../checks'
 import { opsOf, planSetup, type PlanSetup } from '../plan.fixture'
 
@@ -12,8 +15,8 @@ const codes = (s: PlanSetup, planId: string, ...of: string[]) =>
 const clamp = { kind: 'toeClamp', edge: 'vMin', at: '30', grip: '5', top: '20' }
 const screw = (x: string, y: string) => ({ kind: 'screw', center: [x, y] })
 
-async function plan(opts: { tabs?: boolean } = {}) {
-  const s = await planSetup()
+async function plan(opts: { tabs?: boolean; services?: Services } = {}) {
+  const s = await planSetup(opts.services === undefined ? {} : { services: opts.services })
   if (opts.tabs === false)
     await s.run('design.profile.update', {
       partId: s.partId,
@@ -31,8 +34,11 @@ async function plan(opts: { tabs?: boolean } = {}) {
 describe('plan.workholding.partLoose (W5)', () => {
   it('an outline without tabs comes loose under clamps; tape, a screw inside or tabs hold it', async () => {
     const { s, planId, setupId, set } = await plan({ tabs: false })
-    // no items: today's behaviour, the info only
-    expect(codes(s, planId, 'plan.workholding.partLoose')).toEqual([])
+    // no items hold nothing (UXP3); there is a frame, so tabs would
+    const [bare] = codes(s, planId, 'plan.workholding.partLoose')
+    expect(bare).toMatchObject({ rule: 'partLoose', params: { side: 'outside' } })
+    expect(bare!.params).not.toHaveProperty('noFrame')
+    expect(bare!.params).not.toHaveProperty('offcuts')
     const r = (await set([clamp])) as { findings: PlanWarning[] }
     const loose = {
       code: 'plan.workholding.partLoose',
@@ -104,6 +110,76 @@ describe('plan.workholding.partLoose (W5)', () => {
     expect(codes(s, planId, 'plan.workholding.partLoose')).toEqual([])
     await set([{ kind: 'vise', axis: 'v' }])
     expect(codes(s, planId, 'plan.workholding.partLoose')).toHaveLength(1)
+  })
+})
+
+// Doc: docs/modes/workholding.md#loose-after-the-last-cut-uxp3
+describe('loose after the last cut (UXP3)', () => {
+  // the 6 mm slot of an outline with these margins on the 100 × 60 block
+  const outline = async (length: string, width: string, tabs = '4') => {
+    const p = await plan({
+      services: { region2d: nodeRegion2d(), workers: createInProcessWorkers() },
+    })
+    await p.s.run('design.profile.update', {
+      partId: p.s.partId,
+      operationId: 'profile1',
+      shape: { kind: 'rectangle', center: ['50', '30'], length, width },
+      tabs: { count: tabs },
+    })
+    await p.s.run('project.apply', {})
+    return { ...p, loose: () => codes(p.s, p.planId, 'plan.workholding.partLoose') }
+  }
+
+  it('a slot past every stock edge leaves nothing for its tabs: the part is loose', async () => {
+    const { set, loose } = await outline('90', '50')
+    expect(loose()).toMatchObject([{ rule: 'partLoose', params: { noFrame: 1 } }])
+    expect(loose()[0]!.message).toContain('the slot leaves no frame for tabs')
+    await set([{ kind: 'surface', type: 'tape' }])
+    expect(loose()).toEqual([])
+  })
+
+  it('tabs in a frame hold the part, without items too', async () => {
+    const { loose } = await outline('80', '40')
+    expect(loose()).toEqual([])
+  })
+
+  it('a slot past two edges leaves two strips: loose with the part, or held by its tabs', async () => {
+    const { s, set, loose, planId } = await outline('90', '40', '0')
+    expect(loose()).toMatchObject([{ rule: 'partLoose', params: { offcuts: 2 } }])
+    expect(loose()[0]!.message).toContain('cuts the part and 2 offcuts free')
+    // a clamp on the front strip holds that one; a screw through the part holds the part
+    await set([clamp, screw('50', '30')])
+    expect(loose()).toMatchObject([{ rule: 'offcutsLoose', params: { offcuts: 1 } }])
+    await s.run('design.profile.update', {
+      partId: s.partId,
+      operationId: 'profile1',
+      tabs: { count: '4' },
+    })
+    await s.run('project.apply', {})
+    await s.run('plan.workholding.set', {
+      planId,
+      setupId: s.plan(planId).setups[0]!.id,
+      items: [],
+    })
+    expect(loose()).toEqual([])
+  })
+
+  it('an inside cut whose slot takes the whole opening leaves no slug', async () => {
+    const { s, loose } = await outline('80', '40')
+    const add = (center: [string, string], diameter: string) =>
+      s.run('design.profile.add', {
+        partId: s.partId,
+        shape: { kind: 'circle', center, diameter },
+        side: 'inside',
+        slotWidth: '6',
+        tabs: { count: '0' },
+      })
+    await add(['70', '30'], '11')
+    await s.run('project.apply', {})
+    expect(loose()).toEqual([])
+    await add(['40', '30'], '16')
+    await s.run('project.apply', {})
+    expect(loose()).toMatchObject([{ params: { side: 'inside' } }])
   })
 })
 

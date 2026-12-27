@@ -272,12 +272,12 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
       preview: true,
     })) as { bodies: unknown[]; margin: number; sourceUnit: string }
     expect(r.bodies).toEqual([{ name: 'box', triangles: 12, size: [20, 10, 5] }])
-    expect(r.margin).toBe(10)
+    expect(r.margin).toBe(9)
     expect(r.sourceUnit).toBe('mm')
     expect(s.d.doc).toEqual(before)
   })
 
-  it('sizes the stock to the model + 10 mm per side, the model on the stock bottom; one undo step', async () => {
+  it('sizes the stock to the model + 9 mm per side, the model on the stock bottom; one undo step', async () => {
     const { s } = await setup()
     const before = s.d.doc
     const r = (await s.run('design.reference.import', {
@@ -285,9 +285,9 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
       path: BOX,
       sizeStock: true,
     })) as Imported & { stock: unknown }
-    expect(stockOf(s)).toEqual(['40 mm', '30 mm', '5 mm'])
-    expect(r.stock).toEqual({ length: 40, width: 30, thickness: 5 })
-    expect(sources(ref(s, r.referenceId)).position).toEqual(['10 mm', '10 mm', '-5 mm'])
+    expect(stockOf(s)).toEqual(['38 mm', '28 mm', '5 mm'])
+    expect(r.stock).toEqual({ length: 38, width: 28, thickness: 5 })
+    expect(sources(ref(s, r.referenceId)).position).toEqual(['9 mm', '9 mm', '-5 mm'])
     expect(r.warnings.map((w) => w.code)).toEqual(['reference.unitGuessed'])
     expect(s.d.doc.parts[s.partId]!.name).toBe(before.parts[s.partId]!.name)
     await s.undo()
@@ -315,9 +315,9 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
     }
   })
 
-  it('takes the margin from the smallest flat end mill (Ø + 4 mm), a given margin and thickness', async () => {
+  it('takes a wider margin for a wider smallest flat end mill, a given margin and thickness', async () => {
     const { s } = await setup()
-    for (const d of ['6', '3.175'])
+    for (const d of ['10', '8'])
       await s.run('library.tool.add', {
         values: {
           name: `Flat ${d}`,
@@ -333,9 +333,9 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
       path: BOX,
       preview: true,
     })) as { margin: number }
-    expect(preview.margin).toBe(8)
+    expect(preview.margin).toBe(10)
     await s.run('design.reference.import', { partId: s.partId, path: BOX, sizeStock: true })
-    expect(stockOf(s)).toEqual(['36 mm', '26 mm', '5 mm'])
+    expect(stockOf(s)).toEqual(['40 mm', '30 mm', '5 mm'])
     const r = (await s.run('design.reference.import', {
       partId: s.partId,
       path: BOX,

@@ -103,6 +103,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1467](backlog/design.md#df1467) · S3 · Design · later · Recreate keeps rows ticked that cut less than 0.1 mm³ into the model
 
+- [DF1472](backlog/design.md#df1472) · S3 · Design · later · The outline mismatch check covers only unturned rectangles
+
+- [DF1474](backlog/design.md#df1474) · S2 · Design · later · A new part on a shared stock starts on top of the first when it does not fit beside it
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -171,11 +175,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
 
-- [DF1462](backlog/plan.md#df1462) · S1 · Plan · alpha 1 · A flat cut designed into a neighbour part is stopped by nothing
-
 - [DF1463](backlog/plan.md#df1463) · S2 · Plan · alpha 5 · The findings of a plan of many parts take very long
 
 - [DF1466](backlog/plan.md#df1466) · S3 · Plan · later · A tile mark may fall in the cut slot with a large tool
+
+- [DF1469](backlog/plan.md#df1469) · S2 · Plan · later · The plan knows only the frame of a part it leaves out
+
+- [DF1471](backlog/plan.md#df1471) · S3 · Plan · later · "Part cut free" in Plan has no way to the tabs
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -275,13 +281,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1460](backlog/toolpaths.md#df1460) · S3 · Toolpaths · later · Touching slopes are cleared one by one, which leaves a fin between them
 
-- [DF1461](backlog/toolpaths.md#df1461) · S1 · Toolpaths · alpha 1 · The 2D library returns wrong areas when two edges almost touch
-
 - [DF1464](backlog/toolpaths.md#df1464) · S3 · Toolpaths · later · A sloped facing leaves the ball a deep sliver where a closed side meets the stock's edge
 
-- [DF1465](backlog/toolpaths.md#df1465) · S3 · Toolpaths · alpha 1, check first · A texture on a facing may keep only its contact radius from clamps
-
 - [DF1468](backlog/toolpaths.md#df1468) · S3 · Toolpaths · later · The shank check is slow where many pockets are much deeper than the flutes
+
+- [DF1470](backlog/toolpaths.md#df1470) · S3 · Toolpaths · later · Report the near-touch defect of the 2D library upstream
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
@@ -322,6 +326,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
 
 - [DF1449](backlog/run.md#df1449) · S3 · Run · later · The progress of an operation can go back when the run is held
+
+- [DF1473](backlog/run.md#df1473) · S3 · Run · later · No machine setting for a machine that does not home
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

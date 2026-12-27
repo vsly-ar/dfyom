@@ -640,6 +640,7 @@ describe('Plan mode', () => {
         softLimitChecked: false,
         regenerated: [],
         linksNote: 'Links between operations run low over the stock (minimum retraction).',
+        homingNote: 'Home the machine first.',
       }),
     )
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Export gCode…' }))
@@ -650,6 +651,11 @@ describe('Plan mode', () => {
     expect(
       within(dialog).getByRole('button', { name: 'About Low links' }),
     ).toHaveAccessibleDescription(/run it once in the air with Z0 set 30 mm above/)
+    // SF1: the stops lift in machine coordinates
+    expect(within(dialog).getByText('Home the machine first')).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: 'About Homing' }),
+    ).toHaveAccessibleDescription(/unhomed, the lift can go down into the stock/)
     expect(within(dialog).getByText('Soft limits at run start')).toBeVisible()
     expect(
       within(dialog).getByRole('button', { name: 'About Soft limits' }),

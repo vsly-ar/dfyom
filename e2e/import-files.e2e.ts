@@ -182,11 +182,11 @@ test('H1: File › Import… with no project starts one from the STEP, its stock
   const model = page.getByRole('dialog', { name: 'Import tray.step' })
   const bodies = model.getByRole('region', { name: 'Bodies' })
   await expect(bodies).toBeVisible({ timeout: 60_000 })
-  // no Stock dialog: the model dialog asks once, the stock sized to the model + 10 mm a side
+  // no Stock dialog: the model dialog asks once, the stock sized to the model + 9 mm a side
   await expect(page.getByRole('dialog', { name: 'Stock' })).toHaveCount(0)
   await expect(model.getByRole('combobox', { name: 'Stock' })).toHaveText(/Size to model/)
-  await expect(model.getByLabel('Margin', { exact: true })).toHaveValue('10')
-  await expect(model.getByRole('status')).toHaveText('Stock 120 × 80 × 20 mm')
+  await expect(model.getByLabel('Margin', { exact: true })).toHaveValue('9')
+  await expect(model.getByRole('status')).toHaveText('Stock 118 × 78 × 20 mm')
   await model.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(model).toHaveCount(0, { timeout: 60_000 })
 
@@ -202,8 +202,8 @@ test('H1: File › Import… with no project starts one from the STEP, its stock
   }>(page, 'design.reference.list', { partId })
   expect(refs.references).toHaveLength(1)
   expect(refs.references[0]!.placed.min).toEqual({
-    x: expect.closeTo(10, 3),
-    y: expect.closeTo(10, 3),
+    x: expect.closeTo(9, 3),
+    y: expect.closeTo(9, 3),
     z: expect.closeTo(-20, 3),
   })
   expect(refs.references[0]!.warnings).toEqual([])

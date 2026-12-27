@@ -218,12 +218,12 @@ test('split parts: split the enclosure in the UI; every piece plans and runs @de
   ).toHaveCount(0)
   // U9 Q132: one row for the shared blank, a numbered chip per piece named by its chip text
   const twoPieces = split.getByRole('list', { name: '2 pieces' })
-  await expect(twoPieces.getByRole('listitem')).toHaveText(['12259.5 × 187 × 40 mm · own blank'])
+  await expect(twoPieces.getByRole('listitem')).toHaveText(['12267.5 × 195 × 40 mm · own blank'])
   await expect(
-    twoPieces.getByRole('button', { name: '1 · 259.5 × 187 × 40 mm · own blank' }),
+    twoPieces.getByRole('button', { name: '1 · 267.5 × 195 × 40 mm · own blank' }),
   ).toBeVisible()
   await expect(
-    twoPieces.getByRole('button', { name: '2 · 259.5 × 187 × 40 mm · own blank' }),
+    twoPieces.getByRole('button', { name: '2 · 267.5 × 195 × 40 mm · own blank' }),
   ).toBeVisible()
 
   // ── the viewport's exploded preview: drag the level; one undo step; the field follows ────
@@ -341,23 +341,23 @@ test('split parts: split the enclosure in the UI; every piece plans and runs @de
   await call('library.stock.add', {
     values: {
       ...ENCLOSURE_STOCK,
-      name: 'Block 200 × 100.1 × 40',
-      length: '200',
-      width: '100.1',
+      name: 'Block 208 × 108.1 × 40',
+      length: '208',
+      width: '108.1',
       thickness: '40',
     },
   })
   await openInspectorGroup(split, 'Blanks')
   await split.getByRole('button', { name: 'Split to fit…' }).click()
-  await page.getByRole('menuitem', { name: /^Block 200 × 100\.1 × 40 · / }).click()
+  await page.getByRole('menuitem', { name: /^Block 208 × 108\.1 × 40 · / }).click()
   await expect(split.getByRole('switch', { name: 'Use library stocks' })).toBeChecked()
   const eight = split.getByRole('list', { name: '8 pieces' })
   // U9 Q132: the eight pieces on one blank are one row of numbered chips
   await expect(eight.getByRole('listitem')).toHaveText([
-    /^12345678200 × 100\.1 × 40 mm · Block 200 × 100\.1 × 40$/,
+    /^12345678208 × 108\.1 × 40 mm · Block 208 × 108\.1 × 40$/,
   ])
   for (const chip of await eight.getByRole('button').all())
-    await expect(chip).toHaveAccessibleName(/^\d · 200 × 100\.1 × 40 mm · Block 200 × 100\.1 × 40$/)
+    await expect(chip).toHaveAccessibleName(/^\d · 208 × 108\.1 × 40 mm · Block 208 × 108\.1 × 40$/)
   await render(page, 'split-exploded-8')
   menu = await openParts()
   await expect(menu.getByRole('menuitemradio')).toHaveCount(9)

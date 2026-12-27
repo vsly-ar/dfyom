@@ -11,7 +11,9 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { Warnings } from '../design/commands'
 import { isLaserMark } from '../plan/aids'
 import type { AidDTO } from '../plan/alignment.dto'
+import type { PlanWarning } from '../plan/checks'
 import { cutIds } from '../plan/cut'
+import { scopedParams } from '../plan/finding-key'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PassDTO, PlanDTO, PlanOperationDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
@@ -156,8 +158,10 @@ export class ResultShaper {
     if (call.name === 'plan.toolpath.get')
       value = withoutRestPatch(summary ? toolpathSummary(value) : toolpathRange(value, view))
     if (summary && call.name === 'design.shape.get') value = shapeSummary(value)
-    if (call.name === 'plan.warning.list')
+    if (call.name === 'plan.warning.list') {
+      value = withScopes(value)
       value = summary ? findingGroups(value) : withFindingNext(value)
+    }
     if (summary && call.name === 'design.operation.list') value = operationSummary(value)
     if (call.name === 'plan.operation.update') value = this.updatedOperation(args) ?? value
     if (summary && call.name === 'design.clones.preview') value = previewSummary(value)
@@ -979,6 +983,27 @@ function findingNext(f: Obj): string | undefined {
 function withoutLowered(links: Obj): Obj {
   const { lowered: _lowered, raisedRuns: _raised, ...rest } = links
   return rest
+}
+
+/**
+ * SF3: each finding with the `params.scope` of its dismissal key, also where the key has the
+ * finding's values: an agent builds the key from what it reads (ui.md#warnings-and-dfm).
+ */
+function withScopes(value: unknown): unknown {
+  if (!isObj(value)) return value
+  const scoped = (list: unknown) =>
+    Array.isArray(list)
+      ? list.map((f: unknown) =>
+          isObj(f) && isObj(f['params'])
+            ? { ...f, params: scopedParams(f as unknown as PlanWarning) }
+            : f,
+        )
+      : list
+  return {
+    ...value,
+    ...(value['warnings'] === undefined ? {} : { warnings: scoped(value['warnings']) }),
+    ...(value['dismissed'] === undefined ? {} : { dismissed: scoped(value['dismissed']) }),
+  }
 }
 
 function withFindingNext(value: unknown): unknown {

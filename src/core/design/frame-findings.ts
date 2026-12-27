@@ -1,7 +1,8 @@
 /**
  * The part frame's DFM findings (stock and part PF1): never refusals, as after a stock change
  * (DF95). `dfm.partOutsideStock` (the frame leaves the stock), `dfm.outsidePart` (an operation's
- * outline lies partly outside the frame) and `dfm.notCutFree` (info: nothing cuts the part free
+ * outline lies partly outside the frame), `dfm.outlineMismatch` (the one outline is a rectangle
+ * other than the frame, alpha UXD-05) and `dfm.notCutFree` (info: nothing cuts the part free
  * of a larger stock). A part without a frame has none.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf1
  */
@@ -20,12 +21,33 @@ import { outline } from './placed'
 import { overlapOf, type Neighbour, type StockRect } from './shared-stock'
 import { frameBox, isWholeStock } from './workpiece'
 
+const mm = (v: number): string => String(+v.toFixed(2))
+
 /** Slack of the containment tests (mm): positions are exact, outlines float64. */
 const EPS = 1e-6
 
 /** Does the part's outline get cut free: a through outside profile or a cut-off Line? */
 const cutsFree = (op: Operation): boolean =>
   (op.kind === 'profile' && op.side === 'outside' && op.depth.isNone()) || isThroughLine(op)
+
+/** The outline may leave the border by this much (mm): entered sizes are rounded. */
+const BORDER_SLACK = 0.1
+
+/**
+ * The outline the part's border is compared with: the only cut that frees the part, a rectangle
+ * along X and Y from the top or bottom. Any other form is the part's own, and several outlines or
+ * a cut-off have no one border.
+ */
+function borderOutline(ops: readonly Operation[], input: PartGeometryInput): string | undefined {
+  const [only, ...more] = ops.filter(cutsFree)
+  if (only?.kind !== 'profile' || more.length > 0) return undefined
+  const mine = input.operations.filter((g) => g.id === only.id)
+  const g = mine[0]
+  if (mine.length !== 1 || g?.kind !== 'profile' || g.plane !== undefined) return undefined
+  const direction = g.direction ?? '+z'
+  const flat = direction === '+z' || direction === '-z'
+  return flat && g.shape.contour.kind === 'rectangle' ? g.id : undefined
+}
 
 /**
  * `framed`: the part with its frame (the stored positions); `workpiece`: its operations in stock
@@ -56,6 +78,7 @@ export function frameFindings(
       parameter: 'frame',
       params: { ...size, stockLength: L, stockWidth: W },
     })
+  const border = borderOutline(workpiece.operations, input)
   const ops = new Map(workpiece.operations.map((o) => [o.id, o]))
   for (const g of input.operations) {
     const op = ops.get(g.id)
@@ -71,6 +94,21 @@ export function frameFindings(
         xs.push(p[0])
         ys.push(p[1])
       }
+    if (g.id === border) {
+      const at = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const
+      const off = Math.max(...[x0, y0, x1, y1].map((v, i) => Math.abs(v - at[i]!)))
+      if (off > BORDER_SLACK) {
+        const outlined = { outlineLength: at[2] - at[0], outlineWidth: at[3] - at[1] }
+        out.push({
+          code: 'dfm.outlineMismatch',
+          severity: 'warning',
+          message: `${op.id}: the outline (${mm(outlined.outlineLength)} × ${mm(outlined.outlineWidth)} mm) is not on the part's border (${mm(size.length)} × ${mm(size.width)} mm): what is cut out is the outline`,
+          operation: op.id,
+          params: { ...size, ...outlined, off, fix: 'matchPart' },
+        })
+      }
+      continue
+    }
     // only the axes in the face: a side face spans the thickness and one of X, Y
     const axes: [number[], number, number][] = []
     if (direction !== '+x' && direction !== '-x') axes.push([xs, x0, x1])
