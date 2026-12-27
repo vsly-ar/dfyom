@@ -9,6 +9,7 @@
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
 (Tool 1: Flat 6, dia 6 mm, Z0 on Facing 1 floor, stickout 26 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

@@ -228,21 +228,9 @@ Left from alpha SL10 (2026-12-26), which reports the fin: clear them as one regi
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
-### DF1461
-
-Found with alpha SL1 (2026-12-26): with edges 1 nm to 10 µm apart `difference` gave 500 instead of 1000 mm² and `intersect` 0 instead of 1500, without an error. Only the closed edges of a slope are guarded.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
 ### DF1464
 
 Found with DF1455 (2026-12-26): 6.3 mm deep, about 0.8 mm wide (width calculated), from the round corner of the clearing.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
-### DF1465
-
-Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
@@ -251,6 +239,12 @@ Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 Measured with DF1436 (2026-12-26): the material check of 50 pockets takes 10.6 instead of 4.8 s when all are deeper than 3 mm flutes, 3.1 instead of 2.3 s for 30 pockets deeper than 6 mm flutes.
 
 Doc: [safe-links.md](../../modes/safe-links.md#the-shank-of-an-end-mill-df1436)
+
+### DF1470
+
+CavalierContours 0.9.0 returns wrong booleans for outlines 1e-9 to 2e-5 mm apart; the port checks them since DF1461. A post under the user's name: only with their yes.
+
+Doc: [ADR 0019](../../decisions/0019-2d-geometry-library.md)
 
 ### KI1
 

@@ -93,7 +93,7 @@ const importTips = {
   },
   margin: {
     what: 'Stock left round the model on each side in X and Y, room for the outline cut.',
-    typical: 'the smallest flat end mill Ø + 4 mm; 10 mm without one',
+    typical: '9 mm (0.35″): the outline’s slot and a frame',
     more: MORE('models'),
   },
   modelUnit: {

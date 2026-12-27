@@ -21,7 +21,7 @@ interface Other {
 }
 
 /** The parts on the stock with their places; `planned`: how many of them the plan cuts. */
-function places(
+export function placesOnStock(
   plan: LoadedPlan,
   port: Region2dPort | undefined,
 ): { readonly parts: readonly Other[]; readonly planned: number } {
@@ -54,7 +54,7 @@ export function planeNeighbourFindings(plan: LoadedPlan, port?: Region2dPort): P
     width: plan.stock.width.canonical,
     thickness: plan.stock.thickness.canonical,
   }
-  const { parts, planned } = places(plan, port)
+  const { parts, planned } = placesOnStock(plan, port)
   const out: PlanWarning[] = []
   for (const op of plan.operations) {
     const said = new Set<string>()

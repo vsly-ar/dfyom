@@ -3,7 +3,9 @@
  * findings into active and dismissed ones. The key is the finding's code, rule, plan operation,
  * field and setup (never its position in a list), so a dismissal outlives a regeneration and a
  * finding whose cause moves comes back. DF1403: a finding about places also has its `scope`, so
- * it comes back with a place that was not dismissed. Errors are never dismissed.
+ * it comes back with a place that was not dismissed. Alpha SF3: a finding without places has its
+ * deciding values there, so it comes back when they change. Errors and "stock changed" are never
+ * dismissed.
  * Doc: docs/plans/proposal-plan-ui-revamp.md (PR2), docs/conventions/ui.md#warnings-and-dfm
  */
 import type { PlanWarning } from './checks'
@@ -29,6 +31,13 @@ export const placeToken = (at: readonly number[]): string =>
 /** DF1407: a place that has a name: an operation, a workholding item, a pair of operations. */
 export const nameToken = (...names: readonly string[]): string => token(names.join('|'))
 
+/** Before a token of values: no place's or name's token has it. */
+const VALUES = '='
+
+/** SF3: a place with how bad it is there (`rough`: a value already rounded off, `roughly`). */
+export const gradedToken = (place: string, rough: string): string =>
+  `${place}${VALUES}${token(rough)}`
+
 /** DF1403: a finding's `scope` param: the places it is about, in any order. */
 export function findingScope(places: readonly string[]): string {
   const all = [...new Set(places)].sort()
@@ -47,21 +56,79 @@ function baseKey(w: Keyed): string {
   ].join('|')
 }
 
-const scopeOf = (w: Keyed): string => {
-  const scope = w.params['scope']
-  return typeof scope === 'string' ? scope : ''
+/** Params that say where or under which name, not how bad: they decide nothing. */
+const NOT_DECIDING: ReadonlySet<string> = new Set([
+  ...['setupId', 'x', 'y', 'z', 'u', 'v', 'moveIndex', 'moves'],
+  ...['name', 'setup', 'toolName'],
+])
+
+/** Advice on time: its numbers are estimates that move with every edit, and no danger grows. */
+const ADVICE: ReadonlySet<string> = new Set([
+  'plan.roughSuggestion|faster',
+  'plan.toolOrder|fewerChanges',
+  'plan.check|slowStepdown',
+  'plan.check|adaptiveSlower',
+  'plan.check|slopeAdaptive',
+])
+
+/** Rules that the plan and the export say with other params: the ones both have. */
+const DECIDING: Readonly<Record<string, readonly string[]>> = {
+  'plan.machine|maxFeedRate': ['feedRate', 'plungeRate', 'feed', 'max'],
 }
 
-/** The base key, and `|scope` for a finding about places. */
+/**
+ * A deciding value to two significant digits: a finding returns with another value, not with every
+ * small edit. The factor keeps round values off the ties, where a rounding error would decide.
+ */
+export const roughly = (v: number): string => (v * 1.0037).toPrecision(2)
+
+/** SF3: the deciding values of a finding as one token; '' without any. */
+function valuesToken(w: Keyed): string {
+  const rule = `${w.code}|${w.rule}`
+  if (ADVICE.has(rule)) return ''
+  const keys = DECIDING[rule] ?? Object.keys(w.params).sort()
+  const values = keys.flatMap((k) => {
+    const v = w.params[k]
+    if (v === undefined || NOT_DECIDING.has(k)) return []
+    return [typeof v === 'number' ? roughly(v) : v]
+  })
+  return values.length === 0 ? '' : `${VALUES}${nameToken(...values)}`
+}
+
+const scopeOf = (w: Keyed): string => {
+  const scope = w.params['scope']
+  return typeof scope === 'string' ? scope : valuesToken(w)
+}
+
+/** The base key, and `|scope` for a finding about places or with deciding values. */
 export function findingKey(w: Keyed): string {
   const scope = scopeOf(w)
   return scope === '' ? baseKey(w) : `${baseKey(w)}|${scope}`
 }
 
+/** What a finding is about whatever its values are: a search compares two plans by it. */
+export function findingCause(w: Keyed): string {
+  const places = scopeOf(w)
+    .split('.')
+    .map((t) => t.split(VALUES)[0]!)
+    .filter(Boolean)
+  return places.length === 0 ? baseKey(w) : `${baseKey(w)}|${places.join('.')}`
+}
+
+/** Whether a finding can be dismissed: no error, and never that the stock is another one (SF3). */
+export const dismissible = (w: Pick<PlanWarning, 'code' | 'severity'>): boolean =>
+  w.severity !== 'error' && w.code !== 'plan.stockChanged'
+
 /** A stored key's base and places. */
 function parts(key: string): { base: string; places: string[] } {
   const all = key.split('|')
   return { base: all.slice(0, 5).join('|'), places: (all[5] ?? '').split('.').filter(Boolean) }
+}
+
+/** The finding's params with the `scope` of its key, for an agent, which builds the key from them. */
+export function scopedParams(w: Keyed & Pick<PlanWarning, 'severity'>): PlanWarning['params'] {
+  const scope = scopeOf(w)
+  return scope === '' || !dismissible(w) ? { ...w.params } : { ...w.params, scope }
 }
 
 /**
@@ -90,7 +157,7 @@ export function splitDismissed<T extends Keyed & Pick<PlanWarning, 'severity'>>(
   }
   const active: T[] = []
   const out: T[] = []
-  for (const f of findings) (f.severity !== 'error' && covered(f) ? out : active).push(f)
+  for (const f of findings) (dismissible(f) && covered(f) ? out : active).push(f)
   return { active, dismissed: out }
 }
 

@@ -198,11 +198,11 @@ describe('a mark on a split part (DF838)', () => {
       .sort((a, b) => a.derivedFrom!.index - b.derivedFrom!.index)
       .map((p) => p.operations.filter((o) => o.kind === 'mark').map((o) => o.name))
     const right = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === 2)!
-    // shifted by the piece's offset (−300 mm in x), on the piece's top, still filled
+    // shifted by the piece's offset (−296 mm in x), on the piece's top, still filled
     expect(right.operations.find((o) => o.kind === 'mark')).toMatchObject({
       on: 'stock.top',
       fill: true,
-      shape: { center: [{ source: '150 mm' }, { source: '100 mm' }] },
+      shape: { center: [{ source: '154 mm' }, { source: '104 mm' }] },
     })
     expect(marksOf).toEqual([['Left label'], ['Right label']])
     expect(r.findings.map((f) => f.message)).toContain(

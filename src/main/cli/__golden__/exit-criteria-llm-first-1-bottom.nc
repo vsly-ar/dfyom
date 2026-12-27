@@ -15,6 +15,7 @@
 (Tool 1: Long flat 6, dia 6 mm, stickout 46 mm)
 (Tool 2: Flat 2, dia 2 mm, Z0 on Facing 1 floor, stickout 10 mm)
 (Tool 3: Chamfer 82, dia 12 mm, Z0 on Facing 1 floor, stickout 9 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

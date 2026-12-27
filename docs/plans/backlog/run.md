@@ -66,6 +66,12 @@ Seen in the app tests of DF1252 (2026-12-26), not investigated: held late in a p
 
 Doc: [run-operations.md](../../modes/run-operations.md)
 
+### DF1473
+
+Found with SF1 (2026-12-26). Programs lift in machine coordinates at each stop and say so in the header. For a machine without homing the lift would have to be in work coordinates.
+
+Doc: [grbl.md](../../architecture/grbl.md#tool-change-position-hardening-df169)
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

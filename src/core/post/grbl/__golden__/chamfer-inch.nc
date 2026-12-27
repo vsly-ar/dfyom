@@ -3,6 +3,7 @@
 (Units: inch)
 (Tool 1: 6.35 mm chamfer mill, dia 0.25 in)
 (Tool 2: 12.7 mm chamfer mill, dia 0.5 in)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM test)
 G90 G94 G17 G20
 G54

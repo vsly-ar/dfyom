@@ -136,6 +136,18 @@ Decided with alpha UXD-01 (2026-12-26), so that a sliver does not untick a large
 
 Doc: [import.md](../../modes/import.md#cuts-into-the-model)
 
+### DF1472
+
+Found with UXD-05 (2026-12-26). A round, turned or drawn outline that differs from the part frame is not reported as a mismatch.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf1)
+
+### DF1474
+
+Since the 9 mm margin (UXD-10, 2026-12-26) two parts 40 mm wide no longer fit side by side on a 100 mm stock. The new part then starts in the corner, over the first one, with the overlap warning. Offer the size that fits instead.
+
+Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf5)
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

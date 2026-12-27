@@ -24,6 +24,7 @@ import { Fields, invalid, load, PartArg, Src, withWarnings, Warnings } from '../
 import { baseOf, isFrozenRecord } from '../frozen-memo'
 import { loadEnabledPart, loadPart, unknownPart, type LoadedPart } from '../load'
 import { isShapeLine, type PartDTO, PartIdSchema, type SplitDTO, SPLIT_JOINTS } from '../part.dto'
+import { outlineMarginSource } from '../outline-margin'
 import { ShapeIdSchema } from '../shape.dto'
 import { SurfaceTable } from '../surfaces'
 import { requirePort } from '../shape'
@@ -354,7 +355,7 @@ const SplitArg = z
       .max(20)
       .optional()
       .describe('Horizontal cuts: part-frame z, between -thickness and 0; default none'),
-    margin: Src.optional().describe('Blank margin per side; default 5 mm'),
+    margin: Src.optional().describe('Blank margin per side; default 9 mm'),
     joint: z.enum(SPLIT_JOINTS).optional().describe("Lines' joint; default butt"),
     clearance: Src.optional().describe('Socket clearance (not butt); default 0.15 mm'),
     dowels: z
@@ -466,7 +467,7 @@ function parseSplit(
       : { axis: line.axis, at: f.q(`split.lines.${i}.at`, 'length', line.at) },
   )
   const levels = (a.levels ?? []).map((s, i) => f.q(`split.levels.${i}`, 'length', s))
-  const margin = f.q('split.margin', 'length', a.margin ?? (l.units === 'inch' ? '0.2"' : '5 mm'))
+  const margin = f.q('split.margin', 'length', a.margin ?? outlineMarginSource(l.units))
   // keys (4b-2): the clearance given, else the previous one, else the default
   const kind = a.joint ?? 'butt'
   const clearance = hasClearance(kind)

@@ -168,6 +168,15 @@ function ExportOutcome(): React.JSX.Element | null {
                 <li>{m.lines(f.result.lines)}</li>
                 <li>{m.time(f.result.stats.estimatedSeconds)}</li>
                 <li>{m.toolChanges(f.result.stats.toolChanges)}</li>
+                {f.result.homingNote !== undefined ? (
+                  <li>
+                    <Fact
+                      label={m.facts.homeFirst}
+                      about={m.facts.homing}
+                      tip={planTip('export', m.homingNote)}
+                    />
+                  </li>
+                ) : null}
               </ul>
               {f.result.laserFile === undefined ? null : (
                 <LaserFile
@@ -254,6 +263,15 @@ function ExportOutcome(): React.JSX.Element | null {
               label={m.facts.airCutFirst}
               about={m.facts.lowLinks}
               tip={planTip('links', m.linksNote)}
+            />
+          </li>
+        ) : null}
+        {r.homingNote !== undefined ? (
+          <li>
+            <Fact
+              label={m.facts.homeFirst}
+              about={m.facts.homing}
+              tip={planTip('export', m.homingNote)}
             />
           </li>
         ) : null}

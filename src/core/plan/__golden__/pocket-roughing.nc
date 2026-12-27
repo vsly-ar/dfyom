@@ -10,6 +10,7 @@
 (Units: mm)
 (Tool 1: Flat 8, dia 8 mm, stickout 26 mm)
 (Tool 2: Flat 3, dia 3 mm, stickout 13 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

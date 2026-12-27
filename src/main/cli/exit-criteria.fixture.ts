@@ -395,3 +395,5 @@ interface ProjectList {
 
 /** The lines a run's wait at its first tool adds to the exported program (hardening DF712). */
 export const FIRST_TOOL_WAIT_LINES = 6
+/** The header's homing line, which that wait's lift brings to a program without a lift (SF1). */
+export const HOMING_LINE = 1

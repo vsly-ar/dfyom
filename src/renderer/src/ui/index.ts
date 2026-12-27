@@ -154,6 +154,7 @@ export {
 } from './QuantityInput/steps'
 export { StepMemoryProvider, StepScaleProvider, type StepMemory } from './QuantityInput/StepContext'
 export { VariablesProvider, type FieldVariables } from './QuantityInput/VariablesContext'
+export { focusUnread } from './QuantityInput/unread'
 export type { InheritedTolerance } from './QuantityInput/reading'
 export {
   DRAG_THRESHOLD_PX,

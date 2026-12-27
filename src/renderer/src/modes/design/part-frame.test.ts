@@ -139,12 +139,12 @@ describe('overlays of a framed part (PF2)', () => {
 })
 
 describe('the dialog and the drag (PF2)', () => {
-  it('starts a new part 5 mm in from each side (PFQ4), the whole stock when too small', () => {
-    expect(newPartSize(100, 60, 'mm')).toEqual([90, 50])
+  it('starts a new part 9 mm in from each side (UXD-10), the whole stock when too small', () => {
+    expect(newPartSize(100, 60, 'mm')).toEqual([82, 42])
     expect(newPartSize(18, 60, 'mm')).toEqual([18, 60])
     const [l, w] = newPartSize(101.6, 50.8, 'inch')
-    expect(bareLength(l, 'inch')).toBe('3.6')
-    expect(bareLength(w, 'inch')).toBe('1.6')
+    expect(bareLength(l, 'inch')).toBe('3.3')
+    expect(bareLength(w, 'inch')).toBe('1.3')
   })
 
   it("sends a drag's frame in the project's units; centred without a corner; whole = none", () => {

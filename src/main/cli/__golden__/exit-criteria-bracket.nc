@@ -12,6 +12,7 @@
 (Tool 2: Drill 6, dia 6 mm, Z0 on Facing 1 floor, stickout 31 mm)
 (Tool 3: Flat 4, dia 4 mm, Z0 on Facing 1 floor, stickout 26 mm)
 (Tool 4: Bull 6, dia 6 mm, Z0 on Facing 1 floor, stickout 26 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54

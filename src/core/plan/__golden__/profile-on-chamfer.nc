@@ -10,6 +10,7 @@
 (Units: mm)
 (Tool 1: Wexme 1/4in 1F, dia 6.22 mm, stickout 23 mm)
 (Tool 2: 90 V-bit 1/4in, dia 6.35 mm, stickout 11 mm)
+(Home the machine first: the stops lift in machine coordinates)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
