@@ -13,6 +13,7 @@ import { LASER_CLEARANCE } from '../../../core/plan/module-watch'
 import type { PassType } from '../../../core/plan/passes/model'
 import type { PartCorner } from '../../../core/plan/alignment.dto'
 import type { UnitSystem } from '../../../core/project/document'
+import type { AppErrorData } from '../../../shared/errors/app-error'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
@@ -3725,6 +3726,44 @@ export const FINDING_TITLES: Readonly<
 }
 
 /** A finding's title for a code the catalogue does not know (a newer core). */
+/**
+ * UXP4: a refused pass change's cause (`plan.pass`, by its issue's rule): the title on screen, then
+ * its (i). Another rule: the caller's own title and the code's sentence.
+ */
+const PASS_REFUSALS: Readonly<Record<string, readonly [title: string, message: string]>> = {
+  wallsBeforeCut: [
+    'Walls would come first',
+    'The shared pass is cut after this operation’s walls or floor pass. Change the Pass order of the setup first.',
+  ],
+  dependency: [
+    'Needs another operation first',
+    'The shared pass is cut before an operation this one starts from. Change the Pass order of the setup first.',
+  ],
+  skinLast: ['Skin pass stays last', 'The skin holds the parts: its pass is cut after all others.'],
+  otherParams: [
+    'Pass values differ',
+    'The two passes have other feeds or other values that a shared pass has only once. Set them alike first.',
+  ],
+  otherCut: [
+    'Other tool or operation type',
+    'Only operations of the same type with the same tool share a pass.',
+  ],
+  lastCut: [
+    'Cutting pass stays',
+    'An operation keeps its cutting pass. To leave it out, switch the operation off in this plan.',
+  ],
+  skinPass: ['Skin pass stays', 'It comes with the profile’s skin: switch the pass off instead.'],
+}
+
+/** The title and sentence of a refused pass change (`PASS_REFUSALS`), if its cause has them. */
+export function passRefusal(
+  error: Pick<AppErrorData, 'code' | 'issues'>,
+): { title: string; message: string } | undefined {
+  const rule = error.code === 'plan.pass' ? error.issues[0]?.rule : undefined
+  const found = rule === undefined ? undefined : PASS_REFUSALS[rule]
+  return found && { title: found[0], message: found[1] }
+}
+
 export const UNKNOWN_FINDING_TITLE = 'Check'
 
 /** An estimated time (DF1143), no finer than it is known: whole minutes from two on, else 5 s. */

@@ -15,7 +15,7 @@ import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { isLaserWorkType } from '../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { planMessages } from '../../messages/plan'
+import { passRefusal, planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import { usePlanDismissal } from './usePlanDismissal'
@@ -259,7 +259,9 @@ export function OperationInspector({
             {m.tiling.copy}
           </LabelInfo>
         )}
-        {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
+        {failed ? (
+          <ErrorMessage error={failed} title={t.commandFailed} {...passRefusal(failed)} />
+        ) : null}
 
         {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup

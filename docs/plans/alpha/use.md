@@ -316,6 +316,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 The menu checks type, tool and parameters and leaves the order to the command, whose refusal is code text under Details.
 Direction: use the order rule in the menu, and give the refusal a short cause.
 Code: `src/renderer/src/modes/plan/workbench/workbench-model.ts:358`. Source: 02.
+Done 2026-12-27: only joins the order allows, a refusal says its cause ([proposal-plan-workbench.md](../proposal-plan-workbench.md#implementation-pw8)).
 
 ### UXP5 · UXP9 · Added passes cannot be removed, and the roughing pass is titled "Clearing"
 

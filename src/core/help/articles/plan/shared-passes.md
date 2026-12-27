@@ -8,7 +8,7 @@ A shared pass cuts several operations with one tool in one go, so the tool runs 
 
 ## Sharing a pass
 
-A shared pass shows its operations as chips above its fields. Editing a shared pass changes it for every operation it cuts, feeds included. **Share with ▾** on a pass of one operation joins it to a compatible pass: same type, tool and setup and the same pass-wide settings.
+A shared pass shows its operations as chips above its fields. Editing a shared pass changes it for every operation it cuts, feeds included. **Share with ▾** on a pass of one operation joins it to a compatible pass: same type, tool and setup and the same pass-wide settings, and an order that stays right: a cut never moves behind its own walls or before an operation it starts from. A pass without such a partner has no **Share with**; change the [[plan-passes#pass-order|Pass order]] to make room for one.
 
 ## Own values
 

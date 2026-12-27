@@ -19,10 +19,7 @@ import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { passVariant } from '../../../../core/plan/labels'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
-import { movePass, sameCutOf, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
-import { operationDependencies } from '../../../../core/plan/order'
-import { slopeNeighbours } from '../../../../core/plan/slope-neighbours'
-import { partFromDTO } from '../../../../core/design/operation'
+import { movePass, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { planMessages, sentence } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import {
@@ -37,6 +34,7 @@ import {
 } from '../../ui'
 import { allows, planOperationName } from './model'
 import { usePlanCommand } from './plan-store'
+import { shareContextOf } from './share-context'
 import styles from './ToolChanges.module.css'
 
 const m = planMessages.passOrder
@@ -61,14 +59,9 @@ export function PassOrder({
     machiningSections({ ...setup, passes: setup.passes.filter((p) => p.type !== 'skin') }),
   )
   // the core's own rule (its order checks included), so the button never offers a refusal
-  const part = partFromDTO(plan.design.part)
+  const context = shareContextOf(plan, setup)
   const shareable =
-    part.isOk() &&
-    shareWhereSafe(setup.passes, {
-      sameCut: sameCutOf(plan),
-      deps: operationDependencies(setup.operations, part.unwrap()),
-      beside: slopeNeighbours(plan, setup.operations, part.unwrap()),
-    }).length < setup.passes.length
+    context !== undefined && shareWhereSafe(setup.passes, context).length < setup.passes.length
   const label = (i: number): string => {
     const p = passes[i]!
     const op = setup.operations.find((o) => o.id === p.targets[0]?.op)
