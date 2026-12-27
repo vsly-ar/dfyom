@@ -60,6 +60,7 @@ import { usePassLearning } from './learning'
 import { OperationMetrics } from '../Metrics'
 import type { Toolpath } from '../../../../../core/toolpath/model'
 import styles from './Workbench.module.css'
+import { PlanNote } from '../../../notes/Note'
 
 const w = planMessages.workbench
 /** DF893 PR3: the Stats accordion's remembered open state (closed until opened once). */
@@ -565,6 +566,9 @@ export function PassesTab({
           className={styles['passGroup']}
         >
           {list}
+          {shown === undefined ? null : (
+            <PlanNote plan={plan} id={shown.id} name={passName(shown.type, kind, variant)} named />
+          )}
         </InspectorGroup>
         <div key={shown?.id} className={styles['passParamsStacked']} data-pass-params="">
           {paramsBody}

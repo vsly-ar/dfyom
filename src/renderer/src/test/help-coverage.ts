@@ -28,6 +28,8 @@ export function untipped(
     if (name === 'Name' || name === 'Notes' || /^Name of /.test(name ?? '')) return false
     // a bed grid and the editor's action bar are groups of fields or buttons, not controls
     if (/^Grid \d/.test(name ?? '') || name === 'Item actions') return false
+    // a note (DF1533) is a text with its own (i) and a pencil, not a control
+    if (/^(Design note|Note): /.test(name ?? '')) return false
     return !exempt(c)
   })
   const missing: string[] = []

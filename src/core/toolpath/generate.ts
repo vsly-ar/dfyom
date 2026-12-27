@@ -1013,7 +1013,7 @@ export const toolpathGenerateJob = defineCommand({
 export const toolpathGet = defineQuery({
   name: 'plan.toolpath.get',
   summary:
-    "Get a plan operation's toolpath for preview: the current one (stale: false), else the last generated (stale: true), else null.",
+    "Get a plan operation's toolpath: the current one (stale: false), else the last generated (stale: true), else null.",
   args: z.object({ planId: PlanIdSchema, planOperationId: PlanRecordIdSchema }),
   result: z.object({
     toolpath: ToolpathSchema.nullable(),

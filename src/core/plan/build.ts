@@ -75,6 +75,8 @@ import {
   targetOf,
 } from './passes/persisted'
 import { orderSkins } from './passes/skin-order'
+import { notedIds } from './passes/follow'
+import { pruneNotes } from '../design/notes'
 import { faceStays, toolFinishStepover } from './passes/facing-finish'
 import { METALS } from './strategy'
 import { operationEdgeTools, orderPassesByTool, placeNewPasses } from './pass-order'
@@ -1061,6 +1063,8 @@ export function rebuildPlan(
     placeNewPasses(synced, s, (p) => !keptPasses.has(p.id), part.unwrap(), c.region2d)
   // the parts of a skin pass, smallest first (an Apply runs no document hook)
   orderSkins(synced, c.region2d)
+  // DF1533: an Apply runs no document hooks
+  pruneNotes(synced, notedIds(synced))
   return Ok(synced)
 }
 

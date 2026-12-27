@@ -30,6 +30,7 @@ import {
 import { ShowInPlan } from '../design-plan-link'
 import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
@@ -181,6 +182,7 @@ export function JointInspector({
           name={feature.name}
           onCommit={(name) => void update({ name }, 'name')}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         <CutField part={part} id={feature.id} />
         <p className={styles['muted']} data-joint-readout>
           {j.readout(

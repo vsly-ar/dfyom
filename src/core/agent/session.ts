@@ -134,7 +134,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'project.bind',
     summary:
-      'Bind this session to an open project for the project tools. project.open, .create and .recovery.resolve bind automatically.',
+      'Bind this session to an open project. project.open, .create and .recovery.resolve bind automatically.',
     args: z.object({ key: KeyArg }),
     result: z.object({ key: z.string(), revision: z.number().int() }),
     // changes which project the session's tools act on: not read-only
@@ -143,7 +143,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'project.log.list',
     summary:
-      'List action-log events of the bound project (what the user and other agents did); gap = events dropped, re-query what you need.',
+      "List the bound project's action log (what the user and other agents did); gap = events dropped, re-query.",
     args: LogArgs,
     result: z.object({
       events: z.array(z.record(z.string(), z.unknown())),
@@ -155,7 +155,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'job.wait',
     summary:
-      'Wait until a job finishes, a run waits for the operator (waiting) or timeout passes; returns job.get (timedOut: true if running). Cancelling the wait never stops the job.',
+      'Wait until a job finishes, a run waits for the operator (waiting) or timeout passes; returns job.get (timedOut: true if running). Cancelling it never stops the job.',
     args: z.object({
       // No description: ids come from results (primer; llm-api.md#schemas).
       jobId: z.string(),

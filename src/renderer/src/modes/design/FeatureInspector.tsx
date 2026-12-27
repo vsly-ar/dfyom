@@ -47,6 +47,7 @@ import { ToolField } from './ToolField'
 import { canAddLineTabs } from './line-tabs'
 import type { DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import { borderProfileArgs, matchedOutline } from './useAddOperation'
 import { useOpenShape } from './useOpenShape'
@@ -218,6 +219,9 @@ export function OwnedOperationInspector({
           </p>
         </div>
         {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
+        {part.dto.notes?.[op.id] === undefined ? null : (
+          <DesignNote part={part.dto} id={op.id} name={op.name} />
+        )}
         <ReadOnlyReason id={reasonId}>
           {wholly ? null : (
             <NameField
@@ -319,6 +323,7 @@ export function FeatureInspector({
           name={feature.name}
           onCommit={(name) => void update({ name })}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={feature.id} />
         <InspectorGroup title={f.kindLabel(feature.kind)}>

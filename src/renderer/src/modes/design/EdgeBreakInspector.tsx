@@ -60,6 +60,7 @@ import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
 import own from './ChamferInspector.module.css'
 import list from './EdgeBreakInspector.module.css'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import {
   ALL_TOP_EDGES,
@@ -381,6 +382,7 @@ export function EdgeBreakInspector({
           name={feature.name}
           onCommit={(name) => void update({ name }, 'name')}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         <CutField part={part} id={feature.id} />
 
         <div data-feature-field="form">
