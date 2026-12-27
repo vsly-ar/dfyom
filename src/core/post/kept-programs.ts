@@ -148,7 +148,7 @@ export function programKey(
           part === undefined
             ? undefined
             : [part.status, part.inputHash, idOf(part.evaluation), idOf(part.error)],
-        services: [toolpaths, workers, region2d, evaluations, overcut].map(idOf),
+        services: [toolpaths.pinned(), workers, region2d, evaluations, overcut].map(idOf),
       },
       named,
     )

@@ -121,6 +121,12 @@ function layered(own: ToolpathCache, shared: ToolpathCache): ToolpathCache {
   return view
 }
 
+/** `services` in the mode of now, for all a command makes of them over several waits. */
+export const inOneMode = <S extends { readonly toolpaths?: ToolpathCache }>(services: S): S =>
+  services.toolpaths === undefined
+    ? services
+    : { ...services, toolpaths: services.toolpaths.pinned() }
+
 /** `trustSetup`: the app setting, read at every call; absent (tests, the CLI): off. */
 export function createToolpathCache(
   maxBytes = TOOLPATH_CACHE_MAX_BYTES,
@@ -173,6 +179,8 @@ export function createToolpathCache(
     const plain = withoutClampsMark(hash)
     return trusted && plain === hash ? `${plain}:trusted` : plain
   }
+  /** One pinned view per mode, so that what goes by the cache object knows it again. */
+  const pins = new Map<boolean, ToolpathCache>()
   /** The cache in the mode `trust` gives; `of`: a trusted setup's toolpaths under their own keys. */
   const view = (trust: () => boolean): ToolpathCache => {
     const of = (hash: string) => keyIn(trust(), hash)
@@ -182,7 +190,9 @@ export function createToolpathCache(
       },
       pinned() {
         const now = trust()
-        return view(() => now)
+        const kept = pins.get(now) ?? view(() => now)
+        pins.set(now, kept)
+        return kept
       },
       aside(trusted) {
         const own = view(() => trusted)

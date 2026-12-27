@@ -181,7 +181,7 @@ All `run.*` commands are `machine: true`; the [permission rule](../architecture/
 5. **End:** `jobEnd` resolves the job: `Ok(RunSummary)`, `machine.*`, or `op.aborted` after a stop. No follow-up document command (a run changes no document in v0.1; marking a plan `inUse` stays manual).
 
 - **Closing a project** whose dispatcher runs a job fails with `run.busy`; the job and its handle live in that dispatcher.
-- The job's `startRevision` is irrelevant (no follow-up); later document edits never affect a running program (it was exported at start).
+- The job's `startRevision` is irrelevant (no follow-up); later document edits never affect a running program (it was exported at start). An edit while the start still prepares it refuses the start ([changes during an export](../architecture/workers.md#changes-during-an-export)).
 
 ## Feedback
 

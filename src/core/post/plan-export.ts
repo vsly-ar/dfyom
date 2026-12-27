@@ -71,7 +71,7 @@ import {
 } from '../plan/earlier-cuts'
 import type { Vec3 } from '../toolpath/model'
 import { facingRows, toolpathTool } from '../toolpath/inputs'
-import type { ToolpathCache } from '../toolpath/cache'
+import { inOneMode, type ToolpathCache } from '../toolpath/cache'
 import { cutTest } from '../plan/cut'
 import {
   failedFinding,
@@ -2409,12 +2409,14 @@ export const planExport = defineCommand({
       .describe('With stops that lift in machine coordinates: home the machine first'),
   }),
   async run(doc, args, ctx) {
-    const files = ctx.services.exportFiles
+    // the app's mode may be switched while this waits (workers.md#changes-during-an-export)
+    const services = inOneMode(ctx.services)
+    const files = services.exportFiles
     if (files === undefined)
       return fail('internal.unexpected', 'no export file service', { where: 'plan.export' })
-    const workZero = connectedWorkZero(doc, args.planId, ctx.services)
-    const box = workZero === undefined ? undefined : connectedTravelBox(ctx.services)
-    const exported = await exportPlan(doc, args.planId, ctx.services, {
+    const workZero = connectedWorkZero(doc, args.planId, services)
+    const box = workZero === undefined ? undefined : connectedTravelBox(services)
+    const exported = await exportPlan(doc, args.planId, services, {
       split: true,
       ...(args.acceptOvercut === true ? { acceptOvercut: true } : {}),
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
@@ -2452,7 +2454,7 @@ export const planExport = defineCommand({
     const plan = doc.plans[args.planId]
     const uncut = plan === undefined ? undefined : uncutSummary(plan, e.warnings)
     // SF5: the toolpaths are current now, so the plan says all it has to
-    const open = await openWarningsAfter(doc, args.planId, e, ctx)
+    const open = await openWarningsAfter(doc, args.planId, e, { ...ctx, services })
     return Ok({
       ...(uncut === undefined ? {} : { uncut }),
       filePath: written.unwrap().filePath,

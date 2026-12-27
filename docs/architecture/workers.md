@@ -373,13 +373,30 @@ The findings that read the plan rather than the moves (Z references, uncut regio
 
 An export with every toolpath cached ran its checks in one go: 1.9 to 2.1 s with 56 operations, during which no window was answered (hardening DF1435). The links, the material, standing stock and holder checks and the post (`exportingProgram`) are now `Stepped` too, and `exportPlan` runs them with `inSlices`.
 
-- **The same computation**: the program, its warnings and its refusals do not change. It works on the document it was given; an edit meanwhile is not in it.
+- **The same computation**: the program, its warnings and its refusals do not change. It works on the document it was given ([changes meanwhile](#changes-during-an-export)).
 - **An abort** ends it at the next slice (`op.aborted`).
 - **Toolpaths the export generated itself** have no checks yet. `openWarningsAfter` (`post/open-warnings.ts`) has them made on the lane and in slices, as after Generate, before `plan.export` and `run.job.check` list the open warnings.
 - **The air trim** asks of every earlier operation whether its cuts reach the region. With all of them cached that was one block (1.1 s for the outline of 56 operations); it gives way between them (`breathe`, one clock for all operations).
 - **Still in one go:** `startAtLine`, which a start at a line asks of a finished program.
 - **Measured** (`export.perf.ts`, longest hold of the main process, best of four, load 6 to 18): 18 operations 0.46 → 0.05 s, 56 operations 1.74 → 0.14 s; with one toolpath to generate again 0.85 → 0.05 s and 3.3 → 0.14 s. The whole export takes as long as before within 10 % (56 operations: 3.0 → 3.3 s, 7.5 → 8.4 s).
 - **Tests:** `export-slices.test.ts` counts the turns of the event loop and the lane's checks.
+
+### Changes during an export
+
+Commands run between the slices, so a program, its header, its warnings and what "Continue anyway" was given for could be of different states. They are all of the state at the start of the command:
+
+| Meanwhile                              | `plan.export`, `run.job.check`                                                                                          | `run.job.start`                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| The design or plan is edited, or Apply | Waits in the project's queue ([commands.md](commands.md))                                                               | Refused before the stream                                                         |
+| Advanced user is switched              | One mode for the whole answer (`inOneMode`)                                                                             | Refused before the stream                                                         |
+| A tool of the library is edited        | Not read: the plan has its own copies until the next Apply. Only advice in the open warnings (a rough tool) may name it | Not read                                                                          |
+| The machine or its work zero changes   | An export has read both before; a check is refused                                                                      | The library's edit waits until the run is over; the machine host refuses the rest |
+| Toolpaths are dropped or made again    | The ones read are held, a missing one is generated again from the same inputs                                           | The same                                                                          |
+| Another export or start                | The export waits; a start works on its own program                                                                      | The export makes its own program; another start is `run.busy`                     |
+| The project is closed                  | Waits for the end                                                                                                       | `run.busy`                                                                        |
+
+- **Refused:** `run.state`, rule `changedMeanwhile` ([changed-meanwhile.ts](../../src/core/run/changed-meanwhile.ts)); nothing has moved. Compared are the document without other plans and reference models, the app's mode and the machine's record of its last run with the tool in the spindle. An edit that was undone again counts as none. A start that is paused before its stream is compared when it goes on.
+- **Tests:** `changes-meanwhile.test.ts` makes each change in the middle of an export, a check and a start.
 
 ## Worker death, timeouts and restart
 

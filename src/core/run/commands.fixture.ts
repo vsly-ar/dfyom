@@ -233,6 +233,7 @@ export async function setup(
           ...(opts.evaluated === undefined ? {} : { planState }),
         }
   const programs = createKeptPrograms()
+  const toolpaths = createToolpathCache(undefined, opts.trustSetup)
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),
     doc: s.d.doc,
@@ -244,7 +245,7 @@ export async function setup(
       ),
       ...(opts.region2d === true ? { region2d } : {}),
       library: s.library,
-      toolpaths: createToolpathCache(undefined, opts.trustSetup),
+      toolpaths,
       programs,
       exportFiles: {
         write: async (target, text) => {
@@ -274,7 +275,21 @@ export async function setup(
   }
   const open = (over: object = {}) =>
     run('run.connection.open', { target: 'virtual', planId, timeScale: 'max', ...over })
-  return { s, planId, d, client, run, status, job, open, serial, written, evaluations, programs }
+  return {
+    s,
+    planId,
+    d,
+    client,
+    run,
+    status,
+    job,
+    open,
+    serial,
+    written,
+    evaluations,
+    programs,
+    toolpaths,
+  }
 }
 
 /** The fields of a `design.reference.compare` plan or simulation result the tests read. */
