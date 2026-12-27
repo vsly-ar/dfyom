@@ -29,7 +29,7 @@ const WRAP_HEAD = '(async () => {'
  * failed call, `{"dfyom": index}`. `JSON` is captured first, so a script replacing it breaks only
  * its own results.
  */
-const PRELUDE = `(function (call, log, progress, namesJson) {
+const PRELUDE = `(function (call, log, progress, unknown, namesJson) {
   'use strict'
   const stringify = JSON.stringify
   const parse = JSON.parse
@@ -45,13 +45,18 @@ const PRELUDE = `(function (call, log, progress, namesJson) {
       Object.defineProperty(this, 'index', { value: d.index })
     }
   }
+  // line of the script that made each call: an awaited reply has no stack back to it
+  const lines = []
   const fn = (name) => async function (args) {
+    const at = /script\\.js:(\\d+)/.exec(new Error().stack)
     if (args !== undefined && (typeof args !== 'object' || args === null || Array.isArray(args)))
       throw new TypeError(name + ': args must be an object')
     const json = args === undefined ? '{}' : stringify(args)
     const reply = await call(name, json)
     if (reply.charAt(0) === 'o') return parse(reply.slice(1))
-    throw new DfyomError(parse(reply.slice(1)))
+    const failed = parse(reply.slice(1))
+    if (at !== null) lines[failed.index] = Math.max(1, Number(at[1]) - 1)
+    throw new DfyomError(failed)
   }
   const root = {}
   for (const name of parse(namesJson)) {
@@ -62,7 +67,6 @@ const PRELUDE = `(function (call, log, progress, namesJson) {
   }
   root.progress = (done, total, label) =>
     progress(Number(done), total === undefined ? undefined : Number(total), label === undefined ? undefined : String(label))
-  const deepFreeze = (o) => { for (const k of Object.keys(o)) if (typeof o[k] === 'object') deepFreeze(o[k]); return freeze(o) }
   const text = (a) => {
     if (typeof a === 'string') return a
     try { const s = stringify(a); return s === undefined ? String(a) : s } catch (e) { return String(a) }
@@ -70,7 +74,21 @@ const PRELUDE = `(function (call, log, progress, namesJson) {
   const con = {}
   for (const level of ['log', 'info', 'warn', 'error'])
     con[level] = (...a) => log(level, a.map(text).join(' '))
-  Object.defineProperty(globalThis, 'dfyom', { value: deepFreeze(root) })
+  // a name that is none stays undefined (scripts test for it); the last one is told to the host,
+  // which names it when the script then fails on it
+  const watch = (o, path) => new Proxy(o, {
+    get(t, k) {
+      const v = t[k]
+      if (typeof k !== 'string') return v
+      if (v === undefined) unknown(path + k)
+      return v
+    },
+  })
+  const watched = (o, path) => {
+    for (const k of Object.keys(o)) if (typeof o[k] === 'object') o[k] = watched(o[k], path + k + '.')
+    return watch(freeze(o), path)
+  }
+  Object.defineProperty(globalThis, 'dfyom', { value: watched(root, '') })
   globalThis.DfyomError = DfyomError
   globalThis.console = freeze(con)
   return async (body) => {
@@ -79,7 +97,7 @@ const PRELUDE = `(function (call, log, progress, namesJson) {
       const out = stringify({ v: v === undefined ? null : v })
       return out === undefined ? '{"v":null}' : out
     } catch (e) {
-      if (e instanceof DfyomError && typeof e.index === 'number') return stringify({ dfyom: e.index })
+      if (e instanceof DfyomError && typeof e.index === 'number') return stringify({ dfyom: e.index, line: lines[e.index] })
       throw e
     }
   }
@@ -103,13 +121,24 @@ function lineOf(stack: unknown): number | undefined {
   return m === null ? undefined : Math.max(1, Number(m[1]) - 1)
 }
 
+/** The script line of a syntax error of the type stripper: its stack starts with `<file>:<line>`. */
+function strippedLine(e: unknown): number | undefined {
+  const m = e instanceof Error ? /^[^\n]*:(\d+)\n/.exec(e.stack ?? '') : null
+  return m === null ? undefined : Math.max(1, Number(m[1]) - 1)
+}
+
 async function main(): Promise<void> {
   let js: string
   try {
     js = stripTypeScriptTypes(`${WRAP_HEAD}\n${data.code}\n})`, { mode: 'strip' })
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    return finish({ kind: 'syntax', message: message.split('\n')[0] ?? message })
+    const line = strippedLine(e)
+    return finish({
+      kind: 'syntax',
+      message: message.split('\n')[0] ?? message,
+      ...(line === undefined ? {} : { line }),
+    })
   }
   const mod = await newQuickJSWASMModuleFromVariant(
     newVariant(variant, { wasmModule: data.wasmModule as never }),
@@ -119,6 +148,7 @@ async function main(): Promise<void> {
   rt.setMaxStackSize(data.limits.stackBytes)
   const deadline = Date.now() + data.limits.timeoutMs
   let timedOut = false
+  let unknownRead: string | undefined
   rt.setInterruptHandler(() => {
     if (Date.now() <= deadline) return false
     timedOut = true
@@ -138,7 +168,13 @@ async function main(): Promise<void> {
     const line = lineOf(o?.['stack'])
     if (parsing && name === 'SyntaxError')
       return { kind: 'syntax', message, ...(line === undefined ? {} : { line }) }
-    return { kind: 'thrown', name, message, ...(line === undefined ? {} : { line }) }
+    return {
+      kind: 'thrown',
+      name,
+      message,
+      ...(line === undefined ? {} : { line }),
+      ...(unknownRead === undefined ? {} : { unknown: unknownRead }),
+    }
   }
 
   const pending = new Map<number, QuickJSDeferredPromise>()
@@ -172,6 +208,9 @@ async function main(): Promise<void> {
       ...(typeof label === 'string' ? { label: label.slice(0, 200) } : {}),
     })
   })
+  const unknownFn = ctx.newFunction('unknown', (nameH) => {
+    unknownRead = str(ctx, nameH).slice(0, 200)
+  })
   port.on('message', (m: ToWorker) => {
     const d = pending.get(m.id)
     if (d === undefined || finished) return
@@ -186,9 +225,9 @@ async function main(): Promise<void> {
   const prelude = ctx.unwrapResult(ctx.evalCode(PRELUDE, 'prelude.js'))
   const namesH = ctx.newString(JSON.stringify(data.names))
   const runner = ctx.unwrapResult(
-    ctx.callFunction(prelude, ctx.undefined, callFn, logFn, progressFn, namesH),
+    ctx.callFunction(prelude, ctx.undefined, callFn, logFn, progressFn, unknownFn, namesH),
   )
-  for (const h of [prelude, namesH, callFn, logFn, progressFn]) h.dispose()
+  for (const h of [prelude, namesH, callFn, logFn, progressFn, unknownFn]) h.dispose()
 
   const body = ctx.evalCode(js, 'script.js')
   if (body.error !== undefined) return finish(failure(body.error, true))

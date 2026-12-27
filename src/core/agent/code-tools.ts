@@ -11,6 +11,7 @@ import { AppError } from '../../shared/errors/app-error'
 import { parseArgs } from '../commands/args'
 import type { AgentApi } from './api'
 import { agentError, errorText, resultText, type ToolCallResult } from './results'
+import { nearestFunctions, unknownName } from './nearest'
 import { GUIDE_TOPICS, guideText } from './primer'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS, type ScriptResult } from './script'
 import {
@@ -190,7 +191,17 @@ export function confirmCall(
   const tool = tools.find((t) => t.name === name || t.mcpName === name)
   if (tool === undefined)
     return toolError(
-      new AppError('command.unknown', `${name}: no such API function`, { where: CONFIRM }),
+      new AppError(
+        'command.unknown',
+        unknownName(
+          name,
+          nearestFunctions(
+            name,
+            tools.map((t) => t.name),
+          ),
+        ),
+        { where: CONFIRM },
+      ),
     )
   if (!takesConfirm(tool)) {
     const message = `${tool.name} takes no confirm; call it without the confirm tool`

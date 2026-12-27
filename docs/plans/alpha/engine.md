@@ -220,6 +220,8 @@ Through cuts go 0.5 mm below the stock, and nothing says "use a spoilboard" when
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked no
 Examples: a raw pattern error for a wrong edge name, advice to clone something that cannot be cloned, and an unknown face without a list of valid ones. List valid names in every such answer. Numbers refused as input are AI1, and the first mistakes of an agent are AI6 (both). · 09
 
+**Built 2026-12-27** with AI6 ([how](../../architecture/llm-api.md#refusals-with-the-next-step)).
+
 ## 7. Splitting (experimental in 0.7; only the safety rows above are urgent)
 
 ### SP7 · SP8 · "Split part…" and "Split to fit…" do not help with a long part

@@ -93,7 +93,7 @@ describe('dfyom CLI', () => {
     expect(one.stdout).toMatch(/^\/\/ dfyom\.design\.pocket\.add\ntype DesignPocketAddArgs = \{/)
     const unknown = await cli(['api', 'nope.x'])
     expect(unknown.code).toBe(2)
-    expect(unknown.stderr).toBe('command.unknown: no API function nope.x\n')
+    expect(unknown.stderr).toBe('command.unknown: nope.x is no function; see dfyom tools\n')
   })
 
   it('--version prints the version alone (DU11)', async () => {
@@ -441,6 +441,23 @@ throw new Error('boom')`
     expect(r.stdout).toBe('')
   })
 
+  it('a reader that closes the pipe (`dfyom tools | head`) is no error (DU19)', async () => {
+    const child = spawn(process.execPath, [inject('cliEntry'), 'tools', '--data-dir', t.dir], {
+      env: {
+        ...process.env,
+        DFYOM_TEST_WORKER_ENTRY: inject('productionWorkerEntry'),
+        DFYOM_TEST_MACHINE_ENTRY: inject('machineEntry'),
+        DFYOM_TEST_SCRIPT_ENTRY: inject('scriptEntry'),
+      },
+    })
+    child.stdout.destroy()
+    let stderr = ''
+    child.stderr.on('data', (d: Buffer) => (stderr += d.toString()))
+    const code = await new Promise((resolve) => child.on('close', resolve))
+    expect(stderr).toBe('')
+    expect(code).toBe(0)
+  })
+
   it('primer prints the primer or a topic; an unknown topic lists them (AI4)', async () => {
     expect((await cli(['primer'])).stdout).toBe(`${CODE_PRIMER}\n`)
     expect((await cli(['primer', 'frames'])).stdout).toContain('Frames (mm)')
@@ -451,7 +468,7 @@ throw new Error('boom')`
 
   it('stderr carries the code: message line only; --log-level adds the log copy', async () => {
     const plain = await cli(['nope.x.y'])
-    expect(plain.stderr).toBe(`command.unknown: unknown tool nope.x.y; see ${APP_ID} tools\n`)
+    expect(plain.stderr).toBe(`command.unknown: nope.x.y is no function; see ${APP_ID} tools\n`)
     const logged = await cli(['design.part.list', '--log-level', 'warn'])
     expect(logged.stderr).toMatch(/"level":40/)
     expect(logged.stderr).toContain('input.malformed: design.part.list: no project is bound')

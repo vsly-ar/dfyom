@@ -606,6 +606,8 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked no
   Direction: suggest the nearest names, always give the line, report unknown keys, and name the `confirm` tool. FT12 is the same kind of work.
   Source: 12, 13.
 
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#refusals-with-the-next-step)), except the refusal of a tilted setup without a surface to touch off on: it goes with DF1562, which changes that code.
+
 ### AI13 · An edit reports a problem that the app has already fixed
 
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked no

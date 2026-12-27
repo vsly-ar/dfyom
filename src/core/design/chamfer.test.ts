@@ -579,6 +579,22 @@ describe('chamfer with Clones', () => {
     )
     expect(e.issues.map((i) => i.rule)).toContain('clonesChamferEdge')
   })
+
+  it('a chamfer of the stock outline: no advice to clone what cannot be cloned (FT12)', async () => {
+    const s = await designSetup()
+    const target = [{ edgeOf: 'stock.top' }]
+    await s.run('design.edgeBreak.add', { partId: s.partId, width: '1', targets: target })
+    for (const source of [{ operationIds: ['edgeBreak1_edge1'] }, { featureId: 'edgeBreak1' }]) {
+      const rows = [{ kind: 'offset', count: 2, du: '20', dv: '0' }]
+      const e = await s.fail(
+        'design.clones.add',
+        { partId: s.partId, source, rows },
+        'model.invariant',
+      )
+      expect(e.issues[0]!.message).toContain('leave it out of the source')
+      expect(e.issues[0]!.message).not.toContain('featureIds')
+    }
+  })
 })
 
 // ── a chamfer owned by a feature (the F4 countersink pattern) ──────────────────────────────

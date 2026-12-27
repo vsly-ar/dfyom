@@ -22,7 +22,8 @@ export function agentError(e: AppError): { error: AppErrorData; retryable: boole
 
 /** `code: message`, then one line per issue (path, message, rule). */
 export function errorText(e: AppError): string {
-  const lines = [`${e.code}: ${e.message}`]
+  const line = scriptLine(e)
+  const lines = [`${e.code}: ${e.message}${line === undefined ? '' : ` (line ${line})`}`]
   for (const i of e.issues) {
     const path = i.path.length > 0 ? i.path.join('.') : '(args)'
     lines.push(`- ${path}: ${i.message} (${i.rule})`)
@@ -30,6 +31,12 @@ export function errorText(e: AppError): string {
   const next = NEXT_STEP[e.code]
   if (next !== undefined) lines.push(next)
   return lines.join('\n')
+}
+
+/** The line of the script that failed (`ScriptRunner` puts it in the context). */
+function scriptLine(e: AppError): number | undefined {
+  const line = e.frames.findLast((f) => f.where === 'execute')?.data?.['line']
+  return typeof line === 'number' ? line : undefined
 }
 
 /** The next step of codes whose refusal is the same everywhere (llm-api.md#a7-refusals-that-say-what-to-do). */

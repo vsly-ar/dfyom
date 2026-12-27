@@ -362,6 +362,16 @@ Every agent-facing refusal names the **field** (the issue `path`, or the arg in 
   - `project.close` without a key and unbound: rule `noProject`.
 - **Remains** (not changed here; each already names field and rule, the next step is implicit or the path is not agent-facing): the GRBL sender and machine host refusals (`run.*`, `machine.*`; mostly reached through run commands that add their own context), persistence and library storage (`persist.*`, file paths in the message), worker and kernel internals (`internal.unexpected`), and the per-kind DFM messages (F10: `dfm.retainedRemoved` wording, the operation name in every message), which are findings, not refusals, and belong to B-lane DFM work.
 
+### Refusals with the next step
+
+AI6, AI9, DU19 and FT12, found by making the mistakes of an agent that does not know the app. What a refusal says beside its rule:
+
+- **Args** (`parseArgs`, `src/core/commands/args.ts`): a misnamed key is named also when it leaves a required one missing, as one mistake, with the nearest key or the valid ones; a wrong choice lists the choices; a missing or wrong value shows its form (`[text, text]`), a number given for a quantity how to write it (`"3 mm"`), an id given as a name the function that has the ids. Never a pattern or a bare "Invalid input".
+- **Advice** (`withAdvice`, `src/core/agent/advice.ts`): the session adds to every refused call the valid values and limits that the issue has as data (`params`), where unknown ids are listed, and for "set confirm: true" the `confirm` tool with the call's name, after the user agreed. For agents only: the app's own messages stay as they are. A new rule whose next step is not in its message gets a line there.
+- **Unknown functions** (`nearest.ts`): MCP, CLI, `confirm` and scripts name the nearest ones. In a script a name that is none stays `undefined`, so a script may test for it; the error it then runs into names it.
+- **Scripts:** the text of a failed script has its line, for a syntax error, a thrown error and a failed call.
+- `dfyom tools | head`: a reader that closes the pipe is no error.
+
 ## Amendment (hardening DF38, DF39, DF41): X2 agent friction
 
 Status: **accepted** (user 2026-11-25, TG #331 "go", Q123; implemented on the hardening branch, like the [A1–A7 part](#amendment-hardening-a1-a2-a5-a7-agent-friction)) · Source: the X2 agent run ([research note](../research/2026-11-23-x2-agent-variant.md), findings F1, F2, F4–F8, F10, F11) · Rows: DF38, DF39, DF41 in the [hardening plan](../plans/hardening.md) intake

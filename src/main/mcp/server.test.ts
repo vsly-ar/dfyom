@@ -198,6 +198,9 @@ describe('MCP server', () => {
     await expect(client.callTool({ name: 'nope_x_y', arguments: {} })).rejects.toThrow(
       /unknown tool/,
     )
+    await expect(client.callTool({ name: 'design_pocket_create', arguments: {} })).rejects.toThrow(
+      /did you mean design_pocket_add/,
+    )
   })
 
   it('sends progress notifications for job_wait and reports the finished job in the digest', async () => {

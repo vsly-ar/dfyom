@@ -45,7 +45,8 @@ import { GUIDE_TOPICS, guideText, primerFor } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
 import type { AgentSession } from '../../core/agent/session'
-import { fromMcpName, type AgentTool } from '../../core/agent/tools'
+import { nearestFunctions, unknownName } from '../../core/agent/nearest'
+import { fromMcpName, toMcpName, type AgentTool } from '../../core/agent/tools'
 import { systemTimers, type JobProgress, type Timers } from '../../core/commands/context'
 import type { MachineService } from '../../core/run/service'
 import { APP_ID } from '../../shared/identity'
@@ -112,6 +113,7 @@ export function createMcpServer(o: McpServerOptions): Server {
       instructions: primerFor(mode),
     },
   )
+  const names = o.host.tools.map((t) => t.name)
   const byMcpName = new Map(o.host.tools.map((t) => [t.mcpName, t]))
   const list = toolsListing(mode, o.host.tools, o.areas)
   // summaries, warning changes and compact numbers (docs/architecture/llm-api.md#result-size)
@@ -186,7 +188,10 @@ export function createMcpServer(o: McpServerOptions): Server {
     }
     const tool = byMcpName.get(req.params.name)
     if (tool === undefined)
-      throw new McpError(ErrorCode.InvalidParams, `unknown tool ${req.params.name}`)
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `unknown tool ${unknownName(req.params.name, nearestFunctions(req.params.name, names).map(toMcpName))}`,
+      )
     return classic(tool, req.params.arguments ?? {}, req, extra)
   }
 

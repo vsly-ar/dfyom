@@ -140,11 +140,24 @@ describe('execute over MCP', () => {
     expect(sc.error!.code).toBe('input.malformed')
     expect(sc.error!.frames.at(-1)).toEqual({
       where: 'execute',
-      data: { call: 'design.pocket.add', index: 1 },
+      data: { call: 'design.pocket.add', index: 1, line: 3 },
     })
     expect(sc['failed']).toEqual({ name: 'design.pocket.add', index: 1 })
     expect(sc['committed']).toEqual(['design.pocket.add'])
-    expect(r.content[0]!.text).toMatch(/^input\.malformed: /)
+    expect(r.content[0]!.text).toMatch(/^input\.malformed: .* \(line 3\)\n/)
+  })
+
+  it('an unknown function is named with the nearest one and the line; a script may test for one (AI6)', async () => {
+    const { exec } = await connect()
+    const r = await exec('const a = 1\nawait dfyom.design.pocket.create({})')
+    expect(r.content[0]!.text).toMatch(
+      /design\.pocket\.create is no function.*design\.pocket\.add.*\(line 2\)/,
+    )
+    expect((await exec('return typeof dfyom.design.nope')).structuredContent?.value).toBe(
+      'undefined',
+    )
+    const syntax = await exec('const a = 1\nconst b = ;')
+    expect(syntax.content[0]!.text).toMatch(/^script\.syntax: .*\(line 2\)/)
   })
 
   it('refusals end to end: run.*, job.resume, confirm, execute_read writes; the classic tools still work', async () => {

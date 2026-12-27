@@ -41,6 +41,7 @@ import type {
 import { FeatureDtoSchema, type FeatureDTO } from '../feature.dto'
 import { NAME_MAX } from '../../library/item'
 import {
+  isStockEdgeId,
   quantityParams,
   roughingOwnerId,
   withParam,
@@ -554,6 +555,9 @@ export function referencePoint(src: readonly Operation[]): UV {
 
 const CLONES_ID = /^clones[1-9]\d*$/
 
+const stockEdgeMessage = (id: string, face: string) =>
+  `${id} is on the outline of ${face}, which cannot be cloned: leave it out of the source`
+
 /**
  * The source's rules (design-v0.4.md § Clones in v0.4, features.md § Clones v2) as
  * `model.invariant` issues at `source`: it exists and is not empty; its feature members exist and
@@ -640,6 +644,9 @@ export function sourceIssues(
   m.operationIds.forEach((id, k) => {
     const op = ops.find((o) => o.id === id)
     if (op === undefined) at(['operationIds', k], 'unknownOperation', 'no such operation')
+    // before the advice to take its edge break, which would be refused as well
+    else if (op.kind === 'chamfer' && isStockEdgeId(op.edgeOf))
+      at(['operationIds', k], 'clonesChamferEdge', stockEdgeMessage(op.id, op.edgeOf))
     // DF122 R5: a roughing operation comes with its owner (sourceOperations), never alone
     else if (isOwnedRoughing(op) && !m.operationIds.includes(roughingOwnerId(op) ?? ''))
       at(
@@ -675,7 +682,14 @@ export function sourceIssues(
     if (op.kind === 'facing') at(path, 'clonesSourceKind', `${op.id}: a facing cannot be cloned`)
     // a chamfer follows its edge: it is cloned with it (design-v0.4.md#implementation-c2)
     if (op.kind === 'chamfer' && !src.some((o) => o.id === op.edgeOf))
-      at(path, 'clonesChamferEdge', `${op.id}: clone its edge ${op.edgeOf} with it`)
+      at(
+        path,
+        'clonesChamferEdge',
+        // FT12: the stock's outline is no operation: there is nothing to clone with it
+        isStockEdgeId(op.edgeOf)
+          ? stockEdgeMessage(op.id, op.edgeOf)
+          : `${op.id}: clone its edge ${op.edgeOf} with it`,
+      )
   }
   const ids = new Set(src.map((o) => o.id))
   const faces = new Set(src.filter((o) => !ids.has(surfaceOwner(o.on))).map((o) => o.on))

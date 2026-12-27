@@ -149,7 +149,19 @@ export const edgeList = defineCommand({
     const { evaluations } = ctx.services
     if (evaluations?.partAtStep === undefined)
       return fail('internal.unexpected', 'no evaluation service configured', { where })
-    const { dto } = loaded.unwrap()
+    const { dto, part, stock } = loaded.unwrap()
+    // FT12: a face the part does not have is refused, not answered with no edges
+    const table = SurfaceTable.build(part.operations, stock, part.shapes, part.planes)
+    if (table.get(on).isNone()) {
+      const allowed = table
+        .before(part.operations.length)
+        .flatMap((e) => (e.onTarget ? [e.id] : []))
+      const message = `no face ${on} on this part; valid: ${allowed.join(', ')}`
+      return fail('input.malformed', message, {
+        where,
+        issues: [{ path: ['on'], rule: 'unknownSurface', message, params: { allowed } }],
+      })
+    }
     // where earlier chamfers lie comes from the whole part
     const whole = await evaluations.evaluate(partId, new AbortController().signal)
     if (whole.isErr()) return whole

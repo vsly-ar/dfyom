@@ -6,23 +6,31 @@
  * silently ignored and its default used. Every key of the raw args must therefore survive in
  * the parsed value (defaults may add keys; only stripped ones are unknown). An unknown key's
  * issue names the closest valid key of its object (docs/architecture/llm-api.md#a5-unknown-arguments-and-projectclose).
+ *
+ * A refused value says what is there, what is allowed and what to write instead, and a misnamed
+ * key is named also when it leaves a required one missing (AI6,
+ * docs/architecture/llm-api.md#refusals-with-the-next-step).
  */
 import type { z } from 'zod'
 import type { Issue } from '../../shared/errors/app-error'
-import { parseWith } from '../../shared/parse'
-import { fail, type AppResult } from '../../shared/result'
+import { issueSummary } from '../../shared/errors/app-error'
+import { fail, Ok, type AppResult } from '../../shared/result'
 
 export function parseArgs<S extends z.ZodType>(
   schema: S,
   raw: unknown,
   where: string,
 ): AppResult<z.output<S>> {
-  const parsed = parseWith(schema, raw, where)
-  if (parsed.isErr()) return parsed
+  const checked = schema.safeParse(raw)
+  if (!checked.success) {
+    const issues = explainIssues(schema, raw, checked.error.issues)
+    return fail('input.malformed', `${where}: ${issueSummary(issues)}`, { issues, where })
+  }
+  const parsed = Ok(checked.data)
   const unknown: (string | number)[][] = []
   unknownKeys(raw, parsed.unwrap(), [], unknown)
   if (unknown.length === 0) return parsed
-  const issues = unknown.map((path) => unknownKeyIssue(schema, raw, path))
+  const issues = unknownKeyIssues(schema, raw, unknown)
   const first = issues[0]!
   const more = issues.length > 1 ? ` (+ ${issues.length - 1} more)` : ''
   return fail('input.malformed', `${where}: ${first.message}${more}`, { issues, where })
@@ -51,6 +59,9 @@ function unknownKeys(
 /** Valid keys listed in an issue at most. */
 const MAX_VALID = 20
 
+const listed = (names: readonly string[]) =>
+  names.slice(0, MAX_VALID).join(', ') + (names.length > MAX_VALID ? ', …' : '')
+
 /** `unknown argument "timeout"; did you mean "timeoutSeconds"?` with the object's valid keys. */
 export function unknownKeyIssue(
   schema: z.ZodType,
@@ -65,13 +76,36 @@ export function unknownKeyIssue(
     rule: 'unrecognized_keys',
     message:
       `unknown argument "${key}"` +
-      (suggestion === undefined ? '' : `; did you mean "${suggestion}"?`),
+      (suggestion !== undefined
+        ? `; did you mean "${suggestion}"?`
+        : valid.length > 0
+          ? `; valid: ${listed(valid)}`
+          : ''),
     params: {
       key,
       ...(suggestion === undefined ? {} : { suggestion }),
       ...(valid.length > 0 ? { valid: valid.slice(0, MAX_VALID) } : {}),
     },
   }
+}
+
+/** One issue per unknown key; the valid keys of an object are said once. */
+function unknownKeyIssues(
+  schema: z.ZodType,
+  raw: unknown,
+  paths: readonly (readonly (string | number)[])[],
+): Issue[] {
+  const said = new Set<string>()
+  return paths.map((path) => {
+    const issue = unknownKeyIssue(schema, raw, path)
+    const at = issue.message.indexOf('; valid: ')
+    const object = path.slice(0, -1).join('.')
+    if (at < 0 || !said.has(object)) {
+      if (at >= 0) said.add(object)
+      return issue
+    }
+    return { ...issue, message: issue.message.slice(0, at) }
+  })
 }
 
 /**
@@ -119,6 +153,238 @@ function distance(a: string, b: string): number {
   return d[a.length]![b.length]!
 }
 
+// ── refused values ─────────────────────────────────────────────────────────────────────────
+
+/** Where the ids of a field come from (`machineLibraryItemId` → `library.machine.list`). */
+const ID_SOURCES: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    partId: 'design.part.list',
+    onStockOf: 'design.part.list',
+    operationId: 'design.operation.list',
+    edgeOf: 'design.edge.list',
+    featureId: 'design.feature.list',
+    shapeId: 'design.shape.list',
+    referenceId: 'design.reference.list',
+    planId: 'plan.list',
+    setupId: 'plan.get',
+    planOperationId: 'plan.operation.list',
+    toolLibraryItemId: 'library.tool.list',
+    stockLibraryItemId: 'library.stock.list',
+    machineLibraryItemId: 'library.machine.list',
+    machineId: 'library.machine.list',
+    jobId: 'job.list',
+    key: 'project.list',
+  }),
+)
+
+/** The function that lists the ids of `field`, if one does. */
+export const idSource = (field: string): string | undefined => ID_SOURCES.get(field)
+
+/** Fields whose text is a text and no quantity. */
+const PLAIN_TEXT = new Set(['name', 'text', 'notes', 'font', 'label'])
+const MAX_SHOWN = 60
+
+const shown = (v: unknown): string => {
+  const json = JSON.stringify(v) ?? String(v)
+  return json.length > MAX_SHOWN ? `${json.slice(0, MAX_SHOWN)}…` : json
+}
+const valueAt = (raw: unknown, path: readonly (string | number)[]): unknown =>
+  path.reduce<unknown>(
+    (v, seg) => (isRecord(v) || Array.isArray(v) ? (v as never)[seg] : undefined),
+    raw,
+  )
+const schemasAt = (
+  schema: z.ZodType,
+  raw: unknown,
+  path: readonly (string | number)[],
+): z.ZodType[] => {
+  let schemas = [schema]
+  let value = raw
+  for (const seg of path) {
+    schemas = schemas.flatMap((s) => childSchemas(s, value, seg))
+    value = valueAt(value, [seg])
+  }
+  return schemas
+}
+
+/** What a schema takes, in a few words: `text`, `[text, text]`, `{ kind: "a" | "b", … }`. */
+function takes(schemas: readonly z.ZodType[], depth = 0): string {
+  const one = (d: Def): string => {
+    switch (d.type) {
+      case 'string':
+        return 'text'
+      case 'int':
+        return 'number'
+      case 'enum':
+        return Object.values(d.entries ?? {})
+          .map((v) => JSON.stringify(v))
+          .join(' | ')
+      case 'literal':
+        return (d.values ?? []).map((v) => JSON.stringify(v)).join(' | ')
+      case 'tuple':
+        return `[${(d.items ?? []).map((i) => takes([i], depth + 1)).join(', ')}]`
+      case 'array':
+        return depth > 1
+          ? 'a list'
+          : `[${takes(d.element === undefined ? [] : [d.element], depth + 1)}, …]`
+      case 'object': {
+        const fields = Object.entries(d.shape ?? {})
+        if (depth > 1) return '{ … }'
+        const required = fields.filter(([, f]) => !isOptional(f))
+        const head = required.map(([k, f]) => {
+          const t = takes([f], depth + 1)
+          return t === 'text' ? k : `${k}: ${t}`
+        })
+        const rest = fields.length > required.length
+        return `{ ${[...head, ...(rest ? ['…'] : [])].join(', ')} }`
+      }
+      default:
+        return d.type
+    }
+  }
+  const all = [...new Set(schemas.flatMap((s) => basesOf(s, undefined)).map(one))]
+  return all.length > 4 ? `${all.slice(0, 4).join(' or ')} or …` : all.join(' or ')
+}
+
+const isOptional = (s: z.ZodType): boolean => {
+  const t = defOf(s).type
+  return t === 'optional' || t === 'default' || t === 'prefault'
+}
+
+type ZodIssue = z.core.$ZodIssue
+
+/** The issues of a union without a discriminator: those of the branch the value is nearest to. */
+function nearestBranch(i: Extract<ZodIssue, { code: 'invalid_union' }>): ZodIssue[] | undefined {
+  const inside = i.errors.filter(
+    (branch) => branch.length > 0 && branch.every((e) => e.path.length > 0),
+  )
+  const best = inside.sort((a, b) => a.length - b.length)[0]
+  return best?.map((e) => ({ ...e, path: [...i.path, ...e.path] }) as ZodIssue)
+}
+
+function explain(schema: z.ZodType, raw: unknown, i: ZodIssue): Issue[] {
+  const path = i.path.filter((p): p is string | number => typeof p !== 'symbol')
+  const got = valueAt(raw, path)
+  const as = (message: string, params?: Record<string, unknown>): Issue[] => [
+    { path, rule: i.code, message, ...(params === undefined ? {} : { params }) },
+  ]
+  const schemas = schemasAt(schema, raw, path)
+  const field = String(path.findLast((p) => typeof p === 'string') ?? '')
+  const wanted = takes(schemas)
+  const source = ID_SOURCES.get(field)
+  const options = (valid: readonly unknown[]): Issue[] => {
+    const names = valid.map(String)
+    const near = typeof got === 'string' ? closest(got, names) : undefined
+    return as(
+      (got === undefined ? 'is missing' : `${shown(got)} is not valid`) +
+        (near === undefined ? '' : `; did you mean "${near}"?`) +
+        `; valid: ${valid.map((v) => JSON.stringify(v)).join(', ')}`,
+      { valid: names },
+    )
+  }
+  switch (i.code) {
+    case 'invalid_value':
+      return options(i.values)
+    case 'invalid_union': {
+      const disc = 'discriminator' in i ? i.discriminator : undefined
+      if (typeof disc === 'string') {
+        const values = schemasAt(schema, raw, path.slice(0, -1))
+          .flatMap((s) => basesOf(s, undefined))
+          .flatMap((d) => {
+            const lit = d.shape?.[disc]
+            return lit === undefined ? [] : (defOf(lit).values ?? [])
+          })
+        if (values.length > 0) return options([...new Set(values)])
+      }
+      const nested = got === undefined ? undefined : nearestBranch(i)
+      if (nested !== undefined) return nested.flatMap((e) => explain(schema, raw, e))
+      break
+    }
+    case 'invalid_type':
+      if (typeof got === 'number' && schemas.some((s) => basesOf(s, got)[0]?.type === 'string'))
+        return as(
+          `must be text, not the number ${got}: write "${got}"` +
+            (PLAIN_TEXT.has(field) || source !== undefined
+              ? ''
+              : ` (a length also with its unit, "${got} mm")`),
+        )
+      break
+    case 'invalid_format':
+      if (source !== undefined) return as(`${shown(got)} is not an id; ids come from ${source}`)
+      return as(`${shown(got)} is not valid here`)
+    case 'too_big':
+    case 'too_small':
+      // a tuple of another length: its form says more than a count
+      if (Array.isArray(got) && schemas.some((s) => basesOf(s, got)[0]?.type === 'tuple')) break
+      return as(i.message)
+    default:
+      return as(i.message)
+  }
+  if (got === undefined)
+    return as(
+      `is missing: ${wanted === '' ? 'required' : wanted}` +
+        (source === undefined ? '' : `, from ${source}`),
+    )
+  return as(`must be ${wanted === '' ? 'another type' : wanted}, not ${shown(got)}`)
+}
+
+/** Keys of `raw` that no schema at their place has (looser than the check of parsed args). */
+function strangeKeys(
+  schemas: readonly z.ZodType[],
+  raw: unknown,
+  path: (string | number)[],
+  out: (string | number)[][],
+): void {
+  const down = (value: unknown, seg: string | number) =>
+    strangeKeys(
+      schemas.flatMap((s) => childSchemas(s, raw, seg)),
+      value,
+      [...path, seg],
+      out,
+    )
+  if (Array.isArray(raw)) return raw.forEach((v, i) => down(v, i))
+  if (!isRecord(raw)) return
+  const bases = schemas.flatMap((s) => basesOf(s, raw))
+  const closed =
+    bases.length > 0 &&
+    bases.every(
+      (d) => d.type !== 'record' && d.type !== 'any' && d.type !== 'unknown' && !isLoose(d),
+    )
+  const known = new Set(bases.flatMap((d) => Object.keys(d.shape ?? {})))
+  for (const key of Object.keys(raw)) {
+    if (known.has(key)) down(raw[key], key)
+    else if (closed && known.size > 0) out.push([...path, key])
+  }
+}
+
+/** `z.looseObject`: takes any key. */
+const isLoose = (d: Def): boolean => d.catchall !== undefined && defOf(d.catchall).type !== 'never'
+
+function explainIssues(schema: z.ZodType, raw: unknown, issues: readonly ZodIssue[]): Issue[] {
+  const strange: (string | number)[][] = []
+  strangeKeys([schema], raw, [], strange)
+  const renamed = unknownKeyIssues(schema, raw, strange)
+  // `partID` for `partId` is one mistake: the missing key is the renamed one
+  const meant = new Set(
+    renamed.flatMap((r) =>
+      typeof r.params?.['suggestion'] === 'string'
+        ? [[...r.path.slice(0, -1), r.params['suggestion']].join('.')]
+        : [],
+    ),
+  )
+  const refused = issues
+    .filter((i) => i.code !== 'unrecognized_keys')
+    .flatMap((i) => explain(schema, raw, i))
+    .filter((i) => !(meant.has(i.path.join('.')) && valueAt(raw, i.path) === undefined))
+  if (renamed.length + refused.length > 0) return [...renamed, ...refused]
+  // refused by the schema alone (a strict object the walk does not see): its own words
+  return issues.map((i) => ({
+    path: i.path.filter((p): p is string | number => typeof p !== 'symbol'),
+    rule: i.code,
+    message: i.message,
+  }))
+}
+
 // ── schema walk ────────────────────────────────────────────────────────────────────────────
 
 interface Def {
@@ -134,6 +400,9 @@ interface Def {
   readonly rest?: z.ZodType | null
   readonly left?: z.ZodType
   readonly right?: z.ZodType
+  readonly entries?: Readonly<Record<string, string | number>>
+  readonly values?: readonly unknown[]
+  readonly catchall?: z.ZodType
 }
 
 const defOf = (s: z.ZodType): Def => (s as unknown as { _zod: { def: Def } })._zod.def
@@ -167,7 +436,7 @@ function basesOf(s: z.ZodType, raw: unknown, depth = 0): Def[] {
       if (disc === undefined || !isRecord(raw)) return all
       const matching = all.filter((o) => {
         const lit = o.shape?.[disc]
-        const values = lit === undefined ? undefined : (defOf(lit) as { values?: unknown[] }).values
+        const values = lit === undefined ? undefined : defOf(lit).values
         return values?.includes(raw[disc]) ?? false
       })
       return matching.length > 0 ? matching : all

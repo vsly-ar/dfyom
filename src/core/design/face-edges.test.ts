@@ -102,6 +102,12 @@ describe('design.edge.list (DF1272)', () => {
     ])
     expect((await p.list()).edges.map((e) => e.edgeOf)).toContain('drill1')
     expectErrCode(await p.d.dispatch('design.edge.list', { partId: 'nope' }, ui), 'input.malformed')
+    // FT12: a face the part does not have is no face without edges
+    const e = expectErrCode(
+      await p.d.dispatch('design.edge.list', { partId: p.partId, on: 'top' }, ui),
+      'input.malformed',
+    )
+    expect(e.message).toContain('valid: stock.top, stock.bottom')
   })
 
   describe('the far edge of a blind cut (DF1271)', () => {
