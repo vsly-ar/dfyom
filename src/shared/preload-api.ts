@@ -49,7 +49,15 @@ export type RunRecoveryAction = 'reconnectNow' | 'dismiss' | 'powerLost'
 export type DamageNotice = {
   /** Where the file is kept; absent when it could not be. */
   readonly file?: string
-} & { readonly kind: 'settings'; readonly dropped: readonly DroppedSetting[] | 'all' }
+} & (
+  | { readonly kind: 'settings'; readonly dropped: readonly DroppedSetting[] | 'all' }
+  /**
+   * EX12, records of runs: the run journal (the last run cannot be continued), the soft limit
+   * settings (`$20`, `$21`) of a work area calibration, the spindle settings (`$30` to `$32`) of a
+   * laser run: the last two were to be written back to the machine.
+   */
+  | { readonly kind: 'run' | 'softLimits' | 'headSettings' }
+)
 
 export const IPC = {
   /** Renderer → main (invoke): one command, query or session tool. */

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { createFakeBridge, type FakeBridge } from '../test/bridge'
 import { App } from '../App'
@@ -33,6 +33,18 @@ describe('DamageDialog (EX5, EX12)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'OK' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
     expect(await bridge.damage.list()).toEqual([])
+  })
+
+  it('opens when a record is found damaged later, and names the settings to check', async () => {
+    const bridge = createFakeBridge()
+    renderApp(bridge)
+    await screen.findByRole('button', { name: 'New project' })
+    act(() => bridge.emitDamage([{ kind: 'run' }, { kind: 'softLimits' }]))
+    const dialog = await screen.findByRole('dialog', { name: 'Some saved data could not be read' })
+    expect(dialog).toHaveTextContent('It cannot be continued from where it stopped.')
+    expect(dialog).toHaveTextContent('Check them before you run.')
+    expect(dialog).toHaveTextContent('A copy could not be kept')
+    expect(within(dialog).queryByRole('button', { name: 'Show in folder' })).toBeNull()
   })
 
   it('is not there without a notice', async () => {

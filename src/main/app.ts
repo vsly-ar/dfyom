@@ -22,6 +22,7 @@ import {
   registerRunRecoveryIpc,
   utilityHostFactory,
 } from './machine/electron'
+import type { DamageNotice } from '../shared/preload-api'
 import { createDamageNotices } from './persistence/damaged'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
@@ -339,19 +340,20 @@ void app.whenReady().then(async () => {
     forward,
     region2dWasm,
   })
+  // EX5, EX12: files of the app data that cannot be read, told in the windows
+  const damage = createDamageNotices()
+  const onDamage = (n: DamageNotice) => damage.add(n)
   // The app instance's one machine connection (docs/modes/run-v0.1.md#processes): the host runs in
   // a utility process started by run.connection.open; it is `services.machine` of every project
   // dispatcher. Its status is pushed to renderers.
   // DF129: the journal of real runs in the app data, and the power-save blocker while they stream
   // (docs/modes/run-recovery.md#what-dfyom-keeps). The last run's journal is read now: an
   // interrupted run (a crash: `appCrashed`) is the recovery panel's record again (RC6, below).
-  // EX5, EX12: files of the app data that cannot be read, told in the windows
-  const damage = createDamageNotices()
   const runJournal = createRunJournalStore({
     appData: app.getPath('userData'),
     log: log.child({ scope: 'run.journal' }),
   })
-  const launchRun = await readLaunchRecord(app.getPath('userData'), log)
+  const launchRun = await readLaunchRecord(app.getPath('userData'), log, undefined, onDamage)
   // DF712: the tool the last session left in the real machine's spindle
   const spindleTool = await openSpindleToolStore({
     appData: app.getPath('userData'),
@@ -385,11 +387,13 @@ void app.whenReady().then(async () => {
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
       log: log.child({ scope: 'run.settingsRestore' }),
+      onDamage,
     }),
     // DF234 LZ3: the spindle's $32/$30/$31 while a run has the laser's in the controller
     headRestore: createHeadRestoreStore({
       appData: app.getPath('userData'),
       log: log.child({ scope: 'run.headRestore' }),
+      onDamage,
     }),
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),
@@ -435,7 +439,7 @@ void app.whenReady().then(async () => {
   const appData = app.getPath('userData')
   const settings = createSettingsStore({
     appData,
-    initial: await loadSettings(appData, log, { onDamage: (n) => damage.add(n) }),
+    initial: await loadSettings(appData, log, { onDamage }),
     log: log.child({ scope: 'settings' }),
   })
   autoReconnect = () => settings.get().autoReconnect

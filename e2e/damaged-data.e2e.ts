@@ -18,6 +18,7 @@ test('damaged saved data is said once and kept @shell', async ({ dfyom }) => {
     jogFeed: { m1: 800, m2: 'x' },
   })
   await writeFile(join(dataDir, 'settings.json'), settings)
+  await writeFile(join(dataDir, 'run-journal.json'), '{"format":1,"state":"run')
 
   const name = 'Some saved data could not be read'
   const first = await launchApp(dataDir)
@@ -26,6 +27,7 @@ test('damaged saved data is said once and kept @shell', async ({ dfyom }) => {
     const dialog = page.getByRole('dialog', { name })
     await expect(dialog).toContainText('Lost: jog keys, jog feeds (1 entry)')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(dialog).toContainText('It cannot be continued from where it stopped.')
     if (SHOTS) {
       await page.waitForTimeout(500) // the dialog fades in
       await elementShot(page.locator('body'), { path: join(SHOTS, 'damaged-data.png') })
@@ -35,6 +37,8 @@ test('damaged saved data is said once and kept @shell', async ({ dfyom }) => {
     const kept = (await readdir(dataDir)).filter((n) => n.startsWith('settings.damaged-'))
     expect(kept).toHaveLength(1)
     expect(await readFile(join(dataDir, kept[0]!), 'utf8')).toBe(settings)
+    const run = (await readdir(dataDir)).filter((n) => n.startsWith('run-journal'))
+    expect(run).toEqual([expect.stringMatching(/^run-journal\.damaged-/)])
     expect(first.rendererErrors).toEqual([])
   } finally {
     await closeApp(first.app)

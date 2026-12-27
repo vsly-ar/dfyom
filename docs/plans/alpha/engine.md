@@ -339,6 +339,7 @@ Done: per field, and per entry in lists and tables; the file is kept and the use
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 After a crash and an app update, the data for resuming the cut may be removed, with only a log entry. Keep the files and tell the user. `src/main/persistence/run-journal.ts:104` · 16
+Done: moved aside and told, the pending soft limit and spindle settings too ([persistence.md](../../architecture/persistence.md#files-that-cannot-be-read)).
 
 ### EX14 · Electron and the geometry kernel need a fixed update step
 

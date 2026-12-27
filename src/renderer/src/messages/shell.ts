@@ -338,11 +338,22 @@ export const shellMessages = {
   /** EX5, EX12: files of the app data that could not be read (DamageDialog). */
   damage: {
     title: 'Some saved data could not be read',
-    what: { settings: 'Settings' } satisfies Record<DamageNotice['kind'], string>,
-    effect: (n: DamageNotice): string =>
-      n.dropped === 'all'
-        ? 'All are back to their defaults, the measurements of your machines included.'
-        : `Lost: ${n.dropped.map((d) => droppedSetting(d)).join(', ')}. The rest is unchanged.`,
+    what: {
+      settings: 'Settings',
+      run: 'The last run',
+      softLimits: 'Soft limits of the machine',
+      headSettings: 'Spindle settings of the machine',
+    } satisfies Record<DamageNotice['kind'], string>,
+    effect: (n: DamageNotice): string => {
+      if (n.kind === 'settings')
+        return n.dropped === 'all'
+          ? 'All are back to their defaults, the measurements of your machines included.'
+          : `Lost: ${n.dropped.map((d) => droppedSetting(d)).join(', ')}. The rest is unchanged.`
+      if (n.kind === 'run') return 'It cannot be continued from where it stopped.'
+      return n.kind === 'softLimits'
+        ? 'A work area calibration may have left $20 and $21 off. Check them before you run.'
+        : 'A laser run may have left $30, $31 and $32 changed. Check them before you run.'
+    },
     kept: (name: string) => `Kept as ${name}`,
     notKept: 'A copy could not be kept',
     show: 'Show in folder',

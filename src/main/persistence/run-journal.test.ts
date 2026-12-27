@@ -3,6 +3,7 @@
 // → discarded). RC6: the kept program copy, and the interrupted run found at launch (the copy
 // checked against the journal's hash, the project and the file looked up).
 // Spec: docs/modes/run-recovery.md#implementation-rc1, #implementation-rc6
+import type { DamageNotice } from '../../shared/preload-api'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -138,15 +139,40 @@ describe('run journal', () => {
     expect(log.at('warn')).toEqual([])
   })
 
-  it('discards an unreadable journal (truncated, another format) with a warning', async () => {
+  it('moves an unreadable journal aside with its program, and says so once (EX12)', async () => {
     const file = join(tmp.dir, RUN_JOURNAL_FILE)
     for (const text of [JSON.stringify(journal(5)).slice(0, 40), '{"format":0}']) {
       const log = createTestLogger()
+      const told: DamageNotice[] = []
+      const load = () => loadRunJournal(tmp.dir, log, testFs, (n) => told.push(n))
       await writeFile(file, text)
-      expect(await loadRunJournal(tmp.dir, log, testFs)).toBeUndefined()
-      expect(log.at('warn').map((e) => e.msg)).toEqual(['run journal invalid; discarded'])
+      await writeFile(join(tmp.dir, RUN_PROGRAM_FILE), `G0 X${text.length}`)
+      expect(await load()).toBeUndefined()
+      expect(log.at('warn').map((e) => e.msg)).toEqual(['run journal invalid; moved aside'])
       expect(await testFs.stat(file)).toBeUndefined()
+      expect(await testFs.stat(join(tmp.dir, RUN_PROGRAM_FILE))).toBeUndefined()
+      expect(told).toMatchObject([{ kind: 'run' }])
+      const kept = told[0]!.file!
+      expect(await readFile(kept, 'utf8')).toBe(text)
+      const program = kept.replace('run-journal', 'run-program').replace(/json$/, 'nc')
+      expect(await readFile(program, 'utf8')).toBe(`G0 X${text.length}`)
+      // the next start finds nothing to tell, the next run writes its own files
+      expect(await load()).toBeUndefined()
+      expect(told).toHaveLength(1)
+      const store = createRunJournalStore({ appData: tmp.dir, log, fs: testFs })
+      store.save(journal(1))
+      await store.flush()
+      expect(await readFile(kept, 'utf8')).toBe(text)
     }
+  })
+
+  it('a journal the disk does not give is moved aside too (EX12)', async () => {
+    await writeFile(join(tmp.dir, RUN_JOURNAL_FILE), JSON.stringify(journal(5)))
+    const told: DamageNotice[] = []
+    const fs = faultFs((op) => (op === 'readFile' ? 'fail' : undefined))
+    const log = createTestLogger()
+    expect(await loadRunJournal(tmp.dir, log, fs, (n) => told.push(n))).toBeUndefined()
+    expect(JSON.parse(await readFile(told[0]!.file!, 'utf8'))).toMatchObject({ format: 1 })
   })
 })
 
