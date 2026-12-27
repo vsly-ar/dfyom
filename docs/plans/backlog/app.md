@@ -98,10 +98,6 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 `tools/list` may have 120 000 characters. The next text for a tool needs room first; goes with AI2 and AI4 (search, short primer). `design.reference.face` (UXD-03) can be called but is not listed for lack of room, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
 
-### DF1512
-
-`plan.operation.update` builds its reply there (`updatedOperation`, `src/core/agent/shape.ts`). Found with DF1505 (2026-12-27); related DF1260, DF1219.
-
 ### DF1531
 
 User, 2026-12-27 (polish, not urgent): a field **Form** beside Shape: sheet, plate, flat bar, strip, block, offcut, later round bar. A label for finding, grouping and names, suggested from the sizes and free to change; it cuts nothing differently. Changes the files.

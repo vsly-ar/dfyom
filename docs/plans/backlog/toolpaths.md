@@ -108,12 +108,6 @@ OP5: the same choice for flat pockets, facings and rests: depth, width, entry si
 
 Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#the-search)
 
-### DF1155
-
-OP6: **Optimize** on an operation: an optional longer search over generated toolpaths with progress, Cancel, the gain and Apply. Its core built 2026-12-25 (`plan.operation.optimize`, a plain search; Bayesian optimisation found no more), reviewed 2026-12-26: every offer is exported once before it counts. Median gain 21 % over 50 cases (best 45 %, none in 4), against rings at 0.4 D with AD3; over 0.5 D by default the flat pockets keep 16–18 %. Times of the planner's model, not of a machine. Left: the button, progress and result in Plan
-
-Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#optimize-op6)
-
 ### DF1156
 
 OP7: side passes that cut both ways, so no return at all. Conventional cutting in aluminium on a light machine: only after the test cut. The returns it would save: half of the way in the pockets measured in DF1154 (8.2 of 16.4 m)
@@ -193,10 +187,6 @@ Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#optimize-op6)
 Found with DF1155 (2026-12-25): the automatic clearing stays offset where adaptive is quicker: measured again 2026-12-26 with AD3 fixed, against rings at 0.4 D: 9–17 % in aluminium rests, 32 % in a 14 × 14 pocket, 4–6 % in two others, 13 % in one hardwood pocket; elsewhere up to twice as long. Times of the planner's model, not of a machine. The 37–42 % once named for a 50 × 9 pocket were AD3's: there adaptive falls back to the region generator's rings, 14 % quicker than 0.4 D (16 % slower than 0.5 D) only because the return half of their innermost lap cuts up to about 5 mm wide with a Ø 6 tool where 2.4 is asked for. Choose the clearing by time; decide whether those rings should hold the stepover
 
 Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#optimize-op6)
-
-### DF1434
-
-Found in the review of DF1121 (2026-12-26), on main too: an adaptive pocket that overlaps an earlier, smaller one gets no toolpath: `region2d.offset` refuses an arc whose ends are 0.0004 mm apart in radius ("an arc does not lie on one circle around its centre"). 40 × 30 at (35, 30), then 50 × 36 at (60, 30), corner radius 4, 8 mm deep (the second also at 4 mm), block 120 × 60 × 12; the other order generates. It fails safe, with the hint to change a size by 0.01 mm. Recommended: rebuild such arcs of the seed region from their ends before the offset.
 
 ### DF1437
 

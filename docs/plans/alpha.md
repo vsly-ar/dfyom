@@ -84,11 +84,11 @@ Files break here, once.
 
 ## Stage 5 · Polish
 
-- **Built 2026-12-27:** drill feeds (UXP1), also in deep holes (DF1539); kept selection (QL4); one count of warnings (UXD-15, UXD-08, DF803, DF804); scroll bars (UI1); uneven stock top (DF1237); Share with, removing passes, Ctrl+Enter (UXP4, UXP5, UXP6, UXP9); links between the modes (UXP13, QL3); plane from a model's face (UXD-03, DIR8); chamfer on the outer edge (UXD-07).
-- **In:** slot width for thin aluminium (TP3), order of cells (TP5); Optimize button (DF1155).
+- **Built 2026-12-27:** drill feeds (UXP1), also in deep holes (DF1539); kept selection (QL4); one count of warnings (UXD-15, UXD-08, DF803, DF804); scroll bars (UI1); uneven stock top (DF1237); Optimize (DF1155); an adaptive pocket over a smaller one (DF1434); Share with, removing passes, Ctrl+Enter (UXP4, UXP5, UXP6, UXP9); links between the modes (UXP13, QL3); plane from a model's face (UXD-03, DIR8); chamfer on the outer edge (UXD-07).
+- **In:** slot width for thin aluminium (TP3), order of cells (TP5).
 - **Run, wishes of 2026-12-26:** library values written to the machine (DF1481), last port selected (DF1480), work zero edited in place (DF1476), empty field in Go to (DF1479), positions off by 0.001 explained (DF1478), adjustments in Quick cuts (DF1475), hotkeys that never move the machine (DF1477): **built 2026-12-27**, not tried on a real machine. Second round: keys for the jog steps, jog feed and axis zeros (DF1518), orange set zero buttons (DF1519), a held jog ends when the window hangs (DF1514): **built 2026-12-27**. Left: the main process dying in a held jog (DF1517).
 - **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
-- **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27** (left: DF1501 for drilling); then PF6, PF7, PF10. The release notes name the comfortable size.
+- **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27**; selecting a drilling (DF1501), findings of many parts (DF1463), an agent's change (DF1512), creating a large plan (PF7), the command line (PF10): **built 2026-12-27**; PF6 no longer holds (measured 2026-12-27). The release notes name the comfortable size.
 - **Built 2026-12-27 (App, Run):** panel widths, start screen, Close project, Settings tabs, library groups, variables dialog (DF1525 to DF1530, DF1534); the tool record of two app copies (DF1536).
 - **Docs:** false lines of the README (DU1); one entry page per mode (plan.md, run.md, design.md); vision and roadmap wording.
 - **If there is room:** the other rows with gate `alpha`.
