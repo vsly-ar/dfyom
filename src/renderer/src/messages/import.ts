@@ -211,6 +211,7 @@ export const importMessages = {
       opening: 'Opening',
       pocket: 'Pocket',
       step: 'Step',
+      slope: 'Slope',
       holes: 'Holes',
       edge: 'Edge chamfer',
       facing: 'Facing',

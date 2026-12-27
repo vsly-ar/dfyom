@@ -28,8 +28,12 @@ import {
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { quarterPoints } from '../geometry/2d/circle'
+import type { Direction } from '../geometry/face'
+import type { PlaneHinge } from '../geometry/plane'
+import { Quantity } from '../quantity/quantity'
 import type { MeshLevel } from './mesh-levels'
 import type { MeshSlab } from './mesh-slabs'
+import type { UserPlaneDTO } from './part.dto'
 import { flattenRegion } from '../geometry/prism'
 import {
   CUT_INTO_MIN_MM3,
@@ -38,6 +42,15 @@ import {
   type SuggestedCut,
 } from './reference-overcut'
 import type { FittedLoop } from './reference-section'
+import {
+  cutsSlope,
+  mirroredRegion,
+  slopeCorners,
+  slopeCut,
+  type BodySlope,
+  type FilledBody,
+  type SlopeSides,
+} from './reference-slopes'
 import {
   boundsOfRegion,
   breakpoints,
@@ -116,6 +129,16 @@ export interface RecognitionInput {
   readonly holes: readonly HoleGroupIn[]
   /** Face-frame point of `face` in the opposite face's frame (a mirror). */
   readonly toOpposite: (p: P2) => P2
+  /** The body's sloped floors (`readBody`), each a row; the finders read the body filled. */
+  readonly slopes: {
+    readonly cut: readonly BodySlope[]
+    readonly sides: SlopeSides
+    readonly filled: FilledBody
+  }
+  /** The two faces as a plane's record names them. */
+  readonly directions: { readonly face: Direction; readonly opposite: Direction }
+  /** The part's own planes: a slope parallel to one is cut on it. */
+  readonly planes: readonly UserPlaneDTO[]
   /** Section fit tolerance (mm). */
   readonly tolerance: number
   /** Loops smaller than this are ignored (mm²). */
@@ -123,7 +146,8 @@ export interface RecognitionInput {
 }
 
 export type OperationKind = 'profile' | 'pocket' | 'hole' | 'chamfer' | 'facing'
-export type OperationRole = 'outline' | 'opening' | 'pocket' | 'step' | 'holes' | 'edge' | 'facing'
+export type OperationRole =
+  'outline' | 'opening' | 'pocket' | 'step' | 'slope' | 'holes' | 'edge' | 'facing'
 
 export interface ShapeSummary {
   readonly bounds: Bounds
@@ -135,8 +159,8 @@ export interface ShapeSummary {
 
 /**
  * A suggested operation. Placeholders in `args`: `$from` (the id of the shape `from` makes,
- * `shapeIds[0]` of its result), `$placeAt` (that call's `section.shapes[0].placeAt.center`) and
- * `$op:<n>` (the id of the operation made for row n).
+ * `shapeIds[0]` of its result), `$placeAt` (that call's `section.shapes[0].placeAt.center`),
+ * `$plane` (the id of the plane `plane` makes, one per equal plane) and `$op:<n>` (the id of the operation made for row n).
  */
 export interface RecognisedOperation {
   readonly kind: OperationKind
@@ -156,6 +180,12 @@ export interface RecognisedOperation {
     readonly args: Record<string, unknown>
     /** `design.shape.import { from }` to send first; its shape is `$from`. */
     readonly from?: Record<string, unknown>
+    /** `design.plane.set`, for a slope no plane of the part is parallel to; its id is `$plane`. */
+    readonly plane?: {
+      readonly face: Direction
+      readonly hinge: PlaneHinge
+      readonly angle: string
+    }
     /** Holes: the same command for the other holes, or `design.clones.add` rows (as `find holes`). */
     readonly also?: readonly Record<string, unknown>[]
     readonly clones?: { readonly rows: readonly Record<string, unknown>[] }
@@ -378,6 +408,16 @@ function steppedSlabs(
   }).filter((s) => s !== undefined)
 }
 
+/** What a slope's pocket takes between `a` and `b` below the reading face, never more. */
+function slopeSlabs(filled: FilledBody, s: BodySlope, shape: Region, a: number, b: number) {
+  const n = Math.max(1, Math.min(CUT_STEPS_MAX, Math.ceil((b - a) / CUT_STEP)))
+  return Array.from({ length: n }, (_, k): CutSlab => {
+    const [from, to] = [a + (k * (b - a)) / n, a + ((k + 1) * (b - a)) / n]
+    // the narrower end is the deeper one, seen from the face it is cut from
+    return { region: filled.at(s, shape, s.side === 'face' ? to : from), a: from, b: to }
+  }).filter((x) => x.region.pieces.length > 0)
+}
+
 /** A hole's radius at a depth below the face, as its suggestion drills it (0: not there). */
 function holeRadius(size: HoleGroupIn['size'], z: number): number {
   const r = size.diameter / 2
@@ -513,8 +553,21 @@ async function markOvercuts(
 
 export async function recogniseOperations(
   input: RecognitionInput,
-  io: RecognitionIO,
+  mesh: RecognitionIO,
 ): AsyncAppResult<Recognition> {
+  const { filled, cut: slopes, sides } = input.slopes
+  /** The body with its slopes filled: what the voids, the walls and the account are read from. */
+  const io: RecognitionIO = {
+    ...mesh,
+    section: async (face, depth) => {
+      const s = await mesh.section(face, depth)
+      return s.isErr() || face === 'opposite' ? s : Ok(filled.loops(s.unwrap(), depth))
+    },
+    slabs: async (depths) => {
+      const s = await mesh.slabs(depths)
+      return s.isErr() ? s : Ok(filled.slabs(s.unwrap(), depths))
+    },
+  }
   const where = 'recogniseOperations'
   const tolB = Math.max(0.05, 5 * input.tolerance)
   const len = (v: number) => lengthText(v, input.units)
@@ -582,7 +635,7 @@ export async function recogniseOperations(
   const fromArgs = (
     side: 'face' | 'opposite',
     depth: number,
-    loops: 'outer' | 'holes' | 'void' | 'outline',
+    loops: 'outer' | 'holes' | 'void' | 'outline' | 'slope',
     bounds: Bounds,
   ) => ({
     face: side === 'face' ? input.face : input.opposite,
@@ -605,7 +658,9 @@ export async function recogniseOperations(
     const first = loops.findIndex((l) => l !== undefined)
     let last = first
     while (first >= 0 && loops[last + 1] !== undefined) last++
-    const loop = loops[first]
+    const depth = first < 0 ? 0 : (bands[first]!.a + bands[last]!.b) / 2
+    // the model's own section has the loop only where no slope is filled
+    const loop = filled.fillsAt(depth) ? undefined : loops[first]
     outlines.push({ row: operations.length, bounds })
     const slot = rg.minus(rg.offset(region, -REBATE_SLOT), region)
     rowCuts.push({ row: operations.length, slabs: [{ region: slot, a: 0, b: T }] })
@@ -623,7 +678,7 @@ export async function recogniseOperations(
         from:
           loop === undefined
             ? fromArgs('face', midOf(bands[0]!), 'outline', bounds)
-            : fromArgs('face', (bands[first]!.a + bands[last]!.b) / 2, 'outer', boundsOf(loop)),
+            : fromArgs('face', depth, 'outer', boundsOf(loop)),
       },
     })
   }
@@ -714,7 +769,9 @@ export async function recogniseOperations(
     const loop =
       piece.holes.length > 0
         ? undefined
-        : firstBand.loops.find((l) => l.role === 'hole' && rg.same(loopRegion(l), node.region))
+        : firstBand.loops.find(
+            (l) => l.role === 'hole' && filled.has(l) && rg.same(loopRegion(l), node.region),
+          )
 
     const own = loop === undefined ? bounds : boundsOf(loop)
     const seen = side === 'face' ? own : mirrored(own, input.toOpposite)
@@ -780,7 +837,9 @@ export async function recogniseOperations(
       rg.within(rg.shrunk(silhouette), rg.union(node.region, inner)) &&
       rg.within(silhouette, rg.offset(inner, -REBATE_SLOT))
     ) {
-      const outer = firstBand.loops.find((l) => l.role === 'outer' && rg.same(loopRegion(l), inner))
+      const outer = firstBand.loops.find(
+        (l) => l.role === 'outer' && filled.has(l) && rg.same(loopRegion(l), inner),
+      )
       if (outer !== undefined) {
         const slot = rg.minus(rg.offset(inner, -REBATE_SLOT), inner)
         removals.push(cut(slot))
@@ -875,6 +934,66 @@ export async function recogniseOperations(
       rg.real(rg.and(node.region, down[n - 1 - node.first]!)).pieces.length > 0
     )
       emit('opposite', node)
+  // the slopes, after the voids whose floors they start on
+  for (const s of slopes) {
+    const own = s.side === 'face'
+    const face = own ? input.face : input.opposite
+    const direction = input.directions[s.side]
+    const known = input.planes
+      .filter((p) => p.face === direction && p.hinge === s.hinge)
+      .map((p) => ({ id: p.id, angle: Quantity.fromDTO(p.angle).unwrap().canonical }))
+      .find((p) => cutsSlope(s, p.angle))
+    const degrees = known?.angle ?? s.angle
+    const angle = `${r3(degrees * 10) / 10}°`
+    const seen = own ? silhouette : mirroredRegion(silhouette, input.toOpposite)
+    const cutter = slopeCut(
+      rg,
+      seen,
+      s,
+      filled.solidAt(s, bands, input.toOpposite),
+      sides[s.side],
+      degrees,
+    )
+    const on = [...rowOf].find(
+      ([node]) =>
+        operations[rowOf.get(node)!]!.face === face &&
+        near(own ? bands[node.last]!.b : T - bands[n - 1 - node.last]!.a, s.start) &&
+        rg.within(s.region, own ? node.region : mirroredRegion(node.region, input.toOpposite)),
+    )?.[1]
+    const row = on ?? (own ? topFacing : bottomFacing)
+    const start = row === undefined ? 0 : on === undefined ? sides[s.side].top : s.start
+    const depth = Math.max(0, r3(cutter.depth - start))
+    const middle = r3((s.top + s.bottom) / 2)
+    const [a, b] = own ? [s.start, s.bottom] : [T - s.bottom, T - s.start]
+    rowCuts.push({ row: operations.length, slabs: slopeSlabs(filled, s, cutter.shape, a, b) })
+    operations.push({
+      kind: 'pocket',
+      role: 'slope',
+      face,
+      depth,
+      ...(row === undefined ? {} : { onRow: row }),
+      shape: {
+        bounds: rb(toBounds(s.bounds)),
+        area: r3(regionArea(s.region)),
+        ...slopeCorners(rg, seen, s),
+      },
+      suggest: {
+        command: 'design.pocket.add',
+        args: {
+          shape: named,
+          anchor,
+          ...(row !== undefined ? { on: `$op:${row}.floor` } : own ? {} : { on: input.opposite }),
+          depth: len(depth),
+          slope: known?.id ?? '$plane',
+        },
+        from: { face, depth: len(middle), loops: 'slope', match: rb(toBounds(s.bounds)) },
+        ...(known === undefined
+          ? { plane: { face: direction, hinge: s.hinge, angle: `${s.angle}°` } }
+          : {}),
+      },
+      note: `${angle}, ${r3(s.top)} to ${r3(s.bottom)} mm below the stock face`,
+    })
+  }
   for (const g of waiting) {
     const floor = [...rowOf].find(
       ([node]) =>
@@ -928,7 +1047,7 @@ export async function recogniseOperations(
     }
   }
 
-  const marked = await markOvercuts(input, operations, rowCuts, bands, rg, io, tolB)
+  const marked = await markOvercuts(input, operations, rowCuts, bands, rg, mesh, tolB)
   if (marked.isErr()) return Err(marked.unwrapErr())
 
   // the account: what the body lacks against what the suggestions take away, band by band
@@ -943,7 +1062,7 @@ export async function recogniseOperations(
   const inside = rg.shrunk(silhouette)
   type Left = { region: Region; a: number; b: number; volume: number; seen: boolean }
   const left: Left[] = []
-  let removed = 0
+  let removed = filled.volume
   let unaccounted = 0
   const silhouetteArea = regionArea(silhouette)
   for (const [i, band] of bands.entries()) {

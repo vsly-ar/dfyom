@@ -36,7 +36,7 @@ To start from a model, choose File › Import… or **Import model…** with no 
 
 ## Recreate operations
 
-**Recreate operations…** reads a model from both faces and suggests the 2.5D operations that cut it, in cut order: outline profiles, openings, pockets, steps, holes, edge chamfers and facings, each with its face, depth and smallest inside radius. Check the ones to add. A suggestion that would cut into the model itself starts unchecked, with the volume it would take under **Overcut**: a slope or a cone is read as a straight wall, for example. Sloped walls, undercuts, [[round-over|round-overs]] and [[notch|notches]] are listed as findings to cut another way.
+**Recreate operations…** reads a model from both faces and suggests the 2.5D operations that cut it, in cut order: outline profiles, openings, pockets, steps, slopes, holes, edge chamfers and facings, each with its face, depth and smallest inside radius. Check the ones to add. A suggestion that would cut into the model itself starts unchecked, with the volume it would take under **Overcut**: a cone is read as a straight wall, for example. A slope is a flat face that falls straight towards an edge of the stock: it comes with its [[face-target#planes|plane]] as a pocket with a sloped floor. Slopes at another angle, walls over 80°, undercuts, [[round-over|round-overs]] and [[notch|notches]] are listed as findings to cut another way.
 
 ## The import report
 

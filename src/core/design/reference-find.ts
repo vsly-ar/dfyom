@@ -18,6 +18,8 @@ import {
   DIRECTIONS,
   localStock,
   faceFrame,
+  faceToFace,
+  oppositeDirection,
   STOCK_FACE,
   type Direction,
   type StockSize,
@@ -37,6 +39,7 @@ import {
   referenceHoles,
   referenceLevels,
   referenceOvercuts,
+  referencePlanes,
   referenceSlabs,
   referenceSection,
   type CompareInput,
@@ -45,9 +48,10 @@ import {
 import type { CompareRaw, ReferenceMap } from './reference-compare'
 import type { LoadedPart } from './load'
 import type { HoleOptions, MeshHoles } from './mesh-holes'
-import type { LevelOptions, MeshLevels } from './mesh-levels'
+import type { LevelOptions, MeshLevel, MeshLevels } from './mesh-levels'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { fieldContext } from './operation'
+import type { MeshPlane, PlaneOptions } from './mesh-planes'
 import type { MeshSlab } from './mesh-slabs'
 import type { Overcuts, SuggestedCut } from './reference-overcut'
 import { ghostMatrix, placedBox, sectionMatrix, type Placement } from './reference'
@@ -58,10 +62,26 @@ import {
   type FittedLoop,
   type SectionFitOptions,
 } from './reference-section'
-import { breakpoints, readBands, referenceShapes, Regions } from './reference-voids'
+import {
+  bodySlopes,
+  FilledBody,
+  slopeCut,
+  slopeStart,
+  type BodySlope,
+  type SlopeSides,
+} from './reference-slopes'
+import {
+  breakpoints,
+  LEVEL_MERGE,
+  readBands,
+  referenceShapes,
+  Regions,
+  silhouetteOf,
+  type Band,
+} from './reference-voids'
 import { requirePort } from './shape'
 import { SurfaceTable } from './surfaces'
-import { partFaceFrame } from './workpiece'
+import { partFaceFrame, partFaceShift } from './workpiece'
 
 /** Opposite stock face of each direction. */
 const OPPOSITE: Readonly<Record<Direction, Direction>> = {
@@ -280,6 +300,36 @@ export async function referenceLevelsOf(
   return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id })) : r
 }
 
+/**
+ * Kept answers of `referencePlanesOf`: recreating a model reads the same faces for every shape
+ * it makes. By the asset (named by its content), the face and the options; the oldest leave.
+ */
+const planesKept = new Map<string, readonly MeshPlane[]>()
+const PLANES_KEPT = 8
+
+/** The flat tilted faces seen from a view's face, or the one a triangle lies in (DIR8). */
+export async function referencePlanesOf(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  options: PlaneOptions,
+  where: string,
+): AsyncAppResult<readonly MeshPlane[]> {
+  const path = assetPath(ctx, view.ref, where)
+  if (path.isErr()) return path
+  const key = JSON.stringify([view.ref.asset.sha256, view.matrix, options])
+  const kept = planesKept.get(key)
+  if (kept !== undefined) return Ok(kept)
+  const r = await ctx.services.workers.run(
+    referencePlanes,
+    { path: path.unwrap(), triangles: view.ref.asset.triangles, matrix: view.matrix, options },
+    { signal: new AbortController().signal, progress: NO_PROGRESS },
+  )
+  if (r.isErr()) return Err(r.unwrapErr().withContext(where, { referenceId: view.ref.id }))
+  if (planesKept.size >= PLANES_KEPT) planesKept.delete(planesKept.keys().next().value!)
+  planesKept.set(key, r.unwrap())
+  return r
+}
+
 /** The body's volume above each depth below the face, and its section area there (DF1377). */
 export async function referenceSlabsOf(
   ctx: Pick<QueryContext, 'services'>,
@@ -341,39 +391,164 @@ export function bodyDepths(
 export const BAND_LEVELS = { limit: 64, sides: 'both' } as const
 /** Voids smaller than this are no pocket of their own (mm²). */
 export const VOID_MIN_AREA = 1
+/** Slopes recognition cuts per side (largest win). */
+const SLOPE_LIMIT = 64
+
+/** A body read for its 2.5D shapes: its levels, its slopes, and itself with those filled. */
+export interface ReadBody {
+  readonly levels: readonly MeshLevel[]
+  readonly depths: { readonly top: number; readonly bottom: number }
+  readonly opposite: ReferenceView
+  /** Face-frame point in the opposite face's frame (a mirror). */
+  readonly toOpposite: (p: Vec2) => Vec2
+  readonly sides: SlopeSides
+  readonly slopes: readonly BodySlope[]
+  readonly filled: FilledBody
+}
+
+/** What `find operations` and `shape.import from` both start from (import.md#slopes). */
+export async function readBody(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  placement: Placement,
+  l: LoadedPart,
+  rg: Regions,
+  fit: SectionFitOptions,
+  minArea: number,
+  where: string,
+): AsyncAppResult<ReadBody> {
+  const stock: StockSize = {
+    length: l.stock.length.canonical,
+    width: l.stock.width.canonical,
+    thickness: l.stock.thickness.canonical,
+  }
+  const levels = await referenceLevelsOf(ctx, view, { minArea, ...BAND_LEVELS }, where)
+  if (levels.isErr()) return levels
+  // DF912: both faces in the part frame's face frames (no shift without a frame)
+  const other = oppositeDirection(view.direction)
+  const [su, sv] = partFaceShift(l, view.direction)
+  const [ou, ov] = partFaceShift(l, other)
+  const opposite = referenceView(view.ref, placement, stock, other, undefined, [ou, ov])
+  const mapped = (from: Direction, to: Direction, s: Vec2, o: Vec2) => {
+    const { m, t } = faceToFace(from, to, stock)
+    return (q: Vec2): Vec2 => {
+      const p = [q[0] + s[0], q[1] + s[1]] as const
+      return [
+        m[0][0] * p[0] + m[0][1] * p[1] + t[0] - o[0],
+        m[1][0] * p[0] + m[1][1] * p[1] + t[1] - o[1],
+      ]
+    }
+  }
+  const depths = bodyDepths(view, placement, stock)
+  const options: PlaneOptions = { minArea, limit: SLOPE_LIMIT, fit }
+  const near = await referencePlanesOf(ctx, view, options, where)
+  if (near.isErr()) return near
+  const far = await referencePlanesOf(ctx, opposite, options, where)
+  if (far.isErr()) return far
+  const face = localStock(view.direction, stock)
+  const back = localStock(other, stock)
+  const sides: SlopeSides = {
+    face: { planes: near.unwrap(), top: depths.top, face, shift: [su, sv] },
+    opposite: {
+      planes: far.unwrap(),
+      top: view.extent - depths.bottom,
+      face: back,
+      shift: [ou, ov],
+    },
+  }
+  const slopes: BodySlope[] = []
+  for (const x of bodySlopes(rg, sides, levels.unwrap().levels)) {
+    const own = x.side === 'face' ? view : opposite
+    const start = await slopeStart(rg, x, levels.unwrap().levels, (d) =>
+      fittedSection(ctx, own, d, fit, where),
+    )
+    if (start.isErr()) return Err(start.unwrapErr())
+    slopes.push({ ...x, start: start.unwrap() })
+  }
+  const filled = new FilledBody(
+    rg,
+    slopes,
+    mapped(other, view.direction, [ou, ov], [su, sv]),
+    view.extent,
+  )
+  return rg.done(
+    {
+      levels: levels.unwrap().levels,
+      depths,
+      opposite,
+      toOpposite: mapped(view.direction, other, [su, sv], [ou, ov]),
+      sides,
+      slopes,
+      filled,
+    },
+    where,
+  )
+}
+
+/** The bands of a read body, its slopes filled. */
+const bandsOf = (
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  body: ReadBody,
+  rg: Regions,
+  fit: SectionFitOptions,
+  where: string,
+): AsyncAppResult<Band[]> =>
+  readBands(
+    breakpoints(body.depths, body.levels),
+    rg,
+    async (d) => {
+      const s = await fittedSection(ctx, view, d, fit, where)
+      return s.isErr() ? s : Ok(body.filled.loops(s.unwrap(), d))
+    },
+    where,
+  )
+
+/** The shape of the slope of the view's face that `depth` lies in, per slope there. */
+function slopeShapes(rg: Regions, body: ReadBody, bands: readonly Band[], depth: number) {
+  const silhouette = silhouetteOf(rg, bands)
+  return body.slopes
+    .filter((s) => s.side === 'face' && depth >= s.top - LEVEL_MERGE && depth <= s.bottom)
+    .map((s) => ({
+      bounds: s.bounds,
+      region: slopeCut(
+        rg,
+        silhouette,
+        s,
+        body.filled.solidAt(s, bands, body.toOpposite),
+        body.sides.face,
+      ).shape,
+    }))
+}
 
 /**
- * The shapes `from.loops: 'void' | 'outline'` names at `depth` below the view's face
- * (`referenceShapes`, docs/modes/import.md#voids-and-steps-open-at-the-outline).
+ * The shapes `from.loops: 'void' | 'outline' | 'slope'` names at `depth` below the view's face
+ * (`referenceShapes`, docs/modes/import.md#voids-and-steps-open-at-the-outline, #slopes).
  */
 export async function referenceShapesOf(
   ctx: Pick<QueryContext, 'services'>,
   view: ReferenceView,
   placement: Placement,
-  stock: StockSize,
-  which: 'void' | 'outline',
+  l: LoadedPart,
+  which: 'void' | 'outline' | 'slope',
   depth: number,
   fit: SectionFitOptions,
   where: string,
 ): AsyncAppResult<ReturnType<typeof referenceShapes>> {
   const port = requirePort(ctx.services.region2d, where)
   if (port.isErr()) return port
-  const levels = await referenceLevelsOf(
-    ctx,
-    view,
-    { minArea: VOID_MIN_AREA, ...BAND_LEVELS },
-    where,
-  )
-  if (levels.isErr()) return levels
   const rg = new Regions(port.unwrap(), fit.tolerance)
-  const bands = await readBands(
-    breakpoints(bodyDepths(view, placement, stock), levels.unwrap().levels),
-    rg,
-    (d) => fittedSection(ctx, view, d, fit, where),
+  const read = await readBody(ctx, view, placement, l, rg, fit, VOID_MIN_AREA, where)
+  if (read.isErr()) return read
+  const body = read.unwrap()
+  const bands = await bandsOf(ctx, view, body, rg, fit, where)
+  if (bands.isErr()) return Err(bands.unwrapErr())
+  return rg.done(
+    which === 'slope'
+      ? slopeShapes(rg, body, bands.unwrap(), depth)
+      : referenceShapes(rg, bands.unwrap(), which, depth, VOID_MIN_AREA),
     where,
   )
-  if (bands.isErr()) return Err(bands.unwrapErr())
-  return rg.done(referenceShapes(rg, bands.unwrap(), which, depth, VOID_MIN_AREA), where)
 }
 
 /** The holes seen from the face (DF60 P3), largest diameters first. */
