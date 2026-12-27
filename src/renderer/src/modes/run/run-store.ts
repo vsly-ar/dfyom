@@ -708,9 +708,10 @@ export interface SettingsProposal {
 export interface DockReveal {
   /**
    * RL2: also the Simulation tab, the first time a simulation shows in a window; DF1481: also
-   * Machine settings, where the library's values are written.
+   * Machine settings, where the library's values are written; DF1477: also Probing, for the keys of
+   * Set X/Y zero and Check alignment.
    */
-  readonly tab: 'gcode' | 'simulation' | 'machineSettings'
+  readonly tab: 'gcode' | 'simulation' | 'machineSettings' | 'probing'
   readonly seq: number
 }
 
@@ -1420,6 +1421,8 @@ export interface RunState {
    * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
    */
   revealSimulationTab(): void
+  /** DF1477: shows the dock's Probing tab. */
+  showProbing(): void
   /**
    * DF341: the simulation banner's findings chip: the dock shows the Simulation tab (selects it,
    * expands a collapsed dock) and its Findings list (docs/modes/run-simulation.md#findings-on-screen-df341).
@@ -2953,6 +2956,8 @@ export function createRunStore(
         zeroSet(await call('run.workZero.set', { axes: ['x', 'y', 'z'], values }), ['x', 'y'])
       },
       setXyZeroOpen: (xyZeroOpen) => set({ xyZeroOpen }),
+      showProbing: () =>
+        set((s) => ({ dockReveal: { tab: 'probing', seq: (s.dockReveal?.seq ?? 0) + 1 } })),
       revealSimulationTab: () =>
         set((s) =>
           s.simulationTabShown

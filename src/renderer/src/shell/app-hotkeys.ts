@@ -11,7 +11,10 @@
 //   the plate (DF168) and takes the touch with it, so a second press does nothing.
 // - A key without Ctrl/Cmd (the Alt keys) does nothing while typing in a field.
 // - Behind a modal dialog only Stop, Jog (the dialog's jog pad, else the overlay on top) and Probe
-//   Z (the dialog's own Probe Z) act; Start's key is then the dialog's primary key.
+//   Z (the dialog's own Probe Z) act; Start's key is then the dialog's primary key. DF1477: the jog
+//   step keys too, on the dialog's own jog pad.
+// - DF1477: the keys for a small keyboard at the machine move nothing: three open a dialog, the jog
+//   step counts for the next jog only, and the feed override's key only slows down.
 // Doc: docs/conventions/ui.md#app-hotkeys-df677
 import { useMemo } from 'react'
 import {
@@ -46,15 +49,18 @@ export function useHotkeyChords(): Readonly<Record<HotkeyId, Chord>> {
   return useMemo(() => hotkeyChords(stored), [stored])
 }
 
+/** A button's hotkey: what `useHotkey` gives, for a component that gets it as a prop. */
+export interface HotkeyMarks {
+  readonly shortcut: string
+  readonly aria: string
+  readonly attrs: { readonly 'data-hotkey': HotkeyId; readonly 'aria-keyshortcuts': string }
+}
+
 /**
  * An action's key for its button: `shortcut` for the tooltip, `aria` for `aria-keyshortcuts` and
  * the `data-hotkey` mark the key handler finds the button by.
  */
-export function useHotkey(id: HotkeyId): {
-  readonly shortcut: string
-  readonly aria: string
-  readonly attrs: { readonly 'data-hotkey': HotkeyId; readonly 'aria-keyshortcuts': string }
-} {
+export function useHotkey(id: HotkeyId): HotkeyMarks {
   const chord = useHotkeyChords()[id]
   const aria = chordAria(chord, IS_MAC)
   return {
@@ -89,10 +95,13 @@ function overlay(): HTMLElement | null {
  * inspector, dock) in document order; never one inside a modal dialog.
  */
 export function findHotkeyButton(id: HotkeyId): HTMLButtonElement | undefined {
-  const selector = `button[${HOTKEY_ATTR}="${id}"]`
-  const inOverlay = overlay()?.querySelector<HTMLButtonElement>(selector)
+  return findOutsideDialogs<HTMLButtonElement>(`button[${HOTKEY_ATTR}="${id}"]`)
+}
+
+function findOutsideDialogs<T extends HTMLElement>(selector: string): T | undefined {
+  const inOverlay = overlay()?.querySelector<T>(selector)
   if (inOverlay != null) return inOverlay
-  return [...document.querySelectorAll<HTMLButtonElement>(selector)].find(
+  return [...document.querySelectorAll<T>(selector)].find(
     (b) =>
       b.closest(`[${MODAL_ATTR}], [role="alertdialog"], [${JOG_OVERLAY_ATTR}]`) === null &&
       // a tooltip copy or a hidden template never counts
@@ -152,16 +161,42 @@ export function stopFromKey(ctx: HotkeyContext): void {
   void run.stop()
 }
 
+/**
+ * DF1477: Jog step smaller, Jog step larger: presses the neighbour of the chosen step, in the jog
+ * overlay, else in the open dialog's jog pad, else in the navigator's, and names the new step (the
+ * keyboard may be far from the screen). False: no jog pad is shown.
+ */
+function stepAction(ctx: HotkeyContext, id: 'jogStepDown' | 'jogStepUp'): boolean {
+  const within = overlay() ?? topModal()
+  const steps =
+    within === undefined
+      ? findOutsideDialogs<HTMLElement>('[data-jog-steps]')
+      : within.querySelector<HTMLElement>('[data-jog-steps]')
+  if (steps == null) return false
+  const button = steps.querySelector<HTMLButtonElement>(`button[${HOTKEY_ATTR}="${id}"]`)
+  if (button === null) {
+    notify(ctx, id, m.stepEnd[id])
+    return true
+  }
+  const name = button.getAttribute('aria-label') ?? ''
+  button.click()
+  notify(ctx, id, name)
+  return true
+}
+
 /** Frames to wait for a button after showing its panel (the inspector, the jog overlay). */
 const SHOW_WAIT_FRAMES = 10
 
 /**
- * A Run action's key (Start, Go to work zero, Probe Z, Home): behind a modal dialog only Probe Z
- * acts (presses the dialog's own Probe Z, or says what it waits for; DF980); else its button is pressed. Start with the inspector
- * collapsed shows it first; Go to work zero and Probe Z not shown anywhere open the jog overlay,
- * which has both.
+ * A Run action's key: behind a modal dialog only Probe Z acts (presses the dialog's own Probe Z, or
+ * says what it waits for; DF980) and the jog step keys (its jog pad's); else its button is pressed.
+ * Where the button is not shown, its panel is shown first: the inspector (Start, Set work position,
+ * Feed −10 %), the dock's Probing tab (Set X/Y zero, Check alignment), the jog overlay (Go to work
+ * zero, Probe Z, the jog steps).
  */
 export function runAction(ctx: HotkeyContext, id: HotkeyId): void {
+  const isStep = id === 'jogStepDown' || id === 'jogStepUp'
+  if (isStep && stepAction(ctx, id)) return
   const top = topModal()
   if (top !== undefined) {
     if (id !== 'probeZ') return
@@ -171,13 +206,15 @@ export function runAction(ctx: HotkeyContext, id: HotkeyId): void {
   }
   const button = findHotkeyButton(id)
   if (button !== undefined) return press(ctx, id, button)
-  // not shown: Start's inspector is collapsed (it is shown); Go to work zero and Probe Z are in
-  // the jog overlay (it opens); Home's navigator button is always there
-  if (id === 'start') ctx.ui.getState().showInspector()
-  else if (id === 'goToZero' || id === 'probeZ') ctx.ui.getState().setJogOverlayOpen(true)
+  // (Home's navigator button is always there)
+  if (id === 'start' || id === 'workPosition' || id === 'feedDown')
+    ctx.ui.getState().showInspector()
+  else if (id === 'xyZero' || id === 'checkAlign') ctx.run.getState().showProbing()
+  else if (isStep || id === 'goToZero' || id === 'probeZ') ctx.ui.getState().setJogOverlayOpen(true)
   else return notify(ctx, id, m.notShown)
   let frames = 0
   const retry = () => {
+    if (isStep && stepAction(ctx, id)) return
     const shown = findHotkeyButton(id)
     if (shown !== undefined) return press(ctx, id, shown)
     if (++frames < SHOW_WAIT_FRAMES) return void requestAnimationFrame(retry)

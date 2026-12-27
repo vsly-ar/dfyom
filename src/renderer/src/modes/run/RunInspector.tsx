@@ -346,6 +346,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
   const [workPosition, setWorkPosition] = useState(false)
+  // DF1477
+  const workPositionKey = useHotkey('workPosition')
+  const feedDownKey = useHotkey('feedDown')
 
   return (
     <>
@@ -384,6 +387,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             gate: gates.workZero,
             onZero: (axis) => void a.setWorkZero([axis]),
             onSet: () => setWorkPosition(true),
+            setKey: workPositionKey,
           }}
           goTo={{ gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo }}
           goZero={{
@@ -629,7 +633,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         )}
 
         {isConnected(status) ? (
-          <LiveOverrides onChange={(c) => a.override(c)} machine={overrideMachine} units={units} />
+          <LiveOverrides
+            onChange={(c) => a.override(c)}
+            machine={overrideMachine}
+            units={units}
+            feedDownKey={feedDownKey}
+          />
         ) : null}
 
         {/* DF228 RL8: v0.5 RV2's Machine settings is the dock's last tab (RunDock) */}

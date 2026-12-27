@@ -19,6 +19,7 @@ import { useId } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
+import type { HotkeyMarks } from '../../shell/app-hotkeys'
 import { Info, StatusChip, Tooltip } from '../../ui'
 import { formatFeed, formatLength, isConnected, positionKnown } from './machine-state'
 import type { Axis, GoToRequest } from './run-store'
@@ -53,6 +54,8 @@ export function Dro({
     onZero: (axis: Axis) => void
     /** DF1476: the Work heading opens Set work position. */
     onSet?: (() => void) | undefined
+    /** DF1477: Set work position's hotkey. */
+    setKey?: HotkeyMarks | undefined
   }
   /** DF128: the coordinates as Go to buttons: why they cannot open it now, and the action. */
   goTo?: { gate: string | null; onGoTo: (request: GoToRequest) => void }
@@ -115,7 +118,11 @@ export function Dro({
               {zero?.onSet === undefined ? (
                 m.work
               ) : (
-                <Tooltip content={m.setWork} line={runMessages.controlTips.setWork}>
+                <Tooltip
+                  content={m.setWork}
+                  line={runMessages.controlTips.setWork}
+                  {...(zero.setKey === undefined ? {} : { shortcut: zero.setKey.shortcut })}
+                >
                   <button
                     type="button"
                     className={styles['droHead']}
@@ -123,6 +130,7 @@ export function Dro({
                     disabled={zeroDisabled}
                     {...(zeroDisabled ? { 'aria-describedby': whyId } : {})}
                     onClick={zero.onSet}
+                    {...zero.setKey?.attrs}
                   >
                     {m.work}
                   </button>
