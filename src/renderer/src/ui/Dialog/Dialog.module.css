@@ -65,14 +65,12 @@
 }
 
 /* DF392: the description and the body, between the title and the footer: the one part that scrolls,
-   with a thin themed bar (the classic bar was light in dark, UI audit #16) */
+   (its bar: base.css) */
 .content > .scroll {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-control) transparent;
 }
 
 /* DF990: the title row moves the dialog (movable.ts) */

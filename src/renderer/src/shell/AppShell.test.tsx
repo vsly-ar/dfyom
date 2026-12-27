@@ -82,6 +82,23 @@ describe('AppShell', () => {
     })
   })
 
+  it('keeps the scroll bar’s place in Design’s and Plan’s side panels (UI1)', async () => {
+    const { user } = renderShell()
+    const box = () => screen.getByRole('navigation', { name: 'Navigator' }).parentElement
+    expect(box()).toHaveClass('sideScroll')
+    expect(cssRule('src/renderer/src/shell/AppShell.module.css', '.sideScroll')).toEqual({
+      overflow: 'hidden auto !important',
+      'scrollbar-gutter': 'stable',
+    })
+    // Run's panel scrolls inside and keeps the place itself: not twice
+    await user.click(screen.getByRole('radio', { name: 'Run' }))
+    await waitFor(() => expect(box()).not.toHaveClass('sideScroll'))
+    expect(cssRule('src/renderer/src/ui/base.css', '*')).toEqual({
+      'scrollbar-width': 'thin',
+      'scrollbar-color': 'var(--border-control) transparent',
+    })
+  })
+
   it('switches modes by the switcher and by Ctrl/Cmd+1/2/3, not while typing', async () => {
     const { user } = renderShell()
     const mode = (name: string) => screen.getByRole('radio', { name })

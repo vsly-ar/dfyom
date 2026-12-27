@@ -120,6 +120,14 @@
   background: var(--bg-app);
 }
 
+/* UI1: Design's and Plan's panels scroll here (Run's in its own `.panel`): the bar's place is kept,
+   so the content does not narrow when it starts to scroll, and never moves sideways. The panel
+   library sets `overflow: auto` inline */
+.sideScroll {
+  overflow: hidden auto !important;
+  scrollbar-gutter: stable;
+}
+
 .side {
   display: flex;
   flex-direction: column;

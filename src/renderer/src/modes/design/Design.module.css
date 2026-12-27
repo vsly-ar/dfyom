@@ -1049,7 +1049,8 @@
      instead of running past the panel's edge (was `width: min(26rem, 80vw)`) */
   min-width: 0;
   max-height: 50vh;
-  overflow: auto;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
 }
 
 .srOnly {

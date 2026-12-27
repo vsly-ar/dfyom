@@ -370,6 +370,8 @@ Code: `useSwitchMode` (`modes/design-plan-link.tsx`). Tests: `PlanCopy.test.tsx`
 
 ### Panels and inspectors
 
+- **Scroll bars** (UI1, 2026-12-27): thin and in the theme's colours everywhere, set once in `ui/base.css`. Every side panel keeps the bar's place (`scrollbar-gutter: stable`: `.sideScroll` in Design and Plan, `.panel` in Run), so its content does not narrow when it starts to scroll. Side panels and warning lists scroll down only: long words wrap.
+
 Group headers, accordions, tabs, field order and the per-inspector target layouts (DF110): [inspector-layout.md](inspector-layout.md#inspector-structure-df110). Every inspector and library form group is the one `InspectorGroup` (`ui/InspectorGroup`, with `collapsible` and `InspectorGroup.More`); no screen draws its own group heading ([S2 notes](inspector-layout.md#s2-implementation-notes)).
 
 - **Inspector header** (D45): the item's name only, as the panel title ("Chamfer 1", never "Chamfer 1 chamfer1"). The id stays available to agents and assistive tech without being shown: it is the heading's tooltip ("Id: chamfer1") and its `data-item-id`; `PanelHeader`'s `itemId` prop does both. A count or position ("3 operations", "2 of 3") may still be the header's meta.

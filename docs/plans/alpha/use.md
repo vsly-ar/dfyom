@@ -427,6 +427,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no (DF392 fixed dialogs
 Panels narrow by 15 px when they start to scroll, and warning lists also scroll sideways.
 Direction: one thin themed scroll bar, reserved space in every side panel.
 Source: 15.
+Done 2026-12-27 ([ui.md](../../conventions/ui.md#panels-and-inspectors)).
 
 ### QL5 · The simulation panel covers the cut at 1280×800
 

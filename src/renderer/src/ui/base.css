@@ -6,6 +6,13 @@
   box-sizing: border-box;
 }
 
+/* UI1: every scroll bar thin and in the theme (Linux and a mouse on macOS show classic ones);
+   the colour is inherited, the width is not */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+
 html,
 body {
   margin: 0;

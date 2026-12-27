@@ -172,6 +172,9 @@ export function AppShell(): React.JSX.Element {
     // only when the width class changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide])
+  // UI1: Run's panels scroll inside themselves (`Run.module.css` `.panel`)
+  const ownScroll = panelMode === 'run'
+  const sideClass = `${styles['sidePanel']}${ownScroll ? '' : ` ${styles['sideScroll']}`}`
   const slide = (side: 'navigator' | 'inspector') => ({
     'data-side': side,
     ...(phase === null ? {} : { 'data-phase': phase }),
@@ -351,7 +354,7 @@ export function AppShell(): React.JSX.Element {
               fixedOnResize
               panelRef={navigator}
               onCollapsedChange={(c) => setNavOpen(!c)}
-              className={styles['sidePanel']}
+              className={sideClass}
             >
               <nav
                 aria-label={m.regions.navigator}
@@ -387,7 +390,7 @@ export function AppShell(): React.JSX.Element {
                   fixedOnResize
                   panelRef={inspector}
                   onCollapsedChange={(c) => setInspectorOpen(!c)}
-                  className={styles['sidePanel']}
+                  className={sideClass}
                 >
                   <aside
                     ref={fitLabels}
@@ -407,7 +410,11 @@ export function AppShell(): React.JSX.Element {
             <aside
               ref={overlayRef}
               aria-label={m.regions.inspector}
-              className={[styles['side'], styles['overlay']].join(' ')}
+              className={[
+                styles['side'],
+                styles['overlay'],
+                ownScroll ? '' : styles['sideScroll'],
+              ].join(' ')}
               {...region}
               {...slide('inspector')}
             >
