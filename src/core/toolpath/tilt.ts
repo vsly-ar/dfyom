@@ -54,6 +54,7 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
     ]
   }
   if (op.kind === 'line') return lineBox(op)
+  if (op.kind === 'surfaceFinish') return op.shape === undefined ? undefined : shapeBox(op.shape)
   // DF407: a profile's shape grown by its slot on every side (its cut stays inside)
   if (op.kind === 'profile') {
     const b = shapeBox(op.shape)
@@ -253,6 +254,22 @@ export function tiltedTargets(
           onZ: rest.onZ - lift,
         })
         break
+      case 'surfaceFinish': {
+        // DF1359: spots on the plane (faced first) or on a floor in it
+        const placed = <S extends { readonly center: Vec2 }>(shape: S): S => ({
+          ...shape,
+          center: [shape.center[0] - shift[0], shape.center[1] - shift[1]],
+        })
+        out.push({
+          ...rest,
+          ...(rest.shape === undefined ? {} : { shape: placed(rest.shape) }),
+          ...(rest.floor === undefined
+            ? {}
+            : { floor: { ...rest.floor, shape: placed(rest.floor.shape) } }),
+          onZ: rest.onZ - lift,
+        })
+        break
+      }
       default:
         return fail('internal.unexpected', `a ${op.kind} cannot stand on a plane`, {
           where: WHERE,

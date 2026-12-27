@@ -10,7 +10,7 @@ import { Field, motions, rect, SHEET, skinSheet, type SkinSheet } from './skin.f
 const DEPTH = 0.05
 
 const add = (s: SkinSheet, kind: string, args: object) =>
-  s.run(`design.${kind}.add`, { partId: s.partId, ...args })
+  s.run(`design.${kind}.${kind === 'plane' ? 'set' : 'add'}`, { partId: s.partId, ...args })
 const stored = (s: SkinSheet) => s.plan(s.planId).setups.flatMap((v) => v.operations)
 const passes = (s: SkinSheet) => s.plan(s.planId).setups.flatMap((v) => v.passes)
 const finishPass = (s: SkinSheet) => passes(s).find((p) => p.type === 'perlee')!
@@ -154,6 +154,26 @@ describe('a surface finish in the plan', () => {
       expect(Math.max(...far)).toBeLessThanOrEqual(20 + 0.02)
       expect(Math.max(...far)).toBeGreaterThan(19)
     }
+  })
+
+  it('lies on a user plane where the design puts it', async () => {
+    const s = await skinSheet({
+      stock: { length: '60 mm', width: '40 mm', thickness: '20 mm' },
+    })
+    await add(s, 'plane', { hinge: 'vMin', angle: '10°' })
+    await add(s, 'facing', { on: 'plane1', depth: '0' })
+    await add(s, 'surfaceFinish', {
+      on: 'plane1',
+      shape: { kind: 'circle', center: ['30 mm', '20 mm'], diameter: '30 mm' },
+    })
+    await s.planIt()
+    const R = diameter(s) / 2
+    // the setup's zero is its stock corner, the plane's origin
+    const far = (await spots(s)).flatMap((m) =>
+      m.points.map((p) => Math.hypot(p[0] - 30, p[1] - 20) + R),
+    )
+    expect(Math.max(...far)).toBeLessThanOrEqual(15 + 0.02)
+    expect(Math.max(...far)).toBeGreaterThan(14)
   })
 
   it('keeps clear of a clamp by the tool’s whole width and the margin', async () => {
