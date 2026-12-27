@@ -136,6 +136,16 @@ function ItemBody<V extends string>({
   return o.icon === undefined ? body : <span className={styles['optionText']}>{body}</span>
 }
 
+/**
+ * DF1537: Radix gives the focus back to the control in a timer after the list has closed. A field
+ * taken up in between keeps it: else the next Enter there opened the list again. (A dialog's own
+ * frame, which takes the focus when the list goes, is no field: `tabIndex` −1, as the body's.)
+ */
+function keepMovedFocus(e: Event): void {
+  if (document.activeElement instanceof HTMLElement && document.activeElement.tabIndex >= 0)
+    e.preventDefault()
+}
+
 export function Select<V extends string>({
   options,
   value,
@@ -191,7 +201,12 @@ export function Select<V extends string>({
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
       <RadixSelect.Portal container={container}>
-        <RadixSelect.Content className={styles['content']} position="popper" sideOffset={4}>
+        <RadixSelect.Content
+          className={styles['content']}
+          position="popper"
+          sideOffset={4}
+          onCloseAutoFocus={keepMovedFocus}
+        >
           <RadixSelect.Viewport className={styles['viewport']}>
             {groupOptions(mounted).map((g, i) =>
               g.group === undefined && i === 0 ? (
