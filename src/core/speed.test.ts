@@ -125,9 +125,8 @@ describe('speed', { timeout: 120_000 }, () => {
     expect(times).toBeLessThan(3 * more) // 0.9–1 × more
   })
 
-  // PF1 (docs/plans/alpha/performance.md): every cell at a wall is measured against every edge of
-  // the pattern. Whoever fixes it drops `.fails`.
-  it.fails('the check for standing material grows with the pattern', async () => {
+  // PF1: every cell at a wall was measured against every edge of the pattern
+  it('the check for standing material grows with the pattern', async () => {
     const check = (n: number) => {
       const pitch = 8
       const size = n * pitch
@@ -166,9 +165,9 @@ describe('speed', { timeout: 120_000 }, () => {
       }
       return () => expect(standingMaterial(field, endMill(3), floor, true)).toBeUndefined()
     }
-    const times = await timesAsLong(check(20), check(10))
-    log('standing material ×4', times)
-    expect(times).toBeLessThan(2 * 4)
+    const times = await timesAsLong(check(30), check(10))
+    log('standing material ×9', times)
+    expect(times).toBeLessThan(3 * 9) // 9–17; ×75 with every cell against every edge
   })
 
   it('the toolpath of a pocket with 200 corners', async () => {

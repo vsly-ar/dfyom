@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { fail, Ok, type AsyncAppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import type { Services } from '../commands/context'
+import type { QueryContext, Services } from '../commands/context'
 import { createDispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
@@ -13,8 +13,10 @@ import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { SingleRequest as GeneratorRequest } from '../toolpath/request'
+import type { PlanWarning } from '../plan/checks'
 import type { TravelFit } from './export'
 import { HOME_FIRST_TEXT } from './grbl/post'
+import { openWarnings, type OpenWarnings } from './open-warnings'
 import {
   exportPlan,
   programGenerator,
@@ -75,6 +77,7 @@ type Result = Omit<PlanExport, 'program' | 'lines' | 'text'> & {
   softLimitNote?: string
   homingNote?: string
   travelFit: TravelFit[]
+  planWarnings?: OpenWarnings
 }
 
 async function setup(
@@ -226,6 +229,71 @@ describe('plan.export', () => {
     // a plausible desktop machine: enough headroom and reach, nothing to say
     const ok = await setup({ machineExtra: { noseToTable: '120', spoilboardThickness: '5' } })
     expect(rules((expectOk(await ok.exportCmd()) as Result).warnings)).toEqual([])
+  })
+
+  it('Plan says a depth past the Z travel and a move above an axis’ rate before the export (UXP2)', async () => {
+    const t = await setup({
+      machineExtra: {
+        // the tip never comes near the stock
+        noseToTable: '300',
+        spoilboardThickness: '5',
+        maxFeedRate: { x: '5000', y: '5000', z: '100' },
+      },
+    })
+    const RULES = ['zReach', 'maxFeedRate']
+    const seen = (ws: readonly { rule: string; params: object }[]) =>
+      ws.filter((w) => RULES.includes(w.rule) && !('plungeRate' in w.params))
+    const listed = () =>
+      seen(
+        (
+          expectOk(t.d.query('plan.warning.list', { planId: t.planId }, ui)).value as {
+            warnings: { rule: string; params: object }[]
+          }
+        ).warnings,
+      )
+    expect(listed()).toEqual([])
+    await t.generate()
+    const before = listed()
+    expect(before.filter((w) => w.rule === 'zReach')).toMatchObject([
+      { rule: 'zReach', params: { setupId: t.s.plan(t.planId).setups[0]!.id } },
+    ])
+    const exported = seen((expectOk(await t.exportCmd()) as Result).warnings)
+    const reach = (ws: typeof before) => ws.filter((w) => w.rule === 'zReach').map((w) => w.params)
+    expect(reach(before)).toEqual(reach(exported))
+  })
+
+  it('counts the plan’s open warnings its own list leaves out (SF5, AI10)', async () => {
+    const t = await setup()
+    const setupId = t.s.plan(t.planId).setups[0]!.id
+    // a feed far under what the tool needs: it rubs
+    expectOk(
+      await t.d.dispatch(
+        'plan.operation.update',
+        {
+          planId: t.planId,
+          planOperationId: t.order[0]!,
+          passes: [{ feeds: { overrides: { feedRate: '20' } } }],
+        },
+        ui,
+      ),
+    )
+    type Listed = { warnings: PlanWarning[] }
+    const r = expectOk(await t.exportCmd()) as Result
+    const list = () =>
+      (
+        expectOk(t.d.query('plan.warning.list', { planId: t.planId }, ui)).value as Listed
+      ).warnings.filter((w) => w.severity !== 'info')
+    const key = (w: PlanWarning) => `${w.code}:${w.rule}`
+    const own = new Set(r.warnings.map(key))
+    const others = list().filter((w) => !own.has(key(w)))
+    // what the list has and the export used to keep to itself
+    expect(others.length).toBeGreaterThan(0)
+    const open = r.planWarnings!
+    expect(open.count).toBe(Object.values(open.rules).reduce((a, b) => a + b, 0))
+    for (const w of others) expect(open.rules).toHaveProperty([key(w)])
+    // said by the program: not counted again
+    const ctx = { source: ui, services: { toolpaths: t.cache } } as unknown as QueryContext
+    expect(openWarnings(t.d.doc, t.planId, setupId, ctx, list())).toEqual({ count: 0, rules: {} })
   })
 
   it('uses cached toolpaths and regenerates only stale ones', async () => {

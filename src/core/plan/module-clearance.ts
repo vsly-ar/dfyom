@@ -149,6 +149,8 @@ export function moduleClampHits(
 // ── Findings ──────────────────────────────────────────────────────────────────────────────
 
 const mm = (v: number): string => String(Math.round(v * 100) / 100 || 0)
+/** A known collision; against a tilted setup's box it is only a guess. */
+const blocks = (h: ModuleHit): boolean => h.inside && h.box !== true
 const round = (v: number) => Math.round(v * 1000) / 1000 || 0
 
 /**
@@ -208,8 +210,19 @@ export function moduleFindings(
       },
     ]
   }
+  // SF7: one finding per setup and rule, of its worst operation; the others are named in it
+  const finding = (hits: readonly (ModuleHit & { itemIds?: readonly string[] })[]) => {
+    const known = hits
+      .filter((h) => program.some((e) => e.input.planOperationId === h.planOperationId))
+      .toSorted((a, b) => Number(blocks(b)) - Number(blocks(a)) || b.lift - a.lift)
+    return known.slice(0, 1).flatMap((h) => said(h, known.slice(1), h.itemIds))
+  }
   const name = (id: string) => items.find((i) => i.id === id)?.name ?? 'the workholding'
-  const finding = (h: ModuleHit, itemIds?: readonly string[]): PlanWarning[] => {
+  const said = (
+    h: ModuleHit,
+    others: readonly (ModuleHit & { itemIds?: readonly string[] })[],
+    itemIds?: readonly string[],
+  ): PlanWarning[] => {
     const input = program.find((e) => e.input.planOperationId === h.planOperationId)?.input
     if (input === undefined) return []
     const usable = usableStickout(input.tool)
@@ -225,11 +238,11 @@ export function moduleFindings(
     return [
       {
         ...base,
-        severity: h.inside && h.box !== true ? 'error' : 'warning',
+        severity: blocks(h) ? 'error' : 'warning',
         planOperationId: h.planOperationId,
         field: 'stickout',
         rule: itemIds === undefined ? 'moduleStock' : 'moduleClamp',
-        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MODULE_MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MODULE_MARGIN} mm. To clear: ${fix.join('; or ')}`,
+        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MODULE_MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MODULE_MARGIN} mm. To clear: ${fix.join('; or ')}${others.length === 0 ? '' : `. ${others.length} more ${others.length === 1 ? 'operation' : 'operations'} of the setup the same way`}`,
         params: {
           ...base.params,
           x: round(h.at[0]),
@@ -242,10 +255,21 @@ export function moduleFindings(
           inside: h.inside ? 1 : 0,
           ...(h.box === true ? { tilted: 1 } : {}),
           ...(itemIds === undefined ? {} : { items: itemIds.map(name).join(', ') }),
-          scope: findingScope([nameToken(placeToken([h.at[0], h.at[1]]), ...(itemIds ?? []))]),
+          ...(others.length === 0
+            ? {}
+            : {
+                more: others.length,
+                operations: [h, ...others].map((o) => o.planOperationId).join(','),
+              }),
+          scope: findingScope([
+            nameToken(placeToken([h.at[0], h.at[1]]), ...(itemIds ?? [])),
+            ...others.map((o) =>
+              nameToken(o.planOperationId, placeToken([o.at[0], o.at[1]]), ...(o.itemIds ?? [])),
+            ),
+          ]),
         },
       },
     ]
   }
-  return [...stock.flatMap((h) => finding(h)), ...clamps.flatMap((h) => finding(h, h.itemIds))]
+  return [...finding(stock), ...finding(clamps)]
 }

@@ -194,6 +194,15 @@ const Floor = z.strictObject({
   step: z.number(),
   scallop: z.number(),
   smear: z.number(),
+  offWalls: z.literal(true).exactOptional(),
+  others: z
+    .array(
+      z.strictObject({
+        rings: z.array(z.array(Vec2Schema)),
+        plane: z.tuple([z.number(), z.number(), z.number()]),
+      }),
+    )
+    .exactOptional(),
   later: z.boolean(),
   last: z.boolean(),
   wcs: Wcs,
@@ -243,6 +252,7 @@ const Material = z.strictObject({
         .optional(),
       floors: z.array(Floor).exactOptional(),
       cuts: z.boolean().exactOptional(),
+      meets: z.literal(true).exactOptional(),
     }),
   ),
   olds: z.map(
@@ -445,6 +455,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         patches: z.array(z.tuple([Vec2Schema, Vec2Schema]).readonly()),
       }),
     ),
+    air: z.array(z.number()).exactOptional(),
     rims: z
       .strictObject({
         unknown: z.array(z.number()),

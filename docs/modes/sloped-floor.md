@@ -24,6 +24,7 @@ A **sloped floor** is a pocket's or facing's floor that is an inclined plane ins
   `floor(u, v) = onZ − depth − tan θ · (d(u, v) − d₀)`, `d₀` the least `d` over the region (a facing's whole face: 0).
   The geometry input carries it as `slope: { gradient: [gu, gv], z0 }` (`floor = z0 + gu·u + gv·v`) beside `depth` = the depth at the shallowest point.
 - **Validation** (`model.invariant`, design commands and load):
+  - A sloped floor is no face target. An operation put on one is refused with the ways out (FT8): put it before the sloped operation, or on the plane.
   - `slopePlane`: the plane exists and its `face` is the direction of the operation's `on` surface; the operation is not itself on a plane.
   - `slopeKind`: not a through pocket, not a roughing pocket, floor radius 0, no feature-owned operation, except a Clones instance ([mirrored with its source](clones-mirror.md#slopes-and-the-flip-switch-df1194), DF1194).
   - `aboveStockBottom` (the existing rule) at the floor's **shallowest** point (the depth: the pocket's and the facing's own depth rules): it must end above the material below `on`. The deepest point may lie below it: the floor breaks out through the bottom (SF8; until DF572 the deepest point was checked, so a corner bevel could never be made).
@@ -46,6 +47,10 @@ The pocket's or facing's own clearing (its `clear` pass, and a `rough` pass of i
 - **Stepdown and stepover by time** (DF1150): in auto mode a slope cut by side passes alone takes the pair that clears and finishes it soonest within the rating ([OP1](../plans/proposal-optimal-paths.md#depth-and-width-by-time-op1)).
 - **From the low end up** (DF1153): where that is clearly sooner, auto mode cuts such a slope in layers, each at its deepest level first and then up the slope in finer steps ([OP4](../plans/proposal-optimal-paths.md#the-other-two-orders-op4)). The steps left are then the fine ones.
 - Left after the clearing: steps up to one stepdown tall above the slope + leave. Without a slope pass a finding says so (`slopeSteps`, warning). A slope pass whose tool cannot take a step's corner in one row takes the steps in layers first ([§ Taking the steps](#taking-the-steps-df904)); the clearing's stepdown is not changed for it.
+
+### Shallow slopes (SL7)
+
+A slope that falls less than a stepdown had one level, at its lowest point, where the strip is narrower than the tool: nothing was cleared and the slope pass took the whole fall (2.6 mm at 3° over 50 mm). Such a slope is now cleared in four levels (`SHALLOW_LEVELS` in `requests/slope.ts`), or fewer, as long as each step uncovers a strip the tool fits in (`2 (R + allowance) · tan θ` high) and is no less than the stock to leave. A slope that falls farther keeps its stepdown. The slope pass meets a quarter of the fall and what lies in the last strip. Tests: `slope.shallow.test.ts`.
 
 ### Beside an earlier cut (DF1110)
 
@@ -103,7 +108,11 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 - Across: lines along the hinge, from the shallowest to the deepest; along: lines along the fall. Where the area is wider in one part than in another (a deeper pocket cut across the slope gives the tool room there), a row runs along each straight side the walls set, and the rest are spread between them, so the narrower part keeps its outermost row (DF1207: rows spread over the full width left up to 2 mm there). Every row runs the same way, in climb milling ([§ One way, climb](#one-way-climb-df982)).
 - Entry of each row: rapids to the retract height, across, and down to 1 mm over the material the truth before the pass holds under the tool (`clearTip`; without a truth the retract height), then a feed down to the row at the plunge rate. No rapid in material.
 - **Breakout** (SF8): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: the pass leaves out the axis positions whose tip, resting on the plane, would go lower (the area loses the half-plane where `plane + rest offset` is below that; the clearing cut through there). Chosen over running those positions at the clamp height: simpler, no moves in air, and the same surface, since a tool held at the clamp cannot reach lower on the plane either. Left at the foot of the bevel: the plane within `R(1 − cos θ)` (a ball's) of the clamp, i.e. up to `R(1 − cos θ) − 0.5` mm above the stock bottom (a Ø6 ball on 45°: 0.38 mm; a Ø3 ball or a V-bit whose flank matches: none).
-- **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet; documented, not a finding.
+- **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet, no higher than the clearing's step there; documented, not a finding. A Ø 6 ball in a 0.5 mm deep pocket at 2° leaves up to 1.2 mm within 2.5 mm of the wall.
+
+### A top edge without a wall (SL6)
+
+A sloped pocket of depth 0 starts at its surface: at its top edge there is no wall, but the slope pass stayed a radius off it, and a strip stood along the edge (0.2–0.3 mm at 12–25°, 2.2 mm at 70°). Past that edge the plane lies above the surface, so a tool resting on it cuts nothing there. The tool's centre now goes as near to that edge as the tool needs to touch the floor there: a ball to R sin θ, a V-bit whose flank lies on the slope no farther than before (`openTop`, `requests/slope-closed.ts`). It keeps its radius off the other edges, off workholding, and off what the design keeps higher beside it (read as for [a facing](#closed-edges-of-a-facing-sl1)). A pocket of any other depth has a wall there and is cut as before. Tests: `slope.shallow.test.ts`.
 
 ### Closed edges of a facing (SL1)
 

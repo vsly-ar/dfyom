@@ -119,10 +119,26 @@ export function setupFloors(
     if (floors.length > 0)
       out.set(i, { floors, cuts: own.some((j) => cutsMaterial(paths[j] ?? generated[j]!)) })
   }
+  // a slope finish keeps off walls, and what stands over another floor is none
+  const floorOf = new Map(
+    cut.map(({ owner, floor: { rings, plane } }) => [owner, { rings, plane }]),
+  )
+  for (const { index, owner, floor } of cut) {
+    if (floor.offWalls !== true || floorOf.size < 2) continue
+    const others = [...floorOf].flatMap(([o, r]) => (o === owner ? [] : [r]))
+    const at = out.get(index)!
+    out.set(index, {
+      ...at,
+      floors: at.floors.map((f) => (f.rings === floor.rings ? { ...f, others } : f)),
+    })
+  }
   // SL10: how deep a slope finish cuts into the fin where its floor meets another one
   for (const [i, { floor, valley }] of valleysOf(cut)) {
     const at = out.get(i)!
-    out.set(i, { ...at, floors: at.floors.map((f) => (f === floor ? { ...f, valley } : f)) })
+    out.set(i, {
+      ...at,
+      floors: at.floors.map((f) => (f.rings === floor.rings ? { ...f, valley } : f)),
+    })
   }
   return out
 }
@@ -215,6 +231,7 @@ function floorTarget(
     step: finish ? 0 : stepdownOf(input),
     scallop: finish ? (input.decor?.params.scallop ?? 0) * Math.sqrt(1 + rise * rise) : 0,
     smear: STOCK_CELL * rise,
+    ...(finish ? { offWalls: true as const } : {}),
     later,
     // a slope without a finish keeps the clearing's steps, and says so (`slopeSteps`)
     last: last && (finish || slope === undefined),
@@ -226,7 +243,9 @@ function floorTarget(
           range: {
             axis: clip.axis,
             from: Math.max(clip.from ?? -Infinity, clip.reachFrom),
-            to: Math.min(clip.to ?? Infinity, clip.reachTo),
+            // SL11: a slope finish's rows end at the boundary with the round of its tool; the next
+            // tile, cut later, runs over it
+            to: Math.min((clip.to ?? Infinity) - (finish ? tool.diameter / 2 : 0), clip.reachTo),
           },
         }),
     margins: sides.map((side) => ({ side, at: short[side] })),

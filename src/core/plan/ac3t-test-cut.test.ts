@@ -169,7 +169,7 @@ describe('AC3t: the stepped adaptive test cut (DF1044)', () => {
     x = await exported(t)
   }, 120_000)
 
-  it('the pockets in load order, no finding above info, the soft-limit check ran', () => {
+  it('the pockets in load order, no finding above info but the Z travel, the soft-limit check ran', () => {
     const { s, planId, ops } = t
     const part = s.d.doc.parts[s.partId]!
     const names = ops.map(
@@ -179,7 +179,9 @@ describe('AC3t: the stepped adaptive test cut (DF1044)', () => {
     const warnings = (
       expectOk(s.d.query('plan.warning.list', { planId }, ui)).value as { warnings: PlanWarning[] }
     ).warnings
-    expect(warnings.filter((w) => w.severity !== 'info')).toEqual([])
+    // the user's machine as recorded in the clamp project ends its Z travel above the floor: said
+    // here as by the export (UXP2), nothing else
+    expect(warnings.filter((w) => w.severity !== 'info').map((w) => w.rule)).toEqual(['zReach'])
     expect(x.e.softLimitChecked).toBe(true)
   })
 

@@ -151,6 +151,22 @@ export function restOffset(p: ToolProfile, g: number): number {
   return Math.max(best, f((lo + hi) / 2), 0) + 1e-9
 }
 
+/** A tool this near (mm) the plane it rests on touches it. */
+const TOUCH = 1e-4
+
+/**
+ * How far uphill of its axis a tool that rests on a plane of slope `g` still touches it (mm): a
+ * ball at R sin θ, a cone whose flank lies on the slope over its whole radius.
+ */
+export function contactReach(p: ToolProfile, g: number): number {
+  const rest = restOffset(p, g)
+  for (let i = SAMPLES; i > 0; i--) {
+    const r = (p.radius * i) / SAMPLES
+    if (rest - (r * g - p.surface(r)) <= TOUCH) return r
+  }
+  return 0
+}
+
 /** The tool's lowest point above the plane at signed horizontal distance `t` uphill (across). */
 function gapAcross(p: ToolProfile, g: number, off: number, t: number): number {
   const r = Math.abs(t)

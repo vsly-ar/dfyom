@@ -748,7 +748,7 @@ function zHeadroomText(
   all: readonly PlanWarning[],
 ): Fact | undefined {
   if (plan.machine === undefined) return undefined
-  const short = mine.some((w) => w.rule === 'zHeadroom')
+  const short = mine.some((w) => w.rule === 'zHeadroom' || w.rule === 'zReach')
   const note = zHeadroomNote(all)
   if (note === undefined)
     return short

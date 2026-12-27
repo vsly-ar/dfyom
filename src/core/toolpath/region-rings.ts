@@ -167,6 +167,46 @@ export function segmentHits(p: Vec2, q: Vec2, s: Seg): number[] {
   return out
 }
 
+/** x0, y0, x1, y1 */
+type Box = readonly [number, number, number, number]
+const ringBoxes = new WeakMap<readonly Seg[], Box>()
+
+/** A box round a ring (its arcs' whole circles), kept by the ring. */
+function ringBox(ring: readonly Seg[]): Box {
+  const known = ringBoxes.get(ring)
+  if (known !== undefined) return known
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  const add = (x: number, y: number, r: number) => {
+    x0 = Math.min(x0, x - r)
+    y0 = Math.min(y0, y - r)
+    x1 = Math.max(x1, x + r)
+    y1 = Math.max(y1, y + r)
+  }
+  for (const s of ring)
+    if (s.kind === 'line') {
+      add(s.from[0], s.from[1], 0)
+      add(s.to[0], s.to[1], 0)
+    } else add(s.center[0], s.center[1], s.radius)
+  const box: Box = [x0, y0, x1, y1]
+  ringBoxes.set(ring, box)
+  return box
+}
+
+/** Wider than any tolerance of `segmentHits`. */
+const BOX_SLACK = 1e-3
+
+/** PF1: the rings a segment can meet at all: a pattern has thousands, a link passes a few. */
+const ringsAt = (rings: readonly (readonly Seg[])[], p: Vec2, q: Vec2) => {
+  const x0 = Math.min(p[0], q[0]) - BOX_SLACK
+  const y0 = Math.min(p[1], q[1]) - BOX_SLACK
+  const x1 = Math.max(p[0], q[0]) + BOX_SLACK
+  const y1 = Math.max(p[1], q[1]) + BOX_SLACK
+  return rings.filter((r) => {
+    const b = ringBox(r)
+    return b[0] <= x1 && b[2] >= x0 && b[1] <= y1 && b[3] >= y0
+  })
+}
+
 /**
  * Whether the straight segment `p`–`q` stays inside the region bounded by `rings` (its boundary
  * included): between consecutive hits of the boundary the segment is wholly inside or outside,
@@ -180,7 +220,7 @@ export function linkInside(
   q: Vec2,
 ): boolean {
   const ts = [0, 1]
-  for (const ring of rings) for (const s of ring) ts.push(...segmentHits(p, q, s))
+  for (const ring of ringsAt(rings, p, q)) for (const s of ring) ts.push(...segmentHits(p, q, s))
   ts.sort((x, y) => x - y)
   for (let i = 1; i < ts.length; i++) {
     const t0 = ts[i - 1]!

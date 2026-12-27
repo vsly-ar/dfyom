@@ -51,12 +51,14 @@ import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
-import { below, closedCentres, FAR } from './slope-closed'
+import { below, closedCentres, FAR, openTop } from './slope-closed'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
 import { facingOpening, keptFromOthers, wasteBand } from './waste'
 
 /** DF904: a layer depth below this (mm) cannot take a step: no layers. */
 const LEAST_LAYER = 0.05
+/** SL7: the levels of a slope that falls one stepdown at most, where the tool has room for them. */
+const SHALLOW_LEVELS = 4
 /** A level's region smaller than this (mm²) after the tool's inset clears nothing. */
 const LEAST_AREA = 1e-4
 /** Ramp angle of a sloped facing's levels (degrees, as a facing around workholding). */
@@ -784,9 +786,17 @@ export function slopeRoughRequest(
         if (got.isErr()) return Err(got.unwrapErr())
       }
     }
-    // then down the slope: equal steps from there to the deepest point plus the leave
+    // then down the slope: equal steps from there to the deepest point plus the leave. SL7: a fall
+    // of one stepdown at most would be one level, at its lowest point, that clears next to nothing:
+    // finer steps, as long as each uncovers a strip the tool fits in and is no less than the leave
+    const fall = shallow - deep
+    const least = Math.max(2 * g * (R + allowance), leave, LEAST_LAYER)
+    const stepdown =
+      fall > c.stepdown + 1e-9
+        ? c.stepdown
+        : fall / Math.max(1, Math.min(SHALLOW_LEVELS, Math.floor(fall / least + 1e-9)))
     let above = Math.min(top, shallow)
-    for (const z of stepped || g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
+    for (const z of stepped || g < 1e-9 ? [] : levels(shallow, deep, stepdown)) {
       if (z >= above - 1e-9) continue
       const wider = besideOf(z, true)
       if (wider.isErr()) return Err(wider.unwrapErr())
@@ -872,9 +882,15 @@ export function slopeRequest(
   const { region, onZ } = where.unwrap()
   // a pocket: the tool never touches a wall; a facing's centre covers its face, but where the
   // design stands higher past an edge (SL1)
+  // SL6: nor stays a radius off an edge without one
+  const edge = op.kind === 'pocket' ? openTop(ctx, port, op, region, onZ) : Ok(undefined)
+  if (edge.isErr()) return Err(edge.unwrapErr())
+  const top = edge.unwrap()
   const own =
     op.kind === 'pocket'
-      ? port.offset(region, tool.diameter / 2)
+      ? port
+          .offset(region, tool.diameter / 2)
+          .andThen((c) => (top === undefined ? Ok(c) : port.union(c, top.centre)))
       : closedCentres(ctx, port, op, region).andThen((no) =>
           no === undefined ? Ok(region) : port.difference(region, no),
         )
@@ -904,7 +920,10 @@ export function slopeRequest(
   if (beside.isErr()) return Err(beside.unwrapErr())
   const wider = beside.unwrap()
   const centre = wider === undefined ? own : own.andThen((c) => port.union(c, wider.centre))
-  const room = wider?.room ?? region
+  const beyond = wider?.room ?? region
+  const over = top === undefined ? Ok(beyond) : port.union(beyond, top.room)
+  if (over.isErr()) return Err(over.unwrapErr())
+  const room = over.unwrap()
   const whole =
     keepOut === undefined
       ? centre

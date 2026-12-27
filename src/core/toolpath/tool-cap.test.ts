@@ -52,6 +52,32 @@ describe('capToolFeeds (DF860)', () => {
     expect(moveCap(moves[1]!, [0, 0, 5], { plunge: 900, feed: 200 })).toBe(200)
   })
 
+  it('a rise and a link run at the machine’s Z rate at most; a falling and a level cut keep their feed (SL11)', () => {
+    const slope: Move[] = [
+      { kind: 'line', to: [0, 0, -4], feed: 400, role: 'plunge' },
+      { kind: 'line', to: [3, 0, 0], feed: 2000, role: 'cut' },
+      { kind: 'line', to: [6, 0, -4], feed: 2000, role: 'cut' },
+      { kind: 'line', to: [9, 0, -4], feed: 2000, role: 'cut' },
+      // half a circle of radius 5, up by π · 5
+      {
+        kind: 'arc',
+        to: [9, 10, -4 + Math.PI * 5],
+        center: [9, 5],
+        cw: false,
+        feed: 2000,
+        role: 'cut',
+      },
+      // a link down at 45°
+      { kind: 'line', to: [19, 10, -14 + Math.PI * 5], feed: 5000, role: 'link' },
+    ]
+    const out = feeds(capToolFeeds(tp(slope), {}, [5000, 5000, 800]))
+    // 4 up on a way of 5; 45° up
+    const want = [400, 1000, 2000, 2000, 800 * Math.SQRT2, 800 * Math.SQRT2]
+    want.forEach((f, i) => expect(out[i]).toBeCloseTo(f, 6))
+    const t = tp(slope)
+    expect(capToolFeeds(t, {}, [5000, 5000, 4000])).toBe(t)
+  })
+
   it('returns the same toolpath without caps or with nothing above them', () => {
     const t = tp(moves)
     expect(capToolFeeds(t, {})).toBe(t)

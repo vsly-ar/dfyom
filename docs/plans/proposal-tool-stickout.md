@@ -75,7 +75,7 @@ One value per tool copy, over **all** its operations in the plan (setups and alr
 
 **The clamp term moves before the toolpaths.** Today it reads the finished moves (`clampTerms`), while the links and, through the feeds, the toolpaths read the stickout. A recommendation from the moves would change after generating and make its own toolpaths outdated. So it uses each operation's outline (`operationFootprint`; the stock's rectangle where an operation has none) at its deepest cut. It can ask for a little more than the moves need; the exact check over the moves still runs. "Clamps not yet checked" goes away.
 
-**Not in the recommendation:** the laser module beside the spindle and the Z travel. Their checks stay, because a longer tool is often the wrong answer there (a wrong machine profile makes every tool look short, [DF150](../architecture/grbl.md#z-headroom-hardening-df68)).
+**Not in the recommendation:** the Z travel, and until SF7 the laser module beside the spindle ([now counted](../modes/module-clearance.md#in-the-recommended-stickout-sf7)). Their checks stay, because a longer tool is often the wrong answer there (a wrong machine profile makes every tool look short, [DF150](../architecture/grbl.md#z-headroom-hardening-df68)).
 
 **A set stickout** (`plan.operation.update { stickout }`) now applies to the tool's whole plan, not only its tool run ([DF201](../modes/plan-v0.1.md#minimum-stickout-hardening-df130)).
 

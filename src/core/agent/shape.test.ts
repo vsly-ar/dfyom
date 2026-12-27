@@ -834,6 +834,7 @@ describe('plan.get', () => {
           plan: {
             setups: {
               seconds: number
+              operations: { id: string; seconds: number | null; passSeconds?: object }[]
               toolChanges: number
               toolRuns: { operations: string[]; seconds: number }[]
             }[]
@@ -855,6 +856,11 @@ describe('plan.get', () => {
     expect(after.toolRuns).toHaveLength(before.toolRuns.length + 1)
     expect(after.toolChanges).toBe(before.toolChanges + 1)
     expect(after.seconds).toBe(before.seconds + 10)
+    // AI3: the roughing is in the operation's own time, and named
+    const row = (s: ReturnType<typeof summary>) => s.operations.find((o) => o.id === pocket.id)
+    expect(row(before)).toMatchObject({ seconds: 10 })
+    expect(row(before)).not.toHaveProperty('passSeconds')
+    expect(row(after)).toMatchObject({ seconds: 20, passSeconds: { rough: 10 } })
   })
 
   it('times setups and tool runs with the links and keeps the lowered moves out', () => {

@@ -2,10 +2,11 @@
 // 80 × 40 block with one region, the field cut by hand (no generator involved).
 // Spec: docs/modes/safe-links.md#standing-material-df1115
 import { describe, expect, it } from 'vitest'
-import { standingMaterial, type FloorTarget } from './standing-material'
+import { nearEdge, standingMaterial, type FloorTarget } from './standing-material'
 import { StockHeights } from './stock-heights'
 import type { Vec2 } from './model'
-import { endMill } from './testing/fixtures'
+import { toolProfile } from './tool-profile'
+import { endMill, taperedBall } from './testing/fixtures'
 
 const D6 = endMill(6)
 
@@ -142,5 +143,101 @@ describe('standing material (DF1115)', () => {
     const uncut = field(() => 0)
     expect(standingMaterial(uncut, D6, target({ blocked: () => true }), true)).toBeUndefined()
     expect(standingMaterial(uncut, D6, target({ within: () => false }), true)).toBeUndefined()
+  })
+})
+
+describe('a slope finish beside a wall lower than its ball’s radius', () => {
+  const B6 = { ...endMill(6), type: 'ballEndMill' as const, cornerRadius: 3 }
+  const finish = target({ plane: [-1.5, 0, 0], step: 0, scallop: 0.02, offWalls: true })
+  /** The round a ball leaves at the walls x = 20 and x = 60, under a clearing's step of 1.2 mm. */
+  const round = (x: number) => {
+    const q = Math.min(x - 20, 60 - x)
+    return q >= 3 ? 0 : Math.min(1.2, 3 - Math.sqrt(9 - (3 - q) ** 2))
+  }
+
+  it('its round at the foot of the wall is no finding', () => {
+    const f = field((x, y) => (inside(x, y) ? -1.5 + round(x) : 0))
+    expect(standingMaterial(f, B6, finish, true)).toBeUndefined()
+    // a pass that may stand over the rim could cut it
+    const { offWalls: _, ...over } = finish
+    expect(standingMaterial(f, B6, over, true)).toMatchObject({ kind: 'floor' })
+  })
+
+  it('nor is a tapered ball’s, whose cone rises steeply', () => {
+    const taper = taperedBall(6, 1, 5, 30)
+    const { surface, radius } = toolProfile(taper)
+    // 8 mm deep, cleared in steps of 5 mm; the field holds a cell at its highest
+    const left = (x: number) => {
+      const q = Math.max(0, Math.min(x - 20, 60 - x) - 0.25)
+      return q >= 3 ? 0 : Math.min(5, surface(Math.min(radius, 3 - q)))
+    }
+    const f = field((x, y) => (inside(x, y) ? -8 + left(x) : 0))
+    const deep = { ...finish, plane: [-8, 0, 0] as const }
+    expect(standingMaterial(f, taper, deep, true)).toBeUndefined()
+  })
+
+  it('beside another floor the wall is the step up to it, not what stands over it', () => {
+    const f = field((x, y) => (inside(x, y) ? -1.5 + round(x) : 0))
+    const around = (z: number) => ({ rings: [box(0, 0, 80, 40)], plane: [z, 0, 0] as const })
+    // cut into a floor at 0: its edge is a wall; between two floors as deep a fin stands
+    expect(standingMaterial(f, B6, { ...finish, others: [around(0)] }, true)).toBeUndefined()
+    expect(standingMaterial(f, B6, { ...finish, others: [around(-1.5)] }, true)).toMatchObject({
+      kind: 'floor',
+    })
+  })
+
+  it('what stands off the wall, or at an edge without one, is', () => {
+    const hump = field((x, y) => (!inside(x, y) ? 0 : x > 24 && x < 28 ? -0.5 : -1.5))
+    expect(standingMaterial(hump, B6, finish, true)).toMatchObject({ kind: 'floor' })
+    const open = field((x, y) => (x < 20 ? -1.5 : inside(x, y) ? -1.5 + round(x) : 0))
+    expect(standingMaterial(open, B6, finish, true)).toMatchObject({ kind: 'floor' })
+  })
+})
+
+describe('near an edge (PF1)', () => {
+  it('says the same as the distance to every edge', () => {
+    // a long slanted triangle, a small square, a sliver and an edge of no length
+    const rings: Vec2[][] = [
+      [
+        [-20.3, 4.1],
+        [61.7, 33.2],
+        [12.4, 58.9],
+      ],
+      [
+        [20, 20],
+        [23, 20],
+        [23, 23],
+        [20, 23],
+      ],
+      [
+        [40, 0],
+        [40, 0],
+        [40.0000000001, 9],
+      ],
+    ]
+    const distance = (x: number, y: number) =>
+      Math.min(
+        ...rings.flatMap((r) =>
+          r.map((a, k) => {
+            const b = r[(k + 1) % r.length]!
+            const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+            const l2 = dx * dx + dy * dy
+            const u =
+              l2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / l2))
+            return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)
+          }),
+        ),
+      )
+    for (const limit of [0.18, 0.9, 3.4]) {
+      const near = nearEdge(rings, limit)
+      let hits = 0
+      for (let x = -26; x < 68; x += 0.37)
+        for (let y = -5; y < 64; y += 0.41) {
+          const want = distance(x, y) < limit
+          if (want) hits++
+          if (near(x, y) !== want) expect.fail(`(${x}, ${y}) within ${limit}: ${!want}`)
+        }
+      expect(hits).toBeGreaterThan(100)
+    }
   })
 })

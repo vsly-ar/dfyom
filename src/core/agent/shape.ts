@@ -19,7 +19,12 @@ import type { PassDTO, PlanDTO, PlanOperationDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
 import { drawnOperations } from '../plan/passes/laser'
 import { DECOR_TYPES } from '../plan/passes/model'
-import { decorPlanOperationId, machinedOperation, machiningDTO } from '../plan/passes/roughing'
+import {
+  decorPlanOperationId,
+  machinedOperation,
+  machiningDTO,
+  ownerPlanOperation,
+} from '../plan/passes/roughing'
 import type { TileDTO } from '../plan/tiling.dto'
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
@@ -474,7 +479,11 @@ export class ResultShaper {
       // DF59: the per-side maximum of the current toolpaths' reach past the stock (mm)
       const madeBy = new Map<string, string>()
       let reach: Record<Side, number> | null = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 }
-      const operations = ((s['operations'] as Obj[]) ?? []).map((o) => {
+      // AI3: what an operation's passes with a tool of their own take, by pass (null: not known)
+      const passSeconds = new Map<string, Record<string, number | null>>()
+      const addPass = (op: string, pass: string, t: number | null) =>
+        passSeconds.set(op, { ...passSeconds.get(op), [pass]: t })
+      const rows = ((s['operations'] as Obj[]) ?? []).map((o) => {
         const id = o['id'] as string
         // DF1359: a surface finish is made by its one pass's operation (`<op>_perlee`)
         const made = machinedOperation(
@@ -502,6 +511,7 @@ export class ResultShaper {
           })?.['toolpath'] as { stats?: { estimatedSeconds?: number } } | null | undefined
           const more = fill?.stats?.estimatedSeconds
           setupSeconds = more === undefined ? null : setupSeconds + more
+          addPass(id, 'laserFill', more ?? null)
         }
         const reachOf = isObj(tp?.['overreach']) ? (tp['overreach'] as Record<Side, number>) : null
         if (reachOf === null || tp?.['stale'] === true) reach = null
@@ -567,7 +577,7 @@ export class ResultShaper {
         }
       })
       // DF979: the passes with a tool of their own, machined as operations of theirs
-      const secondsOf = new Map(operations.map((o) => [madeBy.get(o.id) ?? o.id, o.seconds]))
+      const secondsOf = new Map(rows.map((o) => [madeBy.get(o.id) ?? o.id, o.seconds]))
       const machined = rawSetups[si]?.operations ?? []
       for (const o of machined) {
         if (secondsOf.has(o.id) || isCut(o) || isLaserMark(o)) continue
@@ -579,6 +589,9 @@ export class ResultShaper {
         const current = tp?.['stale'] !== true
         const seconds = stats?.estimatedSeconds ?? null
         secondsOf.set(o.id, seconds)
+        const owner = ownerPlanOperation(o.id)
+        if (owner !== undefined)
+          addPass(owner, o.id.slice(owner.length + 1), current ? seconds : null)
         if (current && stats?.byClass !== undefined) classesOfOp.set(o.id, stats.byClass)
         if (seconds === null || !current) setupSeconds = null
         else if (setupSeconds !== null) setupSeconds += seconds
@@ -587,6 +600,17 @@ export class ResultShaper {
         else if (reach !== null)
           for (const k of SIDES) reach[k] = Math.max(reach[k], reachOf[k] ?? 0)
       }
+      // AI3: an operation's time is all of its passes'
+      const operations = rows.map((o) => {
+        const own = passSeconds.get(o.id)
+        if (own === undefined) return o
+        const all = [o.seconds, ...Object.values(own)]
+        return {
+          ...o,
+          seconds: all.reduce((a, b) => (a === null || b === null ? null : a + b), 0),
+          passSeconds: own,
+        }
+      })
       // DF64: the setup's time is the linked program's (the toolpaths' own stats are at clearance)
       const saved = linksOf.get(s['id'] as string)?.['savedSeconds']
       if (setupSeconds !== null && typeof saved === 'number')

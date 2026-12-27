@@ -11,6 +11,7 @@ import type { Machine } from '../library/machine'
 import type { PlanWarning } from '../plan/checks'
 import type { PlacementDTO } from '../plan/plan.dto'
 import type { RunPlace } from '../plan/touch-off'
+import { headroomTools, lowestZ, moveFeedFindings } from '../plan/program-checks'
 import { toolpathReachFindings } from '../plan/placement'
 import {
   tipAtHome,
@@ -20,7 +21,7 @@ import {
 } from '../plan/z-headroom'
 import type { Issue } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult, type Option } from '../../shared/result'
-import { arcSweep, expandDrill } from '../toolpath/stats'
+import { arcSweep } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { moveCap } from '../toolpath/tool-cap'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
@@ -1022,7 +1023,6 @@ export function machineChecks(
   // Spindle range and feed rates per operation.
   const min = machine.spindle.minSpeed.mapOr(0, (q) => q.canonical)
   const max = machine.spindle.maxSpeed.canonical
-  const rates = AXES.map((a) => machine.maxFeedRate[a].canonical)
   for (const op of ops) {
     const id = op.toolpath.planOperationId
     const rpm = op.toolpath.spindleSpeed
@@ -1036,51 +1036,12 @@ export function machineChecks(
         params: { spindleSpeed: rpm, min, max },
       })
   }
-  // Per axis: the move's speed along it (feed × the axis' share of the direction), where GRBL
-  // starts to slow the move down. An arc may run along X and along Y at its full XY speed.
-  const worst = new Map<string, { feed: number; axis: string; speed: number; max: number }>()
-  for (const toolpath of [...ops, ...(input.laser?.marks ?? [])].map((o) => o.toolpath)) {
-    const id = toolpath.planOperationId
-    let from: Vec3 | undefined
-    const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
-      const start = from
-      from = m.to
-      if (m.kind === 'rapid' || m.kind === 'dwell' || start === undefined) return
-      const dz = Math.abs(m.to[2] - start[2])
-      const share: number[] =
-        m.kind === 'arc'
-          ? (() => {
-              const r = Math.hypot(start[0] - m.center[0], start[1] - m.center[1])
-              const h = r * Math.abs(arcSweep(start, m))
-              const len = Math.hypot(h, dz)
-              return [h / len, h / len, dz / len]
-            })()
-          : (() => {
-              const d = [0, 1, 2].map((k) => Math.abs(m.to[k]! - start[k]!))
-              const len = Math.hypot(...d)
-              return len > 0 ? d.map((v) => v / len) : [0, 0, 0]
-            })()
-      share.forEach((f, k) => {
-        const speed = m.feed * f
-        const max = rates[k]!
-        const w = worst.get(id)
-        if (speed > max + EPS && (w === undefined || speed / max > w.speed / w.max))
-          worst.set(id, { feed: m.feed, axis: AXES[k]!, speed, max })
-      })
-    }
-    for (const pass of toolpath.passes)
-      for (const m of pass.moves)
-        if (m.kind === 'drill') expandDrill(m).forEach(visit)
-        else visit(m)
-  }
-  for (const [id, w] of worst)
-    warn({
-      planOperationId: id,
-      field: w.axis === 'z' ? 'plungeRate' : 'feedRate',
-      rule: 'maxFeedRate',
-      message: `a move runs faster along ${w.axis.toUpperCase()} than its max feed rate (GRBL slows it down)`,
-      params: { feed: w.feed, axis: w.axis, speed: w.speed, max: w.max },
-    })
+  out.push(
+    ...moveFeedFindings(
+      [...ops, ...(input.laser?.marks ?? [])].map((o) => o.toolpath),
+      machine,
+    ),
+  )
 
   // Extent and soft limits.
   const { lo, hi, zLo, zHi } = programExtent(p, firstToolLoaded)
@@ -1328,29 +1289,23 @@ function travelFit(
 function zHeadroomChecks(input: ExportInput, p: MachiningProgram, machine: Machine): PlanWarning[] {
   const stockThickness = input.setup.stockThickness
   if (stockThickness === undefined) return []
-  const tools: ZHeadroomTool[] = []
-  for (const op of input.operations) {
-    if (op.stickout === undefined) continue
-    let zMin = Infinity
-    for (const pass of op.toolpath.passes)
-      for (const m of pass.moves) zMin = Math.min(zMin, m.kind === 'drill' ? m.bottom : m.to[2])
-    const name = op.tool.name
-    const same = tools.find((t) => t.toolName === name && t.stickout === op.stickout)
-    if (same !== undefined) {
-      if (Number.isFinite(zMin) && !(zMin >= (same.zMin ?? Infinity)))
-        tools[tools.indexOf(same)] = { ...same, zMin }
-      continue
-    }
-    tools.push({
-      planOperationId: op.toolpath.planOperationId,
-      toolName: name,
-      stickout: op.stickout,
-      ...(op.recommendedStickout === undefined
-        ? {}
-        : { recommendedStickout: op.recommendedStickout }),
-      ...(Number.isFinite(zMin) ? { zMin } : {}),
-    })
-  }
+  const tools = headroomTools(
+    input.operations.flatMap((op): ZHeadroomTool[] => {
+      if (op.stickout === undefined) return []
+      const zMin = lowestZ(op.toolpath)
+      return [
+        {
+          planOperationId: op.toolpath.planOperationId,
+          toolName: op.tool.name,
+          stickout: op.stickout,
+          ...(op.recommendedStickout === undefined
+            ? {}
+            : { recommendedStickout: op.recommendedStickout }),
+          ...(Number.isFinite(zMin) ? { zMin } : {}),
+        },
+      ]
+    }),
+  )
   const unknown = zHeadroomUnknown(machine)
   return [
     ...zHeadroomFindings(machine, {

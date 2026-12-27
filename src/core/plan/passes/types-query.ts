@@ -11,6 +11,16 @@ import { defineQuery } from '../../commands/define'
 import { StrategyArgSchema } from '../strategy'
 import { isCutType, OVERRIDABLE, PASS_FIELDS, SHAREABLE, typeKeys } from './fields'
 import { PASS_TYPES } from './model'
+import { SLOPE_LEAVE, SLOPE_SCALLOP } from './slope'
+
+/** SL11: what a param means to one pass type, where the shared text is about others. */
+const OWN: Partial<Record<(typeof PASS_TYPES)[number], Readonly<Record<string, string>>>> = {
+  slope: {
+    scallop: `Target scallop height, normal to the slope; default ${SLOPE_SCALLOP} mm`,
+    angle: 'Row direction: 0° across the slope, 90° along it (up and down); default 0°',
+    stockAxial: `Stock the clearing leaves on the slope for this pass (normal to it); default ${SLOPE_LEAVE} mm`,
+  },
+}
 
 const PARAM_SHAPE = StrategyArgSchema.shape as Record<string, z.ZodType>
 
@@ -60,7 +70,7 @@ export const passTypes = defineQuery({
           Object.entries(PASS_FIELDS[type]).map(([k, keys]) => [k, [...(keys ?? [])]]),
         ),
         overridable: [...OVERRIDABLE[type]],
-        params: Object.fromEntries(typeKeys(type).map((k) => [k, describe(k)])),
+        params: Object.fromEntries(typeKeys(type).map((k) => [k, OWN[type]?.[k] ?? describe(k)])),
       })),
     })
   },

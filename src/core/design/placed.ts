@@ -22,6 +22,7 @@ import {
 import { withoutReliefs } from '../geometry/relief'
 import { toGeometryInput } from './geometry-input'
 import { grooveWidth, lineMaxDepth } from '../geometry/line'
+import type { SlopeFloor } from '../geometry/slope'
 import { wallBounds, wallChamferDepth } from '../geometry/wall-chamfer'
 import type { Operation, Part } from './operation'
 import type { Stock } from '../library/stock'
@@ -163,13 +164,23 @@ export function finishBounds(
   return { min: [0, 0], max: [s.length, s.width] }
 }
 
+/** SL11: a sloped floor's lowest point under the outline's bounds, no lower than the far face. */
+function slopeBottom(g: OperationGeometry, slope: SlopeFloor, stock: StockGeometry): number {
+  const { min, max } = outline(g, stock)
+  const [gu, gv] = slope.gradient
+  const low = slope.z0 + Math.min(gu * min[0], gu * max[0]) + Math.min(gv * min[1], gv * max[1])
+  return Math.max(low, -localStock(g.direction ?? '+z', stock).thickness)
+}
+
 /** The face-frame depth range `[bottom, top]` (w, ≤ 0) the cut removes. */
 function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [number, number] {
   const through = -localStock(g.direction ?? '+z', stock).thickness
   switch (g.kind) {
     case 'facing':
+      if (g.slope !== undefined) return [slopeBottom(g, g.slope, stock), 0]
       return [-g.depth, 0]
     case 'pocket':
+      if (g.slope !== undefined) return [slopeBottom(g, g.slope, stock), g.onZ]
       // a through pocket (patterns P4) too ends on the material an earlier setup left (DF50)
       return [g.throughDepth === undefined ? g.onZ - g.depth : -g.throughDepth, g.onZ]
     case 'drilling':

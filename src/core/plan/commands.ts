@@ -221,6 +221,7 @@ import { reresolveCopy } from './workholding/devices'
 import { followBedHoles } from './workholding/bed-bolts'
 import { stickoutReason, workholdingFindings } from './workholding/findings'
 import { setupPosedSize } from './posed-size'
+import { programFindings } from './program-checks'
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
@@ -2843,9 +2844,9 @@ const lockDTO = (l: LockState) =>
 /** What decides a tool's recommended stickout (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
 const StickoutReasonDTO = z.object({
   kind: z
-    .enum(['cut', 'workholding', 'min', 'max', 'stop'])
+    .enum(['cut', 'workholding', 'module', 'min', 'max', 'stop'])
     .describe(
-      "cut, workholding: the tool's largest need; min, max: the tool's; stop: the shank at the bottom of the collet bore",
+      "cut, workholding, module (the laser's): the tool's largest need; min, max: the tool's; stop: the shank at the bottom of the collet bore",
     ),
   planOperationId: z.string().describe('The one with the largest need'),
   clamps: z.enum(['checked', 'none']).describe('none: no holder or no items'),
@@ -3834,7 +3835,11 @@ export const warningList = defineQuery({
             ? undefined
             : currentSetup(plan, inputs, cache, s, own, ctx.services.region2d)
         if (program !== undefined)
-          findings.push(...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services))
+          findings.push(
+            ...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services),
+            // UXP2: the depth and the feeds against the machine, before the export
+            ...programFindings(plan, s, program, findings),
+          )
         // DF225 T1: the export's material check, once the toolpaths it needs are current
         const material =
           inputs === undefined || cache === undefined

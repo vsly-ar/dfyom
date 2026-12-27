@@ -21,6 +21,9 @@ export const stickoutMessages = {
     cut: (operation: string) => `${operation} cuts deepest: 5 mm stay free under the collet nut.`,
     workholding: (part: 'nut' | 'body', item: string) =>
       `The ${part === 'nut' ? 'collet nut' : 'spindle body'} must clear ${item}.`,
+    /** SF7: without the module the tool is set shorter. */
+    module: (item?: string) =>
+      `The laser module beside the spindle must clear ${item ?? 'the stock'}. Taken off for the milling, the tool goes out less.`,
     min: 'The least this tool goes out: the collet stays off the flutes.',
     max: 'The most this tool goes out: enough shank stays in the collet.',
     stop: 'The shank ends at the bottom of the collet bore: it goes no further in.',

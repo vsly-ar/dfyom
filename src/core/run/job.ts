@@ -53,6 +53,7 @@ import {
   type PlanExport,
   type PlanExportOptions,
 } from '../post/plan-export'
+import { openWarnings, OpenWarningsSchema } from '../post/open-warnings'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { sameMovesNow } from './moves-now'
@@ -2166,6 +2167,7 @@ export const runJobCheck = defineCommand({
       .describe(
         "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has); only plan.overcut blocks: say them first",
       ),
+    planWarnings: OpenWarningsSchema.optional(),
     // SF6, output only: docs/modes/run-operations.md#a-start-in-uncut-stock-sf6
     uncut: UncutStartSchema.optional().describe(
       'Cuts before fromLine not known to be made: run.job.start needs piece "cut"',
@@ -2318,8 +2320,10 @@ export const runJobCheck = defineCommand({
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
     const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
+    const open = openWarnings(doc, planId, setup.id, ctx, e.warnings)
     const warned = {
       ...(others.length === 0 ? {} : { warnings: others }),
+      ...(open === undefined || open.count === 0 ? {} : { planWarnings: open }),
       ...(marked.length === 0 ? {} : { markedCut: marked }),
     }
     const operationStarts = e.operationLines.map((o) => o.fromLine)

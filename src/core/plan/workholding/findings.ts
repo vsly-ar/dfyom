@@ -428,7 +428,7 @@ const maxTop = (h: SetupWorkholding, itemId: string) =>
  * Doc: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
  */
 export interface StickoutReason {
-  readonly kind: 'cut' | 'workholding' | 'min' | 'max' | 'stop'
+  readonly kind: 'cut' | 'workholding' | 'module' | 'min' | 'max' | 'stop'
   readonly planOperationId: string
   readonly itemId?: string
   readonly itemName?: string
@@ -505,6 +505,18 @@ export function stickoutReason(
   const planOperationId = cause.planOperationId === '' ? op.id : cause.planOperationId
   if (stickout.limit !== 'need') return { kind: stickout.limit, planOperationId, clamps }
   const setup = plan.setups.find((s) => s.id === cause.setupId)
+  if (cause.kind === 'module')
+    return {
+      kind: 'module',
+      planOperationId,
+      clamps,
+      ...(setup === undefined || cause.itemId === undefined
+        ? {}
+        : {
+            itemId: cause.itemId,
+            itemName: itemName(setupWorkholding(setup, plan), cause.itemId),
+          }),
+    }
   if (setup === undefined || cause.itemId === undefined || cause.at === undefined)
     return { kind: 'cut', planOperationId, clamps }
   const zero = setupZero(plan, setup, port)

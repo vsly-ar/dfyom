@@ -73,16 +73,6 @@ Each slope is cleared alone and leaves its allowance at the shared line. The bal
 sev 6 · gate: before-DFYSM (refuse) · effort S to refuse, M to repair · breaks no · tracked no · checked yes
 Pieces keep the reference to the plane but not the plane. Planning then fails with a message about the stock copy. Side-face operations and region facings are left out of pieces, and only Design says so. Refuse the split with the real reason, and repeat in the piece's plan what is missing. Later copy the plane and recompute the depth. `src/core/design/split/pieces.ts` (`PiecePlan` has no planes) · 04, 08
 
-### SL7 · Very shallow slopes are not cleared, so the finishing ball does the roughing
-
-sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-When the whole fall is less than one stepdown, nothing is cleared and the ball takes up to 2.6 mm. The app says that nothing was cut but offers no fix. Always make enough levels to leave the finish only its allowance. · 04
-
-### SL12 · FT8 · After sloping the top, nothing can be placed on it, and the message is wrong
-
-sev 5 · gate: before-DFYSM (messages) · effort S for the messages, M for the function · breaks no · tracked no · checked no
-Pockets, holes and text on `stock.top` are refused with "must be a stock face", although it is one. A line on the stock top above a slope is accepted and cuts only air, without a finding. Name the way out ("make this before the sloped facing, or put it on the plane") and report a line that meets no material. Placing operations directly on the slope can come after 0.7. · 04, 09
-
 ### DIR8 · A plain slope in a reference model is not recognised
 
 sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no
@@ -93,11 +83,6 @@ The finder offers only the outline and describes the slope as a notch for a tape
 sev 4 · gate: alpha · effort M · breaks no · tracked DF1156 (both ways), DF1031 (clearing) · checked no
 By an own replay, 53 % of the finishing time was rapids and lifts, and about two thirds of the lifts were not needed (clamps ignored). Cutting one way only is deliberate (DF982), but the high lift is not: the project's own proposal already asks for a return 1 mm above the row. Build that low return first; it needs no test cut. `docs/plans/proposal-optimal-paths.md` (Links) · 04
 
-### SL6 · A sloped pocket that starts at the surface leaves a strip along its top edge
-
-sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-The tool stays one radius away from an edge that has no wall. A strip of 0.2 to 0.3 mm remains at ordinary angles, and 2 mm at 70°, without a finding. This is the opposite mistake to SL1: decide "wall" or "open" per edge from the material beside it, and fix both together. · 04
-
 ### SL9 · Material left at the foot of a slope is reported only sometimes
 
 sev 4 · gate: alpha · effort M · breaks no · tracked no · checked no
@@ -107,11 +92,6 @@ A ball cannot reach the corner between the slope and a wall. The document calls 
 
 sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 On a 70° slope the planner takes a tapered ball with a 1 mm tip instead of a 3 mm ball. That took 2.5 times as long and left more material. Rank by the radius that touches the slope, or by time. `slopeTool()` in `src/core/plan/passes/slope.ts` · 04
-
-### SL11 · Several slope messages and descriptions are wrong
-
-sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-Nearly every sloped export warns about a Z feed that the app wrote itself. A tile reports material that the next tile cuts. The command that describes pass types gives wrong defaults for the slope pass. Fix the texts, and limit upward moves to the machine's Z rate. · 04
 
 ### SL5 · A slope can only fall straight towards one of the four stock edges
 
@@ -228,16 +208,6 @@ sev 3 · gate: later · effort S–M each · breaks no · tracked no · checked 
 The stepover in wood is too narrow for shapes other than rectangles. "Both ways" switches off the choice by time. A drilled hole is not used as the entry. Rests with a small tool read above their limit; this is unproven and needs one test case. Large pockets take up to a minute to generate; judge that with the performance report. · 05
 
 ## 6. Warnings and export
-
-### SF5 · AI10 · The export returns an empty warning list for plans that have warnings
-
-sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-Open power, chip-load and loose-piece warnings are missing from the result, so an agent or script sees a clean plan. Further cases are eight "finishing pass rubs" warnings and a touch-off warning. Return the count and codes of all open warnings with every export and check. The contradiction in the export dialog (UXP17) has the same cure. `src/core/post/plan-export.ts:2233` · 06, 13
-
-### SF7 · Recommended stickouts are refused by the app's own laser-module check
-
-sev 5 · gate: before-DFYSM · effort M · breaks no · tracked no · checked no
-With the laser fitted, a plain part with all defaults could not be exported. Most other profiles carried a milder form of the warning, which teaches people to skip it. Include the module's height in the recommendation and show one finding per setup. · 06
 
 ### SF8 · SF9 · Two facts are missing from the pre-flight
 

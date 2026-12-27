@@ -99,6 +99,7 @@ import {
   type ProgramExport,
   type TravelFit,
 } from './export'
+import { openWarnings, OpenWarningsSchema } from './open-warnings'
 import { gcodeFileStem } from './file-name'
 import { usesMachineCoordinates, type PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
@@ -480,7 +481,7 @@ export async function exportPlan(
     const ids = input.operations.map((o) => o.id)
     // progress names the operation, never its id (DF43: "Export: Pocket 1: pass 2/4")
     const label = passNamed(
-      setup,
+      plan.setups,
       id,
       planOpLabel(part, { designOperationIds: ids, ...aidName(plan.dto, id) }),
     )
@@ -688,7 +689,7 @@ export async function exportPlan(
     const own = plan.setups.find((x) => x.operations.some((o) => o.id === id))
     const o = own?.operations.find((x) => x.id === id)
     if (own === undefined || o === undefined) return UNKNOWN_OPERATION
-    const name = passNamed(own, id, planOpLabel(part, { ...o, ...aidName(plan.dto, id) }))
+    const name = passNamed(plan.setups, id, planOpLabel(part, { ...o, ...aidName(plan.dto, id) }))
     return own.id === setup.id ? name : `${name} in ${own.name}`
   }
   const readsOf = (i: number) =>
@@ -1955,10 +1956,14 @@ function sameFrom(a: Toolpath, b: Toolpath, skipApproach: boolean): boolean {
 
 /**
  * DF1186: a slope's finish is an operation of its own with its pocket's name: named with its pass
- * ("Pocket 1 · Slope finish"), so the two can be told apart in a program and in Run.
+ * ("Pocket 1 · Slope finish"), so the two can be told apart in a program and in Run. A later tile
+ * stores no passes: its copy is named by the pass of the operation it copies.
  */
-function passNamed(setup: SetupDTO, id: string, label: string): string {
-  const own = setup.passes.filter((p) => p.enabled && p.targets.some((t) => t.op === id))
+function passNamed(setups: readonly SetupDTO[], id: string, label: string): string {
+  const of = setups.flatMap((s) => s.operations).find((o) => o.id === id)?.tileOf ?? id
+  const own = setups
+    .flatMap((s) => s.passes)
+    .filter((p) => p.enabled && p.targets.some((t) => t.op === of))
   return own.length === 1 && own[0]!.type === 'slope'
     ? `${label} · ${passName('slope', undefined)}`
     : label
@@ -2286,6 +2291,7 @@ export const planExport = defineCommand({
       .describe(
         'plan.stockChanged (the program is for another stock than the part now has), plan.restMaterial and plan.workholding.unmachined (what stays uncut), plan.machine, plan.travel.engagement and plan.check (rules recutUnsure, earlierUnknown, rapidIntoRim) findings; they never block the export',
       ),
+    planWarnings: OpenWarningsSchema.optional(),
     softLimitChecked: z
       .boolean()
       .describe('Whether the soft-limit check ran (needs the work zero of a connected machine)'),
@@ -2367,6 +2373,8 @@ export const planExport = defineCommand({
     if (second?.isErr() === true) return Err(second.unwrapErr())
     const plan = doc.plans[args.planId]
     const uncut = plan === undefined ? undefined : uncutSummary(plan, e.warnings)
+    // SF5: the toolpaths are current now, so the plan says all it has to
+    const open = openWarnings(doc, args.planId, e.setupId, ctx, e.warnings)
     return Ok({
       ...(uncut === undefined ? {} : { uncut }),
       filePath: written.unwrap().filePath,
@@ -2385,6 +2393,7 @@ export const planExport = defineCommand({
       lines: out.lines.length,
       stats: out.stats,
       warnings: [...e.warnings],
+      ...(open === undefined ? {} : { planWarnings: open }),
       softLimitChecked: e.softLimitChecked,
       ...(e.softLimitChecked
         ? {}

@@ -1272,6 +1272,8 @@ export const planMessages = {
     uncut: (n: number) =>
       `${plural(n, 'place', 'places')} of the design ${n === 1 ? 'stays' : 'stay'} uncut`,
     noWarnings: 'No machine warnings.',
+    /** SF5: the plan's open warnings the program's list does not repeat. */
+    openInPlan: (n: number) => `${plural(n, 'open warning', 'open warnings')} in the plan`,
     close: 'Close',
     /** DF45: Export works with outdated toolpaths; its hint says it regenerates them. */
     /** RL10: "Generates 3 first"; `generatesFirstHint` is its (i) and Export's description. */
@@ -2748,7 +2750,12 @@ export function findingText(
           ? `Use at least ${mm('neededStickout')} stickout`
           : `The tool goes at most ${mm('maxStickout')} out: use a longer one`
       const tilted = p['tilted'] === 1 ? ' Checked against the whole block.' : ''
-      return `${head}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.`
+      const more = p['more']
+      const also =
+        typeof more === 'number'
+          ? ` ${plural(more, 'more operation', 'more operations')} here.`
+          : ''
+      return `${head}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.${also}`
     }
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length
@@ -3340,6 +3347,7 @@ export const FINDING_TITLES: Readonly<
       floorStanding: 'Material left on the floor',
       valleyCut: 'Deep cut where slopes meet',
       nothingCut: 'Pass cuts nothing',
+      cutsAir: 'Cuts only air',
       regionTooLarge: 'Moves too far apart to check',
       travel: 'Past the travel',
       workArea: 'Past the work area',

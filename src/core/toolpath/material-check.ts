@@ -86,6 +86,8 @@ const DEPTH_SLACK = 0.2
 export const depthAllowed = (planned: number): number => planned * 1.1 + DEPTH_SLACK
 /** Float and field slack (mm). */
 const SLACK = 0.05
+/** SL12: material less than this (mm) over the tip is none. */
+const MEETS = 1e-3
 /**
  * Most cells an operation's removal region may have (DF251): 2²⁵, ≈ 2.9 × 2.9 m at `STOCK_CELL`
  * (≈ 570 MB); a larger one is refused (`plan.check`, rule `regionTooLarge`) instead of failing
@@ -130,6 +132,8 @@ export interface MaterialOperation {
   readonly floors?: readonly FloorTarget[]
   /** Whether it cuts at all (all its sections together). */
   readonly cuts?: boolean
+  /** SL12: ask whether its fed moves meet any material (`air`). */
+  readonly meets?: true
 }
 
 export interface MaterialHit {
@@ -182,6 +186,8 @@ export interface MaterialCheck {
   readonly engagements: readonly MaterialEngagement[]
   /** DF1115: what operations with `floors` leave standing, one per floor at most. */
   readonly standing: readonly MaterialStanding[]
+  /** SL12: the operations asked (`meets`) whose fed moves meet no material. Absent: none. */
+  readonly air?: readonly number[]
   /**
    * DF1388: the operations with a rapid where the stock is not known from moves, so that its edge
    * was not checked. Absent: none was (`checkingMaterial` without the history).
@@ -753,6 +759,7 @@ export function* checkingMaterial(
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
   const standing: MaterialStanding[] = []
+  const air: number[] = []
   const stands = function* (index: number, op: MaterialOperation): Stepped<void> {
     for (const floor of op.floors ?? []) {
       const found = yield* findingStanding(f, op.tool, floor, op.cuts !== false)
@@ -858,6 +865,8 @@ export function* checkingMaterial(
       }
     }
     let at: Vec3 | undefined
+    // SL12: whether anything under the whole tool stands higher than its tip on a fed move
+    let met = op.meets !== true
     // SL10: how deep a slope finish cuts into the fin of a valley
     const valleys = (op.floors ?? []).flatMap(({ valley, within }) =>
       valley === undefined ? [] : [new ValleyMeter(f, op.tool, valley, within)],
@@ -956,6 +965,15 @@ export function* checkingMaterial(
         deepest.set(index, own)
       }
       behind?.cut(op.tool, at, m)
+      if (!met) {
+        const pieces: Parameters<typeof feedPieces>[2] = []
+        feedPieces(at, m, pieces)
+        met = pieces.some(
+          (p) =>
+            highest(f, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], op.tool.diameter / 2) >
+            p.zMin + MEETS,
+        )
+      }
       if (cutting === undefined && Number.isFinite(height)) {
         const pieces: Parameters<typeof feedPieces>[2] = []
         feedPieces(at, m, pieces)
@@ -996,6 +1014,7 @@ export function* checkingMaterial(
     if (cutting !== undefined) hits.push({ ...cutting, ...(later === undefined ? {} : { later }) })
     else if (deep !== undefined) hits.push({ index, kind: 'cut', rapid: false, ...deep })
     if (engaged !== undefined) engagements.push(engaged)
+    if (!met && moves.length > 0) air.push(index)
     for (const v of valleys) {
       const found = v.found(STANDING_AREA)
       if (found !== undefined) standing.push({ index, ...found })
@@ -1006,6 +1025,7 @@ export function* checkingMaterial(
     hits,
     engagements,
     standing,
+    ...(air.length === 0 ? {} : { air }),
     ...(history === undefined ? {} : { rims: { unknown } }),
     ...(deepest.size === 0 ? {} : { deepest }),
   })

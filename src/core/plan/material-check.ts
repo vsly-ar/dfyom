@@ -536,6 +536,7 @@ export function materialRequest(
           : {}),
       ...(old === undefined || old === 'unknown' ? {} : { before: old.sure }),
       ...(measure ? { measure: true } : {}),
+      ...(!measure && input.kind === 'line' ? { meets: true as const } : {}),
       ...(uncut?.has(i) === true ? { uncut: uncut.get(i) } : {}),
       ...floors?.get(i),
     }
@@ -1168,7 +1169,30 @@ export function materialFindings(
     }),
     ...check.standing.map((s) => standingFinding(setupId, own[s.index]!, s, setupName)),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
+    ...airFindings(setupId, own, check.air ?? []),
   ]
+}
+
+/**
+ * SL12: warning `cutsAir`: a Line that meets no material, as one on the stock top over a slope cut
+ * before it. One cut in sections only when none of them meets any.
+ */
+function airFindings(
+  setupId: string,
+  own: readonly PlanOperationInput[],
+  air: readonly number[],
+): PlanWarning[] {
+  return [...new Set(air.map((i) => own[i]!.planOperationId))]
+    .filter((id) => own.every((x, i) => x.planOperationId !== id || air.includes(i)))
+    .map((planOperationId) => ({
+      code: 'plan.check',
+      severity: 'warning',
+      message:
+        'cuts only air: an earlier operation takes the material it would cut; cut it before that one, or put it on what that one leaves',
+      planOperationId,
+      rule: 'cutsAir',
+      params: { setupId },
+    }))
 }
 
 /** DF891 PM2: a cutting hit's Add margin as finding params: `fixMargin` (mm), `fixSides`. */
