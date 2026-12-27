@@ -8,11 +8,11 @@ Status: accepted
 
 1. **Design** – design parts that can be made on the machines you actually have. You start from stock and cutting operations, not from free-form CAD. → [modes/design.md](modes/design.md)
 2. **Plan** – turn designed parts into concrete setups, tool changes and passes for specific machines and tools. Optimize, simulate and export G-code. → [modes/plan.md](modes/plan.md)
-3. **Run** – run the G-code on the machine, and go beyond it: sensors, external devices, automation, calibration. → [modes/run.md](modes/run.md)
+3. **Run** – run the G-code on the machine or in a simulation, with probing and calibration. The direction goes beyond it: sensors, external devices, automation ([not built yet](roadmap.md#run-devices-and-automation)). → [modes/run.md](modes/run.md)
 
 ## LLM agents as first-class users
 
-Everything a person can do in the app, an LLM agent can do too, through MCP or a command line: design, plan, export and run. Only setting a real machine in motion is left to a person ([principles.md §1](principles.md#1-safety)). Agents and people can work on the same project at the same time. → [principles.md §2](principles.md#2-llm-first)
+What a person can do with a project, an LLM agent can do too, through MCP or a command line: design, plan, export and run in the simulation. Setting a real machine in motion is left to a person ([principles.md §1](principles.md#1-safety)). Agents and people can work on the same project at the same time. → [principles.md §2](principles.md#2-llm-first)
 
 ## Project model
 
