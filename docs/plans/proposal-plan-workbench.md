@@ -617,8 +617,9 @@ One operation covers all copies of a part, so its drawing grows with them: at 41
 
 - **Each line three times at most** (`segments-path.ts`): a path has every line of the paper, at a tenth of a px, but not once for each level or turn that cut it. Those 160 000 chords lie on 1700 lines. Why three and not one: every stroke over a smoothed edge darkens it, so a line cut on many levels looks firmer than a single one; written once, the section turned pale. Dashed non-cutting moves are written as they run, their dashes would shift.
 - **Made again only when it changes:** a path depends on the moves and the scale. A render of the sheet (a selection, a drag of a dimension) makes none, and a pan moves the paths; a zoom makes them again.
+- **The texts are kept with the moves** (`moves-path.ts`, DF1501), one per layer for the scale it was last drawn at: selecting an operation again makes none. A new drawing is fitted before it is first drawn (`useFlatViewport`); before, each path was made at the last operation's scale too. The drilling pass is selected in 0.4 s instead of 0.8 s, as fast as a pocket or a profile (2026-12-27, load 12 to 16).
 - **Moves are kept by their toolpath** (`movesOfPass`): the sheet and the pass's (i) read the same ones, with their boxes and levels. At most 1 000 000 segments, the toolpaths drawn last. The (i)'s animation reads its moves when it opens.
-- **Tests:** `segments-path.test.ts` (the same lines as all segments give, on random paths; a short text for 40 helices, with a speed limit; what is kept), `OperationDrawing.test.tsx` "makes a path again only for other moves or another scale".
+- **Tests:** `segments-path.test.ts` (the same lines as all segments give, on random paths; a short text for 40 helices, with a speed limit; what is kept), `moves-path.test.ts` (each layer's text), `FlatCanvas.test.tsx` (the first render's zoom), `OperationDrawing.test.tsx` "makes a path again only for other moves or another scale" and "selecting the operation again makes no path again".
 
 ### Implementation (PW10)
 

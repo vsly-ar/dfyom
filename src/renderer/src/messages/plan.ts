@@ -1479,6 +1479,55 @@ export const planMessages = {
       airTrimmedAbout: 'air trimmed',
       airTrimmedHint:
         'Stretches of the clearing that earlier operations already emptied are crossed as fast links at the same depth instead of being cut; the time shown is what that saves. Lock the feed rate to cut them as generated.',
+      /** OP6 (DF1155): Optimize under the time. */
+      optimize: {
+        action: 'Optimize',
+        about: 'Optimize',
+        cancel: 'Cancel',
+        apply: 'Apply',
+        discard: 'Discard',
+        progress: 'Search for quicker values',
+        starting: 'Timing the values in use',
+        failed: 'Optimize failed',
+        gain: (before: string, after: string) => `${before} → ${after}`,
+        none: (trials: number) =>
+          trials === 0 ? 'No quicker one tried' : `Quickest of ${trials + 1}`,
+        edited: 'Plan changed',
+        hint: 'Generates this pocket with other strategies, entries and stepovers, times and checks each, and offers the quickest. Nothing changes before Apply; Cancel keeps the best so far.',
+        modelHint:
+          'Both times are the planner’s estimate, roughing and slope finish included, not measured on the machine.',
+        editedHint: 'The plan was changed during the search, so its result no longer fits it.',
+        changesHint: (list: string) => `Apply sets ${list}.`,
+        triedHint: (trials: number, refused: number) =>
+          `${trials === 1 ? '1 toolpath' : `${trials} toolpaths`} tried${
+            refused === 0 ? '' : `, ${refused} quicker left out by a check`
+          }.`,
+        clearing: (v: string) => `the ${v} strategy`,
+        entry: (v: string) => `the ${v} entry`,
+        stepover: (v: string) => `stepover ${v}`,
+        stepdown: (v: string) => `stepdown ${v}`,
+        /** Why it is off, as a label with its explanation. */
+        off: {
+          cut: { label: 'Already cut', hint: 'The operation is marked as already cut.' },
+          pass: {
+            label: 'No clearing pass',
+            hint: 'Optimize searches the values of the clearing pass; this pocket has none of its own.',
+          },
+          shared: {
+            label: 'Shared pass',
+            hint: 'The clearing pass cuts other operations too, and its values would change them. Separate it first.',
+          },
+          entered: {
+            label: 'Values entered',
+            hint: 'Optimize never changes a value you entered or a proven preset’s, and nothing else is left to try. Set strategy, entry or stepover back to automatic.',
+          },
+          busy: { label: 'Another pocket is running', hint: 'One search runs at a time.' },
+          readOnly: {
+            label: 'Read-only plan',
+            hint: 'The values of a read-only plan cannot be changed.',
+          },
+        } satisfies Record<string, { label: string; hint: string }>,
+      },
       /** AC6: an adaptive pass's optimal load line and its (i)'s views. */
       optimalLoad: 'Optimal load',
       optimalLoadValue: (ae: string, phi: number, k: number) =>

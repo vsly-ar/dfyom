@@ -180,4 +180,44 @@ describe('SM-8 seeding from the truth', () => {
       { kind: 'line', a: [0.5, 1], b: [0, 0] },
     ])
   })
+
+  // DF1434: rounding an arc's ends and centre apart leaves them off one circle, which the port refuses
+  it('quantise keeps every arc on one circle through its rounded ends', () => {
+    let rebuilt = 0
+    for (const r of [0.4, 4, 37.3])
+      for (const ccw of [true, false])
+        for (let k = 0; k < 400; k++) {
+          const c: [number, number] = [31.23456 + k * 0.01237, 17.65432 - k * 0.00713]
+          const a0 = k * 0.7
+          // from a sliver to nearly a full turn, half turns among them
+          const sweep = k % 5 === 0 ? Math.PI : 0.002 + ((k * 0.0157) % 6.27)
+          const at = (t: number): [number, number] => [
+            c[0] + r * Math.cos(t),
+            c[1] + r * Math.sin(t),
+          ]
+          const [a, b] = [at(a0), at(a0 + (ccw ? sweep : -sweep))]
+          const got = quantise({
+            pieces: [
+              {
+                outer: {
+                  elements: [
+                    { kind: 'arc', a, b, centre: c, ccw },
+                    { kind: 'line', a: b, b: a },
+                  ],
+                },
+                holes: [],
+              },
+            ],
+          }).pieces[0]!.outer.elements[0]!
+          if (got.kind !== 'arc') throw new Error('no arc')
+          const d = (p: readonly [number, number]) =>
+            Math.hypot(p[0] - got.centre[0], p[1] - got.centre[1])
+          expect(Math.abs(d(got.a) - d(got.b))).toBeLessThanOrEqual(1e-5 * Math.max(1, r))
+          // the same arc within the rounding: its middle stands where it stood
+          const m = at(a0 + (ccw ? sweep : -sweep) / 2)
+          expect(Math.abs(d(m) - d(got.a))).toBeLessThan(0.003)
+          if (Math.abs(got.centre[0] * 1000 - Math.round(got.centre[0] * 1000)) > 1e-6) rebuilt++
+        }
+    expect(rebuilt).toBeGreaterThan(1000)
+  })
 })

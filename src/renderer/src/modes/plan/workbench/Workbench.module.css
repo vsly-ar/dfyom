@@ -560,3 +560,27 @@
 .finishPatterns > button[aria-checked='true'] svg {
   stroke: var(--accent-icon);
 }
+
+/* OP6: Optimize under the pass's time, its progress and result */
+.optimize {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.optimizeLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  font-size: var(--text-sm);
+}
+
+.optimizeLine > :last-child {
+  margin-left: auto;
+}
+
+.optimizeText {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}

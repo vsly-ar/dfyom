@@ -156,6 +156,29 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
     expect(texts).toHaveBeenCalled()
   })
 
+  it('selecting the operation again makes no path again (DF1501)', async () => {
+    const t = await renderDrawing()
+    const texts = vi.mocked(segmentsPath)
+    const cut = () => t.sheet.querySelector('[data-testid="drawing-pass"] [data-group="cut"]')
+    const before = cut()!.getAttribute('d')
+    texts.mockClear()
+    act(() => t.shell.ui.getState().select('plan', null))
+    await waitFor(() => expect(document.contains(t.sheet) && cut() !== null).toBe(false))
+    await t.user.click(
+      within(screen.getByRole('navigation', { name: 'Navigator' })).getAllByRole('button', {
+        name: /^Pocket 1/,
+      })[0]!,
+    )
+    const sheet = await screen.findByRole('region', { name: 'Drawing sheet' })
+    const again = await waitFor(() => {
+      const path = sheet.querySelector('[data-testid="drawing-pass"] [data-group="cut"]')
+      expect(path).not.toBeNull()
+      return path!
+    })
+    expect(again.getAttribute('d')).toBe(before)
+    expect(texts).not.toHaveBeenCalled()
+  })
+
   it('DF302: without a toolpath the sheet offers Generate, and draws once it ran; axe', async () => {
     const t = await renderDrawing({ generate: false })
     const empty = within(t.sheet).getByTestId('drawing-empty')

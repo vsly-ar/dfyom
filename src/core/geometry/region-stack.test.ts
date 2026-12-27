@@ -47,6 +47,39 @@ const pocket = (
 const inOrder = (ops: OperationGeometry[]) => (a: OperationGeometry, b: OperationGeometry) =>
   ops.indexOf(a) < ops.indexOf(b)
 
+describe('region stack: the depth cleared over a target (DF1512)', () => {
+  const target = box(40, 20, 20, 10)
+  const asked = (layers: RegionLayer[]) => {
+    let booleans = 0
+    const counting = {
+      ...port,
+      difference: (a: Region, b: Region) => (booleans++, port.difference(a, b)),
+    }
+    return { depth: stackClearedDepth(layers, () => target, counting), booleans }
+  }
+
+  it('cuts that surely leave some of it need no boolean', () => {
+    const apart = Array.from({ length: 40 }, (_, k) => layer(`c${k}`, 0, 5, box(k * 0.5, 0, 19, 9)))
+    expect(asked(apart)).toEqual({ depth: 0, booleans: 0 })
+    // half of it covered
+    expect(asked([layer('half', 0, 5, box(30, 10, 20, 30))])).toEqual({ depth: 0, booleans: 0 })
+  })
+
+  it('a cover is still found, a sliver less counts as covered, more does not', () => {
+    expect(asked([layer('whole', 0, 5, box(40, 20, 20, 10))])).toEqual({ depth: 5, booleans: 1 })
+    expect(asked([layer('sliver', 0, 5, box(40, 20, 19.99995, 10))]).depth).toBe(5)
+    expect(asked([layer('less', 0, 5, box(40, 20, 19.999, 10))]).depth).toBe(0)
+    // its box covers the target, it does not
+    const l: Region = {
+      pieces: [
+        { outer: rect(30, 10, 40, 11), holes: [] },
+        { outer: rect(30, 21, 11, 20), holes: [] },
+      ],
+    }
+    expect(asked([layer('corner', 0, 5, l)])).toEqual({ depth: 0, booleans: 1 })
+  })
+})
+
 describe('region stack: the view', () => {
   it('a band’s region: layers reaching it, each where the material above its top is cleared', () => {
     const a = layer('a', 0, 3, box(10, 10, 40, 30))

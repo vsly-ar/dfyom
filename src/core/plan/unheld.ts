@@ -10,6 +10,7 @@
  * be given the plan itself.
  * Doc: docs/architecture/commands.md#kept-without-the-workholding
  */
+import { current, isDraft } from 'immer'
 import {
   edgeRunsOf,
   keepEdgeRuns,
@@ -46,6 +47,9 @@ const bare = (s: SetupDTO): SetupDTO => {
   return workholding === undefined && workholdingMargin === undefined ? s : rest
 }
 
+/** What a command's draft holds now: read through the draft, the text of a large plan is slow. */
+const plain = <T extends object>(x: T): T => (isDraft(x) ? (current<object>(x) as T) : x)
+
 /**
  * `plan` without the workholding of its setups; `plan` itself when there is no such view to share.
  * Only a settled plan (kept-plan.ts) makes a view, which shares its records; a command's plan may
@@ -58,8 +62,8 @@ export function withoutHolding(plan: LoadedPlan): LoadedPlan {
   const known = views.get(plan)
   if (known !== undefined && known.mesh === mesh) return known.plan
   if (without.get(plan) === (mesh ?? null)) return plan
-  const setups = plan.setups.map(bare)
-  const key = JSON.stringify([plan.units, regionStackFlag.bands, { ...plan.dto, setups }])
+  const setups = plan.setups.map((s) => bare(plain(s)))
+  const key = JSON.stringify([plan.units, regionStackFlag.bands, { ...plain(plan.dto), setups }])
   let view = kept.find((v) => v.key === key && v.mesh === mesh)
   if (view === undefined) {
     if (!keepsDerived(plan)) {
