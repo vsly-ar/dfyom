@@ -1,6 +1,6 @@
 # Proposal: a stock that is not a box
 
-Status: draft (2026-12-27; waits for the answers to the [open questions](#open-questions)) · Tracked as [DF1532](backlog/design.md#df1532) (shape) and [DF1531](backlog/app.md#df1531) (form) · Builds on: [library.md § Stock](../architecture/library.md#stock), [stock-model.md](../architecture/stock-model.md), [alpha.md stage 4](alpha.md#stage-4--file-rules-and-ids)
+Status: draft (2026-12-27; waits for the answers to the [open questions](#open-questions)) · Tracked as [DF1532](backlog/design.md) (shape) and [DF1531](backlog/app.md) (form) · Builds on: [library.md § Stock](../architecture/library.md#stock), [stock-model.md](../architecture/stock-model.md), [alpha.md stage 4](alpha.md#stage-4--file-rules-and-ids)
 
 **In short.** _Form_ is a label. _Shape_ is geometry. The first shape is a **round bar lying flat, axis along X**. Every shape keeps its bounding box, and code that has not learned the shape goes on using the box. That is safe wherever the box only means "there may be material here". It is not safe wherever the box means "there **is** material here": touching off, probing, clamping, tabs, the finished part. Those places are taught the shape, or refuse it.
 
