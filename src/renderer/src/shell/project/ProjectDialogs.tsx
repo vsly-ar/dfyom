@@ -331,7 +331,7 @@ function ChangedDialog({
       open
       onOpenChange={onOpenChange}
       title={m.changed.title(nameOf(dialog.file))}
-      description={m.changed.description(dialog.changedAt)}
+      description={m.changed.description(dialog.changedAt, dialog.keepable)}
       footer={
         <>
           <DialogClose>

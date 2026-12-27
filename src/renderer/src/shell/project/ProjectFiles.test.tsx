@@ -444,6 +444,7 @@ describe('project files', () => {
     bridge.bind(fixtureDispatcher('Bracket'))
     bridge.setFileChoice({ save: '/p/Bracket.dfyom' })
     let changed = false
+    let keepable = true
     bridge.handle('project.save', (args) => {
       if (changed && (args as { replaceChanged?: boolean }).replaceChanged !== true)
         return errorReply({
@@ -453,7 +454,7 @@ describe('project files', () => {
           frames: [
             {
               where: 'save.unchangedFile',
-              data: { file: '/p/Bracket.dfyom', modifiedAt: '2026-12-26T10:00:00.000Z' },
+              data: { file: '/p/Bracket.dfyom', modifiedAt: '2026-12-26T10:00:00.000Z', keepable },
             },
           ],
         })
@@ -474,12 +475,15 @@ describe('project files', () => {
     await user.keyboard('{Control>}{Shift>}s{/Shift}{/Control}')
     const name = '“Bracket.dfyom” changed on disk'
     let dialog = await screen.findByRole('dialog', { name })
+    expect(dialog).toHaveTextContent('keeps a copy of that version in DFYOM’s save history')
     await expectNoAxeViolations()
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    keepable = false
     await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
     expect(saveCalls()).toHaveLength(2)
     await user.keyboard('{Control>}{Shift>}s{/Shift}{/Control}')
     dialog = await screen.findByRole('dialog', { name })
+    expect(dialog).toHaveTextContent('without keeping a copy')
     await user.click(within(dialog).getByRole('button', { name: 'Replace' }))
     await waitFor(() =>
       expect(saveCalls().at(-1)).toEqual({

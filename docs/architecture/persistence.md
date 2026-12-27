@@ -119,8 +119,8 @@ Any failure before the rename in step 4 deletes the temp file, leaves the projec
 
 The [lock](#lock) lives in one app data folder, so a second DFYOM with its own folder, a sync service or a copy by hand can replace the file while it is open. A save to the project's own file therefore reads it first and compares its sha256 with the one stored in `state.json`:
 
-- **Changed:** the save is refused with `persist.changed` (`data`: `file`, `modifiedAt`) and nothing is written. The window asks: Cancel, Replace, Save as ([ui.md](../conventions/ui.md#project-files)). Agents answer with `project.save { replaceChanged: true }`, the CLI with `--replace-changed` for its save at the end; `confirm: true`, which Save as always sends, is not that answer.
-- **Replaced on request:** the other version is copied into `saves/` first when it is a valid archive. A file of a newer DFYOM is never replaced (`persist.newer`).
+- **Changed:** the save is refused with `persist.changed` (`data`: `file`, `modifiedAt`, `keepable`: whether replacing would keep that version) and nothing is written. The window asks: Cancel, Replace, Save as ([ui.md](../conventions/ui.md#project-files)). Agents answer with `project.save { replaceChanged: true }`, the CLI with `--replace-changed` for its save at the end; `confirm: true`, which Save as always sends, is not that answer.
+- **Replaced on request:** the other version is copied into `saves/` first when it is a valid archive; the window's text says whether it is. The app has no way to open `saves/` yet. A file of a newer DFYOM is never replaced (`persist.newer`, at once instead of the question).
 - **Gone** (deleted or moved): there is nothing to lose; the save writes it again at its path.
 - **Save as onto another file** keeps its own rule (above); Save as onto the project's own file is checked like Save.
 - **Cost:** one streamed read of the old file, less than the save's own write and verification. Right before the rename the size and modification time are compared once more, and the checksum only if they moved, so a change during a long save is caught too.

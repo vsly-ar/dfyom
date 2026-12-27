@@ -412,7 +412,7 @@ class MainProjectStorage implements ProjectStorage {
   }
 }
 
-function changedOnDisk(file: string, seen: SeenFile): AppResult<never> {
+function changedError(file: string, seen: SeenFile, keepable: boolean): AppResult<never> {
   return fail(
     'persist.changed',
     'the project file changed on disk since it was opened or last saved; it was not replaced',
@@ -420,6 +420,7 @@ function changedOnDisk(file: string, seen: SeenFile): AppResult<never> {
       where: 'save.unchangedFile',
       data: {
         file,
+        keepable,
         ...(seen.modifiedAt === undefined
           ? {}
           : { modifiedAt: new Date(seen.modifiedAt).toISOString() }),
@@ -658,12 +659,22 @@ class MainSession implements ProjectSession {
       return looked
     }
     if (this.savedSha256 === null || seen.sha256 === this.savedSha256) return looked
-    if (!replace) return changedOnDisk(file, seen)
+    if (!replace) return this.changedOnDisk(file, seen)
     const kept = await this.keepOpenedFile(file)
     if (kept.isErr()) return Err(kept.unwrapErr())
     this.historyChecked = true
     log.warn({ project: this.projectId, file }, 'replacing a project file that changed on disk')
     return looked
+  }
+
+  /**
+   * The refusal, with whether replacing would keep that version (`keepable`: a valid archive goes
+   * into `saves/` first). A newer DFYOM's file says so at once: replacing it is refused anyway.
+   */
+  private async changedOnDisk(file: string, seen: SeenFile): AsyncAppResult<never> {
+    const read = await readArchive(this.storage.deps.fs, file)
+    if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
+    return changedError(file, seen, read.isOk())
   }
 
   /** Right before the rename: cheap by size and time, the checksum only when those moved. */
@@ -678,7 +689,7 @@ class MainSession implements ProjectSession {
     const { sha256 } = looked.unwrap()
     return sha256 === null || sha256 === seen.sha256
       ? Ok(undefined)
-      : changedOnDisk(file, looked.unwrap())
+      : this.changedOnDisk(file, looked.unwrap())
   }
 
   /** Canonical target: the current file, or a `.dfyom` Save As path. */

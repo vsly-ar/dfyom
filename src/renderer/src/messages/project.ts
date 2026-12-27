@@ -114,8 +114,12 @@ export const projectMessages = {
   /** EX4: Save found another version of the file on disk than the one opened or last saved. */
   changed: {
     title: (file: string) => `“${file}” changed on disk`,
-    description: (at: number | undefined) =>
-      `Another program or another DFYOM saved it${at === undefined ? '' : ` on ${new Date(at).toLocaleString('en-GB')}`}, after you opened or last saved it here. Replace drops that version; Save as keeps both.`,
+    description: (at: number | undefined, keepable: boolean) =>
+      `Another program or another DFYOM saved it${at === undefined ? '' : ` on ${new Date(at).toLocaleString('en-GB')}`}, after you opened or last saved it here. ${
+        keepable
+          ? 'Replace overwrites it and keeps a copy of that version in DFYOM’s save history. Save as leaves it as it is.'
+          : 'It is not a valid project now, so Replace overwrites it without keeping a copy. Save as leaves it as it is.'
+      }`,
     replace: 'Replace',
     saveAs: 'Save as…',
     cancel: 'Cancel',

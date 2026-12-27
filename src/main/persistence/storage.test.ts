@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, symlink, writeFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { renameProject } from '../../core/commands/commands.fixture'
@@ -322,7 +323,10 @@ describe('edit, flush and save', () => {
           await d.dispatch('project.save', args, uiSource()),
           'persist.changed',
         )
-        expect(e.frames.find((f) => f.data?.['modifiedAt'])?.data).toMatchObject({ file: file() })
+        expect(e.frames.find((f) => f.data?.['modifiedAt'])?.data).toMatchObject({
+          file: file(),
+          keepable: true,
+        })
       }
       expect(new Uint8Array(await readFile(file()))).toEqual(theirs)
       expect(p.session.dirty).toBe(true)
@@ -344,6 +348,22 @@ describe('edit, flush and save', () => {
       expect(expectOk(await loadArchive(await readFile(file()))).doc).toEqual(v1)
       expect(await saves()).toContain('2026-11-17T09-30-00.000Z-r9.dfyom')
       expectOk(await p.session.save(p.doc)) // our own file again
+    })
+
+    it('says that no copy is kept of a file that is no project; a newer one is refused as newer', async () => {
+      await projectFile()
+      const p = opened(expectOk(await storage().open(file())))
+      await writeFile(file(), 'not a zip')
+      const e = expectErrCode(await p.session.save(p.doc), 'persist.changed')
+      expect(e.frames.map((f) => f.data?.['keepable'])).toContain(false)
+      const entries = unzipSync(await outside('Theirs'))
+      const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as object
+      entries['manifest.json'] = strToU8(JSON.stringify({ ...manifest, schemaVersion: 2 }))
+      const newer = zipSync(entries)
+      await writeFile(file(), newer)
+      expectErrCode(await p.session.save(p.doc), 'persist.newer')
+      expectErrCode(await p.session.save(p.doc, { replaceChanged: true }), 'persist.newer')
+      expect(new Uint8Array(await readFile(file()))).toEqual(newer)
     })
 
     it('touched or written again with the same content it is the same file', async () => {

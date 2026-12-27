@@ -56,6 +56,8 @@ export type FilesDialog =
       readonly target: string | undefined
       /** When the file was changed (epoch ms), as far as the disk says. */
       readonly changedAt?: number
+      /** Replacing keeps that version in the save history (it is a valid project). */
+      readonly keepable: boolean
     }
   /** UX audit 3 M10: Open project on a model or drawing offers to import it instead. */
   | { readonly kind: 'notProject'; readonly file: string; readonly fileKind: 'model' | 'drawing' }
@@ -249,6 +251,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
             kind: 'changed',
             file,
             target,
+            keepable: frameData(r.error, 'keepable') === true,
             ...(typeof at === 'string' ? { changedAt: Date.parse(at) } : {}),
           },
         })

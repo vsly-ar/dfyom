@@ -18,7 +18,7 @@ The projects you opened or saved lately, newest first (up to 8), with when and t
 
 **Save** (`Ctrl/Cmd+S`) writes the project file; the status bar says "Saved", "Unsaved changes" or "Not saved yet" for an untitled project, and the Save button carries a dot while changes are unsaved. Saving [[apply|applies]] pending changes first.
 
-If another program or another DFYOM saved the file while it was open here, Save asks first: **Save as…** keeps both versions, **Replace** overwrites the one on disk.
+If another program or another DFYOM saved the file while it was open here, Save asks first: **Save as…** keeps both versions, **Replace** overwrites the one on disk; DFYOM keeps a copy of it when it is a valid project.
 
 ## Unsaved changes
 
