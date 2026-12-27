@@ -317,6 +317,7 @@ Done, but for a file of the same version with unknown content: nothing in it tel
 
 sev 7 · gate: before-DFYSM · effort S · breaks no · tracked no · checked yes
 The lock lives in each app's own data folder, and saving does not look whether the file changed on disk. The checksum needed for this is already stored. Compare it and ask. `src/main/persistence/storage.ts:512` · 16
+Done: a save compares first and asks ([persistence.md](../../architecture/persistence.md#changed-on-disk-ex4)).
 
 ### EX6 · A renamed copy of the app would still use the main app's data
 

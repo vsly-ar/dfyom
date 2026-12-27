@@ -1,9 +1,11 @@
+import { AppError } from '../shared/errors/app-error'
 import { describe, expect, it } from 'vitest'
 import {
   quitSteps,
   runIsActive,
   saveAllLetsQuit,
   saveFailedDialog,
+  saveFailedText,
   STOP_RUN_DIALOG,
   stopRunConfirmed,
   unsavedChangesDialog,
@@ -81,6 +83,13 @@ describe('Save all', () => {
     expect(saveAllLetsQuit({ kind: 'saved' })).toBe(true)
     expect(saveAllLetsQuit({ kind: 'cancelled' })).toBe(false)
     expect(saveAllLetsQuit({ kind: 'failed', name: 'Bracket', message: 'disk full' })).toBe(false)
+  })
+
+  it('a file that changed on disk is said plainly, with where to answer (EX4)', () => {
+    const text = saveFailedText(new AppError('persist.changed', 'internal text'))
+    expect(text).toContain('changed on disk')
+    expect(text).toContain('Save it in its window')
+    expect(saveFailedText(new AppError('persist.io', 'disk full'))).toBe('disk full')
   })
 
   it('names the project that failed and says the app keeps running', () => {

@@ -87,6 +87,14 @@ export const ERROR_CODES = {
     userMessage: 'The file could not be read or written.',
     retryable: true,
   },
+  // docs/architecture/persistence.md#save: a save asks before it replaces another program's version
+  'persist.changed': {
+    severity: 'warn',
+    title: 'File changed on disk',
+    userMessage:
+      'The project file changed on disk since it was opened or last saved. It was not replaced.',
+    retryable: false,
+  },
   // Persistence (task 3.1): docs/architecture/persistence.md#error-codes
   'persist.locked': {
     severity: 'warn',

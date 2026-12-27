@@ -49,6 +49,14 @@ export type FilesDialog =
       /** The file that did not open (UX audit 3 M10: named in the title). */
       readonly file?: string
     }
+  /** EX4: the project's file changed on disk; `target` when Save as named that same file. */
+  | {
+      readonly kind: 'changed'
+      readonly file: string
+      readonly target: string | undefined
+      /** When the file was changed (epoch ms), as far as the disk says. */
+      readonly changedAt?: number
+    }
   /** UX audit 3 M10: Open project on a model or drawing offers to import it instead. */
   | { readonly kind: 'notProject'; readonly file: string; readonly fileKind: 'model' | 'drawing' }
 
@@ -96,6 +104,8 @@ export interface FilesState {
   /** Save; an untitled project goes to Save as. True when saved. */
   save(): Promise<boolean>
   saveAs(): Promise<boolean>
+  /** "Replace" in the changed dialog (EX4): saves over the version on disk. */
+  replaceChanged(): Promise<boolean>
   recover(key: string, action: 'restore' | 'discard'): Promise<void>
   /** "Discard and start fresh" (confirmed): `project.open { file, reset: true }`. */
   resetFile(file: string): Promise<void>
@@ -222,16 +232,28 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       return false
     }
 
-    const saveTo = async (target: string | undefined): Promise<boolean> => {
+    const saveTo = async (target: string | undefined, replaceChanged = false): Promise<boolean> => {
       set({ busy: true })
       // the OS dialog already asked before replacing an existing file
-      const r = await bridge.call(
-        'project.save',
-        target === undefined ? {} : { target, confirm: true },
-      )
+      const r = await bridge.call('project.save', {
+        ...(target === undefined ? {} : { target, confirm: true }),
+        ...(replaceChanged ? { replaceChanged } : {}),
+      })
       set({ busy: false })
-      if (!r.ok) set({ dialog: { kind: 'error', title: 'save', error: r.error } })
-      return r.ok
+      if (r.ok) return true
+      const file = frameData(r.error, 'file')
+      if (r.error.code === 'persist.changed' && typeof file === 'string') {
+        const at = frameData(r.error, 'modifiedAt')
+        set({
+          dialog: {
+            kind: 'changed',
+            file,
+            target,
+            ...(typeof at === 'string' ? { changedAt: Date.parse(at) } : {}),
+          },
+        })
+      } else set({ dialog: { kind: 'error', title: 'save', error: r.error } })
+      return false
     }
 
     return {
@@ -278,6 +300,12 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         const target = await bridge.files.chooseSave(r.doc.name)
         if (target === null) return false
         return saveTo(target)
+      },
+      async replaceChanged() {
+        const d = get().dialog
+        if (d?.kind !== 'changed') return false
+        set({ dialog: null })
+        return saveTo(d.target, true)
       },
       async recover(key, action) {
         const d = get().dialog

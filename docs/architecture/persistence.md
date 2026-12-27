@@ -106,7 +106,7 @@ There is no other autosave: the project file changes only on an explicit save.
 
 `project.save` is an `effect` command: it holds the project queue, so it sees one stable revision ([commands.md](commands.md#concurrency)).
 
-1. Flush the working folder.
+1. Flush the working folder. Then compare the project file on disk with the sha256 it had when it was opened or last saved here ([changed on disk](#changed-on-disk-ex4)).
 2. Stream `<target>.tmp-<random>` **in the target's directory** (same volume, so the rename is atomic): documents, the assets a record or an undo/redo entry names, `manifest.json` last; fsync.
 3. **Verify**: reopen the temp archive, check the entry set, sizes and hashes against the manifest, and load every document through the load pipeline.
 4. Rename the temp archive over the target (Windows: retry briefly on `EPERM`/`EBUSY`); fsync the directory on POSIX. Leftover `<target>.tmp-<8 hex>` files of a crashed save are then deleted.
@@ -114,6 +114,17 @@ There is no other autosave: the project file changes only on an explicit save.
 6. Update `state.json`: `dirty: false`, saved revision and archive sha256.
 
 Any failure before the rename in step 4 deletes the temp file, leaves the project file untouched and returns an `AppError` (`persist.verify` for a failed verification). Once the rename succeeded the save has happened: a failed directory fsync or a failure in steps 5–6 is logged and returned in the result's `warnings`. "Save As" is the same sequence with a new target; the project id and folder stay. A target must end in `.dfyom`. An existing target that is not this project's file is replaced only with `confirm: true`, only if it is a valid DFYOM archive (any other file is never replaced), and only after it was copied into this project's `saves/`.
+
+### Changed on disk (EX4)
+
+The [lock](#lock) lives in one app data folder, so a second DFYOM with its own folder, a sync service or a copy by hand can replace the file while it is open. A save to the project's own file therefore reads it first and compares its sha256 with the one stored in `state.json`:
+
+- **Changed:** the save is refused with `persist.changed` (`data`: `file`, `modifiedAt`) and nothing is written. The window asks: Cancel, Replace, Save as ([ui.md](../conventions/ui.md#project-files)). Agents answer with `project.save { replaceChanged: true }`, the CLI with `--replace-changed` for its save at the end; `confirm: true`, which Save as always sends, is not that answer.
+- **Replaced on request:** the other version is copied into `saves/` first when it is a valid archive. A file of a newer DFYOM is never replaced (`persist.newer`).
+- **Gone** (deleted or moved): there is nothing to lose; the save writes it again at its path.
+- **Save as onto another file** keeps its own rule (above); Save as onto the project's own file is checked like Save.
+- **Cost:** one streamed read of the old file, less than the save's own write and verification. Right before the rename the size and modification time are compared once more, and the checksum only if they moved, so a change during a long save is caught too.
+- After a crash the check still holds: restored changes are compared with the file as it was before the crash.
 
 ## Save-history retention
 
@@ -155,6 +166,7 @@ Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-except
 | `persist.io`        | Read, write, rename, fsync failed; disk full; permission       | existing           |
 | `input.malformed`   | Not a zip, missing or malformed manifest or document, zip-slip | existing           |
 | `persist.newer`     | Newer `schemaVersion` than the app                             | `warn`             |
+| `persist.changed`   | The project file changed on disk since it was opened or saved  | `warn`             |
 | `persist.migration` | No step from an older `schemaVersion`, or a step failed        | existing           |
 | `model.invariant`   | Document fails a model invariant                               | existing           |
 | `persist.locked`    | Project open in another live instance                          | `warn`, retryable  |

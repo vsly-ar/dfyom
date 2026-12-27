@@ -38,6 +38,8 @@ export interface WriteArchiveOptions {
   readonly assets?: readonly ArchiveAsset[]
   readonly info: ArchiveInfo
   readonly log: Logger
+  /** Last look at the target, right before the rename; an error keeps it (EX4). */
+  readonly beforeReplace?: () => AsyncAppResult<void>
 }
 
 /**
@@ -86,6 +88,11 @@ export async function writeVerifiedArchive(o: WriteArchiveOptions): AsyncAppResu
     )
   }
 
+  const free = (await o.beforeReplace?.()) ?? Ok(undefined)
+  if (free.isErr()) {
+    await cleanup()
+    return Err(free.unwrapErr().withContext(where, data))
+  }
   const renamed = await tryAsync(
     () => renameWithRetry(o.fs, tmp, o.target),
     'persist.io',

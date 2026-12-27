@@ -60,6 +60,7 @@ const VALUE_OPTIONS = new Set([
 const FLAGS = new Set([
   '--json',
   '--no-save',
+  '--replace-changed',
   '--confirm',
   '--no-wait',
   '--help',
@@ -90,7 +91,8 @@ export const USAGE = `Usage:
   dfyom --version
 Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.
 With --project, a changed project is saved to its file at the end (no project.save needed);
---no-save discards the changes and leaves the file as it was.`
+--no-save discards the changes and leaves the file as it was. A file that changed on disk
+meanwhile is not replaced, unless with --replace-changed; the changes then stay recoverable.`
 
 function parse(argv: readonly string[]): AppResult<Parsed> {
   const positionals: string[] = []
@@ -414,8 +416,18 @@ async function finishProject(c: Ctx, s: AgentSession, key: string): Promise<AppR
   const saveAs = str(c.p, '--save-as')
   const discard = c.p.opts.has('--no-save') || (info.file === null && saveAs === undefined)
   if (info.dirty && !discard) {
-    const saved = await s.call('project.save', info.file === null ? { target: saveAs } : {})
-    if (saved.result.isErr()) return saved.result.map(() => undefined)
+    const saved = await s.call('project.save', {
+      ...(info.file === null ? { target: saveAs } : {}),
+      // EX4: a file that changed on disk meanwhile is replaced only when asked for
+      ...(c.p.opts.has('--replace-changed') ? { replaceChanged: true } : {}),
+    })
+    if (saved.result.isErr()) {
+      if (saved.result.unwrapErr().code === 'persist.changed')
+        c.io.stderr.write(
+          'the changes are kept (project.recovery.list); --replace-changed saves over the file\n',
+        )
+      return saved.result.map(() => undefined)
+    }
     // DF196: the save at exit is the default; say so on stderr (stdout holds only results)
     c.io.stderr.write(`saved ${info.file ?? saveAs ?? ''} (use --no-save to discard)\n`)
   }

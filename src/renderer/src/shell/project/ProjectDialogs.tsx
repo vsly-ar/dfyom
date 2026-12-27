@@ -18,6 +18,7 @@ import {
   SegmentedControl,
 } from '../../ui'
 import { useReplica, useShell } from '../ShellContext'
+import type { FilesDialog } from './files'
 import { startFromFile } from './start-from-file'
 import styles from './Project.module.css'
 
@@ -99,6 +100,8 @@ export function ProjectDialogs(): React.JSX.Element | null {
           <ErrorMessage error={dialog.error} message={newerText(dialog.error)} />
         </Dialog>
       )
+    case 'changed':
+      return <ChangedDialog dialog={dialog} onOpenChange={onOpenChange} />
     case 'notProject':
       return (
         <Dialog
@@ -310,6 +313,51 @@ function IncompatibleDialog({
     >
       <ErrorMessage error={error} />
     </Dialog>
+  )
+}
+
+/** EX4: the file on disk is not the one opened or last saved. docs/conventions/ui.md#project-files */
+function ChangedDialog({
+  dialog,
+  onOpenChange,
+}: {
+  dialog: Extract<FilesDialog, { kind: 'changed' }>
+  onOpenChange: (open: boolean) => void
+}): React.JSX.Element {
+  const { files } = useShell()
+  const busy = useStore(files, (s) => s.busy)
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title={m.changed.title(nameOf(dialog.file))}
+      description={m.changed.description(dialog.changedAt)}
+      footer={
+        <>
+          <DialogClose>
+            <Button>{m.changed.cancel}</Button>
+          </DialogClose>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() => void files.getState().replaceChanged()}
+          >
+            {m.changed.replace}
+          </Button>
+          <Button
+            variant="primary"
+            icon={<Icon name="save" />}
+            disabled={busy}
+            onClick={() => {
+              onOpenChange(false)
+              void files.getState().saveAs()
+            }}
+          >
+            {m.changed.saveAs}
+          </Button>
+        </>
+      }
+    />
   )
 }
 

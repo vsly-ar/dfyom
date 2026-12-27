@@ -111,6 +111,15 @@ export const projectMessages = {
     description: (file: string) =>
       `DFYOM closed without closing “${file}”. It opens by itself in a moment.`,
   },
+  /** EX4: Save found another version of the file on disk than the one opened or last saved. */
+  changed: {
+    title: (file: string) => `“${file}” changed on disk`,
+    description: (at: number | undefined) =>
+      `Another program or another DFYOM saved it${at === undefined ? '' : ` on ${new Date(at).toLocaleString('en-GB')}`}, after you opened or last saved it here. Replace drops that version; Save as keeps both.`,
+    replace: 'Replace',
+    saveAs: 'Save as…',
+    cancel: 'Cancel',
+  },
   locked: {
     title: 'The project is open elsewhere',
     description:
