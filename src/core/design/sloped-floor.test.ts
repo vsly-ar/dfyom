@@ -407,3 +407,25 @@ function reach(s: DesignSetup): number {
     strategy: { kind: 'pocket' } as never,
   })
 }
+
+describe('an operation put on a sloped floor (FT8)', () => {
+  it('is refused with the ways out', async () => {
+    const s = await setup()
+    await s.run('design.facing.add', { partId: s.partId, depth: '0', slope: 'plane1' })
+    const e = await s.fail(
+      'design.pocket.add',
+      {
+        partId: s.partId,
+        on: 'facing1.floor',
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' },
+        depth: '2',
+      },
+      'model.invariant',
+    )
+    expect(e.issues[0]).toMatchObject({
+      path: ['on'],
+      rule: 'onSurface',
+      message: 'facing1.floor is sloped: put this operation before facing1, or on plane1',
+    })
+  })
+})

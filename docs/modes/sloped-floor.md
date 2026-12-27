@@ -24,6 +24,7 @@ A **sloped floor** is a pocket's or facing's floor that is an inclined plane ins
   `floor(u, v) = onZ − depth − tan θ · (d(u, v) − d₀)`, `d₀` the least `d` over the region (a facing's whole face: 0).
   The geometry input carries it as `slope: { gradient: [gu, gv], z0 }` (`floor = z0 + gu·u + gv·v`) beside `depth` = the depth at the shallowest point.
 - **Validation** (`model.invariant`, design commands and load):
+  - A sloped floor is no face target. An operation put on one is refused with the ways out (FT8): put it before the sloped operation, or on the plane.
   - `slopePlane`: the plane exists and its `face` is the direction of the operation's `on` surface; the operation is not itself on a plane.
   - `slopeKind`: not a through pocket, not a roughing pocket, floor radius 0, no feature-owned operation, except a Clones instance ([mirrored with its source](clones-mirror.md#slopes-and-the-flip-switch-df1194), DF1194).
   - `aboveStockBottom` (the existing rule) at the floor's **shallowest** point (the depth: the pocket's and the facing's own depth rules): it must end above the material below `on`. The deepest point may lie below it: the floor breaks out through the bottom (SF8; until DF572 the deepest point was checked, so a corner bevel could never be made).

@@ -3333,6 +3333,7 @@ export const FINDING_TITLES: Readonly<
       floorStanding: 'Material left on the floor',
       valleyCut: 'Deep cut where slopes meet',
       nothingCut: 'Pass cuts nothing',
+      cutsAir: 'Cuts only air',
       regionTooLarge: 'Moves too far apart to check',
       travel: 'Past the travel',
       workArea: 'Past the work area',

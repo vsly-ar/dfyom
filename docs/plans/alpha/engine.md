@@ -73,11 +73,6 @@ Each slope is cleared alone and leaves its allowance at the shared line. The bal
 sev 6 · gate: before-DFYSM (refuse) · effort S to refuse, M to repair · breaks no · tracked no · checked yes
 Pieces keep the reference to the plane but not the plane. Planning then fails with a message about the stock copy. Side-face operations and region facings are left out of pieces, and only Design says so. Refuse the split with the real reason, and repeat in the piece's plan what is missing. Later copy the plane and recompute the depth. `src/core/design/split/pieces.ts` (`PiecePlan` has no planes) · 04, 08
 
-### SL12 · FT8 · After sloping the top, nothing can be placed on it, and the message is wrong
-
-sev 5 · gate: before-DFYSM (messages) · effort S for the messages, M for the function · breaks no · tracked no · checked no
-Pockets, holes and text on `stock.top` are refused with "must be a stock face", although it is one. A line on the stock top above a slope is accepted and cuts only air, without a finding. Name the way out ("make this before the sloped facing, or put it on the plane") and report a line that meets no material. Placing operations directly on the slope can come after 0.7. · 04, 09
-
 ### DIR8 · A plain slope in a reference model is not recognised
 
 sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no

@@ -483,18 +483,26 @@ export function operationIssues(
   const face = floor && targets.find((e) => e.owner < 0 && e.direction === floor.direction)
   const below = floor === undefined ? 0 : Math.round(-floor.faceZ.toNumber() * 1000) / 1000
   const faces = targets.filter((e) => e.owner < 0).map((e) => e.id)
+  // FT8: a sloped floor is no target; the ways out
+  const base = floor === undefined || floor.owner < 0 ? undefined : ops[floor.owner]
+  const sloped =
+    (base?.kind === 'facing' || base?.kind === 'pocket') && floor?.id === `${base.id}.floor`
+      ? base.slope
+      : undefined
   c.check(
     on !== undefined,
     'on',
     'onSurface',
-    stockOnly
-      ? op.kind === 'profile' && floor !== undefined && floorStart(ops, floor) !== undefined
-        ? // FR6: a through cut, its tabs and an onion skin stand on a stock face
-          `must be a stock face (${faces.join(', ')}): only a blind profile starts on a floor; give it a depth, or use on ${face?.id ?? faces[0]} and add ${op.on}'s depth below it (${below} mm) to depth`
-        : face !== undefined
-          ? `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')}): a ${op.kind} starts from the stock; use on ${face.id} and add ${op.on}'s depth below it (${below} mm) to depth`
-          : `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')})`
-      : 'must be a stock face or a floor or tab top of an earlier operation',
+    sloped !== undefined
+      ? `${op.on} is sloped: put this operation before ${base!.id}, or on ${sloped}`
+      : stockOnly
+        ? op.kind === 'profile' && floor !== undefined && floorStart(ops, floor) !== undefined
+          ? // FR6: a through cut, its tabs and an onion skin stand on a stock face
+            `must be a stock face (${faces.join(', ')}): only a blind profile starts on a floor; give it a depth, or use on ${face?.id ?? faces[0]} and add ${op.on}'s depth below it (${below} mm) to depth`
+          : face !== undefined
+            ? `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')}): a ${op.kind} starts from the stock; use on ${face.id} and add ${op.on}'s depth below it (${below} mm) to depth`
+            : `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')})`
+        : 'must be a stock face or a floor or tab top of an earlier operation',
     { allowed: targets.map((e) => e.id), actual: op.on },
   )
   const direction = on?.direction ?? '+z'
