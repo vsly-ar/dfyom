@@ -28,11 +28,12 @@ export function restoredView(
   return { mode: view.mode, planId: plan.id, ...(found ? { selection: sel } : {}) }
 }
 
-/** The view the window shows now. */
-function currentView(ui: UiStore, plan: PlanStore): ProjectView {
+/** The view the window shows now. With a selection, its plan too when nobody chose it (QL4). */
+function currentView(doc: ProjectDoc, ui: UiStore, plan: PlanStore): ProjectView {
   const u = ui.getState()
-  const planId = plan.getState().planId
   const selection = u.selection.plan
+  const chosen = plan.getState().planId
+  const planId = selection === null ? chosen : chosenPlan(doc, chosen)?.id
   return {
     mode: u.mode,
     ...(planId === undefined ? {} : { planId }),
@@ -54,7 +55,7 @@ export function useProjectView(): void {
     const save = () => {
       const r = replica.getState()
       if (r.status !== 'open' || r.file === null || r.key !== restored) return
-      const view = currentView(ui, plan)
+      const view = currentView(r.doc, ui, plan)
       const text = `${r.file}\n${JSON.stringify(view)}`
       if (text === sent) return
       sent = text

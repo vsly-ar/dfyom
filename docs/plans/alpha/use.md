@@ -412,6 +412,7 @@ sev 4 · gate: alpha · effort S–M · breaks no · tracked DF362 (listed as do
 Each mode keeps its own selection by a written decision (`ui.md:346`), which no longer fits going back and forth on one feature. In a project with one plan, the plan's selection is not stored at all.
 Direction: carry the selection over when the other mode has the matching operation, and store the plan actually shown.
 Code: `src/renderer/src/shell/useProjectView.ts:32`. Source: 15. Shares its mapping with the row above.
+Done 2026-12-27: the mode switch takes a new selection along ([ui.md](../../conventions/ui.md#the-selection-goes-along-ql4)). Design's own selection is not stored per file.
 
 ### QL6 · Long lists have no filter and hide Generate and Export
 
