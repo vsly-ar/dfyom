@@ -69,6 +69,32 @@ A whole face that a run cut and that was edited deeper since is cut again for th
 - **Not known, so refused:** a mark by hand or without `flatFloors`, a run of the mark that no longer has its place (DF250), a cut through Line (which side is gone is not known). The error `none` then names the operation and says that the height is not known. No height is guessed. A floor of an earlier run (`earlier`) is never offered.
 - A stored choice of such a floor is `cutAway` once cut again, `missing` when it is no longer known.
 
+### A tilted setup (DF1562)
+
+Status: implemented (hardening DF1562, 2026-12-27) · Code: `FlatSurface.plane`, `FlatPatches.slanted` and `highest` in [`flat-patch.ts`](../../src/core/geometry/flat-patch.ts), `computeSteps` in [`z-reference.ts`](../../src/core/plan/z-reference.ts)
+
+Z0 is right only on a surface that lies **level in the setup**: on an oblique one the height differs with every millimetre of the spot. A surface belongs to one attitude of the stock:
+
+- **A setup on a face** takes that stock face and the floors cut from it. A floor on a user plane is never offered.
+- **A tilted setup** takes only the floors cut on **its own plane** (a facing, a pocket), at their depth below the plane. The stock faces, their floors and the floors on other planes are never offered. The default rule is the same; the spot is in the tilted setup's frame.
+- **Nothing level left in a tilted setup** (always so for its first tool): Z0 is on the plane, as the header says. The tool change repeats it and names no surface; from the second tool run on the info finding `onPlane` says so. `ToolRunZRef.onPlane.below` is the height of the stock's highest point above the plane:
+
+  ```text
+  (Set Z0 on the plane: 34.20 below the stock's highest point)
+  (DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, stickout 42 mm)
+  M0 ;Install T2 Flat 6, 6 mm, then zero Z on the plane
+  ```
+
+- **The highest point is the one earlier cuts left:** after a facing of the top it is lower than the raw stock's corner, and Z0 counted from there with the raw height would be too deep. The header, the tool change and Run's setup-change prompt use the height left (`SetupHeader.tilt.left`); with nothing known above the plane they name only the hinge edge. What is not known to stand is not counted, so a doubt gives a Z0 that is too high, never too deep.
+- **Nothing level left in a setup on a face** (a facing on a plane took the whole top): the error `none` names the cuts on the plane and says to machine this setup before them.
+- **A stored choice that is not level** (made before DF1562, or by an agent) is the error `notLevel`, also when confirmed (`manual`) and for a spot stored without a surface: it stops the export and Start run and lists the level surfaces left. It is never replaced silently.
+- **Sloped floors** are no surface to touch off on in any setup, also where the slope is parallel to the setup's plane; a slot's floor on a plane is not offered either (its region is known only within the face).
+- **Cuts that are not parallel to a surface** (one of the two on a user plane) take from it the section of the box round the cut, open upwards: at least what the cut takes. A cut-off on a plane frees no side; the spot after it is a warning (`cutOff`).
+
+**Programs from before DF1562.** They could ask for Z0 on an oblique surface; replayed on the stock the cuts came out up to 14 mm too deep, or tens of mm too high. No other check sees it: the overcut, holder and travel checks measure the toolpaths in the setup's frame, and the wrong level is added after them, with the operator's Z0. A program kept in the app is never run after an update: kept programs live only as long as the app runs, and a start from the run journal compares the program's hash with a new export (`programChanged`). **A gCode file exported earlier cannot be recognised**: export a plan with a tilted setup again before running its file.
+
+Tests: `src/core/post/tilted-zero.test.ts` (exported programs replayed on the stock with Z0 on the surface they name), `src/core/plan/tilted-z-reference.test.ts`.
+
 ## Touch-off spot
 
 - **Where:** inside the flat patch, at least the **clearance radius** from its boundary: max(tool radius, plate half-size) + 1 mm, where the plate size is a new optional machine field `probe.plateSize` (the largest extent of the plate; Q87). Without a plate size the tool radius + 1 mm is used and the hint says "the plate must lie flat on the surface".
@@ -175,6 +201,8 @@ Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOper
 | `notFlat`     | error    | The surface is not eligible: side face, cut by a non-flat tool, fillet, tab top, wrong direction                                                  |
 | `spotNotFlat` | error    | The chosen spot lies outside the flat patch eroded by the clearance radius                                                                        |
 | `missing`     | error    | The chosen surface is gone (its operation removed by a rebuild)                                                                                   |
+| `notLevel`    | error    | The chosen surface or spot does not lie level in the setup: it belongs to another plane or face ([DF1562](#a-tilted-setup-df1562))                |
+| `onPlane`     | info     | A later tool of a tilted setup has no level surface: Z0 is on the plane                                                                           |
 | `none`        | error    | No eligible surface for the default rule (rule 4)                                                                                                 |
 | `chosen`      | warning  | The default rule fell to rule 3 (an unusual floor)                                                                                                |
 | `cutOff`      | warning  | The default spot of a tool run after a cut-off whose kept side no one-sided chamfer names: it may be on the loose offcut (DF151)                  |
@@ -232,7 +260,7 @@ Where the implementation settles or differs from the proposal above:
 An outline cut from the top whose slot runs off the stock takes the stock's side there: a later Front setup finds no raw front face where the slot passed. The flat patches therefore count the cuts of **every** direction, in machining order:
 
 - **What a cut from a side takes:** seen from the cut's own face a surface is a line. Where the cut's region covers the 0.02 mm of material just under that line, it takes the surface from the cut's face down to its floor (a through cut: the whole height). The strip is a rectangle; the rest of the surface stays, and the touch-off spot and the drawn patch follow it. Cut floors lose what crosses them in the same way.
-- **Not counted:** a cut on a user plane (tilted) and a cut whose region is not known leave the surfaces they cross as they are, so no spot is refused on a guess.
+- **Not counted:** a cut from a side whose region is not known leaves the surfaces it crosses as they are, so no spot is refused on a guess. A cut on a user plane is counted ([DF1562](#a-tilted-setup-df1562)).
 - **Nothing left:** the run has the error `none`; when earlier setups took the whole up face and no floor is left, the message names the operations and says to machine this setup before them.
 - **Loose offcuts are not known:** a spot may still lie on the waste beside an outline that an earlier setup cut free. `plan.cutoutBeforeSetup` warns about that order.
 - **The setup's X/Y zero** reads the same state of the stock's sides: [`zeroCutAway`](alignment.md#validity-already-cut-and-reachable).

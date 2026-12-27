@@ -51,7 +51,7 @@ import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
 import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
 import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
-import { setupZReferences, zRefText } from '../plan/z-reference'
+import { setupZReferences, zRefText, type ToolRunZRef } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
 import {
@@ -1099,9 +1099,10 @@ async function exportedPlan(
     return place === undefined ? {} : { place }
   }
   // DF996: the pause names the stock top beside a faced surface
-  const pauseZRef = (i: number): ReturnType<typeof programZRef> => {
-    const { zRef } = programZRef(zRefs.get(inProgram[i]!.planOperationId)?.zRef)
-    if (zRef === undefined) return {}
+  const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {
+    const run = zRefs.get(inProgram[i]!.planOperationId)
+    const { zRef } = programZRef(run?.zRef)
+    if (zRef === undefined) return run?.onPlane === undefined ? {} : { onPlane: { ...run.onPlane } }
     const stockTop = zRef.top && startsRun(i) ? places?.pause(stepOf(i), zRef.at) : undefined
     return { zRef: stockTop === undefined ? zRef : { ...zRef, stockTop } }
   }
@@ -1219,6 +1220,8 @@ async function exportedPlan(
         machineHolder: ownHolder.some((own) => !own),
         settings,
         tilt: all[0]?.setup.tilt,
+        onPlane:
+          inProgram[0] === undefined ? undefined : zRefs.get(inProgram[0].planOperationId)?.onPlane,
         // DF832: only where there is a module to take off
         moduleOff: setup.moduleOff === true,
       }),
@@ -1578,6 +1581,8 @@ function programHeader(
     readonly machineHolder: boolean
     readonly settings: LinkSettings
     readonly tilt: Parameters<typeof setupTiltLines>[2]
+    /** DF1562: the first tool's Z0 on the plane, below what earlier cuts left. */
+    readonly onPlane?: ToolRunZRef['onPlane']
     readonly moduleOff: boolean
   },
 ): SetupHeader {
@@ -1630,7 +1635,7 @@ function programHeader(
           },
     ),
     ...clampLine(facts.settings),
-    ...setupTiltLines(plan, setup, facts.tilt),
+    ...setupTiltLines(plan, setup, facts.tilt, facts.onPlane),
     // DF832: only where there is a module to take off
     ...(facts.moduleOff && planLaser(plan).isSome() ? { moduleOff: true } : {}),
   }

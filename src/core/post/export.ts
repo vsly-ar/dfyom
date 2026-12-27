@@ -80,6 +80,8 @@ export interface ExportOperation {
   readonly pauseBefore?: string
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
   readonly zRef?: ProgramZRef
+  /** DF1562: its tool run takes Z0 on the tilted setup's plane, `below` the highest point left. */
+  readonly onPlane?: { readonly below?: number }
   /** DF978: where its tool is touched off on the up face, for Run (not in the text). */
   readonly place?: RunPlace
   /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
@@ -486,6 +488,7 @@ export function toMachiningProgram(
   // the tool run's Z reference (DF69) is on its first operation; a resume inside a run needs it
   let runTool: string | undefined
   let runZRef: ProgramZRef | undefined
+  let runOnPlane: ExportOperation['onPlane']
   for (const [k, operation] of input.operations.entries()) {
     const tp = operation.toolpath
     const n = numbers.get(tp.tool) ?? numbers.size + 1
@@ -493,6 +496,7 @@ export function toMachiningProgram(
     if (tp.tool !== runTool) {
       runTool = tp.tool
       runZRef = operation.zRef
+      runOnPlane = operation.onPlane
     }
     // left out before the resume point: only the tool numbers count
     if (k < resumeFrom) continue
@@ -519,6 +523,7 @@ export function toMachiningProgram(
         number: n,
         tool: operation.tool,
         ...(runZRef === undefined ? {} : { zRef: runZRef }),
+        ...(runOnPlane === undefined ? {} : { onPlane: runOnPlane }),
         ...(operation.place === undefined ? {} : { place: operation.place }),
         op,
         ...tag(),
