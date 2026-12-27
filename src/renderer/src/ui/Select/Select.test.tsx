@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { Dialog } from '../Dialog/Dialog'
 import { Field } from '../Field/Field'
 import { groupOptions, Select } from './Select'
 
@@ -43,6 +44,51 @@ describe('Select', () => {
     await user.keyboard('{ArrowDown}{Enter}')
     expect(onChange).toHaveBeenCalledWith('t2')
     expect(screen.getByRole('combobox', { name: 'Tool' })).toHaveTextContent('T2 · Ø3 drill')
+  })
+
+  it('leaves the focus in a field taken up before the closed list gives it back (DF1537)', async () => {
+    const { user } = renderUi(
+      <>
+        <Select aria-label="Tool" options={TOOLS} defaultValue="t1" />
+        <input aria-label="Speed" />
+      </>,
+    )
+    const [combo, speed] = [
+      screen.getByRole('combobox', { name: 'Tool' }),
+      screen.getByLabelText('Speed'),
+    ]
+    const pick = async () => {
+      await user.click(combo)
+      fireEvent.keyDown(await screen.findByRole('option', { name: /T2/ }), { key: 'Enter' })
+      expect(screen.queryByRole('listbox')).toBeNull()
+    }
+    /** Past the timer in which Radix gives the focus back. */
+    const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)))
+    await pick()
+    act(() => speed.focus())
+    await settle()
+    expect(speed).toHaveFocus()
+    // the key meant for the field does not open the list again
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    // nothing else taken up: back on the control, as before
+    act(() => speed.blur())
+    await pick()
+    await settle()
+    expect(combo).toHaveFocus()
+  })
+
+  it('gives the focus back to the control in a dialog too', async () => {
+    const { user } = renderUi(
+      <Dialog title="New tool" open onOpenChange={() => undefined}>
+        <Select aria-label="Tool" options={TOOLS} defaultValue="t1" />
+      </Dialog>,
+    )
+    const combo = screen.getByRole('combobox', { name: 'Tool' })
+    await user.click(combo)
+    fireEvent.keyDown(await screen.findByRole('option', { name: /T2/ }), { key: 'Enter' })
+    await act(() => new Promise<void>((r) => setTimeout(r, 20)))
+    expect(combo).toHaveFocus()
   })
 
   it('mounts a long list when it opens; the closed one shows its value (DF1364)', async () => {

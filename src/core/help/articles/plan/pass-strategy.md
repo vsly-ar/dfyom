@@ -60,7 +60,9 @@ Typical: arc, radius 0.5 × the tool diameter.
 
 ## Order
 
-With separate regions in one pass (a pattern's cells, a shared roughing over several pockets): **By depth** cuts each level across all of them, then the next level. **By region** takes each region down to its floor before moving on, so the tool travels and lifts less.
+With separate regions in one pass (a pattern's cells, a shared roughing over several pockets): **By depth** cuts each level across all of them, then the next level. **By region** takes each region down to its floor before moving on, so the tool travels and lifts less, but it cuts beside walls that already stand free on their other side.
+
+Where the walls between the regions are thick for their height (at least a quarter of the depth) and by region is clearly faster, the plan says so, with both times.
 
 Typical: by depth; by region for many small pockets.
 

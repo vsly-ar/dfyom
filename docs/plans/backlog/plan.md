@@ -174,6 +174,10 @@ Rest of DF1501 (2026-12-27): 1.08 s, before 1.50 s. Later selections take 0.35 t
 
 A plain layer joint on an outline that reaches past the block stopped the export with a travel collision. Found 2026-12-27 with the concept table; the cause is not looked into.
 
+### DF1560
+
+TP5 only offers it: 10 % faster on a honeycomb 4 mm deep, 13 % at 8 mm. As a default only after a test cut.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

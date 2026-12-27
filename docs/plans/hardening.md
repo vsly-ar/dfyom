@@ -203,6 +203,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1553](backlog/plan.md#df1553) · S3 · Plan · later · A layer joint past the block is refused at export as a travel collision
 
+- [DF1560](backlog/plan.md#df1560) · S4 · Plan · later · Region by region as the default between thick walls
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -427,8 +429,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1432](backlog/app.md#df1432) · S3 · App · open, with DF1263 · Findings asked for while toolpaths generate block the main thread
 
-- [DF1435](backlog/app.md#df1435) · S3 · App · alpha 5, with PF3 · The export blocks the main process in one piece
-
 - [DF1442](backlog/app.md#df1442) · S3 · App · open · The tools/list budget has 23 characters left
 
 - [DF1489](backlog/app.md#df1489) · S3 · App · later · The save history cannot be opened or restored in the app
@@ -445,11 +445,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1535](backlog/app.md#df1535) · S3 · App · alpha 6 · The app speaks English only
 
-- [DF1537](backlog/app.md#df1537) · S3 · App · alpha 5 · The Library window may stop answering while a preset is typed
-
-- [DF1541](backlog/app.md#df1541) · S4 · App · later · Two unit tests time out on a busy machine
-
 - [DF1543](backlog/app.md#df1543) · S4 · App · later · Settings worth adding
+
+- [DF1559](backlog/app.md#df1559) · S4 · App · later · Menus and popovers may take the focus back late
+
+- [DF1561](backlog/app.md#df1561) · S4 · App · later · More unit tests reach the 15 s limit on a busy machine
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

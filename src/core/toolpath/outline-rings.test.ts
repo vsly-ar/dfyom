@@ -115,18 +115,28 @@ const points = (s: CoverStroke, step = 0.1): Vec2[] =>
     const n = Math.max(1, Math.ceil(segLength(seg) / step))
     return Array.from({ length: n }, (_, k) => segPoint(seg, k / n))
   })
-/** The radii at which the ray at `deg` from `c` meets the closed line through `pts`. */
-function radii(pts: readonly Vec2[], c: Vec2, deg: number): number[] {
-  const u: Vec2 = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)]
-  const out: number[] = []
-  const off = (p: Vec2) => u[0] * (p[1] - c[1]) - u[1] * (p[0] - c[0])
-  const along = (p: Vec2) => u[0] * (p[0] - c[0]) + u[1] * (p[1] - c[1])
+/** The rays from the centre, in half degrees from 0.05° on. */
+const RAYS = 720
+/** The radii at which each ray from `c` meets the closed line through `pts` (one walk round it). */
+function radii(pts: readonly Vec2[], c: Vec2): number[][] {
+  const out = Array.from({ length: RAYS }, (): number[] => [])
+  /** The place of `p` among the rays: ray k is at k. */
+  const place = (p: Vec2) => (Math.atan2(p[1] - c[1], p[0] - c[0]) * 360) / Math.PI - 0.1
   for (const [i, a] of pts.entries()) {
     const b = pts[(i + 1) % pts.length]!
-    const [s, t] = [off(a), off(b)]
-    if (s <= 0 === t <= 0) continue
-    const r = along(a) + ((along(b) - along(a)) * s) / (s - t)
-    if (r > 0) out.push(r)
+    const from = place(a)
+    // the short way round, as the segment goes
+    const turn = ((((place(b) - from + RAYS / 2) % RAYS) + RAYS) % RAYS) - RAYS / 2
+    const [low, high] = turn > 0 ? [from, from + turn] : [from + turn, from]
+    for (let k = Math.floor(low) + 1; k <= high; k++) {
+      const at = ((k + 0.1) * Math.PI) / 360
+      const u: Vec2 = [Math.cos(at), Math.sin(at)]
+      const off = (p: Vec2) => u[0] * (p[1] - c[1]) - u[1] * (p[0] - c[0])
+      const along = (p: Vec2) => u[0] * (p[0] - c[0]) + u[1] * (p[1] - c[1])
+      const [s, t] = [off(a), off(b)]
+      const share = s === t ? 0 : s / (s - t)
+      out[((k % RAYS) + RAYS) % RAYS]!.push(along(a) + (along(b) - along(a)) * share)
+    }
   }
   return out
 }
@@ -141,22 +151,20 @@ describe.each(FOLLOWED)('outline rings of %s', (_, outer) => {
   const centre = seeingCentre(ccw > 0 ? flat : [...flat].reverse(), 0.5)!
 
   it.each([0.5, 1, 3, 4])('morph %d: gaps of one stepover at most, never crossing', (morph) => {
-    const set = rings(r, morph).map((s) => points(s))
+    const set = rings(r, morph).map((s) => radii(points(s), centre))
+    const edge = radii(flat, centre)
     let widest = 0
-    for (let deg = 0.05; deg < 360; deg += 0.5) {
-      const at = set.map((pts) => radii(pts, centre, deg))
+    for (let ray = 0; ray < RAYS; ray++) {
+      const at = set.map((ring) => ring[ray]!)
       // every ray meets every ring once
       expect(at.every((x) => x.length === 1)).toBe(true)
-      const [first, ...rest] = at.map((x) => x[0]!)
-      expect(first!).toBeLessThanOrEqual(STEPOVER / 2 + 1e-6)
-      let last = first!
-      for (const x of rest) {
-        expect(x).toBeGreaterThan(last)
-        widest = Math.max(widest, x - last)
-        last = x
-      }
+      const radius = at.map((x) => x[0]!)
+      expect(radius[0]!).toBeLessThanOrEqual(STEPOVER / 2 + 1e-6)
+      const gaps = radius.slice(1).map((x, i) => x - radius[i]!)
+      expect(Math.min(...gaps)).toBeGreaterThan(0)
+      widest = Math.max(widest, ...gaps)
       // the last ring is the outline
-      expect(Math.abs(last - radii(flat, centre, deg)[0]!)).toBeLessThan(0.05)
+      expect(Math.abs(radius.at(-1)! - edge[ray]![0]!)).toBeLessThan(0.05)
     }
     expect(widest).toBeLessThanOrEqual(STEPOVER)
   })

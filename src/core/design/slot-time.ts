@@ -2,10 +2,11 @@
  * FR4: the slot width of a new through outside profile chosen by time. The library's flat end
  * mills up to 1/4″ are timed by arithmetic (no toolpath) at the feed the plan would use: their
  * preset for the stock's material, else auto mode's calculator, at the plan machine's limits and
- * feeds level. When the fastest is wider than the default slot, the slot takes its Ø rounded up,
- * unless the wider slot leaves the stock, touches another operation of the face, or no fitting
- * tool is faster in it than in the default slot (the fit rules, inside corners included, are the
- * auto choice's).
+ * feeds level. Each wider one gives a slot as wide as itself (its Ø rounded up), timed with the
+ * tool the auto choice takes there; the fastest slot wins when it beats the default one, does not
+ * leave the stock and does not touch another operation of the face (the fit rules, inside corners
+ * included, are the auto choice's). A tool the plan would warn about as overloaded or clogged
+ * makes no slot wider (alpha TP3).
  * Doc: docs/modes/design-v0.2.md#tool-choice-fixes (FR4), docs/plans/proposal-fits-and-repeats.md#slot-of-a-new-outline
  * Pure and headless; mm in the face frame.
  */
@@ -21,7 +22,7 @@ import { resolveHolder } from '../library/holder'
 import { recommendedStickout, stickoutRange, toolLengthsOf } from '../library/stickout'
 import { Tool } from '../library/tool'
 import { STICKOUT_CLEARANCE } from '../plan/checks'
-import { pickPreset, resolveFeeds } from '../plan/feeds'
+import { pickPreset, resolveFeeds, type FeedWarningCode } from '../plan/feeds'
 import { operationFootprint } from '../toolpath/widen-slot'
 import { OUTLINE_SLOT_MAX_MM } from './outline-margin'
 import {
@@ -42,6 +43,17 @@ const TOUCH_AREA = 1e-3
 /** The slot codes that say the slot runs out of the stock. */
 const LEAVES = new Set(['dfm.slotLeavesStock', 'dfm.slotOpensStock'])
 
+/**
+ * The plan's warnings that a cut is too much for its tool. Not those of a slow feed (`rubbing`,
+ * `feedClamped`): a bit held at its own max feed is timed at it and may still be the faster one.
+ */
+const OVERLOADS: ReadonlySet<FeedWarningCode> = new Set([
+  'feeds.manyFlutes',
+  'feeds.chipLoadHigh',
+  'feeds.powerExceeded',
+  'feeds.farAbove',
+])
+
 export interface SlotTimeInput extends ChoiceInput {
   /** The part's geometry input (the stock and the face's other operations). */
   readonly part: PartGeometryInput
@@ -49,18 +61,25 @@ export interface SlotTimeInput extends ChoiceInput {
   readonly machine: Option<Machine>
 }
 
+interface SlotTime {
+  /** Per mm of outline. */
+  readonly seconds: number
+  /** The plan would warn that the cut is too much for the tool (`OVERLOADS`). */
+  readonly warned: boolean
+}
+
 /**
- * Seconds per mm of outline for `tool` cutting a through slot `width` wide and `depth` deep: the
+ * The time per mm of outline for `tool` cutting a through slot `width` wide and `depth` deep: the
  * levels (depth ÷ stepdown) × the offset rings across the slot (one, plus one per half Ø of
  * extra width, as `profileStep` spaces them) ÷ the feed. Undefined when the feed or the stepdown
  * does not resolve (no preset, no calculator data).
  */
-export function slotSecondsPerMm(
+function slotTime(
   tool: Tool,
   width: number,
   depth: number,
   input: Pick<SlotTimeInput, 'materialClass' | 'machine' | 'units'>,
-): number | undefined {
+): SlotTime | undefined {
   const preset = pickPreset(tool, input.materialClass, undefined)
   const level = input.machine.andThen((m) => m.feedsLevel)
   const feeds = resolveFeeds({
@@ -90,13 +109,14 @@ export function slotSecondsPerMm(
   const D = tool.diameter.canonical
   const levels = Math.max(1, Math.ceil(depth / ap - 1e-9))
   const rings = 1 + Math.max(0, Math.ceil((width - D) / (D / 2) - 1e-9))
-  return (levels * rings * 60) / feed
+  return {
+    seconds: (levels * rings * 60) / feed,
+    warned: feeds.warnings.some((w) => w.severity === 'warning' && OVERLOADS.has(w.code)),
+  }
 }
 
-interface Timed {
-  readonly tool: Tool
+interface Timed extends SlotTime {
   readonly width: number
-  readonly seconds: number
 }
 
 /**
@@ -111,47 +131,44 @@ export function slotWidthByTime(input: SlotTimeInput): Option<string> {
   const depth = g.throughDepth ?? input.part.stock.thickness
   const at = (width: number): ChoiceInput => ({ ...input, geometry: { ...g, slotWidth: width } })
   const timed = (tool: Tool, width: number): Timed | undefined => {
-    const seconds = slotSecondsPerMm(tool, width, depth, input)
-    return seconds === undefined ? undefined : { tool, width, seconds }
+    const time = slotTime(tool, width, depth, input)
+    return time === undefined ? undefined : { width, ...time }
   }
   const flats = input.library.flatMap((i) =>
     i.values instanceof Tool && i.values.type === 'flatEndMill' ? [i.values] : [],
   )
   // the default slot's fastest fitting tool: nothing timed there, nothing to compare
-  const now = fastest(
-    flats.flatMap((t) => (fitOf(dfmTool(t), input) === undefined ? [timed(t, base)] : [])),
-  )
-  if (now === undefined) return None
-  const wider = fastest(
+  const inBase = flats.flatMap((t) => {
+    const time = fitOf(dfmTool(t), input) === undefined ? timed(t, base) : undefined
+    return time === undefined ? [] : [time]
+  })
+  if (inBase.length === 0) return None
+  const clean = inBase.filter((t) => !t.warned)
+  const now = Math.min(...(clean.length > 0 ? clean : inBase).map((t) => t.seconds))
+  // each wider tool's own slot, with the tool the auto choice takes in it: that is what is cut
+  const widths = new Set(
     flats.flatMap((t) => {
       const d = t.diameter.canonical
-      if (d <= base + 1e-9 || d > SLOT_BY_TIME_MAX) return []
-      const width = roundUpLength(d, input.units)
-      return fitOf(dfmTool(t), at(width)) === undefined ? [timed(t, width)] : []
+      return d <= base + 1e-9 || d > SLOT_BY_TIME_MAX ? [] : [roundUpLength(d, input.units)]
     }),
   )
-  if (wider === undefined || !(wider.seconds < now.seconds)) return None
-  // the auto choice in the wider slot must be faster too (a preset can rank a narrower tool first)
-  const chosen = fittingLibraryTools(at(wider.width))[0]
-  const chosenTime = chosen === undefined ? undefined : timed(chosen.tool, wider.width)
-  if (chosenTime === undefined || !(chosenTime.seconds < now.seconds)) return None
-  if (leavesStock(input, base, wider.width)) return None
-  if (input.region2d === undefined || touches(input.region2d, input, base, wider.width)) return None
-  return Some(lengthSourceUp(wider.tool.diameter.canonical, input.units))
-}
-
-/** The quickest of `all` (undefined entries skipped); ties keep the earlier (narrower) one. */
-function fastest(all: readonly (Timed | undefined)[]): Timed | undefined {
-  let best: Timed | undefined
-  for (const t of all)
-    if (
-      t !== undefined &&
-      (best === undefined ||
-        t.seconds < best.seconds - 1e-12 ||
-        (Math.abs(t.seconds - best.seconds) <= 1e-12 && t.width < best.width))
+  const wider = [...widths]
+    .flatMap((width) => {
+      const chosen = fittingLibraryTools(at(width))[0]
+      const time = chosen === undefined ? undefined : timed(chosen.tool, width)
+      return time === undefined || time.warned || !(time.seconds < now) ? [] : [time]
+    })
+    .sort((a, b) =>
+      Math.abs(a.seconds - b.seconds) <= 1e-12 ? a.width - b.width : a.seconds - b.seconds,
     )
-      best = t
-  return best
+  const { region2d } = input
+  const best = wider.find(
+    ({ width }) =>
+      !leavesStock(input, base, width) &&
+      region2d !== undefined &&
+      !touches(region2d, input, base, width),
+  )
+  return best === undefined ? None : Some(lengthSourceUp(best.width, input.units))
 }
 
 /** The slot codes (`dfm.slotLeavesStock`, `slotOpensStock`) the profile gets at `width`. */
