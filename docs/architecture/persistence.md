@@ -54,7 +54,7 @@ One JSON file per top-level record of `ProjectDoc`:
 | `references/<id>.json` | One reference model record (v0.2, [below](#assets-and-references-v02))                                                                                               |
 | `workpieces/<id>.json` | One shared stock: `{ id, name?, stock }`, the snapshot several parts sit on (stock and part PF5, [proposal](../plans/proposal-stock-and-part.md#implementation-pf5)) |
 
-The mapping is generic: `layout.ts` lists the `ProjectDoc` keys that are record collections (`<key>/<id>.json`, ids must match `[A-Za-z0-9_-]`); every other field goes to `project.json`. `parts` and `snapshots` are registered (task 2.5), `plans` with task 2.13, `references` with v0.2 task R1, `workpieces` with stock and part PF5 (a project without a shared stock has none). Besides these and `assets/` ([below](#assets-and-references-v02)), any other file in an archive or `work/` is `input.malformed`.
+The mapping is generic: `layout.ts` lists the `ProjectDoc` keys that are record collections (`<key>/<id>.json`, ids must match `[A-Za-z0-9_-]`); every other field goes to `project.json`. `parts` and `snapshots` are registered (task 2.5), `plans` with task 2.13, `references` with v0.2 task R1, `workpieces` with stock and part PF5 (a project without a shared stock has none). Any other file is `persist.newer` when the archive's manifest lists it ([file-versions.md](file-versions.md)), else `input.malformed`.
 
 ### Library references
 
@@ -168,7 +168,7 @@ Files of `<appData>` beside the projects (`src/main/persistence/damaged.ts`, alp
 
 ## Schema version (pre-alpha)
 
-Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion` is refused (`persist.newer`).
+Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet): `schemaVersion` stays `1`, no migrations. A project file or working folder that no longer loads is shown with its error and **never** deleted or overwritten automatically; the user may start a new project or discard the working folder after confirming. Agents and CLI need an explicit confirmation flag. A newer `schemaVersion`, or content this app does not know, is refused (`persist.newer`): [file-versions.md](file-versions.md).
 
 ## Error codes
 
@@ -176,7 +176,7 @@ Per [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-except
 | ------------------- | -------------------------------------------------------------- | ------------------ |
 | `persist.io`        | Read, write, rename, fsync failed; disk full; permission       | existing           |
 | `input.malformed`   | Not a zip, missing or malformed manifest or document, zip-slip | existing           |
-| `persist.newer`     | Newer `schemaVersion` than the app                             | `warn`             |
+| `persist.newer`     | Newer `schemaVersion`, or [unknown content](file-versions.md)  | `warn`             |
 | `persist.changed`   | The project file changed on disk since it was opened or saved  | `warn`             |
 | `persist.migration` | No step from an older `schemaVersion`, or a step failed        | existing           |
 | `model.invariant`   | Document fails a model invariant                               | existing           |
