@@ -49,6 +49,7 @@ describe('dfm messages', () => {
     expect(split({ rule: 'keyFit' })).toBe('No key')
     expect(split({ rule: 'dowelFit', reason: 'outside' })).toBe('Dowel off the glue face')
     expect(split({ rule: 'sliver' })).toBe('Sliver piece')
+    expect(split({ rule: 'thinFrame' })).toBe('Thin frame round the pieces')
     expect(split({ rule: 'somethingNew' })).toBe('Near a split')
     expect(dfmMessages.title(w({}))).toBe('Corner tighter than any tool')
     expect(dfmMessages.title(w({ code: 'dfm.newer' as DfmWarning['code'] }))).toBe('Check')
@@ -355,6 +356,13 @@ describe('dfm messages', () => {
       ),
     ).toBe(
       'The glue face at the line at X 1" is 0.2" wide at its narrowest, less than 0.394": a weak butt joint. Move the split.',
+    )
+    const frame = { rule: 'thinFrame', slot: 6, margin: 7, least: 8 }
+    expect(dfmMessages.text(split({ ...frame, frame: 1 }), 'mm', names)).toBe(
+      'The outline’s slot (6 mm) in a margin of 7 mm leaves a frame of 1 mm round the pieces, so their tabs hold on to little. Set the margin to 8 mm or more.',
+    )
+    expect(dfmMessages.text(split({ ...frame, frame: 0 }), 'mm', names)).toMatch(
+      /leaves no frame round the pieces, so their tabs hold on to nothing/,
     )
     expect(
       dfmMessages.text(

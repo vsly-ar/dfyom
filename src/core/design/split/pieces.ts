@@ -85,6 +85,7 @@ export type SplitRule =
   | 'featureNear'
   | 'thinJoint'
   | 'sliver'
+  | 'thinFrame'
   | 'noStock'
   | 'outsideTravel'
   | 'fitsWhole'

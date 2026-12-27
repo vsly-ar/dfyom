@@ -133,19 +133,20 @@ Generated operations (owned by the split, ids `<splitId>_<role>`): `outline` (a 
 
 Warnings `design.split` with rules (never blocking, as all DFM):
 
-| Rule            | When                                                                                                            | Slice |
-| --------------- | --------------------------------------------------------------------------------------------------------------- | ----- |
-| `noOutline`     | The source has no through outline profile: pieces are cut along the stock edges                                 | 4a    |
-| `cutsFeature`   | A line or level crosses a hole, a chamfer, a floor fillet or a side-face operation (mapping table)              | 4a    |
-| `featureNear`   | A feature edge lies within 2 × the nearest operation's tool Ø of a line or level (S3): a thin wall at the joint | 4a    |
-| `thinJoint`     | A glue face (or a key's neck) narrower than 10 mm or 3 × the joint tool Ø                                       | 4a    |
-| `sliver`        | A piece narrower than 2 × margin (at most 10 mm), or less than 5 % of the part's volume                         | 4a    |
-| `noStock`       | Info: the blank fits no library stock; names the nearest and by how much it is short                            | 4a    |
-| `outsideTravel` | The blank is larger than the machine travel of the project's machines                                           | 4a    |
-| `fitsWhole`     | Info: the unsplit part fits a library stock and the travel: the split may be unnecessary                        | 4a    |
-| `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in      | 4b    |
-| `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut   | 4b    |
-| `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear    | 4b-2  |
+| Rule            | When                                                                                                                                                                                                                         | Slice |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `noOutline`     | The source has no through outline profile: pieces are cut along the stock edges                                                                                                                                              | 4a    |
+| `cutsFeature`   | A line or level crosses a hole, a chamfer, a floor fillet or a side-face operation (mapping table)                                                                                                                           | 4a    |
+| `featureNear`   | A feature edge lies within 2 × the nearest operation's tool Ø of a line or level (S3): a thin wall at the joint                                                                                                              | 4a    |
+| `thinJoint`     | A glue face (or a key's neck) narrower than 10 mm or 3 × the joint tool Ø                                                                                                                                                    | 4a    |
+| `sliver`        | A piece narrower than 2 × margin (at most 10 mm), or less than 5 % of the part's volume                                                                                                                                      | 4a    |
+| `thinFrame`     | The outline's slot leaves less than 2 mm of a blank round the piece (margin − slot, more on a larger library stock), or nothing: the tabs hold on to it. One finding for all pieces, with the margin that is enough (DF1486) | 4a    |
+| `noStock`       | Info: the blank fits no library stock; names the nearest and by how much it is short                                                                                                                                         | 4a    |
+| `outsideTravel` | The blank is larger than the machine travel of the project's machines                                                                                                                                                        | 4a    |
+| `fitsWhole`     | Info: the unsplit part fits a library stock and the travel: the split may be unnecessary                                                                                                                                     | 4a    |
+| `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in                                                                                                                   | 4b    |
+| `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut                                                                                                                | 4b    |
+| `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear                                                                                                                 | 4b-2  |
 
 | `splitFramed` | The part is smaller than its stock and was split before that was refused: its pieces are wrong | SP1 |
 | `splitSlope` | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned | SL4 |

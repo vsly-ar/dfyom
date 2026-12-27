@@ -621,6 +621,8 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
         : `Dowel hole ${num(p['hole'])} leaves ${L(p['wall'])} of wall, less than ${L(p['limit'])}, to an edge or a feature. Move the hole.`
     case 'sliver':
       return `${piece} is a sliver: ${L(p['narrow'])} at its narrowest, ${Math.round(num(p['share']) * 1000) / 10} % of the part. Move or remove a split.`
+    case 'thinFrame':
+      return `The outline’s slot (${L(p['slot'])}) in a margin of ${L(p['margin'])} leaves ${num(p['frame']) > 0 ? `a frame of ${L(p['frame'])}` : 'no frame'} round the pieces, so their tabs hold on to ${num(p['frame']) > 0 ? 'little' : 'nothing'}. Set the margin to ${L(p['least'])} or more.`
     case 'noStock':
       return `${piece}: its blank ${size(p['blank'])} fits no library stock; ${String(p['nearest'])} is ${L(p['short'])} short. It uses its own blank.`
     case 'outsideTravel':
@@ -872,6 +874,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   dowelFit: 'Too few dowels',
   dowelNear: 'Dowel near an edge',
   sliver: 'Sliver piece',
+  thinFrame: 'Thin frame round the pieces',
   splitFramed: 'Pieces in the wrong place',
   splitSlope: 'Pieces lack the slope',
   noStock: 'No stock fits the piece',

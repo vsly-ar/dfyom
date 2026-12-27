@@ -9,7 +9,14 @@ import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { checkPartFits } from '../../plan/validity'
 import { designSetup, type DesignSetup } from '../design.fixture'
 import type { PartDTO } from '../part.dto'
-import { ENCLOSURE_LEVEL, ENCLOSURE_STOCK, enclosureCommands } from './split.fixture'
+import {
+  ENCLOSURE_LEVEL,
+  ENCLOSURE_STOCK,
+  enclosureCommands,
+  PANEL_LINE,
+  PANEL_STOCK,
+  panelCommands,
+} from './split.fixture'
 
 const region2d = nodeRegion2d()
 
@@ -91,6 +98,31 @@ describe('design.split.set (4a)', () => {
     await s.undo()
     expect(pieces(s)).toEqual([])
     expect(s.part().split).toBeUndefined()
+  })
+
+  it('names a frame too thin for the tabs, with the margin that is enough (DF1486)', async () => {
+    const s = await designSetup({ stock: PANEL_STOCK, services: { region2d } })
+    for (const [name, args] of panelCommands(s.partId)) await s.run(name, args)
+    const outline = s.part().operations.find((o) => o.kind === 'profile')!.id
+    const slot = (slotWidth: string) =>
+      s.run('design.profile.update', { partId: s.partId, operationId: outline, slotWidth })
+    const frame = async (margin?: string) => {
+      const r = (await s.run('design.split.set', {
+        partId: s.partId,
+        split: { lines: [PANEL_LINE], ...(margin === undefined ? {} : { margin }) },
+      })) as SplitResult
+      return r.findings.filter((f) => f.params.rule === 'thinFrame').map((f) => f.params)
+    }
+    await slot('6')
+    // the default margin (9 mm) and one just wide enough leave 2 mm or more
+    expect(await frame()).toEqual([])
+    expect(await frame('8')).toEqual([])
+    expect(await frame('7')).toEqual([
+      { rule: 'thinFrame', frame: 1, slot: 6, margin: 7, least: 8, pieces: [1, 2] },
+    ])
+    expect(await frame('5')).toMatchObject([{ frame: 0, least: 8 }])
+    await slot('8')
+    expect(await frame('9')).toMatchObject([{ frame: 1, slot: 8, least: 10 }])
   })
 
   it('splits by the level and two lines into 8 pieces; thin joints on the lines', async () => {
