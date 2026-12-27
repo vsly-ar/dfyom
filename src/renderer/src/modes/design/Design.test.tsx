@@ -627,6 +627,17 @@ describe('design mode', () => {
     expect(joint).toHaveTextContent('Needs a through outside profile')
   })
 
+  it('a Duplicate the core refuses says why, without an Undo', async () => {
+    const { user, part } = await renderDesign()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add facing' }))
+    // the new facing is selected
+    await within(navigator()).findByRole('button', { name: /^Facing 1/ })
+    await user.keyboard('{Control>}d{/Control}')
+    const toast = await screen.findByText('Facing 1 not duplicated: a facing cannot be duplicated')
+    expect(within(toast.parentElement!).queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(part().operations).toHaveLength(1)
+  })
+
   it('shows the general tolerance’s effective value while empty, and emptying it clears it', async () => {
     const { user, d } = await renderDesign()
     const field = await within(inspector()).findByLabelText('General tolerance (length)', {

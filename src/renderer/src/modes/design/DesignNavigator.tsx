@@ -42,7 +42,7 @@ import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
-import { duplicateTarget, useDuplicate } from './useDuplicate'
+import { duplicateTarget, rowName, useDuplicate } from './useDuplicate'
 import { ADD_KEY_SHORTCUTS } from '../../shell/shortcuts'
 import { useRequestedMenu } from '../../shell/useRequestedMenu'
 import {
@@ -271,8 +271,11 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
     if (request === null || request.seq === handled.current) return
     handled.current = request.seq
     if (request.mode !== 'design' || request.action !== 'duplicate') return
-    const target = duplicateTarget(part, selected)
-    if (target !== undefined) void duplicate(target)
+    // a row the core does not copy (a facing, a pattern) is sent too: its refusal says why
+    const target =
+      duplicateTarget(part, selected) ??
+      (rowName(part, selected) === undefined ? undefined : selected)
+    if (target !== undefined && target !== null) void duplicate(target)
   }, [request, part, selected, duplicate])
   // DF594 (UX audit 3 L13): the new item's first inspector field takes the focus, not the trigger
   const {

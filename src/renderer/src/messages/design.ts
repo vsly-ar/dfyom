@@ -309,6 +309,8 @@ export const designMessages = {
     /** UXD-13: why Add › Layer joint is disabled, and the toast of a refused Add. */
     jointNeedsOutline: 'Needs a through outside profile',
     notAdded: (item: string, why: string) => `${item} not added: ${why}`,
+    /** The toast of a refused Duplicate (Cmd/Ctrl+D). */
+    notDuplicated: (item: string, why: string) => `${item} not duplicated: ${why}`,
     /** EB7: Add › Fillet, an edge break of the fillet form (proposal-edge-finishes.md § Entry points). */
     fillet: 'Fillet',
     /** Layer joint inspector DF185 (layer-joints.md § UI, ui.md § Layer joint inspector). */

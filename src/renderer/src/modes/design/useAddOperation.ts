@@ -62,7 +62,7 @@ export function borderProfileArgs(part: DesignPart): Record<string, unknown> | u
 }
 
 /**
- * Why an Add was refused, in words: its first issue, without the path of the item that was not
+ * Why an Add (or a Duplicate) was refused, in words: its first issue, without the path of the item that was not
  * made ("outline: no cut-out profile …"), else the code's sentence.
  */
 export function addRefusalText(error: AppErrorData): string {
@@ -70,7 +70,8 @@ export function addRefusalText(error: AppErrorData): string {
   if (issue === undefined) return ERROR_CODES[error.code]?.userMessage ?? error.message
   const [head] = issue.path
   const own = head === 'operations' || head === 'features' || head === 'planes'
-  const field = fieldWords(own ? issue.path.slice(2) : issue.path)
+  // the command's own `id` only names the item
+  const field = fieldWords(own ? issue.path.slice(2) : head === 'id' ? [] : issue.path)
   return field === '' ? issue.message : `${field}: ${issue.message}`
 }
 
