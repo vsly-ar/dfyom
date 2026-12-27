@@ -7,7 +7,8 @@
 // Spec: docs/modes/run-quick-cuts.md#ui
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { flat6, planSetup } from '../../../../core/plan/plan.fixture'
+import { feed, libraryInput, rpm } from '../../../../core/library/library.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -37,9 +38,10 @@ const checked = (over: object = {}) => ({
   ...over,
 })
 
-async function renderPanel() {
+async function renderPanel(tool?: object) {
   const s = await planSetup()
-  await s.create()
+  if (tool !== undefined) await s.run('library.tool.add', { values: libraryInput(tool) })
+  const planId = await s.create()
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = closedStatus()
@@ -67,7 +69,17 @@ async function renderPanel() {
   const setCheck = (c: object) => {
     check = c
   }
-  return { ...r, bridge, push, callsOf, panel, field, setCheck, store: () => runStoreOf(bridge) }
+  return {
+    ...r,
+    planId,
+    bridge,
+    push,
+    callsOf,
+    panel,
+    field,
+    setCheck,
+    store: () => runStoreOf(bridge),
+  }
 }
 
 type T = Awaited<ReturnType<typeof renderPanel>>
@@ -216,6 +228,52 @@ describe('Quick cuts panel (DF219)', () => {
     })
     off()
     expect(t.store().getState().quickCutPreview).toBeUndefined()
+  })
+
+  it('a chosen tool fills the feeds from its preset for the stock on the machine (UXR13)', async () => {
+    const preset = (materialClass: string, f: string) => ({
+      name: materialClass,
+      materialClass,
+      spindleSpeed: rpm('18000'),
+      feedRate: feed(f),
+      plungeRate: feed('200'),
+    })
+    const wood = { ...flat6(), name: 'Wood first', presets: [preset('softwood', '1500')] }
+    const both = { ...wood, presets: [...wood.presets, preset('aluminum', '800')] }
+    for (const [tool, filled] of [
+      [both, '800'],
+      // no preset for aluminium: never the softwood one
+      [wood, '1000'],
+    ] as const) {
+      const t = await renderPanel(tool)
+      act(() => t.store().getState().setPlan(t.planId))
+      await type(t, 'Feed (mm/min)', '1000')
+      await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
+      await t.user.click(await screen.findByRole('option', { name: /Wood first/ }))
+      expect(t.field('Feed (mm/min)')).toHaveValue(filled)
+      t.unmount()
+    }
+  })
+
+  // alpha UXR13: an aluminium part on the machine got softwood feeds
+  it('Suggest feeds asks for the plan’s stock material until the user chooses another', async () => {
+    const t = await renderPanel()
+    t.bridge.handle('feedsSpeeds.suggest', () =>
+      ok({ spindleSpeed: null, feedRate: null, plungeRate: null, stepdown: null }),
+    )
+    act(() => t.store().getState().setPlan(t.planId))
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
+    const flat = (await screen.findAllByRole('option')).find((o) => /flat/i.test(o.textContent))!
+    await t.user.click(flat)
+    const suggest = () => within(t.panel()).getByRole('button', { name: 'Suggest feeds' })
+    const asked = () => t.callsOf('feedsSpeeds.suggest').at(-1)
+    await t.user.click(suggest())
+    await waitFor(() => expect(asked()).toMatchObject({ materialClass: 'aluminum' }))
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Material' }))
+    await t.user.click(await screen.findByRole('option', { name: /plastic/i }))
+    await waitFor(() => expect(suggest()).toBeEnabled())
+    await t.user.click(suggest())
+    await waitFor(() => expect(asked()).toMatchObject({ materialClass: 'plastic' }))
   })
 
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {

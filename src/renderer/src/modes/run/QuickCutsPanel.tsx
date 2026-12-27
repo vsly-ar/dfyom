@@ -89,7 +89,8 @@ interface Draft {
   readonly spindle: string
   readonly feed: string
   readonly plunge: string
-  readonly material: MaterialClass
+  /** The user's own choice; undefined: the plan's stock (alpha UXR13). */
+  readonly material: MaterialClass | undefined
   readonly safeZ: string
 }
 
@@ -122,7 +123,7 @@ function defaults(units: UnitSystem): Draft {
     spindle: '18000',
     feed: inch ? '40' : '1000',
     plunge: inch ? '12' : '300',
-    material: 'softwood',
+    material: undefined,
     safeZ: inch ? '0.2' : '5',
   }
 }
@@ -130,20 +131,33 @@ function defaults(units: UnitSystem): Draft {
 /** The fields as the window left them (kept while the window lives, per unit system). */
 let kept: { readonly units: UnitSystem; readonly draft: Draft } | undefined
 
-/** A library tool the panel offers: its values in mm and its first preset. */
+/** A library tool the panel offers: its values in mm and its usable presets. */
 interface LibraryTool {
   readonly id: string
   readonly name: string
   readonly type: (typeof QUICK_CUT_TOOL_TYPES)[number]
   readonly diameter: number
   readonly fluteLength?: number
-  readonly preset?: {
-    readonly spindleSpeed: number
-    readonly feedRate: number
-    readonly plungeRate: number
-    readonly stepdown?: number
-  }
+  readonly presets: readonly ToolPreset[]
 }
+
+interface ToolPreset {
+  readonly materialClass?: MaterialClass
+  readonly spindleSpeed: number
+  readonly feedRate: number
+  readonly plungeRate: number
+  readonly stepdown?: number
+}
+
+/**
+ * The preset a chosen tool fills the feeds from (alpha UXR13): the material's, else one for any
+ * material; never another material's. With no material known the first one, as before.
+ */
+const presetFor = (t: LibraryTool, material: MaterialClass | undefined): ToolPreset | undefined =>
+  material === undefined
+    ? t.presets[0]
+    : (t.presets.find((p) => p.materialClass === material) ??
+      t.presets.find((p) => p.materialClass === undefined))
 
 interface RawTool {
   id: string
@@ -152,6 +166,7 @@ interface RawTool {
   diameter: QuantityDTO
   fluteLength?: QuantityDTO
   presets?: {
+    materialClass?: MaterialClass
     spindleSpeed: QuantityDTO
     feedRate: QuantityDTO
     plungeRate: QuantityDTO
@@ -169,26 +184,25 @@ function libraryTool(t: RawTool): LibraryTool | undefined {
   const type = PANEL_TOOL_TYPES.find((x) => x === t.type)
   const diameter = canon(t.diameter)
   if (type === undefined || diameter === undefined || !(diameter > 0)) return undefined
-  const p = t.presets?.[0]
   const flute = canon(t.fluteLength)
-  const speeds = p && [canon(p.spindleSpeed), canon(p.feedRate), canon(p.plungeRate)]
-  const stepdown = canon(p?.stepdown)
   return {
     id: t.id,
     name: t.name,
     type,
     diameter,
     ...(flute === undefined ? {} : { fluteLength: flute }),
-    ...(speeds !== undefined && speeds.every((v) => v !== undefined && v > 0)
-      ? {
-          preset: {
-            spindleSpeed: speeds[0]!,
-            feedRate: speeds[1]!,
-            plungeRate: speeds[2]!,
-            ...(stepdown === undefined ? {} : { stepdown }),
-          },
-        }
-      : {}),
+    presets: (t.presets ?? []).flatMap((p) => {
+      const speeds = [canon(p.spindleSpeed), canon(p.feedRate), canon(p.plungeRate)]
+      const stepdown = canon(p.stepdown)
+      if (!speeds.every((v) => v !== undefined && v > 0)) return []
+      return {
+        ...(p.materialClass === undefined ? {} : { materialClass: p.materialClass }),
+        spindleSpeed: speeds[0]!,
+        feedRate: speeds[1]!,
+        plungeRate: speeds[2]!,
+        ...(stepdown === undefined ? {} : { stepdown }),
+      }
+    }),
   }
 }
 
@@ -416,6 +430,8 @@ export function QuickCutsPanel(): React.JSX.Element {
     [draft, units, tool, bad],
   )
   const stockThickness = wh?.holding.stock.thickness
+  const known = draft.material ?? wh?.plan.stock.material.class
+  const material = known ?? 'softwood'
   const args = useMemo(
     () =>
       spec === undefined
@@ -524,7 +540,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   const chooseTool = (id: string) => {
     const t = tools.find((x) => x.id === id)
     if (t === undefined) return setDraft({ toolId: OTHER })
-    const p = t.preset
+    const p = presetFor(t, known)
     setDraft({
       toolId: id,
       diameter: short(t.diameter),
@@ -555,7 +571,7 @@ export function QuickCutsPanel(): React.JSX.Element {
     setSuggesting(true)
     const r = await bridge.call('feedsSpeeds.suggest', {
       toolLibraryItemId: tool.id,
-      materialClass: draft.material,
+      materialClass: material,
       engagement,
       ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
     })
@@ -824,9 +840,9 @@ export function QuickCutsPanel(): React.JSX.Element {
                   value: c,
                   label: libraryMessages.classes[c],
                 }))}
-                value={draft.material}
+                value={material}
                 disabled={busy}
-                onValueChange={(material) => setDraft({ material })}
+                onValueChange={(chosen) => setDraft({ material: chosen })}
               />
             </Field>
             <Tooltip content={m.suggest} line={runMessages.controlTips.suggest}>
