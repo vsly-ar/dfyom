@@ -437,6 +437,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1511](backlog/app.md#df1511) · S3 · App · alpha 5 · The tool list for agents is 5 characters below its limit
 
+- [DF1512](backlog/app.md#df1512) · S3 · App · alpha 5 · An agent's change of an operation takes 3.6 s in the main process at 41 copies
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer

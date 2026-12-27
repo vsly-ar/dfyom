@@ -98,6 +98,10 @@ Doc: [llm-api.md](../../architecture/llm-api.md)
 
 `tools/list` may have 120 000 characters. The next text for a tool needs room first; goes with AI2 and AI4 (search, short primer).
 
+### DF1512
+
+`plan.operation.update` builds its reply there (`updatedOperation`, `src/core/agent/shape.ts`). Found with DF1505 (2026-12-27); related DF1260, DF1219.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals
