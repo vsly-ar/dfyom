@@ -793,6 +793,108 @@ function meshVolume(positions: Float64Array, tris: readonly number[]): number {
   return v / 6
 }
 
+/** Across a station, 1 mm to the left of the run: at a bend of θ on its mitre, 1 / cos(θ/2) long. */
+function across(inDir: Vec2 | undefined, outDir: Vec2 | undefined): Vec2 {
+  if (inDir === undefined || outDir === undefined) {
+    const t = (inDir ?? outDir)!
+    return [-t[1], t[0]]
+  }
+  const t: Vec2 = [inDir[0] + outDir[0], inDir[1] + outDir[1]]
+  const L = Math.hypot(t[0], t[1])
+  const n: Vec2 = [-t[1] / L, t[0] / L]
+  const scale = 1 / Math.max(0.5, inDir[0] * n[1] - inDir[1] * n[0])
+  return [n[0] * scale, n[1] * scale]
+}
+
+/** Whether two convex polygons overlap or touch in plan view. */
+function polygonsMeet(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  return ![a, b].some((poly) =>
+    poly.some((p, i) => {
+      const q = poly[(i + 1) % poly.length]!
+      const [nx, ny] = [q[1] - p[1], p[0] - q[0]]
+      const span = (of: readonly Vec2[]) => of.map((v) => v[0] * nx + v[1] * ny)
+      const [sa, sb] = [span(a), span(b)]
+      const slack = EPSILON * Math.hypot(nx, ny)
+      return Math.max(...sa) < Math.min(...sb) - slack || Math.max(...sb) < Math.min(...sa) - slack
+    }),
+  )
+}
+
+/**
+ * TP2: marks a corner before each chord whose swath (`r` to either side) comes over an earlier one
+ * of its run, as in an 8 or where a 6 closes. Lofted in one piece such a run is a mesh that crosses
+ * itself, and the solid cut with it is inside out there.
+ */
+function splitOverlaps(pts: readonly Vec3[], closed: boolean, r: number, corner: boolean[]): void {
+  const m = pts.length
+  const dir = (i: number): Vec2 => {
+    const a = pts[i % m]!
+    const b = pts[(i + 1) % m]!
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]
+  }
+  const chords = closed ? m : m - 1
+  const sides = pts.map((p, i): [Vec2, Vec2] => {
+    const [x, y] = across(
+      closed || i > 0 ? dir(i - 1 + m) : undefined,
+      closed || i < m - 1 ? dir(i) : undefined,
+    )
+    return [
+      [p[0] + x * r, p[1] + y * r],
+      [p[0] - x * r, p[1] - y * r],
+    ]
+  })
+  const quads = Array.from({ length: chords }, (_, i): Vec2[] => {
+    const [a, b] = [sides[i]!, sides[(i + 1) % m]!]
+    return [a[0], b[0], b[1], a[1]]
+  })
+  const cell = Math.max(4 * r, EPSILON)
+  const cellsOf = (q: readonly Vec2[]): string[] => {
+    const [xs, ys] = [q.map((p) => Math.floor(p[0] / cell)), q.map((p) => Math.floor(p[1] / cell))]
+    const out: string[] = []
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x++)
+      for (let y = Math.min(...ys); y <= Math.max(...ys); y++) out.push(`${x},${y}`)
+    return out
+  }
+  /** Walks the chords from `from`; at the first overlap of an uncut ring it says where. */
+  const walk = (from: number, ring: boolean): number | undefined => {
+    let grid = new Map<string, number[]>()
+    for (let n = 0; n < chords; n++) {
+      const i = (from + n) % m
+      if (corner[i]) grid = new Map()
+      const cells = cellsOf(quads[i]!)
+      const meets = cells.some((c) =>
+        grid
+          .get(c)
+          ?.some(
+            (k) =>
+              n - k > 1 &&
+              !(ring && n - k === chords - 1) &&
+              polygonsMeet(quads[i]!, quads[(from + k) % m]!),
+          ),
+      )
+      if (meets) {
+        corner[i] = true
+        if (ring) return i
+        grid = new Map()
+      }
+      for (const c of cells) {
+        const list = grid.get(c)
+        if (list === undefined) grid.set(c, [n])
+        else list.push(n)
+      }
+    }
+    return undefined
+  }
+  if (!closed) {
+    walk(0, false)
+    return
+  }
+  const first = corner.indexOf(true)
+  const start = first >= 0 ? first : walk(0, true)
+  if (start !== undefined) walk(start, false)
+}
+
 /**
  * The tool's profile swept along a smooth run of points (x, y, depth): at every station the
  * profile across the run (mitred at the bend), its tip at onZ − depth; closed runs wrap, open
@@ -817,21 +919,10 @@ function loftRun(
   for (let i = 0; i < m; i++) {
     const inDir = closed || i > 0 ? dir((i - 1 + m) % m) : undefined
     const outDir = closed || i < m - 1 ? dir(i) : undefined
-    let n: Vec2
-    let scale = 1
-    if (inDir !== undefined && outDir !== undefined) {
-      const t: Vec2 = [inDir[0] + outDir[0], inDir[1] + outDir[1]]
-      const L = Math.hypot(t[0], t[1])
-      n = [-t[1] / L, t[0] / L]
-      // the mitre: the offset across a bend of θ is w / cos(θ/2)
-      scale = 1 / Math.max(0.5, inDir[0] * n[1] - inDir[1] * n[0])
-    } else {
-      const t = (inDir ?? outDir)!
-      n = [-t[1], t[0]]
-    }
+    const [nx, ny] = across(inDir, outDir)
     const [x, y, depth] = pts[i]!
     profile.forEach(([w, h], j) =>
-      positions.set([x + n[0] * w * scale, y + n[1] * w * scale, onZ - depth + h], (i * k + j) * 3),
+      positions.set([x + nx * w, y + ny * w, onZ - depth + h], (i * k + j) * 3),
     )
   }
   const tris: number[] = []
@@ -866,7 +957,7 @@ function loftRun(
  * The removal solid of a Line in its face frame (engraved-patterns.md § Line operation): the tool
  * swept along each line, its top `OVERSHOOT` above the face at the line's deepest point. A smooth
  * run is the tool's profile lofted along its chords; a sharp turn (over 20°, or one whose inner
- * side would fold) ends the run, and the tool itself stands at every corner and open end, so the
+ * side would fold) and a chord that comes over an earlier one end the run, and the tool itself stands at every corner and open end, so the
  * union is the Minkowski sum of the tool and the chorded line. Role `groove`, no face target.
  */
 export function lineSolids(op: LineGeometry, role = 'groove'): AppResult<LocalSolids> {
@@ -928,6 +1019,7 @@ export function lineSolids(op: LineGeometry, role = 'groove'): AppResult<LocalSo
         corner[i] = closed || i > 0 ? true : corner[i]!
         corner[(i + 1) % m] = closed || i + 1 < m - 1 ? true : corner[(i + 1) % m]!
       }
+    splitOverlaps(pts, closed, rTop, corner)
     const place = (p: Vec3) =>
       removal.push({
         mesh: sweptPolyhedron(tool, [p[0], p[1], op.onZ - p[2]], [0, 0, 0], groove),

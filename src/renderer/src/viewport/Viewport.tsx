@@ -77,6 +77,7 @@ import {
 } from './view-cube'
 import { ViewCube } from './ViewCube'
 import {
+  boxesApart,
   meshBounds,
   meshOperations,
   surfaceGlyphs,
@@ -169,7 +170,22 @@ export interface SelectModifiers {
   readonly double?: true
 }
 
+/** A mode's camera while another mode is shown, and what it was set for (QL2). */
+interface KeptCamera {
+  readonly position: Vector3
+  readonly target: Vector3
+  readonly up: Vector3
+  readonly poseKey: string
+  readonly simFrame: string | undefined
+  readonly bounds: Box
+}
+
 export interface ViewportProps {
+  /**
+   * Whose camera this is (the mode): each value keeps its own, given back when it is shown again
+   * (ui.md § Mode switching). Absent: one camera.
+   */
+  view?: string | undefined
   /** The current (or last good) evaluation; `null` before the first one. */
   mesh: ViewportMesh | null
   /**
@@ -410,6 +426,7 @@ function useDelayed(on: boolean, delay: number): boolean {
 }
 
 export function Viewport({
+  view,
   mesh,
   geometry,
   stock = null,
@@ -671,9 +688,53 @@ export function Viewport({
     const tgt = c.getTarget(new Vector3(), true)
     lookFrom(normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z]))
   }, [lookFrom])
-  // DF306: posing (or unposing) the scene frames it again from the current view, animated
   const poseKey = pose === null ? '' : JSON.stringify(pose)
   const posed = useRef(poseKey)
+  const simFramed = useRef<string | undefined>(undefined)
+  // QL2: each mode's camera (before the framing effects below: what a mode was framed for comes
+  // back with its camera, so they frame only what changed meanwhile)
+  const cameras = useRef(new Map<string, KeptCamera>())
+  const cameraOf = useRef(view)
+  const boundsSeen = useRef<Box | undefined>(undefined)
+  /** Just changed: the box the camera stands for, until the new scene has one of its own. */
+  const arriving = useRef<Box | undefined>(undefined)
+  useEffect(() => {
+    const c = controls.current
+    if (!c || cameraOf.current === view) return
+    const left = cameraOf.current
+    cameraOf.current = view
+    const seen = boundsSeen.current
+    if (left !== undefined && seen !== undefined)
+      cameras.current.set(left, {
+        position: c.getPosition(new Vector3(), true),
+        target: c.getTarget(new Vector3(), true),
+        up: c.camera.up.clone(),
+        poseKey: posed.current,
+        simFrame: simFramed.current,
+        bounds: seen,
+      })
+    const kept = view === undefined ? undefined : cameras.current.get(view)
+    arriving.current = kept?.bounds ?? seen
+    simFramed.current = kept?.simFrame
+    if (kept === undefined) return
+    posed.current = kept.poseKey
+    if (c.camera.up.distanceTo(kept.up) > 1e-9) {
+      c.camera.up.copy(kept.up)
+      c.updateCameraUp()
+    }
+    const { position: p, target: t } = kept
+    void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false)
+  }, [view])
+  // the scene lies elsewhere than what the camera stands for (a machine's coordinates, another
+  // part): framed, or it would show nothing
+  useEffect(() => {
+    if (bounds === undefined) return
+    boundsSeen.current = bounds
+    const from = arriving.current
+    arriving.current = undefined
+    if (from !== undefined && boxesApart(from, bounds)) fit()
+  }, [bounds, view, fit])
+  // DF306: posing (or unposing) the scene frames it again from the current view, animated
   useEffect(() => {
     if (posed.current === poseKey || bounds === undefined || !controls.current) return
     posed.current = poseKey
@@ -692,7 +753,6 @@ export function Viewport({
   // DF227 SM4b: the simulated stock framed when it is laid (from Iso) and when the work zero
   // changes (DF638: any new G54; the stock moves in the work frame; from the current view)
   const simFrame = run?.simFrame
-  const simFramed = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (simFrame === undefined) {
       simFramed.current = undefined

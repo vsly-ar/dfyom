@@ -306,7 +306,9 @@ export interface UiState {
    * the Apply entry Enter may have added on top (`undoEdit`); false: Undo is one step.
    */
   readonly removedToastEdit: boolean
-  setRemovedToast(message: string | null, opts?: { edit?: boolean }): void
+  /** A refusal ("Text not added: …", UXD-13): nothing changed, so the toast has no Undo. */
+  readonly removedToastRefusal: boolean
+  setRemovedToast(message: string | null, opts?: { edit?: boolean; refusal?: boolean }): void
   /**
    * The operation whose rotation field has focus (task U2): the viewport draws its placed,
    * rotated bounding box thin and dashed; null otherwise.
@@ -663,8 +665,13 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     setShapeIssues: (shapeIssues) => set({ shapeIssues }),
     removedToast: null,
     removedToastEdit: false,
+    removedToastRefusal: false,
     setRemovedToast: (removedToast, opts) =>
-      set({ removedToast, removedToastEdit: opts?.edit === true }),
+      set({
+        removedToast,
+        removedToastEdit: opts?.edit === true,
+        removedToastRefusal: opts?.refusal === true,
+      }),
     rotationGuide: null,
     setRotationGuide: (rotationGuide) => set({ rotationGuide }),
     steps: {},

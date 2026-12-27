@@ -42,13 +42,14 @@ import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
-import { duplicateTarget, useDuplicate } from './useDuplicate'
+import { duplicateTarget, rowName, useDuplicate } from './useDuplicate'
 import { ADD_KEY_SHORTCUTS } from '../../shell/shortcuts'
 import { useRequestedMenu } from '../../shell/useRequestedMenu'
 import {
   addItemDescription,
   addItemLabel,
   addItemsFor,
+  partRefusal,
   planeRefusal,
   runAddItem,
 } from './add-items'
@@ -247,6 +248,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   // the undo toast lives in the ui store: the inspector's segment table removes rows too
   const removed = useUi((st) => st.removedToast)
   const removedEdit = useUi((st) => st.removedToastEdit)
+  const refusal = useUi((st) => st.removedToastRefusal)
   const setRemovedToast = useUi((st) => st.setRemovedToast)
   useRechosenToast(part, setRemovedToast)
   const ops = part.dto.operations
@@ -269,8 +271,11 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
     if (request === null || request.seq === handled.current) return
     handled.current = request.seq
     if (request.mode !== 'design' || request.action !== 'duplicate') return
-    const target = duplicateTarget(part, selected)
-    if (target !== undefined) void duplicate(target)
+    // a row the core does not copy (a facing, a pattern) is sent too: its refusal says why
+    const target =
+      duplicateTarget(part, selected) ??
+      (rowName(part, selected) === undefined ? undefined : selected)
+    if (target !== undefined && target !== null) void duplicate(target)
   }, [request, part, selected, duplicate])
   // DF594 (UX audit 3 L13): the new item's first inspector field takes the focus, not the trigger
   const {
@@ -295,7 +300,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         ...(i.laser === true
           ? { badge: <StatusChip tone="laser">{m.inspector.mark.laser}</StatusChip> }
           : {}),
-        disabledReason: planeRefusal(i.id, adder.face),
+        disabledReason: planeRefusal(i.id, adder.face) ?? partRefusal(i.id, part),
         onSelect: () => void addAndFocus(i.id, true),
       })),
   }))
@@ -455,14 +460,18 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
               if (!o) setRemovedToast(null)
             }}
             message={removed}
-            action={{
-              label: m.navigator.undo,
-              altText: m.navigator.undoAlt,
-              onClick: () => {
-                void (removedEdit ? undoEdit(bridge) : bridge.call('history.undo', {}))
-                setRemovedToast(null)
-              },
-            }}
+            {...(refusal
+              ? {}
+              : {
+                  action: {
+                    label: m.navigator.undo,
+                    altText: m.navigator.undoAlt,
+                    onClick: () => {
+                      void (removedEdit ? undoEdit(bridge) : bridge.call('history.undo', {}))
+                      setRemovedToast(null)
+                    },
+                  },
+                })}
           />
         ) : null}
       </ToastRegion>

@@ -581,7 +581,11 @@ describe('design mode', () => {
   it('every Add list offers the same items: the menu, the empty list and a face (DF98)', async () => {
     const { user, shell, bridge } = await renderDesign()
     const ids = (labels: (string | null | undefined)[], surface: AddSurface) =>
-      labels.map((l) => ADD_ITEMS.find((i) => addItemLabel(i.id, surface) === l)?.id ?? l)
+      labels.map((l) => {
+        // UXD-13: a disabled item's reason follows its label
+        const label = l?.replace('Needs a through outside profile', '')
+        return ADD_ITEMS.find((i) => addItemLabel(i.id, surface) === label)?.id ?? l
+      })
     const want = (surface: AddSurface) => addItemsFor(surface).map((i) => i.id)
     // the empty operation list
     const empty = within(navigator())
@@ -616,6 +620,46 @@ describe('design mode', () => {
         on: 'stock.top',
       }),
     )
+  })
+
+  it('a refused Add says why, without an Undo; Layer joint is disabled without a cut-out (UXD-13)', async () => {
+    const { user, bridge } = await renderDesign()
+    const real = bridge.call.bind(bridge)
+    vi.spyOn(bridge, 'call').mockImplementation(async (name, args, opts) =>
+      name === 'design.text.set'
+        ? {
+            ok: false,
+            retryable: false,
+            error: {
+              code: 'model.invariant',
+              message: '1 invalid value(s)',
+              frames: [],
+              issues: [
+                { path: ['features', 'text1', 'height'], rule: 'positive', message: 'too small' },
+              ],
+            },
+          }
+        : real(name, args, opts),
+    )
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add text' }))
+    const toast = await screen.findByText('Text not added: height: too small')
+    expect(within(toast.parentElement!).queryByRole('button', { name: 'Undo' })).toBeNull()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const joint = await screen.findByRole('menuitem', { name: /^Layer joint/ })
+    expect(joint).toHaveAttribute('aria-disabled', 'true')
+    expect(joint).toHaveTextContent('Needs a through outside profile')
+  })
+
+  it('a Duplicate the core refuses says why, without an Undo', async () => {
+    const { user, part } = await renderDesign()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add facing' }))
+    // the new facing is selected
+    await within(navigator()).findByRole('button', { name: /^Facing 1/ })
+    await user.keyboard('{Control>}d{/Control}')
+    const toast = await screen.findByText('Facing 1 not duplicated: a facing cannot be duplicated')
+    expect(within(toast.parentElement!).queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(part().operations).toHaveLength(1)
   })
 
   it('shows the general tolerance’s effective value while empty, and emptying it clears it', async () => {

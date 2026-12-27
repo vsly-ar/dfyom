@@ -112,6 +112,30 @@ export function partEdges(mesh: LabelledPart, input: PartGeometryInput): PartEdg
 }
 
 /**
+ * Whether the mesh is unusable for reading edges: a flat face of the stock looks two ways, so the
+ * solid is inside out somewhere. Its edges are then unknown, not missing (TP2).
+ */
+export function insideOut(mesh: LabelledPart, input: PartGeometryInput): boolean {
+  const shapes = surfaceShapes(input)
+  const flat = mesh.surfaces.map((id) => {
+    if (surfaceParts(id).owner !== 'stock') return false
+    const of = shapes(id)
+    return of.length === 1 && of[0]!.kind === 'plane'
+  })
+  if (!flat.includes(true)) return false
+  const normals = triangleNormals(mesh.positions, mesh.indices)
+  const planar = planarSurfaces(mesh, normals)
+  return mesh.surfaces.some(
+    (_, s) =>
+      flat[s]! &&
+      planar[s] === undefined &&
+      mesh.triangleSurface.some(
+        (x, t) => x === s && normals.subarray(3 * t, 3 * t + 3).some(Boolean),
+      ),
+  )
+}
+
+/**
  * Every edge of the solid, waste included: it depends only on the operations already cut, while
  * `withoutWaste` reads the outlines of the whole part. `reach`: how far beside an edge walls are
  * looked for (mm).

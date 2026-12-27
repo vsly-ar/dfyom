@@ -209,6 +209,47 @@ describe('patterns P2 exit', () => {
   })
 })
 
+describe('a pattern off the stock edge (FT4)', () => {
+  it('slots longer than the block take a tool of their width and export', async () => {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const s = await planSetup({ part: false, services: svc, stock: LID })
+    await s.run('library.tool.add', {
+      values: libraryInput({
+        name: 'Flat 1/8',
+        type: 'flatEndMill' as const,
+        diameter: len('3.175'),
+        fluteLength: len('12'),
+        overallLength: len('38'),
+        fluteCount: num('2'),
+        toolMaterial: 'carbide' as const,
+        presets: [],
+      }),
+    })
+    const out = (await s.run('design.pattern.add', {
+      partId: s.partId,
+      lattice: 'square',
+      cell: { kind: 'rectangle', length: '90', width: '3.2', cornerRadius: '0' },
+      spacing: { gap: '2' },
+      margin: ['0', '2'],
+      fit: 'clip',
+      depth: '4',
+    })) as { cells: number; warnings: { code: string; severity: string; parameter?: string }[] }
+    expect(out.cells).toBeGreaterThan(5)
+    expect(out.warnings).toEqual([])
+    await s.run('project.apply', {})
+    const { planId } = await planExportRun(s, svc)
+    const op = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('pattern1_pocket'))!
+    const feeds = s.query('plan.operation.feeds.get', { planId, planOperationId: op.id }) as {
+      inputs: { diameter: number }
+    }
+    expect(feeds.inputs.diameter).toBeCloseTo(3.175, 6)
+  })
+})
+
 describe('patterns P3 exit', () => {
   it('the honeycomb chamfered 0.5 × 90° by a V-bit: volume, plan, golden, machine', async () => {
     const svc = {

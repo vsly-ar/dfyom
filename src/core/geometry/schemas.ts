@@ -158,6 +158,7 @@ export const PocketGeometrySchema = z.strictObject({
   through: z.literal(true).exactOptional(),
   letters: z.literal(true).exactOptional(),
   cells: z.literal(true).exactOptional(),
+  runsOut: z.literal(true).exactOptional(),
   // DF108, DF122, DF180: a roughing pocket, its owner and its tool's share
   roughing: z.literal(true).exactOptional(),
   roughingOf: z.string().exactOptional(),

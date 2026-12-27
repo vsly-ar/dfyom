@@ -149,6 +149,15 @@ describe('slot of a new outline by time (FR4 acceptance)', () => {
   }, 60_000)
 })
 
+describe('a text inside the outline', () => {
+  it.each(['5', '8', 'i'])('%s does not narrow the slot (TP2)', async (text) => {
+    const { s } = await lid()
+    await s.run('design.text.set', { partId: s.partId, text })
+    await outline(s)
+    expect(slot(s)).toBe('6.35 mm')
+  })
+})
+
 describe('when the slot stays 6 mm', () => {
   it('a library with only 1/8" end mills gives today’s result', async () => {
     const { s } = await lid([EIGHTH, EIGHTH_LONG])

@@ -48,6 +48,7 @@ import { loadEnabledPart, loadPart, unknownPart, type LoadedPart } from './load'
 import {
   CENTRE_ANCHOR,
   DEFAULTS,
+  defaultTabThickness,
   fieldContext,
   generalToleranceToDTO,
   ID_PREFIX,
@@ -1498,6 +1499,35 @@ function skinOf(
   }
 }
 
+/** A default tab thickness (mm) as a field reads it: 1.3 mm, 5/128". */
+const tabSource = (mm: number, units: UnitSystem): string => {
+  const n = (mm / 25.4) * 128
+  return units === 'inch' && Math.abs(n - Math.round(n)) < 1e-6
+    ? `${Math.round(n)}/128"`
+    : `${mm} mm`
+}
+
+/** A tab thickness as given, else the previous one, else the default its stock allows (UXD-02). */
+function tabThickness(
+  f: Fields,
+  given: string | undefined,
+  prev: Quantity | undefined,
+  on: string,
+  ops: readonly Operation[],
+  stock: Stock | undefined,
+): Quantity {
+  if (given === undefined && prev === undefined && stock !== undefined) {
+    const table = SurfaceTable.build(ops, stock)
+    const face = table.before(ops.length).find((e) => e.id === on)
+    if (face !== undefined) {
+      const mm = defaultTabThickness(f.units, table.extentOf(face).toNumber())
+      const source = mm * 16 === 25.4 || mm === 2 ? undefined : tabSource(mm, f.units)
+      return f.pick('tabs.thickness', 'length', source, undefined, 'tabThickness')
+    }
+  }
+  return f.pick('tabs.thickness', 'length', given, prev, 'tabThickness')
+}
+
 const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'profile' }>> = {
   kind: 'profile',
   params: profileParams,
@@ -1512,7 +1542,7 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
     anchor: ANCHOR_LISTED,
     reliefs: RELIEFS_LISTED.other,
   },
-  build: (a, prev, { f, id, name }) => {
+  build: (a, prev, { f, id, name, ops, stock }) => {
     const shape = f.placedShape(a.shape, a.anchor, prev?.shape)
     const side = a.side ?? prev?.side ?? 'outside'
     const on = a.on ?? prev?.on ?? STOCK_TOP
@@ -1534,13 +1564,7 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
           ? f.q('tabs.count', 'scalar', '0')
           : f.pick('tabs.count', 'scalar', a.tabs?.count, prev?.tabs.count, 'tabCount'),
         width: f.pick('tabs.width', 'length', a.tabs?.width, prev?.tabs.width, 'tabWidth'),
-        thickness: f.pick(
-          'tabs.thickness',
-          'length',
-          a.tabs?.thickness,
-          prev?.tabs.thickness,
-          'tabThickness',
-        ),
+        thickness: tabThickness(f, a.tabs?.thickness, prev?.tabs.thickness, on, ops, stock),
         positions:
           a.tabs?.positions === undefined
             ? f.rescaledTabs(prev?.tabs.positions ?? None, prev?.shape, shape)
@@ -3474,7 +3498,8 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
     depth: z.unknown().describe('As design.line.add depth'),
     tabs: listedAs('object', 'design.line.add tabs'),
   },
-  build: (a, prev, { f, id, name, ops }) => {
+  build: (a, prev, { f, id, name, ops, stock }) => {
+    const on = a.on ?? prev?.on ?? defaultOn(ops)
     const depth = lineDepthOf(f, a.depth, prev?.depth)
     // DF1198: through is a Cut; a Cut stays one until `cut: false`
     if (a.cut === false && depth.kind === 'through')
@@ -3488,7 +3513,7 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
       id,
       name,
       generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
-      on: a.on ?? prev?.on ?? defaultOn(ops),
+      on,
       paths,
       depth,
       ...(cut ? { cut: true as const } : {}),
@@ -3500,7 +3525,7 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
             : Some(f.q('blend', 'length', a.blend)),
       // a split piece's cell stays through an edit of the piece's copy
       within: prev?.within ?? None,
-      ...lineTabsOf(f, a.tabs, holds ? prev?.tabs : undefined),
+      ...lineTabsOf(f, a.tabs, holds ? prev?.tabs : undefined, on, ops, stock),
     }
   },
 }
@@ -3512,13 +3537,16 @@ function lineTabsOf(
   f: Fields,
   a: z.output<typeof lineParams.tabs> | undefined,
   prev: LineTabs | undefined,
+  on: string,
+  ops: readonly Operation[],
+  stock: Stock | undefined,
 ): { tabs?: LineTabs } {
   if (a === null || (a === undefined && prev === undefined)) return {}
   return {
     tabs: {
       count: f.pick('tabs.count', 'scalar', a?.count, prev?.count, 'tabCount'),
       width: f.pick('tabs.width', 'length', a?.width, prev?.width, 'tabWidth'),
-      thickness: f.pick('tabs.thickness', 'length', a?.thickness, prev?.thickness, 'tabThickness'),
+      thickness: tabThickness(f, a?.thickness, prev?.thickness, on, ops, stock),
     },
   }
 }

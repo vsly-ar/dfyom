@@ -41,6 +41,7 @@ export function ShellViewport({
     <>
       <Viewport
         {...scene}
+        view={mode}
         measuring={measuring && mode !== 'run'}
         onMeasuringChange={setMeasuring}
         // DF619: Plan's scene measures too; Run's not (D jogs there)

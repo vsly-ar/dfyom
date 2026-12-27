@@ -47,6 +47,17 @@ describe('AppError', () => {
     expect(back.stack).toBe(e.stack)
   })
 
+  it('names a thrown value that is no Error (PF9)', () => {
+    const cause = (c: unknown) =>
+      new AppError('internal.unexpected', 'x', { cause: c }).toJSON().cause
+    expect(cause({ name: 'RuntimeError', message: 'memory access out of bounds' })).toEqual({
+      name: 'RuntimeError',
+      message: 'memory access out of bounds',
+    })
+    expect(cause({ status: 3 })).toEqual({ name: 'object', message: '{"status":3}' })
+    expect(cause('text')).toEqual({ name: 'string', message: 'text' })
+  })
+
   it('drops the stack at every level for wire data, keeps it in toJSON (logs)', () => {
     const inner = new AppError('geometry.evaluation', 'open loop', { where: 'region2d.offset' })
     const e = new AppError('internal.unexpected', 'outer', { cause: inner }).withContext('job')

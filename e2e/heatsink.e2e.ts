@@ -139,8 +139,9 @@ test('heatsink: straight fins through the Presets dialog @design', async ({ dfyo
   await expect(inspector.locator('[data-feature-field="margin.0"] input')).toHaveValue(/1\.5/)
   await expect(inspector.locator('[data-feature-field="margin.1"] input')).toHaveValue(/^0/)
   await expect(inspector.getByText('Flat 2 x 12').first()).toBeVisible()
-  // the slot rule cuts the slots whole: no rest material, no finding
-  await expect(page.getByText('0 warnings')).toBeVisible()
+  // the slot rule cuts the slots whole: no rest material; 10 deep in 2 mm is said (FT4)
+  await expect(page.getByText('1 warning', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Deep, narrow pocket').first()).toBeAttached()
   await shoot(page, 'h1-part')
   // one undo step takes back the fields and the tool
   await page.keyboard.press('ControlOrMeta+z')

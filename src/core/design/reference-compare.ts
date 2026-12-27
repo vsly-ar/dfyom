@@ -10,9 +10,16 @@
  * Doc: docs/modes/reference-tools.md#3-compare
  */
 import { z } from 'zod'
-import { collect, Err, Ok, type AppResult } from '../../shared/result'
+import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Steps } from '../workers/steps'
-import { DIRECTIONS, faceFrame, localStock, type Direction, type StockSize } from '../geometry/face'
+import {
+  DIRECTIONS,
+  faceFrame,
+  localStock,
+  STOCK_FACE,
+  type Direction,
+  type StockSize,
+} from '../geometry/face'
 import {
   applyPlacement,
   EPSILON_VOLUME,
@@ -2552,6 +2559,9 @@ export function compareBoolean(
     }
     const rv = s.volume(ref)
     if (rv.isErr()) return Err(rv.unwrapErr())
+    // PF9: a solid of no volume matches nothing: the height maps try, or say so
+    if (!(rv.unwrap() > EPSILON_VOLUME))
+      return fail('geometry.evaluation', 'the reference encloses no volume')
     const pv = s.volume(whole.unwrap())
     if (pv.isErr()) return Err(pv.unwrapErr())
     const sum = (f: (r: KindRegions) => number) => extra.reduce((v, r) => v + f(r), 0)
@@ -2677,6 +2687,7 @@ export function compareHeightmap(
     partVolume: 0,
   }
   const dirs = opts.directions.length > 0 ? [...new Set(opts.directions)] : (['+z'] as const)
+  let measured = false
   for (const [di, direction] of dirs.entries()) {
     const step = steps.step({ done: di, total: dirs.length, label: 'Comparing height maps' })
     if (step.isErr()) return Err(step.unwrapErr())
@@ -2720,6 +2731,7 @@ export function compareHeightmap(
     const grow = Math.ceil(1 / cell)
     const inRef = new Uint8Array(n)
     for (let c = 0; c < n; c++) if (ref.tri[c]! >= 0) inRef[c] = 1
+    if (inRef.includes(1)) measured = true
     const domain = new Uint8Array(n)
     for (let j = 0; j < nv; j++)
       for (let i = 0; i < nu; i++) {
@@ -2850,6 +2862,12 @@ export function compareHeightmap(
       })
     }
   }
+  // PF9: nothing measured is not a match
+  if (!measured)
+    return fail(
+      'reference.unmeasured',
+      `the reference could not be measured (${fallback}; none of its surfaces lies within the stock seen from ${dirs.map((d) => STOCK_FACE[d]).join(', ')}): repair the model or export it again as a closed solid`,
+    )
   const { pieces: top, more } = ranked(pieces)
   return Ok({
     method: 'heightmap',

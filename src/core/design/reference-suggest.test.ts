@@ -63,11 +63,18 @@ describe('recognised operations sent', () => {
       ['design.clones.add', { partId: 'p', source: { operationIds: ['op1'] }, rows: [] }],
     ])
     sent.length = 0
-    const refused = await recreateOperations(rows, new Set([1, 2]), 'p', (c, a) =>
-      c === 'design.hole.add' && a['d'] === 2
-        ? Promise.resolve(fail('input.malformed', 'no'))
-        : send(c, a),
+    const at: number[] = []
+    const refused = await recreateOperations(
+      rows,
+      new Set([1, 2]),
+      'p',
+      (c, a) =>
+        c === 'design.hole.add' && a['d'] === 2
+          ? Promise.resolve(fail('input.malformed', 'no'))
+          : send(c, a),
+      (row) => at.push(row),
     )
+    expect(at).toEqual([1])
     expectErrCode(refused, 'input.malformed')
     expect(sent.map((s) => s[0])).toEqual(['design.hole.add'])
   })

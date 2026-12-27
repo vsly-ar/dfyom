@@ -531,7 +531,7 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const pocket = within(ops).getByRole('checkbox', { name: '2 · Pocket' })
     expect(pocket).not.toBeChecked()
     expect(within(ops).getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
-    expect(within(ops).getByRole('columnheader', { name: /Cuts into model/ })).toBeVisible()
+    expect(within(ops).getByRole('columnheader', { name: /Overcut/ })).toBeVisible()
     expect(within(ops).getByText('2 184 mm³')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Add 2 operations' })).toBeVisible()
     // it may still be chosen
@@ -617,7 +617,7 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const ops = within(list).getByRole('region', { name: 'Suggested operations' })
     expect(within(ops).getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
     expect(within(ops).getByText('R 3 mm')).toBeVisible()
-    expect(within(ops).queryByText('Cuts into model')).toBeNull()
+    expect(within(ops).queryByText('Overcut')).toBeNull()
     expect(within(ops).getByText('Bottom')).toBeVisible()
     const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
     expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
@@ -705,7 +705,14 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     }))
     bridge.handle('design.pocket.add', () => ({
       ok: false,
-      error: { code: 'input.malformed', message: 'stub', issues: [], frames: [] },
+      error: {
+        code: 'model.invariant',
+        message: 'stub',
+        issues: [
+          { path: ['shape', 'length'], rule: 'positive', message: 'must be greater than 0' },
+        ],
+        frames: [],
+      },
       retryable: false,
     }))
     const undos: string[] = []
@@ -720,7 +727,9 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Import and recreate…' }))
     const list = await screen.findByRole('dialog', { name: 'Recreate operations · two-bodies' })
     // the pocket is refused: what was sent comes off, Add is off
-    expect(await within(list).findByText('The suggestions could not be previewed.')).toBeVisible()
+    expect(
+      await within(list).findByText('2 · Pocket: shape length must be greater than 0.'),
+    ).toBeVisible()
     expect(within(list).getByRole('button', { name: 'Add 3 operations' })).toBeDisabled()
     const gesture = bridge.calls.find((c) => c.name === 'design.profile.add')!.gesture
     expect(undos).toEqual([gesture])

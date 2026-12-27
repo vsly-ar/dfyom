@@ -3,7 +3,7 @@
 // `cornerRadius`, the height-map fallback for an open mesh, and the BVH distances.
 // Spec: docs/modes/reference-tools.md#test-plans (P4 compare)
 import { beforeAll, describe, expect, it } from 'vitest'
-import { expectOk } from '../../shared/testing/result'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { evaluatePart } from '../geometry/evaluate'
 import type { SolidKernel } from '../geometry/solid-port'
 import { buildTestPart } from './design.fixture'
@@ -282,6 +282,27 @@ describe('design.reference.compare (boolean)', () => {
 })
 
 describe('design.reference.compare (height maps)', () => {
+  it('a reference that cannot be measured is an error, never a match (PF9)', async () => {
+    // a box without its top and bottom: only edges from the faces in use
+    const WALLS = '/models/walls.stl'
+    const soup = [...boxSoup(100, 60, 20)]
+    const walls: number[] = []
+    for (let t = 0; t < soup.length; t += 9) {
+      const z = [soup[t + 2], soup[t + 5], soup[t + 8]]
+      if (!z.every((v) => v === z[0])) walls.push(...soup.slice(t, t + 9))
+    }
+    expect(walls.length).toBe(9 * 8)
+    SOURCES[WALLS] = binaryStl(Float32Array.from(walls))
+    const s = await setup()
+    await importAt(s, WALLS, [0, 0, -20])
+    const { jobId } = (await s.run('design.reference.compare', {
+      partId: s.partId,
+      source: { kind: 'part' },
+    })) as { jobId: string }
+    const e = expectErrCode(await s.d.job(jobId).unwrap().result, 'reference.unmeasured')
+    expect(e.message).toMatch(/could not be measured .*open.* seen from stock\.top/)
+  })
+
   it('an open reference falls back to the height maps from the faces in use', async () => {
     const OPEN = '/models/open-block.stl'
     // the top and four sides of the 100 × 60 × 20 block with a 40 × 25 × 8 pocket: no bottom

@@ -124,6 +124,45 @@ describe('clip', () => {
     expect(p.dropped).toBe(0)
   })
 
+  it('margin 0: cells run past the stock edge, with no corner of their own there (FT4)', () => {
+    const slot: ShapeItem<number> = {
+      kind: 'rectangle',
+      op: 'add',
+      center: [0, 0],
+      length: 110,
+      width: 3.2,
+      cornerRadius: 0,
+    }
+    const slots = { cell: [slot], fit: 'clip', lattice: 'square', spacing: { gap: 2 } } as const
+    const p = cells({ ...slots, margin: [0, 3] })
+    expect(p.cells).toBeGreaterThan(5)
+    for (const piece of p.region.pieces) {
+      const b = chainBounds(piece.outer.elements)!
+      expect([b.min[0], b.max[0]]).toEqual([-1, 101])
+      expect(piece.outer.elements.every((e) => e.kind === 'line')).toBe(true)
+    }
+    // across, the margin's border still cuts and opens; the area shown stays the face's
+    const b = chainBounds(p.region.pieces.flatMap((x) => x.outer.elements))!
+    expect(b.min[1]).toBeGreaterThanOrEqual(3 - 1e-9)
+    expect(chainBounds(p.area.pieces[0]!.outer.elements)).toMatchObject({ min: [0, 3] })
+    // a real border ends them as before
+    const closed = cells({ ...slots, margin: 3 })
+    const c = chainBounds(closed.region.pieces.flatMap((x) => x.outer.elements))!
+    expect([c.min[0], c.max[0]]).toEqual([3, 97])
+  })
+
+  it('margin 0: as many cells and slivers as without the run-out, each reaching the edge', () => {
+    // nodes every 8 mm from [50, 30]
+    const p = cells({ fit: 'clip', lattice: 'square', margin: 0 })
+    const near = cells({ fit: 'clip', lattice: 'square', margin: 1e-6 })
+    expect([p.cells, p.dropped]).toEqual([near.cells, near.dropped])
+    expect(p.region.pieces).toHaveLength(near.region.pieces.length)
+    const b = chainBounds(p.region.pieces.flatMap((x) => x.outer.elements))!
+    for (const v of [-b.min[0], -b.min[1], b.max[0] - 100, b.max[1] - 60])
+      expect(v).toBeLessThanOrEqual(1 + 1e-9)
+    expect(regionArea(p.region)).toBeGreaterThan(regionArea(near.region))
+  })
+
   it('fragments under 1 mm wide are dropped and counted', () => {
     // nodes every 10 mm from [50, 30]: the cells on the face edges enter the area by 0.5 mm
     const p = cells({ fit: 'clip', lattice: 'square', spacing: { gap: 4 }, margin: 2.5 })

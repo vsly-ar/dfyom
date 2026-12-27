@@ -135,6 +135,7 @@ sev 6 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 The suggested outline gets the default 2 mm tabs, which must be thinner than the stock. The whole preview is refused and "Add" is disabled, with the reason only under Details.
 Direction: limit the default tab thickness to the stock, or leave tabs out, and name the failing row and its reason.
 Code: `src/core/design/operation.ts:853`, `src/core/design/reference-operations.ts:452`. Source: 01.
+Done 2026-12-26: two thirds of thin stock ([design.md](../../modes/design.md#profile-with-tabs)); the dialog names the refused row and why.
 
 ### UXD-03 · A slope has to be calculated by hand
 
@@ -216,6 +217,7 @@ sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 "Layer joint" without an outline closes the menu and nothing happens. The text and plane functions ignore a refusal in the same way.
 Direction: show the refusal as a toast, and disable the joint item with its reason.
 Code: `src/renderer/src/modes/design/useAddOperation.ts:186-200`. Source: 01.
+Done 2026-12-26 for every Add ([navigator and Add](../../conventions/ui.md#navigator-and-add)).
 
 ### UXD-09 · "Edit plane" deselects the operation instead of opening the plane
 
@@ -223,6 +225,7 @@ sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 The button selects the bare plane id, while planes are selected by a face id.
 Direction: use `faceSelectionId`, with a test.
 Code: `src/renderer/src/modes/design/SlopeField.tsx:126`. Source: 01.
+Done 2026-12-26.
 
 ### UXD-15 · UI2 · Warnings are counted, ordered and grouped differently in each place
 
@@ -392,6 +395,7 @@ sev 5 · gate: before-DFYSM · effort M · breaks no · tracked no · checked ye
 Run draws in machine coordinates and all modes share one camera, so the part is out of sight until Fit. `docs/conventions/ui.md:346` promises one camera per mode.
 Direction: keep the same view of the part when the coordinates change, or one camera per mode as written.
 Code: `src/renderer/src/viewport/Scene.tsx` (`FrameOnce`). Source: 15.
+Done 2026-12-26 ([mode switching](../../conventions/ui.md#mode-switching)).
 
 ### UXP13 · QL3 · No way from a plan operation to its design operation, or back
 

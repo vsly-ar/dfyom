@@ -4,10 +4,12 @@
 // A surface leaves an item out only through `ADD_EXCEPTIONS`, with the reason; design add
 // commands without an item are in `NOT_ADDED` (parity tests: add-items.test.ts, Design.test.tsx).
 // Doc: docs/conventions/ui.md#add-lists-df98
+import { defaultOutline } from '../../../../core/design/joint/joint'
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { designMessages } from '../../messages/design'
 import type { IconName } from '../../ui'
 import { isPlaneFace, type SelectedFace } from './face-selection'
+import type { DesignPart } from './model'
 import type { AddOperation } from './useAddOperation'
 
 const m = designMessages
@@ -149,6 +151,17 @@ export function planeRefusal(id: AddItemId, face: SelectedFace | undefined): str
   if (id === 'pocket' || id === 'drilling' || id === 'hole' || id === 'profile') return undefined
   if (id === 'facing' && isPlaneFace(face)) return undefined
   return m.planes.onlyOn
+}
+
+/**
+ * UXD-13: why an item cannot be added to the part as it is: a layer joint runs along the cut-out
+ * profile. Undefined when it can.
+ */
+export function partRefusal(id: AddItemId, part: Pick<DesignPart, 'loaded'>): string | undefined {
+  const ops = part.loaded?.part.operations
+  return id === 'joint' && ops !== undefined && defaultOutline(ops) === undefined
+    ? f.jointNeedsOutline
+    : undefined
 }
 
 /** Runs the item through `useAddOperation` (on the selected face, if any). */

@@ -3,13 +3,18 @@
 // material below it (DF22); the new item is selected. DF1191: always the default values, at a place
 // clear of the face's other cuts (`add-place.ts`); Duplicate copies an item. Doc: docs/modes/design.md#design-ui-task-36,
 // docs/conventions/ui.md#selection-and-picking
+import { fieldWords } from '../../../../core/design/issue-text'
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { frameRectOf } from '../../../../core/design/shared-stock'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
+import { designMessages } from '../../messages/design'
 import { textMessages } from '../../messages/text'
+import { addItemLabel, type AddItemId } from './add-items'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
 import { addPlace, borderTaken, placedAddArgs, placedLine, textCentre } from './add-place'
@@ -21,6 +26,8 @@ import {
   useDesignReferences,
   useDesignSelection,
 } from './useDesign'
+
+const f = designMessages.features
 
 /**
  * The room (mm) new operations are placed in: the part (PF5, PFQ5: its frame on a framed part,
@@ -55,6 +62,20 @@ export function borderProfileArgs(part: DesignPart): Record<string, unknown> | u
     },
     side: 'outside',
   }
+}
+
+/**
+ * Why an Add (or a Duplicate) was refused, in words: its first issue, without the path of the item
+ * that was not made ("outline: no cut-out profile …"), else the code's sentence.
+ */
+export function addRefusalText(error: AppErrorData): string {
+  const issue = error.issues?.[0]
+  if (issue === undefined) return ERROR_CODES[error.code]?.userMessage ?? error.message
+  const [head] = issue.path
+  const own = head === 'operations' || head === 'features' || head === 'planes'
+  // the command's own `id` only names the item
+  const field = fieldWords(own ? issue.path.slice(2) : head === 'id' ? [] : issue.path)
+  return field === '' ? issue.message : `${field}: ${issue.message}`
 }
 
 /**
@@ -104,7 +125,15 @@ export interface AddOperation {
 }
 
 export function useAddOperation(part: DesignPart): AddOperation {
-  const call = useCommand()
+  const send = useCommand()
+  const setToast = useUi((s) => s.setRemovedToast)
+  // UXD-13: a refused Add says so; the menu that started it is closed by then
+  const call = async (item: AddItemId, name: string, args: Record<string, unknown>) => {
+    const r = await send(name, args)
+    if (!r.ok)
+      setToast(f.notAdded(addItemLabel(item, 'menu'), addRefusalText(r.error)), { refusal: true })
+    return r
+  }
   const [selected, select] = useDesignSelection()
   // the default-anchor setting places new pockets and profiles (design-v0.2.md#placement-anchors)
   const defaultAnchor = useSettings((s) => s.settings.defaultAnchor)
@@ -131,7 +160,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
       kind === 'profile' && onTop && !borderTaken(place, [room.length, room.width])
         ? borderProfileArgs(part)
         : undefined
-    const r = await call(`design.${kind}.add`, {
+    const r = await call(kind, `design.${kind}.add`, {
       partId: part.dto.id,
       ...(border ?? placedAddArgs(kind, room, part.units, defaultAnchor, place)),
       ...paths,
@@ -147,7 +176,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
     const room = target?.room ?? stockDims(part)
     const place = addPlace(part, target?.on ?? STOCK_TOP, room, region2d)
     const { center } = placedAddArgs('drilling', room, part.units, undefined, place)
-    const r = await call('design.hole.add', {
+    const r = await call('hole', 'design.hole.add', {
       partId: part.dto.id,
       center,
       ...(target !== undefined ? { on: target.on } : {}),
@@ -157,7 +186,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
   // EB2: an edge break with no edges yet, on the selected face, else the core's default; EB3:
   // selected with Pick edges on, so the next clicks in the 3D view pick its edges
   const addChamfer = async (form: 'chamfer' | 'fillet' = 'chamfer') => {
-    const r = await call('design.edgeBreak.add', {
+    const r = await call(form, 'design.edgeBreak.add', {
       partId: part.dto.id,
       ...(form === 'fillet' ? { form } : {}),
       targets: [],
@@ -179,7 +208,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const addPattern = async () => {
     const room =
       face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
-    const r = await call('design.pattern.add', {
+    const r = await call('pattern', 'design.pattern.add', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
       ...patternAddArgs([room.length, room.width], part.units),
@@ -191,7 +220,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const addEngraving = async () => {
     const room =
       face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
-    const r = await call('design.engraving.add', {
+    const r = await call('engraving', 'design.engraving.add', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
       ...engravingAddArgs([room.length, room.width], part.units),
@@ -203,7 +232,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
     const room =
       face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
     const at = textCentre(room, part.units, addPlace(part, face?.id ?? STOCK_TOP, room, region2d))
-    const r = await call('design.text.set', {
+    const r = await call('text', 'design.text.set', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
       text: textMessages.text,
@@ -213,12 +242,12 @@ export function useAddOperation(part: DesignPart): AddOperation {
   }
   // DF185: a ridge on the cut-out profile's face; core picks the outline and the face
   const addJoint = async () => {
-    const r = await call('design.joint.set', { partId: part.dto.id, side: 'ridge' })
+    const r = await call('joint', 'design.joint.set', { partId: part.dto.id, side: 'ridge' })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
   // SM-10e: a plane on the selected face's direction (the defaults: 15° about its front edge)
   const addPlane = async () => {
-    const r = await call('design.plane.set', {
+    const r = await call('plane', 'design.plane.set', {
       partId: part.dto.id,
       ...(face !== undefined ? { face: face.direction } : {}),
     })

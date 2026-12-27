@@ -156,16 +156,19 @@ The use case names 3D surfaces, but two documents exclude them. Write the answer
 
 sev 5 · gate: before-DFYSM · effort S–M · breaks no · tracked no · checked no (cause suspected)
 With the default single-line font these three digits make the chamfers after the text cut nothing, and the outline gets a narrow slot and a small tool. The message says the edge does not exist, although it does. Repair the region step for these strokes, and separate "could not be read" from "no such edge". `src/core/geometry/part-edges.ts` · 07
+Done 2026-12-26: the cause was the groove's solid, not the waste filter: a stroke that crosses itself made it inside out ([removal solid](../../modes/engraved-patterns.md#implementation-e1)), and the 2D band of some strokes failed ([offsetPath](../../architecture/shapes.md)). Edges that cannot be read from a broken solid leave the chamfer as drawn.
 
 ### FT4 · A slot pattern running off the stock asks for a 1 mm cutter
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
 Cells are clipped at the stock edge, and the planner then looks for a tool that fits the clipped corners, although the ends are open air. Export is refused. This hits heatsink fins, the natural use of a pattern. Let cells run past a stock edge like an open pocket side. `src/core/design/pattern/layout.ts` · 09
+Done 2026-12-26: a cell runs 1 mm past the stock edge without corners ([boundary and clipping](../../modes/patterns.md#boundary-and-clipping)). With the corners gone, an open-ended slot also accepted a cutter wider than itself; the width is checked now ([open sides](../../modes/plan-v0.3.md#open-sides-df61)).
 
 ### FT5 · An engraved pattern without lines makes the whole part fail to evaluate
 
 sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
 If no line fits the area, the app shows a mild warning and the part's geometry fails. A motif of one straight horizontal or vertical line always ends this way. Treat an empty pattern as nothing to cut, and accept boxes without width. `src/core/design/engraving/resolve.ts` · 09
+Done 2026-12-26 ([findings](../../modes/engraved-patterns.md#implementation-e1)).
 
 ### FT1 · A rounded pocket floor needs a bull nose of exactly that radius
 

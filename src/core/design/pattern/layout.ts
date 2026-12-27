@@ -55,6 +55,11 @@ export const PATTERN_MIN_WEB = 0.001
  * meets the boundary become R 0.5 mm and a Ø 1 mm end mill fits them.
  */
 export const PATTERN_SLIVER = 1
+/**
+ * FT4: how far (mm) a clipped cell runs past a stock edge the area reaches: over the edge there is
+ * air, so the cell ends open there, without corners to clear.
+ */
+export const PATTERN_RUN_OUT = 1
 /** Neighbour offsets the overlap check measures at most; more means the pitch is far too small. */
 const OVERLAP_CHECKS_MAX = 64
 const SLACK = 1e-9
@@ -186,6 +191,8 @@ export function resolvePattern(
   port: Region2dPort,
   p: PatternDefinition,
   resolveCell: (def: Def) => CellResult,
+  /** Whether the boundary rectangle is the stock face (a fold's is cut to its portion after). */
+  onStock = true,
 ): AppResult<PatternCells> {
   if (p.fold !== undefined) return resolveFolded(port, p, p.fold, resolveCell)
   const resolved = resolveCell(p.cell)
@@ -319,6 +326,42 @@ export function resolvePattern(
     ])
   const cellElements = regionElements(cell).length
   const clip = p.fit === 'clip'
+  const [outU, outV] = marginUV(p.margin).map((m) => rect && onStock && m === 0) as [
+    boolean,
+    boolean,
+  ]
+  const runsOut = clip && p.invert !== true && (outU || outV)
+  /** The area moved out by `d` along the sides on the stock edge. */
+  const past = (d: number): readonly [Vec2, Vec2] => [
+    [lo[0] - (outU ? d : 0), lo[1] - (outV ? d : 0)],
+    [hi[0] + (outU ? d : 0), hi[1] + (outV ? d : 0)],
+  ]
+  /** FT4: the pieces of a placed cell that hold one of `kept`, past the stock edge. */
+  const runOut = (
+    placed: Region,
+    box: Bounds2,
+    kept: readonly RegionPiece[],
+  ): AppResult<readonly RegionPiece[]> => {
+    // only the stock edge is crossed: the cell keeps its own corners
+    const own = inside(box, ...past(Infinity))
+    const longer = own
+      ? Ok(placed)
+      : clipToRect(port, placed, ...past(PATTERN_RUN_OUT + PATTERN_SLIVER)).andThen((r) =>
+          opening(port, r),
+        )
+    return longer
+      .andThen((r) => clipToRect(port, r, ...past(PATTERN_RUN_OUT)))
+      .andThen((r) => {
+        if (r.pieces.length === 1) return Ok(r.pieces)
+        const out: RegionPiece[] = []
+        for (const piece of r.pieces) {
+          const x = port.intersect({ pieces: [piece] }, { pieces: kept })
+          if (x.isErr()) return Err(x.unwrapErr())
+          if (regionArea(x.unwrap()) > cellArea * AREA_SHARE) out.push(piece)
+        }
+        return Ok(out)
+      })
+  }
   const index = rect ? undefined : new EdgeIndex(regionElements(areaRegion))
   const whole: Vec2[] = []
   const wholeFlips: boolean[] = []
@@ -379,18 +422,24 @@ export function resolvePattern(
       cut = x.unwrap()
       if (cut.pieces.length > 0) ghost(n, f, own)
     }
-    let kept = false
+    const kept: RegionPiece[] = []
     for (const piece of cut.pieces) {
       const opened = opening(port, { pieces: [piece] })
       if (opened.isErr()) return opened
       if (opened.unwrap().pieces.length === 0) dropped++
       else {
         // inverted, the raw fragment is subtracted and the pocket opened as a whole
-        fragments.push(...(p.invert === true ? [piece] : opened.unwrap().pieces))
-        kept = true
+        kept.push(...(p.invert === true ? [piece] : opened.unwrap().pieces))
       }
     }
-    if (kept) crossing++
+    if (kept.length === 0) return Ok(undefined)
+    crossing++
+    const crosses = (k: 0 | 1) => box.min[k] < lo[k] - SLACK || box.max[k] > hi[k] + SLACK
+    if (runsOut && ((outU && crosses(0)) || (outV && crosses(1)))) {
+      const longer = runOut(translateRegion(shapeAt(f, own), n), box, kept)
+      if (longer.isErr()) return Err(longer.unwrapErr())
+      fragments.push(...longer.unwrap())
+    } else fragments.push(...kept)
     return Ok(undefined)
   }
 
@@ -542,6 +591,7 @@ function resolveFolded(
     port,
     { ...p, fold: undefined, clip: undefined, boundary: fold.area, origin },
     resolveCell,
+    false,
   )
   if (dev.isErr()) return dev
   const d = dev.unwrap()
@@ -565,6 +615,17 @@ function resolveFolded(
     portion: region.unwrap().pieces.length,
   })
 }
+
+/** FT4: whether a pattern's cells may run past the stock edge (`resolvePattern`'s run-out). */
+export const runsPastStock = (
+  p: Pick<PatternRecord, 'fit' | 'invert' | 'area' | 'floor' | 'fold' | 'margin'> | undefined,
+): boolean =>
+  p?.fit === 'clip' &&
+  p.invert !== true &&
+  p.area === undefined &&
+  p.floor === undefined &&
+  p.fold === undefined &&
+  marginUV(p.margin).includes(0)
 
 /** The margin as `[u, v]` (one value: the same on both axes). H1: docs/modes/pattern-presets.md#model-changes */
 export const marginUV = (m: PatternRecord['margin']): Vec2 => (typeof m === 'number' ? [m, m] : m)

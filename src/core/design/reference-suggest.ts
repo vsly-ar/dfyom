@@ -71,18 +71,33 @@ interface Made {
 
 /**
  * Sends the chosen rows (indices into `rows`) in cut order, each as an agent would. Stops at the
- * first refusal; returns how many rows were added.
+ * first refusal (`onRefused` gets its row); returns how many rows were added.
  */
 export async function recreateOperations(
   rows: readonly RecognisedOperation[],
   chosen: ReadonlySet<number>,
   partId: string,
   send: SendCall,
+  onRefused?: (row: number) => void,
+): AsyncAppResult<number> {
+  let at = 0
+  const r = await sendRows(rows, chosen, partId, send, (row) => (at = row))
+  if (r.isErr()) onRefused?.(at)
+  return r
+}
+
+async function sendRows(
+  rows: readonly RecognisedOperation[],
+  chosen: ReadonlySet<number>,
+  partId: string,
+  send: SendCall,
+  onRow: (row: number) => void,
 ): AsyncAppResult<number> {
   const opIds: (string | undefined)[] = []
   let added = 0
   for (const [i, row] of rows.entries()) {
     if (!chosen.has(i)) continue
+    onRow(i)
     let shapeId: string | undefined
     let center: readonly number[] | undefined
     if (row.suggest.from !== undefined) {
