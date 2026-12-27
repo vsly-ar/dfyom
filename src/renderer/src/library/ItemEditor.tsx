@@ -303,7 +303,14 @@ export function ItemEditor({
                 controllerTab={d.id === null ? undefined : <KeptControllerSettings item={listed} />}
               />
             ) : (
-              <StockFields {...form} values={d.values} onChange={(v: StockDraft) => s.edit(v)} />
+              <StockFields
+                {...form}
+                values={d.values}
+                onChange={(v: StockDraft) => s.edit(v)}
+                autoName={d.autoName}
+                takenNames={taken}
+                onNameTyped={() => s.edit(d.values, { nameTyped: true })}
+              />
             )}
           </div>
         </InvalidFieldContext.Provider>

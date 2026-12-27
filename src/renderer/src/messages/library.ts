@@ -613,6 +613,20 @@ const bedTips = {
   },
 } satisfies Record<string, HelpTip>
 
+/**
+ * DF96, DF1530: a block's automatic name, its material class (not Other) and material, then its
+ * size: "Aluminium 6061-T6 100 × 60 × 20"; the class is left out when the material starts with it
+ * ("Hardwood" class, "Hardwood oak"), "Block" when both say nothing.
+ */
+function stockName(classLabel: string, cls: string, material: string, summary: string): string {
+  const name = material.trim()
+  const withClass =
+    cls === 'other' || name.toLowerCase().startsWith(classLabel.toLowerCase())
+      ? name
+      : `${classLabel} ${name}`.trim()
+  return `${withClass === '' ? 'Block' : withClass} ${summary}`
+}
+
 /** DF229 HL3: the stock form's help tips, by field. */
 const stockTips = {
   shape: {
@@ -924,7 +938,12 @@ export const libraryMessages = {
     typeFilter: 'Tool type',
     /** DF1529: the list's grouping (docs/conventions/ui-library-window.md#grouping). */
     groupBy: 'Group by',
-    groupings: { none: 'None', type: 'Type', shankDiameter: 'Shank diameter' },
+    groupings: {
+      none: 'None',
+      type: 'Type',
+      shankDiameter: 'Shank diameter',
+      materialClass: 'Material class',
+    },
     shankGroup: (texts: readonly string[]) => `Shank ${texts.join(' · ')}`,
     noShankGroup: 'Shank not entered',
     duplicate: 'Duplicate',
@@ -1508,7 +1527,10 @@ export const libraryMessages = {
   },
 
   stock: {
-    defaultName: (l: string, w: string, t: string) => `Block ${l} × ${w} × ${t}`,
+    defaultName: stockName,
+    /** DF1530: the Name field's button and menu with names from the sizes and the material. */
+    suggestNames: 'Suggested names',
+    byThickness: (material: string, thickness: string) => `${material} ${thickness}`,
     shape: 'Shape',
     length: 'Length (X)',
     width: 'Width (Y)',

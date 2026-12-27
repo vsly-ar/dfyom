@@ -378,6 +378,11 @@ export function ItemTable({
           <GroupBy kind={kind} value={groupBy} onChange={onGroupBy} />
         </div>
       ) : null}
+      {kind === 'stock' ? (
+        <div className={styles['filters']}>
+          <GroupBy kind={kind} value={groupBy} onChange={onGroupBy} />
+        </div>
+      ) : null}
       {grouped ? (
         <div className={styles['filters']}>
           <Select<string>

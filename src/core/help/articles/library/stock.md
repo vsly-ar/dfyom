@@ -24,6 +24,10 @@ The first tool of a setup has no cut surface yet, so its Z0 is the raw top at on
 
 The **material name** is what you buy ("birch plywood", "6061-T6", "cast acrylic"); it is shown only. The [[material-class]] is what the feeds calculator and the tool's [[cutting-presets|presets]] key on.
 
+## Name
+
+A new stock is named after its material and sizes until you type a name. The button at the end of **Name** offers more names, such as "Birch plywood 18 mm". **Group by** above the list puts the stocks under their material class.
+
 ## Variants
 
 A cut size of a stock can be filed under it as a [[stock-variant|stock variant]]: **New variant** in its editor.

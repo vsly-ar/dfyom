@@ -515,6 +515,42 @@ describe('Library window', () => {
     expect(rows().slice(-3)).toEqual(['Flat 4', 'Flat 1/8', 'Flat 3'])
   })
 
+  it('groups the stock by material class; its name follows sizes and material or is picked (DF1530)', async () => {
+    const { user, editor, add, library } = await renderLibrary({ tab: 'stock' })
+    const block = { shape: 'block', length: '300', width: '200', thickness: '10' }
+    const oak = { name: 'Oak', class: 'hardwood' }
+    await add('stock', { ...block, name: 'Tray', material: oak })
+    const plate = { ...block, name: 'Plate', material: { name: '5083', class: 'aluminum' } }
+    await add('stock', plate)
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    const grid = await screen.findByRole('grid', { name: 'Stock' })
+    await within(grid).findByRole('row', { name: /^Plate/ })
+    await user.click(screen.getByRole('combobox', { name: 'Group by' }))
+    await user.click(await screen.findByRole('option', { name: 'Material class' }))
+    const rows = () =>
+      within(grid)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => within(r).getAllByRole('gridcell')[0]!.textContent)
+    expect(rows()).toEqual(['Hardwood', 'Tray', 'Aluminium', 'Plate'])
+    // a new one: the name follows the thickness, a picked name stays
+    await user.click(screen.getByRole('button', { name: 'New stock' }))
+    const name = () => within(editor()).getByRole('textbox', { name: 'Name' })
+    await waitFor(() => expect(name()).toHaveValue('Aluminium 5083 100 × 60 × 20'))
+    const thickness = within(editor()).getByLabelText('Thickness (Z)', { selector: 'input' })
+    await user.clear(thickness)
+    await user.type(thickness, '12{Enter}')
+    expect(name()).toHaveValue('Aluminium 5083 100 × 60 × 12')
+    await user.click(within(editor()).getByRole('button', { name: 'Suggested names' }))
+    await expectNoAxeViolations()
+    await user.click(await screen.findByRole('menuitem', { name: '5083 12 mm' }))
+    expect(name()).toHaveValue('5083 12 mm')
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(library.list('stock').items.map((i) => i.toDTO().name)).toContain('5083 12 mm'),
+    )
+  })
+
   it('lists stock variants under their parent; New variant; a parent with variants is kept (DF13)', async () => {
     const { user, editor, add, library } = await renderLibrary()
     const block = {

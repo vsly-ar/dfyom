@@ -1549,19 +1549,8 @@ export const designMessages = {
     variantName: (parent: string, summary: string) => `${parent} · ${summary}`,
     saveFailed: 'The stock was not saved to the library.',
     name: 'Stock name',
-    /**
-     * DF96: a block's automatic name, its material class (not Other) and material, then its size:
-     * "Aluminium 6061-T6 100 × 60 × 20"; the class is left out when the material starts with it
-     * ("Hardwood" class, "Hardwood oak"), "Block" when both say nothing.
-     */
-    defaultName: (classLabel: string, cls: string, material: string, summary: string) => {
-      const name = material.trim()
-      const withClass =
-        cls === 'other' || name.toLowerCase().startsWith(classLabel.toLowerCase())
-          ? name
-          : `${classLabel} ${name}`.trim()
-      return `${withClass === '' ? 'Block' : withClass} ${summary}`
-    },
+    /** DF96: a block's automatic name (`stockName`, shared with the Library window). */
+    defaultName: libraryMessages.stock.defaultName,
     length: 'Length (X)',
     width: 'Width (Y)',
     thickness: 'Thickness (Z)',

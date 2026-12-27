@@ -145,3 +145,11 @@
   gap: var(--space-4);
   min-width: 0;
 }
+
+/* DF1530: the Name field with its suggested names button at the end */
+.nameRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1);
+}
