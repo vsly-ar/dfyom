@@ -164,6 +164,7 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     // DF248: marks by itself only when the project says so (Settings › Project, off by default)
     await page.getByRole('button', { name: 'Settings' }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('tab', { name: 'Project' }).click()
     const markSetting = settings.getByRole('switch', { name: 'Mark as cut after a run' })
     await expect(markSetting).not.toBeChecked()
     await markSetting.click()

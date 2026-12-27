@@ -529,6 +529,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     // Settings → Homing confirmation → "Ask again for every machine"
     act(() => t.shell.ui.getState().setSettingsOpen(true))
     const settings = await screen.findByRole('dialog', { name: 'Settings' })
+    await t.user.click(within(settings).getByRole('tab', { name: 'Run' }))
     await t.user.click(
       within(settings).getByRole('button', { name: 'Ask again for every machine' }),
     )

@@ -112,8 +112,8 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  /* the side panels' surface (AppShell .side) */
-  background: var(--bg-app);
+  /* the side panels' surface (AppShell .side); a dialog sets its own */
+  background: var(--tab-strip-bg, var(--bg-app));
 }
 
 /* a problem in the tab's fields: a small dot after the label */

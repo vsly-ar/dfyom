@@ -293,6 +293,7 @@ test('DF1200: the selected operation’s side lies up; the view names and tabs f
   // switched off in the settings, the top stays up
   await page.getByRole('button', { name: 'Settings' }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Design' }).click()
   const turn = settings.getByRole('switch', { name: 'Turn to the selected side' })
   await expect(turn).toBeChecked()
   await turn.scrollIntoViewIfNeeded()

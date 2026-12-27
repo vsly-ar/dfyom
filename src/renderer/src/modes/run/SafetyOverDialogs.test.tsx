@@ -42,6 +42,7 @@ describe('Feed hold and Stop with a dialog open (alpha UXR9)', () => {
 
   it('Escape holds, also while Settings records a hotkey, and so does Stop’s key stop', async () => {
     const record = () => within(settings()!).getAllByRole('button', { name: /^Record/ })[0]!
+    await t.user.click(within(settings()!).getByRole('tab', { name: 'Hotkeys' }))
     await t.user.click(record())
     await t.user.keyboard('{Escape}')
     expect(t.callsOf('job.pause')).toEqual([{ jobId: 'run-1' }])

@@ -4,7 +4,7 @@ section: Getting started
 aliases: preferences, settings dialog
 ---
 
-Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`. The app's version is at the bottom of the dialog.
+Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`. The dialog has the tabs **General** (appearance and agents), **Design**, **Run**, **Hotkeys** and, while a project is open, **Project**. The app's version is at the bottom of the dialog.
 
 ## Settings that cannot be read
 

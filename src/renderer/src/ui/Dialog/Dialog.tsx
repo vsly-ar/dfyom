@@ -127,6 +127,8 @@ export interface DialogProps {
    * `xl` 720 px for a grid of picture cards (DF107: pattern presets).
    */
   size?: 'sm' | 'md' | 'lg' | 'xl'
+  /** One height whatever the content (DF1528: tabs of different lengths); the body scrolls. */
+  tall?: boolean
   /**
    * `center` (default): centred over the dimming scrim. `end` (DF128 GT2): at the bottom of the
    * window's end edge, the scrim clear (it still takes outside clicks), so the view beside it
@@ -200,6 +202,7 @@ export function Dialog({
   modal = true,
   onCloseAutoFocus,
   size,
+  tall = false,
   placement = 'center',
   primaryKey = true,
   opensItself = false,
@@ -248,6 +251,7 @@ export function Dialog({
           className={styles['content']}
           {...(modal ? focusGuard : {})}
           {...(size !== undefined && size !== 'md' ? { 'data-size': size } : {})}
+          {...(tall ? { 'data-tall': '' } : {})}
           {...(placement === 'end' ? { 'data-placement': 'end' } : {})}
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}
           {...(inInfo ? { 'aria-describedby': infoId } : {})}

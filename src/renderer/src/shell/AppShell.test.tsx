@@ -263,12 +263,18 @@ describe('AppShell', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
     // DF962: the version, without scrolling, in the footer
     expect(within(dialog).getByText(`${APP_NAME} 1.2.3`)).toBeVisible()
-    // grouped with the inspectors' group header style (DF110 S6)
-    expect(
+    // DF1528: tabs, General first, their groups with the inspectors' header style (DF110 S6)
+    const tab = (name: string) => user.click(within(dialog).getByRole('tab', { name }))
+    const groups = () =>
       within(dialog)
         .getAllByRole('heading', { level: 3 })
-        .map((h) => h.textContent),
-    ).toEqual(['Appearance', 'Editing', 'Run', 'Hotkeys', 'Agents'])
+        .map((h) => h.textContent)
+    expect(
+      within(dialog)
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual(['General', 'Design', 'Run', 'Hotkeys'])
+    expect(groups()).toEqual(['Appearance', 'Agents'])
     expect(
       within(within(dialog).getByRole('region', { name: 'Appearance' })).getByRole('switch', {
         name: 'Reduce motion',
@@ -294,6 +300,8 @@ describe('AppShell', () => {
     ])
     await user.click(within(dialog).getByRole('radio', { name: 'System' }))
     expect(document.documentElement.dataset['theme']).toBeUndefined()
+    await tab('Design')
+    expect(groups()).toEqual(['Editing', 'Snapping'])
     // the default anchor of new pockets and profiles: nine points named from above (task F2)
     const anchor = within(dialog).getByRole('radiogroup', { name: 'Default anchor' })
     expect(within(anchor).getByRole('radio', { name: 'Centre' })).toBeChecked()
@@ -306,10 +314,12 @@ describe('AppShell', () => {
     await user.click(auto)
     await user.click(await screen.findByRole('option', { name: 'Off' }))
     expect(bridge.settingsPatches.at(-1)).toEqual({ autoApplyDelay: 0 })
+    await tab('Run')
+    expect(groups()).toEqual(['Safety', 'During a run', 'Height maps'])
     // DF143: "Advanced user", off by default; the back-off distance shows for everyone (DF173 G2)
     const advanced = within(dialog).getByRole('switch', { name: 'Advanced user' })
     expect(advanced).not.toBeChecked()
-    expect(advanced).toHaveAccessibleDescription(/for air, and skips some confirmations/)
+    expect(advanced).toHaveAccessibleDescription(/^Fewer questions .* counts as air/)
     expect(within(dialog).getByRole('combobox', { name: 'Back-off distance' })).toBeVisible()
     await user.click(advanced)
     expect(bridge.settingsPatches.at(-1)).toEqual({ advancedUser: true })
@@ -377,7 +387,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'))
   })
 
-  it('DF248: with a project open, its own settings come first: Mark as cut after a run, off by default', async () => {
+  it('DF248: with a project open, its own settings have a tab: Mark as cut after a run, off by default', async () => {
     const bridge = createFakeBridge()
     const d = await designDispatcher()
     bridge.bind(d)
@@ -385,13 +395,13 @@ describe('AppShell', () => {
     await closeStockDialog(user)
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-    expect(within(dialog).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Project')
-    const mark = within(within(dialog).getByRole('region', { name: 'Project' })).getByRole(
+    await user.click(within(dialog).getByRole('tab', { name: 'Project' }))
+    const mark = within(within(dialog).getByRole('region', { name: 'This project' })).getByRole(
       'switch',
       { name: 'Mark as cut after a run' },
     )
     expect(mark).not.toBeChecked()
-    expect(mark).toHaveAccessibleDescription(/Off by default, for batches/)
+    expect(mark).toHaveAccessibleDescription(/Off \(default\), for batches/)
     await user.click(mark)
     await waitFor(() => expect(d.doc.settings).toEqual({ markCutAfterRun: true }))
     await waitFor(() => expect(mark).toBeChecked())
@@ -545,6 +555,7 @@ describe('AppShell', () => {
     const { user, bridge, shell } = renderShell()
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    await user.click(within(dialog).getByRole('tab', { name: 'Hotkeys' }))
     const group = within(within(dialog).getByRole('region', { name: 'Hotkeys' }))
     const row = (name: string) =>
       group.getByRole('button', { name: `Record a key for ${name}` }).closest('[data-hotkey-row]')!
@@ -613,16 +624,23 @@ describe('AppShell', () => {
     const { user } = renderShell()
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-    const { missing, checked } = untipped(dialog)
-    expect(missing).toEqual([])
-    expect(checked).toBeGreaterThanOrEqual(13)
+    let count = 0
+    for (const name of ['Design', 'Run', 'Hotkeys', 'General']) {
+      await user.click(within(dialog).getByRole('tab', { name }))
+      const { missing, checked } = untipped(dialog)
+      expect(missing).toEqual([])
+      count += checked
+    }
+    expect(count).toBeGreaterThanOrEqual(13)
     // the explanations moved into the (i)s: the rows hold labels and controls only (DF228)
     expect(dialog.querySelectorAll('p')).toHaveLength(1) // the dialog's own description
     // a tip opens on the (i) with its More › to the App settings article
-    await user.click(within(dialog).getByRole('button', { name: 'About Snap grid' }))
+    await user.click(within(dialog).getByRole('tab', { name: 'Design' }))
+    await user.click(within(dialog).getByRole('button', { name: 'About Default anchor' }))
     const tip = await screen.findByRole('tooltip')
-    expect(tip).toHaveTextContent(/snap to grid points this far apart/)
+    expect(tip).toHaveTextContent(/^The point of a new pocket or profile/)
     expect(within(tip).getByRole('button', { name: /More/ })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('tab', { name: 'General' }))
     expect(
       within(dialog).getByRole('switch', { name: 'Reduce motion' }).closest('[data-help-article]'),
     ).toHaveAttribute('data-help-article', 'app-settings#appearance')
