@@ -146,6 +146,11 @@ export interface AppHostOptions {
   readonly timers?: Timers
   /** Evaluation debounce (tests). */
   readonly evaluationDebounceMs?: number
+  /**
+   * `host.tools` is made when first read, not at the start: it takes about a second, and most CLI
+   * commands never read it (docs/architecture/llm-api.md#cli-start).
+   */
+  readonly toolsOnDemand?: boolean
   /** Code mode's script sandbox (llm-api.md#scripts); absent: `execute` is unavailable. */
   readonly sandbox?: SandboxPort
 }
@@ -313,9 +318,12 @@ export async function createAppHost(o: AppHostOptions): AsyncAppResult<AppHost> 
   if (project.isErr()) return project
   if (machine.isErr()) return machine
   const registries = { app: app.unwrap(), project: project.unwrap() }
-  const tools = buildAgentTools(registries, SESSION_TOOLS)
-  if (tools.isErr()) return tools
-  return Ok(new Host(o, library, registries, tools.unwrap(), machine.unwrap()))
+  const host = new Host(o, library, registries, machine.unwrap())
+  if (o.toolsOnDemand !== true) {
+    const tools = host.makeTools()
+    if (tools.isErr()) return Err(tools.unwrapErr())
+  }
+  return Ok(host)
 }
 
 class Host implements AppHost {
@@ -342,7 +350,6 @@ class Host implements AppHost {
     private readonly o: AppHostOptions,
     readonly library: Library,
     readonly registries: { readonly app: Registry; readonly project: Registry },
-    readonly tools: readonly AgentTool[],
     machineRegistry: Registry,
   ) {
     this.instanceId = o.instanceId
@@ -384,6 +391,20 @@ class Host implements AppHost {
     if (o.machine !== undefined) followLibrary(library, o.machine)
     // Draft plans follow library changes on the next Apply of each project: a changed library
     // item a draft plan copies is pending there (docs/architecture/apply.md#apply-hooks).
+  }
+
+  private madeTools: readonly AgentTool[] | undefined
+
+  makeTools(): AppResult<readonly AgentTool[]> {
+    if (this.madeTools !== undefined) return Ok(this.madeTools)
+    return buildAgentTools(this.registries, SESSION_TOOLS).map((t) => (this.madeTools = t))
+  }
+
+  get tools(): readonly AgentTool[] {
+    const tools = this.makeTools()
+    // a schema that is no JSON schema: a bug, found by the test that makes every tool
+    if (tools.isErr()) throw tools.unwrapErr()
+    return tools.unwrap()
   }
 
   private common() {

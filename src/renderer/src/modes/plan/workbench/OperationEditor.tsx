@@ -39,6 +39,7 @@ import { useOperationUpdate } from '../useOperationUpdate'
 import { DecorFeeds } from './DecorFeeds'
 import { FinishFeeds } from './FinishFeeds'
 import { adaptiveInput, byEngagement } from './level-inputs'
+import { OptimizeRow } from './OptimizeRow'
 import { PassesTab } from './PassesTab'
 import { PresetsTab } from './PresetsTab'
 import {
@@ -241,20 +242,23 @@ export function OperationEditor({
             severity={severity('feeds')}
             level={
               hasTool && view !== undefined ? (
-                <FeedsLevel
-                  view={view}
-                  ownLevel={flat.level}
-                  machineLevel={machineFeedsLevel(plan)}
-                  toolpath={toolpath}
-                  outdated={toolpathOutdated}
-                  passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
-                  units={units}
-                  readOnly={feedsReadOnly}
-                  onLevel={(level) => update({ level })}
-                  onLoad={(load) => update({ load })}
-                  adaptive={adaptiveInput(view, toolDiameter)}
-                  byEngagement={byEngagement(plan, view)}
-                />
+                <>
+                  <FeedsLevel
+                    view={view}
+                    ownLevel={flat.level}
+                    machineLevel={machineFeedsLevel(plan)}
+                    toolpath={toolpath}
+                    outdated={toolpathOutdated}
+                    passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
+                    units={units}
+                    readOnly={feedsReadOnly}
+                    onLevel={(level) => update({ level })}
+                    onLoad={(load) => update({ load })}
+                    adaptive={adaptiveInput(view, toolDiameter)}
+                    byEngagement={byEngagement(plan, view)}
+                  />
+                  <OptimizeRow plan={plan} op={op} units={units} readOnly={feedsReadOnly} />
+                </>
               ) : undefined
             }
           />

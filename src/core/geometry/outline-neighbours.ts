@@ -141,7 +141,7 @@ function outlineOf(op: Profile, stock: StockGeometry): Omit<Outline, 'reach'> | 
 }
 
 /** The outlines a face's parts are cut out along. */
-const isOutline = (g: OperationGeometry): g is Profile =>
+export const isOutline = (g: OperationGeometry): g is Profile =>
   g.kind === 'profile' &&
   g.side === 'outside' &&
   g.roughing !== true &&

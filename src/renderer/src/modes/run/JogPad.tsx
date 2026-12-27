@@ -11,7 +11,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import type { JogHoldBy } from '../../../../core/run/host/jog-leases'
 import type { HotkeyId } from '../../../../shared/hotkeys'
 import { NO_MACHINE_KEY } from '../../../../shared/settings'
 import { useSettings } from '../../shell/ShellContext'
@@ -69,8 +68,8 @@ export interface JogControls {
   jog(axis: Axis, sign: 1 | -1): void
   /** DF1514: the machine host ended the last hold (said here only without the guard's line). */
   readonly leaseEnded?: string
-  /** A continuous jog to the travel edge; `holdEnd` cancels it, and by key its limit (DF1513). */
-  holdStart(axis: Axis, sign: 1 | -1, by: JogHoldBy): void
+  /** A continuous jog to the travel edge; `holdEnd` cancels it. */
+  holdStart(axis: Axis, sign: 1 | -1): void
   holdEnd(): void
   /** "Stop jog": jog cancel. */
   cancel(): void
@@ -179,7 +178,7 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
       update({ jogFeed: { [key]: f } })
     },
     jog: (axis, sign) => void a.jog(axis, sign * stepMm, feedOf(axis)),
-    holdStart: (axis, sign, by) => void a.jogHoldStart(axis, sign, feedOf(axis), by),
+    holdStart: (axis, sign) => void a.jogHoldStart(axis, sign, feedOf(axis)),
     holdEnd: a.jogHoldEnd,
     cancel: () => void a.jogCancel(),
     // without the guard's reserved line: beside Stop jog, so the pad never moves (DF34)
@@ -253,9 +252,9 @@ export function JogPad({
   const [press] = useState(() => {
     const handlers = (): JogPressHandlers => ({
       step: (axis, sign) => latest.current.jog(axis, sign),
-      holdStart: (axis, sign, by) => {
+      holdStart: (axis, sign) => {
         setHolding(p.active()?.id)
-        latest.current.holdStart(axis, sign, by)
+        latest.current.holdStart(axis, sign)
       },
       holdEnd: () => {
         setHolding(undefined)
@@ -322,7 +321,7 @@ export function JogPad({
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture?.(e.pointerId)
-          press.press(id, axis, sign, 'pointer')
+          press.press(id, axis, sign)
         }}
         onPointerUp={() => press.release(id)}
         onPointerCancel={() => {
@@ -334,7 +333,7 @@ export function JogPad({
         onKeyDown={(e) => {
           if (e.key !== ' ' && e.key !== 'Enter') return
           e.preventDefault()
-          if (!e.repeat) press.press(id, axis, sign, 'key')
+          if (!e.repeat) press.press(id, axis, sign)
         }}
         onKeyUp={(e) => {
           if (e.key !== ' ' && e.key !== 'Enter') return

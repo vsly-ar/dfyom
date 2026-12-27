@@ -10,7 +10,8 @@ import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { AlignmentSourceDTO } from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type { PlacementDTO } from '../../../../core/plan/plan.dto'
+import type { OptimizeResult } from '../../../../core/plan/optimize-job'
+import type { PlacementDTO, PlanDTO } from '../../../../core/plan/plan.dto'
 import type { TouchOffPlace } from '../../../../core/plan/touch-off'
 import type { NamedLink } from '../../../../core/toolpath/links'
 import type { TravelEdit } from '../../../../core/toolpath/travel'
@@ -332,6 +333,7 @@ export interface DeviationRun {
 export interface JobProgress {
   readonly done: number
   readonly total?: number | undefined
+  readonly label?: string | undefined
 }
 
 /** Regions the deviation panel asks for (the command's cap). */
@@ -344,6 +346,23 @@ export interface DeviationRequest {
   /** mm */
   readonly threshold: number
   readonly basis: string
+}
+
+/**
+ * OP6 (DF1155): the last Optimize of this window, one at a time. Its result holds while the plan
+ * is `basis`, the record it was started on: an edit takes it away.
+ * Doc: docs/plans/proposal-optimal-paths.md#in-the-app
+ */
+export interface OptimizeRun {
+  readonly planOperationId: string
+  readonly basis: PlanDTO
+  /** The job, without its id until main answers; `label`: the best so far. */
+  readonly running?: {
+    readonly jobId?: string
+    readonly progress?: JobProgress
+  }
+  readonly result?: OptimizeResult
+  readonly error?: AppErrorData
 }
 
 export interface PlanState {
@@ -440,6 +459,8 @@ export interface PlanState {
    * shows its keep-out zone.
    */
   readonly workholdingItem: { readonly setupId: string; readonly itemId: string } | undefined
+  /** OP6: the Optimize running, or its result. */
+  readonly optimize: OptimizeRun | undefined
   /** The deviation panel's last run (U4), of the plan it names. */
   readonly deviation: DeviationRun | undefined
   /** The export dialog shows this result, or the error. */
@@ -546,6 +567,17 @@ export interface PlanState {
   cancelDeviation(): void
   /** A region row was chosen. */
   chooseDeviationRegion(index: number, box?: Box): void
+  /** OP6: searches quicker values for the operation; one at a time. */
+  runOptimize(plan: PlanDTO, planOperationId: string): Promise<void>
+  /** Ends the search; the best so far is its result. */
+  cancelOptimize(): void
+  /**
+   * Sets the values found (one undo step) and generates. `revision`: the document the window
+   * shows, whose plan is `basis`; a change since is refused (`command.conflict`).
+   */
+  applyOptimize(revision: number): Promise<void>
+  /** Takes the result (or its error) away. */
+  discardOptimize(): void
   /**
    * Re-reads the plan: toolpaths changed without a revision (an apply job finished, P3). `seq`:
    * the action-log event that says so; each event reloads once, however many hooks see it.
@@ -612,6 +644,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
   let reloaded = -1
   /** Cancel was pressed before the comparison's job id came back. */
   let cancelDeviation = false
+  /** As `cancelDeviation`, of Optimize. */
+  let cancelOptimize = false
   const store = createStore<PlanState>()((set, get) => ({
     planId: undefined,
     lastSelection: undefined,
@@ -639,6 +673,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     exported: undefined,
     exportReplace: undefined,
     deviation: undefined,
+    optimize: undefined,
     choose: (planId) =>
       set({
         planId,
@@ -907,6 +942,55 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
               }),
         },
       })
+    },
+    async runOptimize(basis, planOperationId) {
+      if (get().optimize?.running !== undefined) return
+      cancelOptimize = false
+      const run = { planOperationId, basis }
+      set({ optimize: { ...run, running: {} } })
+      const r = await bridge.call('plan.operation.optimize', { planId: basis.id, planOperationId })
+      if (!r.ok) return set({ optimize: { ...run, error: r.error } })
+      const { jobId } = r.value as { jobId: string }
+      set({ optimize: { ...run, running: { jobId } } })
+      if (cancelOptimize) void bridge.call('job.abort', { jobId })
+      for (;;) {
+        const info = await bridge.call('job.get', { jobId })
+        if (!info.ok) return set({ optimize: { ...run, error: info.error } })
+        const { progress, outcome } = info.value as JobInfo
+        if (outcome !== undefined)
+          return set({
+            optimize: outcome.ok
+              ? { ...run, result: outcome.value as OptimizeResult }
+              : outcome.error.code === 'op.aborted'
+                ? undefined
+                : { ...run, error: outcome.error },
+          })
+        if (progress !== undefined) set({ optimize: { ...run, running: { jobId, progress } } })
+        await new Promise((resolve) => setTimeout(resolve, GENERATE_POLL_MS))
+      }
+    },
+    cancelOptimize() {
+      const running = get().optimize?.running
+      if (running === undefined) return
+      cancelOptimize = true
+      if (running.jobId !== undefined) void bridge.call('job.abort', { jobId: running.jobId })
+    },
+    async applyOptimize(revision) {
+      const run = get().optimize
+      const apply = run?.result?.apply
+      if (run === undefined || apply == null) return
+      // taken at once: a second press finds nothing to apply
+      set({ optimize: undefined })
+      const r = await bridge.call('plan.operation.update', { ...apply, expectedRevision: revision })
+      if (r.ok) return get().generate(run.basis.id)
+      // another search may have started meanwhile
+      if (get().optimize === undefined)
+        set({
+          optimize: { planOperationId: run.planOperationId, basis: run.basis, error: r.error },
+        })
+    },
+    discardOptimize() {
+      if (get().optimize?.running === undefined) set({ optimize: undefined })
     },
     reload(seq) {
       if (seq <= reloaded) return

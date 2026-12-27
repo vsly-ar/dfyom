@@ -7,7 +7,8 @@ import { block, built, rectangle } from '../../../../../core/plan/feed-oracle.te
 import { operationPasses } from '../../../../../core/plan/passes/persisted'
 import { passPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import { addRoughPass, opsOf } from '../../../../../core/plan/plan.fixture'
-import { passStatsSummary } from './PassStats'
+import type { Toolpath } from '../../../../../core/toolpath/model'
+import { numbersOf, passStatsSummary } from './PassStats'
 
 const summaries = async (roughed: boolean) => {
   const b = await built(
@@ -54,4 +55,25 @@ it('a clearing the roughing left nothing: Nothing to cut', async () => {
     rough: expect.stringMatching(/^\d/) as string,
     clear: 'Nothing to cut',
   })
+})
+
+it('counts a toolpath once per pass, another toolpath on its own (DF1501)', () => {
+  const toolpath = (depth: number): Toolpath =>
+    ({
+      passes: [
+        {
+          passId: 'clear',
+          moves: [
+            { kind: 'line', role: 'cut', to: [0, 0, -depth] },
+            { kind: 'line', role: 'cut', to: [10, 0, -depth] },
+          ],
+        },
+      ],
+      stats: { cutLength: 10, rapidLength: 0, estimatedSeconds: 1 },
+    }) as unknown as Toolpath
+  const [a, b] = [toolpath(1), toolpath(2)]
+  expect(numbersOf(a, undefined)).toBe(numbersOf(a, undefined))
+  expect(numbersOf(a, 'clear')).toBe(numbersOf(a, 'clear'))
+  expect(numbersOf(a, 'walls').pass).toBeUndefined()
+  expect(numbersOf(b, undefined)).not.toEqual(numbersOf(a, undefined))
 })

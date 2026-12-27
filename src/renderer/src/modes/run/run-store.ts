@@ -10,7 +10,7 @@ import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
-import { JOG_RENEW_MS, type JogHoldBy } from '../../../../core/run/host/jog-leases'
+import { JOG_RENEW_MS } from '../../../../core/run/host/jog-leases'
 import { matchPort, sameKind } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
 import {
@@ -1374,9 +1374,8 @@ export interface RunState {
   /**
    * Hold to jog (docs/modes/run-machine.md#machine-readiness-m3): a continuous jog to the travel
    * edge; `jogHoldEnd` cancels it, and again once the start is accepted if it was still on its way.
-   * `by`: what holds it; everything but a pointer ends by itself after 3 s (DF1513).
    */
-  jogHoldStart(axis: Axis, sign: 1 | -1, feed: number, by?: JogHoldBy): Promise<void>
+  jogHoldStart(axis: Axis, sign: 1 | -1, feed: number): Promise<void>
   jogHoldEnd(): void
   setWorkZero(axes: readonly Axis[]): Promise<void>
   /**
@@ -2736,7 +2735,7 @@ export function createRunStore(
         if (plan !== undefined) await sendJog(plan)
       },
       jogCancel: async () => void (await call('run.machine.jogCancel')),
-      async jogHoldStart(axis, sign, feed, by) {
+      async jogHoldStart(axis, sign, feed) {
         if (held !== undefined) return
         // DF133 RW3: through the guard (a contact: a jog to the stop point; release still cancels)
         const plan = planJog({ kind: 'hold', axis: axisIndex(axis), sign, feed })
@@ -2745,20 +2744,17 @@ export function createRunStore(
         const lease = `${LEASE_PAGE}-${++holds}`
         const h = { released: false, endLease: () => {} }
         /** The host ended it: told, and the next press jogs as ever. */
-        const ended = (limit: boolean): void => {
+        const ended = (): void => {
           if (held !== h) return
           held = undefined
           h.endLease()
           queued = undefined
           stopNotice = undefined
           cancelAt = Date.now()
-          // a jog the guard stopped before says where and why: that stays
-          if (limit && get().guardNotice?.kind === 'stopped') return
-          set({ guardNotice: { kind: 'leaseEnded', ...(limit ? { limit: true as const } : {}) } })
+          set({ guardNotice: { kind: 'leaseEnded' } })
         }
         const renew = async (): Promise<void> => {
-          const state = await bridge.run.jogLease(lease, 'renew')
-          if (state === false || state === 'limit') ended(state === 'limit')
+          if ((await bridge.run.jogLease(lease, 'renew')) === false) ended()
         }
         const timer = setInterval(() => void renew(), JOG_RENEW_MS)
         h.endLease = () => {
@@ -2766,7 +2762,7 @@ export function createRunStore(
           void bridge.run.jogLease(lease, 'end')
         }
         held = h
-        void bridge.run.jogLease(lease, 'start', by)
+        void bridge.run.jogLease(lease, 'start')
         const r = await sendJog(plan, lease)
         if (held === h) {
           // never sent: a stop meanwhile, or the lease was over (then the host says so)

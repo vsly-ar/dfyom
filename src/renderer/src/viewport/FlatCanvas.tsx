@@ -117,7 +117,14 @@ export function useFlatViewport(opts: {
     held.current = null
     setView(fitted(size.width, size.height))
   }, [fitted, size.width, size.height])
-  // a new drawing fits again, whatever the user did with the last one
+  // a new drawing is fitted before it is first drawn, not after a frame at the last one's zoom
+  // (DF1501: every path of a large operation was made at both)
+  const [fittedKey, setFittedKey] = useState(opts.refitKey)
+  if (fittedKey !== opts.refitKey && fitWhen) {
+    setFittedKey(opts.refitKey)
+    setView(fitted(size.width, size.height))
+  }
+  // it fits again whatever the user did with the last one
   const lastKey = useRef(opts.refitKey)
   useEffect(() => {
     if (lastKey.current !== opts.refitKey) {

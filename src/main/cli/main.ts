@@ -18,10 +18,20 @@ import { agentError, errorText } from '../../core/agent/results'
 import { SESSION_TOOLS, type AgentSession } from '../../core/agent/session'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
 import { MAX_SCRIPT_SECONDS, ScriptRunner } from '../../core/agent/script'
-import { buildAgentTools, toMcpName, type AgentTool } from '../../core/agent/tools'
+import {
+  agentToolNames,
+  buildAgentTool,
+  buildAgentTools,
+  toMcpName,
+  type AgentTool,
+} from '../../core/agent/tools'
 import type { CommandOutcome } from '../../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../../core/project/lifecycle'
-import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
+import {
+  createAppScopeRegistry,
+  createProjectRegistry,
+  type Registry,
+} from '../../core/commands/registry'
 import { APP_ID, APP_NAME } from '../../shared/identity'
 import { AppError, type AppErrorData } from '../../shared/errors/app-error'
 import { Err, fail, fromWire, Ok, type AppResult, type ResultWire } from '../../shared/result'
@@ -183,12 +193,14 @@ interface Ctx {
   readonly printError: (e: AppError) => void
 }
 
-function allTools(): AppResult<AgentTool[]> {
+function registries(): AppResult<{ app: Registry; project: Registry }> {
   const app = createAppScopeRegistry()
   if (app.isErr()) return app
-  const project = createProjectRegistry()
-  if (project.isErr()) return project
-  return buildAgentTools({ app: app.unwrap(), project: project.unwrap() }, SESSION_TOOLS)
+  return createProjectRegistry().map((project) => ({ app: app.unwrap(), project }))
+}
+
+function allTools(): AppResult<AgentTool[]> {
+  return registries().andThen((r) => buildAgentTools(r, SESSION_TOOLS))
 }
 
 // --- tools --------------------------------------------------------------------------------
@@ -520,11 +532,13 @@ async function waitJob(s: AgentSession, jobId: string): Promise<AppResult<unknow
 }
 
 async function oneShot(c: Ctx, name: string, rest: readonly string[]): Promise<number> {
-  const tools = allTools()
-  if (tools.isErr()) return report(c, tools)
-  const tool = tools.unwrap().find((t) => t.name === name)
-  if (tool === undefined)
+  // this tool only: making all of them takes longer than most commands (PF10)
+  const found = registries().andThen((r) => buildAgentTool(r, SESSION_TOOLS, name))
+  if (found.isErr()) return report(c, found)
+  const named = found.unwrap()
+  if (named.isNone())
     return report(c, fail('command.unknown', `unknown tool ${name}; see ${APP_ID} tools`))
+  const tool = named.unwrap()
   if (rest.length > 1) return report(c, usage('expected one args value'))
   const raw = await readArgs(c, rest[0])
   if (raw.isErr()) return report(c, raw)
@@ -685,7 +699,7 @@ async function execCommand(c: Ctx, rest: readonly string[]): Promise<number> {
     const runner = new ScriptRunner({
       session: s,
       registries: h.host.registries,
-      names: h.host.tools.map((t) => t.name),
+      names: agentToolNames(h.host.registries, SESSION_TOOLS),
       host: h.host.scripts,
       log: h.log,
     })

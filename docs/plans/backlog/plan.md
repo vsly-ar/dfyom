@@ -136,12 +136,6 @@ Side-face cuts and region facings; the piece's plan does not say it. Found with 
 
 Doc: [split-parts.md](../../modes/split-parts.md#what-cannot-be-split-yet)
 
-### DF1463
-
-Measured with DF1451 (2026-12-26): `plan.warning.list` 26 s for 8 parts planned together and 108 s for 20, on a loaded machine and with operations without a tool. Cause not looked for.
-
-Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#implementation-pf6)
-
 ### DF1466
 
 Found with DF1440 (2026-12-26), with a 12 mm tool: the end of the profile's lead can reach the mark's place in the overlap.
@@ -160,10 +154,6 @@ Found with UXP3 (2026-12-26). The warning asks for tabs, which are set in Design
 
 Doc: [workholding.md](../../modes/workholding.md#held-pieces-and-screws-in-the-part-w5)
 
-### DF1501
-
-Mostly done 2026-12-27 (f73df4839): a profile or pocket is selected in 0.3 to 0.4 s (before 1.7 to 3.0). Left: drilling at 0.7 to 0.8 s against the goal of 0.3 s, the first click after opening (0.5 to 1.3 s), and a selection while "Part (plan copy)" is open, which still makes the fields of every copy (not timed).
-
 ### DF1515
 
 It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
@@ -171,6 +161,14 @@ It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
 ### DF1540
 
 They still need entered values or a preset (`feeds.noData`); drills got data with UXP1 (2026-12-27).
+
+### DF1545
+
+The second half of DIR2 ([review](../alpha.md)): when a rebuild of the plan drops settings of an operation that is gone, nobody is told which. Ids are no longer used twice (C1), so a new operation does not take them over. 2026-12-27.
+
+### DF1546
+
+Rest of DF1501 (2026-12-27): 1.08 s, before 1.50 s. Later selections take 0.35 to 0.40 s, of which the 3D view about 125 ms and the part's colours about 50 ms.
 
 ### U6
 

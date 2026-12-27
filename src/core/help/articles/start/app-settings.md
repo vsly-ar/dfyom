@@ -112,9 +112,9 @@ The jog panel (`Ctrl/Cmd+J`) floats over any mode and over a dialog, with the po
 
 ### Jog keys
 
-The keys that [[jog]] the machine in Run mode, and in the jog panel, while it is connected and no run is going: Videogame (WASD, Space for Z up, Q for Z down), gSender (the arrows, Page Up/Down for Z; without gSender's Shift), the arrow keys (`'` for Z up, `/` for Z down), Custom, or Off. **Custom** shows a row per direction: record one key each, without modifiers. Shift, Ctrl, Cmd or Alt never jogs, alone or with another key. A short press jogs one step, holding jogs until you let go, for 3 s at most; Escape stops a jog. Never while you type in a field.
+The keys that [[jog]] the machine in Run mode, and in the jog panel, while it is connected and no run is going: Videogame (WASD, Space for Z up, Q for Z down), gSender (the arrows, Page Up/Down for Z; without gSender's Shift), the arrow keys (`'` for Z up, `/` for Z down), Custom, or Off. **Custom** shows a row per direction: record one key each, without modifiers. Shift, Ctrl, Cmd or Alt never jogs, alone or with another key. A short press jogs one step, holding jogs until you let go; Escape stops a jog. Never while you type in a field.
 
-With a wireless keyboard, use short presses near an obstacle: if its link drops while you hold a key, the release may never arrive, and the jog goes on until its 3 s are over. Stop on the screen ends it.
+With a wireless keyboard, use short presses: if its link drops while you hold a key, the release may never arrive, and the jog goes on to the edge of the travel. Stop on the screen ends it.
 
 ## Agents
 

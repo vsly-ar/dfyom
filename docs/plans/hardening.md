@@ -117,6 +117,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1532](backlog/design.md#df1532) · S3 · Design · alpha 4 · Stock can only be a rectangular block
 
+- [DF1544](backlog/design.md#df1544) · S3 · Design · later · Designing 20 parts with copies on one stock is slow
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -179,19 +181,19 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1456](backlog/plan.md#df1456) · S3 · Plan · later · Cuts left out of a split piece are told only in Design
 
-- [DF1463](backlog/plan.md#df1463) · S2 · Plan · alpha 5 · The findings of a plan of many parts take very long
-
 - [DF1466](backlog/plan.md#df1466) · S3 · Plan · later · A tile mark may fall in the cut slot with a large tool
 
 - [DF1469](backlog/plan.md#df1469) · S2 · Plan · later · The plan knows only the frame of a part it leaves out
 
 - [DF1471](backlog/plan.md#df1471) · S3 · Plan · later · "Part cut free" in Plan has no way to the tabs
 
-- [DF1501](backlog/plan.md#df1501) · S3 · Plan · alpha 5 · Selecting a drilling operation of 41 copies takes 0.7 to 0.8 s
-
 - [DF1515](backlog/plan.md#df1515) · S3 · Plan · later · Plan has its own copy of the held-toolpaths logic
 
 - [DF1540](backlog/plan.md#df1540) · S4 · Plan · later · HSS end mills have no feeds data
+
+- [DF1545](backlog/plan.md#df1545) · S3 · Plan · alpha 4 · Say which plan settings a rebuild dropped
+
+- [DF1546](backlog/plan.md#df1546) · S3 · Plan · later · The first selection of a drilling after opening takes 1.1 s at 41 copies
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -247,8 +249,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1154](backlog/toolpaths.md#df1154) · S? · Toolpaths · stage 2a · OP5: depth, width, entry and order by time for flat pockets, facings and rests
 
-- [DF1155](backlog/toolpaths.md#df1155) · S? · Toolpaths · alpha 5 · OP6 Optimize: the button, progress and result in Plan are missing
-
 - [DF1156](backlog/toolpaths.md#df1156) · S? · Toolpaths · stage 2a, after the test cut (DF1044) · OP7: side passes that cut both ways
 
 - [DF1159](backlog/toolpaths.md#df1159) · S? · Toolpaths · stage 2a · The time estimate behind a slope's stepdown and stepover is off by 0.3–1.7
@@ -278,8 +278,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1428](backlog/toolpaths.md#df1428) · S? · Toolpaths · stage 2a · Choose the entry by time: a ramp is sooner than the helix in some pockets
 
 - [DF1429](backlog/toolpaths.md#df1429) · S? · Toolpaths · stage 2a · The automatic clearing stays offset where adaptive is quicker
-
-- [DF1434](backlog/toolpaths.md#df1434) · S3 · Toolpaths · alpha 5, if there is room · An adaptive pocket over an earlier, smaller one gets no toolpath
 
 - [DF1437](backlog/toolpaths.md#df1437) · S3 · Toolpaths · open · Bevels beside stock an earlier operation left are refused, not planned around
 
@@ -424,8 +422,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1491](backlog/app.md#df1491) · S3 · App · later · `dfyom tools | head` ends with a stack trace
 
 - [DF1511](backlog/app.md#df1511) · S3 · App · alpha 5 · The tool list for agents is 5 characters below its limit
-
-- [DF1512](backlog/app.md#df1512) · S3 · App · alpha 5 · An agent's change of an operation takes 3.6 s in the main process at 41 copies
 
 - [DF1531](backlog/app.md#df1531) · S4 · App · alpha 4 · Stock has no form (sheet, plate, bar, strip)
 

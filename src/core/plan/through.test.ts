@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { noSteps } from '../workers/steps'
+import type { Region2dPort } from '../geometry/2d/port'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import { generateRequest, type SingleRequest } from '../toolpath/request'
@@ -14,7 +15,9 @@ import type { Toolpath } from '../toolpath/model'
 import { Heightmap } from '../toolpath/testing/oracles'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
+import { loadPlan } from './plan'
 import { addRoughPass, planSetup, type PlanSetup } from './plan.fixture'
+import { planMaterialBands, planThroughDepths, planTipRooms } from './through'
 
 const region2d = nodeRegion2d()
 
@@ -82,6 +85,61 @@ const reach = (s: PlanSetup, planId: string) =>
   (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings.filter(
     (w) => w.rule === 'reach' && w.planOperationId === profileOp(s, planId).id,
   )
+
+describe('what a plan derives, when it is first read (PF7)', () => {
+  it('the through depths alone make no material bands', async () => {
+    const { s, planId } = await relieved()
+    let booleans = 0
+    const counting = Object.create(region2d) as Region2dPort
+    counting.intersect = (a, b) => (booleans++, region2d.intersect(a, b))
+    counting.difference = (a, b) => (booleans++, region2d.difference(a, b))
+    const plan = () => expectOk(loadPlan(s.d.doc, planId, 'test'))
+    const read = plan()
+    planThroughDepths(read, counting)
+    const alone = booleans
+    planMaterialBands(read, counting)
+    planTipRooms(read, counting)
+    const all = booleans
+    expect(alone).toBeLessThan(all)
+    // kept by the record: read again, nothing is made again
+    planThroughDepths(read, counting)
+    planMaterialBands(read, counting)
+    expect(booleans).toBe(all)
+    // and the same values whichever is read first
+    const other = plan()
+    expect(planMaterialBands(other, region2d)).toEqual(planMaterialBands(read, counting))
+    expect(planThroughDepths(other, region2d)).toEqual(planThroughDepths(read, counting))
+    expect(planThroughDepths(other, region2d).get('profile1')).toBe(15)
+  })
+
+  it('choosing the tools of a new plan makes no bands: the work grows with the operations', async () => {
+    const work = async (n: number) => {
+      let booleans = 0
+      const counting = Object.create(region2d) as Region2dPort
+      counting.intersect = (a, b) => (booleans++, region2d.intersect(a, b))
+      counting.difference = (a, b) => (booleans++, region2d.difference(a, b))
+      const s = await planSetup({ part: false, services: { region2d: counting } })
+      for (let k = 0; k < n; k++)
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          shape: {
+            kind: 'rectangle',
+            center: [`${10 + (k % 5) * 20}`, `${10 + Math.floor(k / 5) * 20}`],
+            length: '14',
+            width: '12',
+            cornerRadius: '3.5',
+          },
+          depth: `${2 + (k % 3)}`,
+        })
+      await s.run('project.apply', {})
+      booleans = 0
+      await s.create({ machineLibraryItemId: s.machineId })
+      return booleans
+    }
+    // three times the operations: before PF7 far more than nine times the booleans
+    expect(await work(15)).toBeLessThanOrEqual(9 * Math.max(1, await work(5)))
+  })
+})
 
 describe('through profiles after an earlier setup (DF50)', () => {
   it('cuts the material the bottom setup left, tabs standing on it', async () => {

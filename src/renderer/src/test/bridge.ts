@@ -12,10 +12,11 @@ import { createMemoryLibraryStorage } from '../../../core/library/memory-storage
 import { fakeIds } from '../../../core/commands/testing'
 import { newProjectDoc, type UnitSystem } from '../../../core/project/document'
 import type { RunProgram, RunStatus } from '../../../core/run/service'
-import type { JogHoldBy, JogLeaseState, JogLeaseStep } from '../../../core/run/host/jog-leases'
+import type { JogLeaseStep } from '../../../core/run/host/jog-leases'
 import type { SimTiles } from '../../../core/run/sim/tiles'
 import type { AppLine } from '../../../core/run/host/protocol'
 import { agentError } from '../../../core/agent/results'
+import { splitExpectedRevision } from '../../../core/agent/session'
 import { inProcessStock, type CutToolpathEntry } from '../../../core/plan/in-process-stock'
 import { planInProcessStock } from '../../../core/plan/in-process-stock-view'
 import { cutIds } from '../../../core/plan/cut'
@@ -147,13 +148,9 @@ export interface FakeBridge extends PreloadApi {
   /** DF227 SM4: how many full snapshots the window asked for (`run.simSnapshot`). */
   readonly simSnapshots: { count: number }
   /** DF1514: the steps of the window's held jogs' leases, in order. */
-  readonly jogLeases: {
-    readonly id: string
-    readonly step: JogLeaseStep
-    readonly by?: JogHoldBy
-  }[]
+  readonly jogLeases: { readonly id: string; readonly step: JogLeaseStep }[]
   /** What the machine host answers the next ones (default: the lease lives until `end`). */
-  setJogLease(answer: JogLeaseState | null | undefined): void
+  setJogLease(answer: boolean | null | undefined): void
   setLocalHttp(state: LocalHttpState): void
   /** Push a part evaluation (main's mesh push); `get` / `getPlan` answer the last one per subject. */
   emitEvaluation(view: PartEvaluationView): void
@@ -323,8 +320,8 @@ export function createFakeBridge(
   const simTiles = channel<SimTiles>()
   const runLines = channel<AppLine>()
   const simSnapshots = { count: 0 }
-  const jogLeases: { id: string; step: JogLeaseStep; by?: JogHoldBy }[] = []
-  let jogLeaseAnswer: JogLeaseState | null | undefined
+  const jogLeases: { id: string; step: JogLeaseStep }[] = []
+  let jogLeaseAnswer: boolean | null | undefined
   let runFileChoice: string | null = null
   let recentRunFiles: string[] = []
   let recentProjects: readonly RecentProjectView[] = []
@@ -463,8 +460,8 @@ export function createFakeBridge(
       onShowRecovery: (listener) => recoveryShows.on(() => listener()),
       onSimTiles: simTiles.on,
       onLine: runLines.on,
-      jogLease(id, step, by) {
-        jogLeases.push({ id, step, ...(by === undefined ? {} : { by }) })
+      jogLease(id, step) {
+        jogLeases.push({ id, step })
         return Promise.resolve(jogLeaseAnswer === undefined ? step !== 'end' : jogLeaseAnswer)
       },
       simSnapshot() {
@@ -510,8 +507,14 @@ export function createFakeBridge(
       // queries first (as the session routes them); an unknown query is a command
       const q = await d.queryAsync(name, args ?? {}, WINDOW_SOURCE)
       if (q.isOk() || q.unwrapErr().code !== 'command.unknown') return toReply(Promise.resolve(q))
+      const split = splitExpectedRevision(args ?? {})
+      if (split.isErr()) return toReply(Promise.resolve(split))
+      const { args: own, expectedRevision } = split.unwrap()
       return toReply(
-        d.dispatch(name, args ?? {}, WINDOW_SOURCE, gesture === undefined ? {} : { gesture }),
+        d.dispatch(name, own, WINDOW_SOURCE, {
+          ...(gesture === undefined ? {} : { gesture }),
+          ...(expectedRevision === undefined ? {} : { expectedRevision }),
+        }),
       )
     },
     project: {

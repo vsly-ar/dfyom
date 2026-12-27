@@ -593,6 +593,7 @@ export const shellMessages = {
       'design.part.evaluate': 'Evaluate part',
       'design.reference.compare': 'Compare with reference',
       'plan.toolpath.generate': 'Generate toolpaths',
+      'plan.operation.optimize': 'Optimize',
       'run.job.start': 'Run plan',
       'run.laserTest.start': 'Laser test',
       'run.machine.home': 'Home',

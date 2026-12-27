@@ -46,6 +46,7 @@ import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { keptByContent } from './kept-by-content'
+import { keptDifference } from './kept-difference'
 import { planOperationLabel } from './labels'
 import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
@@ -324,7 +325,7 @@ function* computeSteps(
   const { operations, stock } = input
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
   // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
-  const patches = new FlatPatches(stock, port, DIRECTIONS)
+  const patches = new FlatPatches(stock, port, DIRECTIONS, keptDifference(port))
   const grid = plan.machine.mapOr(GRID_MM, (m) => (m.programUnits === 'in' ? GRID_IN : GRID_MM))
   const plate = plan.machine.mapOr(0, (m) => m.probePlateSize.mapOr(0, (q) => q.canonical))
   // DF670: a plate (Z or corner plate, the default probe) lies across small cuts; a bit or a 3D
