@@ -78,7 +78,7 @@ Files break here, once.
 5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason: **built 2026-12-27**, not cut ([table](../architecture/concept-table.md)).
 6. If time is left, in this order: one word for chamfer (F4), one way to name a face (G3, G4), shorter replies (G7, AI14), other names (F3, F5, F6, G5), DF693, formulas for clone count and scale (E4, FT6, UXD-04).
 
-7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box (DF1532), by [proposal](proposal-stock-shapes.md).
+7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box (DF1532, a round bar behind the Experimental switch, not exported), by [proposal](proposal-stock-shapes.md): **built 2026-12-27**.
 
 **Done when:** programs of the fixed set of projects equal DFYSM's, or each difference has a named reason.
 
@@ -87,7 +87,7 @@ Files break here, once.
 - **Built 2026-12-27:** drill feeds (UXP1), also in deep holes (DF1539); kept selection (QL4); one count of warnings (UXD-15, UXD-08, DF803, DF804); scroll bars (UI1); uneven stock top (DF1237); Optimize (DF1155); an adaptive pocket over a smaller one (DF1434); Share with, removing passes, Ctrl+Enter (UXP4, UXP5, UXP6, UXP9); links between the modes (UXP13, QL3); plane from a model's face (UXD-03, DIR8); chamfer on the outer edge (UXD-07).
 - **Built 2026-12-27 (Plan):** slot width for thin aluminium (TP3); the plan says when cutting region by region is faster (TP5); the export no longer blocks the app (DF1435).
 - **Run, wishes of 2026-12-26:** library values written to the machine (DF1481), last port selected (DF1480), work zero edited in place (DF1476), empty field in Go to (DF1479), positions off by 0.001 explained (DF1478), adjustments in Quick cuts (DF1475), hotkeys that never move the machine (DF1477): **built 2026-12-27**, not tried on a real machine. Second round: keys for the jog steps, jog feed and axis zeros (DF1518), orange set zero buttons (DF1519), a held jog ends when the window hangs (DF1514): **built 2026-12-27**. Left: the main process dying in a held jog (DF1517).
-- **Agents:** search, short primer, clear refusals (AI2, AI4, AI6).
+- **Agents:** search, short primer, clear refusals (AI2, AI4, AI6, AI9, DF1511, DU19, FT12): **built 2026-12-27**.
 - **Speed:** Start run? (PF3) and selecting in Plan (PF2): opening Start run? again (DF1502), the rest of DF906, regenerating after one change (PF5: DF1503 to DF1505): **built 2026-12-27**; selecting a drilling (DF1501), findings of many parts (DF1463), an agent's change (DF1512), creating a large plan (PF7), the command line (PF10): **built 2026-12-27**; PF6 no longer holds (measured 2026-12-27). The release notes name the comfortable size.
 - **Built 2026-12-27 (App, Run):** panel widths, start screen, Close project, Settings tabs, library groups, variables dialog (DF1525 to DF1530, DF1534); the tool record of two app copies (DF1536).
 - **Docs:** false lines of the README (DU1); one entry page per mode ([Design](../modes/design.md), [Plan](../modes/plan.md), [Run](../modes/run.md)); vision and roadmap wording: **built 2026-12-27**. The short front page and new screenshots stay in stage 7.

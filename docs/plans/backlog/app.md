@@ -88,18 +88,6 @@ When the reader of its output closes early, the CLI ends with an unhandled EPIPE
 
 Doc: [llm-api.md](../../architecture/llm-api.md)
 
-### DF1511
-
-`tools/list` may have 120 000 characters. The next text for a tool needs room first; goes with AI2 and AI4 (search, short primer). `design.reference.face` (UXD-03) can be called but is not listed for lack of room, and two descriptions were shortened. Decide what leaves the list or how descriptions get shorter.
-
-### DF1531
-
-User, 2026-12-27 (polish, not urgent): a field **Form** beside Shape: sheet, plate, flat bar, strip, block, offcut, later round bar. A label for finding, grouping and names, suggested from the sizes and free to change; it cuts nothing differently. Changes the files.
-
-### DF1533
-
-User, 2026-12-27 (polish, not urgent): a Markdown note on each, shown under the name with a pencil that opens a dialog with the plain text, so that agents can leave the user important information. Changes the files.
-
 ### DF1535
 
 User, 2026-12-27: a few languages for the alpha release, since its users will come from different countries; Spanish and German first (decided), more after the release, also by contributors. Settings › Language, from the system by default, English for what is missing; plain files with a check for missing and outdated texts and a guide for contributors; the interface, warnings and errors first, near the end of the alpha when the texts stop changing; help articles (about 79,000 words) in English until translated one by one; a list of CNC terms per language; "beta" until a native speaker who knows CNC has checked it. gCode, files and commands stay the same. A decimal comma must never be misread. Base: [ui.md](../../conventions/ui.md#internationalization).
@@ -108,6 +96,10 @@ User, 2026-12-27: a few languages for the alpha release, since its users will co
 
 From the Settings pass (DF1528, 2026-12-27), for the user to choose: units of new projects, reopen the last project at start, default folders for projects and gCode, default clearance height of new plans, reset panel widths.
 
+### DF1549
+
+Left from DF1533 (2026-12-27): a note shows only once its item is selected.
+
 ### DF1559
 
 `Menu` and `Popover` may do what `Select` did in DF1537: return the focus after another field was taken up. Not looked into.
@@ -115,6 +107,18 @@ From the Settings pass (DF1528, 2026-12-27), for the user to choose: units of ne
 ### DF1561
 
 `enclosure-exit`, `mesh-distance`, `flat-patch`, `face-neighbours` and `heatsink` under heavy load (2026-12-27), as DF1541. `air-pass-file` "any file: refused…" failed once and passed on the next run; that one is looked at with DF1557.
+
+### DF1563
+
+Found by the agent walk-through (2026-12-27): `library.tool.add` without `toolMaterial` succeeds, and the plan has no spindle speed later. The later error says what to set; the add should warn.
+
+### DF1564
+
+Found by the agent walk-through (2026-12-27); extends AI1 ([use.md](../alpha/use.md)): numbers come back where text with a unit is wanted.
+
+### DF1565
+
+Left from AI2 (2026-12-27): also, "clamp the stock" ranks `library.workholding.add` above `plan.workholding.set`.
 
 ### U9
 

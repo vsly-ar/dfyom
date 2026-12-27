@@ -93,10 +93,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1454](backlog/design.md#df1454) · S3 · Design · later · Parts nested into each other's bounding boxes are refused
 
-- [DF1457](backlog/design.md#df1457) · S3 · Design · alpha 4, with C3 · A piece's chosen blank still follows its number
-
-- [DF1458](backlog/design.md#df1458) · S3 · Design · alpha 4, with C3 · "Add line at X" picks the position itself, and may then be refused
-
 - [DF1459](backlog/design.md#df1459) · S3 · Design · later · The disabled "Split part…" entry shows its normal tooltip beside the reason
 
 - [DF1467](backlog/design.md#df1467) · S3 · Design · later · Recreate keeps rows ticked that cut less than 0.1 mm³ into the model
@@ -115,9 +111,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1524](backlog/design.md#df1524) · S4 · Design · later · DXF import does not report overlaps that become a hole
 
-- [DF1532](backlog/design.md#df1532) · S3 · Design · alpha 4 · Stock can only be a rectangular block
-
 - [DF1544](backlog/design.md#df1544) · S3 · Design · later · Designing 20 parts with copies on one stock is slow
+
+- [DF1547](backlog/design.md#df1547) · S4 · Design · later · Detached pieces of an old framed split get no warning
 
 - [DF1554](backlog/design.md#df1554) · S4 · Design · later · Features near the hinge of a plane are refused though they fit
 
@@ -201,9 +197,15 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1546](backlog/plan.md#df1546) · S3 · Plan · later · The first selection of a drilling after opening takes 1.1 s at 41 copies
 
+- [DF1550](backlog/plan.md#df1550) · S4 · Plan · later · Editing a note during Optimize ends the search
+
 - [DF1553](backlog/plan.md#df1553) · S3 · Plan · later · A layer joint past the block is refused at export as a travel collision
 
 - [DF1560](backlog/plan.md#df1560) · S4 · Plan · later · Region by region as the default between thick walls
+
+- [DF1567](backlog/plan.md#df1567) · S3 · Plan · later · Holding and turning a round bar
+
+- [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -365,6 +367,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1558](backlog/run.md#df1558) · S1 · Run · alpha 5 · After a reconnect Z0 on a lower surface counts as the stock top
 
+- [DF1566](backlog/run.md#df1566) · S3 · Run · later · Zero and probing on a round bar
+
+- [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
@@ -435,19 +441,21 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1491](backlog/app.md#df1491) · S3 · App · later · `dfyom tools | head` ends with a stack trace
 
-- [DF1511](backlog/app.md#df1511) · S3 · App · alpha 5 · The tool list for agents is 5 characters below its limit
-
-- [DF1531](backlog/app.md#df1531) · S4 · App · alpha 4 · Stock has no form (sheet, plate, bar, strip)
-
-- [DF1533](backlog/app.md#df1533) · S3 · App · alpha 4 · Notes on operations, features, passes and setups
-
 - [DF1535](backlog/app.md#df1535) · S3 · App · alpha 6 · The app speaks English only
 
 - [DF1543](backlog/app.md#df1543) · S4 · App · later · Settings worth adding
 
+- [DF1549](backlog/app.md#df1549) · S4 · App · later · Lists do not mark what has a note
+
 - [DF1559](backlog/app.md#df1559) · S4 · App · later · Menus and popovers may take the focus back late
 
 - [DF1561](backlog/app.md#df1561) · S4 · App · later · More unit tests reach the 15 s limit on a busy machine
+
+- [DF1563](backlog/app.md#df1563) · S3 · App · alpha 5 · A tool without its material is accepted silently
+
+- [DF1564](backlog/app.md#df1564) · S3 · App · alpha 5 · Library updates refuse the values that get and list return
+
+- [DF1565](backlog/app.md#df1565) · S4 · App · later · Function search: "fixture" finds nothing useful
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

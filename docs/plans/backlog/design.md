@@ -108,18 +108,6 @@ Found with alpha DIR1 (2026-12-26): frames and copies are kept as boxes.
 
 Doc: [proposal-stock-and-part.md](../proposal-stock-and-part.md#copies-outside-the-frame-dir1)
 
-### DF1457
-
-Left from alpha SP4 (2026-12-26): only plans and names are guarded.
-
-Doc: [split-parts.md](../../modes/split-parts.md#a-piece-keeps-its-plans)
-
-### DF1458
-
-Found with alpha SP4 (2026-12-26): with two equal pieces and piece 2 planned, the refusal leaves no way to choose another position.
-
-Doc: [split-parts.md](../../modes/split-parts.md#a-piece-keeps-its-plans)
-
 ### DF1459
 
 Found with alpha SP1 (2026-12-26).
@@ -168,13 +156,13 @@ Recreate operations also reports "Sharp inside corner" for corners that lie in t
 
 A DXF whose elements on one layer overlap and leave a hole says nothing about it; SVG does since DF1265. Read in the code, not tested.
 
-### DF1532
-
-User, 2026-12-27 (polish, not urgent): introduce a stock that is not a box and test the concept; which shape matters less. First a round bar, lying flat, axis along X by default. Proposal first: every place that assumes a box (3D view, simulation, air moves, workholding, zero and probing on a curved top, warnings), with a test for each. Changes the files. **Proposal:** [proposal-stock-shapes.md](../proposal-stock-shapes.md) (draft; steps SH1 to SH9).
-
 ### DF1544
 
 Seen while measuring DF1463 (2026-12-27): building the design of `src/core/plan/plan-parts.perf.ts` takes most of its four minutes. Cause not looked for.
+
+### DF1547
+
+Left from alpha stage 4 (2026-12-27): a part split with a frame before the split lines were measured from the part keeps its pieces, with a warning at export and a remake in one step; pieces already detached from it are not marked. Goes into the release notes too.
 
 ### DF1554
 

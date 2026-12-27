@@ -69,6 +69,7 @@ describe('settings store', () => {
       inspectorTabs: {},
       infoChoices: {},
       dockLayouts: {},
+      experimental: false,
       simQuality: 'balanced',
       simPractice: false,
       homingRepeatability: {},

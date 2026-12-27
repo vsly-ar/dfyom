@@ -55,7 +55,7 @@ describe('app identity', () => {
       ].map((p) => join(p)),
       connect: 'claude mcp add --scope user dfyom -- /opt/app/resources/bin/dfyom mcp --connect',
       server: 'dfyom',
-      usage: Array.from({ length: 8 }, () => 'dfyom'),
+      usage: Array.from({ length: 9 }, () => 'dfyom'),
       title: 'DFYOM 1.0',
     })
     // the title before the window has loaded
