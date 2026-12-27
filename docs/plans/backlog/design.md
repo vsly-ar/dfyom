@@ -154,6 +154,12 @@ The margin starts at 9 mm whatever the tool, so with an 8 mm slot a new split st
 
 Doc: [split-parts.md](../../modes/split-parts.md)
 
+### DF1494
+
+Compare reports a reference it cannot measure as an error since PF9 (2026-12-26). An open mesh that lacks only part of its top faces is still measured there as if nothing stood, so a difference at that place can be told too small.
+
+Doc: [reference-tools.md § Compare](../../modes/reference-tools.md#3-compare)
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

@@ -109,6 +109,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1493](backlog/design.md#df1493) · S3 · Design · later · The default margin of a split does not know the outline's slot
 
+- [DF1494](backlog/design.md#df1494) · S3 · Design · later · Compare can miss a difference when an open reference mesh lacks part of its top faces
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -321,8 +323,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF906](backlog/run.md#df906) · S? · Run · alpha 2 · A status push re-renders every component that reads the whole status
 
-- [DF922](backlog/run.md#df922) · S3 · Run · alpha 2 · The pinned Jog covers the Connection section's Time scale
-
 - [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
 
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
@@ -344,8 +344,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1480](backlog/run.md#df1480) · S3 · Run · alpha 5 · The last used port is not selected after a refresh
 
 - [DF1481](backlog/run.md#df1481) · S3 · Run · alpha 5 · Changed library machine values cannot be sent to the machine
-
-- [DF1484](backlog/run.md#df1484) · S2 · Run · alpha 1 · A second setup can start on the zero of the first without the question
 
 - [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
 

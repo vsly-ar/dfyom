@@ -46,10 +46,6 @@ Found with DF718: after a start at a line, an air pass never offers Keep this to
 
 Found with DF690 (2026-12-18): after DF690 a status push still re-renders every visible component that reads the whole `status` (about 40 `useRun((s) => s.status)`; the Run inspector, the 3D view's scene, the closed Start run? dialog, which computes its checks per push): about 150 ms a render in a window slowed 6×, now paced (half the window's time) but still the DRO's lag there (up to ~0.7 s). Narrow them to the fields they show; CI's DRO lag 3.2 s (run 50419585094), so `run-slow-frames` bounds the DRO at 5 s until this is done
 
-### DF922
-
-Found with [U9 batch 2](../../research/2026-12-19-design-review-plan-revamp.md) (F15, S3): Run simulating at 1440 × 900: the pinned Jog covers the Connection section's Time scale, and a blank band shows under "Simulate a lost connection". Looked into 2026-12-20: as designed. Jog takes 373 of the panel's 792 px and the longer sections scroll under it, all reachable; the band is the reason chip's kept line (DF344). To decide: unpin Jog while a run goes, when it is disabled (recommended)
-
 ### DF992
 
 User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
@@ -113,12 +109,6 @@ Doc: [run-machine.md](../../modes/run-machine.md)
 User 2026-12-26 (Telegram, "for later, not important right now"). After an edit of a machine in the Library, Run says that the library machine differs and offers only Update library machine, which undoes the edit. Offer the other direction too: write the library's values to the controller, through the checks, backup, confirmation and read-back of the settings write. That write exists in Run › Machine settings (DF233), one typed value at a time; the user knew only the Console, so its place needs a look as well.
 
 Doc: [run-machine.md § Library machine differs](../../modes/run-machine.md#library-machine-differs-df264), [run-grbl-settings.md](../../modes/run-grbl-settings.md)
-
-### DF1484
-
-Found by the closing check of alpha stage 1 (2026-12-26). Start setup 1, stop midway, choose setup 2 in the navigator, Start run: the ordinary dialog opens with Start enabled and the zero of setup 1. The question of UXR3 comes only after a finished setup. A restart of the app between the setups may do the same; not tried.
-
-Doc: [run.md](../../modes/run.md)
 
 ### DF1488
 
