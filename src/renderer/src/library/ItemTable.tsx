@@ -1,5 +1,5 @@
 // The Library window's item list: a sortable `grid` of the tab's items, filtered by the search
-// (name and notes) and, for tools, by type. ↑/↓ (Home/End) select a row, Enter moves focus into
+// (name and notes) and, for tools, by type, and grouped as chosen (DF1529). ↑/↓ (Home/End) select a row, Enter moves focus into
 // the editor. A row the opening window's project uses has the "Used" chip (tooltip "Used in this project"), the
 // row being drafted shows "Unsaved", and a file that does not load is listed with its error (the
 // chip's (i), RL10) and cannot be selected for editing; an empty list is a label with its (i). Stock variants follow their parent, indented (DF13). Workholding
@@ -17,6 +17,7 @@ import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
 import { Button, Icon, Info, LabelInfo, Select, StatusChip, Tooltip, TruncatedText } from '../ui'
 import { TOOL_TYPE_ICON } from './toolTypeIcon'
+import { GROUPINGS, groupRows, type Grouping } from './grouping'
 import { quantityOf, quantityText, type WorkholdingDraft } from './form'
 import {
   asWorkholding,
@@ -54,12 +55,6 @@ interface Column {
 
 const num = (q: QuantityDTO | undefined): number =>
   q === undefined ? -Infinity : (quantityOf(q)?.canonical ?? -Infinity)
-
-/** An angle as whole or decimal degrees: "90°", "82.5°". */
-const degrees = (q: QuantityDTO): string => {
-  const v = quantityOf(q)?.canonical
-  return v === undefined ? q.source : `${Number(v.toFixed(2))}°`
-}
 
 const nameCol: Column = {
   key: 'name',
@@ -103,7 +98,7 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
       ...(
         [
           ['diameter', w.columns.diameter],
-          ['cornerRadius', w.columns.cornerRadius],
+          ['shankDiameter', w.columns.shankDiameter],
           ['fluteCount', w.columns.flutes],
           ['fluteLength', w.columns.fluteLength],
         ] as const
@@ -114,23 +109,6 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
         text: (i) => (i.kind === 'tool' ? quantityText(i[key]) : ''),
         sort: (i) => (i.kind === 'tool' ? num(i[key]) : 0),
       })),
-      // a chamfer mill's included angle, a tapered ball's per side ("3.6°/side", DF124 T3, sorted
-      // by its included angle); an empty cell for the other types (task U4)
-      {
-        key: 'angle',
-        label: w.columns.angle,
-        numeric: true,
-        text: (i) =>
-          i.kind !== 'tool'
-            ? ''
-            : i.angle !== undefined
-              ? degrees(i.angle)
-              : i.taperAngle !== undefined
-                ? libraryMessages.tool.perSide(degrees(i.taperAngle).slice(0, -1))
-                : '',
-        sort: (i) =>
-          i.kind !== 'tool' ? 0 : i.taperAngle !== undefined ? 2 * num(i.taperAngle) : num(i.angle),
-      },
       {
         key: 'presets',
         label: w.columns.presets,
@@ -245,6 +223,8 @@ export function ItemTable({
   newType,
   newDevice,
   units,
+  groupBy,
+  onGroupBy,
   onSelect,
   onEnter,
   onAddStarter,
@@ -264,6 +244,9 @@ export function ItemTable({
   newDevice?: WorkholdingType | undefined
   /** The window's unit system (workholding sizes are shown in it). */
   units: UnitSystem
+  /** DF1529: the list's grouping (always by device type for workholding). */
+  groupBy: Grouping
+  onGroupBy: (by: Grouping) => void
   onSelect: (id: string) => void
   onEnter: () => void
   /** DF358: the empty Tools list's "Add starter tools"; false: an add failed. */
@@ -276,7 +259,7 @@ export function ItemTable({
   const grouped = kind === 'workholding'
   const grid = useRef<HTMLDivElement>(null)
   const col = cols.find((c) => c.key === sort.key) ?? nameCol
-  const rows = useMemo(() => {
+  const { rows, headings } = useMemo(() => {
     const list = filterItems(
       listing.items,
       search,
@@ -291,28 +274,30 @@ export function ItemTable({
       const y = col.sort(b)
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir
     })
-    if (kind !== 'workholding') return withVariants(sorted)
+    if (kind !== 'workholding') {
+      const groups = groupRows(withVariants(sorted), groupBy)
+      return {
+        rows: groups.flatMap((g) => g.rows),
+        headings: new Map(
+          groups.flatMap((g) => (g.label === '' ? [] : [[g.rows[0]!.id, g.label]])),
+        ),
+      }
+    }
     // workholding: by device type, the built-ins after the user's items of their type (WL3)
     const typeAt = (i: LibraryItemApiDTO) => WORKHOLDING_TYPES.indexOf(device(i)!.type)
     const builtins = listing.items.filter(isBuiltIn)
-    return sorted.sort(
+    sorted.sort(
       (a, b) =>
         typeAt(a) - typeAt(b) ||
         Number(isBuiltIn(a)) - Number(isBuiltIn(b)) ||
         (isBuiltIn(a) ? builtins.indexOf(a) - builtins.indexOf(b) : 0),
     )
-  }, [listing.items, search, type, kind, col, sort.dir])
+    const heads = sorted.filter((i, n) => n === 0 || typeAt(i) !== typeAt(sorted[n - 1]!))
+    return { rows: sorted, headings: new Map(heads.map((i) => [i.id, wh.groups[device(i)!.type]])) }
+  }, [listing.items, search, type, kind, col, sort.dir, groupBy])
   const nameOf = (id: string | undefined) => listing.items.find((i) => i.id === id)?.name
   const errors = search.trim() === '' ? listing.errors : []
   const ids = [...(selected === NEW ? [NEW] : []), ...rows.map((r) => r.id)]
-  /** A workholding row that starts its device type's group (its heading row goes before it). */
-  const groupStart = (i: LibraryItemApiDTO, n: number): WorkholdingType | undefined => {
-    if (!grouped) return undefined
-    const t = device(i)?.type
-    return t !== undefined && (n === 0 || device(rows[n - 1]!)?.type !== t) ? t : undefined
-  }
-  const groupCount = grouped ? new Set(rows.map((i) => device(i)?.type)).size : 0
-
   const focusRow = (id: string) =>
     requestAnimationFrame(() =>
       grid.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus(),
@@ -390,6 +375,7 @@ export function ItemTable({
             onValueChange={(v) => setType(v as ToolType | typeof ALL)}
             className={styles['typeFilter']}
           />
+          <GroupBy kind={kind} value={groupBy} onChange={onGroupBy} />
         </div>
       ) : null}
       {grouped ? (
@@ -410,7 +396,7 @@ export function ItemTable({
         ref={grid}
         role="grid"
         aria-label={w.list(kind)}
-        aria-rowcount={ids.length + errors.length + groupCount + 1}
+        aria-rowcount={ids.length + errors.length + headings.size + 1}
         className={styles['grid']}
         data-kind={kind}
         data-empty={empty || undefined}
@@ -446,22 +432,17 @@ export function ItemTable({
               ))}
             </div>
           ) : null}
-          {rows.map((i, rowAt) => {
+          {rows.map((i) => {
             const isSelected = i.id === selected
             const parent = nameOf(i.parentId)
             const v = device(i)
-            const start = groupStart(i, rowAt)
+            const heading = headings.get(i.id)
             return (
               <Fragment key={i.id}>
-                {start === undefined ? null : (
-                  <div
-                    key={`group-${start}`}
-                    role="row"
-                    className={styles['groupRow']}
-                    data-kind={kind}
-                  >
+                {heading === undefined ? null : (
+                  <div role="row" className={styles['groupRow']} data-kind={kind}>
                     <div role="gridcell" className={styles['groupCell']}>
-                      {wh.groups[start]}
+                      {heading}
                     </div>
                   </div>
                 )}
@@ -589,6 +570,32 @@ export function ItemTable({
         {listing.errors.length > 0 ? ` · ${w.unreadableCount(listing.errors.length)}` : ''}
       </p>
     </div>
+  )
+}
+
+/** The list's "Group by" choice (DF1529). */
+function GroupBy({
+  kind,
+  value,
+  onChange,
+}: {
+  kind: LibraryTabKind
+  value: Grouping
+  onChange: (by: Grouping) => void
+}): React.JSX.Element {
+  return (
+    <span className={styles['groupBy']}>
+      <span aria-hidden="true">{w.groupBy}</span>
+      <Select<Grouping>
+        aria-label={w.groupBy}
+        options={(['none', ...GROUPINGS[kind]] as const).map((g) => ({
+          value: g,
+          label: w.groupings[g],
+        }))}
+        value={value}
+        onValueChange={onChange}
+      />
+    </span>
   )
 }
 

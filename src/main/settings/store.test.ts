@@ -46,6 +46,7 @@ describe('settings store', () => {
       panelSizes: { shell: { navigator: 300, inspector: 400 }, other: { a: 100 } },
       defaultAnchor: { u: 'centre', v: 'centre' },
       libraryUnits: 'mm',
+      libraryGroups: {},
       snapGrid: { mm: 1, inch: 1 / 16 },
       autoApplyDelay: 10,
       sidePanels: {},

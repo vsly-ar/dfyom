@@ -30,6 +30,7 @@ import {
 import type { ToolDraft, WorkholdingDraft } from './form'
 import { WORKHOLDING_TYPE_ICON } from './workholding-view'
 import { ItemEditor } from './ItemEditor'
+import { groupingOf } from './grouping'
 import { ItemTable } from './ItemTable'
 import { createLibraryStore, KINDS, NEW, type LibraryStore } from './library-store'
 import styles from './LibraryWindow.module.css'
@@ -173,6 +174,7 @@ export function LibraryWindow(): React.JSX.Element {
   useLibraryKeys(store)
   const s = useStore(store)
   const settingsUnits = useStore(shell.settings, (x) => x.settings.libraryUnits)
+  const groups = useStore(shell.settings, (x) => x.settings.libraryGroups)
   const units: UnitSystem = s.unitsOverride ?? s.context.project?.unitSystem ?? settingsUnits
   const used = useMemo(() => new Set(s.context.project?.used ?? []), [s.context.project])
   const editorRef = useRef<HTMLElement>(null)
@@ -264,6 +266,10 @@ export function LibraryWindow(): React.JSX.Element {
                   : undefined
               }
               units={units}
+              groupBy={groupingOf(s.tab, groups[s.tab])}
+              onGroupBy={(by) =>
+                shell.settings.getState().update({ libraryGroups: { [s.tab]: by } })
+              }
               onSelect={(id) => (id === NEW ? undefined : s.select(s.tab, id))}
               onAddStarter={() => s.addStarterTools()}
               onEnter={() =>

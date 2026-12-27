@@ -221,6 +221,11 @@ const fields = {
    */
   libraryUnits: UnitSystemSchema,
   /**
+   * How the Library window groups each list (item kind → grouping, `tool` → `type`), its last choice
+   * there (DF1529, docs/conventions/ui-library-window.md#grouping); one it does not know is none.
+   */
+  libraryGroups: z.record(z.string().min(1).max(40), z.string().min(1).max(40)),
+  /**
    * Snap grid step per unit system, each in its own unit (mm, inch): the Shape Editor and the tab
    * markers snap to it in projects of that system (task U3, docs/conventions/ui.md#snap-and-measure).
    */
@@ -410,6 +415,7 @@ export const AppSettingsSchema = z.object({
   panelSizes: fields.panelSizes.catch({}).default({}),
   defaultAnchor: fields.defaultAnchor.default({ u: 'centre', v: 'centre' }),
   libraryUnits: fields.libraryUnits.default('mm'),
+  libraryGroups: fields.libraryGroups.catch({}).default({}),
   snapGrid: fields.snapGrid.default({ mm: 1, inch: 1 / 16 }),
   autoApplyDelay: fields.autoApplyDelay.default(10),
   sidePanels: fields.sidePanels.default({}),
@@ -559,6 +565,7 @@ export function mergeSettings(
     },
     defaultAnchor: patch.defaultAnchor ?? current.defaultAnchor,
     libraryUnits: patch.libraryUnits ?? current.libraryUnits,
+    libraryGroups: { ...current.libraryGroups, ...(patch.libraryGroups ?? {}) },
     snapGrid: patch.snapGrid ?? current.snapGrid,
     autoApplyDelay: patch.autoApplyDelay ?? current.autoApplyDelay,
     sidePanels: { ...current.sidePanels, ...(patch.sidePanels ?? {}) },

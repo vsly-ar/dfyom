@@ -175,12 +175,24 @@
 
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3) 0;
 }
 
 .typeFilter {
   width: 180px;
+}
+
+/* the grouping at the row's end, its label before it (DF1529) */
+.groupBy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 .grid {
@@ -201,9 +213,9 @@
 
 .headRow[data-kind='tool'],
 .row[data-kind='tool'] {
-  /* name, Ø, corner R, flutes, flute length, angle (U4), presets; a header too long for its column
-     wraps to two lines instead of clipping (DF48: "Flute leng") */
-  grid-template-columns: minmax(120px, 2.2fr) repeat(5, minmax(44px, 0.8fr)) minmax(52px, 0.7fr);
+  /* name, Ø, shank Ø, flutes, flute length, presets; a header too long for its column wraps to two
+     lines instead of clipping (DF48: "Flute leng") */
+  grid-template-columns: minmax(120px, 2.2fr) repeat(4, minmax(44px, 0.8fr)) minmax(52px, 0.7fr);
 }
 
 .headRow[data-kind='machine'],
@@ -228,7 +240,7 @@
   grid-template-columns: minmax(240px, 2.4fr) minmax(110px, 1.2fr) minmax(80px, 0.9fr);
 }
 
-/* a device type's heading row in the workholding list (WL3): muted, a hairline above */
+/* a group's heading row (WL3 device types, DF1529 groupings): muted, a hairline above */
 .groupRow {
   display: grid;
   padding: var(--space-3) var(--space-3) var(--space-1);

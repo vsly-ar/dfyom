@@ -556,6 +556,7 @@ export function createFakeBridge(
           // merged by key, as main does (mergeSettings)
           inspectorGroups: { ...current.inspectorGroups, ...(patch.inspectorGroups ?? {}) },
           inspectorTabs: { ...current.inspectorTabs, ...(patch.inspectorTabs ?? {}) },
+          libraryGroups: { ...current.libraryGroups, ...(patch.libraryGroups ?? {}) },
           jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
           jogStep: { ...current.jogStep, ...(patch.jogStep ?? {}) },
           quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },

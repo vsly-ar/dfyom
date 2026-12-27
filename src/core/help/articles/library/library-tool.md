@@ -4,7 +4,7 @@ section: Library
 aliases: tool, tools, tool library
 ---
 
-A tool in the Library is a cutter you own, with its sizes and its cutting presets. Plans pick tools from it and check every cut against their sizes. Every field has an (i): hover it for a short tip, **More ›** for its article.
+A tool in the Library is a cutter you own, with its sizes and its cutting presets. Plans pick tools from it and check every cut against their sizes. Every field has an (i): hover it for a short tip, **More ›** for its article. **Group by** above the list puts the tools under their type or their [[shank-diameter|shank diameter]].
 
 ## Geometry
 

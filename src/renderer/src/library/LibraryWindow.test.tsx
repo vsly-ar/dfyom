@@ -469,6 +469,52 @@ describe('Library window', () => {
     expect(row(/^flat 6/)).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('groups the tools by type or shank diameter, and keeps the choice (DF1529)', async () => {
+    const { user, grid, add, bridge } = await renderLibrary()
+    await add('tool', { ...TOOL, name: 'Flat 3', diameter: '3', shankDiameter: '6.35' })
+    await add('tool', { ...TOOL, name: 'Ball 6', type: 'ballEndMill', diameter: '6' })
+    const quarter = { ...TOOL, name: 'Flat 1/8', diameter: '1/8', shankDiameter: '1/4' }
+    await add('tool', { ...quarter, fluteLength: '1/2', overallLength: '2' }, 'inch')
+    await add('tool', { ...TOOL, name: 'Flat 4', diameter: '4', shankDiameter: '4' })
+    await within(grid()).findByRole('row', { name: /Flat 4/ })
+    // the names, a heading row as [heading]
+    const rows = () =>
+      within(grid())
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => {
+          const first = within(r).getAllByRole('gridcell')[0]!.textContent
+          return r.hasAttribute('data-row') ? first : `[${first}]`
+        })
+    expect(rows()).toEqual(['Ball 6', 'Drill 1/4', 'Flat 1/8', 'Flat 3', 'Flat 4', 'Flat 6'])
+    const headers = within(grid())
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent)
+    expect(headers).toEqual(['Name', 'Ø', 'Shank Ø', 'Flutes', 'Flute length', 'Presets'])
+    const choose = async (name: string) => {
+      await user.click(screen.getByRole('combobox', { name: 'Group by' }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    await choose('Type')
+    expect(rows()).toEqual([
+      '[Flat end mill]',
+      ...['Flat 1/8', 'Flat 3', 'Flat 4', 'Flat 6'],
+      ...['[Ball end mill]', 'Ball 6', '[Drill]', 'Drill 1/4'],
+    ])
+    await expectNoAxeViolations()
+    // one group for 1/4" and 6.35 mm; what has no shank diameter comes last
+    await choose('Shank diameter')
+    expect(rows()).toEqual([
+      ...['[Shank 4 mm]', 'Flat 4', '[Shank 1/4" · 6.35 mm]', 'Flat 1/8', 'Flat 3'],
+      ...['[Shank not entered]', 'Ball 6', 'Drill 1/4', 'Flat 6'],
+    ])
+    expect(bridge.settingsPatches.at(-1)).toEqual({ libraryGroups: { tool: 'shankDiameter' } })
+    // the sort holds inside the groups, by the shank column too
+    await choose('None')
+    await user.click(within(grid()).getByRole('button', { name: /^Shank Ø/ }))
+    expect(rows().slice(-3)).toEqual(['Flat 4', 'Flat 1/8', 'Flat 3'])
+  })
+
   it('lists stock variants under their parent; New variant; a parent with variants is kept (DF13)', async () => {
     const { user, editor, add, library } = await renderLibrary()
     const block = {
@@ -538,7 +584,7 @@ describe('Library window', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('a new chamfer mill (U4): offered type with its V-bit hint, angle and tip fields, drawing, Angle column, V-bit search', async () => {
+  it('a new chamfer mill (U4): offered type with its V-bit hint, angle and tip fields, drawing, V-bit search', async () => {
     const { user, row, grid, editor, library } = await renderLibrary()
     await user.click(screen.getByRole('button', { name: 'New tool' }))
     // the library has a Flat 6: the default name never repeats it (DF47)
@@ -585,13 +631,13 @@ describe('Library window', () => {
       row(/Chamfer 90° Ø6/).querySelector('[data-type-icon="Chamfer mill"] svg'),
     ).not.toBeNull()
     // short headers explain themselves in the shared tooltip (DF48, HL7)
-    const sortRe = within(grid()).getByRole('button', {
-      name: 'Corner R, sort by Corner radius (RE)',
+    const sortShank = within(grid()).getByRole('button', {
+      name: 'Shank Ø, sort by Shank diameter (DMM)',
     })
-    expect(sortRe).not.toHaveAttribute('title')
-    await user.hover(sortRe)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Corner radius (RE)')
-    await user.unhover(sortRe)
+    expect(sortShank).not.toHaveAttribute('title')
+    await user.hover(sortShank)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Shank diameter (DMM)')
+    await user.unhover(sortShank)
     await expectNoAxeViolations()
     await user.click(within(editor()).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(row(/Chamfer 90° Ø6/)).toHaveAttribute('aria-selected', 'true'))
@@ -601,10 +647,6 @@ describe('Library window', () => {
       type: 'chamferMill',
       angle: { source: '90' },
     })
-    // the Angle column: 90° for the chamfer mill, empty for the others
-    expect(within(grid()).getByRole('columnheader', { name: /Angle/ })).toBeInTheDocument()
-    expect(row(/Chamfer 90° Ø6/)).toHaveTextContent('90°')
-    expect(row(/Flat 6/)).not.toHaveTextContent('°')
     // "V-bit" finds chamfer mills
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'v-bit')
     expect(row(/Chamfer 90° Ø6/)).toBeInTheDocument()
@@ -667,7 +709,7 @@ describe('Library window', () => {
     expect(row(/Chamfer 15° Ø6/)).toHaveTextContent('15°')
   })
 
-  it('DF124 T3: a new tapered ball end mill: fields in vendor order, read-outs, the Q153 hint, drawing, Angle column', async () => {
+  it('DF124 T3: a new tapered ball end mill: fields in vendor order, read-outs, the Q153 hint, drawing', async () => {
     const { user, row, editor, library } = await renderLibrary()
     await user.click(screen.getByRole('button', { name: 'New tool' }))
     within(editor()).getByRole('combobox', { name: 'Type' }).focus()
@@ -748,7 +790,6 @@ describe('Library window', () => {
       tipDiameter: { source: '0.5' },
       taperAngle: { source: '3.6' },
     })
-    expect(row(/Tapered ball R0.25 3.6°/)).toHaveTextContent('3.6°/side')
     // the large end follows the shank until one is typed
     const shank = field('Shank diameter')
     await user.clear(shank)

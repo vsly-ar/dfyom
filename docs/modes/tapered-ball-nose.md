@@ -169,7 +169,7 @@ Built (hardening DF124, slice T3): the Library window and the quick "New tool…
 - **Becoming one sets a typical bit:** a 1/8″ (3.175 mm) shank and large end (a shank already entered stays), flutes 20 mm / 3/4″, and T1's R0.25 / 0.01″ at 3.6°, so a new one opens without the hint. Name suggestion "Tapered ball R0.25 3.6°" (the radius in the tip's unit), as the G-code comment.
 - **Groove width read-out (T3 follow-up, built 2026-11-27).** T3 left "width at 1 mm" and the e2e's Line step for T2. Now the Large end diameter carries a second note, "Cuts a groove 0.6 mm wide at 1 mm deep." (inches: "0.024" wide at 0.04" deep", 0.04″ = 1.016 mm), from the core's `taperedGrooveWidth` (`form.ts` `GROOVE_READ_DEPTH`; beside the cone read-out, both are the cone's geometry). The Line inspector has no read-out of its own, so `e2e/library.e2e.ts` picks the tool in a Line's tool field (the combobox shows it) and in an engraved pattern's Cut (its owned Line's tool), whose read-out shows "grooves ≤ 0.6 mm wide" at the default 1 mm deepest. Tests: `form.test.ts` (mm and inch text), `LibraryWindow.test.tsx`.
 - **Drawing.** A schematic as the chamfer mill's: the cone drawn about 9° per side (the doc's "at least 3°"), tangent to the ball; TA (vendor letter, no ISO 13399 symbol) is an arc between a dashed axis-parallel line and the right flank; LCF runs from the cone's top. The legend's columns may now wrap (long names), so it stays inside the aside.
-- **Item list.** The Angle column shows "3.6°/side" for this type (sorted by the included angle, beside chamfer mills' included angles).
+- **Item list.** The suggested name carries the angle ("Tapered ball R0.25 3.6°"); the list's Angle column went with DF1529.
 
 ## Ranking by angle (hardening DF189)
 

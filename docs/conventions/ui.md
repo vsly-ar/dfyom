@@ -1481,7 +1481,7 @@ DF124 T3 ([tapered-ball-nose.md § Implementation (T3)](../modes/tapered-ball-no
 - **Geometry fields, in vendor order:** Tip diameter (ball) (icon `ballTip`, note "R 0.25 mm"), Taper angle (per side) (icon `taperAngle`, (i) "half the included angle", note "7.2° included"), Shank diameter (shown in the quick dialog too), Large end diameter (the stored `diameter`, DC; follows the shank while the two are equal; note "Cone reaches Ø 3.175 mm at 21.5 mm."), Flute length, Max and Min stickout, Flutes; Overall length under Details. Becoming one sets a 1/8″ shank and large end, 20 mm / 3/4″ flutes, R0.25 / 0.01″ at 3.6°. Name suggestion "Tapered ball R0.25 3.6°".
 - **Q153 hint** at Flute length (severity `info`, never blocks Save) when the cone reaches the large end beyond 1.5 × or before ½ × the flute length: "The cone reaches the large end at 42.8 mm, the flutes end at 20 mm: is 1.8° the angle per side?".
 - **Tool drawing:** shank, cone (drawn about 9° per side) and ball tip; DC below, DCN across the ball, TA an arc between a dashed axis-parallel line and the flank, LCF from the cone's top. The legend names DC "Large end diameter" and DCN "Tip diameter (ball)".
-- **Item list:** the Angle column shows "3.6°/side" (sorted by the included angle).
+- **Item list:** the angle is in the suggested name (the Angle column went with DF1529).
 
 #### Clones
 

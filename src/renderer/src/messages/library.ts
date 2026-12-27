@@ -899,8 +899,7 @@ export const libraryMessages = {
       type: 'Type',
       name: 'Name',
       diameter: 'Ø',
-      angle: 'Angle',
-      cornerRadius: 'Corner R',
+      shankDiameter: 'Shank Ø',
       flutes: 'Flutes',
       fluteLength: 'Flute length',
       presets: 'Presets',
@@ -917,12 +916,17 @@ export const libraryMessages = {
     sortBy: (label: string, full?: string) =>
       full === undefined || full === label ? `Sort by ${label}` : `${label}, sort by ${full}`,
     /** Header tooltips where the header is short (DF48). */
-    columnTips: { cornerRadius: 'Corner radius (RE)', diameter: 'Diameter (DC)' } as Record<
+    columnTips: { shankDiameter: 'Shank diameter (DMM)', diameter: 'Diameter (DC)' } as Record<
       string,
       string
     >,
     allTypes: 'All types',
     typeFilter: 'Tool type',
+    /** DF1529: the list's grouping (docs/conventions/ui-library-window.md#grouping). */
+    groupBy: 'Group by',
+    groupings: { none: 'None', type: 'Type', shankDiameter: 'Shank diameter' },
+    shankGroup: (texts: readonly string[]) => `Shank ${texts.join(' · ')}`,
+    noShankGroup: 'Shank not entered',
     duplicate: 'Duplicate',
     /** Stock variants (DF13, ui-library-window.md#stock-variants-df13). */
     newVariant: 'New variant',
@@ -1106,8 +1110,6 @@ export const libraryMessages = {
     /** Q153: the cone does not fit the flutes, the usual sign of an included angle typed per side. */
     coneMismatch: (h: string, lcf: string, deg: string) =>
       `The cone reaches the large end at ${h}, the flutes end at ${lcf}: is ${deg}° the angle per side?`,
-    /** The item list's Angle cell of a tapered ball end mill: "3.6°/side". */
-    perSide: (deg: string) => `${deg}°/side`,
     toolMaterial: 'Tool material',
     materials: { carbide: 'Carbide', hss: 'HSS', other: 'Other' } satisfies Record<
       ToolMaterial,

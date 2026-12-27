@@ -338,6 +338,7 @@ describe('AppShell', () => {
         panelSizes: {},
         defaultAnchor: { u: 'centre', v: 'centre' },
         libraryUnits: 'mm',
+        libraryGroups: {},
         snapGrid: { mm: 1, inch: 1 / 16 },
         autoApplyDelay: 10,
         sidePanels: {},

@@ -18,6 +18,7 @@ const SETTING_NAMES: Record<keyof AppSettings, string> = {
   panelSizes: 'panel sizes',
   defaultAnchor: 'default anchor',
   libraryUnits: 'library units',
+  libraryGroups: 'library grouping',
   snapGrid: 'snap grid',
   autoApplyDelay: 'auto-apply',
   sidePanels: 'side panels',
