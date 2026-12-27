@@ -10,6 +10,7 @@ import { None, Some, type AppResult, type Option } from '../../../shared/result'
 import { contourElements } from '../../geometry/contour'
 import {
   arc,
+  chainBounds,
   line,
   regionLoops,
   type Bounds2,
@@ -51,7 +52,7 @@ import {
 } from '../operation'
 import { isInlinePath } from '../operation'
 import { inlineBounds } from '../line-inline'
-import { placeShape } from '../placement'
+import { placedEngraving, placeShape } from '../placement'
 import type { UserPlane } from '../plane'
 import type { Reliefs } from '../reliefs'
 import type { ShapeDTO } from '../shape.dto'
@@ -103,7 +104,7 @@ export function faceSizeOf(stock: Stock, on: string, ops: readonly Operation[]):
 }
 
 /** The operations a reference names: the operation, or a feature's (a Clones' source with it). */
-function referenced(id: string, ops: readonly Operation[]): Operation[] {
+export function referenced(id: string, ops: readonly Operation[]): Operation[] {
   const own = ops.filter((o) => o.id === id || ownerOf(o) === id)
   // a Clones' instances are `<n>_<source id>`: its source operations come with it
   const roles = new Set(
@@ -167,6 +168,20 @@ function shapeBounds(s: Shape, shapes: Part['shapes'], port: Region2dPort | unde
     return box(shapeCentre(s), s.diameter.canonical / 2, s.diameter.canonical / 2)
   if (!isGeneralShape(s) && s.kind === 'rectangle')
     return box(shapeCentre(s), s.length.canonical / 2, s.width.canonical / 2)
+  // an engraved pattern's lines stand in the face frame: its placement's centre is not theirs
+  const rec = s.kind === 'named' ? shapes?.get(s.shapeId)?.engraving : undefined
+  if (rec !== undefined && s.kind === 'named') {
+    const b = placedEngraving(port, s, rec, shapes).map((lines) =>
+      chainBounds(
+        lines.flatMap((l) => {
+          const o = shapeOutline(l.shape)
+          const loops = o.kind === 'region' ? regionLoops(o.region) : [o.path]
+          return loops.flatMap((c) => c.elements)
+        }),
+      ),
+    )
+    if (b.isOk() && b.unwrap() !== undefined) return b.unwrap()!
+  }
   const placed = port === undefined ? undefined : placeShape(port, s, shapes)
   if (placed?.isOk()) {
     const { centre, size } = placed.unwrap()
@@ -179,7 +194,8 @@ function shapeBounds(s: Shape, shapes: Part['shapes'], port: Region2dPort | unde
  * An operation's footprint bounds (features.md § Checks and DFM; a Line's groove width left out,
  * it grows every path alike): a drilling's circle, a pocket's or inside profile's shape, an `on`
  * profile's grown by half the slot width, an outside one's by the slot width, a chamfer's edge
- * grown by its width; none for a facing.
+ * grown by its width, a mark's or a finish's shape (a finish of a whole floor: the pocket's); none
+ * for a facing or a finish of a whole face.
  */
 function footprintBoundsOf(
   op: Operation,
@@ -215,6 +231,13 @@ function footprintBoundsOf(
       return union(
         op.paths.map((p) => (isInlinePath(p) ? inlineBounds(p) : shapeBounds(p, shapes, port))),
       )
+    case 'mark':
+      return shapeBounds(op.shape, shapes, port)
+    case 'surfaceFinish': {
+      if (op.shape !== undefined) return shapeBounds(op.shape, shapes, port)
+      const floor = ops.find((o) => op.on === `${o.id}.floor`)
+      return floor === undefined ? undefined : footprintBoundsOf(floor, ops, shapes, port)
+    }
   }
 }
 

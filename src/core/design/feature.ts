@@ -219,6 +219,16 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
    * caches then key on every operation record. Absent = false.
    */
   readsAfter?(feature: F): boolean
+  /**
+   * The `role:kind`s a stored block may hold instead of the expansion's, some of them, in this
+   * order: which copies a Clones leaves out on a mirror line depends on how a centre is read, so
+   * another version's block is no corruption. Its places are judged apart
+   * (clones-mirror.md § Copies placed by an earlier version). Absent or undefined = none.
+   */
+  otherRoles?(
+    feature: F,
+    ctx: Pick<ExpansionContext, 'before' | 'shapes'>,
+  ): readonly string[] | undefined
   arrange?(
     feature: F,
     ops: readonly Operation[],
@@ -705,6 +715,14 @@ function expansionOf(
 /** Ends the role of an operation an older version did not write (`ExpandedOperation.mayLack`). */
 const MAY_LACK = '?'
 
+/** Whether `list` is `all` with some left out. */
+function inOrder(list: readonly string[], all: readonly string[] | undefined): boolean {
+  if (all === undefined) return false
+  let i = 0
+  for (const x of all) if (x === list[i]) i++
+  return i === list.length
+}
+
 const sameKey = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
@@ -860,7 +878,13 @@ export function checkFeatures(
       const role = r.slice(0, -MAY_LACK.length)
       return have.includes(role) ? [role] : []
     })
-    if (want.join(',') !== have.join(','))
+    if (
+      want.join(',') !== have.join(',') &&
+      !inOrder(
+        have,
+        spec.otherRoles?.(feature, { before: ops.slice(0, at), shapes: dto.shapes ?? [] }),
+      )
+    )
       return malformed(
         `the operations of ${feature.id} differ from its expansion`,
         ['features'],

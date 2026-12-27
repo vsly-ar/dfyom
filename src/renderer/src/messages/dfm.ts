@@ -362,6 +362,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `${num(p['count'])} clones lie outside the stock (${numbers(p)}): skip them or shorten a row.`,
   'dfm.cloneDuplicate': (p) =>
     `${num(p['count'])} positions sit on an earlier instance and are left out (${numbers(p)}).`,
+  'dfm.cloneMisplaced': (p) =>
+    p['count'] === 1
+      ? `Mirrored copy ${numbers(p)} is not where these rows put it: an earlier version read the mirror line wrong. Place it again.`
+      : `${num(p['count'])} mirrored copies are not where these rows put them (${numbers(p)}): an earlier version read the mirror line wrong. Place them again.`,
   'dfm.cloneOverlap': (p) => `Instances ${numbers(p)} overlap.`,
   // FR5 (features.md § Outlines side by side): `by` names the other outline
   'dfm.slotIntoOutline': (p, _L, name) =>
@@ -822,6 +826,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',
   'dfm.cloneDuplicate': 'Duplicate positions',
+  'dfm.cloneMisplaced': 'Copies in the wrong place',
   'dfm.cloneOverlap': 'Instances overlap',
   'dfm.clonesHeavy': 'Many cloned operations',
   'dfm.slotIntoOutline': 'Slot cuts into another part',

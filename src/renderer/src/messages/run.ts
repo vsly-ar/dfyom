@@ -2937,6 +2937,11 @@ export const runMessages = {
     notComparedHint:
       'Whether the program cuts into the part is not known. Tick it only after a look in Simulation; it counts for this start.',
     notComparedGate: 'Not compared with the design: tick Continue anyway',
+    /** Rule `misplacedCopies`: copies an earlier version mirrored about another line. */
+    misplacedCopies: 'Copies in the wrong place',
+    misplacedCopiesHint:
+      'Mirrored copies in this plan are not where the design puts them. Tick it only if that is fine for this piece; it counts for this start.',
+    misplacedCopiesGate: 'Copies in the wrong place: tick Continue anyway',
     /** DF702: the changed stock's own list, above the facts. */
     stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */

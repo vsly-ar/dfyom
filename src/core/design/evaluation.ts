@@ -28,6 +28,7 @@ import { planGeometryInput, unknownPlan } from '../plan/plan'
 import { hashJson } from '../plan/snapshot'
 import type { ProjectDoc } from '../project/document'
 import { geometryEvaluate } from '../workers/tasks'
+import { misplacedWarnings } from './clones/misplaced'
 import { failedAt } from './failed-at'
 import { loadEnabledPart, partGeometryInput, unknownPart } from './load'
 import { PartIdSchema } from './part.dto'
@@ -817,6 +818,10 @@ export const partEvaluate = defineCommand({
         data: { partId: args.partId, ...(id === undefined ? {} : { operation: id }) },
       })
     }
-    return Ok(warningsWithEvaluation(doc, args.partId, parameter.unwrap(), state.unwrap()))
+    const own = [
+      ...parameter.unwrap(),
+      ...misplacedWarnings(doc, args.partId, ctx.services.region2d),
+    ]
+    return Ok(warningsWithEvaluation(doc, args.partId, own, state.unwrap()))
   },
 })

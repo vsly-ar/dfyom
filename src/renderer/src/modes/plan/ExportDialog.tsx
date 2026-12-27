@@ -317,12 +317,19 @@ function Overcuts({
     code: 'plan.overcut',
     severity: 'error',
     message: i.message,
-    // a check that could not be made is the setup's (DF1482)
-    ...(i.rule === 'failed' ? {} : { planOperationId: String(i.path[0]) }),
+    // a check that could not be made is the setup's (DF1482), and so are misplaced copies
+    ...(i.rule === 'failed' || i.rule === 'misplacedCopies'
+      ? {}
+      : { planOperationId: String(i.path[0]) }),
     rule: i.rule,
     params: (i.params ?? {}) as PlanWarning['params'],
   }))
-  const title = found.every((w) => w.rule === 'failed') ? m.notCompared : m.overcut
+  const only = (rule: string) => found.every((w) => w.rule === rule)
+  const title = only('failed')
+    ? m.notCompared
+    : only('misplacedCopies')
+      ? m.misplacedCopies
+      : m.overcut
   return (
     <section className={styles['exportUncut']} role="alert" aria-label={title}>
       <WarningList

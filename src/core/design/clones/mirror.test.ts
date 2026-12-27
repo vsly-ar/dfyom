@@ -749,3 +749,62 @@ describe('DF1206: a mirror row without a reference is about the part’s centre'
     },
   )
 })
+
+describe('the centre of a mark and of a finish', () => {
+  // an L about its lower left corner at (12, 14): its box is 20 × 12, its centre (22, 20)
+  const placed = {
+    shape: { kind: 'named', shapeId: 'shape1', center: ['12', '14'] },
+    anchor: { u: 'min', v: 'min' },
+  }
+  const twin = async (s: DesignSetup, source: string, row: object) => {
+    const r = (await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: [source] },
+      rows: [{ kind: 'mirror', flip: 'u', ...row }],
+    })) as { operationIds: string[] }
+    return centre(s, r.operationIds[0]!)
+  }
+
+  it('a mirror line about a mark or a finish goes through it, not through the part', async () => {
+    const s = await setup()
+    await withL(s)
+    const pocket = async (v: string) =>
+      (
+        (await s.run('design.pocket.add', {
+          partId: s.partId,
+          shape: { kind: 'circle', center: ['40', v], diameter: '6' },
+          depth: '2',
+        })) as { operationId: string }
+      ).operationId
+    const mark = (await s.run('design.mark.add', { partId: s.partId, ...placed })) as {
+      operationId: string
+    }
+    expect(await twin(s, await pocket('15'), { about: mark.operationId })).toEqual([4, 15])
+    const finish = (await s.run('design.surfaceFinish.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['24', '45'], diameter: '10' },
+    })) as { operationId: string }
+    expect(await twin(s, await pocket('45'), { about: finish.operationId })).toEqual([8, 45])
+    // a finish of a whole pocket floor has the pocket's centre
+    const under = (await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['70', '30'], diameter: '16' },
+      depth: '3',
+    })) as { operationId: string }
+    const floor = (await s.run('design.surfaceFinish.add', {
+      partId: s.partId,
+      on: `${under.operationId}.floor`,
+    })) as { operationId: string }
+    expect(await twin(s, await pocket('30'), { about: floor.operationId })).toEqual([100, 30])
+  })
+
+  it('a mark mirrored by place only moves by the centre of its box', async () => {
+    const s = await setup()
+    await withL(s)
+    const mark = (await s.run('design.mark.add', { partId: s.partId, ...placed })) as {
+      operationId: string
+    }
+    // the centre 22 goes to 78, so the corner goes from 12 to 68
+    expect(await twin(s, mark.operationId, { at: '50', keep: true })).toEqual([68, 14])
+  })
+})
