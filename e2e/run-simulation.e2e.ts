@@ -491,8 +491,24 @@ for (const look of [
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Simulate' }).click()
     await expect(machine.getByText('Simulation · 10×')).toBeVisible()
-    await navigator.getByRole('button', { name: 'Home' }).click()
+    // alpha UXR7: homing is next: Home in view, not under the pinned Jog section
+    const home = navigator.getByRole('button', { name: 'Home', exact: true })
+    const jog = navigator.getByRole('region', { name: 'Jog' })
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(size)
+      await expect(jog).not.toHaveAttribute('data-pinned')
+      await expect(home).toBeInViewport({ ratio: 1 })
+      await shot(page, `uxr7-home-${look.name}-${size.width}`)
+    }
+    // a click where Home is reaches it (Playwright refuses a covered button only by scrolling)
+    const at = (await home.boundingBox())!
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
     await expect(machine.getByText('Idle')).toBeVisible()
+    // homed: the pad jogs, so it is pinned again
+    await expect(jog).toHaveAttribute('data-pinned')
 
     // Start run: refused (G54 is not on the stock), the refusal offers Zero at stock corner
     await inspector.getByRole('button', { name: 'Start run' }).click()

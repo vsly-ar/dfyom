@@ -12,7 +12,7 @@ import { UiProvider } from '../../ui'
 import { HOLD_DELAY_MS } from './jog-press'
 import { JogPad, type JogControls } from './JogPad'
 import { hiddenEdges, keepInView } from './JogStepPicker'
-import { jogHotkeysActive, useJogHotkeyListener } from './useJogHotkeys'
+import { jogHotkeysActive, jogPinned, useJogHotkeyListener } from './useJogHotkeys'
 
 function controls(patch: Partial<JogControls> = {}): JogControls & { log: string[] } {
   const log: string[] = []
@@ -542,6 +542,13 @@ describe('jog hotkeys', () => {
       homed: true,
       ...patch,
     })
+    // alpha UXR7: the pad is pinned only where it can jog, never over Home or Unlock
+    expect(jogPinned(closedStatus())).toBe(false)
+    expect(jogPinned(open({ state: 'Alarm', homed: false }))).toBe(false)
+    expect(jogPinned(open({ state: 'Idle', homed: false }))).toBe(false)
+    expect(jogPinned(open({ state: 'Alarm' }))).toBe(false)
+    expect(jogPinned(open({ state: 'Idle' }))).toBe(true)
+    expect(jogPinned(open({ state: 'Jog' }))).toBe(true)
     expect(jogHotkeysActive(closedStatus(), 'game')).toBe(false)
     expect(jogHotkeysActive(open({ state: 'Idle' }), 'game')).toBe(true)
     expect(jogHotkeysActive(open({ state: 'Jog' }), 'game')).toBe(true)
@@ -566,6 +573,8 @@ describe('jog hotkeys', () => {
     expect(jogHotkeysActive(atPhase('programPause', 'Hold:0'), 'game')).toBe(false)
     expect(jogHotkeysActive(atPhase('programPause', 'Idle'), 'game')).toBe(false)
     expect(jogHotkeysActive(atPhase('streaming', 'Run'), 'game')).toBe(false)
+    expect(jogPinned(atPhase('toolChange', 'Idle'))).toBe(true)
+    expect(jogPinned(atPhase('streaming', 'Run'))).toBe(false)
   })
 })
 

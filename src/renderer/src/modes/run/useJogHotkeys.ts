@@ -85,6 +85,15 @@ export function jobAllowsJog(status: RunStatus): boolean {
 }
 
 /**
+ * Whether the navigator pins the Jog section to its bottom edge (alpha UXR7): while jogging is
+ * what comes next. Before homing, in an alarm and while a job runs the pad is disabled, and
+ * pinned it covered Home, Unlock and the Time scale.
+ * Doc: docs/modes/run-layout.md
+ */
+export const jogPinned = (s: RunStatus): boolean =>
+  isConnected(s) && s.homed && !s.state.startsWith('Alarm') && jobAllowsJog(s)
+
+/**
  * Whether jog hotkeys may jog now: connected, no run job or at a tool-change wait (DF612), the jog
  * gate open (Idle or Jog, as the jog pads).
  */
