@@ -119,6 +119,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1544](backlog/design.md#df1544) · S3 · Design · later · Designing 20 parts with copies on one stock is slow
 
+- [DF1554](backlog/design.md#df1554) · S4 · Design · later · Features near the hinge of a plane are refused though they fit
+
+- [DF1555](backlog/design.md#df1555) · S4 · Design · later · Clones mirrored about another Clones follow it one command late
+
+- [DF1556](backlog/design.md#df1556) · S4 · Design · later · Carry a facing of an area over to the pieces of a split
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -194,6 +200,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1545](backlog/plan.md#df1545) · S3 · Plan · alpha 4 · Say which plan settings a rebuild dropped
 
 - [DF1546](backlog/plan.md#df1546) · S3 · Plan · later · The first selection of a drilling after opening takes 1.1 s at 41 copies
+
+- [DF1553](backlog/plan.md#df1553) · S3 · Plan · later · A layer joint past the block is refused at export as a travel collision
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -350,6 +358,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1517](backlog/run.md#df1517) · S2 · Run · later · A held jog goes on when the app's main process dies
 
 - [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
+
+- [DF1552](backlog/run.md#df1552) · S1 · Run · alpha 5 · A long surface name loses the Z0 height at a tool change
+
+- [DF1557](backlog/run.md#df1557) · S1 · Run · alpha 5 · Air pass of an exported file can lower a tool into the stock
+
+- [DF1558](backlog/run.md#df1558) · S1 · Run · alpha 5 · After a reconnect Z0 on a lower surface counts as the stock top
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
