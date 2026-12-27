@@ -38,7 +38,7 @@ import type {
   LoadedFeature,
   SpanGeometry,
 } from '../feature'
-import type { FeatureDTO } from '../feature.dto'
+import { FeatureDtoSchema, type FeatureDTO } from '../feature.dto'
 import { NAME_MAX } from '../../library/item'
 import {
   quantityParams,
@@ -424,7 +424,8 @@ export const ClonesSourceSchema = z.union([
     .strict(),
 ])
 
-const ClonesDtoSchema = z.looseObject({
+const ClonesDtoSchema = FeatureDtoSchema.extend({
+  kind: z.literal('clones'),
   source: ClonesSourceSchema,
   rows: z.array(z.discriminatedUnion('kind', rowSchemas(QuantityDtoSchema))).max(CLONE_ROWS_MAX),
 })
@@ -1472,6 +1473,7 @@ export const clonesKindSpec: FeatureKindSpec<Clones> = {
   idPrefix: 'clones',
   label: 'Clones',
   readOnly: true,
+  schema: ClonesDtoSchema,
   fromDTO: clonesFromDTO,
   toDTO: clonesToDTO,
   invariants: (c) => rowIssues(c.rows),

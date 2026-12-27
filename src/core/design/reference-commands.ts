@@ -128,7 +128,7 @@ import {
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
-import type { ImportSource } from './import-source.dto'
+import type { ImportSource, ReferenceReadOptions } from './import-source.dto'
 import { lengthText, recogniseOperations } from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
@@ -663,12 +663,12 @@ type LinkedImport = (Imported | PreparedStep) & {
 
 /** A reference's link (IM5): the file, its fingerprint, the body, the options repeated. */
 function referenceSource(
-  args: ImportArgs & { readonly sourceUnit?: string | undefined },
+  args: ImportArgs & { readonly sourceUnit?: 'mm' | 'inch' | undefined },
   prepared: LinkedImport,
   body: string | undefined,
 ): ImportSource {
   const sha256 = prepared.kind === 'stl' ? prepared.asset.sha256 : prepared.step.sha256
-  const options = {
+  const options: ReferenceReadOptions = {
     ...(args.sourceUnit === undefined ? {} : { sourceUnit: args.sourceUnit }),
     ...(args.orientation === undefined ? {} : { orientation: args.orientation }),
     ...(args.turnZ === undefined ? {} : { turnZ: args.turnZ }),

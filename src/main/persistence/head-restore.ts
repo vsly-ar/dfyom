@@ -4,8 +4,8 @@
 // counts as empty (alpha EX12); one that cannot be read refuses the next save, and so the switch.
 // Doc: docs/modes/run-laser.md#the-restore · contract: src/core/run/laser-switch.ts
 import { join } from 'node:path'
+import { readKnown } from '../../shared/known'
 import type { Logger } from '../../shared/logging'
-import { parseWith } from '../../shared/parse'
 import type { DamageNotice } from '../../shared/preload-api'
 import { Err, Ok, fail, tryCatch, type AppResult } from '../../shared/result'
 import {
@@ -44,14 +44,18 @@ export function createHeadRestoreStore(o: {
       () => JSON.parse(text) as unknown,
       'input.malformed',
       'not JSON',
-    ).andThen((raw) => parseWith(HeadRestoreFileSchema, raw, 'loadHeadRestore'))
+    ).andThen((raw) => readKnown(HeadRestoreFileSchema, raw, 'loadHeadRestore'))
     if (parsed.isOk()) return Ok(parsed.unwrap().records)
     o.log.warn(
       { file, err: parsed.unwrapErr().toJSON() },
       'head settings records invalid; moved aside',
     )
     const path = await moveDamagedAside(fs, file, bytes, o.log)
-    o.onDamage?.({ kind: 'headSettings', ...(path === undefined ? {} : { file: path }) })
+    o.onDamage?.({
+      kind: 'headSettings',
+      ...(path === undefined ? {} : { file: path }),
+      ...(parsed.unwrapErr().code === 'persist.newer' ? { newer: true } : {}),
+    })
     return Ok([])
   }
   const write = (records: readonly HeadRecord[]) =>

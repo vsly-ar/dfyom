@@ -15,7 +15,7 @@ import { PointArg, Src } from './commands'
 import { designSetup, testStock, type DesignSetup } from './design.fixture'
 import type { FeatureBase } from './feature'
 import { featureKindCommands, type FeatureCommandSpec } from './feature-commands'
-import type { FeatureDTO } from './feature.dto'
+import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import { fieldContext, type Point } from './operation'
 import { followEdges } from './surfaces'
 import { loadPart } from './load'
@@ -597,6 +597,7 @@ const sinkSpec: FeatureCommandSpec<typeof sinkParams, Sink> = {
   label: 'Sink',
   params: sinkParams,
   required: ['center', 'diameter', 'sinkDiameter'],
+  schema: FeatureDtoSchema,
   build: (a, prev, { f, id, name, on }) => ({
     kind: 'sink',
     id,

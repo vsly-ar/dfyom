@@ -52,8 +52,8 @@ async function described(
 
 /**
  * Folders with `dirty: true` that no live instance holds, last changed first; one whose instance is
- * dead but whose lock is not stale yet is listed with `lockedForMs`. Unreadable folders are logged
- * and skipped.
+ * dead but whose lock is not stale yet is listed with `lockedForMs`. Unreadable folders and those
+ * with content of a newer version are logged and skipped.
  */
 export async function scanRecoverable(o: ScanOptions): AsyncAppResult<RecoverableListing[]> {
   const root = projectsRoot(o.appData)
@@ -81,6 +81,14 @@ export async function scanRecoverable(o: ScanOptions): AsyncAppResult<Recoverabl
     if (lock.isErr()) continue
     const l = lock.unwrap()
     if (l.state === 'live' && l.freeInMs === undefined) continue
+    const known = await refuseNewerWork(o.fs, paths)
+    if (known.isErr()) {
+      o.log.warn(
+        { key, err: known.unwrapErr().toJSON() },
+        'unsaved changes of a newer version kept',
+      )
+      continue
+    }
     found.push({
       key,
       projectId: s.projectId,
@@ -93,6 +101,17 @@ export async function scanRecoverable(o: ScanOptions): AsyncAppResult<Recoverabl
   }
   // newest first; ISO times sort as text, an unknown one goes last
   return Ok(found.sort((a, b) => (b.changedAt ?? '').localeCompare(a.changedAt ?? '')))
+}
+
+/**
+ * `persist.newer` when `work/` holds content this app does not know: neither restored nor
+ * discarded (docs/architecture/file-versions.md). Anything else wrong with it is no news here.
+ */
+export async function refuseNewerWork(fs: PersistFs, paths: ProjectPaths): AsyncAppResult<void> {
+  const work = await loadWork(fs, paths)
+  return work.isErr() && work.unwrapErr().code === 'persist.newer'
+    ? Err(work.unwrapErr())
+    : Ok(undefined)
 }
 
 /** `work/` through the load pipeline (the schema version was checked on `state.json`). */

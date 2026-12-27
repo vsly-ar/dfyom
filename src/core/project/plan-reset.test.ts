@@ -100,7 +100,7 @@ describe('scoped plan reset', () => {
 
   it('a project that doesn’t load stays project.incompatible (the whole-file reset)', async () => {
     const { files } = await project()
-    files.set('project.json', JSON.stringify({ name: 'P', unitSystem: 'furlong' }))
+    files.set('project.json', JSON.stringify({ name: 'P', unitSystem: 5 }))
     const e = expectErrCode(
       loadProjectFiles(files, undefined, { resetPlans: true }),
       'input.malformed',

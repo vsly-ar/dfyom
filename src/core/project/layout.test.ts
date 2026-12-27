@@ -147,14 +147,14 @@ describe('loadProjectFiles (load pipeline)', () => {
   it('rejects malformed JSON, a malformed document, unknown files and a missing project.json', () => {
     expectErrCode(loadProjectFiles(new Map([['project.json', '{']])), 'input.malformed')
     expectErrCode(
-      loadProjectFiles(new Map([['project.json', '{"name":"A","unitSystem":"cm"}']])),
+      loadProjectFiles(new Map([['project.json', '{"name":"A","unitSystem":5}']])),
       'input.malformed',
     )
     expectErrCode(
       loadProjectFiles(
         new Map([
           ['project.json', '{"name":"A","unitSystem":"mm"}'],
-          ['extra.json', '{}'],
+          ['../extra.json', '{}'],
         ]),
       ),
       'input.malformed',

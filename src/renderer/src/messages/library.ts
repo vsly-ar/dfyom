@@ -886,6 +886,10 @@ export const libraryMessages = {
     /** RL10: the unreadable row's (i) beside its "Does not load" chip, named "About {file}". */
     unreadableHint: (message: string) =>
       `This file does not load, so it cannot be edited: ${message} The app never changes or deletes it.`,
+    /** alpha A1: an item file of a newer app (docs/architecture/file-versions.md). */
+    newer: 'Newer DFYOM',
+    newerHint:
+      'This item was made by a newer version of DFYOM. Edit or delete it there; nothing in it was changed.',
     newRow: (kind: LibraryTabKind) => `New ${kindWord[kind]}`,
     count: (kind: LibraryTabKind, n: number) =>
       kind === 'stock'

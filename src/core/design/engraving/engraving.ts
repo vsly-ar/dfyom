@@ -720,6 +720,7 @@ export const engravingSpec: FeatureKindSpec<Engraving> = {
   kind: 'engraving',
   idPrefix: 'engraving',
   label: 'Engraved pattern',
+  schema: EngravingDtoSchema,
   fromDTO: engravingFromDTO,
   toDTO: engravingToDTO,
   invariants: engravingInvariants,

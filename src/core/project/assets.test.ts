@@ -72,6 +72,8 @@ describe('manifest with assets', () => {
     expectOk(parseManifest(manifest(P, H)))
     const e = expectErrCode(parseManifest(manifest(P, 'c'.repeat(64))), 'input.malformed')
     expect(e.message).toMatch(/asset hash/)
-    expectErrCode(parseManifest(manifest('assets/notes.txt', H)), 'input.malformed')
+    // a kind of asset this version does not know
+    expectErrCode(parseManifest(manifest('assets/notes.txt', H)), 'persist.newer')
+    expectErrCode(parseManifest(manifest('assets/../notes.txt', H)), 'input.malformed')
   })
 })

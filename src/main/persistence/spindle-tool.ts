@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { readKnown } from '../../shared/known'
 import type { Logger } from '../../shared/logging'
 import { parseWith } from '../../shared/parse'
 import { tryCatch } from '../../shared/result'
@@ -44,7 +45,8 @@ export interface SpindleToolStore extends SpindleToolPort {
   flush(): Promise<void>
 }
 
-async function load(file: string, log: Logger, fs: PersistFs) {
+/** `other`: another copy's record, read for its `use` only; that copy may be newer. */
+async function load(file: string, log: Logger, fs: PersistFs, other = false) {
   let text: string
   try {
     text = new TextDecoder().decode(await fs.readFile(file))
@@ -53,7 +55,7 @@ async function load(file: string, log: Logger, fs: PersistFs) {
     return undefined
   }
   const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'not JSON').andThen(
-    (raw) => parseWith(StoredSchema, raw, 'loadSpindleTool'),
+    (raw) => (other ? parseWith : readKnown)(StoredSchema, raw, 'loadSpindleTool'),
   )
   if (parsed.isOk()) return parsed.unwrap()
   log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'spindle tool record invalid; not used')
@@ -93,7 +95,7 @@ export async function openSpindleToolStore(o: {
         return undefined
       }
       // none, or one without an id: a version that does not say when it uses a machine
-      const use = (await load(join(folder, SPINDLE_TOOL_FILE), o.log, fs))?.use
+      const use = (await load(join(folder, SPINDLE_TOOL_FILE), o.log, fs, true))?.use
       if (use === undefined) return undefined
       uses[name] = use
     }

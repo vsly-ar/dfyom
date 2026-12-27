@@ -374,10 +374,13 @@ export const shellMessages = {
         return n.dropped === 'all'
           ? 'All are back to their defaults, the measurements of your machines included.'
           : `Lost: ${n.dropped.map((d) => droppedSetting(d)).join(', ')}. The rest is unchanged.`
-      if (n.kind === 'run') return 'It cannot be continued from where it stopped.'
-      return n.kind === 'softLimits'
-        ? 'A work area calibration may have left $20 and $21 off. Check them before you run.'
-        : 'A laser run may have left $30, $31 and $32 changed. Check them before you run.'
+      const effect =
+        n.kind === 'run'
+          ? 'It cannot be continued from where it stopped.'
+          : n.kind === 'softLimits'
+            ? 'A work area calibration may have left $20 and $21 off. Check them before you run.'
+            : 'A laser run may have left $30, $31 and $32 changed. Check them before you run.'
+      return n.newer === true ? `Written by a newer DFYOM. ${effect}` : effect
     },
     kept: (name: string) => `Kept as ${name}`,
     notKept: 'A copy could not be kept',

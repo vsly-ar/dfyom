@@ -27,4 +27,9 @@ it('moves an unreadable record aside: the machine may still have its soft limits
   expect(await testFs.stat(file)).toBeUndefined()
   expect(told).toMatchObject([{ kind: 'softLimits' }])
   expect(await readFile(told[0]!.file!, 'utf8')).toBe('{ half')
+  // content of a newer version: kept the same way, and said as such
+  await writeFile(file, '{"later":1}')
+  expect(await store.load()).toBeUndefined()
+  expect(told[1]).toMatchObject({ kind: 'softLimits', newer: true })
+  expect(await readFile(told[1]!.file!, 'utf8')).toBe('{"later":1}')
 })

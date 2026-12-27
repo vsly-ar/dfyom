@@ -810,6 +810,7 @@ export const jointSpec: FeatureKindSpec<Joint> = {
   kind: 'joint',
   idPrefix: 'joint',
   label: 'Layer joint',
+  schema: JointDtoSchema,
   fromDTO: jointFromDTO,
   toDTO: jointToDTO,
   invariants: jointInvariants,

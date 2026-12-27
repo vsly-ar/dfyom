@@ -434,6 +434,7 @@ export const textSpec: FeatureKindSpec<Text> = {
   kind: 'text',
   idPrefix: 'text',
   label: 'Text',
+  schema: TextDtoSchema,
   fromDTO: textFromDTO,
   toDTO: textToDTO,
   invariants: textInvariants,

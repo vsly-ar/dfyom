@@ -5,8 +5,8 @@
 // An unreadable record is moved aside and told: the machine may still have them off (alpha EX12).
 // Doc: docs/modes/run.md#work-area-calibration-df221 · contract: src/core/run/work-area-seek.ts
 import { join } from 'node:path'
+import { readKnown } from '../../shared/known'
 import type { Logger } from '../../shared/logging'
-import { parseWith } from '../../shared/parse'
 import type { DamageNotice } from '../../shared/preload-api'
 import { tryCatch } from '../../shared/result'
 import { PendingRestoreSchema, type SettingsRestorePort } from '../../core/run/work-area-seek'
@@ -23,9 +23,13 @@ export function createSettingsRestoreStore(o: {
 }): SettingsRestorePort {
   const fs = o.fs ?? nodeFs
   const file = join(o.appData, SETTINGS_RESTORE_FILE)
-  const setAside = async (bytes: Uint8Array | undefined) => {
+  const setAside = async (bytes: Uint8Array | undefined, newer = false) => {
     const path = await moveDamagedAside(fs, file, bytes, o.log)
-    o.onDamage?.({ kind: 'softLimits', ...(path === undefined ? {} : { file: path }) })
+    o.onDamage?.({
+      kind: 'softLimits',
+      ...(path === undefined ? {} : { file: path }),
+      ...(newer ? { newer } : {}),
+    })
   }
   const clear = async () => {
     try {
@@ -51,13 +55,13 @@ export function createSettingsRestoreStore(o: {
         () => JSON.parse(text) as unknown,
         'input.malformed',
         'not JSON',
-      ).andThen((raw) => parseWith(PendingRestoreSchema, raw, 'loadSettingsRestore'))
+      ).andThen((raw) => readKnown(PendingRestoreSchema, raw, 'loadSettingsRestore'))
       if (parsed.isErr()) {
         o.log.warn(
           { file, err: parsed.unwrapErr().toJSON() },
           'settings restore record invalid; moved aside',
         )
-        await setAside(bytes)
+        await setAside(bytes, parsed.unwrapErr().code === 'persist.newer')
         return undefined
       }
       return parsed.unwrap()

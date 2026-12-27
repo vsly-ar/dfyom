@@ -4,9 +4,11 @@
  * Doc: docs/architecture/library.md#common-fields, #storage
  */
 import { z } from 'zod'
+import { readKnown } from '../../shared/known'
 import { construct, invariants } from '../../shared/model'
 import { parseWith } from '../../shared/parse'
 import { None, type AppResult, type Option } from '../../shared/result'
+import { dropRetired, RETIRED } from '../project/retired'
 import {
   ITEM_ID_PATTERN,
   ITEM_ID_RULE,
@@ -236,7 +238,17 @@ export class LibraryItem implements LibraryItemProps {
   }
 }
 
-/** Shape check + model of an untrusted stored item. */
+/**
+ * An item file: content this app does not know is `persist.newer`, never dropped
+ * (docs/architecture/file-versions.md).
+ */
+export function readLibraryItem(raw: unknown, where: string): AppResult<LibraryItem> {
+  return readKnown(LibraryItemDtoSchema, dropRetired(raw, RETIRED.library), where).andThen(
+    LibraryItem.fromDTO,
+  )
+}
+
+/** Shape check + model of an untrusted item that is no file (a reply). */
 export function parseLibraryItem(raw: unknown, where: string): AppResult<LibraryItem> {
   return parseWith(LibraryItemDtoSchema, raw, where).andThen(LibraryItem.fromDTO)
 }

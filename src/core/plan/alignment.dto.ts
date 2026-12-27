@@ -51,6 +51,7 @@ function oneOf<T extends string>(values: readonly T[], example: string) {
     .string()
     .refine((v): v is T => (values as readonly string[]).includes(v), {
       message: `one of ${values.join(', ')}`,
+      params: { oneOf: values }, // a value outside is a later version's (file-versions.md)
     })
     .describe(example)
 }

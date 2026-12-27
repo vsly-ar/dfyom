@@ -8,7 +8,7 @@
  */
 import { freeze } from 'immer'
 import { z } from 'zod'
-import { parseWith } from '../../shared/parse'
+import { readKnown } from '../../shared/known'
 import type { AppResult } from '../../shared/result'
 import { PartDtoSchema, WorkpieceDtoSchema } from '../design/part.dto'
 import { SnapshotDtoSchema } from '../library/snapshot'
@@ -91,7 +91,10 @@ export function newProjectDoc(init: Pick<ProjectDoc, 'name' | 'unitSystem'>): Pr
   )
 }
 
-/** Shape check of untrusted document data (files, IPC); result is deeply frozen. */
+/**
+ * Shape check of a file's document; content this app does not know is `persist.newer`
+ * (docs/architecture/file-versions.md). The result is deeply frozen.
+ */
 export function parseProjectDoc(raw: unknown, where: string): AppResult<ProjectDoc> {
-  return parseWith(ProjectDocSchema, raw, where).map((d) => freeze(d, true))
+  return readKnown(ProjectDocSchema, raw, where).map((d) => freeze(d, true))
 }

@@ -19,7 +19,7 @@ import type { ProjectDoc } from '../project/document'
 import type { Quantity } from '../quantity/quantity'
 import { withWarnings, writeOperationList } from './commands'
 import { groupKey, linkedSource, type LinkedSource } from './import-source'
-import type { ImportSource } from './import-source.dto'
+import { ReadOptionsSchema, type ImportSource } from './import-source.dto'
 import type { LoadedPart } from './load'
 import { mmSource } from './mesh-holes'
 import {
@@ -68,19 +68,6 @@ export const SourceDiffSchema = z.object({
   recentred: z.number().int().describe('Operation placements moved with their shape'),
 })
 export type SourceDiff = z.output<typeof SourceDiffSchema>
-
-/** The read options a record stores, checked before they are repeated. */
-const ReadOptionsSchema = z
-  .object({
-    unit: z.enum(['mm', 'in', 'px96', 'px72']).optional(),
-    split: z.enum(['element', 'layer', 'file', 'loop']).optional(),
-    joinTolerance: z.number().optional(),
-    fitPolylines: z.boolean().optional(),
-    keepCurves: z.boolean().optional(),
-    fitTolerance: z.number().optional(),
-    layers: z.array(z.string()).optional(),
-  })
-  .partial()
 
 const notLinked = (i: number, message: string, rule: string, where: string) =>
   fail('input.malformed', `update.shapeIds[${i}]: ${message}`, {

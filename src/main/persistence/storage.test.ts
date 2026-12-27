@@ -157,6 +157,50 @@ describe('open', () => {
   })
 })
 
+/** `bytes` with one more field in its project.json, listed as the manifest needs it. */
+function withLater(bytes: Uint8Array): Uint8Array {
+  const entries = unzipSync(bytes)
+  const read = (name: string) => JSON.parse(strFromU8(entries[name]!)) as Record<string, unknown>
+  const doc = strToU8(JSON.stringify({ ...read('project.json'), later: { any: 1 } }))
+  const manifest = read('manifest.json') as { files: { path: string }[] }
+  entries['project.json'] = doc
+  entries['manifest.json'] = strToU8(
+    JSON.stringify({
+      ...manifest,
+      files: manifest.files.map((f) =>
+        f.path === 'project.json' ? { path: f.path, size: doc.length, sha256: sha256(doc) } : f,
+      ),
+    }),
+  )
+  return zipSync(entries)
+}
+
+describe('content of a newer version (alpha stage 4, A1)', () => {
+  it('is never opened, reset or replaced, and the file stays byte for byte', async () => {
+    const newer = withLater(await projectFile())
+    await writeFile(file(), newer)
+    const s = storage()
+    for (const opts of [{}, { resetPlans: true }]) {
+      const e = expectErrCode(await s.open(file(), opts), 'persist.newer')
+      expect(e.issues.map((i) => i.path)).toEqual([['later']])
+    }
+    const other = expectOk(await s.create(v1))
+    const target = { target: file(), confirm: true }
+    expectErrCode(await other.session.save(other.doc, target), 'persist.newer')
+    expect(new Uint8Array(await readFile(file()))).toEqual(newer)
+  })
+
+  it('that another app wrote over the open file is not replaced', async () => {
+    const bytes = await projectFile()
+    const p = opened(expectOk(await storage().open(file())))
+    const newer = withLater(bytes)
+    await writeFile(file(), newer)
+    expectErrCode(await p.session.save(p.doc), 'persist.newer')
+    expectErrCode(await p.session.save(p.doc, { replaceChanged: true }), 'persist.newer')
+    expect(new Uint8Array(await readFile(file()))).toEqual(newer)
+  })
+})
+
 describe('one file, one folder and lock', () => {
   it('another spelling of the same file (symlinked folder) hits the same lock', async () => {
     await projectFile()
@@ -911,6 +955,22 @@ describe('crash recovery', () => {
     expect(await readFile(join(paths.work, 'project.json'), 'utf8')).toBe('{"name": 1}')
     // The lock was released again, so discarding is still possible.
     expectOk(await resolveRecovery(s, { key: 'project-x', action: 'discard', confirm: true }))
+  })
+
+  it('unsaved changes of a newer version are neither listed, restored nor discarded', async () => {
+    await crashWithChanges()
+    const work = join(projectPaths(appData(), 'project-x').work, 'project.json')
+    const text = JSON.stringify({ ...JSON.parse(await readFile(work, 'utf8')), later: 1 })
+    await writeFile(work, text)
+    const s = restarted()
+    expect(expectOk(await s.listRecoverable())).toEqual([])
+    expectErrCode(await s.open(file()), 'persist.newer')
+    for (const action of ['restore', 'discard'] as const)
+      expectErrCode(
+        await resolveRecovery(s, { key: 'project-x', action, confirm: true }),
+        'persist.newer',
+      )
+    expect(await readFile(work, 'utf8')).toBe(text)
   })
 
   it('a key that is not a project folder name never touches the disk (path traversal)', async () => {

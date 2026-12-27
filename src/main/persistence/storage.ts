@@ -14,7 +14,12 @@ import {
   type AssetRef,
 } from '../../core/project/assets'
 import type { ProjectDoc } from '../../core/project/document'
-import { docToFiles, PROJECT_SCHEMA_VERSION, type FileMap } from '../../core/project/layout'
+import {
+  docToFiles,
+  loadProjectFiles,
+  PROJECT_SCHEMA_VERSION,
+  type FileMap,
+} from '../../core/project/layout'
 import type {
   OpenedProject,
   OpenOutcome,
@@ -36,6 +41,7 @@ import {
   readArchive,
   type ArchiveAsset,
   type LoadedArchive,
+  type ReadArchive,
 } from './archive'
 import { assetFileIn, importAssetFile, removeUnreferencedAssets, storeAssetBytes } from './assets'
 import { canonicalPath, nodeFs, samePath, type PersistFs } from './fs'
@@ -49,7 +55,7 @@ import {
   type LockOwner,
 } from './lock'
 import { candidateKey, projectPaths, projectsRoot, type ProjectPaths } from './paths'
-import { loadWork, scanRecoverable } from './recovery'
+import { loadWork, refuseNewerWork, scanRecoverable } from './recovery'
 import { applyRetention } from './retention'
 import { addToHistory, writeVerifiedArchive } from './save'
 import { readState, unpack, WorkingFolder, type ProjectState } from './working-folder'
@@ -165,7 +171,10 @@ class MainProjectStorage implements ProjectStorage {
     if (lock.isErr())
       return Err(lock.unwrapErr().withContext(where, { file: path, key: paths.key }))
     if (state?.dirty === true) {
+      const known = await refuseNewerWork(this.fs, paths)
       await lock.unwrap().release()
+      if (known.isErr())
+        return Err(known.unwrapErr().withContext(where, { file: path, key: paths.key }))
       return Ok({ kind: 'recoverable', recoverable: recoverable(paths.key, state) })
     }
     const opened = await this.openArchive(paths, path, archive, lock.unwrap(), state)
@@ -356,6 +365,8 @@ class MainProjectStorage implements ProjectStorage {
       return opened
     }
 
+    const known = await refuseNewerWork(this.fs, paths)
+    if (known.isErr()) return abort(known.unwrapErr())
     // discard: check the project file first, so a broken file never costs the working folder.
     if (s.filePath === null) {
       const removed = await tryAsync(
@@ -437,6 +448,17 @@ function recoverable(key: string, s: ProjectState): RecoverableProject {
     workingRevision: s.workingRevision,
     savedRevision: s.savedRevision,
   }
+}
+
+/**
+ * A project file a save is about to replace: `persist.newer` also for content this app does not
+ * know, so such a file is never replaced; an older one's plans need not load.
+ */
+async function readOther(fs: PersistFs, file: string): AsyncAppResult<ReadArchive> {
+  const read = await readArchive(fs, file)
+  if (read.isErr()) return read
+  const doc = loadProjectFiles(read.unwrap().files)
+  return doc.isErr() && doc.unwrapErr().code === 'persist.newer' ? Err(doc.unwrapErr()) : read
 }
 
 /** The project file as a save finds it: `sha256` null when it is not there. */
@@ -672,7 +694,7 @@ class MainSession implements ProjectSession {
    * into `saves/` first). A newer DFYOM's file says so at once: replacing it is refused anyway.
    */
   private async changedOnDisk(file: string, seen: SeenFile): AsyncAppResult<never> {
-    const read = await readArchive(this.storage.deps.fs, file)
+    const read = await readOther(this.storage.deps.fs, file)
     if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     return changedError(file, seen, read.isOk())
   }
@@ -727,7 +749,7 @@ class MainSession implements ProjectSession {
         data: { target: file },
         issues: [{ path: ['confirm'], rule: 'confirmOverwrite', message: 'set confirm: true' }],
       })
-    const read = await readArchive(fs, file)
+    const read = await readOther(fs, file)
     // a newer version's project is one: said as such, and never replaced (EX2)
     if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     if (read.isErr())
@@ -749,7 +771,7 @@ class MainSession implements ProjectSession {
     const { fs } = this.storage.deps
     const exists = await tryAsync(() => fs.stat(file), 'persist.io', 'stat failed')
     if (exists.isErr() || exists.unwrap() === undefined) return exists.map(() => undefined)
-    const read = await readArchive(fs, file)
+    const read = await readOther(fs, file)
     if (read.isErr() && read.unwrapErr().code === 'persist.newer') return Err(read.unwrapErr())
     // A file that is not a valid archive is not ours to keep; the save still replaces it.
     if (read.isErr()) return Ok(undefined)

@@ -9,8 +9,8 @@
 // Doc: docs/modes/run-recovery.md#what-dfyom-keeps, #implementation-rc6 · contract: src/core/run/journal.ts
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { readKnown } from '../../shared/known'
 import type { Logger } from '../../shared/logging'
-import { parseWith } from '../../shared/parse'
 import type { DamageNotice } from '../../shared/preload-api'
 import { tryCatch } from '../../shared/result'
 import { prepareGcodeFile } from '../../core/run/gcode-file'
@@ -95,10 +95,14 @@ export async function loadRunJournal(
   onDamage?: (notice: DamageNotice) => void,
 ): Promise<RunJournal | undefined> {
   const file = join(appData, RUN_JOURNAL_FILE)
-  const setAside = async (bytes: Uint8Array | undefined) => {
+  const setAside = async (bytes: Uint8Array | undefined, newer = false) => {
     const program = join(appData, RUN_PROGRAM_FILE)
     const path = await moveDamagedAside(fs, file, bytes, log, [program])
-    onDamage?.({ kind: 'run', ...(path === undefined ? {} : { file: path }) })
+    onDamage?.({
+      kind: 'run',
+      ...(path === undefined ? {} : { file: path }),
+      ...(newer ? { newer } : {}),
+    })
   }
   let bytes: Uint8Array
   try {
@@ -111,11 +115,11 @@ export async function loadRunJournal(
   }
   const text = new TextDecoder().decode(bytes)
   const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'not JSON').andThen(
-    (raw) => parseWith(RunJournalSchema, raw, 'loadRunJournal'),
+    (raw) => readKnown(RunJournalSchema, raw, 'loadRunJournal'),
   )
   if (parsed.isErr()) {
     log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'run journal invalid; moved aside')
-    await setAside(bytes)
+    await setAside(bytes, parsed.unwrapErr().code === 'persist.newer')
     return undefined
   }
   const j = parsed.unwrap()

@@ -7,7 +7,7 @@
  * cache. Writes are serialized here, because the library is shared by all open projects.
  */
 import { AppError } from '../../shared/errors/app-error'
-import { fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import {
   addSettingsBackup,
   sameControllerSettings,
@@ -15,7 +15,7 @@ import {
   type ControllerSettingsDTO,
 } from './controller-settings'
 import { LIBRARY_ITEM_KINDS, toOption, type LibraryItemKind } from './item'
-import { LibraryItem, parseLibraryItem, type ItemValues } from './library-item'
+import { LibraryItem, readLibraryItem, type ItemValues } from './library-item'
 import type { ItemLookup, ItemLookupResult } from './snapshot'
 import type { LibraryStorage, StoredEntry } from './storage'
 
@@ -209,7 +209,7 @@ export class Library {
 
   /**
    * Deletes the item file; without `revision` also an unreadable one (user decision). A stock with
-   * variants is refused: remove them first.
+   * variants is refused: remove them first; so is an item of a newer version.
    */
   remove(kind: LibraryItemKind, id: string, revision?: number): AsyncAppResult<void> {
     return this.serial(async () => {
@@ -226,6 +226,12 @@ export class Library {
           where: 'Library.remove',
           data: { variants },
         })
+      // a newer version's item is not this app's to delete (file-versions.md)
+      const now = await this.reload(kind, id)
+      if (now.isErr()) return now.map(() => undefined)
+      const slot = now.unwrap()
+      if (slot !== undefined && !('ok' in slot) && slot.error.code === 'persist.newer')
+        return Err(slot.error.withContext('Library.remove', { kind, id }))
       const r = await this.storage.remove(kind, id, revision)
       if (r.isErr()) {
         await this.reload(kind, id)
@@ -283,6 +289,8 @@ export class Library {
     if (current.isErr()) return current
     const slot = current.unwrap()
     if (slot === undefined) return unknownItem(kind, id, where)
+    if (!('ok' in slot) && slot.error.code === 'persist.newer')
+      return Err(slot.error.withContext(where, { kind, id }))
     if (!('ok' in slot))
       return fail('input.malformed', `${kind} ${id} does not load; fix or remove its file`, {
         issues: [{ path: ['id'], rule: 'unreadableItem', message: 'item file does not load' }],
@@ -338,7 +346,7 @@ export class Library {
 
 function toSlot(kind: LibraryItemKind, e: StoredEntry): Slot {
   const where = `library/${kind}/${e.id}`
-  const parsed = e.content.andThen((raw) => parseLibraryItem(raw, where))
+  const parsed = e.content.andThen((raw) => readLibraryItem(raw, where))
   if (parsed.isErr()) return { kind, id: e.id, error: parsed.unwrapErr() }
   const item = parsed.unwrap()
   if (item.kind !== kind || item.id !== e.id)

@@ -6,6 +6,7 @@
  * Doc: docs/modes/features.md#persistence-high-level, docs/modes/design-v0.4.md#implementation-f1
  */
 import { z } from 'zod'
+import { openRecord } from '../../shared/known'
 import { NAME_MAX } from '../library/item'
 
 /** `hole1`, `clones2`: kind prefix + number, immutable (features.md § Persistence). */
@@ -25,12 +26,17 @@ export const FEATURE_ROLE_PATTERN =
 
 export const FeatureRoleSchema = z.string().regex(FEATURE_ROLE_PATTERN)
 
-/** Common fields; the kind's parameters are kept as they are (checked by the kind on load). */
-export const FeatureDtoSchema = z.looseObject({
-  id: FeatureIdSchema,
-  kind: z.string().regex(/^[a-z][a-zA-Z]{0,31}$/),
-  name: z.string().min(1).max(NAME_MAX),
-  /** Face target of the feature (design-v0.2.md#face-targets-generalised-on). */
-  on: z.string().min(1).max(128),
-})
+/**
+ * Common fields; the kind's parameters are kept as they are (checked by the kind on load; a file's
+ * for unknown content by `FeatureKindSpec.schema`, project/later.ts).
+ */
+export const FeatureDtoSchema = openRecord(
+  z.looseObject({
+    id: FeatureIdSchema,
+    kind: z.string().regex(/^[a-z][a-zA-Z]{0,31}$/),
+    name: z.string().min(1).max(NAME_MAX),
+    /** Face target of the feature (design-v0.2.md#face-targets-generalised-on). */
+    on: z.string().min(1).max(128),
+  }),
+)
 export type FeatureDTO = z.output<typeof FeatureDtoSchema>

@@ -10,7 +10,8 @@ import { convertPlanRoughing, dropDesignRoughing, type RoughingDropped } from '.
 import { freeze, type Patch } from 'immer'
 import { z } from 'zod'
 import { migrate, type MigrationPlan } from '../../shared/migrate'
-import { parseWith } from '../../shared/parse'
+import type { Issue } from '../../shared/errors/app-error'
+import { newerContent, readKnown } from '../../shared/known'
 import {
   Err,
   fail,
@@ -25,6 +26,9 @@ import { assetHashOf, isAssetPath } from './assets'
 import { parseProjectDoc, type ProjectDoc } from './document'
 import { loadPlans, type PlanReset, type PlanResetOptions } from './plan-reset'
 import { hashPart } from '../plan/snapshot'
+import { PlanDtoSchema } from '../plan/plan.dto'
+import { unknownInPart, unknownInPlan, unknownInReference } from './later'
+import { dropRetired, RETIRED } from './retired'
 
 /** Pre-alpha: stays 1, no migrations (docs/conventions/error-handling/migrations.md). */
 export const PROJECT_SCHEMA_VERSION = 1
@@ -78,6 +82,20 @@ export function isLayoutPath(path: string, layout: ProjectLayout = PROJECT_LAYOU
   const m = /^([^/]+)\/([^/]+)\.json$/.exec(path)
   return m !== null && layout.collections.includes(m[1] ?? '') && SAFE_ID.test(m[2] ?? '')
 }
+
+/** A plain document or asset path; one with no place in the layout is a later version's. */
+const isLaterPath = (path: string): boolean =>
+  path !== MANIFEST_FILE &&
+  /^([A-Za-z0-9_-]+\/){0,3}[A-Za-z0-9_-][A-Za-z0-9_.-]*\.[a-z0-9]+$/.test(path)
+
+const unknownDocument = (path: string): Issue => ({
+  path: [path],
+  rule: 'unknownDocument',
+  message: 'this version does not know this document',
+})
+
+const withoutRetired = (records: Record<string, unknown>, paths: readonly string[]) =>
+  Object.fromEntries(Object.entries(records).map(([id, r]) => [id, dropRetired(r, paths)]))
 
 function projectFields(doc: object, layout: ProjectLayout): Record<string, unknown> {
   return Object.fromEntries(Object.entries(doc).filter(([k]) => !layout.collections.includes(k)))
@@ -153,8 +171,10 @@ const ManifestFileSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 })
 
+const PROJECT_FORMAT = 'dfyom-project'
+
 export const ManifestSchema = z.object({
-  format: z.literal('dfyom-project'),
+  format: z.literal(PROJECT_FORMAT),
   schemaVersion: z.number().int(),
   projectId: z.string().regex(SAFE_ID),
   appVersion: z.string(),
@@ -183,7 +203,18 @@ export function parseManifest(raw: unknown): AppResult<Manifest> {
         ),
     )
   }
-  const m = parseWith(ManifestSchema, raw, 'layout.manifest')
+  if ((raw as { format?: unknown }).format !== PROJECT_FORMAT)
+    return fail('input.malformed', 'not a DFYOM project', {
+      issues: [{ path: ['format'], rule: 'literal', message: `must be ${PROJECT_FORMAT}` }],
+      where: 'layout.manifest',
+    })
+  const listed = (raw as { files?: unknown }).files
+  const later = (Array.isArray(listed) ? (listed as { path?: unknown }[]) : [])
+    .map((f) => f?.path)
+    .filter((path) => typeof path === 'string')
+    .filter((path) => !isLayoutPath(path) && !isAssetPath(path) && isLaterPath(path))
+  if (later.length > 0) return Err(newerContent(later.map(unknownDocument), 'layout.manifest'))
+  const m = readKnown(ManifestSchema, raw, 'layout.manifest')
   if (m.isErr()) return m
   const paths = m.unwrap().files.map((f) => f.path)
   if (new Set(paths).size !== paths.length)
@@ -238,26 +269,28 @@ export function loadProjectFilesReset(
   for (const key of layout.collections) raw[key] = {}
   for (const [path, text] of files) {
     if (!isLayoutPath(path, layout))
-      return fail('input.malformed', 'unknown file in project', { where, data: { path } })
-    const parsed = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'invalid JSON')
-    if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where, { path }))
+      return isLaterPath(path)
+        ? Err(newerContent([unknownDocument(path)], where))
+        : fail('input.malformed', 'unknown file in project', { where, data: { path } })
+    const json = tryCatch(() => JSON.parse(text) as unknown, 'input.malformed', 'invalid JSON')
+    if (json.isErr()) return Err(json.unwrapErr().withContext(where, { path }))
     if (path === PROJECT_FILE) {
-      project = parsed.unwrap()
+      project = json.unwrap()
       continue
     }
     const [key = '', file = ''] = path.split('/')
     const records = raw[key]
-    if (records !== undefined) records[file.slice(0, -'.json'.length)] = parsed.unwrap()
+    if (records !== undefined) records[file.slice(0, -'.json'.length)] = json.unwrap()
   }
   if (typeof project !== 'object' || project === null || Array.isArray(project))
     return fail('input.malformed', 'project.json is missing or not an object', { where })
   const p = project as Record<string, unknown>
-  // the plans load on their own (PW4): one that doesn't fit blocks only itself
   // PF5: no shared stock, no `workpieces` key (the document as before)
-  const { plans: oldPlans = {}, workpieces = {}, ...others } = raw
+  const { plans: savedPlans = {}, workpieces = {}, ...others } = raw
+  const oldPlans = withoutRetired(savedPlans, RETIRED.plans)
   // PW8: Design's former roughing is dropped (roughing is a Plan pass now); a plan's roughing
   // operations become Roughing passes, so it cuts as before
-  const roughing = dropDesignRoughing(others['parts'] ?? {})
+  const roughing = dropDesignRoughing(withoutRetired(others['parts'] ?? {}, RETIRED.parts))
   const rawPlans: Record<string, unknown> = { ...oldPlans }
   const dropped = new Map(roughing.dropped.map((d) => [d.partId, d]))
   for (const [id, record] of Object.entries(oldPlans)) {
@@ -277,9 +310,33 @@ export function loadProjectFilesReset(
   const rest = {
     ...others,
     parts: roughing.parts,
+    snapshots: withoutRetired(others['snapshots'] ?? {}, RETIRED.snapshots),
     ...(Object.keys(workpieces).length > 0 ? { workpieces } : {}),
   }
-  const base = parseProjectDoc({ ...p, ...rest, plans: {} }, where).mapErr((e) =>
+  // the plans load on their own (PW4): one that doesn't fit blocks only itself
+  const parsed = parseProjectDoc({ ...p, ...rest, plans: {} }, where)
+  const readPlans = Object.fromEntries(
+    Object.entries(rawPlans).map(([id, r]) => [id, readKnown(PlanDtoSchema, r, where)]),
+  )
+  // content of a newer version anywhere: the file is not this app's to reset, nor a plan of it
+  const newer = (r: AppResult<unknown>): readonly Issue[] =>
+    r.isErr() && r.unwrapErr().code === 'persist.newer' ? r.unwrapErr().issues : []
+  const each = (
+    key: string,
+    records: object,
+    unknown: (r: unknown, id: string) => readonly Issue[],
+  ) =>
+    Object.entries(records).flatMap(([id, r]) =>
+      unknown(r, id).map((i) => ({ ...i, path: [key, id, ...i.path] })),
+    )
+  const unknown = [
+    ...newer(parsed),
+    ...each('parts', roughing.parts, unknownInPart),
+    ...each('references', others['references'] ?? {}, unknownInReference),
+    ...each('plans', rawPlans, (r, id) => [...newer(readPlans[id]!), ...unknownInPlan(r)]),
+  ]
+  if (unknown.length > 0) return Err(newerContent(unknown, where))
+  const base = parsed.mapErr((e) =>
     e.withContext(INCOMPATIBLE_PROJECT, {
       ...(typeof p['name'] === 'string' ? { name: p['name'] } : {}),
       ...(p['unitSystem'] === 'mm' || p['unitSystem'] === 'inch'
@@ -288,7 +345,7 @@ export function loadProjectFilesReset(
     }),
   )
   if (base.isErr()) return Err(base.unwrapErr())
-  const plans = loadPlans(rawPlans, base.unwrap(), opts)
+  const plans = loadPlans(rawPlans, readPlans, base.unwrap(), opts)
   if (plans.isErr()) return Err(plans.unwrapErr().withContext(where))
   const { plans: loaded, reset } = plans.unwrap()
   // a converted plan's design copy lost its roughing: its hash follows `taken`

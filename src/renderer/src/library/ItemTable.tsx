@@ -532,10 +532,14 @@ export function ItemTable({
             >
               <div role="gridcell" className={styles['nameCell']}>
                 <span className={styles['name']}>{e.id}</span>
-                <StatusChip tone="danger">{w.unreadable}</StatusChip>
+                {e.code === 'persist.newer' ? (
+                  <StatusChip tone="warning">{w.newer}</StatusChip>
+                ) : (
+                  <StatusChip tone="danger">{w.unreadable}</StatusChip>
+                )}
                 {/* RL10: the error's sentence behind the chip's (i) */}
                 <Info label={libraryMessages.machine.about(e.id)} align="start">
-                  {w.unreadableHint(e.message)}
+                  {e.code === 'persist.newer' ? w.newerHint : w.unreadableHint(e.message)}
                 </Info>
               </div>
             </div>

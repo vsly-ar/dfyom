@@ -4,7 +4,7 @@
 // editor's draft (Unsaved, Save, Revert), the leave prompt, New / Duplicate / Remove…, a stale
 // revision with Overwrite, the close request, the unit system (L5), and axe.
 // Doc: docs/conventions/ui-library-window.md, docs/conventions/testing.md
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Dispatcher } from '../../../core/commands/dispatcher'
 import { Library } from '../../../core/library/library'
@@ -444,6 +444,30 @@ describe('Library window', () => {
     await waitFor(() => expect(lists).toBeGreaterThan(1))
     expect(within(grid()).getAllByRole('row', { name: /Flat 8/ })).toHaveLength(1)
     expect(row(/Flat 8/)).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('alpha A1: an item of a newer version is listed as such, apart from one that does not load', async () => {
+    const { user, grid, d, bridge } = await renderLibrary()
+    bridge.handle('library.tool.list', async (args) => {
+      const r = (await d.queryAsync('library.tool.list', args ?? {}, UI)).unwrap()
+      const errors = [
+        { id: 'tool-new', code: 'persist.newer', message: 'finish: unknown' },
+        { id: 'tool-bad', code: 'input.malformed', message: 'no name' },
+      ]
+      return { ok: true, ...r, value: { ...(r.value as object), errors } }
+    })
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    await user.click(screen.getByRole('tab', { name: 'Tools' }))
+    act(() =>
+      bridge.emitLibraryChange({ kind: 'tool', id: 'tool-new', change: 'updated', revision: 2 }),
+    )
+    const row = await within(grid()).findByRole('row', { name: /tool-new/ })
+    expect(row).toHaveTextContent('Newer DFYOM')
+    expect(within(grid()).getByRole('row', { name: /tool-bad/ })).toHaveTextContent('Does not load')
+    expect(within(row).getByRole('button', { name: 'About tool-new' })).toHaveAccessibleDescription(
+      /made by a newer version of DFYOM/,
+    )
+    await expectNoAxeViolations()
   })
 
   it('DF47: a typed name that repeats another item’s saves, with a soft warning at Name', async () => {

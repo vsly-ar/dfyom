@@ -35,7 +35,7 @@ describe('Library', () => {
     const l = lib.list('stock')
     expect(l.items.map((i) => i.id)).toEqual(['a'])
     expect(l.errors.map((e) => [e.id, e.error.code])).toEqual([
-      ['bad', 'input.malformed'],
+      ['bad', 'persist.newer'],
       ['other', 'input.malformed'],
       ['tool', 'input.malformed'],
     ])
@@ -43,6 +43,15 @@ describe('Library', () => {
     expect(lib.lookup('stock', 'bad').state).toBe('unreadable')
     expect(lib.lookup('stock', 'zzz').state).toBe('missing')
     expect(lib.list('tool')).toEqual({ items: [], errors: [] })
+  })
+
+  it('an item of a newer version is neither changed nor removed, also not on request (A1)', async () => {
+    const later = stored('a', 1, { ...stockValues(), later: 1 })
+    const { lib, storage } = await open([{ kind: 'stock', id: 'a', content: later }])
+    expectErrCode(await lib.remove('stock', 'a'), 'persist.newer')
+    expectErrCode(await lib.remove('stock', 'a', 1), 'persist.newer')
+    expectErrCode(await lib.update('a', 1, values(stockValues()), T1), 'persist.newer')
+    expect(expectOk((await storage.get('stock', 'a')).unwrap().unwrap().content)).toEqual(later)
   })
 
   it('a file that cannot be read is listed with its error; a failing folder fails open', async () => {

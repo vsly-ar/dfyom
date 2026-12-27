@@ -7,10 +7,32 @@
  * Doc: docs/modes/import.md#source-record
  */
 import { z } from 'zod'
+import { openRecord } from '../../shared/known'
 import { NAME_MAX } from '../library/item'
+import { ORIENTATIONS, Z_TURNS } from './reference-orient'
 
 export const SOURCE_FORMATS = ['svg', 'dxf', 'stl', 'step'] as const
 export type SourceFormat = (typeof SOURCE_FORMATS)[number]
+
+/** The read options a shape's import records and an update repeats (IM5). */
+export const ReadOptionsSchema = z.object({
+  unit: z.enum(['mm', 'in', 'px96', 'px72']).optional(),
+  split: z.enum(['element', 'layer', 'file', 'loop']).optional(),
+  joinTolerance: z.number().optional(),
+  fitPolylines: z.boolean().optional(),
+  keepCurves: z.boolean().optional(),
+  fitTolerance: z.number().optional(),
+  layers: z.array(z.string()).optional(),
+})
+
+/** The same of a reference's import. */
+export const ReferenceReadOptionsSchema = z.object({
+  sourceUnit: z.enum(['mm', 'inch']).optional(),
+  orientation: z.enum(ORIENTATIONS).optional(),
+  turnZ: z.literal(Z_TURNS).optional(),
+  asGroup: z.literal(true).optional(),
+})
+export type ReferenceReadOptions = z.output<typeof ReferenceReadOptionsSchema>
 
 export const ImportSourceSchema = z
   .object({
@@ -37,8 +59,8 @@ export const ImportSourceSchema = z
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
     importedAt: z.number().nonnegative().optional().describe('ms since the epoch'),
-    /** The read options of the import (unit, split, tolerances, layers), repeated by an update. */
-    options: z.record(z.string(), z.unknown()).optional(),
+    /** `ReadOptionsSchema`, a reference's `ReferenceReadOptionsSchema`; not its type here (checked when it is repeated, and in a file by project/later.ts). */
+    options: openRecord(z.record(z.string(), z.unknown())).optional(),
     /** The group was not in the file at the last update ("not in the file any more"). */
     gone: z.literal(true).optional(),
   })

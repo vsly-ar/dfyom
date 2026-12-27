@@ -161,6 +161,7 @@ Files of `<appData>` beside the projects (`src/main/persistence/damaged.ts`, alp
 
 - **`settings.json`:** what can be read is used ([ui.md](../conventions/ui.md#settings)); the file as it was is copied to `settings.damaged-<id>.json` before the next change replaces it. `<id>` comes from the content, so the same damage makes one copy and one notice, however often the app starts. A file that cannot even be read from disk is renamed instead.
 - **Records of runs:** `run-journal.json` with `run-program.nc`, `settings-restore.json` (soft limits a work area calibration turned off) and `head-restore.json` (spindle settings a laser run changed) are renamed the same way, a pair under one `<id>`, so the next run does not write over them. The last two name machine settings that may still be changed, so the notice says which to check. `head-restore.json` that the disk does not give stays in place and refuses the switch ([run-laser.md](../modes/run-laser.md#the-restore)).
+- **A record of a newer version** ([file-versions.md](file-versions.md)) is kept the same way; the notice says that a newer DFYOM wrote it.
 - At most 10 are kept per file; the oldest go.
 - The user is told in the window ([ui.md](../conventions/ui.md#saved-data-that-cannot-be-read-ex5-ex12)); the headless CLI reads none of these files.
 

@@ -9,6 +9,7 @@
  * contiguous (its **block**), each with `owner = { featureId, role }` and the id
  * `<featureId>_<role>`. Every consumer (geometry, DFM, tool choice, Plan) sees operations only.
  */
+import type { z } from 'zod'
 import type { Issue, IssuePath } from '../../shared/errors/app-error'
 import { Err, fail, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -137,6 +138,8 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
   readonly idPrefix: string
   /** Display label: default names ("Bolt hole 1"), command titles ("Add bolt hole"). */
   readonly label: string
+  /** The full schema of the stored record: a file with more in it is newer (file-versions.md). */
+  readonly schema: z.ZodType
   /** The model from a stored record (the kind's full schema); issues at its field paths. */
   fromDTO(dto: FeatureDTO): AppResult<F>
   toDTO(feature: F): FeatureDTO

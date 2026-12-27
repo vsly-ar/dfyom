@@ -45,6 +45,9 @@ describe('DamageDialog (EX5, EX12)', () => {
     expect(dialog).toHaveTextContent('Check them before you run.')
     expect(dialog).toHaveTextContent('A copy could not be kept')
     expect(within(dialog).queryByRole('button', { name: 'Show in folder' })).toBeNull()
+    expect(dialog).not.toHaveTextContent('newer')
+    act(() => bridge.emitDamage([{ kind: 'run', newer: true }]))
+    await waitFor(() => expect(dialog).toHaveTextContent('Written by a newer DFYOM.'))
   })
 
   it('is not there without a notice', async () => {

@@ -50,6 +50,8 @@ export type RunRecoveryAction = 'reconnectNow' | 'dismiss' | 'powerLost'
 export type DamageNotice = {
   /** Where the file is kept; absent when it could not be. */
   readonly file?: string
+  /** It holds content of a newer DFYOM (docs/architecture/file-versions.md), so it is no damage. */
+  readonly newer?: boolean
 } & (
   | { readonly kind: 'settings'; readonly dropped: readonly DroppedSetting[] | 'all' }
   /**

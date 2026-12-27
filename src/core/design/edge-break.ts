@@ -899,6 +899,7 @@ export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
   kind: 'edgeBreak',
   idPrefix: 'edgeBreak',
   label: 'Chamfer',
+  schema: EdgeBreakDtoSchema,
   fromDTO: edgeBreakFromDTO,
   toDTO: edgeBreakToDTO,
   invariants: edgeBreakInvariants,

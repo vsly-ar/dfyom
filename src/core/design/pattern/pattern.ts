@@ -1297,6 +1297,7 @@ export const patternSpec: FeatureKindSpec<Pattern> = {
   kind: 'pattern',
   idPrefix: 'pattern',
   label: 'Pattern',
+  schema: PatternDtoSchema,
   fromDTO: patternFromDTO,
   toDTO: patternToDTO,
   invariants: patternInvariants,

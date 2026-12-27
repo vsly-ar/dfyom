@@ -18,8 +18,8 @@ import {
   type FileMap,
   type ProjectLayout,
 } from '../../core/project/layout'
+import { readKnown } from '../../shared/known'
 import type { Logger } from '../../shared/logging'
-import { parseWith } from '../../shared/parse'
 import {
   Err,
   fail,
@@ -54,7 +54,7 @@ export const UNPROTECTED_WARNING = 'unsaved changes are not protected'
 
 const rand = () => randomBytes(4).toString('hex')
 
-/** `None` if there is no `state.json`; refuses a newer schema version. */
+/** `None` if there is no `state.json`; refuses one of a newer version (file-versions.md). */
 export async function readState(
   fs: PersistFs,
   paths: ProjectPaths,
@@ -72,7 +72,7 @@ export async function readState(
   )
   const state = raw
     .andThen((r) => checkSchemaVersion(r).map(() => r))
-    .andThen((r) => parseWith(ProjectStateSchema, r, where))
+    .andThen((r) => readKnown(ProjectStateSchema, r, where))
   return state.isOk()
     ? Ok(Some(state.unwrap()))
     : Err(state.unwrapErr().withContext(where, { key: paths.key }))

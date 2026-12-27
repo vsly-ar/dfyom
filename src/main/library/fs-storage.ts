@@ -10,7 +10,9 @@
  */
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { z } from 'zod'
 import { AppError } from '../../shared/errors/app-error'
+import { readKnown } from '../../shared/known'
 import {
   Err,
   fail,
@@ -33,6 +35,8 @@ import {
 } from '../../core/library/storage'
 
 export const LIBRARY_MANIFEST = { format: 'dfyom-library', schemaVersion: 1 } as const
+
+const ManifestSchema = z.object({ format: z.string(), schemaVersion: z.number() })
 
 const FOLDER: Record<LibraryItemKind, string> = {
   stock: 'stock',
@@ -198,7 +202,7 @@ async function prepare(root: string, opts: Required<FsLibraryOptions>): AsyncApp
         data: { found: m.schemaVersion, supported: LIBRARY_MANIFEST.schemaVersion },
       },
     )
-  return Ok(undefined)
+  return readKnown(ManifestSchema, m, manifest).map(() => undefined)
 }
 
 /** Write `file.tmp-<random>`, fsync, rename over `file`; the temp file is removed on failure. */

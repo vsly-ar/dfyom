@@ -31,7 +31,7 @@ describe('ProjectDoc', () => {
       references: {},
     })
     const e = expectErrCode(
-      parseProjectDoc({ name: 'A', unitSystem: 'cm' }, 'load'),
+      parseProjectDoc({ name: 'A', unitSystem: 5 }, 'load'),
       'input.malformed',
     )
     expect(e.issues.map((i) => i.path.join('.'))).toEqual(['unitSystem'])

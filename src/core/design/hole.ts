@@ -1147,6 +1147,7 @@ export const holeSpec: FeatureKindSpec<Hole> = {
   kind: 'hole',
   idPrefix: 'hole',
   label: 'Bolt hole',
+  schema: HoleDtoSchema,
   fromDTO: holeFromDTO,
   toDTO: holeToDTO,
   invariants: holeInvariants,

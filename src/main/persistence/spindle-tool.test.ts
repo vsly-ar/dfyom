@@ -161,6 +161,21 @@ describe('two copies of the app (DF1536)', () => {
     expect(await toolOf(one)).toBeUndefined()
   })
 
+  it('content of a newer version: this copy’s own record does not count, the other’s says its use', async () => {
+    const more = async (name: Name) =>
+      writeFile(
+        file(name),
+        JSON.stringify({ ...JSON.parse(await readFile(file(name), 'utf8')), later: 1 }),
+      )
+    await launch('TWO')
+    const one = await launch('ONE')
+    await more('TWO')
+    await changeTo(one, 'T1')
+    expect(await toolOf(one)).toBe('T1')
+    await more('ONE')
+    expect(await toolOf(one)).toBeUndefined()
+  })
+
   it.each([
     ['missing', () => rm(file('TWO'))],
     ['damaged', () => writeFile(file('TWO'), '{')],

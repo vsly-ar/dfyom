@@ -3,13 +3,14 @@
 // kinds exist (hole F3, Clones F5). Doc: docs/modes/design-v0.4.md#implementation-f1
 import { z } from 'zod'
 import { collect, None, Ok, type AppResult } from '../../shared/result'
+import { openRecord } from '../../shared/known'
 import { expectOk } from '../../shared/testing/result'
 import { quantityFromDTO } from '../library/item'
 import { Quantity } from '../quantity/quantity'
 import { PointArg, Src } from './commands'
 import type { FeatureBase } from './feature'
 import { featureKindCommands, type FeatureCommandSpec } from './feature-commands'
-import type { FeatureDTO } from './feature.dto'
+import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import { CENTRE_ANCHOR, fieldContext, type Point } from './operation'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 
@@ -39,6 +40,7 @@ export const probeSpec: FeatureCommandSpec<typeof params, Probe> = {
   label: 'Probe',
   params,
   required: ['center', 'diameter', 'depth', 'drillDiameter'],
+  schema: openRecord(FeatureDtoSchema.extend({ kind: z.literal('probe') })),
   build: (a, prev, { f, id, name, on }) => ({
     kind: 'probe',
     id,

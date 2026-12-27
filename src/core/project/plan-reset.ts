@@ -41,19 +41,20 @@ const nameOf = (raw: unknown, id: string): string => {
 }
 
 /**
- * The plans of `raw` (by id) on top of `doc` (the rest of the project, already loaded): the
- * ones that parse as they are, the others reset with `resetPlans`, else `plan.incompatible`.
+ * The plans of `raw` (by id; `read`: each parsed) on top of `doc` (the rest of the project,
+ * already loaded): the ones that parse as they are, the others reset with `resetPlans`, else
+ * `plan.incompatible`. The caller has refused content of a newer version.
  */
 export function loadPlans(
   raw: Readonly<Record<string, unknown>>,
+  read: Readonly<Record<string, AppResult<PlanDTO>>>,
   doc: ProjectDoc,
   opts: PlanResetOptions = {},
 ): AppResult<{ plans: Record<string, PlanDTO>; reset: readonly PlanReset[] }> {
   const plans: Record<string, PlanDTO> = {}
   const failed: string[] = []
-  for (const [id, record] of Object.entries(raw)) {
-    const r = PlanDtoSchema.safeParse(record)
-    if (r.success) plans[id] = r.data
+  for (const [id, r] of Object.entries(read)) {
+    if (r.isOk()) plans[id] = r.unwrap()
     else failed.push(id)
   }
   if (failed.length === 0) return Ok({ plans, reset: [] })
