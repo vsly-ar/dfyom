@@ -61,14 +61,22 @@ export function libraryDiffOf(
   }
 }
 
-/** The notice with the differing fields and its Update button. */
+/** DF1481: "Write to controller…": why it waits (a chip and its (i)), and the action. */
+export interface LibraryWrite {
+  readonly refusal: { readonly label: string; readonly info: string } | undefined
+  readonly onWrite: () => void
+}
+
+/** The notice with the differing fields, its Update button and, on a connection, the other way. */
 export function LibraryDiffersNotice({
   diff,
   onUpdate,
+  write,
   busy,
 }: {
   diff: LibraryDiff
   onUpdate: () => void
+  write?: LibraryWrite | undefined
   busy?: boolean
 }): React.JSX.Element {
   return (
@@ -90,6 +98,25 @@ export function LibraryDiffersNotice({
           <Button size="sm" icon={<Icon name="download" />} disabled={busy} onClick={onUpdate}>
             {w.updateLibrary}
           </Button>
+          {write === undefined ? null : (
+            <Button
+              size="sm"
+              icon={<Icon name="machine" />}
+              disabled={busy === true || write.refusal !== undefined}
+              onClick={write.onWrite}
+            >
+              {w.writeLibrary}
+            </Button>
+          )}
+          {write?.refusal === undefined ? null : (
+            <LabelInfo
+              as="span"
+              label={runMessages.about(write.refusal.label)}
+              info={runTip('writeSettings', write.refusal.info)}
+            >
+              <span data-write-refusal="">{write.refusal.label}</span>
+            </LabelInfo>
+          )}
         </div>
       </div>
     </div>

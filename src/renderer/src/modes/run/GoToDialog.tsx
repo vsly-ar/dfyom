@@ -308,20 +308,29 @@ function GoToOpen({
     setFilled(next)
     setTexts(next)
   }
+  /** Fills the fields; an empty one stays empty (DF1479: its axis stays where it is). */
+  const refill = (next: Texts) =>
+    fill(next.map((t, i) => (hold[i] === true ? '' : t)) as unknown as Texts)
   const values = texts.map((t) => parseGoToField(t, units))
-  const valid = values.every((v) => v !== undefined)
+  // DF1479: an empty field keeps its axis where it is: left out of the move, not sent rounded
+  const hold = texts.map((t) => t.trim() === '') as unknown as readonly [boolean, boolean, boolean]
+  const nothing = hold.every((h) => h)
+  const valid = values.every((v, i) => hold[i] === true || v !== undefined)
   const exact =
     zero !== undefined &&
     frame === 'work' &&
     mode === 'absolute' &&
     texts.every((t, i) => t === zero.texts[i])
-  const target = exact ? zero.target : ((valid ? values : [0, 0, 0]) as unknown as Vec3)
+  const target = exact
+    ? zero.target
+    : ((valid ? values.map((v) => v ?? 0) : [0, 0, 0]) as unknown as Vec3)
   const plannedFrom: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
   const planned = valid
     ? goToMoves({
         from: plannedFrom,
         wco,
         target,
+        hold,
         frame,
         mode,
         safeZ,
@@ -356,7 +365,15 @@ function GoToOpen({
   const moving = phase.kind === 'moving'
   const why =
     gate ??
-    (!valid ? m.invalid : travel !== undefined ? null : steps?.length === 0 ? m.already : null)
+    (!valid
+      ? m.invalid
+      : nothing
+        ? m.nothing
+        : travel !== undefined
+          ? null
+          : steps?.length === 0
+            ? m.already
+            : null)
   const canGo =
     !moving && why === null && steps !== undefined && steps.length > 0 && mayGo(guard, anyway)
 
@@ -396,6 +413,7 @@ function GoToOpen({
       from: [s.mpos[0], s.mpos[1], s.mpos[2]],
       wco: wcoOf(s),
       target,
+      hold,
       frame,
       mode,
       safeZ,
@@ -426,7 +444,11 @@ function GoToOpen({
       ...(live === undefined ? {} : { hit: { step: live.hit.step, at: live.hit.at } }),
     })
     const sent = await store.getState().moveTo(
-      todo.map((x) => ({ to: x.to, feed: x.axis === 'z' ? feed.z : feed.xy })),
+      todo.map((x) => ({
+        to: x.to,
+        ...(x.axes === undefined ? {} : { axes: x.axes }),
+        feed: x.axis === 'z' ? feed.z : feed.xy,
+      })),
       { anyway },
     )
     if (!sent) {
@@ -464,23 +486,23 @@ function GoToOpen({
     if (next === frame) return
     // the same point in the other frame (through the live work offset)
     if (mode === 'absolute' && valid) {
-      const machinePt = goToTarget({ from: plannedFrom, wco, target, frame, mode })
+      const machinePt = goToTarget({ from: plannedFrom, wco, target, hold, frame, mode })
       const pt: Vec3 =
         next === 'work'
           ? [machinePt[0] - wco[0], machinePt[1] - wco[1], machinePt[2] - wco[2]]
           : machinePt
-      fill(textsOf(pt, units))
+      refill(textsOf(pt, units))
     }
     setFrame(next)
   }
   const changeMode = (next: GoToMode) => {
     if (next === mode) return
-    if (next === 'relative') fill(textsOf([0, 0, 0], units))
+    if (next === 'relative') refill(textsOf([0, 0, 0], units))
     else {
       // keep the target: the position plus the typed distance
       const pos = positionIn(status, frame)
       const d = valid ? target : ([0, 0, 0] as const)
-      fill(textsOf([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]], units))
+      refill(textsOf([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]], units))
     }
     setMode(next)
   }
@@ -492,7 +514,8 @@ function GoToOpen({
   }
 
   const fieldMessages = (i: number): FieldMessage[] => {
-    if (values[i] === undefined) return [{ id: 'invalid', severity: 'error', text: m.invalid }]
+    if (values[i] === undefined && hold[i] !== true)
+      return [{ id: 'invalid', severity: 'error', text: m.invalid }]
     if (travel?.zUnset === true && i === 2)
       return [{ id: 'zUnset', severity: 'error', text: m.zUnset }]
     if (travel?.top === true && i === 2)
@@ -649,6 +672,7 @@ function GoToOpen({
                 unit={unit}
                 inputMode="decimal"
                 value={texts[i]}
+                placeholder={m.stays}
                 readOnly={moving}
                 autoFocus={axis === request.axis}
                 onFocus={(e) => e.currentTarget.select()}
@@ -716,7 +740,10 @@ function GoToOpen({
               const from = i === 0 ? listFrom : list[i - 1]!.to
               const text =
                 st.axis === 'xy'
-                  ? m.stepXY(shown(st.to[0], 0), shown(st.to[1], 1))
+                  ? m.stepXY(
+                      st.axes?.includes('x') === false ? undefined : shown(st.to[0], 0),
+                      st.axes?.includes('y') === false ? undefined : shown(st.to[1], 1),
+                    )
                   : st.to[2] > from[2]
                     ? m.stepUp(shown(st.to[2], 2))
                     : m.stepDown(shown(st.to[2], 2))

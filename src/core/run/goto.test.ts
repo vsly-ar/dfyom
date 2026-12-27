@@ -47,6 +47,31 @@ describe('goToMoves: the safe order', () => {
     ])
   })
 
+  it('a held axis is left out of the steps (DF1479)', () => {
+    // 33 / 25 / empty: Z is not commanded; the step still has its exact place for the checks
+    expect(plan({ target: [33, 25, 999], hold: [false, false, true], lift: 'none' })).toEqual([
+      { to: [-367, -275, -82], axis: 'xy', axes: ['x', 'y'] },
+    ])
+    // empty / 25 / 1: Y alone after Z alone went up
+    expect(plan({ target: [999, 25, 1], hold: [true, false, false], lift: 'none' })).toEqual([
+      { to: [-400, -300, -79], axis: 'z', axes: ['z'] },
+      { to: [-400, -275, -79], axis: 'xy', axes: ['y'] },
+    ])
+    // the lift the user ticked still goes first, and Z comes back to where it was
+    expect(plan({ target: [33, 25, 0], hold: [false, false, true], lift: 'top' })).toEqual([
+      { to: [-400, -300, -1], axis: 'z', axes: ['z'] },
+      { to: [-367, -275, -1], axis: 'xy', axes: ['x', 'y'] },
+      { to: [-367, -275, -82], axis: 'z', axes: ['z'] },
+    ])
+    for (const mode of ['absolute', 'relative'] as const)
+      expect(plan({ target: [1, 2, 3], hold: [true, true, true], mode })).toEqual([])
+    // the checks see the axes that move
+    expectErrCode(
+      goToMoves({ ...base, target: [500, 0, 0], hold: [false, true, true] }),
+      'run.travel',
+    )
+  })
+
   it('a move that only lowers Z is one step', () => {
     expect(plan({ from: [-400, -300, -60], target: [0, 0, 1] })).toEqual([
       { to: [-400, -300, -79], axis: 'z' },

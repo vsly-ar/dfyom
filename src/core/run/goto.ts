@@ -31,6 +31,11 @@ export type GoToMode = 'absolute' | 'relative'
 export interface GoToStep {
   readonly to: Vec3
   readonly axis: 'z' | 'xy'
+  /**
+   * DF1479: the axes this step commands, when an axis is held: the others are left out of the jog
+   * line and stay where they are (`to` has their reported position). Absent: all three.
+   */
+  readonly axes?: readonly ('x' | 'y' | 'z')[]
 }
 
 /** Within this (mm) the target equals the position ("Already there"), per axis. */
@@ -59,6 +64,8 @@ export interface GoToInput {
   readonly wco: Vec3
   /** What the user typed, mm: a point in `frame` (absolute) or the distance to move (relative). */
   readonly target: Vec3
+  /** DF1479: axes that stay where they are (an empty field); their `target` value is not read. */
+  readonly hold?: readonly [boolean, boolean, boolean] | undefined
   readonly frame: GoToFrame
   readonly mode: GoToMode
   /**
@@ -157,11 +164,15 @@ export function goToTopShort(p: {
 }
 
 /** The target as a machine point (mm). */
-export function goToTarget(p: Pick<GoToInput, 'from' | 'wco' | 'target' | 'frame' | 'mode'>): Vec3 {
-  const t = p.target
-  if (p.mode === 'relative') return [p.from[0] + t[0], p.from[1] + t[1], p.from[2] + t[2]]
-  if (p.frame === 'work') return [t[0] + p.wco[0], t[1] + p.wco[1], t[2] + p.wco[2]]
-  return [t[0], t[1], t[2]]
+export function goToTarget(
+  p: Pick<GoToInput, 'from' | 'wco' | 'target' | 'hold' | 'frame' | 'mode'>,
+): Vec3 {
+  const at = (i: 0 | 1 | 2): number => {
+    if (p.hold?.[i] === true) return p.from[i]
+    if (p.mode === 'relative') return p.from[i] + p.target[i]
+    return p.frame === 'work' ? p.target[i] + p.wco[i] : p.target[i]
+  }
+  return [at(0), at(1), at(2)]
 }
 
 /**
@@ -187,6 +198,10 @@ export function goToMoves(p: GoToInput): AppResult<GoToStep[]> {
       data: { axis: 'z', target: tz, min: fz, max: fz, step: 0, zUnset: true },
     })
 
+  // DF1479: with a held axis a step names only the axes it moves
+  const held = p.hold?.some((h) => h) === true
+  const zAxes = held ? { axes: ['z' as const] } : {}
+  const xyAxes = held ? { axes: (['x', 'y'] as const).filter((_a, i) => p.hold?.[i] !== true) } : {}
   const steps: GoToStep[] = []
   // up first: to the target Z when higher, and before X/Y to the chosen lift, never past the top
   const wanted =
@@ -200,10 +215,10 @@ export function goToMoves(p: GoToInput): AppResult<GoToStep[]> {
   let z = fz
   if (up > fz + GOTO_EPS_MM) {
     z = up
-    steps.push({ to: [fx, fy, z], axis: 'z' })
+    steps.push({ to: [fx, fy, z], axis: 'z', ...zAxes })
   }
-  if (xy) steps.push({ to: [tx, ty, z], axis: 'xy' })
-  if (moves(tz, z)) steps.push({ to: [tx, ty, tz], axis: 'z' })
+  if (xy) steps.push({ to: [tx, ty, z], axis: 'xy', ...xyAxes })
+  if (moves(tz, z)) steps.push({ to: [tx, ty, tz], axis: 'z', ...zAxes })
 
   // DF214: no step rises above the machine top (a start above it may stay there, never higher)
   if (p.top !== undefined) {

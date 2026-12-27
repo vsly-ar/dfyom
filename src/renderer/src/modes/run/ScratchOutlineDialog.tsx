@@ -88,7 +88,7 @@ import { traceGate } from './OutlineTraceDialog'
 import { formatLength, isConnected, runGates, withMinus } from './machine-state'
 import { holdsCopy } from '../../../../core/run/spindle-tool'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
-import { Fact } from './QuickCutsPanel'
+import { cuttingMachine, Fact } from './QuickCutsPanel'
 import { surfaceRange as mapRange } from './SurfaceHeatMap'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { contactItem, guardActive, wcoOf, type JogGuardSetup } from './run-guard'
@@ -306,7 +306,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
-  const machineId = useRun((s) => s.machineId)
+  const chosenMachine = useRun((s) => s.machineId)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
   // SO5: opened from the setup-change prompt, and the setup change still pending
@@ -316,6 +316,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const unit = runMessages.dro.units[units]
   const feedUnit = units === 'inch' ? 'in/min' : 'mm/min'
   const wh = useRunWorkholding()
+  const machineId = cuttingMachine(wh?.plan.dto, chosenMachine)
   const port = useRegion2d()
   const library = useScratchTools()
 
@@ -421,7 +422,9 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const suggest = async (t: ScratchTool | undefined) => {
     if (t === undefined) return
     if (t.preset !== undefined) fill(t.preset)
-    if (t.libraryId === undefined || depth === undefined || !(depth > 0)) return
+    // DF1497: without a machine the calculator knows no spindle limit
+    if (t.libraryId === undefined || machineId === undefined || depth === undefined || !(depth > 0))
+      return
     const { engagement, locked } = scratchEngagement(t.tool, depth)
     setSuggesting(true)
     const r = await bridge.call('feedsSpeeds.suggest', {
@@ -429,7 +432,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       materialClass: material,
       engagement,
       ...(locked === undefined ? {} : { locked }),
-      ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
+      machineLibraryItemId: machineId,
     })
     setSuggesting(false)
     if (!r.ok) return

@@ -48,7 +48,12 @@ export function Dro({
   status: RunStatus
   units: UnitSystem
   /** The per-axis zero buttons: the work-zero gate and the action (`run.workZero.set`). */
-  zero?: { gate: string | null; onZero: (axis: Axis) => void }
+  zero?: {
+    gate: string | null
+    onZero: (axis: Axis) => void
+    /** DF1476: the Work heading opens Set work position. */
+    onSet?: (() => void) | undefined
+  }
   /** DF128: the coordinates as Go to buttons: why they cannot open it now, and the action. */
   goTo?: { gate: string | null; onGoTo: (request: GoToRequest) => void }
   /**
@@ -106,7 +111,24 @@ export function Dro({
             <th scope="col">
               <span className={styles['srOnly']}>Axis</span>
             </th>
-            <th scope="col">{m.work}</th>
+            <th scope="col">
+              {zero?.onSet === undefined ? (
+                m.work
+              ) : (
+                <Tooltip content={m.setWork} line={runMessages.controlTips.setWork}>
+                  <button
+                    type="button"
+                    className={styles['droHead']}
+                    aria-label={m.setWork}
+                    disabled={zeroDisabled}
+                    {...(zeroDisabled ? { 'aria-describedby': whyId } : {})}
+                    onClick={zero.onSet}
+                  >
+                    {m.work}
+                  </button>
+                </Tooltip>
+              )}
+            </th>
             <th scope="col">{m.machine}</th>
           </tr>
         </thead>

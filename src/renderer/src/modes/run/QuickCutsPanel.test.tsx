@@ -65,7 +65,7 @@ async function renderPanel(...tools: object[]) {
   )
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   const panel = () => screen.getByRole('region', { name: 'Quick cuts' })
-  const field = (name: string) => within(panel()).getByRole('textbox', { name })
+  const field = (name: string) => within(panel()).getByRole('combobox', { name })
   const setCheck = (c: object) => {
     check = c
   }
@@ -92,6 +92,8 @@ async function type(t: T, name: string, text: string) {
   const f = t.field(name)
   await t.user.clear(f)
   await t.user.type(f, text)
+  // typing commits when the field is left
+  await t.user.tab()
 }
 
 describe('Quick cuts panel (DF219)', () => {
@@ -102,10 +104,10 @@ describe('Quick cuts panel (DF219)', () => {
     // the corners empty: nothing to check yet
     expect(preview()).toBeDisabled()
     expect(start()).toHaveAccessibleDescription('Fix the fields first.')
-    await type(t, 'Corner 1 X (mm)', '0')
-    await type(t, 'Corner 1 Y (mm)', '0')
-    await type(t, 'Corner 2 X (mm)', '30')
-    await type(t, 'Corner 2 Y (mm)', '20')
+    await type(t, 'Corner 1 X', '0')
+    await type(t, 'Corner 1 Y', '0')
+    await type(t, 'Corner 2 X', '30')
+    await type(t, 'Corner 2 Y', '20')
     await t.user.click(preview())
     // the check with the spec in mm; the viewport previews the checked program
     await waitFor(() => expect(t.callsOf('run.quickCut.check').length).toBeGreaterThan(0))
@@ -155,10 +157,10 @@ describe('Quick cuts panel (DF219)', () => {
     expect(travel(t)).toHaveTextContent('Inside')
     // "Here" fills a corner with the work X and Y
     await t.user.click(within(t.panel()).getByRole('button', { name: 'Corner 2: Here' }))
-    expect(t.field('Corner 2 X (mm)')).toHaveValue('10')
+    expect(t.field('Corner 2 X')).toHaveValue('10')
     const before = t.callsOf('run.quickCut.check').length
-    await type(t, 'Corner 2 X (mm)', '30')
-    await type(t, 'Corner 2 Y (mm)', '20')
+    await type(t, 'Corner 2 X', '30')
+    await type(t, 'Corner 2 Y', '20')
     // the check of the corners as typed (0.2 s after the last key), not just Start enabled: the
     // check from before "Here" (the same spec) may still enable it
     await waitFor(() => {
@@ -191,10 +193,10 @@ describe('Quick cuts panel (DF219)', () => {
     // is held until the run's end clears the preview, then lands at once.
     const t = await renderPanel()
     const start = () => within(t.panel()).getByRole('button', { name: 'Start' })
-    await type(t, 'Corner 1 X (mm)', '0')
-    await type(t, 'Corner 1 Y (mm)', '0')
-    await type(t, 'Corner 2 X (mm)', '30')
-    await type(t, 'Corner 2 Y (mm)', '20')
+    await type(t, 'Corner 1 X', '0')
+    await type(t, 'Corner 1 Y', '0')
+    await type(t, 'Corner 2 X', '30')
+    await type(t, 'Corner 2 Y', '20')
     t.setCheck(checked({ travelChecked: true }))
     t.push({
       connection: { state: 'open', target: 'virtual', timeScale: 1 },
@@ -255,22 +257,22 @@ describe('Quick cuts panel (DF219)', () => {
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
     const t = await renderPanel()
     await t.user.click(within(t.panel()).getByRole('radio', { name: 'Drill' }))
-    await type(t, 'Hole at X (mm)', '10')
-    await type(t, 'Hole at Y (mm)', '10')
+    await type(t, 'Hole at X', '10')
+    await type(t, 'Hole at Y', '10')
     // the library's tools in the Tool select
     await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
     const options = await screen.findAllByRole('option')
     const flat = options.find((o) => /flat/i.test(o.textContent ?? ''))!
     await t.user.click(flat)
     // no preset and no machine: the feeds wait to be typed (UXR13)
-    await type(t, 'Spindle (rpm)', '18000')
-    await type(t, 'Feed (mm/min)', '500')
-    await type(t, 'Plunge (mm/min)', '200')
+    await type(t, 'Spindle', '18000')
+    await type(t, 'Feed', '500')
+    await type(t, 'Plunge', '200')
     // the Ø field gives way to the tool's own
-    expect(within(t.panel()).queryByRole('textbox', { name: 'Tool Ø (mm)' })).toBeNull()
+    expect(within(t.panel()).queryByRole('combobox', { name: 'Tool Ø' })).toBeNull()
     expect(within(t.panel()).getByRole('button', { name: 'Suggest feeds' })).toBeVisible()
     await t.user.click(within(t.panel()).getByRole('radio', { name: 'Helix' }))
-    await type(t, 'Hole Ø (mm)', '10')
+    await type(t, 'Hole Ø', '10')
     await t.user.click(within(t.panel()).getByRole('button', { name: 'Preview' }))
     await waitFor(() => expect(t.callsOf('run.quickCut.check')).toHaveLength(1))
     expect(t.callsOf('run.quickCut.check')[0]).toMatchObject({
@@ -285,11 +287,51 @@ describe('Quick cuts panel (DF219)', () => {
       },
     })
     // a non-number: the field says so and nothing is checked
-    await type(t, 'Pitch per turn (mm)', 'abc')
-    expect(within(t.panel()).getByText('Not a number')).toBeVisible()
+    await type(t, 'Pitch per turn', 'abc')
+    expect(t.field('Pitch per turn')).toHaveAttribute('aria-invalid', 'true')
     expect(within(t.panel()).getByRole('button', { name: 'Start' })).toHaveAccessibleDescription(
       'Fix the fields first.',
     )
+    await expectNoAxeViolations()
+  })
+
+  it('the fields have the adjust steps and expressions of the inspectors (DF1475)', async () => {
+    const t = await renderPanel()
+    await t.user.click(within(t.panel()).getByRole('radio', { name: 'Surface' }))
+    for (const [name, text] of [
+      ['Corner 1 X', '0'],
+      ['Corner 1 Y', '0'],
+      ['Corner 2 X', '10 + 20'],
+      ['Corner 2 Y', '1in'],
+      ['Per pass', '1'],
+      ['Spindle', '18000'],
+      ['Feed', '1000'],
+      ['Plunge', '300'],
+    ] as const)
+      await type(t, name, text)
+    expect(t.field('Corner 2 X')).toHaveValue('10 + 20')
+    expect(t.field('Corner 2 Y')).toHaveValue('1in')
+    await t.user.click(t.field('Depth'))
+    const steps = await screen.findByRole('dialog', { name: /Depth/ })
+    expect(steps).toBeVisible()
+    await t.user.keyboard('{ArrowUp}')
+    expect(t.field('Depth')).toHaveValue('0.6')
+    await t.user.click(within(t.panel()).getByRole('button', { name: 'Preview' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.quickCut.check').at(-1)).toMatchObject({
+        cut: {
+          corners: [
+            [0, 0],
+            [30, 25.4],
+          ],
+          depth: 0.6,
+        },
+      }),
+    )
+    // a stepped feed is the user's own, as a typed one
+    await t.user.click(t.field('Feed'))
+    await t.user.keyboard('{ArrowUp}')
+    expect(t.field('Feed')).toHaveValue('1100')
     await expectNoAxeViolations()
   })
 
@@ -303,7 +345,7 @@ describe('Quick cuts panel (DF219)', () => {
       plungeRate: feed('200'),
       stepdown: len('1'),
     })
-    const F = 'Feed (mm/min)'
+    const F = 'Feed'
     /** A large tool with an aluminium and a plastic preset chosen, a small one with wood's only. */
     async function twoTools(answer: 'known' | 'refused') {
       const big = { ...flat6(), name: 'Big one' }
@@ -343,8 +385,8 @@ describe('Quick cuts panel (DF219)', () => {
       const t = await twoTools('known')
       await t.pick('Tool', /Small one/)
       await waitFor(() => expect(t.field(F)).toHaveValue('90'))
-      expect(t.field('Plunge (mm/min)')).toHaveValue('30')
-      expect(t.field('Spindle (rpm)')).toHaveValue('20000')
+      expect(t.field('Plunge')).toHaveValue('30')
+      expect(t.field('Spindle')).toHaveValue('20000')
       expect(t.callsOf('feedsSpeeds.suggest').at(-1)).toMatchObject({
         materialClass: 'aluminum',
         machineLibraryItemId: t.machineId,
@@ -352,7 +394,13 @@ describe('Quick cuts panel (DF219)', () => {
       // no plan and no machine: no spindle limit to suggest within, so nothing is filled
       act(() => t.store().setState({ planId: NO_PLAN, machineId: undefined }))
       await waitFor(() => expect(t.field(F)).toHaveValue(''))
+      // DF1497: nor on request, and the button says what it waits for
+      const suggest = within(t.panel()).getByRole('button', { name: 'Suggest feeds' })
+      expect(suggest).toBeDisabled()
+      expect(suggest).toHaveAccessibleDescription(/^Choose a library machine first/)
+      expect(within(t.panel()).getByText('No machine')).toBeVisible()
       act(() => t.store().setState({ machineId: 'other' }))
+      await waitFor(() => expect(suggest).toBeEnabled())
       await waitFor(() => expect(t.field(F)).toHaveValue('90'))
       expect(t.callsOf('feedsSpeeds.suggest').at(-1)).toMatchObject({
         machineLibraryItemId: 'other',
@@ -378,17 +426,17 @@ describe('Quick cuts panel (DF219)', () => {
 
     it('another Material fills again, but not over a value typed since the tool was chosen', async () => {
       const t = await twoTools('known')
-      await type(t, 'Plunge (mm/min)', '77')
+      await type(t, 'Plunge', '77')
       await t.pick('Material', /plastic/i)
       await waitFor(() => expect(t.field(F)).toHaveValue('1200'))
-      expect(t.field('Plunge (mm/min)')).toHaveValue('77')
+      expect(t.field('Plunge')).toHaveValue('77')
       await t.pick('Material', /softwood/i)
       await waitFor(() => expect(t.field(F)).toHaveValue('90'))
-      expect(t.field('Plunge (mm/min)')).toHaveValue('77')
+      expect(t.field('Plunge')).toHaveValue('77')
       // choosing a tool starts over
       await t.pick('Tool', /Small one/)
       await waitFor(() => expect(t.field(F)).toHaveValue('1500'))
-      expect(t.field('Plunge (mm/min)')).toHaveValue('200')
+      expect(t.field('Plunge')).toHaveValue('200')
       t.unmount()
     })
   })

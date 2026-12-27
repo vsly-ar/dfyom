@@ -944,6 +944,36 @@
   transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
+/* DF1476: the Work heading opens Set work position */
+.droHead {
+  padding: 0 var(--space-1);
+  margin: 0 calc(-1 * var(--space-1));
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.droHead:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.droHead:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.droHead:disabled {
+  text-decoration: none;
+  cursor: default;
+}
+
 .droGo:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);

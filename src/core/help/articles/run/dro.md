@@ -10,6 +10,10 @@ The Position table is the digital readout: where the spindle is, in [[work-coord
 
 Each value is a button that opens [[go-to|Go to]] on that axis. Before [[homing]], positions count from where the controller was switched on; they show muted. While the position is unknown (after an alarm or a lost connection) they show a dash.
 
+## The last digit
+
+After a move to 10 the table can show 9.999 or 10.001. A motor stops only on whole steps: at 800 [[steps-per-mm|steps per mm]] one step is 0.00125 mm, so the axis stops up to 0.0006 mm beside the value. GRBL then rounds the machine position and the work zero to 0.001 mm each, and the work position is their difference. DFYOM shows what the controller reports and does not round it to the value you meant. The difference never adds up over moves; a larger one is a real distance.
+
 ## Zero buttons
 
 **=0** and **→0** set and go to each axis's work zero; see [[work-zero|Setting the work zero]].

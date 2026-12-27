@@ -417,8 +417,10 @@ describe('run commands on a serial target (loopback)', () => {
     const all = expectOk(t.d.query('run.settings.check', {}, ui)).value as {
       settings: Record<string, number>
       settingsCheck?: unknown
+      libraryMachineId?: string
     }
     expect(all.settings['110']).toBe(1234)
+    expect(all.libraryMachineId).toBe(t.s.machineId)
     expect(all.settingsCheck).toBeUndefined()
     // the user fixes the library machine (here by importing the controller's $110)
     const found = t.s.library.lookup('machine', t.s.machineId)

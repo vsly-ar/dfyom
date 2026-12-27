@@ -418,6 +418,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const connectTo = useRun((s) => s.connectTo)
   const ports = useRun((s) => s.ports)
   const portPath = useRun((s) => s.portPath)
+  const portNote = useRun((s) => s.portNote)
+  const lastPort = useRun((s) => s.rememberedPort?.path)
   const baud = useRun((s) => s.baud)
   const settingsCheck = useRun((s) => s.settingsCheck)
   const whyBase = useId()
@@ -658,6 +660,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             connectTo={connectTo}
             ports={ports}
             portPath={portPath}
+            portNote={portNote}
+            lastPort={lastPort}
             baud={baud}
             scanning={busy('run.ports.scan')}
             disabled={status.connection.state !== 'closed'}

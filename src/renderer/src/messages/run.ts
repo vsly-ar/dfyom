@@ -131,6 +131,7 @@ export const runTips = {
   },
   position: {
     what: 'Work ([[work-coordinates|G54]]) and machine ([[machine-coordinates|G53]]) position; =0 sets an axis’s work zero, →0 goes to it.',
+    why: 'The last digit can be one off: whole motor steps and GRBL’s rounding.',
     more: RUN_ARTICLES.position,
   },
   toolList: {
@@ -432,6 +433,7 @@ export const runMessages = {
     muteProbeTone: 'Until the probe input opens',
     powerLost: 'Marks the position lost',
     setZero: (axis: string) => `Work ${axis} 0 here (G54) · nothing moves`,
+    setWork: 'Type the values here (G54) · nothing moves',
     goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),
     slotEmpty: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Empty · click stores the work zero' : 'Empty · click stores the position',
@@ -456,6 +458,24 @@ export const runMessages = {
     suggest: 'From the feeds and speeds calculator',
     undoZero: (x: string, y: string, unit: string) => `G54 back to X ${x} Y ${y} ${unit} (machine)`,
     checkTool: 'Probes the bit again: a moved setter shows',
+  },
+
+  /** DF1476: docs/modes/run-goto.md#set-the-work-position-df1476 */
+  workPosition: {
+    title: 'Set work position',
+    description:
+      'Type the work position where the spindle stands. It moves the work zero (G54), not the machine; an empty axis keeps its zero.',
+    /** Over the fields. */
+    stands: 'Work position here · nothing moves',
+    stays: 'Stays',
+    /** The new work zero per axis, before Set. */
+    zero: 'Work zero (G54)',
+    change: (from: string, to: string, unit: string) => `${from} → ${to} ${unit}`,
+    set: 'Set',
+    cancel: 'Cancel',
+    invalid: 'Not a length.',
+    nothing: 'Type a value: an axis left empty keeps its zero.',
+    moved: 'The machine moved since this opened: close it and open it again.',
   },
 
   navigator: {
@@ -837,6 +857,19 @@ export const runMessages = {
     serialPort: 'Serial port',
     port: 'Serial port',
     portPlaceholder: 'Choose a port',
+    /** DF1480: the machine's last port is not in the list: nothing is selected in its place. */
+    lastPortMissing: (port: string) => `${port} not found`,
+    /** DF1480: the selected port may be another device (`portChoice`). */
+    portNote: {
+      otherPath: 'Other port than last time',
+      severalAlike: 'Several alike',
+    },
+    portNoteHint: {
+      otherPath:
+        'The port this machine was last connected on is not there. This is the only adapter of the same kind; it has no serial number, so it could belong to another machine. Check it before you connect.',
+      severalAlike:
+        'Several adapters of the same kind are plugged in and they have no serial numbers, so the port of this machine cannot be told apart. Check it before you connect.',
+    },
     noPortsShort: 'No serial ports',
     noPorts: 'No serial ports found. Connect the controller by USB and refresh.',
     refresh: 'Refresh ports',
@@ -2053,8 +2086,16 @@ export const runMessages = {
       /** After a write: the library machine's mapped fields differ. */
       libraryDiffers: 'Library machine differs',
       libraryDiffersHint:
-        'The controller’s settings map to fields of the library machine that hold other values (read at connect, after a settings write or a library change). Update copies the controller’s values into the machine; plans keep their own copy until you update it. Nothing is sent to the controller.',
+        'The controller’s settings map to fields of the library machine that hold other values (read at connect, after a settings write or a library change). Update copies the controller’s values into the machine; plans keep their own copy until you update it. Write to controller sends the machine’s values the other way, after a confirmation.',
       updateLibrary: 'Update library machine',
+      /** DF1481: the other way; opens the write's confirmation in Machine settings. */
+      writeLibrary: 'Write to controller…',
+      notIdle: 'Not idle',
+      notIdleHint:
+        'The library machine’s values are written only while the machine is Idle with nothing running: home or unlock it first.',
+      otherMachine: 'Another machine',
+      otherMachineHint:
+        'The connection was opened with another library machine: these values are not for it. Connect with this machine to write them.',
       libraryUpdated: 'Library machine updated',
       restoreTitle: 'Restore settings',
       restoreDescription: 'Choose a backup; its differing settings become pending changes.',
@@ -2168,6 +2209,8 @@ export const runMessages = {
     } as Readonly<Record<string, string>>,
     /** DF88: the per-axis zero buttons in the table. */
     zero: '=0',
+    /** DF1476: the Work heading (docs/modes/run-goto.md#set-the-work-position-df1476). */
+    setWork: 'Set work position…',
     setZero: (axis: string) => `Set ${axis} zero`,
     /** DF140: go to the work zero of one axis (docs/modes/run-goto.md#go-to-work-zero-per-axis-df140). */
     goZeroLabel: '→0',
@@ -2371,7 +2414,9 @@ export const runMessages = {
     steps: 'Steps',
     stepUp: (z: string) => `Up to Z ${z}`,
     stepDown: (z: string) => `Down to Z ${z}`,
-    stepXY: (x: string, y: string) => `To X ${x} Y ${y}`,
+    /** DF1479: an axis that stays is not named. */
+    stepXY: (x: string | undefined, y: string | undefined) =>
+      `To${x === undefined ? '' : ` X ${x}`}${y === undefined ? '' : ` Y ${y}`}`,
     feed: (xy: string, z: string, unit: string) =>
       xy === z ? `at ${xy} ${unit}` : `at ${xy} ${unit} (Z ${z})`,
     seconds: (s: number) =>
@@ -2385,6 +2430,9 @@ export const runMessages = {
     open: 'Go to…',
     openHint: 'Type coordinates to move to, in work or machine coordinates',
     already: 'Already there.',
+    /** DF1479: an empty field's placeholder, and Go's reason when all three are empty. */
+    stays: 'Stays',
+    nothing: 'Type a coordinate: an axis left empty stays where it is.',
     /** RL4: Go to work zero with no work zero stored (its description). */
     noZero: 'No work zero is set yet.',
     travel: (axis: string, target: string, min: string, max: string, unit: string) =>
@@ -4130,6 +4178,8 @@ export const runMessages = {
     info: {
       about:
         'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+      noMachine:
+        'Choose a library machine first: a suggestion keeps to its spindle speed and feed limits.',
       kind: {
         surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
         drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
@@ -4165,7 +4215,7 @@ export const runMessages = {
     here: 'Here',
     depth: 'Depth',
     stepdown: 'Per pass',
-    stepover: 'Stepover (%)',
+    stepover: 'Stepover',
     pattern: 'Pattern',
     patterns: { x: 'X raster', y: 'Y raster', spiral: 'Spiral' },
     direction: 'Direction',
@@ -4180,11 +4230,13 @@ export const runMessages = {
     tool: 'Tool',
     otherTool: 'Other tool (type its Ø)',
     diameter: 'Tool Ø',
-    spindle: 'Spindle (rpm)',
+    spindle: 'Spindle',
     feed: 'Feed',
     plunge: 'Plunge',
     material: 'Material',
     suggest: 'Suggest feeds',
+    /** DF1497: beside Suggest feeds, disabled without a machine. */
+    noMachine: 'No machine',
     safeZ: 'Safe Z',
     preview: 'Preview',
     start: 'Start',
@@ -4192,7 +4244,6 @@ export const runMessages = {
     stop: 'Stop',
     continue: 'Continue',
     paused: 'Paused',
-    invalid: 'Not a number',
     /** A feed neither the tool's preset nor the calculator has for the material. */
     unset: 'Not set',
     /** The status chip's short reasons (`shortReason`); the sentences are `info.why`. */
