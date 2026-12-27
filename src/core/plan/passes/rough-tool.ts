@@ -245,7 +245,9 @@ function frameSides(
     const op = part.operations.find((o) => o.id === roughId)
     const owner = op !== undefined && 'roughingOf' in op ? op.roughingOf : undefined
     const operations = input.operations.filter((o) => o.id !== owner)
-    return pocketSides({ frame }, stock, { ...input, operations }, neighbours, port).get(roughId)
+    // only its own answer: judging every copy's pocket for each copy took seconds (DF1505)
+    const all = { ...input, operations }
+    return pocketSides({ frame }, stock, all, neighbours, port, roughId).get(roughId)
   }
 }
 

@@ -75,7 +75,8 @@ function mayPartlyClear(o: OperationGeometry, g: Pocket, floor: number, input: P
  * a floor down to the tabs or onion skin that hold the part, or a part held from another face; a
  * pocket on a floor with a roughing pass (its rest is cut from there); one another cut may partly
  * clear; one near another part's frame on the shared stock; one wholly in the waste. The ends of the
- * slots open where the sides do (DF943).
+ * slots open where the sides do (DF943). With `only` just that pocket is judged: a pass over many
+ * copies asks for one at a time (DF1505).
  */
 export function pocketSides(
   framed: Pick<Part, 'frame'>,
@@ -83,12 +84,14 @@ export function pocketSides(
   input: PartGeometryInput,
   neighbours: readonly Neighbour[] = [],
   port?: Region2dPort,
+  only?: string,
 ): PocketSides {
   const out = new Map<string, FaceRect>()
   if (framed.frame === undefined) return out
   // DIR1: their copies too
   const taken = neighbourRects(neighbours, port)
   for (const g of input.operations) {
+    if (only !== undefined && g.id !== only) continue
     if (g.kind !== 'pocket' || g.plane !== undefined || g.slope !== undefined) continue
     const direction: Direction = g.direction ?? '+z'
     const face = partFace(framed.frame, stock, direction)

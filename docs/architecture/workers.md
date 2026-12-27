@@ -332,6 +332,18 @@ Measured in the window with two synthetic adaptive pockets (4 and 6 h of cutting
 
 A small edit gains little here: its trials take 2 s, the pocket 7 s and the checks 5–7 s, and those are waited for on purpose. The comparison ends later than before, since the window's own queries go first.
 
+### One generation at a time (DF1505)
+
+Two generations of one plan can be asked for at once: after an edit [Apply](apply.md#apply-jobs) regenerates a plan that is kept current, and an agent or a script calls `plan.toolpath.generate` right after its edit. Both missed the cache, so every toolpath, trim and check was made twice: regenerating took longer than from scratch.
+
+The second one now waits until the first is ready (`running-generations.ts`), shows its progress as its own, and then goes its usual way over a full cache. So its result and its checks do not depend on the other job; its operations read `cached`.
+
+- **It waits only for the same toolpaths:** every input hash it wants is in the running one, in the same setup mode.
+- **It stops waiting** when the first is ready, fails, is aborted or paused, and when it is aborted itself.
+- **Tests:** `generate.test.ts`.
+
+A user's edit starts only one generation. What held it back in a plan of many copies was the main process: the choice of roughing tools (`frameSides`) judged every copy's pocket once for each copy. It now asks for one pocket at a time (`pocketSides` with `only`, `open-faces.test.ts`).
+
 ### A cache on disk (not built)
 
 Reopening a project generates everything again (30 s here). Entries on disk would make that almost nothing. The cost: a generator version in the key that must rise with **every** change of a generator, the tagging, the trim or the caps (a forgotten one serves a stale toolpath, so it would have to be derived from the built worker's hash, which drops the cache at each update); files per project outside the `.dfyom` (3 MB in memory here), with a size limit and cleaning; a Zod check on reading; failure paths for a damaged file. The content keys are what it would be keyed by. Recommended only if reopening stays a complaint after DF1352.
