@@ -131,7 +131,7 @@ describe('fingers and half laps on the 600 × 400 panel (4d)', () => {
     expect(byRule(r, 'thinJoint')).toEqual([])
     valid(s)
     const depth = planned.keys.keys[0]!.size.depth
-    expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + depth + 10, 3)
+    expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + depth + 18, 3)
     expect(mm(s.part().split!.joint.clearance!)).toBe(0.15)
   })
 
@@ -146,8 +146,8 @@ describe('fingers and half laps on the 600 × 400 panel (4d)', () => {
     expect(l.length).toBe(lapLength(6, 18)) // 36 mm: 2 × the panel's 18 mm
     expect(l.plane).toBeCloseTo(-9, 6)
     // the male reaches ℓ/2 past the line, the female ℓ/2 − c back
-    expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + 18 + 10, 3)
-    expect(r.pieces[1]!.blank[0]).toBeCloseTo(300 + 18 - 0.15 + 10, 3)
+    expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + 18 + 18, 3)
+    expect(r.pieces[1]!.blank[0]).toBeCloseTo(300 + 18 - 0.15 + 18, 3)
     const [male, female] = pieces(s)
     const lap = (p: PartDTO) =>
       p.operations.find((o) => o.id === 'split1_lap1') as Extract<

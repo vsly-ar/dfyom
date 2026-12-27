@@ -63,6 +63,7 @@ const op = (p: PartDTO, id: string) =>
     | (PartDTO['operations'][number] & { depth?: { exact: { num: string; den: string } } })
     | undefined
 
+/** The boards below are made for pieces with this margin, not the default one. */
 const LINES = [
   { axis: 'x', at: '125' },
   { axis: 'y', at: '100' },
@@ -114,7 +115,7 @@ describe('pieces on library blanks (4c)', () => {
     )
     const r = (await s.run('design.split.set', {
       partId: s.partId,
-      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, useStocks: true },
+      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, margin: '5', useStocks: true },
     })) as { pieces: { blank: number[] }[] }
     expect(r.pieces.map((p) => p.blank)).toEqual(Array(8).fill([200, 100.1, 40]))
     for (const p of pieces(s)) {
@@ -132,12 +133,12 @@ describe('pieces on library blanks (4c)', () => {
     // a later edit without useStocks keeps it; false turns it off
     await s.run('design.split.set', {
       partId: s.partId,
-      split: { levels: [ENCLOSURE_LEVEL], lines: LINES },
+      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, margin: '5' },
     })
     expect(s.part().split!.useStocks).toBe(true)
     await s.run('design.split.set', {
       partId: s.partId,
-      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, useStocks: false },
+      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, margin: '5', useStocks: false },
     })
     expect(s.part().split!.useStocks).toBeUndefined()
     expect(pieces(s).map((p) => p.blank)).toEqual(Array(8).fill(undefined))
@@ -148,7 +149,7 @@ describe('pieces on library blanks (4c)', () => {
     const { s, ids } = await enclosure(board('Block 100.1 × 200 × 40', '100.1', '200', '40'))
     await s.run('design.split.set', {
       partId: s.partId,
-      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, useStocks: true },
+      split: { levels: [ENCLOSURE_LEVEL], lines: LINES, margin: '5', useStocks: true },
     })
     const p = pieces(s)[0]!
     expect(p.blank).toEqual({ libraryItemId: ids[0], rotation: 90 })
@@ -160,7 +161,7 @@ describe('pieces on library blanks (4c)', () => {
       board('Block 200 × 100.1 × 40', '200', '100.1', '40'),
       board('Block 140 × 104 × 40', '140', '104', '40'),
     )
-    const split = { levels: [ENCLOSURE_LEVEL], lines: LINES }
+    const split = { levels: [ENCLOSURE_LEVEL], lines: LINES, margin: '5' }
     await s.run('design.split.set', { partId: s.partId, split })
     const third = pieces(s)[2]!
     await s.run('design.part.update', { partId: third.id, blank: { stockLibraryItemId: ids[1] } })

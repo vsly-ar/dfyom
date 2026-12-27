@@ -1,11 +1,12 @@
 // The part frame in Design (stock and part PF2): the frame as Design draws it (a rectangle in stock
 // coordinates, mm), the face shift every overlay drawn from stored positions takes (operations are
 // stored in the part frame, the mesh is the workpiece's, in stock coordinates), the Stock and part
-// dialog's start values (PFQ4: the stock less 5 mm per side, centred) and the viewport drag of the
-// frame (move and resize, snapped to the stock's edges and centre).
+// dialog's start values (the stock less the default margin per side, centred) and the viewport
+// drag of the frame (move and resize, snapped to the stock's edges and centre).
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2, docs/conventions/ui.md#stock-dialog-df11df13
 import type { Stock } from '../../../../core/library/stock'
 import type { PartFrame, Operation } from '../../../../core/design/operation'
+import { outlineMargin } from '../../../../core/design/outline-margin'
 import type { SurfaceTable } from '../../../../core/design/surfaces'
 import { faceShift, frameBox, isWholeStock } from '../../../../core/design/workpiece'
 import type { Direction } from '../../../../core/geometry/face'
@@ -94,15 +95,12 @@ export function isFrameFacing(op: Operation): boolean {
 
 // ── the Stock and part dialog ─────────────────────────────────────────────────────────────
 
-/** PFQ4: a new part's margin per side (mm): 5 mm, 0.2″ in an inch project. */
-export const NEW_PART_MARGIN: Readonly<Record<'mm' | 'inch', number>> = { mm: 5, inch: 5.08 }
-
 /**
- * A new part's size (PFQ4, mm): the stock less the margin per side; the whole stock when that
+ * A new part's size (mm): the stock less the default margin per side (outline-margin.ts); the whole stock when that
  * would leave less than twice the margin.
  */
 export function newPartSize(length: number, width: number, units: 'mm' | 'inch'): [number, number] {
-  const m = 2 * NEW_PART_MARGIN[units]
+  const m = 2 * outlineMargin(units)
   return length > 2 * m && width > 2 * m ? [length - m, width - m] : [length, width]
 }
 

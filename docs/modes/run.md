@@ -120,7 +120,7 @@ A feed hold and an `M0` both read `Hold:0`, and one `~` ends either. Before, Pau
 - **Where the machine may stand at an `M0`:** it stands still (`Hold:0`, `Door:0`, `Door:1`) and either the oldest unacknowledged line is an `M0`, or an `M0` was acknowledged without its prompt and nothing has moved since (GRBL merges an `M0` it reads at the very end of a hold's deceleration into that hold and answers `ok`).
 - **Certain evidence that it stopped before the `M0`** (GRBL runs an `M0` only with an empty planner, all motion done), from the same report; either is enough:
   1. `Bf` shows blocks in the planner: fewer free than the most seen free on this connection.
-  2. The work position is more than 0.1 mm, on any axis, from where the program's motion ends before the `M0`. An axis counts only when its end point is plain from the program (absolute, units given, `G54`; not after `G53`); a program with `G91`, `G92`, `G10`, `G28`, another work offset and the like gives no evidence.
+  2. The work position is more than 0.1 mm, on any axis, from where the program's motion ends before the `M0`. An axis counts only when its end point is plain from the program (absolute, units given, `G54`; not after `G53`) and the program has moved it since the last tool or head change (DF1483): the operator may have jogged, touched off or set a new zero there, so an axis not moved since says nothing; a program with `G91`, `G92`, `G10`, `G28`, another work offset and the like gives no evidence.
 
   `Hold:1` seen first proves nothing (the merge above), nor does elapsed time. A dwell, a spindle start or no motion before the `M0` leaves no evidence either, so the prompt comes first.
 

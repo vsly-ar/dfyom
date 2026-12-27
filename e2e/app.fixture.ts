@@ -358,7 +358,7 @@ export async function openPartSetup(page: Page, name: 'Stock' | 'Shapes'): Promi
 
 /**
  * Makes the Stock dialog's part the whole stock (no part frame), as every part was before stock
- * and part PF2: a new part otherwise starts 5 mm in from each side. Call it in the dialog's form
+ * and part PF2: a new part otherwise starts 9 mm in from each side. Call it in the dialog's form
  * after the stock's sizes are set, before Create part. Specs written for a part that is its stock
  * (stored positions = stock positions, goldens of files without a frame) use it.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2

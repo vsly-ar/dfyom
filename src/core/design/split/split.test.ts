@@ -51,13 +51,13 @@ describe('design.split.set (4a)', () => {
       split: { levels: [ENCLOSURE_LEVEL] },
     })) as SplitResult
     expect(r.pieces.map((p) => [p.name, p.index, p.blank])).toEqual([
-      ['Bracket · 1', 1, [259.5, 187, 40]],
-      ['Bracket · 2', 2, [259.5, 187, 40]],
+      ['Bracket · 1', 1, [267.5, 195, 40]],
+      ['Bracket · 2', 2, [267.5, 195, 40]],
     ])
     const [tray, ring] = pieces(s)
     expect(tray!.derivedFrom).toEqual({ partId: s.partId, splitId: 'split1', index: 1 })
-    expect(tray!.offset!.map(mm)).toEqual([4.75, -6.5, 40])
-    expect(ring!.offset!.map(mm)).toEqual([4.75, -6.5, 0])
+    expect(tray!.offset!.map(mm)).toEqual([8.75, -2.5, 40])
+    expect(ring!.offset!.map(mm)).toEqual([8.75, -2.5, 0])
     // the tray: the bottom facing, the cavity from its top (26.03 deep), the outline
     expect(tray!.operations.map((o) => o.id)).toEqual(['facing1', 'pocket1', 'split1_outline'])
     const cavity = tray!.operations[1] as Extract<PartDTO['operations'][number], { kind: 'pocket' }>
@@ -83,7 +83,7 @@ describe('design.split.set (4a)', () => {
     expect(ring!.operations[1]).not.toHaveProperty('depth')
     expect(s.d.doc.snapshots[ring!.stock]).toMatchObject({
       kind: 'stock',
-      values: { name: 'Blank 259.5 × 187 × 40', material: { class: 'hardwood' } },
+      values: { name: 'Blank 267.5 × 195 × 40', material: { class: 'hardwood' } },
     })
     expect(rules(r)).not.toContain('noOutline')
     expectValidPieces(s)
@@ -107,7 +107,7 @@ describe('design.split.set (4a)', () => {
     })) as SplitResult
     expect(r.pieces).toHaveLength(8)
     expectValidPieces(s)
-    expect(r.pieces[0]!.blank).toEqual([134.75, 98.5, 40])
+    expect(r.pieces[0]!.blank).toEqual([142.75, 106.5, 40])
     expect(rules(r).filter((x) => x === 'thinJoint')).toHaveLength(3)
     // pieces with a cavity corner get a clipped cavity as their own named shape
     const first = pieces(s)[0]!
@@ -205,7 +205,7 @@ describe('design.split.set (4a)', () => {
       split: { levels: [ENCLOSURE_LEVEL] },
     })) as SplitResult
     expect(rules(r)).toContain('noOutline')
-    expect(r.pieces[0]!.blank).toEqual([260, 210, 40])
+    expect(r.pieces[0]!.blank).toEqual([268, 218, 40])
   })
 
   it('removing the source removes its pieces; a piece alone is not removed', async () => {

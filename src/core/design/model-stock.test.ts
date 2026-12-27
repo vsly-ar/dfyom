@@ -11,12 +11,12 @@ import {
 } from './model-stock'
 
 describe('stock to model', () => {
-  it('margin: the smallest flat end mill Ø + 4 mm rounded up to 1 mm, else 10 mm', () => {
-    expect(modelStockMargin(undefined)).toBe(10)
-    expect(modelStockMargin(6)).toBe(10)
-    expect(modelStockMargin(3.175)).toBe(8)
-    expect(modelStockMargin(6.35)).toBe(11)
-    expect(modelStockMargin(0)).toBe(10)
+  it('margin: the rule of every part, wider for a wider smallest flat end mill (UXD-10)', () => {
+    expect(modelStockMargin(undefined, 'mm')).toBe(9)
+    expect(modelStockMargin(3.175, 'mm')).toBe(9)
+    expect(modelStockMargin(6.35, 'mm')).toBe(9)
+    expect(modelStockMargin(8, 'mm')).toBe(10)
+    expect(modelStockMargin(undefined, 'inch') / 25.4).toBeCloseTo(0.35, 9)
   })
 
   it('size: the box + 2 × margin up to 0.1 mm; the model height unless a board is given', () => {

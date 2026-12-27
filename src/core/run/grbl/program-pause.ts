@@ -44,12 +44,15 @@ const WORD = /([A-Z])([-+]?[\d.]+)/g
  * Where the motion up to and including line `index` ends. Only what is certain: an axis without an
  * absolute word in known units, or last moved by `G53`, is absent; any code that could shift the
  * frame (`G91`, `G92`, `G10`, `G28`, `G55`, …) or a line not understood leaves every axis absent.
+ * `waited`: the first line sent after the last wait the operator could jog or zero in (a tool or head
+ * change). The machine may stand anywhere then: only an axis moved from that line on is known.
  */
-export function endPointAt(lines: readonly string[], index: number): EndPoint {
-  const end: [number?, number?, number?] = []
+export function endPointAt(lines: readonly string[], index: number, waited = 0): EndPoint {
+  let end: [number?, number?, number?] = []
   let unit: number | undefined
   let absolute = false
   for (let i = 0; i <= index; i++) {
+    if (i === waited) end = []
     const code = codeOf(lines[i] ?? '').toUpperCase()
     if (code === '' || code === '%') continue
     if (!WORDS.test(code)) return []

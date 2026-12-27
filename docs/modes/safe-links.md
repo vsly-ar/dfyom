@@ -353,6 +353,7 @@ The standing-material check counts only what the tool can reach, so a whole regi
 - **One finding per operation and rule**, with the number of regions (`count`) and the first three places (`places`, `u,v;u,v`, face frame).
 - **Dismissing it holds for the regions it named** (DF1403): `params.scope` has one short token per region (its box, from the shape's centre), and the stored key carries them. The warning comes back when a region is uncut that was never dismissed, with all its regions; it stays away when fewer are left, when the shape moves as a whole, and when each region was dismissed at some time. The same holds for the material a tool cannot reach (`restMaterial`, `cellsUncut`) and for `plan.workholding.unmachined`. Tokens: `src/core/plan/finding-key.ts`.
 - **Other findings with places** (DF1407), by the same rule:
+  - for all of them the values that decide count too (alpha SF3, [ui.md](../conventions/ui.md#warnings-and-dfm)): standing material twice as high and a clamp passed at another distance come back;
   - material left standing (`nothingCut`, `floorStanding`, `materialStanding`): the box of every patch of 10 mm² or more, not only the largest one the finding describes (from the setup's zero);
   - a chamfer's edges that stay sharp (`plan.chamferPartly`, `plan.chamferNone`): the ends of each sharp stretch, from the edges' own corner, so a moved shape keeps them;
   - `plan.workholding.edgeHeld`: the item and the ends of each stretch it keeps;

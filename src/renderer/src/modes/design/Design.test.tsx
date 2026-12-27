@@ -121,10 +121,10 @@ describe('design mode', () => {
     ).toBeInTheDocument()
     const length = within(form).getByRole('combobox', { name: 'Length (X)' })
     await retype(user, length, '120{Enter}')
-    // PF2 (PFQ4): the part is the stock less 5 mm per side, centred, following the stock's size
+    // PF2, UXD-10: the part is the stock less 9 mm per side, centred, following the stock's size
     const partGroup = within(form).getByRole('region', { name: 'Part' })
-    expect(within(partGroup).getByRole('combobox', { name: 'Part length (X)' })).toHaveValue('110')
-    expect(within(partGroup).getByRole('combobox', { name: 'Part width (Y)' })).toHaveValue('50')
+    expect(within(partGroup).getByRole('combobox', { name: 'Part length (X)' })).toHaveValue('102')
+    expect(within(partGroup).getByRole('combobox', { name: 'Part width (Y)' })).toHaveValue('42')
     expect(within(partGroup).getByRole('radio', { name: 'Centred' })).toBeChecked()
     expect(within(partGroup).queryByRole('combobox', { name: 'Corner X' })).toBeNull()
     // the primary Create part is in the footer beside Cancel, not in the body (DF12 re-report)
@@ -162,12 +162,12 @@ describe('design mode', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(
-      within(navigator()).getByText(/^Stock: 120 × 60 × 20 · Part 110 × 50 · Birch plywood$/),
+      within(navigator()).getByText(/^Stock: 120 × 60 × 20 · Part 102 × 42 · Birch plywood$/),
     ).toBeInTheDocument()
     const part = Object.values(d.doc.parts)[0]!
     expect(part.name).toBe('Bracket 1')
     // PF2: the frame went with Create part, centred (no corner: it follows the stock)
-    expect(part.frame?.size.map((q) => q.source)).toEqual(['110', '50'])
+    expect(part.frame?.size.map((q) => q.source)).toEqual(['102', '42'])
     expect(part.frame?.at).toBeUndefined()
     const snap = d.doc.snapshots[part.stock]!
     expect((snap.values as { length: { source: string } }).length.source).toBe('120')
@@ -520,6 +520,30 @@ describe('design mode', () => {
       ).toBe('100'),
     )
     expect(d.doc.snapshots[part().stock]!.libraryItemId).toBeDefined()
+  })
+
+  it('keeps the Stock dialog open at a value that does not read (UXD-06)', async () => {
+    const { user, d, part } = await renderDesign()
+    const before = structuredClone(d.doc.snapshots[part().stock])
+    await user.click(await within(navigator()).findByRole('button', { name: /^Stock: 100/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    const form = within(dialog).getByRole('region', { name: 'Change the stock' })
+    const length = within(form).getByRole('combobox', { name: 'Length (X)' })
+    await retype(user, within(form).getByRole('combobox', { name: 'Width (Y)' }), '70{Enter}')
+    // straight from the field to the button: its error is not shown yet
+    await retype(user, length, '12q')
+    await user.click(within(dialog).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() => expect(length).toHaveAttribute('aria-invalid', 'true'))
+    expect(length).toHaveFocus()
+    expect(dialog).toBeInTheDocument()
+    expect(d.doc.snapshots[part().stock]).toEqual(before)
+    await retype(user, length, '120')
+    await user.click(within(dialog).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(d.doc.snapshots[part().stock]!.values).toMatchObject({
+      length: { source: '120' },
+      width: { source: '70' },
+    })
   })
 
   it('offers common general tolerances, each one command (DF97)', async () => {

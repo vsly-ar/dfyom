@@ -176,12 +176,6 @@ Found with DF1412 (2026-12-24), older: a whole edge a little wider than the V-bi
 
 Doc: [edge-chamfers.md](../../modes/edge-chamfers.md#room-in-levels)
 
-### DF1426
-
-Found with DF1155 (2026-12-25): the default stepover of offset rings is 0.4 D without a reason; 0.5 D clears any outline too and the rings are rated as a full slot either way. Built and measured alone, with AD3 fixed, over 28 flat pockets: median −14 % in aluminium (−26 to +1 %), −11 % in hardwood (−19 to +1 %), six rests −16 to 0 % by their roughing pass; it leaves the same surface. Times of the planner's model, not of a machine. Then taken back to 0.4 D (2026-12-26): **waits for the user's OK**, who has proven only some aluminium parameters. The switch is `RING_STEPOVER` in `core/plan/feeds.ts` and the goldens. An entered stepover and **Optimize** may use it today
-
-Doc: [proposal-optimal-paths.md](../proposal-optimal-paths.md#offset-rings-half-the-tool-apart-df1426)
-
 ### DF1427
 
 Found with DF1155 (2026-12-25): offset rings wider than half the tool still clear plain rectangles (0.65 D) and circles (0.8 D): 11–26 % sooner than 0.5 D in three of five rectangles, 10–38 % in circles, at the same rating (planner model, measured 2026-12-25). The default stepover does not know the outline yet; **Optimize** finds them
@@ -228,21 +222,9 @@ Left from alpha SL10 (2026-12-26), which reports the fin: clear them as one regi
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
-### DF1461
-
-Found with alpha SL1 (2026-12-26): with edges 1 nm to 10 µm apart `difference` gave 500 instead of 1000 mm² and `intersect` 0 instead of 1500, without an error. Only the closed edges of a slope are guarded.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
 ### DF1464
 
 Found with DF1455 (2026-12-26): 6.3 mm deep, about 0.8 mm wide (width calculated), from the round corner of the clearing.
-
-Doc: [sloped-floor.md](../../modes/sloped-floor.md)
-
-### DF1465
-
-Read in the code only (2026-12-26), with DF1450: the full tool radius is wanted.
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
@@ -251,6 +233,30 @@ Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 Measured with DF1436 (2026-12-26): the material check of 50 pockets takes 10.6 instead of 4.8 s when all are deeper than 3 mm flutes, 3.1 instead of 2.3 s for 30 pockets deeper than 6 mm flutes.
 
 Doc: [safe-links.md](../../modes/safe-links.md#the-shank-of-an-end-mill-df1436)
+
+### DF1470
+
+CavalierContours 0.9.0 returns wrong booleans for outlines 1e-9 to 2e-5 mm apart; the port checks them since DF1461. A post under the user's name: only with their yes.
+
+Doc: [ADR 0019](../../decisions/0019-2d-geometry-library.md)
+
+### DF1482
+
+Found by the closing check of alpha stage 1 (2026-12-26). A part with a facing on a turned rectangle or a named shape fails to evaluate ("needs the 2D port"): `needsRegion2d` (`operations.ts`) leaves facings out. The overcut check then passes the program (`currentAsk` in `overcut.ts`), so one with an overcut of 1.9 mm was exported with the warning `plan.partFailed` only. Both are to be fixed: the facing, and a check that could not be made must stop the export with Continue anyway.
+
+Doc: [stock-model.md § Overcut check](../../architecture/stock-model.md#overcut-check)
+
+### DF1485
+
+Found by the closing check of alpha stage 1 (2026-12-26). SL10 leaves the slivers at the ends of the valley out, but they are the deepest: 7.6 mm at 20° and 12.1 mm at 35° over about 2 mm, without a word. `ValleyMeter.found` in `valley.ts`.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
+
+### DF1487
+
+Found by the closing check of alpha stage 1 (2026-12-26). An info of a sloped pocket names a stepover of 0 mm. Not looked into.
+
+Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
 ### KI1
 

@@ -1095,10 +1095,11 @@ export const DFM_WARNING_CODES = [
   'dfm.patternTallWeb',
   // split parts 4a (`operation` = the split id, `params.rule` the rule): docs/modes/split-parts.md#dfm-near-a-split
   'design.split',
-  // part frame PF1 (`operation` = the part id, except outsidePart's):
+  // part frame PF1 (`operation` = the part id, except outsidePart's and outlineMismatch's):
   // docs/plans/proposal-stock-and-part.md#implementation-pf1
   'dfm.partOutsideStock',
   'dfm.outsidePart',
+  'dfm.outlineMismatch',
   'dfm.notCutFree',
   // shared stock PF5 (`operation` = the part id for partsOverlap, the operation's for
   // cutsOtherPart): docs/plans/proposal-stock-and-part.md#implementation-pf5

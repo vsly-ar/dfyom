@@ -6,6 +6,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import type { PlanWarning } from '../plan/checks'
+import { findingKey } from '../plan/finding-key'
 import { closeClients, setup, ui, unfacedPart, waitFor } from './commands.fixture'
 import type { ResumePoint } from './recovery'
 
@@ -36,6 +37,19 @@ it('a start names the stock the part has now, and is not refused', async () => {
     { rule: 'stockSize', params: { planThickness: 20, designThickness: 12 } },
   ])
   expect(changed(await check({ fromLine: points[1]!.line }))).toEqual(changed(checked))
+
+  // SF3: it cannot be dismissed, neither by its key nor by one stored before
+  expectOk(
+    await t.run(
+      'plan.update',
+      {
+        planId: t.planId,
+        dismissed: ['plan.stockChanged|stockSize|||', findingKey(changed(checked)[0]!)],
+      },
+      ui,
+    ),
+  )
+  expect(changed(await check())).toEqual(changed(checked))
 
   const run = await t.job('run.job.start', { planId: t.planId })
   let ended = false

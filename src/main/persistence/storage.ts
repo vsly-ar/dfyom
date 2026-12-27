@@ -20,6 +20,7 @@ import type {
   OpenOutcome,
   ProjectSession,
   ProjectStorage,
+  RecoverableListing,
   RecoverableProject,
   RecoveryAction,
   SaveOptions,
@@ -298,7 +299,7 @@ class MainProjectStorage implements ProjectStorage {
     return Ok({ session, doc, revision: state.workingRevision })
   }
 
-  async listRecoverable(): AsyncAppResult<readonly RecoverableProject[]> {
+  async listRecoverable(): AsyncAppResult<readonly RecoverableListing[]> {
     const found = await scanRecoverable({
       fs: this.fs,
       appData: this.o.appData,

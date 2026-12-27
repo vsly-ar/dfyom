@@ -171,8 +171,8 @@ describe('keys on the 600 × 400 panel (4b-2)', () => {
       }
       // the male piece's blank holds its knobs
       const depth = planned.keys.keys[0]!.size.depth
-      expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + depth + 10, 3)
-      expect(r.pieces[1]!.blank[0]).toBe(310)
+      expect(r.pieces[0]!.blank[0]).toBeCloseTo(300 + depth + 18, 3)
+      expect(r.pieces[1]!.blank[0]).toBe(318)
     },
   )
 })

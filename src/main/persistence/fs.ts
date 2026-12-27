@@ -41,7 +41,15 @@ export interface PersistFs {
   mkdir(path: string): Promise<void>
   readdir(path: string): Promise<string[]>
   /** `undefined` if the path does not exist. */
-  stat(path: string): Promise<{ readonly size: number; readonly isDirectory: boolean } | undefined>
+  stat(path: string): Promise<
+    | {
+        readonly size: number
+        readonly isDirectory: boolean
+        /** Last change of its content, epoch ms. */
+        readonly modifiedAt?: number
+      }
+    | undefined
+  >
   /** Like `stat` without following a symlink; `undefined` if nothing is there. */
   lstat(
     path: string,
@@ -103,7 +111,7 @@ export const nodeFs: PersistFs = {
   stat: async (p) => {
     try {
       const s = await stat(p)
-      return { size: s.size, isDirectory: s.isDirectory() }
+      return { size: s.size, isDirectory: s.isDirectory(), modifiedAt: s.mtimeMs }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       throw e

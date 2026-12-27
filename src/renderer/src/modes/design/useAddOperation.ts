@@ -18,6 +18,7 @@ import { addItemLabel, type AddItemId } from './add-items'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
 import { addPlace, borderTaken, placedAddArgs, placedLine, textCentre } from './add-place'
+import { ownerFeature } from './feature-view'
 import { roundLength, type DesignPart } from './model'
 import {
   useCommand,
@@ -56,14 +57,16 @@ export function borderProfileArgs(part: DesignPart): Record<string, unknown> | u
       center: [lengthSource(length / 2, part.units), lengthSource(width / 2, part.units)],
       length: lengthSource(length, part.units),
       width: lengthSource(width, part.units),
+      // the part's corners are sharp until the user rounds them (UXD-10)
+      cornerRadius: '0',
     },
     side: 'outside',
   }
 }
 
 /**
- * Why an Add (or a Duplicate) was refused, in words: its first issue, without the path of the item that was not
- * made ("outline: no cut-out profile …"), else the code's sentence.
+ * Why an Add (or a Duplicate) was refused, in words: its first issue, without the path of the item
+ * that was not made ("outline: no cut-out profile …"), else the code's sentence.
  */
 export function addRefusalText(error: AppErrorData): string {
   const issue = error.issues?.[0]
@@ -73,6 +76,32 @@ export function addRefusalText(error: AppErrorData): string {
   // the command's own `id` only names the item
   const field = fieldWords(own ? issue.path.slice(2) : head === 'id' ? [] : issue.path)
   return field === '' ? issue.message : `${field}: ${issue.message}`
+}
+
+/**
+ * UXD-05: the shape that puts the outline `operationId` on the part's border, its corners kept;
+ * none when a feature owns it, it lies on another face or its shape is a named one.
+ */
+export function matchedOutline(
+  part: DesignPart,
+  operationId: string,
+): Record<string, unknown> | undefined {
+  const op = part.dto.operations.find((o) => o.id === operationId)
+  const border = borderProfileArgs(part)
+  if (border === undefined || op?.kind !== 'profile' || op.shape.kind !== 'rectangle')
+    return undefined
+  if ((op.on ?? STOCK_TOP) !== STOCK_TOP || ownerFeature(part.dto, op) !== undefined)
+    return undefined
+  // an update keeps the anchor: `center` is that point of the border
+  const s = border['shape'] as { center: [string, string]; length: string; width: string }
+  const at = (p: 'min' | 'centre' | 'max' | undefined, size: string, middle: string) =>
+    p === 'min' ? '0' : p === 'max' ? size : middle
+  const anchor = op.shape.anchor
+  return {
+    ...s,
+    center: [at(anchor?.u, s.length, s.center[0]), at(anchor?.v, s.width, s.center[1])],
+    cornerRadius: op.shape.round === true ? 'round' : op.shape.cornerRadius.source,
+  }
 }
 
 export interface AddOperation {

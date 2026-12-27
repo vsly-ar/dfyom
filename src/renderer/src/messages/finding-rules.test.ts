@@ -31,6 +31,7 @@ const SOURCES = [
   'pin-holes.ts',
   'raw-top.ts',
   'plane-neighbours.ts',
+  'face-neighbours.ts',
 ]
 
 /** Rules these files emit under a code with one title (the code's default names them). */

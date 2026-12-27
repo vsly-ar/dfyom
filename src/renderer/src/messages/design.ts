@@ -1604,12 +1604,12 @@ export const designMessages = {
         length: {
           what: 'The [[stock-setup#the-part-on-the-stock|part frame]] along X: the region of the stock kept for the part.',
           why: 'The waste around it is free for entries, lead-ins and clamps.',
-          typical: 'The stock less 5 mm per side',
+          typical: 'The stock less 9 mm (0.35″) per side',
           more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
         },
         width: {
           what: 'The part frame along Y.',
-          typical: 'The stock less 5 mm per side',
+          typical: 'The stock less 9 mm (0.35″) per side',
           more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
         },
         position: {

@@ -47,7 +47,7 @@ import { canAddLineTabs } from './line-tabs'
 import type { DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 import { CutField } from './CutField'
-import { borderProfileArgs } from './useAddOperation'
+import { borderProfileArgs, matchedOutline } from './useAddOperation'
 import { useOpenShape } from './useOpenShape'
 
 const m = designMessages
@@ -69,6 +69,7 @@ function useOpenFeature(): (featureId: string, field: string | undefined) => voi
  * The fix of a finding with a suggestion on a feature or one of its owned operations: "Fix in
  * Hole 1" selects the feature and focuses the mapped field, where the fix is (ui.md § Owned
  * operations and clone instances); undefined for plain operations and findings without one.
+ * UXD-05: `outlineMismatch`'s fix **Match the part** puts the outline on the part's border.
  * PFQ5 (stock and part PF5): `notCutFree`'s fix **Add outline** adds the outside profile on the
  * part's border (tabs by default) and selects it. DF1198: a loose piece inside a closed through
  * Line gets **Add tabs**. DF1405: an item of a shape that is gone gets **Edit shape**.
@@ -94,6 +95,19 @@ export function useFixIn(part: DesignPart | undefined): FixIn {
         onApply: () =>
           void call('design.profile.add', { partId: part.dto.id, ...border }).then((r) => {
             if (r.ok) select((r.value as { operationId: string }).operationId)
+          }),
+      }
+    }
+    if (part !== undefined && w.code === 'dfm.outlineMismatch') {
+      const shape = matchedOutline(part, w.operation)
+      if (shape === undefined) return undefined
+      return {
+        label: dfmMessages.matchPart,
+        onApply: () =>
+          void call('design.profile.update', {
+            partId: part.dto.id,
+            operationId: w.operation,
+            shape,
           }),
       }
     }

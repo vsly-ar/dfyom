@@ -48,7 +48,7 @@ Levels are joined by a glued butt joint or by dowels ([[dowel-joint|dowel joint]
 
 ## Blanks
 
-Each piece is cut from its own blank: the piece's size plus the **blank margin** on every side, room for holding it and for the outline cut. 5 mm is the default; keep it at least the tool's diameter plus 2 mm.
+Each piece is cut from its own blank: the piece's size plus the **blank margin** on every side, room for holding it and for the outline cut. The default is 9 mm (0.35″): the outline's slot and a frame for its tabs. Keep it at least the slot's width plus 2 mm.
 
 With **Use library stocks** each piece is cut from the smallest Library [[stock]] of the part's material class that holds it (a thicker board is faced down); off, each piece gets a block of its own. A piece chip's menu picks the blank for that piece. **Split to fit…** chooses a Library stock and sets the fewest levels, then lines, so every piece fits it and the machine's [[travel]].
 

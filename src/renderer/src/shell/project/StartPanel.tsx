@@ -1,7 +1,8 @@
 // The navigator without a project (Design, Plan): New project, Open project, Import model… (UX
 // audit 3 H1: the reference-first start, a project from an STL or STEP), the recent projects
 // (DF114: click opens, a file that is gone is greyed with "Remove from list"), the projects with
-// unsaved changes from an earlier session (restore or discard, persistence.md#crash-recovery), and
+// unsaved changes from an earlier session (restore or discard, persistence.md#crash-recovery; asked
+// again while the panel is open, QL1), and
 // "Go to Run": the machine needs no project (DF80, docs/modes/run.md#run-without-a-project-df80).
 // DF229 HL7: the explanations are help tips behind (i)s with More ›; names and paths that do not
 // fit reveal themselves in the shared Tooltip (TruncatedText), never a native title.
@@ -21,9 +22,13 @@ import {
   TruncatedText,
   type HelpTip,
 } from '../../ui'
+import type { RecoverableView } from './files'
 import { useShell, useUi } from '../ShellContext'
 import styles from './Project.module.css'
 import { startFromFile } from './start-from-file'
+
+/** The unsaved projects are listed again this often while the panel is open (QL1). */
+export const RECOVER_REFRESH_MS = 30_000
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
@@ -35,10 +40,31 @@ export function StartPanel(): React.JSX.Element {
   const recentAt = useStore(files, (s) => s.recentAt)
   const busy = useStore(files, (s) => s.busy)
   const setMode = useUi((s) => s.setMode)
-  const [discard, setDiscard] = useState<string | undefined>(undefined)
+  const recoverableAt = useStore(files, (s) => s.recoverableAt)
+  const [discard, setDiscard] = useState<RecoverableView | undefined>(undefined)
   useEffect(() => {
-    void files.getState().refreshRecoverable()
     void files.getState().refreshRecent()
+    // QL1: another instance may close or crash while this panel is open, and the lock of one that
+    // crashed holds for a while: ask again, at the latest when the first such lock lets go
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let shown = true
+    const refresh = async () => {
+      clearTimeout(timer)
+      await files.getState().refreshRecoverable()
+      if (!shown) return
+      const free = files.getState().recoverable.flatMap((p) => p.freeAt ?? [])
+      const wait = Math.min(RECOVER_REFRESH_MS, ...free.map((at) => at - Date.now()))
+      clearTimeout(timer)
+      timer = setTimeout(() => void refresh(), Math.max(500, wait))
+    }
+    const onFocus = () => void refresh()
+    void refresh()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      shown = false
+      clearTimeout(timer)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [files])
 
   return (
@@ -93,33 +119,16 @@ export function StartPanel(): React.JSX.Element {
             <HeadingInfo label={m.start.recoverTitle} tip={m.start.tips.recover} />
           </h3>
           <ul className={styles['recoverList']}>
-            {recoverable.map((p) => {
-              const name = p.filePath === null ? m.start.untitled : baseName(p.filePath)
-              return (
-                <li key={p.key} className={styles['recoverItem']}>
-                  <TruncatedText className={styles['recoverName']} full={p.filePath ?? undefined}>
-                    {name}
-                  </TruncatedText>
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    aria-label={`${m.start.restore} ${name}`}
-                    onClick={() => void files.getState().recover(p.key, 'restore')}
-                  >
-                    {m.start.restore}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={busy}
-                    aria-label={`${m.start.discard} ${name}`}
-                    onClick={() => setDiscard(p.key)}
-                  >
-                    {m.start.discard}
-                  </Button>
-                </li>
-              )
-            })}
+            {recoverable.map((p) => (
+              <RecoverRow
+                key={p.key}
+                project={p}
+                busy={busy}
+                now={recoverableAt}
+                onRestore={() => void files.getState().recover(p.key, 'restore')}
+                onDiscard={() => setDiscard(p)}
+              />
+            ))}
           </ul>
         </section>
       ) : null}
@@ -140,12 +149,12 @@ export function StartPanel(): React.JSX.Element {
           onOpenChange={(o) => {
             if (!o) setDiscard(undefined)
           }}
-          title={m.recovery.discardTitle}
-          description={m.recovery.discardDescription}
+          title={m.recovery.discardTitle(recoverName(discard))}
+          description={m.recovery.discardDescription(discard.filePath !== null)}
           confirmLabel={m.recovery.discard}
           destructive
           onConfirm={() => {
-            const key = discard
+            const { key } = discard
             setDiscard(undefined)
             void files
               .getState()
@@ -179,6 +188,77 @@ function moveFocus(e: KeyboardEvent<HTMLUListElement>): void {
   if (next === undefined) return
   e.preventDefault()
   next.focus()
+}
+
+const recoverName = (p: RecoverableView): string =>
+  p.name ?? (p.filePath === null ? m.start.untitled : baseName(p.filePath))
+
+/** An unsaved project (QL9): name and last change, below them its parts and file. */
+function RecoverRow({
+  project: p,
+  busy,
+  now,
+  onRestore,
+  onDiscard,
+}: {
+  project: RecoverableView
+  busy: boolean
+  now: number
+  onRestore: () => void
+  onDiscard: () => void
+}): React.JSX.Element {
+  const name = recoverName(p)
+  const wait = useSecondsUntil(p.freeAt, now)
+  const file = p.filePath === null ? m.start.neverSaved : baseName(p.filePath)
+  const facts = [...(p.parts === null ? [] : [m.start.recoverParts(p.parts)]), file].join(' · ')
+  return (
+    <li className={styles['recoverItem']}>
+      <TruncatedText className={styles['recentName']}>{name}</TruncatedText>
+      {p.changedAt === null ? (
+        <span />
+      ) : (
+        <Tooltip content={m.start.recoverWhenTitle(p.changedAt)}>
+          <span className={styles['recentWhen']}>{m.start.recentWhen(p.changedAt, now)}</span>
+        </Tooltip>
+      )}
+      <TruncatedText className={styles['recoverFacts']} full={p.filePath ?? undefined}>
+        {facts}
+      </TruncatedText>
+      <div className={styles['recoverActions']}>
+        <Button
+          size="sm"
+          disabled={busy || wait > 0}
+          aria-label={`${m.start.restore} ${name}`}
+          onClick={onRestore}
+        >
+          {m.start.restore}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || wait > 0}
+          aria-label={`${m.start.discard} ${name}`}
+          onClick={onDiscard}
+        >
+          {m.start.discard}
+        </Button>
+        {wait > 0 ? (
+          <span className={styles['recentWhen']}>{m.start.recoverReadyIn(wait)}</span>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+/** Whole seconds until `at` (clock ms), counting down from `from`; 0 without one. */
+function useSecondsUntil(at: number | null, from: number): number {
+  const [now, setNow] = useState(from)
+  useEffect(() => {
+    if (at === null) return
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(tick)
+  }, [at])
+  return at === null ? 0 : Math.max(1, Math.ceil((at - Math.max(now, from)) / 1000))
 }
 
 function RecentRow({

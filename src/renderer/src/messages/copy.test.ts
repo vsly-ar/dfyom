@@ -175,6 +175,7 @@ const PLAN_EXEMPT: Readonly<Record<string, string>> = {
   'export.zHeadroomNotChecked': 'the gCode exported dialog’s Z headroom (i) (DF585)',
   'export.zHeadroomPartly': 'the gCode exported dialog’s Z headroom (i) (DF585)',
   'export.linksNote': 'the gCode exported dialog’s Low links (i) (DF585)',
+  'export.homingNote': 'the gCode exported dialog’s Homing (i) (SF1)',
   'export.noWarnings': 'the gCode exported dialog’s warning list',
   'export.regenerated': 'the gCode exported dialog',
   'inspector.strategy.cutDepthTooShallow':

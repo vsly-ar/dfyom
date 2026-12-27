@@ -23,6 +23,7 @@ import { Tool } from '../library/tool'
 import { STICKOUT_CLEARANCE } from '../plan/checks'
 import { pickPreset, resolveFeeds } from '../plan/feeds'
 import { operationFootprint } from '../toolpath/widen-slot'
+import { OUTLINE_SLOT_MAX_MM } from './outline-margin'
 import {
   dfmTool,
   fitOf,
@@ -33,7 +34,7 @@ import {
 } from './tool-choice'
 
 /** The widest tool the slot follows: 1/4″ (FRQ4 (a)), with the tool match tolerance. */
-export const SLOT_BY_TIME_MAX = 6.35 + 0.01
+export const SLOT_BY_TIME_MAX = OUTLINE_SLOT_MAX_MM + 0.01
 
 /** Overlap (mm²) below which a wider slot does not count as touching another operation. */
 const TOUCH_AREA = 1e-3
