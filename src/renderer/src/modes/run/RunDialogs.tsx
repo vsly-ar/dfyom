@@ -10,7 +10,7 @@
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
 import { sanitizeComment } from '../../../../core/post/grbl/format'
-import { useEffect, useId, useMemo, useRef } from 'react'
+import { memo, useEffect, useId, useMemo, useRef } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -117,6 +117,7 @@ import { followArg, SurfaceMapDialog, surfaceMapKey } from './SurfaceMapDialog'
 import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
 import { useRunPlan } from './run-plan'
+import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice } from './PieceChoice'
@@ -153,11 +154,29 @@ import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBloc
 import { PreflightPlacementRow } from './StockCorner'
 import styles from './Run.module.css'
 
+/**
+ * The Start run? dialog, the file's or the plan's. Closed it holds still: a status push neither
+ * reaches its `useRun` nor renders it with its parent, so its checks are not worked out (DF906).
+ * Doc: docs/modes/run-v0.1.md#the-windows-pace-df690
+ */
+const Preflight = memo(function Preflight({ doc }: { doc: ProjectDoc | undefined }) {
+  const file = useRun((s) => s.file)
+  const open = useRun((s) => s.preflightOpen)
+  return (
+    <DockTabShown value={open}>
+      {file?.state === 'ready' ? (
+        <FilePreflightDialog file={file} />
+      ) : doc ? (
+        <PreflightDialog doc={doc} />
+      ) : null}
+    </DockTabShown>
+  )
+})
+
 export function RunDialogs(): React.JSX.Element {
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const store = useRunStore()
-  const file = useRun((s) => s.file)
   const running = useRun((s) => activeJob(s.status) !== undefined)
   // DF93: a window with a file that opens a project shows the project; the file is dropped
   const hasDoc = doc !== undefined
@@ -170,11 +189,7 @@ export function RunDialogs(): React.JSX.Element {
   }, [hasDoc, running, store])
   return (
     <>
-      {file?.state === 'ready' ? (
-        <FilePreflightDialog file={file} />
-      ) : doc ? (
-        <PreflightDialog doc={doc} />
-      ) : null}
+      <Preflight doc={doc} />
       {doc ? <SetupChangeDialog doc={doc} /> : null}
       <WaitDialog doc={doc} />
       <GoToDialog doc={doc} />
