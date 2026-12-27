@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { runStoreOf } from '../modes/run/run-store'
-import { connectAndHome, renderRun, touchProbe } from '../modes/run/run-mode.fixture'
+import { connectAndHome, renderRun, selectTab, touchProbe } from '../modes/run/run-mode.fixture'
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)))
 
@@ -206,5 +206,156 @@ describe('app hotkeys (DF677)', () => {
       'aria-expanded',
       'false',
     )
+  })
+
+  // DF1477: keys for a small wireless keyboard at the machine
+  describe('keys that move nothing (DF1477)', () => {
+    const step = (t: Awaited<ReturnType<typeof renderRun>>, name: string) =>
+      within(t.nav()).getByRole('radio', { name })
+    const notice = (t: Awaited<ReturnType<typeof renderRun>>) =>
+      t.shell.ui.getState().hotkeyNotice?.text
+    /** Every call that moves the machine, sets a zero or switches something. */
+    const acts = (t: Awaited<ReturnType<typeof renderRun>>) =>
+      t.bridge.calls.filter((c) => /^run\.(machine|workZero|job\.start|probe)/.test(c.name)).length
+
+    it.each([
+      ['z', 'KeyZ', 'Set work position'],
+      ['x', 'KeyX', 'Set X/Y zero'],
+      ['t', 'KeyT', 'Check alignment'],
+    ])('Alt+%s opens its dialog and does nothing else', async (key, code, name) => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      t.machine.push({ workZeroSet: true, workZero: [-300, -200, -50] })
+      const before = acts(t)
+      // held: the repeats open nothing; Shift added is another key
+      fireEvent.keyDown(document.body, { key, code, altKey: true, repeat: true })
+      fireEvent.keyDown(document.body, { key, code, altKey: true, shiftKey: true })
+      await settle()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await t.user.keyboard(`{Alt>}${key}{/Alt}`)
+      expect(await screen.findByRole('dialog', { name: new RegExp(`^${name}`) })).toBeVisible()
+      await settle()
+      expect(acts(t)).toBe(before)
+    })
+
+    it('Alt+X with another dock tab in front shows Probing first', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      selectTab(within(t.dock()).getByRole('tab', { name: 'Spindle' }))
+      expect(within(t.dock()).queryByRole('button', { name: 'Set X/Y zero…' })).toBeNull()
+      await t.user.keyboard('{Alt>}x{/Alt}')
+      expect(await screen.findByRole('dialog', { name: 'Set X/Y zero' })).toBeVisible()
+    })
+
+    it('Alt+X while a program runs: the button is off, and the key says why', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+      await t.user.keyboard('{Alt>}x{/Alt}')
+      await waitFor(() => expect(notice(t)).toBeTruthy())
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('Alt+1, Alt+2: the next step of the pad, named; not on repeat, while typing, or past an end', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      await t.user.click(step(t, '1 mm'))
+      await t.user.keyboard('{Alt>}2{/Alt}')
+      expect(step(t, '1 mm')).not.toBeChecked()
+      const larger = within(t.nav())
+        .getAllByRole('radio')
+        .find((r) => r.getAttribute('aria-checked') === 'true')!
+      expect(notice(t)).toBe(larger.getAttribute('aria-label'))
+      fireEvent.keyDown(document.body, { key: '2', code: 'Digit2', altKey: true, repeat: true })
+      expect(larger).toBeChecked()
+      const field = within(t.nav()).getByRole('textbox', { name: 'Custom jog step (mm)' })
+      act(() => field.focus())
+      await t.user.keyboard('{Alt>}1{/Alt}')
+      expect(larger).toBeChecked()
+      act(() => field.blur())
+      await t.user.click(larger)
+      await t.user.keyboard('{Alt>}1{/Alt}')
+      expect(step(t, '1 mm')).toBeChecked()
+      for (let i = 0; i < 8; i++) await t.user.keyboard('{Alt>}1{/Alt}')
+      expect(notice(t)).toBe('Smallest step')
+      for (let i = 0; i < 8; i++) await t.user.keyboard('{Alt>}2{/Alt}')
+      expect(notice(t)).toBe('Largest step')
+      expect(t.callsOf('run.machine.jog')).toEqual([])
+    })
+
+    it('from a custom step: to the preset beside it', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      const field = within(t.nav()).getByRole('textbox', { name: 'Custom jog step (mm)' })
+      fireEvent.change(field, { target: { value: '0.7' } })
+      fireEvent.blur(field)
+      await t.user.keyboard('{Alt>}2{/Alt}')
+      expect(step(t, '1 mm')).toBeChecked()
+    })
+
+    it('a jog that runs keeps its length and its end', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      await t.user.click(step(t, '1 mm'))
+      const plus = within(t.nav()).getByRole('button', { name: 'Jog X+' })
+      fireEvent.pointerDown(plus, { button: 0, pointerId: 1 })
+      await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+      const held = t.callsOf('run.machine.jog')
+      t.machine.push({ state: 'Jog' })
+      const cancels = t.callsOf('run.machine.jogCancel').length
+      await t.user.keyboard('{Alt>}2{/Alt}')
+      expect(step(t, '1 mm')).not.toBeChecked()
+      await settle()
+      expect(t.callsOf('run.machine.jog')).toEqual(held)
+      expect(t.callsOf('run.machine.jogCancel')).toHaveLength(cancels)
+      // released: it ends, as before
+      fireEvent.pointerUp(plus, { button: 0, pointerId: 1 })
+      await waitFor(() => expect(t.callsOf('run.machine.jogCancel')).toHaveLength(cancels + 1))
+    })
+
+    it('at a tool change: the step of the dialog’s own jog pad; the other keys do nothing', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      t.machine.push({
+        state: 'Idle',
+        ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+      })
+      const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+      const chosen = () =>
+        within(dialog)
+          .getAllByRole('radio')
+          .find((r) => r.closest('[data-jog-steps]') && r.getAttribute('aria-checked') === 'true')
+      const before = chosen()
+      expect(before).toBeDefined()
+      await t.user.keyboard('{Alt>}1{/Alt}')
+      expect(chosen()).not.toBe(before)
+      // the run job's progress poll goes on by itself
+      const calls = () => t.bridge.calls.filter((c) => c.name !== 'job.get').length
+      const sent = calls()
+      await t.user.keyboard('{Alt>}zxtr{/Alt}')
+      await settle()
+      expect(calls()).toBe(sent)
+      expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    })
+
+    it('Alt+R: 10 % off the feed override per press, and no key raises it', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      t.machine.push({
+        state: 'Run',
+        overrides: { feed: 100, rapid: 100, spindle: 100 },
+        ...t.machine.job('streaming'),
+      })
+      const sent = () => t.callsOf('run.override.set')
+      fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR', altKey: true, repeat: true })
+      fireEvent.keyDown(document.body, { key: 'R', code: 'KeyR', altKey: true, shiftKey: true })
+      expect(sent()).toEqual([])
+      await t.user.keyboard('{Alt>}r{/Alt}')
+      await waitFor(() => expect(sent()).toEqual([{ feed: '-10' }]))
+      const marks = [...document.querySelectorAll('[data-hotkey]')].map((b) =>
+        b.getAttribute('aria-label'),
+      )
+      expect(marks.filter((n) => n?.startsWith('Increase'))).toEqual([])
+    })
   })
 })

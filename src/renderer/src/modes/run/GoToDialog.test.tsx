@@ -8,6 +8,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
+import type { UnitSystem } from '../../../../core/project/document'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
@@ -21,9 +22,10 @@ import { runStoreOf } from './run-store'
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = { travel: [800, 600, 100] as const, homingMask: 0, pullOff: 1, softLimits: true }
 
-async function renderRun() {
-  const s = await planSetup()
-  await s.create()
+async function renderRun(units: UnitSystem = 'mm') {
+  // the fixture's part is in mm; Go to needs no plan
+  const s = await planSetup({ units, part: units === 'mm' })
+  if (units === 'mm') await s.create()
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = closedStatus()
@@ -245,6 +247,32 @@ describe('Go to (DF128)', () => {
         .map((x) => x.textContent),
     ).toEqual([expect.stringMatching(/^1 · To Y 5\.000 /)])
     await expectNoAxeViolations()
+  })
+
+  it('in inches an axis left at its filled value does not move (DF1507)', async () => {
+    const t = await renderRun('inch')
+    await connectAndHome(t)
+    // 0.0001 in is 0.00254 mm: the shown Y and Z are up to 0.0013 mm beside the reported ones
+    t.push({ mpos: [-300, -200, -82], wpos: [-49.9988, -50.0012, -2.0012] })
+    const at = () => [t.status().mpos[0]!, t.status().mpos[1]!, t.status().mpos[2]!]
+    await t.user.click(within(t.dro()).getByRole('button', { name: /^Go to: X .* work$/ }))
+    expect(within(dialog()).getByText('Already there.')).toBeInTheDocument()
+    const steps = () =>
+      within(within(dialog()).getByRole('list', { name: 'Steps' })).queryAllByRole('listitem')
+    // both frames, and the relative mode and back
+    for (const name of ['Machine (G53)', 'Work (G54)', 'Relative', 'Absolute']) {
+      await t.user.click(within(dialog()).getByRole('radio', { name }))
+      expect(steps()).toHaveLength(0)
+    }
+    await t.user.clear(field('X'))
+    await t.user.type(field('X'), '1')
+    expect(steps()).toHaveLength(1)
+    await t.user.click(goButton())
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    const [jog] = t.callsOf('run.machine.jog') as { to: number[] }[]
+    expect(jog!.to[0]).toBeCloseTo(25.4 - 250.0012, 6)
+    expect(jog!.to[1]).toBeCloseTo(at()[1]!, 9)
+    expect(jog!.to[2]).toBeCloseTo(at()[2]!, 9)
   })
 
   it('Escape while moving stops (jog cancel) and closes; a stop short of the target says where', async () => {

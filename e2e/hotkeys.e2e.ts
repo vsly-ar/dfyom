@@ -59,6 +59,25 @@ test('the jog overlay (DF677): Ctrl/Cmd+J over Design, D jogs X+, Ctrl/Cmd+J clo
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
 
+  // DF1477, Run: the jog step's keys, and a key that only opens its dialog
+  await navigator.getByRole('radio', { name: '1 mm', exact: true }).click()
+  await page.keyboard.press('Alt+2')
+  await expect(navigator.getByRole('radio', { name: '1 mm', exact: true })).not.toBeChecked()
+  await expect(page.locator('[data-hotkey-notice]')).toContainText('Jog step larger')
+  await shot(page, 'hk-step')
+  await page.keyboard.press('Alt+1')
+  await expect(navigator.getByRole('radio', { name: '1 mm', exact: true })).toBeChecked()
+  for (const [key, name] of [
+    ['Alt+z', 'Set work position'],
+    ['Alt+x', 'Set X/Y zero'],
+  ] as const) {
+    await page.keyboard.press(key)
+    const dialog = page.getByRole('dialog', { name })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+
   // Design: its letters are its own until the overlay has the focus
   await page.getByRole('radio', { name: 'Design' }).click()
   await page.keyboard.press(`${MOD}+j`)

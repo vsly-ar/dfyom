@@ -83,15 +83,20 @@ A bed map older than this shows a warning but is still used: spoilboards move wi
 
 The keys of the machine actions and of jogging. A key does what its button does, with the same checks and confirmations; when the button cannot be used now, the key says why at the bottom of the window.
 
-| Action          | Default            | Where                                                              |
-| --------------- | ------------------ | ------------------------------------------------------------------ |
-| Jog             | `Ctrl/Cmd+J`       | Every mode: the open dialog's jog pad, else the jog panel          |
-| Dock            | `Ctrl/Cmd+Shift+J` | Plan and Run: folds or opens the dock                              |
-| Start run       | `Ctrl/Cmd+Enter`   | Run, when nothing waits to apply: opens **Start run?**, never runs |
-| Stop            | `Ctrl/Cmd+.`       | Everywhere, also in a field or a dialog                            |
-| Go to work zero | `Alt+0`            | Run                                                                |
-| Probe Z         | `Alt+P`            | Run: opens **Probe Z?**                                            |
-| Home            | `Alt+H`            | Run                                                                |
+| Action                   | Default            | Where                                                              |
+| ------------------------ | ------------------ | ------------------------------------------------------------------ |
+| Jog                      | `Ctrl/Cmd+J`       | Every mode: the open dialog's jog pad, else the jog panel          |
+| Dock                     | `Ctrl/Cmd+Shift+J` | Plan and Run: folds or opens the dock                              |
+| Start run                | `Ctrl/Cmd+Enter`   | Run, when nothing waits to apply: opens **Start run?**, never runs |
+| Stop                     | `Ctrl/Cmd+.`       | Everywhere, also in a field or a dialog                            |
+| Go to work zero          | `Alt+0`            | Run                                                                |
+| Probe Z                  | `Alt+P`            | Run: opens **Probe Z?**                                            |
+| Home                     | `Alt+H`            | Run                                                                |
+| Set work position        | `Alt+Z`            | Run: opens its dialog                                              |
+| Set X/Y zero             | `Alt+X`            | Run: opens its dialog                                              |
+| Check alignment          | `Alt+T`            | Run: opens its dialog                                              |
+| Jog step smaller, larger | `Alt+1`, `Alt+2`   | Run: for the next jog                                              |
+| Feed −10 %               | `Alt+R`            | Run                                                                |
 
 **Record** takes the next key you press (Escape cancels). Machine keys need `Ctrl/Cmd` or `Alt` and no `Shift`, and keys that copy, paste, undo or that DFYOM already uses are refused. A key another action has offers **Swap**. **Reset** puts one key back, **Reset all** every one. `Alt` keys do nothing while you type in a field; held keys never repeat an action. Pause stays `Escape`.
 
@@ -100,6 +105,8 @@ The jog panel (`Ctrl/Cmd+J`) floats over any mode and over a dialog, with the po
 ### Jog keys
 
 The keys that [[jog]] the machine in Run mode, and in the jog panel, while it is connected and no run is going: Videogame (WASD, Space for Z up, Q for Z down), gSender (the arrows, Page Up/Down for Z; without gSender's Shift), the arrow keys (`'` for Z up, `/` for Z down), Custom, or Off. **Custom** shows a row per direction: record one key each, without modifiers. Shift, Ctrl, Cmd or Alt never jogs, alone or with another key. A short press jogs one step, holding jogs until you let go; Escape stops a jog. Never while you type in a field.
+
+With a wireless keyboard, use short presses: if its link drops while you hold a key, the release may never arrive, and the jog goes on to the edge of the travel. Stop on the screen ends it.
 
 ## Agents
 

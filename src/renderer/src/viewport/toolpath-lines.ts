@@ -227,8 +227,13 @@ export function keptToolpathLines(): typeof toolpathLines {
   }
 }
 
+const boundsOf = new WeakMap<ToolpathLines, Box>()
+
+/** The box of all segments, kept with the lines (DF1501). */
 export function linesBounds(lines: ToolpathLines): Box | undefined {
   if (lines.segments === 0) return undefined
+  const kept = boundsOf.get(lines)
+  if (kept !== undefined) return kept
   const min: [number, number, number] = [Infinity, Infinity, Infinity]
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
   const p = lines.positions
@@ -237,7 +242,9 @@ export function linesBounds(lines: ToolpathLines): Box | undefined {
       min[k] = Math.min(min[k]!, p[i + k]!)
       max[k] = Math.max(max[k]!, p[i + k]!)
     }
-  return { min, max }
+  const box = { min, max }
+  boundsOf.set(lines, box)
+  return box
 }
 
 /** Z values closer than this are one level (mm). */

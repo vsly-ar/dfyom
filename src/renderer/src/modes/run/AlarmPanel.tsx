@@ -10,7 +10,6 @@
 // headlines keep a short imperative (docs/modes/run-layout.md#43-blocking-reasons-and-errors).
 // Doc: docs/modes/run-machine.md#machine-readiness-m3, #lost-connection-m2, #unlock-and-back-off-df143,
 // docs/modes/run.md#run-mode-presentation-df46, docs/modes/run-recovery.md#implementation-rc4
-import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { useId } from 'react'
 import { Button, Icon, Info, LabelInfo, StatusChip } from '../../ui'
@@ -26,6 +25,7 @@ import {
   isResetAlarm,
   needsHoming,
 } from './machine-state'
+import type { SettledStatus } from './settled-status'
 import styles from './Run.module.css'
 
 const m = runMessages.alarm
@@ -37,7 +37,7 @@ export function pinsText(pins: string | undefined): string | undefined {
 }
 
 /** True while the panel shows: connected and in Alarm (or a critical alarm awaiting its reset). */
-export function inAlarm(s: RunStatus): boolean {
+export function inAlarm(s: SettledStatus): boolean {
   return isConnected(s) && (s.state.startsWith('Alarm') || isCriticalAlarm(s))
 }
 
@@ -99,7 +99,7 @@ export function AlarmPanel({
   status,
   backOff,
 }: {
-  status: RunStatus
+  status: SettledStatus
   /** DF143: offered to an advanced user (the setting's distance, mm). */
   backOff?: {
     readonly distance: number
@@ -194,7 +194,7 @@ export function AlarmPanel({
  * close it; closed → GRBL waits for a cycle start, so Reset (immediate) continues (the position
  * kept: nothing moved). Neutral like the start-up lock; the badge says the state.
  */
-export function DoorPanel({ status }: { status: RunStatus }): React.JSX.Element | null {
+export function DoorPanel({ status }: { status: SettledStatus }): React.JSX.Element | null {
   if (!isConnected(status) || !status.state.startsWith('Door') || activeJob(status) !== undefined)
     return null
   const closed = status.state === 'Door:0'
@@ -227,7 +227,11 @@ export function DoorPanel({ status }: { status: RunStatus }): React.JSX.Element 
 }
 
 /** After a real connection was lost: it may still be moving (run.md § Safety 6). */
-export function LostConnectionWarning({ status }: { status: RunStatus }): React.JSX.Element | null {
+export function LostConnectionWarning({
+  status,
+}: {
+  status: SettledStatus
+}): React.JSX.Element | null {
   // DF129 RC4: also while auto-reconnect connects (lost is kept), so it is not announced again
   if (status.connection.state === 'open' || status.connection.lost?.target !== 'serial') return null
   // DF228 RL4 (safety): the headline "Connection lost" and "Use the emergency stop" on screen;
@@ -267,7 +271,7 @@ export function ReconnectStatus({
   status,
   onStop,
 }: {
-  status: RunStatus
+  status: SettledStatus
   onStop: () => void
 }): React.JSX.Element | null {
   const rc = status.connection.reconnect

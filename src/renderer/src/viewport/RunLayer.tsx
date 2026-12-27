@@ -359,7 +359,8 @@ export interface ToolpathView {
  * (`ROLE_GROUPS` order: cut, entry, lead and link, non-cutting), done and outdated ones dimmed;
  * with `focused` (a toolpath index) every other toolpath faded further (DF226 RO2). Alpha
  * (DF1201): the less the more levels a toolpath has over each other, more of it for the focused
- * one (`lineOpacity`); 1 for the level the tool is cutting (`runningEnd`). Pure.
+ * one (`lineOpacity`); 1 for the level the tool is cutting (`runningEnd`). With `only` the other
+ * toolpaths' colours in `out` stay as they are (`repainted`).
  */
 export function segmentColours(
   lines: ToolpathLines,
@@ -369,6 +370,7 @@ export function segmentColours(
   outdated?: readonly boolean[],
   groups: Uint8Array = segmentGroups(lines),
   focused?: number | readonly number[],
+  only?: ReadonlySet<number>,
 ): Float32Array {
   const inFocus = new Set(typeof focused === 'number' ? [focused] : focused)
   const base = [palette.feed, palette.plunge, palette.leadLink, palette.rapid] as const
@@ -380,28 +382,59 @@ export function segmentColours(
     lineOpacity(n, inFocus.has(path) ? 'focused' : 'any'),
   )
   const running = runningEnd(lines, done)
-  let path = -1
-  let next = 0
-  for (let i = 0; i < lines.segments; i++) {
-    while (next < lines.starts.length && (lines.starts[next] ?? Infinity) <= i) {
-      path = next
-      next++
+  // (−1: segments before the first toolpath, and lines without starts)
+  for (let path = -1; path < lines.starts.length; path++) {
+    if (only !== undefined && !only.has(path)) continue
+    const [from, to] = pathSegments(lines, path)
+    const still = outdated?.[path] === true ? old : live
+    const alpha = opacity[Math.max(0, path)]!
+    for (let i = from; i < to; i++) {
+      const set = focused !== undefined && !inFocus.has(path) ? away : i < done ? dim : still
+      const v = set[groups[i] ?? 0] ?? live[0]!
+      const o = 8 * i
+      out[o] = out[o + 4] = v[0]
+      out[o + 1] = out[o + 5] = v[1]
+      out[o + 2] = out[o + 6] = v[2]
+      out[o + 3] = out[o + 7] = i >= done && i < running ? 1 : alpha
     }
-    const k = groups[i] ?? 0
-    const set =
-      focused !== undefined && !inFocus.has(path)
-        ? away
-        : i < done
-          ? dim
-          : outdated?.[path] === true
-            ? old
-            : live
-    const v = set[k] ?? live[0]!
-    const o = 8 * i
-    out.set(v, o)
-    out.set(v, o + 4)
-    out[o + 3] = out[o + 7] = i >= done && i < running ? 1 : opacity[Math.max(0, path)]!
   }
+  return out
+}
+
+/** The segments [from, to) of a toolpath; −1: those before the first. */
+function pathSegments(lines: ToolpathLines, path: number): readonly [number, number] {
+  return [
+    path < 0 ? 0 : (lines.starts[path] ?? lines.segments),
+    lines.starts[path + 1] ?? lines.segments,
+  ]
+}
+
+/** What the colours of the segments were made from. */
+interface Painted {
+  readonly done: number
+  readonly palette: Palette
+  readonly outdated: readonly boolean[] | undefined
+  readonly focused: number | readonly number[] | undefined
+}
+
+/**
+ * The toolpaths whose colours differ between two paints (DF1501: selecting an operation changes
+ * two of them, not every segment of the plan); undefined: all, also while the tool runs.
+ */
+export function repainted(
+  lines: ToolpathLines,
+  was: Painted | undefined,
+  now: Painted,
+): ReadonlySet<number> | undefined {
+  if (was === undefined || was.palette !== now.palette || was.done !== now.done) return undefined
+  const look = (p: Painted, path: number) => {
+    const f = p.focused
+    const on = f === undefined ? 'any' : [f].flat().includes(path) ? 'focused' : 'away'
+    return `${on}${p.outdated?.[path] === true}`
+  }
+  const out = new Set<number>()
+  for (let path = -1; path < lines.starts.length; path++)
+    if (look(was, path) !== look(now, path)) out.add(path)
   return out
 }
 
@@ -594,11 +627,25 @@ export function RunLayer({
     }
     invalidate()
   }, [geometries, done, doneShown, aheadShown, invalidate])
+  const painted = useRef<{ readonly attrs: object; readonly by: Painted } | null>(null)
   useLayoutEffect(() => {
     if (attrs === null || lines === null) return
-    segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups, focused)
-    for (const g of [geometries?.solid, geometries?.dashed])
-      if (g) (g.getAttribute('color') as BufferAttribute).needsUpdate = true
+    const now: Painted = { done, palette, outdated, focused }
+    const last = painted.current
+    // other geometries take the colours whole at their first draw
+    const only = last?.attrs === attrs ? repainted(lines, last.by, now) : undefined
+    painted.current = { attrs, by: now }
+    segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups, focused, only)
+    for (const g of [geometries?.solid, geometries?.dashed]) {
+      if (!g || only?.size === 0) continue
+      const a = g.getAttribute('color') as BufferAttribute
+      // always as ranges: one added to a whole update not drawn yet would replace it
+      for (const path of only ?? [undefined]) {
+        const [from, to] = path === undefined ? [0, lines.segments] : pathSegments(lines, path)
+        if (to > from) a.addUpdateRange(8 * from, 8 * (to - from))
+      }
+      a.needsUpdate = true
+    }
     invalidate()
   }, [attrs, geometries, lines, done, outdated, focused, palette, invalidate])
   const groupRef = useRef<Group>(null)

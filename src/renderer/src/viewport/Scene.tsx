@@ -17,7 +17,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  EdgesGeometry,
   Matrix4,
   SRGBColorSpace,
   type DirectionalLight,
@@ -29,6 +28,7 @@ import { boxCenter, fitPose, FOV_DEG } from './camera'
 import { easeInOut, POSE_TURN_MS, poseMatrix, poseStep } from './pose'
 import { presetDirection } from './view-cube'
 import { isOutlined, vertexColours, type Palette, type Rgb, type SurfaceState } from './colours'
+import { creaseEdges } from './feature-edges'
 import {
   CREASE_ANGLE_DEG,
   expandMesh,
@@ -530,15 +530,9 @@ function expanded(mesh: ViewportMesh): ReturnType<typeof expandMesh> {
   return b
 }
 
-/** `geometry`: the one made of `mesh`. */
-function featureEdges(mesh: ViewportMesh, geometry: BufferGeometry): Float32Array {
+function featureEdges(mesh: ViewportMesh): Float32Array {
   let found = edgesOf.get(mesh)
-  if (found === undefined) {
-    const e = new EdgesGeometry(geometry, CREASE_ANGLE_DEG)
-    found = e.getAttribute('position').array as Float32Array
-    e.dispose()
-    edgesOf.set(mesh, found)
-  }
+  if (found === undefined) edgesOf.set(mesh, (found = creaseEdges(mesh, CREASE_ANGLE_DEG)))
   return found
 }
 
@@ -571,9 +565,9 @@ function PartMesh({
 
   const edges = useMemo(() => {
     const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(featureEdges(mesh, geometry), 3))
+    g.setAttribute('position', new BufferAttribute(featureEdges(mesh), 3))
     return g
-  }, [mesh, geometry])
+  }, [mesh])
   useEffect(() => () => edges.dispose(), [edges])
 
   // the surface colours, and over them the compare map (DF60 P5) fading in with each result
@@ -618,18 +612,10 @@ function PartMesh({
     const outlinedSet = new Set(outlinedKey.split('\n'))
     const keep = new Set<number>()
     mesh.surfaces.forEach((s, i) => outlinedSet.has(s) && keep.add(i))
-    const all = geometry.getAttribute('position').array as Float32Array
-    const n = triangleCount(mesh)
-    const subset: number[] = []
-    for (let t = 0; t < n; t++) {
-      if (keep.has(mesh.triangleSurface[t]!)) subset.push(...all.subarray(9 * t, 9 * t + 9))
-    }
     const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(new Float32Array(subset), 3))
-    const e = new EdgesGeometry(g, CREASE_ANGLE_DEG)
-    g.dispose()
-    return e
-  }, [outlinedKey, mesh, geometry])
+    g.setAttribute('position', new BufferAttribute(creaseEdges(mesh, CREASE_ANGLE_DEG, keep), 3))
+    return g
+  }, [outlinedKey, mesh])
   useEffect(() => () => outline?.dispose(), [outline])
 
   const eligible = surfaceState.pickEligible

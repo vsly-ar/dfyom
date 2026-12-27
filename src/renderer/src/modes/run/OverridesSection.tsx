@@ -15,6 +15,7 @@ import {
   type OverrideLimits,
 } from '../../../../core/run/override'
 import type { RunStatus } from '../../../../core/run/service'
+import type { SettledStatus } from './settled-status'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import {
   Button,
@@ -24,7 +25,9 @@ import {
   SegmentedControl,
   Slider,
   useInfoSlotHost,
+  Tooltip,
 } from '../../ui'
+import type { HotkeyMarks } from '../../shell/app-hotkeys'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatFeed } from './machine-state'
 import { machineOverrideLimits, type MachineOverrideLimits } from './plan-info'
@@ -48,19 +51,27 @@ export function useMachineOverrideLimits(doc: ProjectDoc | undefined): MachineOv
   return machineOverrideLimits(plan, machines, machineId)
 }
 
+type OverridesStatus = Omit<SettledStatus, 'job'> & {
+  readonly job?: SettledStatus['job'] & Partial<Pick<NonNullable<RunStatus['job']>, 'programmed'>>
+}
+
 export function OverridesSection({
   status,
   onChange,
   machine = {},
   units = 'mm',
   controller = overrideLimits('grbl'),
+  feedDownKey,
 }: {
-  status: RunStatus
+  /** `programmed`: the F and S of the last acknowledged line, which the overrides scale. */
+  status: OverridesStatus
   onChange: (change: OverrideChange) => Promise<void> | void
   machine?: MachineOverrideLimits
   units?: UnitSystem
   /** The connected controller's override limits (data, per controller kind). */
   controller?: OverrideLimits
+  /** DF1477: the hotkey of the feed's − (there is none for +). */
+  feedDownKey?: HotkeyMarks | undefined
 }): React.JSX.Element {
   const ov = status.overrides
   // a critical alarm waits for a reset: GRBL takes no override then
@@ -89,6 +100,7 @@ export function OverridesSection({
         disabled={disabled}
         units={units}
         onChange={onChange}
+        minusKey={feedDownKey}
       />
       <OverrideRow
         which="spindle"
@@ -140,6 +152,7 @@ function OverrideRow({
   note,
   units,
   onChange,
+  minusKey,
 }: {
   which: OverrideKind
   label: string
@@ -157,6 +170,7 @@ function OverrideRow({
   note?: string
   units: UnitSystem
   onChange: (change: OverrideChange) => Promise<void> | void
+  minusKey?: HotkeyMarks | undefined
 }): React.JSX.Element {
   const reasonId = useId()
   const slot = useInfoSlotHost()
@@ -301,18 +315,25 @@ function OverrideRow({
       </div>
       {slot.slot}
       <div className={styles['overrideControl']}>
-        <Button
-          size="sm"
-          aria-label={m.minusLabel(label)}
-          disabled={
-            off ||
-            (value !== undefined &&
-              (cap.floorBy === 'machine' ? value <= cap.min : value - 10 < range.min))
-          }
-          onClick={() => step(-1)}
+        <Tooltip
+          content={m.minusLabel(label)}
+          side="top"
+          {...(minusKey === undefined ? {} : { shortcut: minusKey.shortcut })}
         >
-          {m.minus}
-        </Button>
+          <Button
+            size="sm"
+            aria-label={m.minusLabel(label)}
+            {...minusKey?.attrs}
+            disabled={
+              off ||
+              (value !== undefined &&
+                (cap.floorBy === 'machine' ? value <= cap.min : value - 10 < range.min))
+            }
+            onClick={() => step(-1)}
+          >
+            {m.minus}
+          </Button>
+        </Tooltip>
         <Slider
           size="run"
           label={m.sliderLabel(label)}

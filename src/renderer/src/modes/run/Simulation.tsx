@@ -6,10 +6,10 @@
 // DF341: then the findings' count chip (docs/modes/run-simulation.md#findings-on-screen-df341).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui
 import { useLayoutEffect, useRef } from 'react'
-import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { DialogTagProvider, Icon, Info } from '../../ui'
 import { useRun } from './run-store'
+import type { SettledStatus } from './settled-status'
 import { SimFindingsChip } from './SimFindings'
 import { SimFindingsAnnouncer } from './SimulationPanel'
 import styles from './Run.module.css'
@@ -23,7 +23,7 @@ export const SIM_BANNER_HEIGHT = '2rem'
  * A simulation runs (or connects, or reconnects by itself after a simulated lost cable): the
  * connection's target is the virtual machine. Never true for a serial connection.
  */
-export function isSimulating(s: RunStatus): boolean {
+export function isSimulating(s: SettledStatus): boolean {
   const c = s.connection
   return c.target === 'virtual' || (c.state === 'connecting' && c.lost?.target === 'virtual')
 }

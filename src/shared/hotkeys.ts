@@ -10,7 +10,21 @@
  */
 
 /** The configurable actions (Pause, `Escape`, is fixed: proposal-hotkeys.md#keys). */
-export const HOTKEY_IDS = ['jog', 'dock', 'start', 'stop', 'goToZero', 'probeZ', 'home'] as const
+export const HOTKEY_IDS = [
+  'jog',
+  'dock',
+  'start',
+  'stop',
+  'goToZero',
+  'probeZ',
+  'home',
+  'workPosition',
+  'xyZero',
+  'checkAlign',
+  'jogStepDown',
+  'jogStepUp',
+  'feedDown',
+] as const
 export type HotkeyId = (typeof HOTKEY_IDS)[number]
 
 /** The custom jog style's directions (`jogKeys: 'custom'`). */
@@ -22,7 +36,7 @@ export interface HotkeyDef {
   readonly default: string
   /** Where the key works: every mode, Run mode, or the modes with a dock (Plan, Run). */
   readonly where: 'every' | 'run' | 'dock'
-  /** Moves the machine or starts a motion: no `Shift` in its key (`Shift` never moves it). */
+  /** Moves the machine or changes a motion: no `Shift` in its key (`Shift` never moves it). */
   readonly machine: boolean
 }
 
@@ -34,6 +48,15 @@ export const HOTKEYS: readonly HotkeyDef[] = [
   { id: 'goToZero', default: 'Alt+Digit0', where: 'run', machine: true },
   { id: 'probeZ', default: 'Alt+KeyP', where: 'run', machine: true },
   { id: 'home', default: 'Alt+KeyH', where: 'run', machine: true },
+  // DF1477: for a small wireless keyboard at the machine. None moves it: three open a dialog, three
+  // change what comes next. No letter jogs by itself (WASD, Q): a weak link may drop the Alt. After
+  // the older ones: a key the user gave one of those stays theirs
+  { id: 'workPosition', default: 'Alt+KeyZ', where: 'run', machine: false },
+  { id: 'xyZero', default: 'Alt+KeyX', where: 'run', machine: false },
+  { id: 'checkAlign', default: 'Alt+KeyT', where: 'run', machine: false },
+  { id: 'jogStepDown', default: 'Alt+Digit1', where: 'run', machine: false },
+  { id: 'jogStepUp', default: 'Alt+Digit2', where: 'run', machine: false },
+  { id: 'feedDown', default: 'Alt+KeyR', where: 'run', machine: true },
 ]
 
 /** The custom jog keys' defaults: the videogame style's (WASD, Space up and Q down). */

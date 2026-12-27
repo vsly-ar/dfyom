@@ -3,10 +3,10 @@
 // setup-change dialogs, which cover the navigator.
 // Doc: docs/modes/run-machine.md#leftover-offsets-df1205
 import type { UnitSystem } from '../../../../core/project/document'
-import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { Button, Icon, LabelInfo } from '../../ui'
 import { formatLength, isConnected, withMinus } from './machine-state'
+import type { SettledStatus } from './settled-status'
 import styles from './Run.module.css'
 
 const AXES = ['X', 'Y', 'Z'] as const
@@ -27,7 +27,7 @@ export function WorkOffsetNotice({
   onClear,
   id,
 }: {
-  status: RunStatus
+  status: SettledStatus
   units: UnitSystem
   busy: boolean
   onClear: () => void

@@ -17,6 +17,7 @@ import {
   settingValueIssue,
   settingWarnings,
   type SettingChange,
+  type SettingWarningKind,
   type SettingWriteResult,
 } from '../../../../core/run/grbl/settings-write'
 import type { RunStatus } from '../../../../core/run/service'
@@ -99,6 +100,40 @@ interface WriteResult {
   readonly results: SettingWriteResult[]
   readonly settings?: Record<string, number>
   readonly stopped?: string
+}
+
+interface WarningLine {
+  readonly kind: SettingWarningKind
+  readonly settings: readonly string[]
+  readonly text: string
+}
+
+/**
+ * The confirmation's warnings: one line per kind, naming its settings. A travel that takes the
+ * library machine's own values cannot leave the two different, so it does not say so (DF1510).
+ */
+function warningLines(
+  changes: readonly SettingChange[],
+  rows: ReadonlyMap<number, ControllerSettingRow>,
+): WarningLine[] {
+  const byKind = new Map<SettingWarningKind, number[]>()
+  for (const { n, kind } of settingWarnings(changes))
+    byKind.set(kind, [...(byKind.get(kind) ?? []), n])
+  const asLibrary = (n: number) => {
+    // `$130=800`, there while the controller has another value than the machine
+    const copy = rows.get(n)?.copy
+    const value = changes.find((c) => c.n === n)?.value
+    return (
+      copy !== undefined &&
+      value !== undefined &&
+      sameSettingValue(Number(copy.slice(copy.indexOf('=') + 1)), value)
+    )
+  }
+  return [...byKind].map(([kind, ns]) => ({
+    kind,
+    settings: ns.map((n) => `$${n}`),
+    text: w.warnings[kind === 'travel' && ns.every(asLibrary) ? 'travelAsLibrary' : kind] ?? '',
+  }))
 }
 
 /** A file name part: letters, digits, dashes. */
@@ -281,7 +316,7 @@ export function ControllerSettingsEditor({
     const unit = r?.unit === undefined || r.unit === 'mask' || r.unit === 'boolean' ? '' : r.unit
     return w.change(`$${c.n}`, r?.name ?? '', r?.controller ?? '—', settingNumber(c.value), unit)
   }
-  const warnings = settingWarnings(changes)
+  const warnings = warningLines(changes, byN)
 
   const bar = (
     <div className={styles['settingsWrite']} data-settings-write="">
@@ -403,8 +438,8 @@ export function ControllerSettingsEditor({
             {warnings.length > 0 ? (
               <ul className={styles['settingsWarnings']}>
                 {warnings.map((x) => (
-                  <li key={x.n}>
-                    <span className={styles['mono']}>${x.n}</span> {w.warnings[x.kind]}
+                  <li key={x.kind}>
+                    <span className={styles['mono']}>{x.settings.join(' ')}</span> {x.text}
                   </li>
                 ))}
               </ul>

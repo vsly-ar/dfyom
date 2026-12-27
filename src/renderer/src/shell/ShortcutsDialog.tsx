@@ -149,6 +149,12 @@ export function hotkeyShortcuts(chords: Readonly<Record<HotkeyId, Chord>>): {
       [key('goToZero'), m.what.goToZero],
       [key('probeZ'), m.what.probeZ],
       [key('home'), m.what.home],
+      [key('workPosition'), m.what.workPosition],
+      [key('xyZero'), m.what.xyZero],
+      [key('checkAlign'), m.what.checkAlign],
+      [key('jogStepDown'), m.what.jogStepDown],
+      [key('jogStepUp'), m.what.jogStepUp],
+      [key('feedDown'), m.what.feedDown],
     ],
   }
 }
