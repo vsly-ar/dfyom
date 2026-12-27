@@ -178,7 +178,7 @@ export function programCuts(
   const below: number[] = []
   let said = 0
   for (const [line, z] of text.matchAll(
-    /^\((?:DFYOM TOOL CHANGE \d+:.*|Z0 for tool \d+: .*?([\d.]+) below the stock top\))$/gm,
+    /^\((?:DFYOM TOOL CHANGE \d+:.*|Z0 for tool \d+: .*?([\d.]+) below the(?: stock top)?\))$/gm,
   ))
     if (line.startsWith('(Z0')) said = Number(z)
     else {

@@ -297,6 +297,9 @@ const BUILT_IN_KINDS: readonly FeatureKindSpec[] = [
   textSpec as unknown as FeatureKindSpec,
 ]
 
+/** The names of the app's kinds (the rows of docs/architecture/concept-table.md). */
+export const BUILT_IN_KIND_NAMES: readonly string[] = BUILT_IN_KINDS.map((k) => k.kind)
+
 const kinds = new Map<string, FeatureKindSpec>(BUILT_IN_KINDS.map((k) => [k.kind, k]))
 
 /**

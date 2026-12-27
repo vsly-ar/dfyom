@@ -423,13 +423,15 @@ export function shapeFacts(
       })
       continue
     }
-    // DF145: a facing's shape region too
+    // DF145: a facing's shape region too; a piece's chamfer has the whole edge it follows (E2)
     const shape =
       op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'surfaceFinish'
         ? op.shape
         : op.kind === 'facing' && op.region?.kind === 'shape'
           ? op.region.shape
-          : undefined
+          : op.kind === 'chamfer' && op.sourceEdge.isSome()
+            ? op.sourceEdge.unwrap().shape
+            : undefined
     // FR6: a blind profile on a floor: how much of its slot band lies off it
     const offFloor =
       op.kind === 'profile' && port !== undefined ? floorFact(op, ops, shapes, port) : Ok(undefined)

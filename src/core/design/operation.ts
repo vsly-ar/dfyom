@@ -1959,9 +1959,20 @@ export function shapesOf(
   return patternCells(out, dto).map(() => out)
 }
 
+/** The named shape of a chamfer's `sourceEdge` (model or record), by its id. */
+function sourceEdgeShapeId(
+  op: Extract<OperationDTO | Operation, { kind: 'chamfer' }>,
+): string | undefined {
+  const edge = op.sourceEdge
+  if (edge === undefined) return undefined
+  const shape = 'within' in edge ? edge.shape : edge.isSome() ? edge.unwrap().shape : undefined
+  return shape?.kind === 'named' ? shape.shapeId : undefined
+}
+
 /**
  * The named shapes an operation (model or record) places, with the path of each `shapeId`: a
- * pocket's, profile's or mark's `named` shape (a mark's further ones too), every path of a Line (engraved-patterns.md E1).
+ * pocket's, profile's or mark's `named` shape (a mark's further ones too), every path of a Line (engraved-patterns.md E1),
+ * the whole edge a chamfer of a split piece follows (`sourceEdge`, split-parts.md § Joints).
  */
 export function placedShapeIds(
   op: OperationDTO | Operation,
@@ -1976,6 +1987,10 @@ export function placedShapeIds(
       id,
       path: i === 0 ? ['shape', 'shapeId'] : ['shape', 'moreShapeIds', i - 1],
     }))
+  if (op.kind === 'chamfer') {
+    const id = sourceEdgeShapeId(op)
+    return id === undefined ? [] : [{ id, path: ['sourceEdge', 'shape', 'shapeId'] }]
+  }
   if (
     (op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'surfaceFinish') &&
     op.shape?.kind === 'named'
