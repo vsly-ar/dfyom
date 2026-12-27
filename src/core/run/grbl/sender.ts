@@ -534,6 +534,8 @@ interface ActiveRun {
    * certainly none; absent: no such report yet). DF683
    */
   standingAt?: readonly number[] | undefined
+  /** The first line after the last tool or head change, where the operator may have jogged or zeroed. */
+  waitedAt?: number | undefined
   /** Where the motion before the `M0` at `index` ends (computed once, DF683). */
   pauseEnd?: { readonly index: number; readonly end: EndPoint } | undefined
   /** In `held`: who held it (DF82). */
@@ -1071,6 +1073,7 @@ export class GrblSender {
           where: 'GrblSender.continue',
           data: { state: this.latest?.state ?? 'Unknown', phase: run.phase },
         })
+      run.waitedAt = run.next
       if (run.headChange !== undefined) {
         run.head = run.headChange.to
         run.headChanges = run.headChange.n
@@ -1134,7 +1137,7 @@ export class GrblSender {
     if (report.buffer !== undefined && report.buffer.blocks < this.mostFreeBlocks)
       return run.unprompted
     if (run.pauseEnd?.index !== index)
-      run.pauseEnd = { index, end: endPointAt(run.program.lines, index) }
+      run.pauseEnd = { index, end: endPointAt(run.program.lines, index, run.waitedAt) }
     if (!this.wcoPending && this.latest && awayFrom(run.pauseEnd.end, this.latest.wpos))
       return run.unprompted
     return [...run.unprompted, index]
