@@ -135,7 +135,7 @@ export const projectOpen = defineCommand({
       .boolean()
       .default(false)
       .describe(
-        'Only after user confirmed: on project.incompatible (earlier pre-alpha data), replace file with an empty project of same name; on plan.incompatible, reset only those plans (design kept)',
+        'Only after user confirmed. project.incompatible (pre-alpha data): replaces file with an empty project of same name; plan.incompatible: resets only those plans (design kept)',
       ),
   }),
   result: OpenedSchema.extend({

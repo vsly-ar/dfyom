@@ -414,11 +414,13 @@ describe('stockNames (DF1530)', () => {
     expect(stockNames(block)).toEqual([
       'Sheet good Birch plywood 600 × 400 × 18',
       'Birch plywood 600 × 400 × 18',
+      'Birch plywood sheet 600 × 400 × 18',
       'Birch plywood 18 mm',
     ])
     // the class says nothing more, or there is no material name yet
     const oak = { ...block, material: { name: 'Oak', class: 'other' } } as const
-    expect(stockNames(oak)).toEqual(['Oak 600 × 400 × 18', 'Oak 18 mm'])
+    expect(stockNames(oak)).toEqual(['Oak 600 × 400 × 18', 'Oak plate 600 × 400 × 18', 'Oak 18 mm'])
+    expect(stockNames({ ...oak, form: 'offcut' })[1]).toBe('Oak offcut 600 × 400 × 18')
     const none = { ...block, material: { name: ' ', class: 'other' } } as const
     expect(stockNames(none)).toEqual(['Block 600 × 400 × 18'])
   })

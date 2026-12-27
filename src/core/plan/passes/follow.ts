@@ -8,11 +8,23 @@ import { isDraft, original, type Draft } from 'immer'
 import { Ok } from '../../../shared/result'
 import type { DocumentHook } from '../../commands/define'
 import { baseOf } from '../../design/frozen-memo'
+import { pruneNotes } from '../../design/notes'
 import { deepEqual } from '../../library/snapshot'
 import type { ProjectDoc } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
 import { syncPasses } from './persisted'
 import { orderSkins } from './skin-order'
+
+/** The ids a plan's notes may name; a parked operation keeps its own and its passes'. */
+export const notedIds = (plan: PlanDTO): Set<string> =>
+  new Set([
+    ...plan.setups.flatMap((s) => [
+      s.id,
+      ...s.operations.map((o) => o.id),
+      ...s.passes.map((p) => p.id),
+    ]),
+    ...(plan.parked ?? []).flatMap((p) => [p.operation.id, ...(p.passes ?? []).map((x) => x.id)]),
+  ])
 
 export const passesFollowHook: DocumentHook = {
   name: 'plan.passesFollow',
@@ -34,6 +46,8 @@ export const passesFollowHook: DocumentHook = {
         if (work.parked === undefined) delete plan.parked
         else plan.parked = work.parked
       }
+      // DF1533: a note goes with its setup, operation or pass (docs/modes/notes.md)
+      pruneNotes(plan, notedIds(work))
     }
     return Ok(undefined)
   },

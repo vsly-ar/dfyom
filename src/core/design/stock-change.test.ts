@@ -72,6 +72,19 @@ describe('design.part.update { stock } (DF95)', () => {
     expect(s.d.doc.snapshots[s.part().stock]).toBe(before)
   })
 
+  it('a form is the library’s label: taken with the values, never kept, alone no change (DF1531)', async () => {
+    const s = await designSetup()
+    const before = s.d.doc.snapshots[s.part().stock]
+    await s.run('design.part.update', { partId: s.partId, stock: { form: 'offcut' } })
+    expect(s.d.doc.snapshots[s.part().stock]).toBe(before)
+    await s.run('design.part.update', {
+      partId: s.partId,
+      stock: { form: 'offcut', thickness: '12' },
+    })
+    expect(stockOf(s).size).toEqual([100, 60, 12])
+    expect(s.d.doc.snapshots[s.part().stock]!.values).not.toHaveProperty('form')
+  })
+
   it('takes a linked copy of another library stock', async () => {
     const s = await designSetup()
     const other = (await s.run('library.stock.add', {

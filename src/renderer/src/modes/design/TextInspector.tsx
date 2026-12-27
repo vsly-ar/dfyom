@@ -36,6 +36,7 @@ import {
   type StepKind,
 } from '../../ui'
 import { ShowInPlan } from '../design-plan-link'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import { warningLabels, warningView } from './design-warnings'
 import styles from './Design.module.css'
@@ -205,6 +206,7 @@ export function TextInspector({
           name={feature.name}
           onCommit={(name) => void update({ name }, 'name')}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         <CutField part={part} id={feature.id} />
         <p className={styles['muted']} data-text-readout>
           {x.readout(textLines(text).length, [...text.replace(/\s/gu, '')].length)}

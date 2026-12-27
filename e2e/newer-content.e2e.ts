@@ -98,6 +98,8 @@ test('files with content of a newer DFYOM are refused and stay as they are @shel
     await lib.getByRole('tab', { name: 'Stock' }).click()
     await expect(lib.getByRole('grid', { name: 'Stock' })).toContainText('Newer DFYOM')
     await shot(lib, 'newer-item')
+    await lib.setViewportSize({ width: 820, height: 700 })
+    await shot(lib, 'newer-item-narrow')
     expect((await readFile(file)).equals(newer)).toBe(true)
     expect(await readFile(stock, 'utf8')).toBe(item)
     expect(again.rendererErrors).toEqual([])

@@ -20,6 +20,7 @@ import { LASER_PASSES_MAX, LASER_TEXT_MAX } from '../library/laser.dto'
 import { FeedsLevelSchema } from '../library/machine.dto'
 import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
 import { SnapshotDtoSchema } from '../library/snapshot'
+import { NotesDtoSchema } from '../design/notes'
 import { VariablesDtoSchema } from '../design/variables'
 import { RETRACTIONS } from '../toolpath/links'
 import { MARGIN_SIDES, type MarginSide } from '../toolpath/slope-finish'
@@ -810,6 +811,8 @@ export const PlanDtoSchema = z.object({
    * dismissed. Absent = none.
    */
   dismissed: z.array(z.string().min(1)).optional().describe('Keys of dismissed findings'),
+  /** DF1533: Markdown notes by setup, plan operation or pass id (docs/modes/notes.md). */
+  notes: NotesDtoSchema.optional().describe('Markdown notes by setup, operation or pass id'),
   parked: z
     .array(ParkedOperationDtoSchema)
     .optional()

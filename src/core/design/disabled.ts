@@ -7,6 +7,7 @@
  */
 import type { Issue } from '../../shared/errors/app-error'
 import type { FeatureDTO } from './feature.dto'
+import { isFrozenRecord, memoByRecord } from './frozen-memo'
 import { placedShapeIds } from './operation'
 import type { OperationDTO, PartDTO } from './part.dto'
 
@@ -239,6 +240,13 @@ export function checkDisabledList(
   return { list: units.filter((u) => set.has(u)), issues }
 }
 
+/** One record per committed part, frozen like it, so what is kept per record stays kept. */
+const withoutNotes = memoByRecord((part: PartDTO): PartDTO => {
+  if (part.notes === undefined) return part
+  const { notes: _, ...rest } = part
+  return isFrozenRecord(part) ? Object.freeze(rest) : rest
+})
+
 /** The feature owning operation `id`, if it is an owned operation. */
 function opIdOwner(part: PartDTO, id: string): string | undefined {
   return part.operations.find((o) => o.id === id)?.featureId
@@ -247,9 +255,11 @@ function opIdOwner(part: PartDTO, id: string): string | undefined {
 /**
  * The part without its disabled items (and without the `disabled` list): what evaluation, DFM,
  * split pieces and plan snapshots read. The same object when nothing is disabled, so every
- * consumer of a part with nothing disabled is byte-identical to before DF106.
+ * consumer of a part with nothing disabled is byte-identical to before DF106. DF1533: without
+ * its notes either, which nothing derived from the part reads.
  */
-export function enabledPart(part: PartDTO, extra: readonly string[] = []): PartDTO {
+export function enabledPart(noted: PartDTO, extra: readonly string[] = []): PartDTO {
+  const part = withoutNotes(noted)
   if (part.disabled === undefined && extra.length === 0) return part
   const state = disabledState(part, extra)
   const { disabled: _, ...rest } = part

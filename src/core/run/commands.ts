@@ -317,7 +317,7 @@ export const runConnectionOpen = defineCommand({
   kind: 'effect',
   name: 'run.connection.open',
   summary:
-    "Connect to the virtual machine of the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (real GRBL on path): user, in the app only.",
+    "Connect to the virtual machine of the plan's machine copy (planId) or a library machine (machineId). target 'serial' (real GRBL on path): user, in the app only.",
   title: (a) =>
     (a as { target?: string }).target === 'serial'
       ? 'Connect to the machine'
@@ -1277,7 +1277,7 @@ function setupStockCorner(
 export const runSettingsCheck = defineQuery({
   name: 'run.settings.check',
   summary:
-    "Check a serial connection's settings now: the controller's $$ against the plan's machine copy (planId) or a library machine (machineId); none if not serial.",
+    "Check a serial connection's settings: the controller's $$ against the plan's machine copy (planId) or a library machine (machineId); none if not serial.",
   args: z.object({
     planId: PlanIdSchema.optional(),
     machineId: ItemIdSchema.optional(),

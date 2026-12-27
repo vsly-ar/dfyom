@@ -2132,7 +2132,7 @@ export const runJobCheck = defineCommand({
     piece: PieceSchema.optional(),
     // undescribed (tools/list budget): the pre-flight's "Start at" reads the program (DF129 RC3)
     program: z.boolean().optional(),
-    file: FileArg,
+    file: FileArg.describe('As run.job.start file'),
     surfaceMap: SurfaceMapArg,
     airPass: AirPassArg,
   }),

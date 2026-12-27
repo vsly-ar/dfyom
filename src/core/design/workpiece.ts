@@ -127,6 +127,7 @@ export function partBoxStock(stock: Stock, frame: PartFrame | undefined): Stock 
     name: stock.name,
     notes: stock.notes,
     shape: stock.shape,
+    form: stock.form,
     length: frame.size[0],
     width: frame.size[1],
     thickness: stock.thickness,

@@ -16,7 +16,12 @@ import {
   toOption,
   type MaterialClass,
 } from './item'
-import { FLATNESS_UNKNOWN, type StockFlatness, type StockValuesDTO } from './stock.dto'
+import {
+  FLATNESS_UNKNOWN,
+  type StockFlatness,
+  type StockForm,
+  type StockValuesDTO,
+} from './stock.dto'
 
 export interface StockMaterial {
   readonly name: string
@@ -27,6 +32,8 @@ export interface StockProps {
   readonly name: string
   readonly notes: Option<string>
   readonly shape: 'block'
+  /** The form picked for it; none: the suggested one (DF1531). */
+  readonly form: Option<StockForm>
   readonly length: Quantity
   readonly width: Quantity
   readonly thickness: Quantity
@@ -58,6 +65,20 @@ export function rawOff(stock: Pick<StockProps, 'flatness'>): RawOff | undefined 
   })
 }
 
+/** Wood and sheet good are sold as strips, not as flat bar. */
+const STRIP_CLASSES: readonly MaterialClass[] = ['softwood', 'hardwood', 'sheetGood']
+
+/**
+ * DF1531: the form a stock without one is shown and grouped by, from its sizes (mm, in any order)
+ * and material class. Doc: docs/architecture/library.md#form-df1531
+ */
+export function suggestedForm(sizes: readonly number[], material: MaterialClass): StockForm {
+  const [a = 0, b = 0, c = 0] = [...sizes].sort((x, y) => y - x)
+  if (c > b / 2) return 'block'
+  if (a >= 4 * b) return c < 3 || STRIP_CLASSES.includes(material) ? 'strip' : 'flatBar'
+  return c < 6 || material === 'sheetGood' ? 'sheet' : 'plate'
+}
+
 export class Stock implements StockProps {
   readonly kind = 'stock'
 
@@ -65,6 +86,7 @@ export class Stock implements StockProps {
     readonly name: string,
     readonly notes: Option<string>,
     readonly shape: 'block',
+    readonly form: Option<StockForm>,
     readonly length: Quantity,
     readonly width: Quantity,
     readonly thickness: Quantity,
@@ -90,6 +112,7 @@ export class Stock implements StockProps {
           p.name,
           p.notes,
           p.shape,
+          p.form,
           p.length,
           p.width,
           p.thickness,
@@ -110,6 +133,7 @@ export class Stock implements StockProps {
         name: dto.name,
         notes: toOption(dto.notes),
         shape: dto.shape,
+        form: toOption(dto.form),
         material: dto.material,
         flatness:
           dto.flatness === undefined || dto.flatness === FLATNESS_UNKNOWN
@@ -131,6 +155,7 @@ export class Stock implements StockProps {
       name: this.name,
       ...optionalField('notes', this.notes),
       shape: this.shape,
+      ...optionalField('form', this.form),
       length: this.length.toDTO(),
       width: this.width.toDTO(),
       thickness: this.thickness.toDTO(),

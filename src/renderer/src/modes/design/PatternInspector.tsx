@@ -93,6 +93,7 @@ import { adjustedNote, RoundField } from './RoundField'
 import { ToolField } from './ToolField'
 import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
+import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 
 const m = designMessages
@@ -760,6 +761,7 @@ export function PatternInspector({
           name={feature.name}
           onCommit={(name) => void update({ name }, 'name')}
         />
+        <DesignNote part={part.dto} id={feature.id} name={feature.name} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={feature.id} />
         <div className={styles['turnRow']}>

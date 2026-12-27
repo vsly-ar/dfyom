@@ -20,6 +20,12 @@ Every operation and feature sits on a [[face-target|face]] and names the tool it
 
 The [[design-navigator|operation list]] on the left holds the operations in the order they are cut. The inspector on the right edits what is selected. Every field has an (i): hover it for a short tip, **More ›** opens its article here, and `F1` on a focused field does the same.
 
+## Notes
+
+An operation or a feature can carry a note, shown under its name: why a tool was chosen, what to watch while cutting. The pencil opens its text. In Plan, setups, plan operations and [[plan-passes|passes]] have notes of their own, and a plan operation shows the note from Design above its own. An assistant can write notes too.
+
+The text is Markdown: `**bold**`, `*italic*`, lists with `-`, tables. Links are shown with their address and never opened; pictures are not loaded. A note changes nothing that is cut, and goes with its item when that is removed.
+
 ## The part in the 3D view
 
 **Finished** and **In process** at the top left of the 3D view choose the part it draws:

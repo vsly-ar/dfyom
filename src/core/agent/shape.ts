@@ -733,6 +733,7 @@ export class ResultShaper {
         id: planId,
         name: plan['name'],
         status: plan['status'],
+        ...(plan['notes'] === undefined ? {} : { notes: plan['notes'] }),
         design: {
           partId: design['partId'],
           takenAt: design['takenAt'],

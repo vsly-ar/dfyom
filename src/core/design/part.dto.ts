@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { ItemIdSchema, NAME_MAX, quantityDto } from '../library/item'
 import { GENERALIZED_TOOL_TYPES } from '../library/tool.dto'
 import { FeatureDtoSchema, FeatureIdSchema, FeatureRoleSchema } from './feature.dto'
+import { NotesDtoSchema } from './notes'
 import { ShapeDtoSchema, ShapeIdSchema, StoredShapeIdSchema } from './shape.dto'
 import { DIRECTIONS } from '../geometry/face'
 import { LineCutterSchema } from '../geometry/schemas'
@@ -754,6 +755,8 @@ export const PartDtoSchema = z.object({
     .array(OperationIdSchema)
     .optional()
     .describe('Switched-off operation and feature ids'),
+  /** DF1533: Markdown notes by operation or feature id (docs/modes/notes.md); absent = none. */
+  notes: NotesDtoSchema.optional().describe('Markdown notes by operation or feature id'),
   /**
    * Operations and features whose material is already gone from the stock (hardening DF135,
    * docs/modes/cut-state.md#what-is-stored): top-level ids in design order; absent = none. Plans

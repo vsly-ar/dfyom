@@ -14,6 +14,10 @@ Length (X), width (Y) and thickness (Z) of the block, as you measure it. Profile
 
 The thickness is the facing amount and the depth of through cuts. Give it a tolerance when the material varies: plywood sold as 18 mm is often 17.5–18.3 mm, so 18 ±0.3. Plans then cut through cuts deep enough for the thickest sheet, and a probe of the real top sets Z0.
 
+## Form
+
+What the piece is called: sheet, plate, flat bar, strip, block or offcut. DFYOM suggests one from the sizes and the material; pick another if you call it something else, for example **Offcut** for what is left of a plate. The form helps to find, group and name your stock. It cuts nothing differently, and projects do not keep it.
+
 ## Flatness
 
 How flat the raw top and bottom are, as you measure them: lay a straightedge on the piece and try feeler gauges under it, or touch off Z at several spots. **Not known** changes nothing. From **within 0.2 mm** on the stock counts as uneven: a tool that comes after a facing touches off Z on the faced floor instead of the raw top (its [[z-reference-surface]]), and Plan and Run say how far the raw top may be off where Z0 is set on it.
@@ -26,7 +30,7 @@ The **material name** is what you buy ("birch plywood", "6061-T6", "cast acrylic
 
 ## Name
 
-A new stock is named after its material and sizes until you type a name. The button at the end of **Name** offers more names, such as "Birch plywood 18 mm". **Group by** above the list puts the stocks under their material class.
+A new stock is named after its material and sizes until you type a name. The button at the end of **Name** offers more names, such as "Birch plywood 18 mm" or one with the form. **Group by** above the list puts the stocks under their form or material class.
 
 ## Variants
 

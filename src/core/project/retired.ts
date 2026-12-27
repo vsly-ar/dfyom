@@ -2,8 +2,8 @@
  * Fields that earlier versions wrote and the schemas no longer have. The reader refuses what it
  * does not know as newer (`readKnown`), so a field removed from a schema is listed here with its
  * path; it is dropped on reading, as an unlisted one always was. Design roughing has its own
- * conversion (roughing-drop.ts). Found by walking the schemas of the repository's history
- * (2026-12-27). Doc: docs/architecture/file-versions.md#how-it-is-read
+ * conversion (roughing-drop.ts). How they were found:
+ * docs/architecture/file-versions.md#how-it-is-read
  */
 
 /**
@@ -28,6 +28,8 @@ export const RETIRED = {
     ...MACHINE.map((p) => `snapshots.*.values.${p}`),
   ],
   library: MACHINE,
+  /** DF691 kept what is proven cut per setup for an hour, then per operation. */
+  journal: ['operations.stands.*.setupId', 'operations.stands.*.planHash'],
 } as const satisfies Record<string, readonly RetiredPath[]>
 
 /** `raw` without the fields at `paths`; the same object when it holds none. */

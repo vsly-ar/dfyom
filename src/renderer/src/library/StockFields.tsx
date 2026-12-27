@@ -6,7 +6,8 @@ import { MATERIAL_CLASSES } from '../../../core/library/item'
 import { FLATNESS_UNKNOWN } from '../../../core/library/stock.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select } from '../ui'
-import { stockNames, type StockDraft } from './form'
+import { formOf, stockNames, type StockDraft } from './form'
+import { FormField } from './FormField'
 import { FlatnessField } from './FlatnessField'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 
@@ -16,6 +17,7 @@ const g = libraryMessages.window.groups
 export const STOCK_FIELDS: readonly string[] = [
   'name',
   'shape',
+  'form',
   'length',
   'width',
   'thickness',
@@ -78,6 +80,15 @@ export function StockFields({
           label={m.shape}
           value={libraryMessages.window.shapes[values.shape]}
           info={m.tips.shape}
+        />
+        <FormField
+          value={values.form}
+          suggested={formOf({ ...values, form: undefined })}
+          messages={messages('form')}
+          onChange={(form) => {
+            const { form: _, ...rest } = values
+            onChange(form === undefined ? rest : { ...rest, form })
+          }}
         />
         {size('length', 'stock-length')}
         {size('width', 'stock-width')}

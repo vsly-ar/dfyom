@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseWith } from '../../shared/parse'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { len, stockValues } from './library.fixture'
-import { Stock } from './stock'
+import { Stock, suggestedForm } from './stock'
 import { StockValuesDtoSchema } from './stock.dto'
 
 const load = (raw: unknown) =>
@@ -76,5 +76,28 @@ describe('Stock', () => {
     expect(expectOk(s.with({ name: 'Other' })).name).toBe('Other')
     expect(s.name).toBe('Alu plate 6061')
     expect(Object.isFrozen(s)).toBe(true)
+  })
+})
+
+describe('form (DF1531)', () => {
+  it('is kept as picked; absent stays absent', () => {
+    expect(expectOk(load({ ...stockValues(), form: 'offcut' })).toDTO().form).toBe('offcut')
+    expect(expectOk(load(stockValues())).toDTO()).not.toHaveProperty('form')
+    expectErrCode(load({ ...stockValues(), form: 'roundBar' }), 'input.malformed')
+  })
+
+  it.each([
+    [[600, 400, 18], 'sheetGood', 'sheet'],
+    [[600, 60, 18], 'sheetGood', 'strip'],
+    [[300, 200, 5], 'aluminum', 'sheet'],
+    [[300, 200, 6], 'aluminum', 'plate'],
+    [[10, 200, 300], 'aluminum', 'plate'], // the way it lies does not matter
+    [[500, 40, 10], 'aluminum', 'flatBar'],
+    [[500, 40, 2], 'brass', 'strip'],
+    [[500, 60, 20], 'hardwood', 'strip'],
+    [[500, 20, 20], 'aluminum', 'block'],
+    [[100, 60, 40], 'steel', 'block'],
+  ] as const)('suggests for %j of %s: %s', (sizes, material, form) => {
+    expect(suggestedForm(sizes, material)).toBe(form)
   })
 })

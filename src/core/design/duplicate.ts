@@ -7,10 +7,12 @@
  * joints) are refused.
  * Doc: docs/modes/design.md#duplicate-df365
  */
+import type { Draft } from 'immer'
 import { z } from 'zod'
 import { collect, Err, fail, type AppResult } from '../../shared/result'
 import { defineCommand, type AnyCommand } from '../commands/define'
 import { NAME_MAX } from '../library/item'
+import type { ProjectDoc } from '../project/document'
 import { QuantityDtoSchema } from '../quantity/quantity.dto'
 import { besideOffset } from './beside'
 import { translatedOperation, translatedQuantityDto } from './clones/clones'
@@ -50,6 +52,13 @@ const refuse = (id: string, message: string, where: string): AppResult<never> =>
     issues: [{ path: ['id'], rule: 'notDuplicable', message }],
     where,
   })
+
+/** DF1533: the copy has the original's note (docs/modes/notes.md). */
+function copyNote(draft: Draft<ProjectDoc>, partId: string, from: string, to: string): void {
+  const notes = draft.parts[partId]?.notes
+  const note = notes?.[from]
+  if (notes !== undefined && note !== undefined) notes[to] = note
+}
 
 const namesOf = (l: LoadedPart): Set<string> =>
   new Set([...l.part.operations.map((o) => o.name), ...l.features.map((f) => f.feature.name)])
@@ -100,10 +109,10 @@ const duplicate = defineCommand({
       }
       const feature = k.fromDTO(copy)
       if (feature.isErr()) return Err(feature.unwrapErr().withContext(where))
-      return finish(draft, args.partId, l, k, feature.unwrap(), undefined, where, ctx).map((r) => ({
-        id: r.featureId,
-        warnings: r.warnings,
-      }))
+      return finish(draft, args.partId, l, k, feature.unwrap(), undefined, where, ctx).map((r) => {
+        copyNote(draft, args.partId, dto.id, r.featureId)
+        return { id: r.featureId, warnings: r.warnings }
+      })
     }
     const index = findOperation(l.part, args.id, undefined, where)
     if (index.isErr()) return Err(index.unwrapErr())
@@ -122,6 +131,7 @@ const duplicate = defineCommand({
     const settled = settle([...ops, copy], l.stock, id, false, where, env, ops)
     if (settled.isErr()) return settled
     writeOperations(draft, args.partId, settled.unwrap())
+    copyNote(draft, args.partId, op.id, id)
     return withWarnings({ id }, l, settled.unwrap(), ctx, where)
   },
 })
