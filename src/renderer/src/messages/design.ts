@@ -2588,12 +2588,18 @@ export const designMessages = {
   variables: {
     group: 'Variables',
     add: 'Add variable',
+    /** DF1534: the dialog that adds and edits one. */
+    edit: 'Edit variable',
+    editItem: 'Edit…',
+    addAction: 'Add',
+    save: 'Save',
+    cancel: 'Cancel',
     name: 'Name',
     value: 'Value',
     newName: (n: number) => `var${n}`,
-    /** A row's name and value fields (accessible names). */
-    nameOf: (name: string) => `${name} name`,
-    valueOf: (name: string) => `${name} value`,
+    taken: (name: string) => `${name} exists`,
+    /** A row's button: its name and value. */
+    row: (name: string, value: string) => `${name} = ${value}`,
     /** The fields using it (a label: count). */
     uses: (n: number) => (n === 0 ? 'unused' : n === 1 ? '1 use' : `${n} uses`),
     remove: 'Delete variable',
@@ -2605,6 +2611,16 @@ export const designMessages = {
     tips: {
       group: {
         what: 'Named values formulas in Design use (`wall`, `wall * 2`). Change one: every field using it follows, in one undo step.',
+        more: DESIGN_ARTICLES.variables,
+      },
+      name: {
+        what: 'What formulas write for this value; renaming it rewrites them.',
+        typical: 'wall · lid_gap · letters, digits and _',
+        more: DESIGN_ARTICLES.variables,
+      },
+      value: {
+        what: 'A number, a length, an angle or a formula over other variables.',
+        typical: '4 · 3 mm · 15° · wall / 10',
         more: DESIGN_ARTICLES.variables,
       },
     } satisfies Record<string, HelpTip>,

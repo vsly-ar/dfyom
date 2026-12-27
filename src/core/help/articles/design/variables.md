@@ -8,7 +8,7 @@ A project variable is a named value, such as `wall = 3 mm`, that formulas in Des
 
 ## In DFYOM
 
-The **Variables** group in the navigator lists the project's variables: name, value and how many fields use it. **+** adds one. Click a value or a name to change it.
+The **Variables** group in the navigator lists the project's variables: name, value and how many fields use it. **+** adds one; a click on a row edits its name and value.
 
 Type the name in any Design or Shape Editor field: `wall`, `wall * 2`, `lid_gap + 0.1 mm`. While you type a name, the field offers the variables.
 

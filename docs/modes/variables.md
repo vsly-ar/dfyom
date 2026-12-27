@@ -46,7 +46,7 @@ A plan's design copy takes the variables as they are (`takeDesignSnapshot`), so 
 
 ## UI
 
-The **Variables** group in Design's navigator shows each variable as `name = value` (both edited in place, a refusal shown under the box) with a row menu, and under it a muted line: a formula's result (`= 0.3 mm`) and the uses (`2 uses`, the users in its tooltip; a formula of another variable counts). [+] adds one; the row menu deletes (disabled while used, the users in its reason). Screenshots: `e2e/variables.e2e.ts` with `DFYOM_SHOTS`. Quantity fields in Design and the Shape Editor read the variables (`VariablesContext` around their `QuantityInput`s) and offer their names while a name is typed; a field that uses one shows its value as other formulas do.
+The **Variables** group in Design's navigator shows each variable as `name = value` with a row menu, and under it a muted line: a formula's result (`= 0.3 mm`) and the uses (`2 uses`, the users in its tooltip; a formula of another variable counts). The names and values are labels (DF1534): a click on the row, or Edit… in its menu, opens **Edit variable**, a dialog with Name and Value, a formula's result as typed and the users; [+] opens the same dialog as **Add variable** (`VariableDialog.tsx`). Both fields go in one command, one undo step; a refusal shows at its field, the dialog stays open, and Cancel or Escape changes nothing. The row menu also deletes (disabled while used, the users in its reason). Screenshots: `e2e/variables.e2e.ts` with `DFYOM_SHOTS`. Quantity fields in Design and the Shape Editor read the variables (`VariablesContext` around their `QuantityInput`s) and offer their names while a name is typed; a field that uses one shows its value as other formulas do.
 
 ## Data
 

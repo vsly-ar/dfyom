@@ -1,12 +1,12 @@
 // Project variables in the real app (docs/modes/variables.md#ui, FR7): [+] in Design's Variables
-// group adds `var1 = 0` with its name selected; it is renamed `wall` and set to 3 mm in place. A
+// group opens the dialog with a free name selected (DF1534): `wall`, 3 mm. A
 // formula variable `lid_gap = wall / 10` shows its result. The pocket's Depth offers `wall` while
 // a name is typed and takes it; the row then counts 2 uses (the depth and lid_gap), and wall = 4 mm
 // deepens the pocket in one undo step. Delete is disabled while used. With DFYOM_SHOTS=<dir>:
-// <dir>/variables-{group,autocomplete}-{light,dark}.png (DFYOM_SHOTS_ONLY=<name>-<theme>: that
+// <dir>/variables-{group,dialog,autocomplete}-{light,dark}.png (DFYOM_SHOTS_ONLY=<name>-<theme>: that
 // one alone). Windows stay hidden (fixture).
 // Doc: docs/modes/variables.md, docs/conventions/testing.md#end-to-end
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
@@ -47,11 +47,6 @@ async function shots(page: Page, name: string): Promise<void> {
   }
 }
 
-async function commit(field: Locator, value: string): Promise<void> {
-  await field.fill(value)
-  await field.press('Enter')
-}
-
 interface Part {
   part: { operations: { id: string; depth?: { source: string; value?: number } }[] }
 }
@@ -90,33 +85,40 @@ test('variables: add, rename and set one in Design; a pocket depth follows it @d
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 
-  // ── [+]: var1 = 0, its name selected; rename to wall, value 3 mm ──────────────────────────
+  // ── [+]: the dialog, its name selected ────────────────────────────────────────────────────
   const group = navigator.getByTestId('variables-group')
-  await group.getByRole('button', { name: 'Add variable' }).click()
-  const name = group.getByRole('textbox', { name: 'var1 name' })
-  await expect(name).toBeFocused()
-  await commit(name, 'wall')
-  const value = group.getByRole('textbox', { name: 'wall value' })
-  await expect(value).toHaveValue('0')
-  await commit(value, '3 mm')
-  await expect(value).toHaveValue('3 mm')
+  const dialog = page.getByRole('dialog', { name: /variable$/ })
+  const name = dialog.getByRole('textbox', { name: 'Name' })
+  const value = dialog.getByRole('textbox', { name: 'Value' })
+  const add = async (n: string, v: string) => {
+    await group.getByRole('button', { name: 'Add variable' }).click()
+    await expect(name).toBeFocused()
+    await name.fill(n)
+    await value.fill(v)
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
+  await add('wall', '3 mm')
+  const wall = group.getByRole('button', { name: /^wall\s*=/ })
+  await expect(wall).toHaveText('wall=3 mm')
   const row = group.locator('[data-variable-row="wall"]')
   await expect(row.getByTestId('variable-uses')).toHaveText('unused')
 
   // a formula variable shows its result
-  await group.getByRole('button', { name: 'Add variable' }).click()
-  await commit(group.getByRole('textbox', { name: 'var2 name' }), 'lid_gap')
-  await commit(group.getByRole('textbox', { name: 'lid_gap value' }), 'wall / 10')
+  await add('lid_gap', 'wall / 10')
   await expect(
     group.locator('[data-variable-row="lid_gap"]').getByTestId('variable-result'),
   ).toHaveText('0.3 mm')
 
-  // a refused name stays in the box with its reason
-  const gapName = group.getByRole('textbox', { name: 'lid_gap name' })
-  await commit(gapName, 'mm')
-  await expect(gapName).toHaveAttribute('aria-invalid', 'true')
-  await gapName.press('Escape')
-  await expect(gapName).toHaveValue('lid_gap')
+  // a unit is no name: refused at the field, Cancel leaves the variable as it was
+  await group.getByRole('button', { name: /^lid_gap\s*=/ }).click()
+  await expect(dialog.getByTestId('variable-result')).toHaveText('0.3 mm')
+  await shots(page, 'dialog')
+  await name.fill('mm')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(group.locator('[data-variable-row="lid_gap"]')).toBeVisible()
 
   // ── the pocket's Depth offers wall and takes it ──────────────────────────────────────────
   await navigator
@@ -157,7 +159,9 @@ test('variables: add, rename and set one in Design; a pocket depth follows it @d
   await page.keyboard.press('Escape')
 
   // ── wall = 4 mm: the pocket follows, one undo step takes it back ─────────────────────────
-  await commit(value, '4 mm')
+  await wall.click()
+  await value.fill('4 mm')
+  await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(
     group.locator('[data-variable-row="lid_gap"]').getByTestId('variable-result'),
   ).toHaveText('0.4 mm')
@@ -170,7 +174,7 @@ test('variables: add, rename and set one in Design; a pocket depth follows it @d
   await page.mouse.move(1, 1)
   await shots(page, 'group')
   await bridgeCall(page, 'history.undo')
-  await expect(value).toHaveValue('3 mm')
+  await expect(wall).toHaveText('wall=3 mm')
   got = await bridgeCall<Part>(page, 'design.part.get', { partId })
   expect(got.part.operations[0]!.depth!.source).toBe('wall')
   expect(dfyom.rendererErrors).toEqual([])
