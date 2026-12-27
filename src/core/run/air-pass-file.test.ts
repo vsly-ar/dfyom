@@ -223,6 +223,82 @@ describe('liftFile', () => {
     expect(expectOk(lift([...HEAD, marker, 'M0', 'G0 Z5', 'G1 Z-3 F100'])).waits).toHaveLength(1)
   })
 
+  // docs/modes/run-air-pass.md#zeros-on-other-surfaces-df1557
+  describe('tools zeroed on surfaces below the stock top (DF1557)', () => {
+    /** A tool change as DFYOM exports it, zeroed `below` the stock top (mm). */
+    const change = (n: number, below: number) => [
+      ...(below === 0
+        ? []
+        : [`(Z0 for tool ${n}: Floor, ${below.toFixed(2)} below the stock top)`]),
+      `(DFYOM TOOL CHANGE ${n}: Flat ${n})`,
+      'M0 ;Install',
+    ]
+    const cuts = (z: number) => ['M3 S1000', 'G0 Z8', 'G0 X5 Y5', `G1 Z${z} F100`, 'G1 X9', 'G0 Z8']
+    /** The lowest point of each tool above the stock top, each touched off on its own surface. */
+    const heights = (lines: readonly string[], below: readonly number[]) => {
+      const at = lines.flatMap((l, i) => (/^\(DFYOM TOOL/.test(l) ? [i] : []))
+      return below.map((s, k) => {
+        const zs = lines
+          .slice(at[k], at[k + 1])
+          .flatMap((l) =>
+            /^G[01].* Z|^G[01] Z/.test(l) ? [Number(/Z(-?[\d.]+)/.exec(l)![1])] : [],
+          )
+        return Math.min(...zs) - s
+      })
+    }
+    const file = (first: readonly string[], ...more: (readonly string[])[]) => [
+      ...HEAD,
+      ...first,
+      ...more.flat(),
+    ]
+
+    it('every tool stays the gap over the stock top, whatever surface it is zeroed on', () => {
+      const loaded = ['(DFYOM TOOL CHANGE 1: Flat 1)']
+      const f = file(
+        [...loaded, ...cuts(-3)],
+        [...change(2, 3), ...cuts(-3)],
+        [...change(3, 0), ...cuts(-3)],
+      )
+      const r = expectOk(lift(f))
+      // tool 2 reaches 6 mm below the stock top
+      expect(r.summary.lift).toBeCloseTo(8, 6)
+      expect(heights(r.lines, [0, 3, 0])).toEqual([5, 2, 5])
+      // the stock 1.5 mm higher than the zero says
+      expect(heights(expectOk(lift(f, { stockTop: 1.5 })).lines, [0, 3, 0])).toEqual([
+        6.5, 3.5, 6.5,
+      ])
+    })
+
+    it('a move across and a G53 height at Continue are held against the tool’s own zero', () => {
+      const f = file(
+        [...change(1, 3), ...cuts(-3)],
+        [...change(2, 2), 'G0 X5', 'G0 Z5', 'G53 G0 Z-2'],
+      )
+      const r = expectOk(lift(f))
+      expect(r.waits[1]).toMatchObject({ start: 4, machineLow: { z: -2, above: 4 } })
+      // a fixed machine height below the stock top of the tool in the spindle is refused as before
+      expect(expectErrCode(lift([...HEAD, 'G53 G0 Z-49.5']), 'run.airPass').issues[0]?.rule).toBe(
+        'airPassBelow',
+      )
+    })
+
+    it('random levels and depths: never lower than the gap over the stock top', () => {
+      let seed = 1557
+      const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+      for (let k = 0; k < 300; k++) {
+        const below = [0, next(80) / 10, next(80) / 10, next(80) / 10]
+        const f = file(
+          ['(DFYOM TOOL CHANGE 1: Flat 1)', ...cuts(-next(100) / 10)],
+          ...below.slice(1).map((s, i) => [...change(i + 2, s), ...cuts(-next(100) / 10)]),
+        )
+        const r = lift(f)
+        if (r.isErr()) continue
+        for (const h of heights(r.unwrap().lines, below))
+          expect(h, f.join(' | ')).toBeGreaterThanOrEqual(2 - 1e-6)
+      }
+    })
+  })
+
   it('any file: refused, or never lower than the gap, the same X and Y, nothing switched on', () => {
     // mulberry32: the same 4000 programs every time
     let seed = 712

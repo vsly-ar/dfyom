@@ -79,22 +79,21 @@ export function AirPassSettings({
     <section className={styles['airPass']} aria-label={m.name}>
       {ofFile ? (
         <LengthField
-          key={`top ${stockTop ?? ''}`}
           label={m.stockTop}
           info={runTip('airPass', m.stockTopHint)}
           invalidText={m.stockTopInvalid}
-          value={stockTop ?? 0}
+          // what the file says, once the check has read it (DF1557)
+          value={stockTop ?? air?.stockTop}
           units={units}
           onChange={(mm) => store.getState().setAirStockTop(mm)}
         />
       ) : null}
       <LengthField
-        // the default lift, once the check knows it, shows in the field
-        key={`${lift ?? ''}|${air?.lift ?? ''}`}
         label={m.lift}
         info={runTip('airPass', m.liftHint)}
         invalidText={m.liftInvalid}
         min={0}
+        // the default lift, once the check knows it, shows in the field
         value={lift ?? air?.lift}
         units={units}
         onChange={(mm) => store.getState().setAirLift(mm)}
@@ -173,12 +172,15 @@ function LengthField({
   onChange(mm: number | undefined): void
 }): React.JSX.Element {
   const shown = value === undefined ? '' : formatLength(value, units)
-  const [text, setText] = useState(shown)
+  // what is being typed: a check that ends meanwhile does not take it away
+  const [typed, setTyped] = useState<string>()
+  const text = typed ?? shown
   const mm = parseGoToField(text, units)
   const invalid = text.trim() !== '' && (mm === undefined || mm < min)
   const commit = () => {
-    if (invalid || text === shown) return
-    onChange(mm)
+    if (invalid) return
+    setTyped(undefined)
+    if (text !== shown) onChange(mm)
   }
   return (
     <Field
@@ -191,7 +193,7 @@ function LengthField({
         inputMode="decimal"
         value={text}
         onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => setTyped(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           // Enter takes the value; it never starts the machine
@@ -253,6 +255,8 @@ export function airPassFailure(
   const up = (v: unknown) => formatLength(Math.ceil(Number(v) * 100) / 100, units)
   const p = issue?.params ?? {}
   const f = m.failure
+  if (issue?.rule === 'airPassStockHeight')
+    return { title: f.stockTopTitle, message: f.stockTopHint }
   if (issue?.rule === 'airPassTooLow')
     return { title: f.tooLowTitle, message: f.tooLowHint(up(-Number(p['gap'])), unit) }
   if (issue?.rule === 'airPassRaise')

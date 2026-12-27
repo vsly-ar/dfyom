@@ -2819,7 +2819,7 @@ export const runMessages = {
     liftInvalid: 'Not a length of 0 or more',
     stockTop: 'Stock top',
     stockTopHint:
-      'The highest point of the stock above the work zero. A file does not say it. 0: Z is zeroed on the stock top.',
+      'The highest point of the stock above the work zero. 0: Z is zeroed on the stock top. Of a DFYOM file for a tilted setup it is read from the file.',
     stockTopInvalid: 'Not a length',
     over: (gap: string, unit: string) => `Lowest point ${gap} ${unit} over the stock`,
     into: (depth: string, unit: string) => `Lowest point ${depth} ${unit} into the stock`,
@@ -2866,6 +2866,9 @@ export const runMessages = {
       machineLowHint: (by: string, unit: string) =>
         `A G53 move of the program goes ${by} ${unit} too low over the stock with this tool’s Z zero. Set Z zero again, or stop.`,
       lineTitle: (n: number) => `No air pass: line ${n.toLocaleString('en-GB')}`,
+      stockTopTitle: 'Stock top not known',
+      stockTopHint:
+        'The stock reaches above Z0 in this setup, and the file does not say how far. Enter the stock top.',
       tooLowTitle: 'Lift too low',
       tooLowHint: (depth: string, unit: string) =>
         `The tool would go ${depth} ${unit} into the stock with the spindle off. Raise the lift.`,

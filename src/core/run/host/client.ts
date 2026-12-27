@@ -18,6 +18,8 @@ import {
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
 import { placeNow } from '../../plan/touch-off'
+import { zeroLevels } from '../air-pass-file'
+import { markerOf } from '../recovery'
 import { zeroLevelAt, type RunSummary, type SenderProgram } from '../grbl/sender'
 import {
   closedStatus,
@@ -283,6 +285,8 @@ interface Job {
    * (`keepRaises`).
    */
   zeroLevel?: number | undefined
+  /** DF1557: a tool of the program has its Z0 on a surface below the stock top. */
+  readonly levelled: boolean
   /** An air pass waiting at a tool change: its level, and the tool known before the wait. */
   waiting?: { readonly level: number | undefined; readonly before?: SpindleTool | undefined }
   /** A tool change has waited in this job. */
@@ -345,8 +349,8 @@ function airPassOf(about: JobAbout | FileJobAbout | undefined): AirPassAbout | u
 }
 
 /**
- * The level the live Z zero was set at when a plan's air pass starts: its first tool's when the
- * program runs with it in the spindle, else not known.
+ * The level the live Z zero was set at when an air pass starts: its first tool's when the program
+ * runs with it in the spindle, else not known.
  */
 function zeroLevelAtStart(
   program: SenderProgram,
@@ -354,7 +358,12 @@ function zeroLevelAtStart(
 ): number | undefined {
   if (airPassOf(about) === undefined) return undefined
   const first = program.toolChanges?.[0]
-  return first === undefined || first.pauses ? undefined : zeroLevelAt(program, first.line)
+  if (first !== undefined) return first.pauses ? undefined : zeroLevelAt(program, first.line)
+  // a file's are only in its text
+  const { lines } = program
+  const i = lines.findIndex((l, k) => markerOf(l, lines[k + 1]) !== undefined)
+  if (i < 0 || markerOf(lines[i]!, lines[i + 1])!.pauses) return undefined
+  return zeroLevelAt(program, i + 1)
 }
 
 /** Phases that say where a run is (the end phases keep the last of these). */
@@ -1091,8 +1100,8 @@ export class MachineClient implements MachineService {
     const { about, waiting } = job
     if (airPassOf(about) === undefined || !job.atToolChange || waiting === undefined)
       return undefined
-    // a file's Z always refers to the one live zero
-    if (about !== undefined && 'file' in about) return 0
+    // a file without `Z0 for tool` lines: its Z always refers to the one live zero (DF1557)
+    if (about !== undefined && 'file' in about && !job.levelled) return 0
     if (waiting.level === undefined || job.zeroLevel === undefined) return undefined
     // where the run's last tool was to touch, or where Z was really set last: the lower one
     const live = Math.min(job.zeroLevel, this.hostStatus?.zeroLevel ?? 0)
@@ -2125,6 +2134,7 @@ export class MachineClient implements MachineService {
       lineOps: program.lineOps,
       copies: programCopies(program.lines, program.lineOps),
       zeroLevel: zeroLevelAtStart(program, about),
+      levelled: air !== undefined && zeroLevels(program.lines).some((l) => l < 0),
     }
     this.job = job
     // DF226 RO3: a run of another setup program or file starts a new record, DF694: so does one of

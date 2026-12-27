@@ -199,7 +199,8 @@ function noFileMap(map: unknown, where: string): AppResult<void> {
 /**
  * `airPass` of `run.job.start` / `run.job.check` (docs/modes/run-air-pass.md#agent-api): `lift` mm
  * (absent = the default, 2 mm over the stock), `lowLift` confirms one below the default;
- * `stockTop` (files): the stock's highest point above the work zero, mm (absent = at it).
+ * `stockTop` (files): the stock's highest point above the work zero, mm (absent = as the file says
+ * for a tilted setup, else at it).
  */
 const AirPassArg = z
   .object({
@@ -2148,6 +2149,8 @@ export const runJobCheck = defineCommand({
         gap: z.number(),
         low: z.boolean().describe('Below the default lift: the start needs lowLift'),
         lowered: z.number().int(),
+        // a file: the stock's highest point above the work zero it was raised for (DF1557)
+        stockTop: z.number().optional(),
         cut: z.array(PlanWarningSchema).describe("The cut's own softLimit findings"),
       })
       .optional(),
@@ -2249,7 +2252,9 @@ export const runJobCheck = defineCommand({
         ...(args.program === true
           ? { program: checkedProgram({ lines: f.lines, sections: f.file.sections }) }
           : {}),
-        ...(f.air === undefined ? {} : { airPass: { ...f.air.summary, cut: f.cut } }),
+        ...(f.air === undefined
+          ? {}
+          : { airPass: { ...f.air.summary, stockTop: f.air.stockTop, cut: f.cut } }),
       }))
     }
     const planId = args.planId ?? ''

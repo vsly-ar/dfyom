@@ -204,6 +204,8 @@ export interface AirPassView {
   readonly low: boolean
   /** Retracts lowered to the Z top. */
   readonly lowered: number
+  /** A file: the stock's highest point above Z0 it was raised for (DF1557). */
+  readonly stockTop?: number
   /** The soft-limit findings the cut itself has at this work zero. */
   readonly cut: readonly SoftLimitFinding[]
 }
