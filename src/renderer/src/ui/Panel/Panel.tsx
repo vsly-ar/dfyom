@@ -10,7 +10,7 @@ import {
   type Layout,
   type PanelImperativeHandle,
 } from 'react-resizable-panels'
-import { useRef, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, type ReactNode, type Ref } from 'react'
 import { Icon } from '../icons/Icon'
 import styles from './Panel.module.css'
 
@@ -138,16 +138,46 @@ export interface PanelResizeHandleProps {
   className?: string | undefined
 }
 
+/** The width across a handle in which the library takes a mouse drag (its default). */
+const GRAB_PX = 10
+
 /** Keyboard: focus it, then arrow keys resize; Enter collapses/expands a collapsible neighbour. */
 export function PanelResizeHandle({
   label,
   onReset,
   className,
 }: PanelResizeHandleProps): React.JSX.Element {
+  const element = useRef<HTMLDivElement | null>(null)
+  const latest = useRef(onReset)
+  useEffect(() => {
+    latest.current = onReset
+  })
+  const resets = onReset !== undefined
+  // heard on the document: the hairline is 1 px or less, and where a drag takes it (`GRAB_PX`) lie
+  // the panels beside it
+  useEffect(() => {
+    const doc = element.current?.ownerDocument
+    if (!resets || doc === undefined) return
+    const onDoubleClick = (e: MouseEvent) => {
+      const el = element.current
+      if (el === null || !(e.target instanceof Node) || !el.parentElement?.contains(e.target))
+        return
+      const { left, right, top, bottom } = el.getBoundingClientRect()
+      // a handle between panels side by side is a vertical line
+      const off =
+        el.getAttribute('aria-orientation') === 'horizontal'
+          ? e.clientY - (top + bottom) / 2
+          : e.clientX - (left + right) / 2
+      if (e.target === el || Math.abs(off) <= GRAB_PX / 2) latest.current?.()
+    }
+    doc.addEventListener('dblclick', onDoubleClick)
+    return () => doc.removeEventListener('dblclick', onDoubleClick)
+  }, [resets])
   return (
     <Separator
       aria-label={label}
-      {...(onReset ? { disableDoubleClick: true, onDoubleClick: onReset } : {})}
+      elementRef={element}
+      disableDoubleClick={resets}
       className={[styles['handle'], className].filter(Boolean).join(' ')}
     />
   )

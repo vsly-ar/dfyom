@@ -162,6 +162,7 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
   // ── F2: the default anchor places new pockets ────────────────────────────────────────────
   await page.getByRole('button', { name: 'Settings' }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Design' }).click()
   await settings
     .getByRole('radiogroup', { name: 'Default anchor' })
     .getByRole('radio', { name: 'Front left' })
