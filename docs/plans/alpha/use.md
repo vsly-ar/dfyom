@@ -332,6 +332,7 @@ sev 4 · gate: alpha · effort S · breaks no · tracked no · checked yes
 After a pass is added, focus is on "+", so Ctrl+Enter opens the menu again and the change stays pending.
 Direction: menu and select triggers ignore Enter with Ctrl or Cmd.
 Code: `src/renderer/src/shell/useAppCommands.ts:179-185`. Source: 02.
+Done 2026-12-27: Ctrl/Cmd+Enter on a menu or select trigger applies, except in Run and in dialogs ([apply.md](../../architecture/apply.md#keyboard)).
 
 ### UXP7 · "New tool…" does not start from the tool the operation needs
 

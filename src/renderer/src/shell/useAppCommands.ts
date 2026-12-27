@@ -239,17 +239,34 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         run('help.shortcuts')
       }
     }
+    // UXP6: a menu's or a select's trigger opens on Enter whatever the modifiers and marks the key
+    // handled: Cmd/Ctrl+Enter there is taken before it gets it. Not in a dialog (its primary's
+    // key) nor in Run, where the same key is Start (docs/architecture/apply.md#keyboard)
+    const onTriggerKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.altKey || e.shiftKey || e.defaultPrevented) return
+      if (!(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return
+      const trigger =
+        e.target instanceof HTMLButtonElement &&
+        (e.target.hasAttribute('aria-haspopup') || e.target.getAttribute('role') === 'combobox')
+      if (!trigger || ui.getState().mode === 'run' || modalDialogOpen()) return
+      e.preventDefault()
+      e.stopPropagation()
+      noteKeyAction('project.apply')
+      if (!e.repeat) run('project.apply')
+    }
     window.addEventListener('keydown', onStopKey, true)
     // DF1518: the custom step's key while it is held
     window.addEventListener('keydown', heldKeydown, true)
     window.addEventListener('keyup', heldKeyup, true)
     window.addEventListener('blur', heldBlur)
+    window.addEventListener('keydown', onTriggerKey, true)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onStopKey, true)
       window.removeEventListener('keydown', heldKeydown, true)
       window.removeEventListener('keyup', heldKeyup, true)
       window.removeEventListener('blur', heldBlur)
+      window.removeEventListener('keydown', onTriggerKey, true)
       heldBlur()
       offMenu()
       offOpenFile()

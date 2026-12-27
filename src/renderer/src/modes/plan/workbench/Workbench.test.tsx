@@ -62,7 +62,7 @@ async function renderWorkbench(
   const passList = () => screen.getByRole('list', { name: 'Passes of the operation' })
   const canvas = () => screen.queryByRole('radiogroup', { name: 'Canvas view' })
   const pocket = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'pocket1')!
-  return { ...r, s, planId, bridge, inspector, select, passList, canvas, pocket }
+  return { ...r, shell, s, planId, bridge, inspector, select, passList, canvas, pocket }
 }
 
 describe('Plan workbench (v0.7 PW5)', () => {
@@ -626,6 +626,56 @@ describe('Plan workbench (v0.7 PW5)', () => {
     // the focus stays in the list, on the pass shown now
     await waitFor(() => expect(within(t.passList()).getByRole('button')).toHaveFocus())
     await expectNoAxeViolations()
+  })
+
+  it('UXP6: Cmd/Ctrl+Enter on a menu or select trigger applies; in Run the trigger keeps it', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    const applies = () => t.bridge.calls.filter((c) => c.name === 'project.apply').length
+    const passes = await openDockTab('Passes')
+    const add = within(passes).getByRole('button', { name: 'Add pass' })
+    const pending = async () => {
+      const partId = t.s.partId
+      const depth = t.s.part().operations.find((o) => o.id === 'pocket1')!
+      const now = (depth as unknown as { depth: { source: string } }).depth.source
+      await t.s.run('design.pocket.update', {
+        partId,
+        operationId: 'pocket1',
+        depth: now === '4' ? '3' : '4',
+      })
+      await screen.findByRole('button', { name: /^Apply \d/ })
+    }
+    await pending()
+    const before = applies()
+    add.focus()
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(applies()).toBe(before + 1))
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    await pending()
+    const select = (await openDockTab('Presets')).querySelector<HTMLElement>(
+      'button[role=combobox]',
+    )!
+    select.focus()
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(applies()).toBe(before + 2))
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    // in Run the key is Start's: a trigger keeps it
+    t.shell.ui.setState({ mode: 'run' })
+    const own = document.createElement('button')
+    own.setAttribute('aria-haspopup', 'menu')
+    document.body.append(own)
+    let got = 0
+    own.addEventListener('keydown', (e) => {
+      got++
+      e.preventDefault()
+    })
+    own.focus()
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    expect(got).toBeGreaterThan(0)
+    expect(applies()).toBe(before + 2)
+    own.remove()
   })
 
   it('DF601: a loop chamfer adds a Roughing pass: a flat end mill and the stock on the bevel only', async () => {
