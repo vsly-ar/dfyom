@@ -4418,6 +4418,7 @@ export const runMessages = {
     why: {
       noTool: 'Choose the tool in the spindle first.',
       noStock: 'Enter the stock’s length and width first.',
+      noFeeds: 'Enter the spindle speed, feed and plunge first.',
       invalid: 'Fix the fields first.',
       zeroUnset: 'Set the work zero first: the scratch runs at G54.',
       checking: 'Checking the scratch…',
@@ -4431,6 +4432,7 @@ export const runMessages = {
     reason: {
       noTool: 'No tool',
       noStock: 'No stock',
+      noFeeds: 'No feeds',
       invalid: 'Check fields',
       zeroUnset: 'No work zero',
       checking: 'Checking',

@@ -8,12 +8,12 @@
 // and the status a reason chip; the sentences are behind (i)s and in Start's description.
 // Doc: docs/modes/run-quick-cuts.md
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Engagement } from '../../../../core/feeds-speeds/suggest'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { quantityFromSource } from '../../../../core/expression/quantity'
 import { UNITS, type UnitId } from '../../../../core/quantity/units'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
-import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { machineTopZ } from '../../../../core/run/goto'
 import {
   OUTLINE_ONLY_TOOL_TYPES,
@@ -48,6 +48,7 @@ import {
   type StepKind,
 } from '../../ui'
 import { NO_REFERENCES } from '../../ui/QuantityInput/reading'
+import { cuttingMachine, suggestFeeds } from './cutting-feeds'
 import { LaserPowerLine } from './LaserHead'
 import { formatLength, isConnected, runGates, type ReasonTone } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -75,16 +76,6 @@ type Direction = 'climb' | 'conventional' | 'both'
 const FEED_FIELDS = ['spindle', 'feed', 'plunge', 'stepdown'] as const
 type FeedField = (typeof FEED_FIELDS)[number]
 type Feeds = Partial<Record<FeedField, string>>
-
-/**
- * The library machine that cuts, whose limits the calculator keeps to: the plan's, without a plan
- * the one chosen in the navigator. Undefined: no machine, so nothing is suggested (DF1497).
- */
-export const cuttingMachine = (
-  plan: PlanDTO | undefined,
-  chosen: string | undefined,
-): string | undefined =>
-  plan === undefined ? chosen : plan.snapshots.find((s) => s.id === plan.machine)?.libraryItemId
 
 /** The panel's fields as typed (the Run unit; feeds per minute in it). */
 interface Draft {
@@ -437,7 +428,7 @@ export function QuickCutsPanel(): React.JSX.Element {
   const guardOff = useRun((s) => s.guardOff)
   const wh = useRunWorkholding()
   // whose limits the calculator keeps to: the plan's machine, without a plan the chosen one
-  const machineId = cuttingMachine(wh?.plan.dto, chosenMachine)
+  const machine = cuttingMachine(wh?.plan.dto, chosenMachine)
   const tools = useLibraryTools()
 
   const [draft, setDraftState] = useState<Draft>(() =>
@@ -602,11 +593,11 @@ export function QuickCutsPanel(): React.JSX.Element {
   /** What the calculator suggests for the tool, material and cut shown; undefined: refused. */
   const askFeeds = async (): Promise<Result<Feeds, AppErrorData> | undefined> => {
     // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
-    if (tool === undefined || machineId === undefined) return undefined
+    if (tool === undefined || machine === undefined) return undefined
     const D = tool.diameter
     const stepover = num(draft.stepover) ?? 40
     const pitch = (num(draft.pitch) ?? 0.5) * (units === 'inch' ? MM_PER_INCH : 1)
-    const engagement =
+    const engagement: Engagement =
       draft.kind === 'surface'
         ? { kind: 'stepover', ae: (Math.min(90, Math.max(10, stepover)) / 100) * D }
         : draft.kind === 'drill' && draft.method === 'helix'
@@ -615,16 +606,15 @@ export function QuickCutsPanel(): React.JSX.Element {
             ? { kind: 'drill' }
             : { kind: 'slot' }
     setSuggesting(true)
-    const r = await bridge.call('feedsSpeeds.suggest', {
-      toolLibraryItemId: tool.id,
+    const r = await suggestFeeds(bridge, {
+      toolId: tool.id,
       materialClass: material,
       engagement,
-      machineLibraryItemId: machineId,
+      machine,
     })
     setSuggesting(false)
-    if (!r.ok) return Err(r.error)
-    type F = { value: number } | null
-    const s = r.value as { spindleSpeed: F; feedRate: F; plungeRate: F; stepdown: F }
+    if (r.isErr()) return Err(r.unwrapErr())
+    const s = r.unwrap()
     return Ok({
       ...(s.spindleSpeed === null ? {} : { spindle: String(Math.round(s.spindleSpeed.value)) }),
       ...(s.feedRate === null ? {} : { feed: short(s.feedRate.value) }),
@@ -645,7 +635,8 @@ export function QuickCutsPanel(): React.JSX.Element {
   // The feeds for the tool and material shown, whichever of them changed (the tool, the Material
   // field, the plan's stock): the preset, and the calculator for what it does not say. What
   // neither knows stays unset, and Start waits (docs/modes/run-quick-cuts.md#tool-and-feeds).
-  const wanted = tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machineId)
+  const wanted =
+    tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machine?.key)
   const wantedNow = useRef(wanted)
   useEffect(() => {
     wantedNow.current = wanted
@@ -662,7 +653,7 @@ export function QuickCutsPanel(): React.JSX.Element {
           }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the plan's stock changes it too
     setDraft({ filledFor: wanted, ...refilled(draft, preset) })
-    if (machineId === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
+    if (machine === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
     void askFeeds().then((answer) => {
       // another tool or material was chosen meanwhile: its own answer comes. A refusal leaves
       // the fields marked; Suggest feeds says why
@@ -974,15 +965,15 @@ export function QuickCutsPanel(): React.JSX.Element {
             <Tooltip content={m.suggest} line={runMessages.controlTips.suggest}>
               <Button
                 size="sm"
-                disabled={busy || suggesting || machineId === undefined}
-                {...(machineId === undefined ? { 'aria-describedby': noMachineId } : {})}
+                disabled={busy || suggesting || machine === undefined}
+                {...(machine === undefined ? { 'aria-describedby': noMachineId } : {})}
                 onClick={() => void suggest()}
               >
                 {m.suggest}
               </Button>
             </Tooltip>
             {/* DF1497: no speeds without the machine's spindle limit */}
-            {machineId === undefined ? (
+            {machine === undefined ? (
               <span className={styles['quickCutsFact']} data-no-machine="">
                 <StatusChip tone="neutral">{m.noMachine}</StatusChip>
                 <Info label={runMessages.about(m.suggest)} align="start">

@@ -1391,7 +1391,7 @@ describe('Run mode', () => {
 
   // SO5: docs/plans/proposal-scratch-outline.md#setup-change-dialog
   it('the setup change offers Scratch outline once X, Y and Z are zeroed; Back returns, the start card notes it (SO5)', async () => {
-    const t = await renderRun({ bottom: true, bottomTool: true })
+    const t = await renderRun({ bottom: true, bottomTool: true, ownMachine: true })
     noPlanErrors(t)
     const [bottom, top] = t.plan().setups
     // the check answered by the real generator, the travel checked
