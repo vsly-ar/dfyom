@@ -137,10 +137,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF281](backlog/plan.md#df281) · S2 · Plan · later · A part as a fixture for another part; needs a doc
 
-- [DF803](backlog/plan.md#df803) · S3 · Plan · alpha 5 · The status bar counts every finding, its list shows one card per cause
-
-- [DF804](backlog/plan.md#df804) · S3 · Plan · alpha 5 · The Tool field shows one message per place of "Material left uncut"
-
 - [DF892](backlog/plan.md#df892) · S? · Plan · stage 7 · Stock size apart from part size; PF7 is done, PF8 later
 
 - [DF920](backlog/plan.md#df920) · S3 · Plan · stage 6 · A finding's subject is link-styled text
@@ -160,8 +156,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF973](backlog/plan.md#df973) · S4 · Plan · later · False corner warning on a frame side that opens into the waste
 
 - [DF1100](backlog/plan.md#df1100) · S3 · Plan · stage 2 · "Finishing pass rubs" ignores an entered speed or feed in wood and plastic
-
-- [DF1237](backlog/plan.md#df1237) · S3 · Plan · alpha 5 · Drill depth, V-carve width and laser focus are off on a raw uneven top
 
 - [DF1239](backlog/plan.md#df1239) · S3 · Plan · open · A finalized plan's passes cannot be marked as cut
 
@@ -196,10 +190,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1501](backlog/plan.md#df1501) · S3 · Plan · alpha 5 · Selecting a drilling operation of 41 copies takes 0.7 to 0.8 s
 
 - [DF1515](backlog/plan.md#df1515) · S3 · Plan · later · Plan has its own copy of the held-toolpaths logic
-
-- [DF1538](backlog/plan.md#df1538) · S4 · Plan · alpha 5 · A roughing pass without a tool shows the operation's tool in the drawing
-
-- [DF1539](backlog/plan.md#df1539) · S3 · Plan · alpha 5 · Suggested drill values do not get slower in deep holes
 
 - [DF1540](backlog/plan.md#df1540) · S4 · Plan · later · HSS end mills have no feeds data
 
@@ -448,8 +438,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1537](backlog/app.md#df1537) · S3 · App · alpha 5 · The Library window may stop answering while a preset is typed
 
 - [DF1541](backlog/app.md#df1541) · S4 · App · later · Two unit tests time out on a busy machine
-
-- [DF1542](backlog/app.md#df1542) · S4 · App · alpha 5 · A dialog's first field opens its tip over the title
 
 - [DF1543](backlog/app.md#df1543) · S4 · App · later · Settings worth adding
 

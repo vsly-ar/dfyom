@@ -126,10 +126,6 @@ Seen once in CI, 2026-12-27 (run 52090583148, first attempt, `golden-path-v0.3.e
 
 `left-out` and `outline-rings` reach their 15 s limit under heavy load; both pass alone. Make them smaller rather than raising the limit. Found 2026-12-27.
 
-### DF1542
-
-The tip of a focused field opens above it; in a small dialog that starts in its first field (Add and Edit variable) it covers the title at once. A rule for all dialogs: no tip for the focus a dialog sets itself, or the tip beside the field. Found with DF1534 (2026-12-27).
-
 ### DF1543
 
 From the Settings pass (DF1528, 2026-12-27), for the user to choose: units of new projects, reopen the last project at start, default folders for projects and gCode, default clearance height of new plans, reset panel widths.

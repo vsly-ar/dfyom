@@ -36,14 +36,6 @@ A part as a fixture for another part; needs a doc
 
 Before: [log](../archive/log-2026-12.md#df281-part).
 
-### DF803
-
-Found with DF761: the status bar's "n errors, m warnings" counts every finding (25 for a pocketed text), while the list that it opens shows one card per cause
-
-### DF804
-
-Found with DF761 (read in the code, not reproduced): the Tool field of an operation shows one message per place of "Material left uncut" (`fieldMessages` joins equal sentences only), so a pocketed text has 25 under it
-
 ### DF892
 
 User TG #1050 (2026-12-18): separate the stock size from the part size: today's size becomes the stock, the part a frame reserved inside it; operations relative to the frame (moving or resizing it carries them); toolpaths may use the waste around the part; several parts may share one stock (one workpiece, planned together or separately) or have their own. [Proposal](../proposal-stock-and-part.md) (accepted 2026-12-18, PF0–PF8; PFQ answered TG #1053)
@@ -83,12 +75,6 @@ Found with DF942 (2026-12-20): Plan's corner warning of named shapes and relieve
 ### DF1100
 
 Found with DF1010 (2026-12-21): in wood and plastic the "Finishing pass rubs" finding ignores a speed or feed entered on the finishing pass itself, so it stays after a lower speed is entered there (metal judges it at the entered values). Recommended: the same check for every material (`rubbingAsEntered` in `plan/feeds.ts`).
-
-### DF1237
-
-Left from DF1132 (2026-12-23): on a raw uneven top a drilled depth, a V-carve's width and a laser's focus are off by the unevenness. Recommended: a finding for a V-carve or laser mark on a raw uneven top that offers a facing or the surface map.
-
-Doc: [z-reference.md](../../modes/z-reference.md#an-uneven-stock-df1132)
 
 ### DF1239
 
@@ -181,14 +167,6 @@ Mostly done 2026-12-27 (f73df4839): a profile or pocket is selected in 0.3 to 0.
 ### DF1515
 
 It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
-
-### DF1538
-
-The title block of the Drawing names the operation's own tool ("Flat 6") while the pass has none. Found with UXP5 (2026-12-27).
-
-### DF1539
-
-The [drill data](../../architecture/feeds-speeds.md#drills-uxp1) counts for holes up to about 4 diameters; its source halves speed and feed beyond that, but the calculator does not know the depth. Pecking (over 3 diameters) helps with the chips only. Found with UXP1 (2026-12-27).
 
 ### DF1540
 
