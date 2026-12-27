@@ -31,10 +31,21 @@ const KeptZeroLevelSchema = z.object({
 })
 export type KeptZeroLevel = Readonly<z.output<typeof KeptZeroLevelSchema>>
 
-/** `<appData>/zero-level.json`. */
+/**
+ * `<appData>/zero-level.json`. The first version with it (DF1558) has only `machines`, with levels
+ * below 0, and would refuse the whole file for one at 0: those stand apart, where it skips them.
+ */
 export const ZeroLevelFileSchema = z.object({
   format: z.literal(ZERO_LEVEL_FORMAT),
-  machines: z.array(KeptZeroLevelSchema).max(MOST_MACHINES),
+  /** Zeros on a lower surface. */
+  machines: z
+    .array(KeptZeroLevelSchema.extend({ level: z.number().finite().negative() }))
+    .max(MOST_MACHINES),
+  /** Zeros on the stock top (DF1571). */
+  onTop: z
+    .array(KeptZeroLevelSchema.extend({ level: z.literal(0) }))
+    .max(MOST_MACHINES)
+    .exactOptional(),
   /** Records were lost (a damaged file): a machine without one here is not known. */
   lost: z.literal(true).exactOptional(),
 })

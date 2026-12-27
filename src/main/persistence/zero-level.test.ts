@@ -3,6 +3,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import type { KeptZeroLevel } from '../../core/run/zero-level'
 import { createTestLogger } from '../../shared/testing/logger'
 import { faultFs, testFs, useTempDir } from './fs.testing'
@@ -51,6 +52,27 @@ describe('zero level store', () => {
     a.save([kept(0)])
     await a.flush()
     expect(await (await open()).recall()).toEqual([{ machines: [kept(0)], lost: true }])
+  })
+
+  // a24beb3fd (installed 2026-12-27) wrote only machines with a level below 0
+  it('a file of the first version is read, and that version reads a new one', async () => {
+    const m2 = { id: 'library:m2', link: 'port:/dev/cu.usb2' }
+    const floor = { ...kept(-3), surface: 'Pocket 1 floor, 3.00 below the stock top' }
+    const a = await open()
+    await writeFile(file(), `${JSON.stringify({ format: 1, machines: [] })}\n`)
+    expect(await a.recall(), 'no record: a first use').toEqual([{ machines: [] }])
+    await writeFile(file(), `${JSON.stringify({ format: 1, machines: [floor] })}\n`)
+    expect(await a.recall()).toEqual([{ machines: [floor] }])
+
+    a.save([floor, { ...kept(0), machine: m2 }])
+    expect(await a.recall()).toEqual([{ machines: [floor, { ...kept(0), machine: m2 }] }])
+    // its schema
+    const first = z.object({
+      format: z.literal(1),
+      machines: z.array(z.object({ level: z.number().negative() })).max(20),
+    })
+    const read = first.parse(JSON.parse(await readFile(file(), 'utf8')))
+    expect(read).toEqual({ format: 1, machines: [{ level: -3 }] })
   })
 
   it('a file that cannot be read is lost too', async () => {

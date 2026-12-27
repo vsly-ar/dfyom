@@ -41,8 +41,8 @@ async function load(file: string, log: Logger, fs: PersistFs): Promise<ZeroLevel
     (raw) => parseWith(ZeroLevelFileSchema, raw, 'loadZeroLevels'),
   )
   if (parsed.isOk()) {
-    const { machines, lost } = parsed.unwrap()
-    return { machines, ...(lost === undefined ? {} : { lost }) }
+    const { machines, onTop = [], lost } = parsed.unwrap()
+    return { machines: [...machines, ...onTop], ...(lost === undefined ? {} : { lost }) }
   }
   log.warn({ file, err: parsed.unwrapErr().toJSON() }, 'zero levels invalid; not used')
   return LOST
@@ -71,7 +71,12 @@ export function openZeroLevelStore(o: {
   }
 
   const write = async (machines: readonly KeptZeroLevel[]): Promise<void> => {
-    const stored = { format: ZERO_LEVEL_FORMAT, machines, ...(lost ? { lost } : {}) }
+    const stored = {
+      format: ZERO_LEVEL_FORMAT,
+      machines: machines.filter((k) => k.level < 0),
+      onTop: machines.filter((k) => k.level === 0),
+      ...(lost ? { lost } : {}),
+    }
     const saved = await writeFileAtomic(fs, file, `${JSON.stringify(stored)}\n`)
     if (saved.isOk()) return
     o.log.warn({ file, err: saved.unwrapErr().toJSON() }, 'zero levels not saved; emptied')
