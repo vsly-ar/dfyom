@@ -38,7 +38,7 @@ Ranges (GRBL 1.1's own limits where it has one, else sane bounds a typo trips): 
 
 ### Warnings
 
-Not refusals: listed in the confirm dialog (the only place with sentences) and returned as `warnings: { n, kind }[]`:
+Not refusals: listed in the confirm dialog (the only place with sentences), one line per kind naming its settings (`$130 $131 $132`, DF1510), and returned as `warnings: { n, kind }[]`, one per setting:
 
 | Kind        | Settings                    | Says                                                                                                                                                           |
 | ----------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,6 +50,8 @@ Not refusals: listed in the confirm dialog (the only place with sentences) and r
 | `stepIdle`  | `$1`                        | `$1=255` keeps the motors powered; a low value can let axes drift when they stop.                                                                              |
 | `inches`    | `$13=1`                     | Reports in inches (DFYOM reads both; settings stay mm).                                                                                                        |
 | `laserMode` | `$32`                       | Laser mode: moves do not stop for spindle speed changes; only for a laser.                                                                                     |
+
+The `travel` line leaves out "the library may then differ" when every travel written is the library machine's own value ([Write to controller…](run-machine.md#library-machine-differs-df264)) or is written to the library machine in the same step ([Apply…](run.md#work-area-calibration-df221), DF266).
 
 ### The write
 

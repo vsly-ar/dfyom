@@ -206,6 +206,12 @@ describe('Work area calibration (DF221)', () => {
     expect(within(apply).getByRole('checkbox', { name: 'Library machine' })).toBeChecked()
     expect(within(apply).getByRole('checkbox', { name: 'Controller' })).toBeChecked()
     await expectNoAxeViolations()
+    // DF1510: the library machine may differ only when it does not get the travel too
+    const travel = () => within(apply).getByText(/^Soft limits and the settings check/).textContent
+    expect(travel()).not.toContain('may then differ')
+    await t.user.click(within(apply).getByRole('checkbox', { name: 'Library machine' }))
+    expect(travel()).toContain('the library machine may then differ')
+    await t.user.click(within(apply).getByRole('checkbox', { name: 'Library machine' }))
     await t.user.click(within(apply).getByRole('button', { name: 'Apply' }))
     await waitFor(() =>
       expect(writes).toEqual([{ changes: [{ n: 130, value: 778.3 }], reason: 'edit' }]),

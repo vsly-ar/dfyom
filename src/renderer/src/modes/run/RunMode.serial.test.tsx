@@ -336,6 +336,11 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     expect(confirm).toHaveTextContent('$131 Y max travel 201.741 → 800 mm')
     expect(confirm).not.toHaveTextContent('$20')
     expect(confirm).toHaveTextContent('saved as a backup on')
+    // DF1510: one line for both, and it does not say the library may differ from its own values
+    const warnings = within(confirm).getAllByText(/^Soft limits and the settings check/)
+    expect(warnings.map((x) => x.textContent)).toEqual([
+      '$130 $131 Soft limits and the settings check use the travel.',
+    ])
     expect(t.callsOf('run.settings.write')).toHaveLength(0)
     // Cancel sends nothing and leaves them pending
     await t.user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
@@ -354,6 +359,26 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
         ],
         reason: 'edit',
       },
+    ])
+  })
+
+  it('DF1510: a travel changed from the library’s value: the warning says the library may differ', async () => {
+    const t = await differing()
+    act(() => t.machine.push({ state: 'Idle' }))
+    await waitFor(() => expect(t.button).toBeEnabled())
+    await t.user.click(t.button)
+    const first = await screen.findByRole('alertdialog')
+    await t.user.click(within(first).getByRole('button', { name: 'Cancel' }))
+    const y = screen.getByRole('textbox', { name: /^\$131/ })
+    fireEvent.change(y, { target: { value: '700' } })
+    await t.user.click(screen.getByRole('button', { name: 'Write 2 settings' }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(
+      within(confirm)
+        .getAllByText(/^Soft limits and the settings check/)
+        .map((x) => x.textContent),
+    ).toEqual([
+      '$130 $131 Soft limits and the settings check use the travel; the library machine may then differ.',
     ])
   })
 
