@@ -694,6 +694,13 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     /** Machine coordinates (mm) or a relative move (mm); exactly one. */
     to: Vec3Schema.exactOptional(),
     by: Vec3Schema.exactOptional(),
+    /** DF1479: with `to`: only these axes are commanded; the others stay (their `to` is not read). */
+    axes: z
+      .array(z.enum(['x', 'y', 'z']))
+      .min(1)
+      .max(3)
+      .readonly()
+      .exactOptional(),
     /** mm/min. */
     feed: z.number().positive().max(1e6),
     /** Hold to jog: to the travel edge in the direction of `by` (one axis), until a jog cancel. */

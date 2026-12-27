@@ -7,7 +7,7 @@ Clicking a coordinate in the Run inspector's Position table (the DRO) opens a **
 ## What the user does
 
 1. **Click a value** in the Position table: a work coordinate ("Work X 120.400") opens the dialog in the **work** frame, a machine coordinate in the **machine** frame, with that axis's field focused and its text selected. Each value is a button (accessible name "Go to: X 120.400 work"; the per-axis zero buttons stay where they are, [ui.md DF88](../conventions/ui.md#jog-position-and-probing-df88), labelled "=0" since DF140). A work value's **"→0"** goes to that axis's work zero in one click ([below](#go-to-work-zero-per-axis-df140)).
-2. **Type** the target. The X, Y and Z fields start at the current position in the chosen frame, so an axis left as it is does not move. Fields are quantity fields in the project unit and take expressions (`120.4 + 3/8in`, [quantities.md](../architecture/quantities.md)).
+2. **Type** the target. The X, Y and Z fields start at the current position in the chosen frame, so an axis left as it is does not move. An **emptied** field means "stay" (DF1479, [below](#an-empty-field-df1479)). Fields are quantity fields in the project unit and take expressions (`120.4 + 3/8in`, [quantities.md](../architecture/quantities.md)).
 3. **Check the preview** (below): the steps, the path drawn in the 3D view, the time.
 4. **Enter** (in any field) or **"Go"** starts the move. The dialog stays open while the machine moves, showing the step it is on, and closes itself on arrival.
 
@@ -36,6 +36,16 @@ So with the box **unticked** nothing lifts beyond the target: X/Y move at the hi
 Other moves built on the same order keep their lift to the safe height before X/Y (the recovery panel's "Go to last position", Check alignment's moves), clamped to the top the same way; so do "Move to touch-off spot" and the alignment pointer's moves ([DF214](#implementation-df214)).
 
 **Feed:** X/Y at the jog feed slider's value, Z at the lower of it and the machine's Z max rate, as the jog pad ([ui.md DF88](../conventions/ui.md#jog-position-and-probing-df88); [Q155](#questions-for-the-user)). The dialog shows it ("at 2000 mm/min").
+
+### An empty field (DF1479)
+
+Status: implemented. 33 / 25 / empty moves X and Y and does not command Z.
+
+- The axis is **left out of the jog line**, not sent with its rounded reported value: `run.machine.jog { to, axes }` names the axes that move. The field reads "Stays".
+- With a field empty each step names only what it moves: Z alone, or X and/or Y.
+- The order and every check stay. The checks use the axis's reported position. "Lift to the top first" still lifts when ticked; Z then comes back down to where it was, so in that case it is commanded.
+- A change of frame or mode keeps the field empty. In a relative move it is the same as 0.
+- All three empty: nothing to do, Go is disabled.
 
 ## Preview
 
@@ -82,7 +92,7 @@ Tests: `commands.goto-change.test.ts` (the virtual machine: low in the cut pocke
 - **Jog hotkeys are off while the dialog is open**, wherever the focus is (the user's request): the hotkey hook is inactive while the run store's `goToOpen` is set, not only when focus is in a text field. So `Space` (Z+ in the WASD style) types nothing and jogs nothing, and `Q` never jogs Z−.
 - `G` (focus not in a text field, no dialog or menu open, connected, homed, no run job or one [waiting at a tool change](#at-a-tool-or-setup-change-df1199) with its dialog minimized) opens the dialog in the work frame with X focused, as the jog section's "Go to…" menu item does ([Q157](#questions-for-the-user)).
 - `Enter` in a field: Go (after the field commits its expression). `Escape`: while idle closes the dialog; while moving stops (jog cancel) and closes. `Tab` order: frame, absolute/relative, X, Y, Z, shortcuts, lift checkbox, Go, Cancel.
-- A field holding an invalid value keeps Go disabled; `Escape` inside the field first restores its value (quantity field rule), a second `Escape` closes.
+- A field holding an invalid value keeps Go disabled (an empty one does not, DF1479); `Escape` inside the field first restores its value (quantity field rule), a second `Escape` closes.
 
 ## G-code
 
@@ -98,7 +108,7 @@ $J=G21 G53 G90 X-412.300 Y-233.000 Z-1.000 F2000
 
 ## Agent API
 
-None new ([Q156](#questions-for-the-user)). The dialog is a UI composition of `run.machine.jog { to, feed }`, one call per step (the run store's `moveTo`, as `TouchOffButton`), which agents already have: on the virtual machine an agent goes to a point with the same tool; on a real machine motion stays UI only (Q50). The step order lives in a headless function (`goToMoves`, below), so a later agent tool could reuse it; `tools/list` is unchanged.
+None new ([Q156](#questions-for-the-user)). The dialog is a UI composition of `run.machine.jog { to, axes?, feed }`, one call per step (the run store's `moveTo`, as `TouchOffButton`), which agents already have: on the virtual machine an agent goes to a point with the same tool; on a real machine motion stays UI only (Q50). The step order lives in a headless function (`goToMoves`, below), so a later agent tool could reuse it; `tools/list` is unchanged.
 
 ## Files
 

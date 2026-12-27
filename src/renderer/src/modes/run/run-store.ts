@@ -1368,7 +1368,12 @@ export interface RunState {
    * armed (used up here).
    */
   moveTo(
-    moves: readonly { readonly to: readonly [number, number, number]; readonly feed: number }[],
+    moves: readonly {
+      readonly to: readonly [number, number, number]
+      /** DF1479: command only these axes; the others stay where they are. */
+      readonly axes?: readonly Axis[]
+      readonly feed: number
+    }[],
     opts?: { readonly anyway?: boolean },
   ): Promise<boolean>
   /** DF78 alignment step: `run.align.goto` (the pointer to `zero`, a point, `next`, `previous`). */
@@ -2719,10 +2724,14 @@ export function createRunStore(
         )
           return false
         const epoch = moveEpoch
-        for (const { to, feed } of moves) {
+        for (const { to, axes, feed } of moves) {
           // stopped, or the run went on, between two steps: the rest is never sent
           if (moveEpoch !== epoch) return false
-          const r = await call('run.machine.jog', { to: [...to], feed })
+          const r = await call('run.machine.jog', {
+            to: [...to],
+            ...(axes === undefined ? {} : { axes: [...axes] }),
+            feed,
+          })
           if (!r.ok) return false
           queued = { end: [to[0], to[1], to[2]], sentAt: Date.now() }
           // DF1230: a new place, a new point

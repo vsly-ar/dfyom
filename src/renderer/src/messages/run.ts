@@ -2384,7 +2384,9 @@ export const runMessages = {
     steps: 'Steps',
     stepUp: (z: string) => `Up to Z ${z}`,
     stepDown: (z: string) => `Down to Z ${z}`,
-    stepXY: (x: string, y: string) => `To X ${x} Y ${y}`,
+    /** DF1479: an axis that stays is not named. */
+    stepXY: (x: string | undefined, y: string | undefined) =>
+      `To${x === undefined ? '' : ` X ${x}`}${y === undefined ? '' : ` Y ${y}`}`,
     feed: (xy: string, z: string, unit: string) =>
       xy === z ? `at ${xy} ${unit}` : `at ${xy} ${unit} (Z ${z})`,
     seconds: (s: number) =>
@@ -2398,6 +2400,9 @@ export const runMessages = {
     open: 'Go to…',
     openHint: 'Type coordinates to move to, in work or machine coordinates',
     already: 'Already there.',
+    /** DF1479: an empty field's placeholder, and Go's reason when all three are empty. */
+    stays: 'Stays',
+    nothing: 'Type a coordinate: an axis left empty stays where it is.',
     /** RL4: Go to work zero with no work zero stored (its description). */
     noZero: 'No work zero is set yet.',
     travel: (axis: string, target: string, min: string, max: string, unit: string) =>

@@ -708,23 +708,27 @@ export const runMachineJog = defineCommand({
   kind: 'effect',
   name: 'run.machine.jog',
   summary:
-    'Jog to a machine position (to), by a distance (by) in mm at feed mm/min, or to the travel edge (continuous); resolves once GRBL accepts it, motion continues.',
+    'Jog to a machine position, by a distance, or to the travel edge (continuous); resolves once GRBL accepts it, motion continues.',
   title: () => 'Jog',
   machine: true,
   args: z
     .object({
-      to: Vec3Schema.optional().describe('Target in machine coordinates (mm)'),
+      to: Vec3Schema.optional().describe('Machine target (mm)'),
       by: Vec3Schema.optional().describe('Relative move (mm)'),
+      axes: z
+        .array(z.enum(['x', 'y', 'z']))
+        .min(1)
+        .optional()
+        .describe('With to: moves only these'),
       feed: z.number().positive().max(100_000).describe('mm/min'),
       continuous: z
         .boolean()
         .optional()
-        .describe(
-          'Hold to jog: with by (one axis, sign = direction) to travel edge until run.machine.jogCancel',
-        ),
+        .describe('With by (one axis): to the travel edge until run.machine.jogCancel'),
     })
     .refine((a) => (a.to === undefined) !== (a.by === undefined), 'give exactly one of to or by')
-    .refine((a) => a.continuous !== true || a.by !== undefined, 'a continuous jog takes by'),
+    .refine((a) => a.continuous !== true || a.by !== undefined, 'a continuous jog takes by')
+    .refine((a) => a.axes === undefined || a.to !== undefined, 'axes go with to'),
   result: Done,
   run: async (_doc, args, ctx) =>
     (
@@ -735,6 +739,7 @@ export const runMachineJog = defineCommand({
           feed: args.feed,
           ...(args.to === undefined ? {} : { to: args.to }),
           ...(args.by === undefined ? {} : { by: args.by }),
+          ...(args.axes === undefined ? {} : { axes: args.axes }),
           ...(args.continuous === true ? { continuous: true } : {}),
         },
         'run.machine.jog',

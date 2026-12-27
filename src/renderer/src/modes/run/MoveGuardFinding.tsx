@@ -60,7 +60,10 @@ export function findingText(
   const down = st.axis === 'z' && st.to[2] < start[2]
   const text =
     st.axis === 'xy'
-      ? m.stepXY(shown(st.to[0], 0), shown(st.to[1], 1))
+      ? m.stepXY(
+          st.axes?.includes('x') === false ? undefined : shown(st.to[0], 0),
+          st.axes?.includes('y') === false ? undefined : shown(st.to[1], 1),
+        )
       : down
         ? m.stepDown(shown(st.to[2], 2))
         : m.stepUp(shown(st.to[2], 2))

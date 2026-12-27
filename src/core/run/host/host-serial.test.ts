@@ -255,6 +255,33 @@ describe('machine host: serial target (loopback)', () => {
     expect(edge.unwrapErr().frames[0]?.data).toMatchObject({ axis: 'x', atEdge: true, max: 0 })
   })
 
+  it('a jog of some axes leaves the others out of its line and where they are (DF1479)', async () => {
+    const h = harness()
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    const jog = (axes: string[], to: number[]) =>
+      h.request({ type: 'machine', action: { kind: 'jog', to, axes, feed: 2000 } })
+    const port = h.ports.opened[0]!
+    const from = [...h.of('status').at(-1)!.status.mpos]
+    const before = port.written.length
+    // the Z given for a left-out axis is not read, so it is not checked against the travel either
+    expectOk(await jog(['x', 'y'], [-20, -30, 9999]))
+    const sent = String.fromCharCode(...port.written.slice(before))
+    expect(sent).toContain('$J=G21 G53 G90 X-20 Y-30 F2000')
+    const at = () => h.of('status').at(-1)?.status
+    expect(await h.pump(() => at()?.state === 'Idle' && at()?.mpos[1] === -30)).toBe(true)
+    expect(at()?.mpos).toEqual([-20, -30, from[2]])
+    // an axis named is checked as ever
+    expectErrCode(await jog(['x'], [9999, -30, 0]), 'run.travel')
+    expectErrCode(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'jog', by: [1, 0, 0], axes: ['x'], feed: 2000 },
+      }),
+      'input.malformed',
+    )
+  })
+
   it('a pulled cable is a lost connection', async () => {
     const h = harness()
     expectOk(await h.connect())
