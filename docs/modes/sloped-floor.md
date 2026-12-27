@@ -47,6 +47,10 @@ The pocket's or facing's own clearing (its `clear` pass, and a `rough` pass of i
 - **From the low end up** (DF1153): where that is clearly sooner, auto mode cuts such a slope in layers, each at its deepest level first and then up the slope in finer steps ([OP4](../plans/proposal-optimal-paths.md#the-other-two-orders-op4)). The steps left are then the fine ones.
 - Left after the clearing: steps up to one stepdown tall above the slope + leave. Without a slope pass a finding says so (`slopeSteps`, warning). A slope pass whose tool cannot take a step's corner in one row takes the steps in layers first ([§ Taking the steps](#taking-the-steps-df904)); the clearing's stepdown is not changed for it.
 
+### Shallow slopes (SL7)
+
+A slope that falls less than a stepdown had one level, at its lowest point, where the strip is narrower than the tool: nothing was cleared and the slope pass took the whole fall (2.6 mm at 3° over 50 mm). Such a slope is now cleared in four levels (`SHALLOW_LEVELS` in `requests/slope.ts`), or fewer, as long as each step uncovers a strip the tool fits in (`2 (R + allowance) · tan θ` high) and is no less than the stock to leave. A slope that falls farther keeps its stepdown. The slope pass meets a quarter of the fall and what lies in the last strip. Tests: `slope.shallow.test.ts`.
+
 ### Beside an earlier cut (DF1110)
 
 A slope often runs down into a flat pocket cut before it. Its outline ends at that pocket, so the strip of each level closed there and got narrower than the tool: only its ends past the stock's edge were cut, the middle stood its full height and the slope pass met it whole. Now the levels and the slope pass reach into what is already cut (`requests/slope-beside.ts`):

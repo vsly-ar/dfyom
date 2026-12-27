@@ -73,11 +73,6 @@ Each slope is cleared alone and leaves its allowance at the shared line. The bal
 sev 6 · gate: before-DFYSM (refuse) · effort S to refuse, M to repair · breaks no · tracked no · checked yes
 Pieces keep the reference to the plane but not the plane. Planning then fails with a message about the stock copy. Side-face operations and region facings are left out of pieces, and only Design says so. Refuse the split with the real reason, and repeat in the piece's plan what is missing. Later copy the plane and recompute the depth. `src/core/design/split/pieces.ts` (`PiecePlan` has no planes) · 04, 08
 
-### SL7 · Very shallow slopes are not cleared, so the finishing ball does the roughing
-
-sev 5 · gate: before-DFYSM · effort S · breaks no · tracked no · checked no
-When the whole fall is less than one stepdown, nothing is cleared and the ball takes up to 2.6 mm. The app says that nothing was cut but offers no fix. Always make enough levels to leave the finish only its allowance. · 04
-
 ### SL12 · FT8 · After sloping the top, nothing can be placed on it, and the message is wrong
 
 sev 5 · gate: before-DFYSM (messages) · effort S for the messages, M for the function · breaks no · tracked no · checked no

@@ -57,6 +57,8 @@ import { facingOpening, keptFromOthers, wasteBand } from './waste'
 
 /** DF904: a layer depth below this (mm) cannot take a step: no layers. */
 const LEAST_LAYER = 0.05
+/** SL7: the levels of a slope that falls one stepdown at most, where the tool has room for them. */
+const SHALLOW_LEVELS = 4
 /** A level's region smaller than this (mm²) after the tool's inset clears nothing. */
 const LEAST_AREA = 1e-4
 /** Ramp angle of a sloped facing's levels (degrees, as a facing around workholding). */
@@ -784,9 +786,17 @@ export function slopeRoughRequest(
         if (got.isErr()) return Err(got.unwrapErr())
       }
     }
-    // then down the slope: equal steps from there to the deepest point plus the leave
+    // then down the slope: equal steps from there to the deepest point plus the leave. SL7: a fall
+    // of one stepdown at most would be one level, at its lowest point, that clears next to nothing:
+    // finer steps, as long as each uncovers a strip the tool fits in and is no less than the leave
+    const fall = shallow - deep
+    const least = Math.max(2 * g * (R + allowance), leave, LEAST_LAYER)
+    const stepdown =
+      fall > c.stepdown + 1e-9
+        ? c.stepdown
+        : fall / Math.max(1, Math.min(SHALLOW_LEVELS, Math.floor(fall / least + 1e-9)))
     let above = Math.min(top, shallow)
-    for (const z of stepped || g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
+    for (const z of stepped || g < 1e-9 ? [] : levels(shallow, deep, stepdown)) {
       if (z >= above - 1e-9) continue
       const wider = besideOf(z, true)
       if (wider.isErr()) return Err(wider.unwrapErr())
