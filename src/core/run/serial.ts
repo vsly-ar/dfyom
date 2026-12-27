@@ -32,9 +32,9 @@ export interface SerialPorts {
   open(path: string, baud: number): AsyncAppResult<ControllerTransport>
 }
 
-/** USB ports first, then by path. */
+/** USB ports first, then by path (`ttyS2` before `ttyS10`). */
 export function sortPorts(ports: readonly SerialPortInfo[]): SerialPortInfo[] {
   return [...ports].sort((a, b) =>
-    a.usb === b.usb ? a.path.localeCompare(b.path) : a.usb ? -1 : 1,
+    a.usb === b.usb ? a.path.localeCompare(b.path, 'en', { numeric: true }) : a.usb ? -1 : 1,
   )
 }

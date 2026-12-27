@@ -16,6 +16,7 @@ import { useJogControls, type JogControls } from './JogPad'
 import { isEditableTarget } from '../../shell/shortcuts'
 import { activeJob, goToOpenGate, isConnected, runGates, type GoToOptions } from './machine-state'
 import type { RunStatus } from '../../../../core/run/service'
+import type { SettledStatus } from './settled-status'
 import { useRun, useRunStore } from './run-store'
 import { useJogGuardSync } from './useJogGuardSync'
 import { useProbeFloorSync } from './useBedMap'
@@ -75,7 +76,7 @@ export function useGoToHotkey(): void {
  * jogs there, Idle; DF612) or before Start laser (DF234 LZ4). Never while streaming, held or at a program pause (`M0`: GRBL is in
  * Hold and refuses `$J`).
  */
-export function jobAllowsJog(status: RunStatus): boolean {
+export function jobAllowsJog(status: SettledStatus): boolean {
   const job = activeJob(status)
   return (
     job === undefined ||
@@ -90,14 +91,14 @@ export function jobAllowsJog(status: RunStatus): boolean {
  * pinned it covered Home, Unlock and the Time scale.
  * Doc: docs/modes/run-layout.md
  */
-export const jogPinned = (s: RunStatus): boolean =>
+export const jogPinned = (s: SettledStatus): boolean =>
   isConnected(s) && s.homed && !s.state.startsWith('Alarm') && jobAllowsJog(s)
 
 /**
  * Whether jog hotkeys may jog now: connected, no run job or at a tool-change wait (DF612), the jog
  * gate open (Idle or Jog, as the jog pads).
  */
-export function jogHotkeysActive(status: RunStatus, style: JogKeySet): boolean {
+export function jogHotkeysActive(status: SettledStatus, style: JogKeySet): boolean {
   return (
     style !== 'off' &&
     isConnected(status) &&

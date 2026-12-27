@@ -32,6 +32,7 @@ import { DockTabShown } from '../../shell/dock-tab-shown'
 import { NO_ZERO_OWNERS, ownZero, zeroOwnership, type ZeroFor, type ZeroOwners } from './zero-owner'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
+import type { SettledStatus } from './settled-status'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
@@ -707,9 +708,10 @@ export interface SettingsProposal {
 export interface DockReveal {
   /**
    * RL2: also the Simulation tab, the first time a simulation shows in a window; DF1481: also
-   * Machine settings, where the library's values are written.
+   * Machine settings, where the library's values are written; DF1477: also Probing, for the keys of
+   * Set X/Y zero and Check alignment.
    */
-  readonly tab: 'gcode' | 'simulation' | 'machineSettings'
+  readonly tab: 'gcode' | 'simulation' | 'machineSettings' | 'probing'
   readonly seq: number
 }
 
@@ -1419,6 +1421,8 @@ export interface RunState {
    * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
    */
   revealSimulationTab(): void
+  /** DF1477: shows the dock's Probing tab. */
+  showProbing(): void
   /**
    * DF341: the simulation banner's findings chip: the dock shows the Simulation tab (selects it,
    * expands a collapsed dock) and its Findings list (docs/modes/run-simulation.md#findings-on-screen-df341).
@@ -1597,7 +1601,7 @@ export type RunStore = StoreApi<RunState> & {
 }
 
 /** Key of the wait the job is at, if any (`toolChange:2`, `pause:1`). */
-export function waitKey(status: RunStatus): string | undefined {
+export function waitKey(status: SettledStatus): string | undefined {
   const job = activeJob(status)
   if (job?.phase === 'toolChange' && job.toolChange) return `${job.jobId}:tc:${job.toolChange.n}`
   if (job?.phase === 'headChange' && job.headChange) return `${job.jobId}:hc:${job.headChange.n}`
@@ -2952,6 +2956,8 @@ export function createRunStore(
         zeroSet(await call('run.workZero.set', { axes: ['x', 'y', 'z'], values }), ['x', 'y'])
       },
       setXyZeroOpen: (xyZeroOpen) => set({ xyZeroOpen }),
+      showProbing: () =>
+        set((s) => ({ dockReveal: { tab: 'probing', seq: (s.dockReveal?.seq ?? 0) + 1 } })),
       revealSimulationTab: () =>
         set((s) =>
           s.simulationTabShown

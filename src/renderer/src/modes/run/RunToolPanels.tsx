@@ -11,7 +11,8 @@ import { useId } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
 import { useSettings } from '../../shell/ShellContext'
-import { Button, Info, StatusChip } from '../../ui'
+import { useHotkey } from '../../shell/app-hotkeys'
+import { Button, Info, StatusChip, Tooltip } from '../../ui'
 import { UndoZeroButton } from './LaserAim'
 import {
   activeJob,
@@ -85,6 +86,9 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
     xyZeroGate ??
     (status.workZero[0] === 0 && status.workZero[1] === 0 ? runMessages.checkAlign.zeroFirst : null)
   const { reasons, reasonId } = useReasons([gates.workZero, xyZeroGate])
+  // DF1477
+  const xyZeroKey = useHotkey('xyZero')
+  const checkKey = useHotkey('checkAlign')
   const ids = {
     zero: reasonId(gates.workZero),
     xyZero: reasonId(xyZeroGate),
@@ -127,23 +131,29 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </div>
       {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
       <div className={`${styles['buttons']} ${styles['probeRoutines']}`} data-probe-group="xy">
-        <Button
-          disabled={xyZeroGate !== null}
-          {...(xyZeroGate === null ? {} : { 'aria-describedby': ids.xyZero })}
-          onClick={() => a.setXyZeroOpen(true)}
-        >
-          {runMessages.xyZero.button}
-        </Button>
+        <Tooltip content={runMessages.xyZero.button} shortcut={xyZeroKey.shortcut} side="top">
+          <Button
+            disabled={xyZeroGate !== null}
+            {...(xyZeroGate === null ? {} : { 'aria-describedby': ids.xyZero })}
+            {...xyZeroKey.attrs}
+            onClick={() => a.setXyZeroOpen(true)}
+          >
+            {runMessages.xyZero.button}
+          </Button>
+        </Tooltip>
         {/* v0.5 RV6: Check alignment (alignment.md#check-alignment-rv6), after the X/Y zero */}
-        <Button
-          disabled={checkGate !== null}
-          {...(checkGate === null
-            ? {}
-            : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.xyZero })}
-          onClick={() => a.setCheckAlignOpen(true)}
-        >
-          {runMessages.checkAlign.button}
-        </Button>
+        <Tooltip content={runMessages.checkAlign.button} shortcut={checkKey.shortcut} side="top">
+          <Button
+            disabled={checkGate !== null}
+            {...(checkGate === null
+              ? {}
+              : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.xyZero })}
+            {...checkKey.attrs}
+            onClick={() => a.setCheckAlignOpen(true)}
+          >
+            {runMessages.checkAlign.button}
+          </Button>
+        </Tooltip>
         {/* DF228 RL4: why it waits, behind an (i) beside it (also its description) */}
         {checkShown ? (
           <Info id={ids.check} label={runMessages.aboutButton.checkAlign} align="start">

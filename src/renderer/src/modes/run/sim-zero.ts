@@ -13,7 +13,8 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { simulationMessages } from '../../messages/simulation'
 import { useShell } from '../../shell/ShellContext'
 import { runGates } from './machine-state'
-import { useRun, useRunStore } from './run-store'
+import { useRunStore } from './run-store'
+import { useSettledStatus } from './settled-status'
 import { useSimStock, useSimStockStore } from './sim-stock-store'
 
 type Vec3 = readonly [number, number, number]
@@ -86,7 +87,7 @@ export interface ZeroAtStockCorner {
 
 export function useZeroAtStockCorner(): ZeroAtStockCorner {
   const { bridge } = useShell()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const runStore = useRunStore()
   const store = useSimStockStore()
   // re-render on a new laid stock (the header is read from the copy)
@@ -118,7 +119,8 @@ export function useZeroAtStockCorner(): ZeroAtStockCorner {
       setError(undefined)
       const r = await bridge.call('run.workZero.set', {
         axes: ['x', 'y', 'z'],
-        values: cornerValues(status.mpos, target),
+        // where the machine is now, not at the last render
+        values: cornerValues(runStore.getState().status.mpos, target),
       })
       setBusy(false)
       if (!r.ok) setError(r.error)

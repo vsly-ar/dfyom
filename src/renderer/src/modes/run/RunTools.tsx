@@ -8,13 +8,13 @@ import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import { setupTools, type SetupTool } from '../../../../core/plan/program-tools'
 import type { UnitSystem } from '../../../../core/project/document'
-import type { RunStatus } from '../../../../core/run/service'
 import { spindleToolKey } from '../../../../core/run/spindle-tool'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { useRegion2d } from '../../shell/ShellContext'
 import { InspectorGroup, LabelInfo, StatusChip, TruncatedText } from '../../ui'
 import { activeJob } from './machine-state'
+import type { SettledStatus } from './settled-status'
 import styles from './Run.module.css'
 
 const m = runMessages.toolList
@@ -27,7 +27,7 @@ function toolInSpindle(
   plan: LoadedPlan,
   setup: SetupDTO,
   tools: readonly SetupTool[],
-  status: RunStatus,
+  status: SettledStatus,
 ): SetupTool | undefined {
   const run = activeJob(status)?.plan
   const key = status.toolInSpindle?.tool?.key
@@ -48,7 +48,7 @@ export function RunTools({
 }: {
   plan: LoadedPlan
   setup: SetupDTO
-  status: RunStatus
+  status: SettledStatus
   units: UnitSystem
 }): React.JSX.Element | null {
   const port = useRegion2d()

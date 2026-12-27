@@ -23,7 +23,8 @@
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-current-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ComponentProps } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
@@ -70,6 +71,7 @@ import {
 } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
 import { RunTools } from './RunTools'
+import { useSettledStatus } from './settled-status'
 import { useRunWorkholding } from './useRunWorkholding'
 import { WorkPositionDialog } from './WorkPositionDialog'
 import { useGoToOptions } from './useJogHotkeys'
@@ -221,13 +223,59 @@ export function Readiness({
   )
 }
 
+/** The DRO at the last push (DF906): it renders with each, the inspector around it does not. */
+function LiveDro(props: Omit<ComponentProps<typeof Dro>, 'status'>): React.JSX.Element {
+  return <Dro status={useRun((s) => s.status)} {...props} />
+}
+
+/** The run's lines, section, elapsed time and time left as they change (DF906). */
+function LiveProgress(): React.JSX.Element {
+  const progress = useRun((s) => s.progress)
+  const elapsed = useRun(
+    (s) =>
+      activeJob(s.status)?.elapsedSeconds ??
+      (s.ended?.kind === 'done' ? s.ended.summary.elapsedSeconds : undefined),
+  )
+  const left = useRun((s) => activeJob(s.status)?.secondsLeft)
+  return (
+    <RunProgressView
+      done={progress?.done ?? 0}
+      total={progress?.total}
+      label={progress?.label}
+      elapsed={elapsed}
+      left={left}
+    />
+  )
+}
+
+/** The overrides beside the programmed feed and speed, which change with the lines (DF906). */
+function LiveOverrides(
+  props: Omit<ComponentProps<typeof OverridesSection>, 'status'>,
+): React.JSX.Element {
+  const settled = useSettledStatus()
+  const programmed = useRun(useShallow((s) => s.status.job?.programmed))
+  const { job, ...rest } = settled
+  return (
+    <OverridesSection
+      status={
+        job === undefined || programmed === undefined
+          ? settled
+          : { ...rest, job: { ...job, programmed } }
+      }
+      {...props}
+    />
+  )
+}
+
 /** `doc` undefined: no project (DF80). */
 export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const { files } = useShell()
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const planId = useRun((s) => s.planId)
-  const progress = useRun((s) => s.progress)
+  // the line, the times and the position change with every push: LiveProgress and LiveDro read them
+  const hasProgress = useRun((s) => s.progress !== undefined)
+  const progressLabel = useRun((s) => s.progress?.label)
   const ended = useRun((s) => s.ended)
   const jobId = useRun((s) => s.jobId)
   const pending = useRun((s) => s.pending)
@@ -252,7 +300,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   })
   const wait = waitKey(status)
   const repeatsConnect = gates.start === runMessages.why.notConnected
-  const showProgress = job !== undefined || (jobId !== undefined && progress !== undefined)
+  const showProgress = job !== undefined || (jobId !== undefined && hasProgress)
   const plan = planId === undefined || doc === undefined ? undefined : doc.plans[planId]
   const units = useRunUnits(doc)
   const overrideMachine = useMachineOverrideLimits(doc)
@@ -298,6 +346,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
   const [workPosition, setWorkPosition] = useState(false)
+  // DF1477
+  const workPositionKey = useHotkey('workPosition')
+  const feedDownKey = useHotkey('feedDown')
 
   return (
     <>
@@ -330,13 +381,13 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         }
       />
       <div className={styles['panel']}>
-        <Dro
-          status={status}
+        <LiveDro
           units={units}
           zero={{
             gate: gates.workZero,
             onZero: (axis) => void a.setWorkZero([axis]),
             onSet: () => setWorkPosition(true),
+            setKey: workPositionKey,
           }}
           goTo={{ gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo }}
           goZero={{
@@ -439,18 +490,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 : null}
             </p>
           )}
-          {showProgress ? (
-            <RunProgressView
-              done={progress?.done ?? 0}
-              total={progress?.total}
-              label={progress?.label}
-              elapsed={
-                job?.elapsedSeconds ??
-                (ended?.kind === 'done' ? ended.summary.elapsedSeconds : undefined)
-              }
-              left={job?.secondsLeft}
-            />
-          ) : null}
+          {showProgress ? <LiveProgress /> : null}
           {job === undefined && ended && endShown ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
@@ -502,7 +542,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                     )
                   : job.phase === 'headChange' && job.headChange
                     ? runMessages.laser.waiting(job.headChange.n, headOf(job.headChange))
-                    : m.waitingPause(pauseMessage(progress?.label))}
+                    : m.waitingPause(pauseMessage(progressLabel))}
               </span>
               <Button size="sm" onClick={() => a.dismissWait(undefined)}>
                 {m.openWait}
@@ -593,11 +633,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         )}
 
         {isConnected(status) ? (
-          <OverridesSection
-            status={status}
+          <LiveOverrides
             onChange={(c) => a.override(c)}
             machine={overrideMachine}
             units={units}
+            feedDownKey={feedDownKey}
           />
         ) : null}
 
@@ -708,7 +748,7 @@ function SetupChangeNote({
  */
 function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const setupChange = useRun((s) => s.setupChange)
   const why = useId()
   const last = status.lastRun

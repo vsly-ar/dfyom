@@ -25,6 +25,7 @@ import { runSetup } from './plan-info'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { zeroStale } from './run-guard'
 import { useRun } from './run-store'
+import { useSettledStatus } from './settled-status'
 import {
   guardTool,
   programTool,
@@ -112,13 +113,12 @@ export function useCurrentToolDiameter(): number | undefined {
 export function useRunWorkholding(): RunWorkholding | undefined {
   const replica = useReplica()
   const port = useRegion2d()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const units = (replica.status === 'open' ? replica.doc.unitSystem : undefined) ?? 'mm'
   const base = useRunSetup()
   // BH5: where the setup frame sits on the machine (the tool marker's MPos − WPos), by value
-  const at = base === undefined ? undefined : runPlacement(status, base.zero)
-  const atX = at?.x
-  const atY = at?.y
+  const atX = useRun((s) => (base === undefined ? undefined : runPlacement(s.status, base.zero)?.x))
+  const atY = useRun((s) => (base === undefined ? undefined : runPlacement(s.status, base.zero)?.y))
   const holding = useMemo(
     () =>
       base === undefined

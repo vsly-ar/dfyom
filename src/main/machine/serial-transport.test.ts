@@ -3,7 +3,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { SerialPortMock } from 'serialport'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { nodeSerialPorts, portInfo, serialPortsOf, type PortStream } from './serial-transport'
+import {
+  nodeSerialPorts,
+  portInfo,
+  serialPortsOf,
+  withoutDevice,
+  type PortStream,
+} from './serial-transport'
 
 const MockBinding = SerialPortMock.binding
 
@@ -74,6 +80,52 @@ describe('SerialTransport (mock binding)', () => {
       path: '/dev/ttyS0',
       usb: false,
     })
+  })
+})
+
+describe('ports without a device (DF1508)', () => {
+  /** `/sys` of a PC with one real UART (ttyS0), and what else a tty may say. */
+  const sys: Record<string, string> = {
+    'ttyS0/type': '4\n',
+    'ttyS0/iomem_base': '0x0\n',
+    'ttyS1/type': '0\n',
+    'ttyS1/iomem_base': '0x0\n',
+    // registers mapped in memory, its type not known
+    'ttyS4/type': '0\n',
+    'ttyS4/iomem_base': '0xFE030000\n',
+    // an older kernel: no iomem_base
+    'ttyS5/type': '0\n',
+    'ttyS6/type': '\n',
+    'ttyS6/iomem_base': '0x0\n',
+    // never asked for: not one of the PC's own ports
+    'ttyUSB0/type': '0\n',
+    'ttyUSB0/iomem_base': '0x0\n',
+    'ttyAMA0/type': '0\n',
+    'ttyAMA0/iomem_base': '0x0\n',
+  }
+  const read = (path: string) => {
+    const v = sys[path.replace('/sys/class/tty/', '')]
+    return v === undefined ? Promise.reject(new Error('ENOENT')) : Promise.resolve(v)
+  }
+
+  it('leaves out only a ttyS the kernel found no UART behind; keeps every other one', async () => {
+    const names = ['S0', 'S1', 'S4', 'S5', 'S6', 'S7', 'USB0', 'AMA0']
+    const list = () => Promise.resolve(names.map((n) => ({ path: `/dev/tty${n}` })))
+    const create = () => {
+      throw new Error('listing opens nothing')
+    }
+    const ports = expectOk(await serialPortsOf(async () => ({ list, create }), read).list())
+    expect(ports.map((p) => p.path)).toEqual(
+      names.filter((n) => n !== 'S1').map((n) => `/dev/tty${n}`),
+    )
+    // without a reader (macOS, Windows) nothing is judged
+    const all = expectOk(await serialPortsOf(async () => ({ list, create })).list())
+    expect(all).toHaveLength(names.length)
+  })
+
+  it('keeps a port with a USB vendor id whatever its name', async () => {
+    expect(await withoutDevice({ path: '/dev/ttyS1', usb: true }, read)).toBe(false)
+    expect(await withoutDevice({ path: '/dev/ttyS1', usb: false }, read)).toBe(true)
   })
 })
 

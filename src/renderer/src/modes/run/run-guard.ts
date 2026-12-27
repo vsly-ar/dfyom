@@ -20,6 +20,7 @@ import {
   type JogContact,
 } from '../../../../core/run/jog-guard'
 import type { RunStatus } from '../../../../core/run/service'
+import type { SettledStatus } from './settled-status'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
@@ -69,7 +70,7 @@ export const zeroStale = (workZero: RunStatus['workZero'], staleZero: Vec3 | und
  * and a tool, the switch on.
  */
 export function guardActive(
-  status: RunStatus,
+  status: SettledStatus,
   setup: JogGuardSetup | undefined,
   off: boolean,
 ): setup is JogGuardSetup {
