@@ -68,6 +68,8 @@ export interface ShellShortcutHandlers {
   onMode(mode: AppMode): void
   onUndo(): void
   onRedo(): void
+  /** DF1518: whether an app hotkey has this key now (Run: Ctrl/Cmd+Shift+Z goes to work Z zero). */
+  redoTaken?(e: KeyboardEvent): boolean
 }
 
 export function useShellShortcuts(handlers: ShellShortcutHandlers): void {
@@ -91,6 +93,7 @@ export function useShellShortcuts(handlers: ShellShortcutHandlers): void {
         noteKeyAction(`mode.${mode}`)
         h.onMode(mode)
       } else if (e.key.toLowerCase() === 'z') {
+        if (e.shiftKey && h.redoTaken?.(e) === true) return
         e.preventDefault()
         noteKeyAction(e.shiftKey ? 'edit.redo' : 'edit.undo')
         if (e.shiftKey) h.onRedo()

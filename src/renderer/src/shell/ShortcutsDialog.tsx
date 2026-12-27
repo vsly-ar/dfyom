@@ -1,7 +1,7 @@
 // The keyboard shortcut list (`?`, Help → Keyboard shortcuts; ui.md#accessibility). Hardening
 // DF677: the Dock and Machine keys are the ones chosen in Settings › Hotkeys.
 // Doc: docs/conventions/ui.md#keyboard-shortcuts
-import { chordLabel, type Chord, type HotkeyId } from '../../../shared/hotkeys'
+import { chordLabel, JOG_STEP_IDS, type Chord, type HotkeyId } from '../../../shared/hotkeys'
 import { projectMessages } from '../messages/project'
 import { runMessages } from '../messages/run'
 import { jogKeyLabels, type JogKeySet } from '../modes/run/jog-keys'
@@ -35,7 +35,10 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     group: 'edit',
     items: [
       [shortcutLabel('Z'), m.what.undo],
-      [shortcutLabel('Z', { shift: true }), m.what.redo],
+      // DF1518: in Run Ctrl/Cmd+Shift+Z goes to work Z zero
+      IS_MAC
+        ? [shortcutLabel('Z', { shift: true }), m.what.redoNotRun]
+        : [`${shortcutLabel('Y')}  ${shortcutLabel('Z', { shift: true })}`, m.what.redo],
       // QoL DF368: the shown mode's Add menu; DF365: a copy of the selected design item
       [shortcutLabel('A', { shift: true }), m.what.add],
       [shortcutLabel('D'), m.what.duplicate],
@@ -137,7 +140,12 @@ export function hotkeyShortcuts(chords: Readonly<Record<HotkeyId, Chord>>): {
   readonly dock: [string, string]
   readonly machine: [string, string][]
 } {
-  const key = (id: HotkeyId) => chordLabel(chords[id], IS_MAC)
+  const label = (id: HotkeyId) => chordLabel(chords[id], IS_MAC)
+  const key = (...ids: HotkeyId[]) => ids.map(label).join('  ')
+  // the seven steps as a range while they have their default keys in a row
+  const steps = JOG_STEP_IDS.every((id, i) => label(id) === `${IS_MAC ? '⌥' : 'Alt+'}${i + 1}`)
+    ? `${label('jogStep1')} … ${label('jogStep7')}`
+    : key(...JOG_STEP_IDS)
   return {
     // DF228 RL1 (docs/modes/run-layout.md#34-splitter-keys-double-click)
     dock: [key('dock'), m.what.dock],
@@ -148,13 +156,18 @@ export function hotkeyShortcuts(chords: Readonly<Record<HotkeyId, Chord>>): {
       [key('stop'), m.what.stopMachine],
       [key('goToZero'), m.what.goToZero],
       [key('probeZ'), m.what.probeZ],
+      [key('probeStart'), m.what.probeStart],
       [key('home'), m.what.home],
       [key('workPosition'), m.what.workPosition],
       [key('xyZero'), m.what.xyZero],
       [key('checkAlign'), m.what.checkAlign],
-      [key('jogStepDown'), m.what.jogStepDown],
-      [key('jogStepUp'), m.what.jogStepUp],
       [key('feedDown'), m.what.feedDown],
+      [steps, m.what.jogStep],
+      [key('jogStepTool'), m.what.jogStepTool],
+      [key('jogStepCustom'), m.what.jogStepCustom],
+      [key('jogFeedDown', 'jogFeedUp'), m.what.jogFeed],
+      [key('zeroX', 'zeroY', 'zeroZ'), m.what.zeroAxis],
+      [key('goZeroX', 'goZeroY', 'goZeroZ'), m.what.goZeroAxis],
     ],
   }
 }

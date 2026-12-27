@@ -154,7 +154,7 @@ export interface FakeBridge extends PreloadApi {
   /** `evaluation.partAtStep` requests, in order; `setPartAtStep` answers them (default: null). */
   readonly stepRequests: readonly PartStepRequest[]
   setPartAtStep(answer: PreloadApi['evaluation']['partAtStep']): void
-  emitMenu(action: MenuAction): void
+  emitMenu(action: MenuAction, byKey?: boolean): void
   /** Main hands the window a file to open (Finder, a launch argument; hardening U5). */
   emitOpenFile(file: string): void
   /** Answers `agents.connectInfo` (Help → Connect an agent…). */
@@ -326,7 +326,7 @@ export function createFakeBridge(
   const projectViews = new Map<string, ProjectView>()
   const machinePorts = new Map<string, RememberedPort>()
   const evaluationPush = channel<PartEvaluationView>()
-  const menu = channel<MenuAction>()
+  const menu = channel<{ readonly action: MenuAction; readonly byKey: boolean }>()
   const openFiles = channel<string>()
   let connectInfo: ConnectInfo = {
     connect:
@@ -688,7 +688,7 @@ export function createFakeBridge(
     setReferenceCompareView(handler) {
       referenceCompareView = handler
     },
-    menu: { onAction: menu.on },
+    menu: { onAction: (l) => menu.on(({ action, byKey }) => l(action, byKey)) },
     canvas: { setZoomTarget: () => {}, onZoom: () => () => {} },
     library: {
       open(target) {
@@ -775,7 +775,7 @@ export function createFakeBridge(
     setPartAtStep(answer) {
       partAtStep = answer
     },
-    emitMenu: menu.emit,
+    emitMenu: (action, byKey = false) => menu.emit({ action, byKey }),
     emitOpenFile: openFiles.emit,
     setConnectInfo(info) {
       connectInfo = info

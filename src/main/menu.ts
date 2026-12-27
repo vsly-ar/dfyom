@@ -69,12 +69,13 @@ export function sendMenuAction(
   action: MenuAction,
   noWindow: () => void,
   target: (action: MenuAction) => BrowserWindow | undefined = focusedOrFirst,
+  byKey = false,
 ): void {
   const win = target(action)
   if (win !== undefined && !win.isDestroyed()) {
     // a hidden window (test runs, DFYOM_HIDE_WINDOWS) stays hidden
     if (TO_FRONT.includes(action) && win.isVisible() && !win.isFocused()) win.focus()
-    win.webContents.send(IPC.menuAction, action)
+    win.webContents.send(IPC.menuAction, action, ...(byKey ? [true] : []))
   } else if (WITHOUT_WINDOW.includes(action)) noWindow()
 }
 
@@ -170,7 +171,23 @@ export function menuTemplate(
       submenu: [
         // the window decides: text undo in a field, history undo elsewhere (ui.md#undo-and-redo)
         item('Undo', 'edit.undo', 'CmdOrCtrl+Z'),
-        item('Redo', 'edit.redo', mac ? 'CmdOrCtrl+Shift+Z' : 'Ctrl+Y'),
+        // DF1518: macOS: the window is told when it was the key: in Run that key is Go to work Z
+        // zero, while the item itself still redoes (ui.md#app-hotkeys-df677). Return in the menu
+        // counts as an accelerator too, but without the modifiers held
+        {
+          label: 'Redo',
+          accelerator: mac ? 'CmdOrCtrl+Shift+Z' : 'Ctrl+Y',
+          click: (_item, _win, e) =>
+            sendMenuAction(
+              'edit.redo',
+              noWindow,
+              hooks.target,
+              mac &&
+                e?.triggeredByAccelerator === true &&
+                e.metaKey === true &&
+                e.shiftKey === true,
+            ),
+        },
         { type: 'separator' },
         // the window applies the project's pending changes (docs/architecture/apply.md#keyboard)
         item('Apply changes', 'project.apply', 'CmdOrCtrl+Enter'),

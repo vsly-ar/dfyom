@@ -83,6 +83,7 @@ import {
   type GuardNotice,
   type JogGuardSetup,
 } from './run-guard'
+import type { ToolStep } from './JogStepPicker'
 import { fileNameOf } from '../../../../core/run/gcode-file'
 import type { GcodeFileAnalysis } from '../../../../core/run/gcode-file-analysis'
 import { defaultFilePreparer, type FilePreparer } from './file-preparer'
@@ -910,6 +911,8 @@ export interface RunState {
   readonly jogStep: number | undefined
   /** The step picker's custom value (mm), kept while a preset is chosen. */
   readonly jogCustom: number | undefined
+  /** DF1518: the tool step (1/2 D or 1 D) used last, for its hotkey. */
+  readonly jogToolStep: ToolStep
   /**
    * DF234 LZ4: the step while a run waits before Start laser, small at first and forgotten after
    * it; `wait` names the wait (docs/modes/run-laser.md#laser-steps).
@@ -1247,6 +1250,7 @@ export interface RunState {
   setJogStep(stepMm: number): void
   /** Sets the custom step and chooses it. */
   setJogCustom(stepMm: number): void
+  setJogToolStep(which: ToolStep): void
   setAimStep(step: AimStep): void
   setJogFeed(feed: number): void
   /** DF133 RW3: the guard's setup (a new `key` turns the switch back on). */
@@ -2021,6 +2025,7 @@ export function createRunStore(
       settingsCheck: undefined,
       jogStep: undefined,
       jogCustom: undefined,
+      jogToolStep: 'half',
       aimStep: undefined,
       jogFeed: undefined,
       jobId: undefined,
@@ -2286,6 +2291,7 @@ export function createRunStore(
       },
       setAimStep: (aimStep) => set({ aimStep }),
       setJogStep: (jogStep) => set({ jogStep }),
+      setJogToolStep: (jogToolStep) => set({ jogToolStep }),
       setJogCustom: (jogCustom) => set({ jogCustom, jogStep: jogCustom }),
       setJogFeed: (jogFeed) => set({ jogFeed }),
       setGuardSetup: (guardSetup) =>

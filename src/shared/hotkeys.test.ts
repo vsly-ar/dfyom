@@ -7,6 +7,7 @@ import {
   chordOfEvent,
   formatChord,
   hotkeyChords,
+  hotkeyOf,
   hotkeyProblem,
   HOTKEYS,
   JOG_KEY_DEFAULTS,
@@ -34,13 +35,61 @@ const chord = (s: string) => parseChord(s)!
 const chosen = hotkeyChords({})
 
 describe('hotkeys table (DF677)', () => {
-  it('the defaults: no machine key has Shift, every one has Ctrl/Cmd or Alt', () => {
+  it('the defaults: every one has Ctrl/Cmd or Alt, and none is another action’s', () => {
     for (const h of HOTKEYS) {
       const c = chord(h.default)
       expect(c.mod || c.alt).toBe(true)
-      if (h.machine) expect(c.shift).toBe(false)
       expect(hotkeyProblem(h.id, c, chosen)).toBeUndefined()
     }
+  })
+
+  // DF1518 (the user's rule): Ctrl/Cmd moves, Alt does not
+  it('a key that can move an axis is Ctrl/Cmd+Shift; an Alt key never moves one', () => {
+    const moving = HOTKEYS.filter((h) => h.moves)
+    expect(moving.map((h) => h.id)).toEqual([
+      'goToZero',
+      'home',
+      'probeStart',
+      'goZeroX',
+      'goZeroY',
+      'goZeroZ',
+    ])
+    for (const h of moving)
+      expect(chord(h.default)).toMatchObject({ mod: true, shift: true, alt: false })
+    for (const h of HOTKEYS)
+      for (const c of [h.default, h.also].flatMap((s) => (s === undefined ? [] : [chord(s)])))
+        if (c.alt) expect(h.moves).toBeUndefined()
+  })
+
+  it('the keys of an axis never trigger each other; Shift+0 by its key', () => {
+    const of = (e: Parameters<typeof hotkeyOf>[0]) => hotkeyOf(e, {}, false)
+    expect(of(ev('z', 'KeyZ', { alt: true }))).toBe('workPosition')
+    expect(of(ev('Z', 'KeyZ', { alt: true, shift: true }))).toBe('zeroZ')
+    expect(of(ev('Z', 'KeyZ', { ctrl: true, shift: true }))).toBe('goZeroZ')
+    expect(of(ev('z', 'KeyZ', { ctrl: true }))).toBeUndefined()
+    expect(of(ev('Z', 'KeyZ', { ctrl: true, alt: true, shift: true }))).toBeUndefined()
+    expect(of(ev('x', 'KeyX', { ctrl: true }))).toBeUndefined()
+    expect(of(ev(')', 'Digit0', { ctrl: true, shift: true }))).toBe('goToZero')
+    expect(of(ev('0', 'Digit0', { ctrl: true }))).toBeUndefined()
+    // the Alt keys these had before do nothing
+    expect(of(ev('0', 'Digit0', { alt: true }))).toBeUndefined()
+    expect(of(ev('h', 'KeyH', { alt: true }))).toBeUndefined()
+  })
+
+  it('an axis key is the key marked with its letter: a German Z is no Y', () => {
+    expect(hotkeyOf(ev('Z', 'KeyY', { alt: true, shift: true }), {}, false)).toBe('zeroZ')
+    expect(hotkeyOf(ev('Y', 'KeyZ', { alt: true, shift: true }), {}, false)).toBe('zeroY')
+    // macOS types a symbol: the physical key
+    expect(hotkeyOf(ev('¸', 'KeyZ', { alt: true, shift: true }), {}, true)).toBe('zeroZ')
+  })
+
+  it('a chosen key wins over another action’s default; the number pad while the default is kept', () => {
+    expect(hotkeyOf(ev('5', 'Digit5', { alt: true }), { feedDown: 'Alt+Digit5' }, false)).toBe(
+      'feedDown',
+    )
+    const minus = ev('-', 'NumpadSubtract', { alt: true })
+    expect(hotkeyOf(minus, {}, false)).toBe('jogFeedDown')
+    expect(hotkeyOf(minus, { jogFeedDown: 'Alt+KeyB' }, false)).toBeUndefined()
   })
 
   it('round-trips chords; labels per platform; accelerators for the menu', () => {
@@ -75,7 +124,7 @@ describe('hotkeys table (DF677)', () => {
     )
   })
 
-  it('refuses keys without Ctrl/Cmd or Alt, reserved keys and Shift in machine keys; names a key in use', () => {
+  it('refuses keys without Ctrl/Cmd or Alt, reserved keys and Alt for a moving key; names a key in use', () => {
     expect(hotkeyProblem('home', chord('KeyH'), chosen)).toEqual({ kind: 'modifier' })
     expect(hotkeyProblem('jog', chord('Mod+KeyC'), chosen)).toEqual({
       kind: 'reserved',
@@ -84,11 +133,21 @@ describe('hotkeys table (DF677)', () => {
     // Start shares Apply's key on purpose; no other action may take it
     expect(hotkeyProblem('start', chord('Mod+Enter'), chosen)).toBeUndefined()
     expect(hotkeyProblem('home', chord('Mod+Enter'), chosen)?.kind).toBe('reserved')
-    expect(hotkeyProblem('home', chord('Alt+Shift+KeyH'), chosen)).toEqual({ kind: 'shift' })
+    expect(hotkeyProblem('home', chord('Alt+Shift+KeyH'), chosen)).toEqual({ kind: 'moves' })
+    expect(hotkeyProblem('home', chord('Mod+KeyK'), chosen)).toBeUndefined()
+    // Redo's key: only the action that has it by default
+    expect(hotkeyProblem('goZeroZ', chord('Mod+Shift+KeyZ'), chosen)).toBeUndefined()
+    expect(hotkeyProblem('goZeroX', chord('Mod+Shift+KeyZ'), chosen)?.kind).toBe('reserved')
     expect(hotkeyProblem('jog', chord('Mod+Alt+Shift+KeyK'), chosen)).toBeUndefined()
-    expect(hotkeyProblem('home', chord('Alt+KeyP'), chosen)).toEqual({
+    expect(hotkeyProblem('checkAlign', chord('Alt+KeyP'), chosen)).toEqual({
       kind: 'inUse',
       other: 'probeZ',
+    })
+    // no swap that would put a moving key on Alt
+    expect(hotkeyProblem('checkAlign', chord('Mod+Shift+KeyH'), chosen)).toEqual({
+      kind: 'inUse',
+      other: 'home',
+      noSwap: true,
     })
   })
 
@@ -99,10 +158,8 @@ describe('hotkeys table (DF677)', () => {
     for (const c of plain) expect(jogs).not.toContain(c.code)
   })
 
-  it('a key the user gave an older action before DF1477 stays that action’s', () => {
-    const mine = hotkeyChords({ home: 'Alt+KeyX' })
-    const e = ev('x', 'KeyX', { alt: true })
-    expect(HOTKEYS.find((h) => chordMatches(mine[h.id], e, false))?.id).toBe('home')
+  it('a key the user gave an action stays that action’s', () => {
+    expect(hotkeyOf(ev('x', 'KeyX', { alt: true }), { home: 'Alt+KeyX' }, false)).toBe('home')
   })
 
   it('custom jog keys: no modifiers, not Escape or G, one key per direction (UXR1: nor Shift)', () => {

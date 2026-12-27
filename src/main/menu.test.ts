@@ -105,6 +105,33 @@ describe('menu actions', () => {
     expect(openLicences).toHaveBeenCalledOnce()
   })
 
+  // DF1518: in Run Cmd+Shift+Z goes to work Z zero: the window must know it was the key
+  it('Edit → Redo tells the window when macOS took its key, not when the item was chosen', () => {
+    const send = vi.fn()
+    const target = { isDestroyed: () => false, webContents: { send } } as never
+    const redo = (platform: NodeJS.Platform) =>
+      (
+        menuTemplate(platform, false, {
+          noWindow: vi.fn(),
+          openLibrary: vi.fn(),
+          target: () => target,
+        }).find((m) => m.label === 'Edit')?.submenu as {
+          label?: string
+          accelerator?: string
+          click?: (item: unknown, win: unknown, e: object) => void
+        }[]
+      ).find((i) => i.label === 'Redo')!
+    const key = { triggeredByAccelerator: true, metaKey: true, shiftKey: true }
+    redo('darwin').click?.(null, null, key)
+    expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'edit.redo', true)
+    // a click, and Return on the highlighted item
+    redo('darwin').click?.(null, null, { triggeredByAccelerator: false })
+    expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'edit.redo')
+    redo('darwin').click?.(null, null, { triggeredByAccelerator: true })
+    expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'edit.redo')
+    expect(redo('linux').accelerator).toBe('Ctrl+Y')
+  })
+
   it('Help → Connect an agent… sends help.connectAgent and brings its window to the front (A4)', () => {
     const send = vi.fn()
     const focus = vi.fn()

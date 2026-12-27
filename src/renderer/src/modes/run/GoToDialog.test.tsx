@@ -414,17 +414,19 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
     for (const axis of ['X', 'Y', 'Z']) expect(goZero(t, axis)).toBeEnabled()
     act(() => goZero(t, 'Z').focus())
     // HL4: the name and one short line (HLQ3)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Go to work Z zeroMoves Z only')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Go to work Z zeroCtrl+Shift+ZMoves Z only',
+    )
     act(() => goZero(t, 'X').focus())
     await waitFor(() =>
       expect(screen.getByRole('tooltip')).toHaveTextContent(
-        'Go to work X zeroSafe Z first, then X only',
+        'Go to work X zeroCtrl+Shift+XSafe Z first, then X only',
       ),
     )
     act(() => setX.focus())
     await waitFor(() =>
       expect(screen.getByRole('tooltip')).toHaveTextContent(
-        'Set X zeroWork X 0 here (G54) · nothing moves',
+        'Set X zeroAlt+Shift+XWork X 0 here (G54) · nothing moves',
       ),
     )
     await expectNoAxeViolations()

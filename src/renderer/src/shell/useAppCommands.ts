@@ -18,7 +18,17 @@ import { useShell } from './ShellContext'
 import { runStoreOf } from '../modes/run/run-store'
 import { startFromFile } from './project/start-from-file'
 import { IS_MAC, isEditableTarget } from './shortcuts'
-import { appHotkeyKeydown, stopKeydown, toggleJog, type HotkeyContext } from './app-hotkeys'
+import {
+  appHotkeyKeydown,
+  heldBlur,
+  heldKeydown,
+  heldKeyup,
+  runKeyTakes,
+  SHIFT_REDO_KEY,
+  stopKeydown,
+  toggleJog,
+  type HotkeyContext,
+} from './app-hotkeys'
 import { hotkeyChords } from '../../../shared/hotkeys'
 
 export interface AppCommandHandlers {
@@ -148,7 +158,16 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         }
       }
     }
-    const offMenu = bridge.menu.onAction((action) => {
+    const offMenu = bridge.menu.onAction((action, byKey) => {
+      // DF1518: macOS's Cmd+Shift+Z in Run is Go to work Z zero (the window's keydown), never Redo;
+      // the item chosen in the menu still redoes
+      if (
+        action === 'edit.redo' &&
+        byKey === true &&
+        !isEditableTarget(document.activeElement) &&
+        runKeyTakes(SHIFT_REDO_KEY, { ui, settings })
+      )
+        return
       if (!isKeyEcho(action)) run(action)
     })
     // Files from Finder, launch arguments or a second launch (ui.md#project-files, U5) take File →
@@ -221,9 +240,17 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
       }
     }
     window.addEventListener('keydown', onStopKey, true)
+    // DF1518: the custom step's key while it is held
+    window.addEventListener('keydown', heldKeydown, true)
+    window.addEventListener('keyup', heldKeyup, true)
+    window.addEventListener('blur', heldBlur)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onStopKey, true)
+      window.removeEventListener('keydown', heldKeydown, true)
+      window.removeEventListener('keyup', heldKeyup, true)
+      window.removeEventListener('blur', heldBlur)
+      heldBlur()
       offMenu()
       offOpenFile()
       offRunFile()

@@ -60,13 +60,73 @@ test('the jog overlay (DF677): Ctrl/Cmd+J over Design, D jogs X+, Ctrl/Cmd+J clo
   await expect(machine.getByText('Idle')).toBeVisible()
 
   // DF1477, Run: the jog step's keys, and a key that only opens its dialog
-  await navigator.getByRole('radio', { name: '1 mm', exact: true }).click()
-  await page.keyboard.press('Alt+2')
-  await expect(navigator.getByRole('radio', { name: '1 mm', exact: true })).not.toBeChecked()
-  await expect(page.locator('[data-hotkey-notice]')).toContainText('Jog step larger')
+  const notice = page.locator('[data-hotkey-notice]')
+  const step = (name: string) => navigator.getByRole('radio', { name, exact: true })
+  await page.keyboard.press('Alt+3')
+  await expect(step('5 mm')).toBeChecked()
+  await expect(notice).toContainText('5 mm')
   await shot(page, 'hk-step')
+  await page.keyboard.press('Alt+2')
+  await expect(step('1 mm')).toBeChecked()
+  await page.keyboard.press('Alt+-')
+  await expect(notice).toContainText('1900 mm/min')
+  await page.keyboard.press('Alt+=')
+  await expect(notice).toContainText('2000 mm/min')
+
+  // DF1518: the custom step: no value yet opens the field; the held key types nothing
+  const custom = navigator.getByRole('textbox', { name: 'Custom jog step (mm)' })
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('9')
+  await expect(custom).toBeFocused()
+  await page.keyboard.down('9')
+  await page.keyboard.up('Alt')
+  await page.keyboard.down('9')
+  await page.keyboard.up('9')
+  await expect(custom).toHaveValue('')
+  await page.keyboard.type('2.5')
+  await page.keyboard.press('Enter')
+  await expect(custom).not.toBeFocused()
+  await expect(custom).toHaveValue('2.5')
+  // held: the field opens with its text selected, so typing replaces it
   await page.keyboard.press('Alt+1')
-  await expect(navigator.getByRole('radio', { name: '1 mm', exact: true })).toBeChecked()
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('9')
+  await expect(notice).toContainText('2.5 mm')
+  await expect(custom).toBeFocused({ timeout: 5000 })
+  await page.keyboard.down('9')
+  await page.keyboard.up('9')
+  await page.keyboard.up('Alt')
+  await page.keyboard.type('3')
+  await page.keyboard.press('Enter')
+  await expect(custom).toHaveValue('3')
+  await page.keyboard.press('Alt+2')
+
+  // DF1518: the zeros. Alt+Shift+Z sets Z's, Ctrl/Cmd+Shift+Z goes to it; Alt+0 does nothing now
+  const workZ = page.getByRole('cell', { name: 'Work position Z' })
+  await page.keyboard.press('Alt+Shift+Z')
+  await expect.poll(async () => parseFloat((await workZ.textContent()) ?? '')).toBeCloseTo(0, 3)
+  await page.keyboard.press('Alt+0')
+  await page.keyboard.press('Alt+h')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+Shift+Z`)
+  const goTo = page.getByRole('dialog', { name: 'Go to' })
+  await expect(goTo).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(goTo).toHaveCount(0)
+
+  // DF1518: "Probe Z?" by either key; presses in a row probe nothing without a touch
+  const probe = page.getByRole('alertdialog', { name: 'Probe Z?' })
+  for (const key of ['Alt+p', `${MOD}+Shift+P`]) {
+    await page.keyboard.press(key)
+    await expect(probe).toBeVisible()
+    await page.keyboard.press(`${MOD}+Shift+P`)
+    await page.keyboard.press(`${MOD}+Shift+P`)
+    await expect(probe).toBeVisible()
+    await expect(probe.getByRole('button', { name: 'Probe', exact: true })).toBeDisabled()
+    await expect(machine.getByText('Idle')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(probe).toHaveCount(0)
+  }
   for (const [key, name] of [
     ['Alt+z', 'Set work position'],
     ['Alt+x', 'Set X/Y zero'],
@@ -110,21 +170,21 @@ test('Settings › Hotkeys (DF677): record a key, a refused key, Reset all @shel
   const group = dialog.getByRole('region', { name: 'Hotkeys' })
   await group.scrollIntoViewIfNeeded()
   await group.getByRole('button', { name: 'Record a key for Home' }).click()
-  await page.keyboard.press('Alt+k')
+  await page.keyboard.press(`${MOD}+k`)
   await expect(group.locator('[data-hotkey-row="action-home"]')).toContainText(
-    process.platform === 'darwin' ? '⌥K' : 'Alt+K',
+    process.platform === 'darwin' ? '⌘K' : 'Ctrl+K',
   )
   await group.getByRole('button', { name: 'Reset all' }).click()
   await expect(group.locator('[data-hotkey-row="action-home"]')).toContainText(
-    process.platform === 'darwin' ? '⌥H' : 'Alt+H',
+    process.platform === 'darwin' ? '⇧⌘H' : 'Ctrl+Shift+H',
   )
   // a changed key and a refusal, for the capture (taken last: a hidden window paints no more after it)
   await group.getByRole('button', { name: 'Record a key for Home' }).click()
-  await page.keyboard.press('Alt+k')
-  await group.getByRole('button', { name: 'Record a key for Probe Z' }).click()
+  await page.keyboard.press(`${MOD}+k`)
+  await group.getByRole('button', { name: 'Record a key for Go to work zero' }).click()
   await page.keyboard.press('Alt+Shift+k')
-  await expect(group.locator('[data-hotkey-row="action-probeZ"]')).toContainText(
-    'No Shift on a machine key',
+  await expect(group.locator('[data-hotkey-row="action-goToZero"]')).toContainText(
+    'Moves an axis: needs Ctrl/Cmd',
   )
   await shot(page, 'hk-settings')
 })

@@ -952,7 +952,8 @@ export interface PreloadApi {
   }
   /** The native application menu's items for this window. */
   readonly menu: {
-    onAction(listener: (action: MenuAction) => void): () => void
+    /** `byKey`: macOS's Redo by its key, not chosen in the menu (DF1518). */
+    onAction(listener: (action: MenuAction, byKey?: boolean) => void): () => void
   }
   /**
    * Canvas zoom keys (hardening DF335): the renderer reports whether a canvas is the zoom target;

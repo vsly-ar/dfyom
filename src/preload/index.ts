@@ -247,7 +247,12 @@ const api: PreloadApi = {
     openLicences: () => ipcRenderer.invoke(IPC.licencesOpen) as Promise<void>,
   },
   menu: {
-    onAction: (listener) => on<MenuAction>(IPC.menuAction, listener),
+    onAction: (listener) => {
+      const handler = (_e: Electron.IpcRendererEvent, action: MenuAction, byKey?: boolean) =>
+        listener(action, byKey === true)
+      ipcRenderer.on(IPC.menuAction, handler)
+      return () => void ipcRenderer.removeListener(IPC.menuAction, handler)
+    },
   },
   canvas: {
     setZoomTarget: (on) => ipcRenderer.send(IPC.canvasZoomTarget, on === true),

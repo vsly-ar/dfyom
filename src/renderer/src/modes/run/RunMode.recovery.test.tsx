@@ -1716,10 +1716,10 @@ describe('Run mode: help tips and control tooltips (DF229 HL4)', () => {
       goToWorkZero: await tooltipOf(t, nav.getByRole('button', { name: 'Go to work zero' })),
       reset: await tooltipOf(t, reset),
     }
-    expect(tips.setZero).toBe('Set X zeroWork X 0 here (G54) · nothing moves')
-    expect(tips.goZero).toBe('Go to work Z zeroMoves Z only')
+    expect(tips.setZero).toBe('Set X zeroAlt+Shift+XWork X 0 here (G54) · nothing moves')
+    expect(tips.goZero).toBe('Go to work Z zeroCtrl+Shift+ZMoves Z only')
     expect(tips.jog).toMatch(/^Jog X\+/)
-    expect(tips.goToWorkZero).toMatch(/^Go to work zeroAlt\+0Safe height, then/)
+    expect(tips.goToWorkZero).toMatch(/^Go to work zeroCtrl\+Shift\+0Safe height, then/)
     expect(tips.reset).toBe('Reset (immediate)Alarm 3 if moving · home again')
     for (const text of Object.values(tips)) expect(text).not.toMatch(/\.$/)
     // the explanation stays the control's description

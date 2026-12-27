@@ -615,12 +615,19 @@ export const runMessages = {
     stepTool: { half: '1/2 D', full: '1 D' },
     stepToolValue: (name: string, value: string, unit: string) => `${name}, ${value} ${unit}`,
     stepToolUnknown: (name: string) => `${name}: no tool known`,
+    /** DF1518: why the steps of the tool's diameter are off. */
+    noTool: 'No tool known',
     customStep: 'Custom jog step',
+    /** DF1518: beside its key in the tooltip. */
+    customStepKey: 'Hold the key to edit',
     customPlaceholder: 'Custom',
     customInvalid: (max: string, unit: string) => `Above 0, at most ${max} ${unit}`,
     jogFeed: 'Jog feed',
     /** v0.5 RV1: the jog feed while the spindle turns (Q217). */
     cuttingJogFeed: 'Cutting jog feed',
+    /** DF1518: the notices of the jog feed's keys. */
+    cuttingFeedNow: (feed: string) => `Cutting: ${feed}`,
+    jogFeedEnd: (feed: string, top: boolean) => `${feed}, the ${top ? 'highest' : 'lowest'}`,
     /** How the pad works, the pad's description. */
     jogHint: 'Click to jog one step; hold to jog until released.',
     /** After a real connection was lost without a reset (run-machine.md#lost-connection-m2). */

@@ -2,6 +2,8 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Dro } from './Dro'
 
@@ -13,9 +15,16 @@ const open = (patch: Partial<RunStatus> = {}): RunStatus => ({
   ...patch,
 })
 
+const renderDro = (status: RunStatus) =>
+  renderUi(
+    <ShellProvider shell={createShell(createFakeBridge())}>
+      <Dro status={status} units="mm" />
+    </ShellProvider>,
+  )
+
 describe('Dro inputs line (DF173 G5)', () => {
   it('lists every input while connected and lights the active ones', async () => {
-    renderUi(<Dro status={open({ pins: 'XP' })} units="mm" />)
+    renderDro(open({ pins: 'XP' }))
     const list = screen.getByRole('list', { name: 'Inputs' })
     const items = within(list).getAllByRole('listitem')
     expect(items.map((li) => li.textContent)).toEqual([
@@ -34,7 +43,7 @@ describe('Dro inputs line (DF173 G5)', () => {
   })
 
   it('is absent while disconnected', () => {
-    renderUi(<Dro status={closedStatus()} units="mm" />)
+    renderDro(closedStatus())
     expect(screen.queryByRole('list', { name: 'Inputs' })).toBeNull()
   })
 })

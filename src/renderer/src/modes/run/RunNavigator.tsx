@@ -54,7 +54,7 @@ import {
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { WorkOffsetNotice } from './WorkOffsetNotice'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
-import { useHotkey } from '../../shell/app-hotkeys'
+import { useHotkey, useHotkeyMarks } from '../../shell/app-hotkeys'
 import { planLabel } from '../plan/model'
 import { useLibraryItems } from '../plan/usePlan'
 import {
@@ -384,7 +384,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const guardOff = useRun((s) => s.guardOff)
   const machineKey = useMachineJog(doc).key
   const skipHome = useSettings((s) => s.settings.skipHomeConfirm)
-  // DF677: Alt+H presses Home (shell/app-hotkeys.ts)
+  // DF677: its key presses Home (shell/app-hotkeys.ts)
   const homeKey = useHotkey('home')
   // DF143: an advanced user homes, unlocks and starts the spindle without confirmations
   const advanced = useSettings((s) => s.settings.advancedUser)
@@ -1102,7 +1102,7 @@ export function GoToWorkZero({
         ? runMessages.controlTips.goToWorkZero(x!, y!, unit)
         : runMessages.controlTips.goToWorkZeroBare
   const zeroViews = useWorkZeroViews(gate === null)
-  // DF677: Alt+0 presses it (shell/app-hotkeys.ts)
+  // DF677: its key presses it (shell/app-hotkeys.ts)
   const hotkey = useHotkey('goToZero')
   return (
     <>
@@ -1139,6 +1139,8 @@ export function GoToWorkZero({
   )
 }
 
+const ZERO_KEY = { x: 'zeroX', y: 'zeroY', z: 'zeroZ' } as const
+
 export function WorkZeroButtons({
   gate,
   reasonId,
@@ -1156,20 +1158,28 @@ export function WorkZeroButtons({
 }): React.JSX.Element {
   const disabled = gate !== null
   const describe = disabled ? { 'aria-describedby': reasonId } : {}
+  // DF1518: the axis' set zero key presses these in their dialog
+  const marks = useHotkeyMarks()
   const axes: readonly Axis[] = only === undefined ? ['x', 'y', 'z'] : [only]
   return (
     <>
       <div className={styles['buttons']}>
         {axes.map((axis) => (
-          <Button
+          <Tooltip
             key={axis}
-            size="lg"
-            disabled={disabled}
-            {...describe}
-            onClick={() => onZero([axis])}
+            content={runMessages.dro.setZero(axis.toUpperCase())}
+            shortcut={marks(ZERO_KEY[axis]).shortcut}
           >
-            {only === undefined ? m.zeroAxis(axis.toUpperCase()) : runMessages.toolChange.setZ}
-          </Button>
+            <Button
+              size="lg"
+              disabled={disabled}
+              {...describe}
+              {...marks(ZERO_KEY[axis]).attrs}
+              onClick={() => onZero([axis])}
+            >
+              {only === undefined ? m.zeroAxis(axis.toUpperCase()) : runMessages.toolChange.setZ}
+            </Button>
+          </Tooltip>
         ))}
       </div>
       {reasonShown ? <Why id={reasonId} reason={gate} /> : null}
