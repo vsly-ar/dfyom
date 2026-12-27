@@ -243,6 +243,11 @@ export function closestOnChains(chains: readonly Loop[], p: Vec2): Closest | und
         const dy = Math.max(boxes[k + 1]! - p[1], 0, p[1] - boxes[k + 3]!)
         const far = best.distance + BOX_MARGIN
         if (dx * dx + dy * dy > far * far) return
+        // no point of an arc is closer than its circle: most arcs need no arctangents
+        if (e.kind === 'arc') {
+          const toCentre = Math.hypot(p[0] - e.centre[0], p[1] - e.centre[1])
+          if (Math.abs(toCentre - arcRadius(e)) > far) return
+        }
       }
       const q = elementClosest(e, p)
       const d = Math.hypot(p[0] - q[0], p[1] - q[1])
@@ -250,6 +255,32 @@ export function closestOnChains(chains: readonly Loop[], p: Vec2): Closest | und
         best = { distance: d, point: q, chain: ci, element: ei }
     })
   })
+  return best
+}
+
+/**
+ * The distance from `p` to `chain` when it is below `within`, else `within`: `closestOnChains`
+ * for a search that already knows how far it need look (DF1463).
+ */
+export function distanceWithin(chain: Loop, p: Vec2, within: number): number {
+  const b = loopBox(chain)
+  if (b !== undefined && boxDistance(b, p) > within + BOX_MARGIN) return within
+  const boxes = boxesOf(chain)
+  let best = within
+  for (let i = 0; i < chain.elements.length; i++) {
+    const k = 4 * i
+    const dx = Math.max(boxes[k]! - p[0], 0, p[0] - boxes[k + 2]!)
+    const dy = Math.max(boxes[k + 1]! - p[1], 0, p[1] - boxes[k + 3]!)
+    const far = best + BOX_MARGIN
+    if (dx * dx + dy * dy > far * far) continue
+    const e = chain.elements[i]!
+    if (e.kind === 'arc') {
+      const toCentre = Math.hypot(p[0] - e.centre[0], p[1] - e.centre[1])
+      if (Math.abs(toCentre - arcRadius(e)) > far) continue
+    }
+    const q = elementClosest(e, p)
+    best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1]))
+  }
   return best
 }
 

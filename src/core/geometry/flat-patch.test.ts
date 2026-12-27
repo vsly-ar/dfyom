@@ -7,6 +7,7 @@ import { DIRECTIONS, faceFrame, localStock, oppositeDirection, toPartFrame } fro
 import type { OperationGeometry, Vec2, Vec3 } from './model'
 import {
   bridgedPatch,
+  erodedPatch,
   FlatPatches,
   solidShare,
   spotFits,
@@ -16,6 +17,55 @@ import {
 import { rectangle } from './through-depth'
 
 const port = nodeRegion2d()
+
+/** `spotInArea` as it was before DF1463, in the identity frame: no point is left out. */
+function everyPointMeasured(area: Region, clearance: number, grid: number) {
+  const loops = regionLoops(area)
+  const b = chainBounds(loops.flatMap((l) => l.elements))!
+  const k0 = b.min.map((x) => Math.ceil(x / grid - 1e-9)) as [number, number]
+  const k1 = b.max.map((x) => Math.floor(x / grid + 1e-9)) as [number, number]
+  type Best = { i: number; j: number; v: number }
+  const at = (i: number, j: number): Best => {
+    const p: [number, number] = [i * grid, j * grid]
+    return { i, j, v: port.contains(area, p) ? port.distance(loops, p)!.distance : -1 }
+  }
+  const mid = [(b.min[0] + b.max[0]) / 2 / grid, (b.min[1] + b.max[1]) / 2 / grid] as const
+  const toMid = (a: Best) => Math.hypot(a.i - mid[0], a.j - mid[1])
+  const better = (a: Best, c: Best | undefined): boolean => {
+    if (c === undefined || a.v > c.v + 1e-3) return true
+    if (a.v < c.v - 1e-3) return false
+    const m = toMid(a) - toMid(c)
+    return Math.abs(m) > 1e-9 ? m < 0 : Math.hypot(a.i, a.j) < Math.hypot(c.i, c.j)
+  }
+  const step = Math.max(1, Math.ceil(Math.max(k1[0] - k0[0] + 1, k1[1] - k0[1] + 1) / 40))
+  const seeds: Best[] = []
+  let best: Best | undefined
+  for (let i = k0[0]; i <= k1[0]; i += step)
+    for (let j = k0[1]; j <= k1[1]; j += step) {
+      const c = at(i, j)
+      if (c.v >= 0) seeds.push(c)
+    }
+  if (seeds.length === 0) {
+    for (let i = k0[0]; i <= k1[0]; i++)
+      for (let j = k0[1]; j <= k1[1]; j++) {
+        const c = at(i, j)
+        if (step > 1 && c.v >= 0 && better(c, best)) best = c
+      }
+  } else {
+    seeds.sort((a, c) => (better(a, c) ? -1 : better(c, a) ? 1 : 0))
+    const floor = seeds[0]!.v - step * grid * Math.SQRT2 - 1e-3
+    for (const s of seeds.filter((x) => x.v >= floor).slice(0, 64)) {
+      if (better(s, best)) best = s
+      if (step === 1) continue
+      for (let i = Math.max(k0[0], s.i - step); i <= Math.min(k1[0], s.i + step); i++)
+        for (let j = Math.max(k0[1], s.j - step); j <= Math.min(k1[1], s.j + step); j++) {
+          const c = at(i, j)
+          if (c.v >= 0 && better(c, best)) best = c
+        }
+    }
+  }
+  return best && { at: [best.i * grid + 0, best.j * grid + 0], radius: best.v + clearance }
+}
 
 describe('touchOffSpot', () => {
   it('the bucketed search over many holes answers as the plain scan (patterns P1)', () => {
@@ -38,6 +88,54 @@ describe('touchOffSpot', () => {
         const plain = port.contains(patch, [x, y]) ? port.distance(loops, [x, y])!.distance : -1
         expect(index([x, y])).toBeCloseTo(plain, 12)
       }
+  })
+
+  it('finds the very spot of the search that measures every point (DF1463)', () => {
+    const random = (() => {
+      let n = 7
+      return () => (n = (n * 16807) % 2147483647) / 2147483647
+    })()
+    for (let k = 0; k < 40; k++) {
+      const [w, h] = [40 + 260 * random(), 40 + 160 * random()]
+      const cuts: Region = {
+        pieces: Array.from({ length: 1 + Math.floor(random() * 60) }, () => {
+          const [x, y] = [random() * w, random() * h]
+          return random() < 0.5
+            ? circleRegion([x, y], 1 + 6 * random()).pieces[0]!
+            : rectangleAt(x, y, 4 + 20 * random(), 4 + 20 * random()).pieces[0]!
+        }),
+      }
+      const patch = cuts.pieces.reduce(
+        (left, piece) => port.difference(left, { pieces: [piece] }).unwrap(),
+        rectangle(w, h),
+      )
+      const grid = k % 4 === 0 ? 1.27 : 1
+      const clearance = 1 + 3 * random()
+      const eroded = erodedPatch(port, patch, clearance)
+      const want = eroded && everyPointMeasured(eroded, clearance, grid)
+      const got = touchOffSpot(port, patch, clearance, grid)
+      expect(got?.at).toEqual(want?.at)
+      if (want !== undefined) expect(got!.radius).toBeCloseTo(want.radius, 9)
+    }
+  })
+
+  it('does not measure the points that cannot win (DF1463)', () => {
+    // a sheet of 1200 × 600 with 10 × 5 outlines: a coarse step of 30, seeds all over
+    const cuts: Region = {
+      pieces: Array.from(
+        { length: 50 },
+        (_, k) =>
+          rectangleAt(60 + (k % 10) * 115, 60 + Math.floor(k / 10) * 115, 90, 90).pieces[0]!,
+      ),
+    }
+    const patch = port.difference(rectangle(1200, 600), cuts).unwrap()
+    let measured = 0
+    const counting = Object.assign(Object.create(port) as typeof port, {
+      contains: (r: Region, p: Vec2) => (measured++, port.contains(r, p)),
+    })
+    expect(touchOffSpot(counting, patch, 4, 1)).toBeDefined()
+    // the lattice is 820 points; every point round the 64 best seeds would be up to 238 000
+    expect(measured).toBeLessThan(12_000)
   })
 
   it('takes the middle of a rectangle on the grid, its distance to the boundary as radius', () => {
