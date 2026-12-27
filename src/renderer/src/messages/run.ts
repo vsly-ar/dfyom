@@ -131,6 +131,7 @@ export const runTips = {
   },
   position: {
     what: 'Work ([[work-coordinates|G54]]) and machine ([[machine-coordinates|G53]]) position; =0 sets an axis’s work zero, →0 goes to it.',
+    why: 'The last digit can be one off: whole motor steps and GRBL’s rounding.',
     more: RUN_ARTICLES.position,
   },
   toolList: {
