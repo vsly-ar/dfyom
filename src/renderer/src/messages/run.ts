@@ -4188,6 +4188,8 @@ export const runMessages = {
     continue: 'Continue',
     paused: 'Paused',
     invalid: 'Not a number',
+    /** A feed neither the tool's preset nor the calculator has for the material. */
+    unset: 'Not set',
     /** The status chip's short reasons (`shortReason`); the sentences are `info.why`. */
     reason: {
       invalid: 'Check fields',

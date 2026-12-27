@@ -23,6 +23,7 @@ import {
 } from '../../../../core/run/quick-cuts'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { Err, Ok, type Result } from '../../../../shared/result'
 import { libraryMessages } from '../../messages/library'
 import { formatDuration } from '../../messages/plan'
 import { runMessages, runTip } from '../../messages/run'
@@ -65,8 +66,17 @@ type PanelKind = (typeof PANEL_KINDS)[number]
 const PANEL_TOOL_TYPES = QUICK_CUT_TOOL_TYPES.filter((t) => !OUTLINE_ONLY_TOOL_TYPES.includes(t))
 type Direction = 'climb' | 'conventional' | 'both'
 
+/** The fields that belong to one tool in one material. */
+const FEED_FIELDS = ['spindle', 'feed', 'plunge', 'stepdown'] as const
+type FeedField = (typeof FEED_FIELDS)[number]
+type Feeds = Partial<Record<FeedField, string>>
+
 /** The panel's fields as typed (the Run unit; feeds per minute in it). */
 interface Draft {
+  /** What the feeds were filled for (`feedsKey`). */
+  readonly filledFor: string | undefined
+  /** The feed fields the user typed since the tool was chosen: never filled over. */
+  readonly typed: readonly FeedField[]
   readonly kind: PanelKind
   readonly c1: XY
   readonly c2: XY
@@ -124,6 +134,8 @@ function defaults(units: UnitSystem): Draft {
     feed: inch ? '40' : '1000',
     plunge: inch ? '12' : '300',
     material: undefined,
+    filledFor: undefined,
+    typed: [],
     safeZ: inch ? '0.2' : '5',
   }
 }
@@ -151,13 +163,26 @@ interface ToolPreset {
 
 /**
  * The preset a chosen tool fills the feeds from (alpha UXR13): the material's, else one for any
- * material; never another material's. With no material known the first one, as before.
+ * material; never another material's.
  */
-const presetFor = (t: LibraryTool, material: MaterialClass | undefined): ToolPreset | undefined =>
-  material === undefined
-    ? t.presets[0]
-    : (t.presets.find((p) => p.materialClass === material) ??
-      t.presets.find((p) => p.materialClass === undefined))
+const presetFor = (t: LibraryTool, material: MaterialClass): ToolPreset | undefined =>
+  t.presets.find((p) => p.materialClass === material) ??
+  t.presets.find((p) => p.materialClass === undefined)
+
+/** What feeds belong to: the tool, the material, drilling or cutting sideways, the machine. */
+const feedsKey = (
+  toolId: string,
+  material: MaterialClass,
+  kind: Draft['kind'],
+  machineId: string | undefined,
+): string => [toolId, material, kind === 'drill' ? 'drill' : 'cut', machineId ?? ''].join('|')
+
+/** The feed fields but those the user typed: `feeds`' value, else unset. */
+function refilled(d: Draft, feeds: Feeds): Feeds {
+  return Object.fromEntries(
+    FEED_FIELDS.filter((f) => !d.typed.includes(f)).map((f) => [f, feeds[f] ?? '']),
+  )
+}
 
 interface RawTool {
   id: string
@@ -391,10 +416,16 @@ export function QuickCutsPanel(): React.JSX.Element {
   const unit = runMessages.dro.units[units]
   const feedUnit = units === 'inch' ? 'in/min' : 'mm/min'
   const status = useRun((s) => s.status)
-  const machineId = useRun((s) => s.machineId)
+  const chosenMachine = useRun((s) => s.machineId)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
   const wh = useRunWorkholding()
+  // whose limits the calculator keeps to: the plan's machine, without a plan the chosen one
+  const planDto = wh?.plan.dto
+  const machineId =
+    planDto === undefined
+      ? chosenMachine
+      : planDto.snapshots.find((s) => s.id === planDto.machine)?.libraryItemId
   const tools = useLibraryTools()
 
   const [draft, setDraftState] = useState<Draft>(() =>
@@ -430,8 +461,7 @@ export function QuickCutsPanel(): React.JSX.Element {
     [draft, units, tool, bad],
   )
   const stockThickness = wh?.holding.stock.thickness
-  const known = draft.material ?? wh?.plan.stock.material.class
-  const material = known ?? 'softwood'
+  const material = draft.material ?? wh?.plan.stock.material.class ?? 'softwood'
   const args = useMemo(
     () =>
       spec === undefined
@@ -537,26 +567,22 @@ export function QuickCutsPanel(): React.JSX.Element {
   const here = (field: 'c1' | 'c2' | 'at' | 'a' | 'b') =>
     setDraft({ [field]: { x: short(status.wpos[0]), y: short(status.wpos[1]) } })
 
+  // the feeds never stay another tool's: unset until the effect below fills them
+  const unset = { filledFor: undefined, spindle: '', feed: '', plunge: '', stepdown: '' }
   const chooseTool = (id: string) => {
     const t = tools.find((x) => x.id === id)
-    if (t === undefined) return setDraft({ toolId: OTHER })
-    const p = presetFor(t, known)
-    setDraft({
-      toolId: id,
-      diameter: short(t.diameter),
-      ...(p === undefined
-        ? {}
-        : {
-            spindle: String(Math.round(p.spindleSpeed)),
-            feed: short(p.feedRate),
-            plunge: short(p.plungeRate),
-            ...(p.stepdown === undefined ? {} : { stepdown: short(p.stepdown) }),
-          }),
-    })
+    if (t === undefined) return setDraft({ toolId: OTHER, typed: [], ...unset })
+    setDraft({ toolId: id, diameter: short(t.diameter), typed: [], ...unset })
   }
+  const typeFeed = (field: FeedField, value: string) =>
+    setDraft({
+      [field]: value,
+      typed: draft.typed.includes(field) ? draft.typed : [...draft.typed, field],
+    })
 
-  const suggest = async () => {
-    if (tool === undefined) return
+  /** What the calculator suggests for the tool, material and cut shown; undefined: refused. */
+  const askFeeds = async (): Promise<Result<Feeds, AppErrorData> | undefined> => {
+    if (tool === undefined) return undefined
     const D = tool.diameter
     const stepover = num(draft.stepover) ?? 40
     const pitch = (num(draft.pitch) ?? 0.5) * (units === 'inch' ? MM_PER_INCH : 1)
@@ -576,13 +602,10 @@ export function QuickCutsPanel(): React.JSX.Element {
       ...(machineId === undefined ? {} : { machineLibraryItemId: machineId }),
     })
     setSuggesting(false)
-    if (!r.ok) {
-      setError(r.error)
-      return
-    }
+    if (!r.ok) return Err(r.error)
     type F = { value: number } | null
     const s = r.value as { spindleSpeed: F; feedRate: F; plungeRate: F; stepdown: F }
-    setDraft({
+    return Ok({
       ...(s.spindleSpeed === null ? {} : { spindle: String(Math.round(s.spindleSpeed.value)) }),
       ...(s.feedRate === null ? {} : { feed: short(s.feedRate.value) }),
       ...(s.plungeRate === null ? {} : { plunge: short(s.plungeRate.value) }),
@@ -591,6 +614,50 @@ export function QuickCutsPanel(): React.JSX.Element {
         : { stepdown: short(s.stepdown.value) }),
     })
   }
+  const suggest = async () => {
+    const feeds = await askFeeds()
+    if (feeds === undefined || wantedNow.current !== wanted) return
+    // asked for: over typed values too
+    if (feeds.isOk()) setDraft({ ...feeds.unwrap(), typed: [] })
+    else setError(feeds.unwrapErr())
+  }
+
+  // The feeds for the tool and material shown, whichever of them changed (the tool, the Material
+  // field, the plan's stock): the preset, and the calculator for what it does not say. What
+  // neither knows stays unset, and Start waits (docs/modes/run-quick-cuts.md#tool-and-feeds).
+  const wanted = tool === undefined ? undefined : feedsKey(tool.id, material, draft.kind, machineId)
+  const wantedNow = useRef(wanted)
+  useEffect(() => {
+    wantedNow.current = wanted
+    if (tool === undefined || wanted === undefined || busy || draft.filledFor === wanted) return
+    const p = presetFor(tool, material)
+    const preset: Feeds =
+      p === undefined
+        ? {}
+        : {
+            spindle: String(Math.round(p.spindleSpeed)),
+            feed: short(p.feedRate),
+            plunge: short(p.plungeRate),
+            ...(p.stepdown === undefined ? {} : { stepdown: short(p.stepdown) }),
+          }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the plan's stock changes it too
+    setDraft({ filledFor: wanted, ...refilled(draft, preset) })
+    // without a machine the calculator knows no spindle limit (a 1 mm tool: 97 000 rpm)
+    if (machineId === undefined || FEED_FIELDS.every((f) => preset[f] !== undefined)) return
+    void askFeeds().then((answer) => {
+      // another tool or material was chosen meanwhile: its own answer comes. A refusal leaves
+      // the fields marked; Suggest feeds says why
+      if (answer === undefined || answer.isErr() || wantedNow.current !== wanted) return
+      const feeds = answer.unwrap()
+      setDraftState((d) => {
+        const open = FEED_FIELDS.filter((f) => d[f] === '' && !d.typed.includes(f))
+        const next = { ...d, ...Object.fromEntries(open.map((f) => [f, feeds[f] ?? ''])) }
+        kept = { units, draft: next }
+        return next
+      })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- filled once per tool and material
+  }, [wanted, busy, draft.filledFor])
 
   const start = async () => {
     if (!canStart || args === undefined || current === undefined) return
@@ -669,8 +736,10 @@ export function QuickCutsPanel(): React.JSX.Element {
     value: string,
     onChange: (v: string) => void,
     placeholder?: string,
+    needed = false,
   ) => (
     <NumberField
+      needed={needed}
       label={`${label} (${unit})`}
       value={value}
       disabled={busy}
@@ -725,7 +794,13 @@ export function QuickCutsPanel(): React.JSX.Element {
           )}
           {draft.kind === 'drill'
             ? null
-            : lengthField(m.stepdown, draft.stepdown, (stepdown) => setDraft({ stepdown }))}
+            : lengthField(
+                m.stepdown,
+                draft.stepdown,
+                (v) => typeFeed('stepdown', v),
+                undefined,
+                true,
+              )}
           {draft.kind === 'surface' ? (
             <NumberField
               label={m.stepover}
@@ -816,19 +891,22 @@ export function QuickCutsPanel(): React.JSX.Element {
             label={m.spindle}
             value={draft.spindle}
             disabled={busy}
-            onChange={(spindle) => setDraft({ spindle })}
+            needed
+            onChange={(v) => typeFeed('spindle', v)}
           />
           <NumberField
             label={`${m.feed} (${feedUnit})`}
             value={draft.feed}
             disabled={busy}
-            onChange={(feed) => setDraft({ feed })}
+            needed
+            onChange={(v) => typeFeed('feed', v)}
           />
           <NumberField
             label={`${m.plunge} (${feedUnit})`}
             value={draft.plunge}
             disabled={busy}
-            onChange={(plunge) => setDraft({ plunge })}
+            needed
+            onChange={(v) => typeFeed('plunge', v)}
           />
           {lengthField(m.safeZ, draft.safeZ, (safeZ) => setDraft({ safeZ }))}
         </div>
@@ -1022,21 +1100,31 @@ function NumberField({
   onChange,
   disabled,
   placeholder,
+  needed = false,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
   disabled?: boolean
   placeholder?: string
+  /** An empty field is marked: the cut does not start without it. */
+  needed?: boolean
 }): React.JSX.Element {
-  const ok = value.trim() === '' || Number.isFinite(Number(value))
+  const empty = value.trim() === ''
+  const invalid = !empty && !Number.isFinite(Number(value))
   // DF228 RL6: its own container, so a field half a pane wide puts its label above the input
   // (Field's narrow-container rule) instead of squashing the input beside the label
   return (
     <div className={styles['quickCutsCell']}>
       <Field
         label={label}
-        messages={ok ? [] : [{ id: 'invalid', severity: 'error', text: m.invalid }]}
+        messages={
+          invalid
+            ? [{ id: 'invalid', severity: 'error', text: m.invalid }]
+            : empty && needed
+              ? [{ id: 'unset', severity: 'error', text: m.unset }]
+              : []
+        }
       >
         <FieldInput
           inputMode="decimal"
