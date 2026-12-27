@@ -39,7 +39,7 @@ it('a frame of play moves the tool and keeps the pose and the fixture of a tilte
   await waitFor(() => expect(probe.scene?.pose).toBeDefined())
   const frame = (time: number) =>
     act(() =>
-      planSimStore().setState({ active: true, stockId: 'sim', time, tip: [time, 0, 5] as const }),
+      planSimStore().setState({ active: true, stockId: 1, time, tip: [time, 0, 5] as const }),
     )
   frame(1)
   await waitFor(() => expect(probe.scene?.tool).toEqual([1, 0, 5]))
