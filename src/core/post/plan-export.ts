@@ -474,7 +474,7 @@ export async function exportPlan(
     const ids = input.operations.map((o) => o.id)
     // progress names the operation, never its id (DF43: "Export: Pocket 1: pass 2/4")
     const label = passNamed(
-      setup,
+      plan.setups,
       id,
       planOpLabel(part, { designOperationIds: ids, ...aidName(plan.dto, id) }),
     )
@@ -682,7 +682,7 @@ export async function exportPlan(
     const own = plan.setups.find((x) => x.operations.some((o) => o.id === id))
     const o = own?.operations.find((x) => x.id === id)
     if (own === undefined || o === undefined) return UNKNOWN_OPERATION
-    const name = passNamed(own, id, planOpLabel(part, { ...o, ...aidName(plan.dto, id) }))
+    const name = passNamed(plan.setups, id, planOpLabel(part, { ...o, ...aidName(plan.dto, id) }))
     return own.id === setup.id ? name : `${name} in ${own.name}`
   }
   const readsOf = (i: number) =>
@@ -1945,10 +1945,14 @@ function sameFrom(a: Toolpath, b: Toolpath, skipApproach: boolean): boolean {
 
 /**
  * DF1186: a slope's finish is an operation of its own with its pocket's name: named with its pass
- * ("Pocket 1 · Slope finish"), so the two can be told apart in a program and in Run.
+ * ("Pocket 1 · Slope finish"), so the two can be told apart in a program and in Run. A later tile
+ * stores no passes: its copy is named by the pass of the operation it copies.
  */
-function passNamed(setup: SetupDTO, id: string, label: string): string {
-  const own = setup.passes.filter((p) => p.enabled && p.targets.some((t) => t.op === id))
+function passNamed(setups: readonly SetupDTO[], id: string, label: string): string {
+  const of = setups.flatMap((s) => s.operations).find((o) => o.id === id)?.tileOf ?? id
+  const own = setups
+    .flatMap((s) => s.passes)
+    .filter((p) => p.enabled && p.targets.some((t) => t.op === of))
   return own.length === 1 && own[0]!.type === 'slope'
     ? `${label} · ${passName('slope', undefined)}`
     : label

@@ -48,7 +48,8 @@ describe('a slope across a tile boundary (SL11)', () => {
         warnings: { rule?: string; message: string }[]
         lines: string[]
       }
-      expect(lines.some((l) => l.includes('TOOL CHANGE') && l.includes('Ball 6'))).toBe(true)
+      // the pass is named in every tile, which store no passes of their own
+      expect(lines.filter((l) => l === '(Pocket 1 - Slope finish)')).toHaveLength(1)
       expect(warnings.filter((w) => w.rule === 'floorStanding').map((w) => w.message)).toEqual([])
     }
   })
