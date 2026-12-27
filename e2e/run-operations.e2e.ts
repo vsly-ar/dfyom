@@ -886,7 +886,8 @@ test('run: a pass marked as cut leaves the program and stays in the list as Cut 
   const marked = resume.getByRole('region', { name: 'Marked as cut' })
   await expect(marked).toBeVisible()
   await resume.getByRole('radio', { name: 'New piece' }).click()
-  const refusal = resume.getByText('Marked as cut on a new piece')
+  // said at the top (UXR8), and again by the button
+  const refusal = resume.getByRole('alert').getByText('Marked as cut on a new piece')
   await expect(refusal).toBeVisible({ timeout: 60_000 })
   await expect(resume.getByRole('button', { name: 'Resume run' })).toBeDisabled()
   await marked.scrollIntoViewIfNeeded()
