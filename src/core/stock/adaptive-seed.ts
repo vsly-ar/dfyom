@@ -26,8 +26,8 @@
  * Pure, headless.
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
-import type { Element, Loop, Region } from '../geometry/2d/model'
-import { chainBounds } from '../geometry/2d/model'
+import type { ArcElement, Element, Loop, Region } from '../geometry/2d/model'
+import { chainBounds, POSITION_EPSILON } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock, type Direction } from '../geometry/face'
 import type { Vec2 } from '../geometry/model'
@@ -377,17 +377,41 @@ const q = (v: number) => {
   return Number(r.toFixed(3)) + 0
 }
 const qp = (p: Vec2): Vec2 => [q(p[0]), q(p[1])]
+/**
+ * An arc rounded. Rounding its ends and centre apart can leave them up to 1.5 µm off one circle,
+ * more than the 2D port takes (`checkChain`): the arc is then built again through its rounded
+ * ends (DF1434). The ends stay, so the loop stays chained, and the arc moves by about the quantum.
+ */
+function qarc(e: ArcElement): Element {
+  const [a, b, centre] = [qp(e.a), qp(e.b), qp(e.centre)]
+  const ra = Math.hypot(a[0] - centre[0], a[1] - centre[1])
+  const rb = Math.hypot(b[0] - centre[0], b[1] - centre[1])
+  if (Math.abs(ra - rb) <= POSITION_EPSILON * Math.max(1, ra))
+    return { kind: 'arc', a, b, centre, ccw: e.ccw }
+  const chord = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const r = (ra + rb) / 2
+  // dropped with its loop's other vanished elements, or no arc left at this size
+  if (chord === 0 || r <= SEED_QUANTUM) return { kind: 'line', a, b }
+  const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const n: Vec2 = [-(b[1] - a[1]) / chord, (b[0] - a[0]) / chord]
+  const off = (centre[0] - mid[0]) * n[0] + (centre[1] - mid[1]) * n[1]
+  // on the ends' bisector: a long chord keeps the centre's distance from it, a short one the
+  // radius; the other choice would magnify the rounding
+  const d = chord >= r ? off : Math.sign(off) * Math.sqrt(r * r - (chord / 2) ** 2)
+  return { kind: 'arc', a, b, centre: [mid[0] + d * n[0], mid[1] + d * n[1]], ccw: e.ccw }
+}
 const qe = (e: Element): Element =>
-  e.kind === 'line'
-    ? { kind: 'line', a: qp(e.a), b: qp(e.b) }
-    : { kind: 'arc', a: qp(e.a), b: qp(e.b), centre: qp(e.centre), ccw: e.ccw }
+  e.kind === 'line' ? { kind: 'line', a: qp(e.a), b: qp(e.b) } : qarc(e)
 /** A loop rounded, its elements shorter than the quantum dropped (undefined: too few left). */
 const ql = (l: Loop): Loop | undefined => {
   const elements = l.elements.map(qe).filter((e) => e.a[0] !== e.b[0] || e.a[1] !== e.b[1])
   return elements.length < 2 ? undefined : { elements }
 }
 
-/** `r` with every coordinate rounded to `SEED_QUANTUM` (loops that vanish left out). */
+/**
+ * `r` with every coordinate rounded to `SEED_QUANTUM` (loops that vanish left out); the centre of
+ * an arc the rounding took off its circle is computed from the rounded points instead.
+ */
 export function quantise(r: Region): Region {
   const pieces: Region['pieces'][number][] = []
   for (const p of r.pieces) {
