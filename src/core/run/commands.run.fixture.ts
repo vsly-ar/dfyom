@@ -41,6 +41,8 @@ export const part = (
   bottom = false,
   gcodeSpindle = false,
   files: ReadonlyMap<string, string> = new Map(),
+  /** The facing's name, whose floor other tools touch off on. */
+  facingName?: string,
 ) =>
   setup({
     gcodeSpindle,
@@ -54,6 +56,7 @@ export const part = (
         partId: s.partId,
         on: 'stock.top',
         depth: '1',
+        ...(facingName === undefined ? {} : { name: facingName }),
         ...band,
       })
       if (two !== 'band')

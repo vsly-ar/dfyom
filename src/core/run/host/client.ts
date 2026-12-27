@@ -354,7 +354,7 @@ function zeroLevelAtStart(
 ): number | undefined {
   if (airPassOf(about) === undefined) return undefined
   const first = program.toolChanges?.[0]
-  return first === undefined || first.pauses ? undefined : zeroLevelAt(program.lines, first.line)
+  return first === undefined || first.pauses ? undefined : zeroLevelAt(program, first.line)
 }
 
 /** Phases that say where a run is (the end phases keep the last of these). */
@@ -447,6 +447,7 @@ function hostToolChange(
     name: c.name,
     pauses: c.pauses,
     ...(c.place === undefined ? {} : { place: placeNow(c.place) }),
+    ...(c.level === undefined ? {} : { level: c.level }),
   }
 }
 

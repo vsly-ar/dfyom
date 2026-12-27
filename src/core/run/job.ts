@@ -895,7 +895,8 @@ function laserPartOf(e: ProgramExport, stops: number): { laserPart?: LaserPart }
   const read = laserStretches(e.lines, 'laserPartOf')
   const part = read.isOk() ? read.unwrap().at(-1) : undefined
   if (part?.travelZ === undefined || part.focusZ === undefined) return {}
-  const changes = programToolChanges(e).filter((c) => c.line <= part.from)
+  const toolChanges = programToolChanges(e)
+  const changes = toolChanges.filter((c) => c.line <= part.from)
   const last = changes.at(-1)
   return {
     laserPart: {
@@ -903,7 +904,7 @@ function laserPartOf(e: ProgramExport, stops: number): { laserPart?: LaserPart }
       focusZ: part.focusZ,
       ...(part.rect === undefined ? {} : { rect: part.rect.map((p) => [p[0], p[1]]) }),
       ...(part.first === undefined ? {} : { first: [part.first.at[0], part.first.at[1]] }),
-      zeroLevel: last === undefined ? 0 : zeroLevelAt(e.lines, last.line),
+      zeroLevel: last === undefined ? 0 : zeroLevelAt({ lines: e.lines, toolChanges }, last.line),
       ...(last === undefined
         ? {}
         : { tool: { name: last.name, ...(last.key === undefined ? {} : { key: last.key }) } }),

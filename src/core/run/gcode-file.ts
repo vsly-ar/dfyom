@@ -8,6 +8,7 @@
  */
 import type { AsyncAppResult } from '../../shared/result'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
+import { unreadZeroLevels, unreadZeroText } from './grbl/sender'
 import { errorText } from './grbl/status'
 
 /** File name endings the run dialog offers and `run.job.start { file }` accepts. */
@@ -337,6 +338,10 @@ export function prepareGcodeFile(text: string): PreparedGcodeFile {
     if (code.length > MAX_LINE)
       refusals.add(n, 'lineLength', `the code is ${code.length} characters; GRBL takes ${MAX_LINE}`)
   })
+
+  // DF1552: a DFYOM export whose Z0 surface has lost its depth is no program for the stock top
+  for (const u of unreadZeroLevels({ lines }))
+    refusals.add(sourceLines[u.line - 1]!, 'zeroLevel', unreadZeroText(u))
 
   /** Checks and parses one line's code; the parsed state, or undefined when refused. */
   function parseLine(code: string, n: number): ParserState | undefined {

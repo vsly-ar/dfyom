@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { toolChanges } from '../run/journal'
+import { zeroLevelAt } from '../run/grbl/sender'
 import { scanProgram } from '../run/recovery'
 import { programSections, senderProgram } from '../run/job'
 import { commentLine } from './grbl/format'
@@ -130,7 +131,10 @@ describe.each(cases)('line map: %s', (_, make) => {
       ...c,
       pauses: MARKER_PAUSE.test(e.lines[c.line] ?? ''),
     }))
-    expect(mapped).toEqual(byText)
+    expect(mapped.map(({ level: _, ...c }) => c)).toEqual(byText)
+    // the Z0 surface's level is data; the text says the same
+    for (const c of mapped)
+      expect(c.level ?? 0).toBeCloseTo(zeroLevelAt({ lines: e.lines }, c.line), 2)
     expect(mapped.length).toBeGreaterThan(0)
     // the post's own lines before a marker: the lifts are retract and traverse
     for (const [i, line] of e.lines.entries())

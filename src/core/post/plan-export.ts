@@ -105,7 +105,7 @@ import { gcodeFileStem } from './file-name'
 import { keepingProgram, type ExportServices } from './kept-programs'
 import { usesMachineCoordinates, type PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
-import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
+import { fitName, MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
 import { ranMoves } from '../run/moves-now'
 import type { RanMoves } from '../run/ran-moves'
@@ -1149,7 +1149,7 @@ async function exportedPlan(
           : {}),
         // H6: the tool's own holder for the header (the machine's is the workholding line)
         ...(ownHolder[i] && holderOf[i]!.isSome()
-          ? { holder: holderLine(holderOf[i]!.unwrap(), programUnits) }
+          ? { holder: holderLine(holderOf[i]!.unwrap(), programUnits, 'Holder T99: ') }
           : {}),
       },
       stickout: input.stickout,
@@ -1607,7 +1607,11 @@ function programHeader(
                 plan.dto.snapshots,
                 setup.workholding?.find((w) => w.id === i.id) ?? {},
               )
-              const line = `${i.name}: ${itemSummary(i, programUnits, zero)}`
+              const line = namedText(
+                'Workholding: ',
+                i.name,
+                `: ${itemSummary(i, programUnits, zero)}`,
+              )
               if (device === undefined) return [line]
               const one = `${line} · ${device}`
               return sanitizeComment(`Workholding: ${one}`).length <= MAX_LINE_BYTES - 2
@@ -2124,10 +2128,16 @@ function machiningUnits(
  * The header's holder line (DF132 H3, tool-holder.md#run-mode) after the workholding lines:
  * "ER11 nut dia 19 x 12 mm, body dia 52 mm" (program units; "dia" as the tool lines, ASCII).
  */
-function holderLine(h: HolderSizes, units: 'mm' | 'in'): string {
+function holderLine(h: HolderSizes, units: 'mm' | 'in', head = 'Holder: '): string {
   const l = (v: number) => lengthText(v, units)
-  const name = h.name === undefined ? 'Nut' : `${h.name} nut`
-  return `${name} dia ${l(h.nutDiameter)} x ${l(h.nutLength)} ${units}, body dia ${l(h.bodyDiameter)} ${units}`
+  const sizes = ` dia ${l(h.nutDiameter)} x ${l(h.nutLength)} ${units}, body dia ${l(h.bodyDiameter)} ${units}`
+  return h.name === undefined ? `Nut${sizes}` : namedText(head, h.name, ` nut${sizes}`)
+}
+
+/** `name + tail` of a header comment that starts with `head`: too long, the name is cut (DF1552). */
+function namedText(head: string, name: string, tail: string): string {
+  const room = MAX_LINE_BYTES - 2 - head.length
+  return sanitizeComment(name + tail).length <= room ? name + tail : fitName('', name, tail, room)
 }
 
 /**

@@ -714,6 +714,7 @@ describe('from a line (AP2)', () => {
 })
 
 describe('Keep this tool (AP2)', () => {
+  const LONG = 'Facing of the bearing block on the left side, 35 mm'
   const keep = (t: T) => t.run('run.job.continue', { keepTool: true }, ui)
   /** Z zero set again, the tool touching this far over the zero it has (mm). */
   const touch = async (t: T, up: number) => {
@@ -749,6 +750,20 @@ describe('Keep this tool (AP2)', () => {
     expect(t.status().job?.mayKeepTool).toBeUndefined()
     expect(expectErrCode(await keep(t), 'run.state').issues[0]?.rule).toBe('keepTool')
     expect(t.status().job?.phase).toBe('toolChange')
+  })
+
+  // docs/modes/z-reference.md#a-long-surface-name-df1552
+  it('a surface whose name fills the line: what the kept tool runs higher is said', async () => {
+    const t = await part(kept(), true, false, true, undefined, LONG)
+    await connect(t, 'virtual')
+    const r = await begin(t, AIR)
+    expect(await atTool(t, 2)).toBe(true)
+    expect(t.status().job?.toolChange?.surface).toMatch(/^Facing of .*, 1\.00 below the stock top$/)
+    expect(t.status().job?.toolChange?.level).toBeCloseTo(-1, 6)
+    expectOk(await keep(t))
+    expect(await waitFor(() => t.status().job?.phase === 'streaming')).toBe(true)
+    expect(t.status().job?.airPass?.raised).toBeCloseTo(1, 6)
+    expectOk(await finish(t, r))
   })
 
   it('is not offered at a first tool not known to be in: its zero may be another one', async () => {
@@ -790,9 +805,12 @@ describe('Keep this tool (AP2)', () => {
     expectOk(await finish(t, r))
   })
 
-  it('is refused where the zero is on a lower surface: every Z would be too low', async () => {
+  it.each([
+    ['', undefined],
+    [', its name filling the line (DF1552)', LONG],
+  ])('is refused where the zero is on a lower surface%s: too low', async (_, name) => {
     // tool 1 faces the band, tool 2 drills in it and touches its floor, tool 1 then the stock top
-    const t = await part(kept(), 'band', false, true)
+    const t = await part(kept(), 'band', false, true, undefined, name)
     const setup1 = t.s.plan(t.planId).setups.at(-1)!
     const op = (design: string) =>
       setup1.operations.find((o) => o.designOperationIds.includes(design))!.id
@@ -846,6 +864,32 @@ describe('Keep this tool (AP2)', () => {
     expectErrCode(await keep(t), 'run.state')
     expectOk(await t.run('job.abort', { jobId: cut.jobId }, ui))
     await cut.result
+  })
+})
+
+// docs/modes/z-reference.md#a-long-surface-name-df1552
+describe('a file of an earlier version whose Z0 depth is cut off (DF1552)', () => {
+  const FLOOR = '(Z0 for tool 2: Pocket for the bearing seat 6202 on the left side)'
+  const file = (zero: string) => {
+    const at = NC.indexOf('T2 M6')
+    const change = [zero, '(DFYOM TOOL CHANGE 2: Flat 3, 3 mm flat)', 'M0 ;Install T2 Flat 3']
+    return [...NC.slice(0, at), ...change, ...NC.slice(at + 1)]
+  }
+
+  it('is refused with its line, as a cut, an air pass and from a line; whole it runs', async () => {
+    const t = await withFile(kept(), file(FLOOR))
+    await connect(t, 'virtual')
+    const line = file(FLOOR).indexOf(FLOOR) + 1
+    for (const args of [{}, AIR, { fromLine: line + 6 }]) {
+      const e = expectErrCode(await check(t, { file: FILE, ...args }), 'run.program')
+      expect(e.issues).toEqual([
+        expect.objectContaining({ path: ['file', line], rule: 'zeroLevel' }),
+      ])
+    }
+    expectErrCode(await (await begin(t, { file: FILE })).result, 'run.program')
+    const whole = await withFile(kept(), file('(Z0 for tool 2: Pocket, 0.50 below the stock top)'))
+    await connect(whole, 'virtual')
+    expectOk(await check(whole, { file: FILE }))
   })
 })
 
