@@ -10,6 +10,7 @@ import { partFaceFrame } from '../../../../core/design/workpiece'
 import { toPartFrame, type Direction, type StockSize } from '../../../../core/geometry/face'
 import type { Vec3 } from '../../../../core/geometry/model'
 import { flattenLoop } from '../../../../core/geometry/prism'
+import { faceOf } from '../../viewport/ReferenceFacePick'
 import type { ReferenceOverlayView } from '../../viewport/ReferenceOverlay'
 
 /** Chord tolerance of the drawn loops (mm): well under the fit's own 0.01 mm. */
@@ -59,6 +60,10 @@ export interface ReferenceOverlayState {
   readonly loops: readonly FittedLoop[] | null
   /** The level row under the pointer or focus. */
   readonly hover: { readonly depth: number; readonly facing: MeshLevel['facing'] } | null
+  /** UXD-03: the panel asks for a face; the triangle clicked, or Escape. */
+  readonly facePick?: { onPick(triangle: number): void; onCancel(): void }
+  /** UXD-03: a triangle of the face the Slopes group works on. */
+  readonly pickedTriangle?: number
   /** The Holes list's holes (DF60 P3; face frame, mouth depth below the face), absent: none. */
   readonly holes?: readonly OverlayHole[]
 }
@@ -119,5 +124,13 @@ export function overlayView(
     })),
     axes: { u: frame.u, v: frame.v },
     highlight: highlight === null || highlight.positions.length === 0 ? null : highlight,
+    pickedFace:
+      state.pickedTriangle === undefined
+        ? null
+        : { positions: faceOf(ghost, state.pickedTriangle).positions, matrix: ghost.matrix },
+    facePick:
+      state.facePick === undefined
+        ? null
+        : { positions: ghost.positions, matrix: ghost.matrix, onPick: state.facePick.onPick },
   }
 }

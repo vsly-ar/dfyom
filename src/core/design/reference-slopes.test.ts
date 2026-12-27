@@ -13,7 +13,7 @@ import {
   SOURCES,
   type CompareSetup,
 } from './reference-compare.testing'
-import type { Recognition } from './reference-operations'
+import type { Recognition, RecognisedOperation } from './reference-operations'
 import { recreateOperations } from './reference-suggest'
 import { binaryStl, gridLines, heightFieldSoup } from './stl.testing'
 
@@ -260,5 +260,98 @@ describe('a model with slopes that no pocket made', () => {
     const askew = await field([0, 100], [0, 60], (x, y) => 20 - x / 20 - y / 20)
     expect(askew.slopes).toEqual([])
     expect(askew.found.findings.length).toBeGreaterThan(0)
+  })
+})
+
+describe('design.reference.face: the sloped pocket of a picked face (UXD-03)', () => {
+  /** The first triangle whose middle is at (x, y) within its reach and that `is` accepts. */
+  const at = (soup: readonly number[], is: (c: number[], normalZ: number) => boolean): number => {
+    for (let t = 0; t < soup.length / 9; t++) {
+      const v = [0, 1, 2].map((i) => soup.slice(t * 9 + i * 3, t * 9 + i * 3 + 3))
+      const c = [0, 1, 2].map((k) => (v[0]![k]! + v[1]![k]! + v[2]![k]!) / 3)
+      const [a, b] = [1, 2].map((i) => [0, 1].map((k) => v[i]![k]! - v[0]![k]!))
+      if (is(c, a![0]! * b![1]! - a![1]! * b![0]!)) return t
+    }
+    throw new Error('no such triangle')
+  }
+  const pick = async (s: CompareSetup, triangle: number, face?: string) =>
+    expectOk(
+      await s.d.queryAsync(
+        'design.reference.face',
+        { partId: s.partId, triangle, ...(face === undefined ? {} : { face }) },
+        { kind: 'ui', id: 'w' },
+      ),
+    ).value as {
+      face: string
+      tilt: number
+      refusal?: string
+      angle?: number
+      operation?: RecognisedOperation
+    }
+  const add = async (s: CompareSetup, row: RecognisedOperation) =>
+    expectOk(
+      await recreateOperations([row], new Set([0]), s.partId, (command, args) =>
+        s.d.dispatch(command, args, { kind: 'ui', id: 'w' }).then((r) => r.map((x) => x.value)),
+      ),
+    )
+  /** 100 × 60 × 20: a step down 3 mm at x 20, then a slope of 10° to x 80, a wall up again. */
+  const ramp = Math.tan((10 * Math.PI) / 180)
+  const xs = [0, 20, 20.001, 80, 80.001, 100]
+  const soup = heightFieldSoup(xs, [0, 60], (x) =>
+    x < 20.0005 || x > 80.0005 ? 20 : 17 - (x - 20) * ramp,
+  )
+
+  it('gives the plane, the shape and the depth; added, the part is the model', async () => {
+    const m = await again(binaryStl(soup), [0, 0, -20])
+    const on = at(soup, (c, n) => c[0]! > 30 && c[0]! < 70 && c[2]! > 5 && n > 0)
+    const found = await pick(m.s, on)
+    expect(found).toMatchObject({ face: 'stock.top', angle: 10 })
+    expect(found.refusal).toBeUndefined()
+    expect(found.operation!.suggest).toMatchObject({
+      args: { on: 'stock.top', slope: '$plane' },
+      plane: { face: '+z', hinge: 'uMin', angle: '10°' },
+    })
+    await add(m.s, found.operation!)
+    const { stats } = await compare(m.s, { threshold: 0.03 })
+    expect(stats.maxExtra).toBeLessThanOrEqual(0.03)
+    expect(stats.maxMissing).toBeLessThanOrEqual(0.03)
+    // the plane it made serves the same face again
+    const again2 = await pick(m.s, on)
+    expect(again2.operation!.suggest.plane).toBeUndefined()
+    expect(again2.operation!.suggest.args['slope']).not.toBe('$plane')
+    // read from the bottom, it is still cut from the top it faces
+    expect((await pick(m.s, on, 'stock.bottom')).face).toBe('stock.top')
+  })
+
+  it('says why a face is no slope', async () => {
+    const m = await again(binaryStl(soup), [0, 0, -20])
+    const why = async (t: number) => {
+      const r = await pick(m.s, t)
+      expect(r.operation).toBeUndefined()
+      return r.refusal
+    }
+    expect(await why(at(soup, (c, n) => c[0]! < 20 && c[2]! > 19 && n > 0))).toBe('level')
+    expect(await why(at(soup, (c, n) => c[2]! < 1 && n < 0))).toBe('level')
+    expect(await why(at(soup, (c) => c[0]! < 0.001))).toBe('upright')
+    const r = await m.s.d.queryAsync(
+      'design.reference.face',
+      { partId: m.s.partId, triangle: 1e6 },
+      { kind: 'ui', id: 'w' },
+    )
+    expect(r.isErr()).toBe(true)
+  })
+
+  it('a facet of a curved surface is refused', async () => {
+    const round = heightFieldSoup(
+      gridLines(0, 100, 40),
+      [0, 60],
+      (x) => 20 - 10 * Math.sin((Math.PI * x) / 100),
+    )
+    const m = await again(binaryStl(round), [0, 0, -20])
+    const r = await pick(
+      m.s,
+      at(round, (c, n) => c[0]! > 20 && c[0]! < 30 && c[2]! > 5 && n > 0),
+    )
+    expect(r.refusal).toBe('curved')
   })
 })

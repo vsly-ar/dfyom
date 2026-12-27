@@ -51,7 +51,7 @@ import type { HoleOptions, MeshHoles } from './mesh-holes'
 import type { LevelOptions, MeshLevel, MeshLevels } from './mesh-levels'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { fieldContext } from './operation'
-import type { MeshPlane, PlaneOptions } from './mesh-planes'
+import { PLANE_REFUSALS, type MeshPlane, type PlaneOptions } from './mesh-planes'
 import type { MeshSlab } from './mesh-slabs'
 import type { Overcuts, SuggestedCut } from './reference-overcut'
 import { ghostMatrix, placedBox, sectionMatrix, type Placement } from './reference'
@@ -64,13 +64,18 @@ import {
 } from './reference-section'
 import {
   bodySlopes,
+  cutOtherwise,
   FilledBody,
+  mirroredRegion,
+  slopeCorners,
   slopeCut,
   slopeStart,
+  slopeSuggestion,
   type BodySlope,
   type SlopeSides,
 } from './reference-slopes'
 import {
+  boundsOfRegion,
   breakpoints,
   LEVEL_MERGE,
   readBands,
@@ -519,6 +524,107 @@ function slopeShapes(rg: Regions, body: ReadBody, bands: readonly Band[], depth:
         body.sides.face,
       ).shape,
     }))
+}
+
+/** Why a picked face is no sloped pocket: the finder's reason, or what cuts it instead. */
+export const FACE_REFUSALS = [...PLANE_REFUSALS, 'chamfer', 'groove', 'small'] as const
+export type FaceRefusal = (typeof FACE_REFUSALS)[number]
+
+/** The face of the reference a triangle lies in, and the sloped pocket that cuts it. */
+export interface PickedFace {
+  /** The stock face it is read from: the view's, or the opposite when it faces that way. */
+  readonly face: string
+  readonly plane: MeshPlane
+  readonly refusal?: FaceRefusal
+  readonly slope?: {
+    readonly row: BodySlope
+    readonly corners: ReturnType<typeof slopeCorners>
+    readonly suggestion: ReturnType<typeof slopeSuggestion>
+  }
+}
+
+/** The sloped pocket for the face a triangle lies in (UXD-03, reference-tools.md#4-slopes). */
+export async function pickedFaceOf(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  placement: Placement,
+  l: LoadedPart,
+  triangle: number,
+  len: (mm: number) => string,
+  where: string,
+): AsyncAppResult<PickedFace> {
+  const port = requirePort(ctx.services.region2d, where)
+  if (port.isErr()) return port
+  const fit = fitOptions({})
+  const rg = new Regions(port.unwrap(), fit.tolerance)
+  const read = await readBody(ctx, view, placement, l, rg, fit, VOID_MIN_AREA, where)
+  if (read.isErr()) return read
+  const body = read.unwrap()
+  let side: BodySlope['side'] = 'face'
+  let own = view
+  let picked: MeshPlane | undefined
+  for (const [k, v] of [
+    ['face', view],
+    ['opposite', body.opposite],
+  ] as const) {
+    const r = await referencePlanesOf(ctx, v, { minArea: 0, limit: 1, fit, triangle }, where)
+    if (r.isErr()) return r
+    side = k
+    own = v
+    picked = r.unwrap()[0]
+    if (picked?.refusal !== 'away') break
+  }
+  if (picked === undefined)
+    return fail('input.malformed', 'the reference has no such triangle', {
+      issues: [{ path: ['triangle'], rule: 'unknownTriangle', message: 'no face at the triangle' }],
+      where,
+    })
+  const p = picked
+  const { min, max } = boundsOfRegion(rg.material(p.loops))
+  const row = body.slopes.find(
+    (s) =>
+      s.side === side &&
+      Math.abs(s.top - p.top) <= LEVEL_MERGE &&
+      Math.abs(s.bottom - p.bottom) <= LEVEL_MERGE &&
+      [0, 1].every(
+        (k) =>
+          Math.abs(s.bounds.min[k]! - min[k]!) <= LEVEL_MERGE &&
+          Math.abs(s.bounds.max[k]! - max[k]!) <= LEVEL_MERGE,
+      ),
+  )
+  if (row === undefined)
+    return rg.done(
+      {
+        face: own.face,
+        plane: p,
+        refusal: p.refusal ?? cutOtherwise(p, body.sides[side].top) ?? ('small' as const),
+      },
+      where,
+    )
+  const bands = await bandsOf(ctx, view, body, rg, fit, where)
+  if (bands.isErr()) return Err(bands.unwrapErr())
+  const outline = silhouetteOf(rg, bands.unwrap())
+  const silhouette = side === 'face' ? outline : mirroredRegion(outline, body.toOpposite)
+  return rg.done(
+    {
+      face: own.face,
+      plane: p,
+      slope: {
+        row,
+        corners: slopeCorners(rg, silhouette, row),
+        suggestion: slopeSuggestion(rg, row, {
+          silhouette,
+          solid: body.filled.solidAt(row, bands.unwrap(), body.toOpposite),
+          side: body.sides[side],
+          face: own.face,
+          direction: own.direction,
+          planes: l.dto.planes ?? [],
+          len,
+        }),
+      },
+    },
+    where,
+  )
 }
 
 /**

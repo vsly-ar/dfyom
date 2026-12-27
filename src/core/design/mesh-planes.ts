@@ -628,3 +628,58 @@ function chainsOf(
   }
   return chains
 }
+
+/**
+ * The triangles of the flat face that `triangle` lies in, as the window draws the face under the
+ * pointer: in one plane with it and joined to it by shared points. `tolerance` in the units of
+ * `positions` (9 numbers per triangle).
+ */
+export function faceTriangles(
+  positions: ArrayLike<number>,
+  triangle: number,
+  tolerance: number,
+): number[] {
+  const count = positions.length / 9
+  if (triangle < 0 || triangle >= count) return []
+  const p = (t: number, v: number, k: number) => positions[t * 9 + v * 3 + k]!
+  const across = (t: number): [number, number, number] => {
+    const [ax, ay, az] = [0, 1, 2].map((k) => p(t, 1, k) - p(t, 0, k)) as [number, number, number]
+    const [bx, by, bz] = [0, 1, 2].map((k) => p(t, 2, k) - p(t, 0, k)) as [number, number, number]
+    return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
+  }
+  const n = across(triangle)
+  const size = Math.hypot(...n)
+  if (size === 0) return [triangle]
+  const [nx, ny, nz] = [n[0] / size, n[1] / size, n[2] / size]
+  const d = nx * p(triangle, 0, 0) + ny * p(triangle, 0, 1) + nz * p(triangle, 0, 2)
+  const flat: number[] = []
+  for (let t = 0; t < count; t++) {
+    let inPlane = true
+    for (let v = 0; v < 3 && inPlane; v++)
+      inPlane = Math.abs(nx * p(t, v, 0) + ny * p(t, v, 1) + nz * p(t, v, 2) - d) <= tolerance
+    if (!inPlane) continue
+    const m = across(t)
+    if (m[0] * nx + m[1] * ny + m[2] * nz > 0) flat.push(t)
+  }
+  // joined by points, among the few in the plane
+  const at = new Map<string, number[]>()
+  const key = (t: number, v: number) =>
+    [0, 1, 2].map((k) => Math.round(p(t, v, k) / tolerance)).join()
+  for (const t of flat)
+    for (let v = 0; v < 3; v++) {
+      const k = key(t, v)
+      const l = at.get(k)
+      if (l === undefined) at.set(k, [t])
+      else l.push(t)
+    }
+  const seen = new Set([triangle])
+  const next = [triangle]
+  for (let t = next.pop(); t !== undefined; t = next.pop())
+    for (let v = 0; v < 3; v++)
+      for (const o of at.get(key(t, v)) ?? [])
+        if (!seen.has(o)) {
+          seen.add(o)
+          next.push(o)
+        }
+  return [...seen]
+}

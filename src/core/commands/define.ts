@@ -287,6 +287,8 @@ export interface AsyncQueryDef<S extends z.ZodType = z.ZodType, R = unknown> {
   readonly result: z.ZodType<R>
   readonly readsDocument?: boolean
   readonly listedArgs?: ListedArgs
+  /** As `CommandMeta.listed`. */
+  readonly listed?: false
   readonly async: true
   run(doc: ProjectDoc, args: z.output<S>, ctx: QueryContext): AsyncAppResult<R>
   /**

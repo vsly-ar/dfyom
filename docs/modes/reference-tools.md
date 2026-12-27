@@ -256,6 +256,15 @@ A face that cannot be cut from the stock face as a sloped floor carries the reas
 
 `curved` goes by neighbours because a facet is as flat as any plane. Its price: a real part with three flat faces in a row that bend the same way by under 31° each and are alike in width (a hand-made facet pattern) is taken for a curve. A curve in fewer than 12 facets per turn is taken for planes.
 
+### Plane from this face
+
+The Reference panel's **Slopes** group (UXD-03; [ui.md § Reference tools](../conventions/ui.md#reference-tools-df60)): the user picks a face on the ghost and adds its sloped pocket, or only its plane, without working out an angle or a depth.
+
+- **Query** `design.reference.face { partId, referenceId?, face?, triangle }` (`pickedFaceOf`): the face the picked triangle lies in, by the same finder and with the same [slope reading](import.md#slopes) as recognition, so both give the same plane, shape and depth. `triangle` counts in the order of the stored model, which is the ghost's. Not in `tools/list`: an agent has no pointer, and `find { kind: 'operations' }` gives it every such face.
+- **Face:** read from "Read from", or from the opposite face when it looks that way.
+- **Answer:** tilt, depth range, area, and `operation`, a row as `find operations` gives it, sent the same way (`recreateOperations`: plane, shape, pocket, one undo step). It is always cut from the stock face, never from a floor of the design, so it is right whatever the design has already; a plane the part has that fits is used again.
+- **Refused** with the reasons above, and with `chamfer` (part of an edge chamfer), `groove` (the wall of a groove with a round foot) or `small` (under 1 mm²): what recognition leaves out as well.
+
 ## 5. Scale and fit
 
 DF5's fit already does what the agent needed (`fit: { scaleTo, margin, anchor, z }`, [§ Fit to stock](reference-model.md#fit-to-stock)); the manual work in the test was rescaling its own slices, which [section → shape](#section-to-shape) removes since it reads the placed reference. Left to add:

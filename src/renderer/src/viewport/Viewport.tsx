@@ -1482,7 +1482,7 @@ export function Viewport({
           laserMarks={laserMarks}
           finishOutline={pick ? null : finishOutline}
           ghosts={ghosts}
-          referenceOverlay={pick ? null : referenceOverlay}
+          referenceOverlay={pick && !referenceOverlay?.facePick ? null : referenceOverlay}
           deviation={deviation}
           regionMarker={regionMarker}
           slotDimension={pick ? null : slotDimension}

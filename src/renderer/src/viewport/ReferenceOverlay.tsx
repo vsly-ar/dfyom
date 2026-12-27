@@ -4,18 +4,12 @@
 // `--vp-hover` (drawn with the ghost's matrix). Drawn over everything, never pickable; it fades
 // in like the ghost. The caller computes the geometry (ADR 0010).
 // Doc: docs/conventions/ui.md#reference-tools-df60
-import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  DoubleSide,
-  Matrix4,
-  SRGBColorSpace,
-  type MeshBasicMaterial,
-} from 'three'
+import { useThree } from '@react-three/fiber'
+import { useEffect, useMemo } from 'react'
+import { Color, SRGBColorSpace } from 'three'
 import type { Palette, Rgb } from './colours'
+import { FaceHighlight, type HighlightedFaces } from './FaceHighlight'
+import { ReferenceFacePick, type FacePickView } from './ReferenceFacePick'
 import type { Vec3 } from './mesh'
 import { Line } from './Line'
 
@@ -30,16 +24,12 @@ export interface ReferenceOverlayView {
   /** The section plane's axes (part frame), for the corner rings. */
   readonly axes: { readonly u: Vec3; readonly v: Vec3 }
   /** The hovered level's triangles (source units) and the ghost's model matrix, or null. */
-  readonly highlight: {
-    readonly positions: Float32Array
-    readonly matrix: readonly number[]
-  } | null
+  readonly highlight: HighlightedFaces | null
+  /** UXD-03: the face the panel's Slopes group works on, in `--vp-selected`. */
+  readonly pickedFace?: HighlightedFaces | null
+  /** UXD-03: the panel asks for a face of this ghost. */
+  readonly facePick?: FacePickView | null
 }
-
-/** Opacity of the hovered level's faces. */
-export const LEVEL_HIGHLIGHT_OPACITY = 0.55
-/** `--motion-fast` (tokens.css): the highlight fades in. */
-const FADE_MS = 120
 
 const noRaycast = (): void => {}
 const colour = (c: Rgb) => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
@@ -58,7 +48,7 @@ export function ReferenceOverlay({
 }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
   useEffect(() => invalidate(), [overlay, invalidate])
-  const { lines, corners, holes, axes, highlight } = overlay
+  const { lines, corners, holes, axes, highlight, pickedFace, facePick } = overlay
   const points = useMemo(() => {
     const out: [number, number, number][] = []
     for (let i = 0; i + 5 < lines.length; i += 6)
@@ -138,61 +128,18 @@ export function ReferenceOverlay({
         />
       ))}
       {highlight ? (
-        <LevelHighlight
-          highlight={highlight}
-          colour={palette.hover}
+        <FaceHighlight highlight={highlight} colour={palette.hover} reducedMotion={reducedMotion} />
+      ) : null}
+      {pickedFace ? (
+        <FaceHighlight
+          highlight={pickedFace}
+          colour={palette.selected}
           reducedMotion={reducedMotion}
         />
       ) : null}
-    </group>
-  )
-}
-
-function LevelHighlight({
-  highlight,
-  colour: c,
-  reducedMotion,
-}: {
-  highlight: NonNullable<ReferenceOverlayView['highlight']>
-  colour: Rgb
-  reducedMotion: boolean
-}): React.JSX.Element {
-  const invalidate = useThree((s) => s.invalidate)
-  const geometry = useMemo(() => {
-    const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(highlight.positions, 3))
-    g.computeBoundingSphere()
-    return g
-  }, [highlight.positions])
-  useEffect(() => () => geometry.dispose(), [geometry])
-  const matrix = useMemo(() => new Matrix4().fromArray([...highlight.matrix]), [highlight.matrix])
-  const tint = useMemo(() => colour(c), [c])
-  const material = useRef<MeshBasicMaterial>(null)
-  const start = useRef<number | null>(null)
-  useEffect(() => {
-    start.current = null
-    invalidate()
-  }, [geometry, invalidate])
-  useFrame(({ clock }) => {
-    const now = clock.getElapsedTime() * 1000
-    start.current ??= now
-    const t = reducedMotion ? 1 : Math.min(1, (now - start.current) / FADE_MS)
-    if (material.current) material.current.opacity = LEVEL_HIGHLIGHT_OPACITY * t
-    if (t < 1) invalidate()
-  })
-  return (
-    <group matrixAutoUpdate={false} matrix={matrix}>
-      <mesh geometry={geometry} raycast={noRaycast} renderOrder={5}>
-        <meshBasicMaterial
-          ref={material}
-          color={tint}
-          transparent
-          opacity={reducedMotion ? LEVEL_HIGHLIGHT_OPACITY : 0}
-          depthWrite={false}
-          depthTest={false}
-          side={DoubleSide}
-        />
-      </mesh>
+      {facePick ? (
+        <ReferenceFacePick view={facePick} colour={palette.hover} reducedMotion={reducedMotion} />
+      ) : null}
     </group>
   )
 }

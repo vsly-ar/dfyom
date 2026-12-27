@@ -143,6 +143,7 @@ sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no
 There is no way to take a plane from a face of the reference, so the user works out angle, position and size on paper. The result is exact once the numbers are right.
 Direction: "Plane from this face" on a picked reference face, filling in region and depth. Build it on the same face finder as DIR8.
 Source: 01. Related: DIR8 (automatic recognition), SL5.
+Done 2026-12-27: the Reference panel's Slopes group ([reference-tools.md](../../modes/reference-tools.md#plane-from-this-face)).
 
 ### UXD-14 · The recreate list is hard to judge
 

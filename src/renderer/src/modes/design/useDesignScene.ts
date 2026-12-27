@@ -162,6 +162,8 @@ export function useDesignScene(active: boolean): SceneProps {
       faceMatrix: sectionMatrix(matrix, faceFrame(overlayState.direction, stockSize)),
     })
   }, [panel, preview, overlayState, part, references])
+  // UXD-03: the Slopes group asks for a face of the ghost
+  const pickingFace = pick === null && referenceOverlay?.facePick != null
   const sectionSummary =
     referenceOverlay === null || overlayState?.loops == null
       ? undefined
@@ -757,8 +759,14 @@ export function useDesignScene(active: boolean): SceneProps {
     ...(part === undefined
       ? {}
       : { edgeFilter: { on: edgeFilterOn, onToggle: () => setEdgeFilter(!edgeFilterOn) } }),
-    pick:
-      pick === null
+    pick: pickingFace
+      ? {
+          eligible: NO_SURFACES,
+          field: '',
+          loops: { loops: [], onToggle: () => undefined },
+          banner: referenceMessages.tools.slopes.banner,
+        }
+      : pick === null
         ? edgeSelect === undefined
           ? null
           : {
@@ -781,6 +789,11 @@ export function useDesignScene(active: boolean): SceneProps {
       pick?.onPick(target.surface)
       setPick(null)
     },
-    onPickCancel: () => (pick === null ? edgeSelect?.escape() : setPick(null)),
+    onPickCancel: () =>
+      pickingFace
+        ? overlayState?.facePick?.onCancel()
+        : pick === null
+          ? edgeSelect?.escape()
+          : setPick(null),
   }
 }

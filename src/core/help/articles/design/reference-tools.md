@@ -4,7 +4,7 @@ section: Design
 aliases: levels, section, find holes, reference section
 ---
 
-Reference tools read a reference model: its levels, a section outline and its holes, as shapes and operations.
+Reference tools read a reference model: its levels, a section outline, its holes and slopes, as shapes and operations.
 
 ## In DFYOM
 
@@ -35,6 +35,12 @@ A model's pockets often have sharp inside corners, which no end mill can cut ([[
 ## Holes
 
 **Holes** finds round holes along the face's normal and groups them by size: diameter, countersink or counterbore, depth or through, and the pattern they form, such as "grid 2 × 2" or "6 on a circle Ø 40". Add a group as a **Bolt hole** (with its countersink or counterbore) or as a **Drilling**. A group whose mouth lies below the face needs a floor there first: add the facing or pocket that makes that floor, then add the holes on it. A chip says when no tool in the Library is small enough.
+
+## Slopes
+
+**Slopes** turns a flat tilted face of the model into a sloped pocket. Choose **Pick a face** and click the face in the 3D view: its angle and depth are read from the model. **Add sloped pocket** adds a [[face-target#planes|plane]] with that angle, the face's outline as a shape, and a [[pocket#sloped-floor|pocket]] with a sloped floor on it. **Add plane** adds only the plane, for operations of your own.
+
+A chip says why a face cannot be cut this way. **Curved** is one facet of a round surface. **Askew** falls towards no edge of the stock; a plane tilts about one edge. **Over 80°** is too steep from this side: change **Read from**. To get every slope of the model at once, use **Recreate operations…**.
 
 ## Compare
 

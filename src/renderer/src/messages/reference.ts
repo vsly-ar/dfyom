@@ -3,6 +3,7 @@
 // Doc: docs/modes/reference-model.md#display, docs/conventions/ui.md#reference-panel-hardening-df2df8,
 // docs/conventions/ui.md#internationalization
 import type { FitAxis, FitZ, ReferenceWarning, SourceUnit } from '../../../core/design/reference'
+import type { FaceRefusal } from '../../../core/design/reference-find'
 import type { HelpTip } from '../ui/info/help-tip'
 
 const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
@@ -267,8 +268,54 @@ export const referenceMessages = {
           : 'Drilling added'
         : `${n} ${bolt ? 'Bolt holes' : 'drillings'} added`,
     addFailed: 'Holes not added',
+    /** UXD-03: a sloped pocket, or only its plane, from a picked face. */
+    slopes: {
+      title: 'Slopes',
+      pick: 'Pick a face',
+      banner: 'Pick a tilted face of the reference · Esc to stop',
+      face: 'Picked face',
+      /** "15° from top · 2 to 12.352 mm deep". */
+      text: (angle: string, from: string, top: string, bottom: string) =>
+        `${angle} from ${from.toLowerCase()} · ${top} to ${bottom} deep`,
+      angle: (degrees: number) => `${degrees}°`,
+      addPocket: 'Add sloped pocket',
+      addPlane: 'Add plane',
+      /** The part has a plane parallel to the face already. */
+      hasPlane: (name: string) => `On ${name}`,
+      pocketAdded: 'Sloped pocket added',
+      planeAdded: 'Plane added',
+      failed: 'Slope not added',
+      about: 'Why not a slope',
+      /** A refused face's chip, and the reason under its (i). */
+      refused: {
+        level: ['Level', 'The face is flat: choose it under Levels.'],
+        upright: ['Upright', 'The face is a wall from here: read it from another side.'],
+        away: ['Faces away', 'The face looks away from this side: read it from another one.'],
+        open: ['Open edge', 'The mesh has a hole at this face, so where it ends is not known.'],
+        curved: ['Curved', 'This is one facet of a curved surface, not a flat face.'],
+        steep: ['Over 80°', 'The face is too steep for a sloped floor: read it from another side.'],
+        askew: [
+          'Askew',
+          'The face falls towards no edge of the stock; a plane tilts about one edge.',
+        ],
+        covered: ['Covered', 'Material lies over the face on this side.'],
+        chamfer: [
+          'Edge chamfer',
+          'The face is part of an edge chamfer: add a Chamfer on that edge.',
+        ],
+        groove: [
+          'Groove wall',
+          'The face is the wall of a groove with a round foot, as a tapered ball cuts it.',
+        ],
+        small: ['Under 1 mm²', 'The face is too small to be read on its own.'],
+      } satisfies Record<FaceRefusal, readonly [string, string]>,
+    },
     /** DF229 HL6: the tools' help tips, by field or group. */
     tips: {
+      slopes: {
+        what: 'A flat tilted face of the model as a sloped pocket: its plane, angle, outline and depth are read from the face you pick.',
+        more: { article: 'reference-tools', anchor: 'slopes' },
+      },
       face: {
         what: 'Stock face, or a plan setup’s face, the levels, section and holes are read from; depths count from it.',
         more: { article: 'reference-tools', anchor: 'read-from' },

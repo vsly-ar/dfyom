@@ -2,7 +2,13 @@
 // and what it refuses. Doc: docs/modes/reference-tools.md#4-slopes
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { meshPlanes, STEEP_MAX, type MeshPlane, type PlaneOptions } from './mesh-planes'
+import {
+  faceTriangles,
+  meshPlanes,
+  STEEP_MAX,
+  type MeshPlane,
+  type PlaneOptions,
+} from './mesh-planes'
 import { gridLines, heightFieldSoup } from './stl.testing'
 
 const HEIGHT = 20
@@ -171,5 +177,21 @@ describe('meshPlanes', () => {
       }),
     )
     expect([...answers].sort()).toEqual(['away', 'level', 'slope', 'upright'])
+  })
+})
+
+describe('faceTriangles: the face under the pointer', () => {
+  it('takes the joined triangles of one plane, not another face in the same plane', () => {
+    // two level tops at the same height, divided by a dip
+    const soup = heightFieldSoup([0, 10, 20, 30, 40, 50], [0, 10, 20], (x) =>
+      x === 20 || x === 30 ? 5 : 10,
+    )
+    const top = Array.from({ length: soup.length / 9 }, (_, t) => t).filter((t) =>
+      [2, 5, 8].every((k) => soup[t * 9 + k] === 10),
+    )
+    expect(top).toHaveLength(8)
+    const face = faceTriangles(soup, top[0]!, 0.01)
+    expect(face.sort((a, b) => a - b)).toEqual(top.slice(0, 4))
+    expect(faceTriangles(soup, 1e6, 0.01)).toEqual([])
   })
 })

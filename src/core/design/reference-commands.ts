@@ -76,6 +76,8 @@ import {
   fitOptions,
   lengthArg,
   referenceHolesOf,
+  FACE_REFUSALS,
+  pickedFaceOf,
   readBody,
   referenceLevelsOf,
   referenceOvercutsOf,
@@ -127,7 +129,7 @@ import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource } from './import-source.dto'
-import { recogniseOperations } from './reference-operations'
+import { lengthText, recogniseOperations } from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
 import {
@@ -1842,6 +1844,96 @@ export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' |
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
 }
 
+/**
+ * The face of the reference under the pointer as a sloped pocket ("Plane from this face", UXD-03).
+ * Not listed: its `triangle` is what the viewport picked; an agent gets every such face from
+ * `find { kind: 'operations' }`. Doc: docs/modes/reference-tools.md#4-slopes
+ */
+const referenceFace = defineAsyncQuery({
+  name: 'design.reference.face',
+  async: true,
+  listed: false,
+  summary:
+    'The flat face a triangle of the reference lies in, with the sloped pocket that cuts it.',
+  args: z.object({
+    partId: PartIdSchema,
+    referenceId: ReferenceIdSchema.optional(),
+    face: FaceArg.optional(),
+    triangle: z.number().int().nonnegative().describe('In the order of the stored model'),
+  }),
+  result: z.object({
+    referenceId: ReferenceIdSchema,
+    face: z.string().describe('The stock face it is cut from'),
+    tilt: z.number().describe('Degrees from that face'),
+    top: z.number(),
+    bottom: z.number(),
+    area: z.number(),
+    refusal: z.enum(FACE_REFUSALS).optional(),
+    angle: z.number().optional().describe('Of the plane, degrees'),
+    operation: RecognisedSchema.optional().describe('As find operations; from the stock face'),
+  }),
+  async run(doc, args, ctx) {
+    const where = 'design.reference.face'
+    const loaded = loadPart(doc, args.partId, where)
+    if (loaded.isErr()) return loaded
+    const l = loaded.unwrap()
+    const found = targetReference(doc, args.partId, args.referenceId, where)
+    if (found.isErr()) return found
+    const ref = found.unwrap()
+    const face = resolveFace(doc, args.partId, args.face, ['face'], where)
+    if (face.isErr()) return face
+    const p = placementOf(ref, where)
+    if (p.isErr()) return p
+    const { direction } = face.unwrap()
+    const view = referenceView(
+      ref,
+      p.unwrap(),
+      stockSize(l),
+      direction,
+      undefined,
+      partFaceShift(l, direction),
+    )
+    const len = (mm: number) => lengthText(mm, l.units)
+    const r = await pickedFaceOf(ctx, view, p.unwrap(), l, args.triangle, len, where)
+    if (r.isErr()) return r
+    const { plane, refusal, slope } = r.unwrap()
+    const [top, bottom] = [r3(plane.top), r3(plane.bottom)]
+    const base = {
+      referenceId: ref.id,
+      face: r.unwrap().face,
+      tilt: r3(plane.tilt),
+      top,
+      bottom,
+      area: r3(plane.area),
+    }
+    if (slope === undefined) return Ok({ ...base, ...(refusal === undefined ? {} : { refusal }) })
+    const { cutter, angle, args: pocket, from, plane: made } = slope.suggestion
+    const depth = Math.max(0, r3(cutter.depth))
+    const { min, max } = slope.row.bounds
+    return Ok({
+      ...base,
+      angle,
+      operation: {
+        kind: 'pocket' as const,
+        role: 'slope' as const,
+        face: base.face,
+        depth,
+        shape: {
+          bounds: [min, max].map((q) => q.map(r3)) as [[number, number], [number, number]],
+          area: base.area,
+          ...slope.corners,
+        },
+        suggest: {
+          command: 'design.pocket.add',
+          args: { ...pocket, on: base.face, depth: len(depth) },
+          from,
+          ...(made === undefined ? {} : { plane: made }),
+        },
+      },
+    })
+  },
+})
+
 const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
@@ -2565,4 +2657,8 @@ export const REFERENCE_COMMANDS: readonly AnyCommand[] = [
   referenceCompare,
 ]
 
-export const REFERENCE_QUERIES: readonly AnyQueryDef[] = [referenceList, referenceFind]
+export const REFERENCE_QUERIES: readonly AnyQueryDef[] = [
+  referenceList,
+  referenceFind,
+  referenceFace,
+]

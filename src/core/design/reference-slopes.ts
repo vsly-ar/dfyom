@@ -20,13 +20,16 @@ import {
   type Loop,
   type Region,
 } from '../geometry/2d/model'
+import type { Direction } from '../geometry/face'
 import type { Vec2 } from '../geometry/model'
 import type { PlaneHinge } from '../geometry/plane'
 import { hingeAcross, hingeDistance, type FaceSize } from '../geometry/slope'
 import { insideCorners } from '../geometry/shape-measure'
+import { Quantity } from '../quantity/quantity'
 import type { MeshLevel } from './mesh-levels'
 import { PLANE_FIT, type MeshPlane } from './mesh-planes'
 import type { MeshSlab } from './mesh-slabs'
+import type { UserPlaneDTO } from './part.dto'
 import type { FittedLoop } from './reference-section'
 import {
   boundsOfRegion,
@@ -84,9 +87,19 @@ const SEAM = 0.015
 const FIN = 0.003
 
 /**
- * The slopes recognition cuts: every face a user plane can say, but for the run of an edge
- * chamfer (45° at the body's top, going on round a corner), which the wall check suggests whole,
- * and the flank of a groove swept with a tapered ball, which is a `notch`.
+ * What else cuts a face that a user plane could say: `chamfer`, the run of an edge chamfer (45° at
+ * the body's top, going on round a corner), which the wall check suggests whole; `groove`, the
+ * flank of a groove swept with a tapered ball, which is a `notch`.
+ */
+export function cutOtherwise(p: MeshPlane, bodyTop: number): 'chamfer' | 'groove' | undefined {
+  if (p.runsOn === true && Math.abs(p.tilt - 45) <= CHAMFER_ANGLE && p.top - bodyTop <= LEVEL_MERGE)
+    return 'chamfer'
+  return p.roundFoot === true && p.tilt >= FLANK_MIN ? 'groove' : undefined
+}
+
+/**
+ * The slopes recognition cuts: every face a user plane can say that nothing else cuts
+ * (`cutOtherwise`).
  */
 export function bodySlopes(
   rg: Regions,
@@ -97,11 +110,8 @@ export function bodySlopes(
     sides[side].planes.flatMap((p): BodySlope[] => {
       const top = sides[side].top
       if (p.plane === undefined) return []
-      const chamfer =
-        p.runsOn === true && Math.abs(p.tilt - 45) <= CHAMFER_ANGLE && p.top - top <= LEVEL_MERGE
       const region = rg.material(p.loops)
-      const flank = p.roundFoot === true && p.tilt >= FLANK_MIN
-      if (chamfer || flank || region.pieces.length === 0) return []
+      if (cutOtherwise(p, top) !== undefined || region.pieces.length === 0) return []
       const { dir } = hingeDistance(p.plane.hinge, sides[side].face)
       const along = dir[0] !== 0 ? 0 : 1
       const g = Math.abs(p.normal[along]) / p.normal[2]
@@ -287,6 +297,50 @@ export function slopeCut(
   const g = Math.tan((angle * Math.PI) / 180)
   const run = d0 - c - moved - (s.dir[0] * m.p[0] + s.dir[1] * m.p[1])
   return { shape, depth: m.depth + g * run }
+}
+
+/** What a sloped pocket is made from: where it lies, and the planes the part has already. */
+export interface SlopePlace {
+  /** The body's outline and its section at the slope's foot, in the slope's own frame. */
+  readonly silhouette: Region
+  readonly solid: Region
+  readonly side: SlopeSide
+  readonly face: string
+  readonly direction: Direction
+  readonly planes: readonly UserPlaneDTO[]
+  /** A length (mm) as a command reads it. */
+  readonly len: (mm: number) => string
+}
+
+/**
+ * The plane, the shape and the args of a slope's pocket, but for the floor it is cut from and its
+ * depth from there: on a plane of the part that is parallel to it, else on a new one (`$plane`).
+ */
+export function slopeSuggestion(rg: Regions, s: BodySlope, at: SlopePlace) {
+  const known = at.planes
+    .filter((p) => p.face === at.direction && p.hinge === s.hinge)
+    .map((p) => ({ id: p.id, angle: Quantity.fromDTO(p.angle).unwrap().canonical }))
+    .find((p) => cutsSlope(s, p.angle))
+  const degrees = known?.angle ?? s.angle
+  const { min, max } = s.bounds
+  return {
+    cutter: slopeCut(rg, at.silhouette, s, at.solid, at.side, degrees),
+    angle: Math.round(degrees * 1e4) / 1e4,
+    args: {
+      shape: { kind: 'named', shapeId: '$from', center: '$placeAt' },
+      anchor: { u: 'min', v: 'min' },
+      slope: known?.id ?? '$plane',
+    },
+    from: {
+      face: at.face,
+      depth: at.len((s.top + s.bottom) / 2),
+      loops: 'slope',
+      match: [min, max].map((p) => p.map((v) => Math.round(v * 1000) / 1000 + 0)),
+    },
+    ...(known === undefined
+      ? { plane: { face: at.direction, hinge: s.hinge, angle: `${s.angle}°` } }
+      : {}),
+  }
 }
 
 // ── the body with its slopes filled ───────────────────────────────────────────────────────

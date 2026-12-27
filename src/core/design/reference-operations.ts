@@ -30,7 +30,6 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { quarterPoints } from '../geometry/2d/circle'
 import type { Direction } from '../geometry/face'
 import type { PlaneHinge } from '../geometry/plane'
-import { Quantity } from '../quantity/quantity'
 import type { MeshLevel } from './mesh-levels'
 import type { MeshSlab } from './mesh-slabs'
 import type { UserPlaneDTO } from './part.dto'
@@ -43,10 +42,9 @@ import {
 } from './reference-overcut'
 import type { FittedLoop } from './reference-section'
 import {
-  cutsSlope,
   mirroredRegion,
   slopeCorners,
-  slopeCut,
+  slopeSuggestion,
   type BodySlope,
   type FilledBody,
   type SlopeSides,
@@ -231,7 +229,8 @@ const r3 = (v: number) => {
   return r === 0 ? 0 : r
 }
 /** A length (mm) as a command reads it in a project of these units (DF1382). */
-const lengthText = (v: number, units: 'mm' | 'inch') => `${r3(v)}${units === 'inch' ? ' mm' : ''}`
+export const lengthText = (v: number, units: 'mm' | 'inch') =>
+  `${r3(v)}${units === 'inch' ? ' mm' : ''}`
 const rb = (b: Bounds): Bounds => [
   [r3(b[0][0]), r3(b[0][1])],
   [r3(b[1][0]), r3(b[1][1])],
@@ -938,22 +937,16 @@ export async function recogniseOperations(
   for (const s of slopes) {
     const own = s.side === 'face'
     const face = own ? input.face : input.opposite
-    const direction = input.directions[s.side]
-    const known = input.planes
-      .filter((p) => p.face === direction && p.hinge === s.hinge)
-      .map((p) => ({ id: p.id, angle: Quantity.fromDTO(p.angle).unwrap().canonical }))
-      .find((p) => cutsSlope(s, p.angle))
-    const degrees = known?.angle ?? s.angle
-    const angle = `${r3(degrees * 10) / 10}°`
     const seen = own ? silhouette : mirroredRegion(silhouette, input.toOpposite)
-    const cutter = slopeCut(
-      rg,
-      seen,
-      s,
-      filled.solidAt(s, bands, input.toOpposite),
-      sides[s.side],
-      degrees,
-    )
+    const { cutter, angle, args, from, plane } = slopeSuggestion(rg, s, {
+      silhouette: seen,
+      solid: filled.solidAt(s, bands, input.toOpposite),
+      side: sides[s.side],
+      face,
+      direction: input.directions[s.side],
+      planes: input.planes,
+      len,
+    })
     const on = [...rowOf].find(
       ([node]) =>
         operations[rowOf.get(node)!]!.face === face &&
@@ -963,7 +956,6 @@ export async function recogniseOperations(
     const row = on ?? (own ? topFacing : bottomFacing)
     const start = row === undefined ? 0 : on === undefined ? sides[s.side].top : s.start
     const depth = Math.max(0, r3(cutter.depth - start))
-    const middle = r3((s.top + s.bottom) / 2)
     const [a, b] = own ? [s.start, s.bottom] : [T - s.bottom, T - s.start]
     rowCuts.push({ row: operations.length, slabs: slopeSlabs(filled, s, cutter.shape, a, b) })
     operations.push({
@@ -980,18 +972,14 @@ export async function recogniseOperations(
       suggest: {
         command: 'design.pocket.add',
         args: {
-          shape: named,
-          anchor,
+          ...args,
           ...(row !== undefined ? { on: `$op:${row}.floor` } : own ? {} : { on: input.opposite }),
           depth: len(depth),
-          slope: known?.id ?? '$plane',
         },
-        from: { face, depth: len(middle), loops: 'slope', match: rb(toBounds(s.bounds)) },
-        ...(known === undefined
-          ? { plane: { face: direction, hinge: s.hinge, angle: `${s.angle}°` } }
-          : {}),
+        from,
+        ...(plane === undefined ? {} : { plane }),
       },
-      note: `${angle}, ${r3(s.top)} to ${r3(s.bottom)} mm below the stock face`,
+      note: `${angle}°, ${r3(s.top)} to ${r3(s.bottom)} mm deep`,
     })
   }
   for (const g of waiting) {
