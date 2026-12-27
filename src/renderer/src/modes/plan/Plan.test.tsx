@@ -792,6 +792,26 @@ describe('Plan mode', () => {
     const alert = within(stopped).getByRole('alert', { name: 'Not compared with the design' })
     expect(alert).toHaveTextContent('The part’s geometry can’t be made')
     expect(within(stopped).getByRole('button', { name: 'Continue anyway' })).toBeVisible()
+    await t.user.keyboard('{Escape}')
+
+    // copies an earlier version misplaced (docs/modes/clones-mirror.md)
+    const copies = {
+      path: ['s', 'overcut'],
+      rule: 'misplacedCopies',
+      message: 'x',
+      params: { clones: 'Pocket 1 clones', part: 'Plate', update: 0 },
+    }
+    t.bridge.handle('plan.export', () => ({
+      ok: false,
+      error: { code: 'plan.overcut', message: 'x', issues: [copies], frames: [] },
+      retryable: false,
+    }))
+    await t.user.click(exportButton)
+    const old = await screen.findByRole('dialog', { name: 'The gCode could not be exported' })
+    expect(within(old).getByRole('alert', { name: 'Copies in the wrong place' })).toHaveTextContent(
+      'In Design, select it and choose Place again, then update this plan.',
+    )
+    expect(within(old).getByRole('button', { name: 'Continue anyway' })).toBeVisible()
   })
 
   it('offers a rebuild when a settled plan’s design changed', async () => {

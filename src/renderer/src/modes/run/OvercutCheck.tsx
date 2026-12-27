@@ -23,9 +23,15 @@ export interface OvercutAnswer {
   readonly gate: string | null
 }
 
-/** The check itself could not be made (DF1482): then it is the program's only finding. */
-const notCompared = (overcuts: readonly PlanWarning[]): boolean =>
-  overcuts.every((w) => w.rule === 'failed')
+/** Title, hint and gate: a check that could not be made (DF1482) and misplaced copies say so. */
+function wordsOf(overcuts: readonly PlanWarning[]) {
+  const only = (rule: string) => overcuts.every((w) => w.rule === rule)
+  if (only('failed'))
+    return { title: m.notCompared, hint: m.notComparedHint, gate: m.notComparedGate }
+  if (only('misplacedCopies'))
+    return { title: m.misplacedCopies, hint: m.misplacedCopiesHint, gate: m.misplacedCopiesGate }
+  return { title: m.overcut, hint: m.continueAnywayHint, gate: m.overcutGate }
+}
 
 /** The answer to `check`'s overcuts: gone with the dialog, and with other overcuts. */
 export function useOvercutAnswer(
@@ -38,7 +44,7 @@ export function useOvercutAnswer(
   const [answered, setAnswered] = useState<string | undefined>(undefined)
   if (!open && answered !== undefined) setAnswered(undefined)
   const accepted = overcuts.length > 0 && answered === key
-  const gate = notCompared(overcuts) ? m.notComparedGate : m.overcutGate
+  const { gate } = wordsOf(overcuts)
   useEffect(() => {
     if (!open) return
     store.getState().setAcceptOvercut(accepted)
@@ -63,9 +69,7 @@ export function OvercutCheck({
 }): React.JSX.Element | null {
   const show = useShowInPlan(plan.id)
   if (answer.overcuts.length === 0) return null
-  const [title, hint] = notCompared(answer.overcuts)
-    ? [m.notCompared, m.notComparedHint]
-    : [m.overcut, m.continueAnywayHint]
+  const { title, hint } = wordsOf(answer.overcuts)
   return (
     <section
       className={styles['planChecksList']}

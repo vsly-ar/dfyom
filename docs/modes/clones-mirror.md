@@ -152,6 +152,20 @@ Written before the [part frame](../plans/proposal-stock-and-part.md), this doc c
 - **Rows in projects** keep their clones where they were: the stored row and its expansion did not change.
 - **No "Stock centre" choice:** it never placed anything there. A line through the stock's centre is a **Coordinate**.
 
+## Copies placed by an earlier version
+
+Before DF1548 (saved by 0.6.213) a mirror row `about` a mark, an engraved pattern or a finish, and one with `keep` of such a source, read another centre than [today's](#clones-of-clones-groups-split-pieces-roughing) (a mark's and a finish's: the part's; an engraving's: the zero corner). The copies are stored where that put them, some left out as lying on the line. Files are not converted ([pre-alpha](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)); the copies are found instead:
+
+- **They open as saved.** The load check accepts a block of clones that misses instances, or has ones the rows now leave out, only where a row reads one of these centres.
+- **Design:** `dfm.cloneMisplaced` on the Clones, when a stored copy lies more than 0.002 mm from where its rows put it. **Place again** sends the same rows, one undo step. Any other edit of the document places them too, since [clones follow](features.md#source-and-clone-instances) their source.
+- **Plan, export, Run:** the plan's own copy of the design is judged, so a plan taken before the repair stops until it is updated (a draft by the next Apply, a settled one by its rebuild). The error is [`plan.overcut`](../architecture/stock-model.md#the-finding), rule `misplacedCopies`, for the setups that cut such a copy, tiles and laser-only setups included; [Continue anyway](../architecture/stock-model.md#continue-anyway) is the answer to one export or start.
+- **Split pieces and references switched off:** the plan's copy lacks what its rows need, so it is compared with the design as it is now. A plan older than another edit of such Clones is stopped too.
+- **Not seen:** copies whose Clones were dissolved or whose piece was detached (they are plain operations), and gCode files exported before.
+
+**Mirrored engravings** were stored right and cut wrong (their lines displaced by twice the line's coordinate). They open and plan right with nothing to do. A run stopped by such a version cannot go on at its line ([`programChanged`](run-recovery.md)), and an engraving it finished counts as not cut (`cutChanged`), as after any other change of its toolpath.
+
+Code: `src/core/design/clones/misplaced.ts`, `src/core/plan/misplaced-copies.ts`. Tests: `src/core/plan/old-copies.test.ts` and `src/core/run/commands.old-engraving.test.ts`, on files that version saved.
+
 ## Slopes, and the Flip switch (DF1194)
 
 Status: accepted by delegation, 2026-12-22, with all recommendations; FL1–FL3 implemented 2026-12-22 (hardening [DF1194](../plans/archive/log-2026-12.md#df1194), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice).
