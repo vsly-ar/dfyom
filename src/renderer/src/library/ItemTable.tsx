@@ -53,6 +53,14 @@ interface Column {
   readonly numeric?: boolean
 }
 
+/** `600 × 400 × 12 mm`: a unit all sizes share is written once, so the thickness is not cut off. */
+export function sizeOf(quantities: readonly QuantityDTO[]): string {
+  const texts = quantities.map((q) => quantityText(q))
+  const unit = /[^\d]*$/.exec(texts[0] ?? '')?.[0] ?? ''
+  const shared = unit.trim() !== '' && texts.every((t) => /[^\d]*$/.exec(t)?.[0] === unit)
+  return shared ? texts.map((t) => t.slice(0, -unit.length)).join(' × ') + unit : texts.join(' × ')
+}
+
 const num = (q: QuantityDTO | undefined): number =>
   q === undefined ? -Infinity : (quantityOf(q)?.canonical ?? -Infinity)
 
@@ -160,10 +168,7 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
       key: 'size',
       label: w.columns.size,
       numeric: true,
-      text: (i) =>
-        i.kind === 'stock'
-          ? [i.length, i.width, i.thickness].map((q) => quantityText(q)).join(' × ')
-          : '',
+      text: (i) => (i.kind === 'stock' ? sizeOf([i.length, i.width, i.thickness]) : ''),
       sort: (i) => (i.kind === 'stock' ? num(i.length) * num(i.width) * num(i.thickness) : 0),
     },
     {

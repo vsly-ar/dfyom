@@ -166,7 +166,9 @@ export function AppShell(): React.JSX.Element {
         if (ref.current?.isCollapsed() === false) ref.current.resize(sizeOf(side))
     }, 0)
     return () => clearTimeout(t)
-  }, [wide]) // only when the width class changes
+    // only when the width class changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide])
   const slide = (side: 'navigator' | 'inspector') => ({
     'data-side': side,
     ...(phase === null ? {} : { 'data-phase': phase }),
