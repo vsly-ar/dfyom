@@ -8,6 +8,7 @@ import {
   FLATNESS_UNKNOWN,
   type StockFlatness,
   type StockForm,
+  type StockShape,
 } from '../../../core/library/stock.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { SkipRule } from '../../../core/library/grbl-import'
@@ -634,9 +635,10 @@ function stockName(classLabel: string, cls: string, material: string, summary: s
 /** DF229 HL3: the stock form's help tips, by field. */
 const stockTips = {
   shape: {
-    what: 'The blank’s form; DFYOM models stock as a rectangular block.',
+    what: 'The blank’s geometry: a rectangular block, or a round bar lying along X.',
+    why: 'A round bar can be designed and simulated, not exported or run yet.',
     typical: 'Block',
-    more: { article: 'stock' },
+    more: { article: 'stock', anchor: 'shape' },
   },
   form: {
     what: 'What the piece is called: a label to find, group and name stock by.',
@@ -659,6 +661,10 @@ const stockTips = {
     why: 'Its tolerance is the real variation (18 ±0.3 mm plywood).',
     typical: '3–19 mm sheet · 6 mm (1/4″) plastic',
     more: { article: 'stock', anchor: 'thickness-and-tolerance' },
+  },
+  diameter: {
+    what: 'The bar’s diameter, across Y and Z; its axis lies along X.',
+    more: { article: 'stock', anchor: 'shape' },
   },
   materialName: {
     what: 'The name shown in plans and setup sheets, as you buy it.',
@@ -993,7 +999,7 @@ export const libraryMessages = {
     controllers: { grbl: 'GRBL' },
     spindleSummary: (max: string, control: 'manual' | 'gcode') =>
       `${max}${control === 'manual' ? ' · dial' : ''}`,
-    shapes: { block: 'Block' },
+    shapes: { block: 'Block', roundBar: 'Round bar' } satisfies Record<StockShape, string>,
     groups: {
       geometry: 'Geometry',
       presets: 'Presets',
@@ -1546,6 +1552,9 @@ export const libraryMessages = {
     /** DF1530: the Name field's button and menu with names from the sizes and the material. */
     suggestNames: 'Suggested names',
     byThickness: (material: string, thickness: string) => `${material} ${thickness}`,
+    /** DF1532: a round bar's size and shortest name. */
+    barSize: (diameter: string, length: string) => `Ø ${diameter} × ${length}`,
+    byDiameter: (material: string, diameter: string) => `${material} Ø ${diameter}`,
     withForm: (material: string, form: string, size: string) =>
       `${material} ${form.toLowerCase()} ${size}`,
     shape: 'Shape',
@@ -1558,11 +1567,13 @@ export const libraryMessages = {
       strip: 'Strip',
       block: 'Block',
       offcut: 'Offcut',
+      roundBar: 'Round bar',
     } satisfies Record<StockForm, string>,
     suggestedForm: (form: string) => `Suggested: ${form}`,
     length: 'Length (X)',
     width: 'Width (Y)',
     thickness: 'Thickness (Z)',
+    diameter: 'Diameter',
     materialName: 'Material name',
     materialClass: 'Material class',
     flatness: 'Flatness',

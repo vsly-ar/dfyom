@@ -10,7 +10,8 @@
 // (`edit`): it starts from the part's copy, and "Update stock" sends `design.part.update` with the
 // new stock (one undo step; operations that no longer fit show as warnings). Since DF96 a block's
 // automatic name is its material class (not Other) and material, then its size. Since DF110 (S6)
-// the sizes and the material are the groups Size and Material (inspector-layout.md). Since stock and
+// the sizes and the material are the groups Size and Material (inspector-layout.md). Since DF1532 the group Size starts with Shape while
+// Experimental is on. Since stock and
 // part PF2 the group Part sets the part frame: its size (a new part: the stock less the default
 // margin, outline-margin.ts, following the stock until edited; an unframed part: the whole stock) and its position
 // (Centred, or its front-left corner at X and Y), sent as `frame` with Create part / Update stock.
@@ -21,8 +22,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
-import type { StockValuesDTO } from '../../../../core/library/stock.dto'
-import { FLATNESS_UNKNOWN } from '../../../../core/library/stock.dto'
+import type { StockShape, StockValuesDTO } from '../../../../core/library/stock.dto'
+import { FLATNESS_UNKNOWN, stockBoxOf } from '../../../../core/library/stock.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
@@ -36,6 +37,7 @@ import {
 } from '../../library/form'
 import { issueMessages } from '../../library/LibraryForm'
 import { FlatnessField, type FlatnessChoice } from '../../library/FlatnessField'
+import { ShapeField } from '../../library/ShapeField'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
@@ -91,7 +93,8 @@ function parseLength(source: string, units: UnitSystem): Quantity {
     .unwrap()
 }
 
-const flatnessOf = (s: StockValuesDTO): FlatnessChoice => s.flatness ?? FLATNESS_UNKNOWN
+const flatnessOf = (s: StockValuesDTO): FlatnessChoice =>
+  (s.shape === 'block' ? s.flatness : undefined) ?? FLATNESS_UNKNOWN
 
 /** Same value and tolerance (the source may differ: "100" and "100 mm" are the same size). */
 function sameSize(q: Quantity, dto: QuantityDTO): boolean {
@@ -120,6 +123,7 @@ export interface StockEdit {
   length: Quantity
   width: Quantity
   thickness: Quantity
+  shape: StockShape
   material: { name: string; class: MaterialClass }
   flatness: FlatnessChoice
   /** The library stock the part's copy was taken from, if any. */
@@ -186,6 +190,10 @@ export function StockSetup({
   const [materialClass, setMaterialClass] = useState<MaterialClass>(
     edit?.material.class ?? last?.material.class ?? DEFAULT_STOCK_MATERIAL.class,
   )
+  // DF1532: a round bar's width and thickness are both its diameter
+  const [shape, setShape] = useState<StockShape>(edit?.shape ?? 'block')
+  const experimental = useSettings((st) => st.settings.experimental)
+  const bars = experimental || edit?.shape === 'roundBar'
   const [flatness, setFlatness] = useState<FlatnessChoice>(edit?.flatness ?? FLATNESS_UNKNOWN)
   // every stock item of the library (variants and other shapes too), for the common material
   const allStock = useRef<readonly LibraryItemDTO[]>([])
@@ -223,7 +231,8 @@ export function StockSetup({
     if (!r.ok) return library
     allStock.current = (r.value as { items: LibraryItemDTO[] }).items ?? []
     const items = allStock.current.filter(
-      (i): i is LibraryItemDTO & { kind: 'stock' } => i.kind === 'stock' && i.shape === 'block',
+      (i): i is LibraryItemDTO & { kind: 'stock' } =>
+        i.kind === 'stock' && (bars || i.shape === 'block'),
     ) as LibraryStock[]
     return stockOrder(items)
   }
@@ -232,7 +241,8 @@ export function StockSetup({
   const parentOf = (i: LibraryStock) =>
     i.parentId === undefined ? undefined : library.find((p) => p.id === i.parentId)
   const sizeChanged =
-    item !== undefined && SIZE_FIELDS.some((f, i) => !sameSize(size[i] as Quantity, item[f]))
+    item !== undefined &&
+    (item.shape !== shape || stockBoxOf(item).some((q, i) => !sameSize(size[i] as Quantity, q)))
   const changed = sizeChanged || (item !== undefined && flatness !== flatnessOf(item))
 
   /** Fills the fields from a library stock (or keeps them for "Not selected"). */
@@ -242,8 +252,9 @@ export function StockSetup({
     setError(undefined)
     if (chosen === undefined) return
     setSize((s) =>
-      SIZE_FIELDS.map((f, i) => displayQuantity(chosen[f], units) ?? (s[i] as Quantity)),
+      stockBoxOf(chosen).map((q, i) => displayQuantity(q, units) ?? (s[i] as Quantity)),
     )
+    setShape(chosen.shape)
     setMaterial(chosen.material.name)
     setMaterialClass(chosen.material.class)
     setFlatness(flatnessOf(chosen))
@@ -275,7 +286,10 @@ export function StockSetup({
   }, [call, libraryVersion])
 
   const [l, w, t] = size as [Quantity, Quantity, Quantity]
-  const summary = m.summary(l.source, w.source, t.source)
+  const round = shape === 'roundBar'
+  const summary = round
+    ? libraryMessages.stock.barSize(t.source, l.source)
+    : m.summary(l.source, w.source, t.source)
   // DF96: "Aluminium 6061-T6 100 × 60 × 20", not "Block 100 × 60 × 20"
   const autoName = () => m.defaultName(m.classes[materialClass], materialClass, material, summary)
   /** DF1132: a library stock with only another flatness keeps its name. */
@@ -284,11 +298,9 @@ export function StockSetup({
   const blockValues = (name: string, notes?: string) => ({
     name,
     ...(notes === undefined ? {} : { notes }),
-    shape: 'block' as const,
+    shape,
     length: l.source,
-    width: w.source,
-    thickness: t.source,
-    flatness,
+    ...(round ? { diameter: t.source } : { width: w.source, thickness: t.source, flatness }),
     material: { name: material.trim() || m.classes[materialClass], class: materialClass },
   })
 
@@ -351,14 +363,16 @@ export function StockSetup({
     })
     setBusy(false)
     if (!r.ok) return failed(r.error)
-    settings.getState().update({
-      lastStock: {
-        ...(item !== undefined && !sizeChanged ? { libraryItemId: item.id } : {}),
-        units,
-        size: [l.source, w.source, t.source],
-        material: { name: material.trim() || m.classes[materialClass], class: materialClass },
-      },
-    })
+    // (a round bar is not the next part's start value while it is experimental)
+    if (!round)
+      settings.getState().update({
+        lastStock: {
+          ...(item !== undefined && !sizeChanged ? { libraryItemId: item.id } : {}),
+          units,
+          size: [l.source, w.source, t.source],
+          material: { name: material.trim() || m.classes[materialClass], class: materialClass },
+        },
+      })
     onCreated?.((r.value as { partId: string }).partId)
   }
 
@@ -367,6 +381,7 @@ export function StockSetup({
     const name = partName.trim() || e.partName
     const same =
       itemId === (e.libraryItemId ?? null) &&
+      shape === e.shape &&
       [e.length, e.width, e.thickness].every((q, i) => sameSize(size[i] as Quantity, q.toDTO())) &&
       material === e.material.name &&
       materialClass === e.material.class
@@ -406,7 +421,7 @@ export function StockSetup({
             // DF1531: the form is the item's; the dialog does not show it
             values: {
               ...blockValues(item.name, item.notes),
-              ...(item.form === undefined ? {} : { form: item.form }),
+              ...(item.form === undefined || item.shape !== shape ? {} : { form: item.form }),
             },
             units,
           })
@@ -445,31 +460,33 @@ export function StockSetup({
       : issues.length === 0
         ? error
         : (() => {
-            const left = unmatchedIssues(issues, [...SIZE_FIELDS, ...FRAME_FIELDS])
+            const left = unmatchedIssues(issues, [...SIZE_FIELDS, 'diameter', ...FRAME_FIELDS])
             return left.length > 0 ? { ...error, issues: left } : undefined
           })()
-  const sizeField = (i: 0 | 1 | 2, label: string) => (
+  const sizeField = (
+    i: 0 | 1 | 2,
+    label: string,
+    field: (typeof SIZE_FIELDS)[number] | 'diameter' = SIZE_FIELDS[i],
+  ) => (
     <QuantityInput
-      key={`${SIZE_FIELDS[i]}-${fill}`}
+      key={`${field}-${fill}`}
       label={label}
       kind="length"
       defaultUnit={defaultUnit('length', units)}
       value={size[i]}
       stepKind={i === 2 ? 'depth' : 'xy'}
       illustration={<FieldIcon name={SIZE_ICONS[i]} />}
-      info={m.tips[SIZE_FIELDS[i]]}
-      messages={issueMessages(issues, SIZE_FIELDS[i])}
+      info={m.tips[field]}
+      messages={issueMessages(issues, field)}
       onCommit={(q) => {
-        setSize((s) => s.map((v, j) => (j === i ? q : v)))
+        setSize((s) => s.map((v, j) => (j === i || (field === 'diameter' && j > 0) ? q : v)))
         // the edited field's issue is stale now; the others stay until the next Create
         setError((e) => {
           if (e === undefined || e.issues.length === 0) return e
           const left = e.issues.filter(
             (x) =>
-              issuesAt(
-                [{ ...x, path: x.path.slice(x.path[0] === 'stock' ? 1 : 0) }],
-                SIZE_FIELDS[i],
-              ).length === 0,
+              issuesAt([{ ...x, path: x.path.slice(x.path[0] === 'stock' ? 1 : 0) }], field)
+                .length === 0,
           )
           return left.length === 0 ? undefined : { ...e, issues: left }
         })
@@ -600,10 +617,29 @@ export function StockSetup({
             />
           </Field>
           <InspectorGroup title={libraryMessages.window.groups.size}>
+            {bars ? (
+              <ShapeField
+                value={shape}
+                messages={issueMessages(issues, 'shape')}
+                onChange={(next) => {
+                  setShape(next)
+                  // the bar takes the block's thickness as its diameter
+                  if (next === 'roundBar') setSize(([a, , c]) => [a!, c!, c!])
+                  setFlatness(FLATNESS_UNKNOWN)
+                  setFill((n) => n + 1)
+                }}
+              />
+            ) : null}
             {sizeField(0, m.length)}
-            {sizeField(1, m.width)}
-            {sizeField(2, m.thickness)}
-            <FlatnessField value={flatness} units={units} onChange={setFlatness} />
+            {round ? (
+              sizeField(2, libraryMessages.stock.diameter, 'diameter')
+            ) : (
+              <>
+                {sizeField(1, m.width)}
+                {sizeField(2, m.thickness)}
+                <FlatnessField value={flatness} units={units} onChange={setFlatness} />
+              </>
+            )}
           </InspectorGroup>
           <InspectorGroup title={libraryMessages.window.groups.material}>
             <Field

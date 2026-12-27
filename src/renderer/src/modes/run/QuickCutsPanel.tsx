@@ -477,7 +477,9 @@ export function QuickCutsPanel(): React.JSX.Element {
     () => (bad ? undefined : specOf(draft, units, tool)),
     [draft, units, tool, bad],
   )
-  const stockThickness = wh?.holding.stock.thickness
+  // DF1532: a round bar has no thickness under the cut to count with
+  const stockThickness =
+    wh?.plan.stock.shape === 'roundBar' ? undefined : wh?.holding.stock.thickness
   const material = draft.material ?? wh?.plan.stock.material.class ?? 'softwood'
   const args = useMemo(
     () =>

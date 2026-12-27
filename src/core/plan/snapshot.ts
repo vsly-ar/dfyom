@@ -3,6 +3,7 @@
  * the stale indicators of operations and library copies (derived, never stored).
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots
  */
+import type { StockShape } from '../library/stock.dto'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { disabledState, enabledPart } from '../design/disabled'
 import { placedShapeIds } from '../design/operation'
@@ -292,13 +293,15 @@ const TAKE_STOCK: Readonly<Partial<Record<PlanStatus, string>>> = {
   inUse: 'duplicate the plan and rebuild the copy to take it',
 }
 
-const sizeText = (size: readonly number[]): string =>
-  `${size.map((v) => String(+v.toFixed(3))).join(' × ')} mm`
+const sizeText = (size: readonly number[], shape?: StockShape): string =>
+  shape === 'roundBar'
+    ? `Ø ${+size[2]!.toFixed(3)} × ${+size[0]!.toFixed(3)} mm round bar`
+    : `${size.map((v) => String(+v.toFixed(3))).join(' × ')} mm`
 
 /**
  * Hardening DF702: the plan cuts another stock than its part now has, said where the plan is
- * exported or started (a warning: a stale plan stays runnable). Rule `stockSize`: the block has
- * another size; `stockValues`: the same size, other values (material, name). None for a copy
+ * exported or started (a warning: a stale plan stays runnable). Rule `stockSize`: the stock has
+ * another size or shape; `stockValues`: the same size, other values (material, name). None for a copy
  * updated in the plan alone (`planOnly`), for a draft that takes the stock on the next Apply, and
  * for an archived plan. Doc: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
  */
@@ -312,10 +315,11 @@ export function stockChangedFindings(
   if (d?.state !== 'changed') return []
   const blocked = plan.status === 'draft' ? rebuildBlocker(plan, doc, port)?.reason : undefined
   if (plan.status === 'draft' && blocked === undefined) return []
-  const size = d.plan.some((v, i) => Math.abs(v - d.design[i]!) > 1e-3)
+  const [was, now] = d.shapes ?? []
+  const size = was !== now || d.plan.some((v, i) => Math.abs(v - d.design[i]!) > 1e-3)
   const change = size
-    ? `the plan cuts a ${sizeText(d.plan)} stock, the part's stock is now ${sizeText(d.design)}`
-    : `the part's stock has other values (material, flatness or name) than the plan's, at the same size (${sizeText(d.plan)})`
+    ? `the plan cuts a ${sizeText(d.plan, was)} stock, the part's stock is now ${sizeText(d.design, now)}`
+    : `the part's stock has other values (material, flatness or name) than the plan's, at the same size (${sizeText(d.plan, was)})`
   return [
     {
       code: 'plan.stockChanged',
@@ -330,6 +334,7 @@ export function stockChangedFindings(
         designLength: d.design[0],
         designWidth: d.design[1],
         designThickness: d.design[2],
+        ...(d.shapes === undefined ? {} : { planShape: d.shapes[0], designShape: d.shapes[1] }),
         ...(blocked === undefined ? {} : { blocked }),
       },
     },

@@ -4,6 +4,7 @@
  * the `plan.export` effect command writes the text through the `ExportFiles` port.
  * Doc: docs/architecture/grbl.md#plan-export-command; cache: docs/architecture/workers.md#toolpath-cache
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { laserFilePath } from '../../shared/export-paths'
 import { AppError } from '../../shared/errors/app-error'
@@ -337,8 +338,14 @@ export const exportPlan = (
   planId: string,
   services: ExportServices,
   opts: PlanExportOptions = {},
-): AsyncAppResult<PlanExport> =>
-  keepingProgram(stored, planId, services, opts, (s) => exportedPlan(stored, planId, s, opts))
+): AsyncAppResult<PlanExport> => {
+  // DF1532: every program of a plan comes through here, also one kept from before
+  const shape = refuseStockShape(stored, planId, 'plan.export')
+  if (shape.isErr()) return Promise.resolve(Err(shape.unwrapErr()))
+  return keepingProgram(stored, planId, services, opts, (s) =>
+    exportedPlan(stored, planId, s, opts),
+  )
+}
 
 /**
  * The GRBL program of one setup of a plan (`opts.setupId`, or the only setup; `plan.setup`, rule

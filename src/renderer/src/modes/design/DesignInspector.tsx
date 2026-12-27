@@ -12,6 +12,7 @@
 // source item with that item's inspector (DF240 CU4, `ClonesTabs`).
 // Doc: docs/conventions/ui.md#panels-and-inspectors, #quantity-and-expression-input,
 // #selection-and-picking, #errors, #warnings-and-dfm; docs/modes/design.md#operations-v01
+import { stockSizeText } from '../../library/form'
 import { useEffect, useRef, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { namedIds } from '../../../../core/design/operation'
@@ -343,8 +344,7 @@ function PartInspector({
         />
         {stock ? (
           <p className={styles['muted']}>
-            {m.stock.title}:{' '}
-            {m.stock.summary(stock.length.source, stock.width.source, stock.thickness.source)} ·{' '}
+            {m.stock.title}: {stockSizeText(stock.toDTO())} ·{' '}
             {m.stock.material_(stock.material.name)}
           </p>
         ) : null}

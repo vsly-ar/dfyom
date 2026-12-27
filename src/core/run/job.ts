@@ -10,6 +10,7 @@
  * docs/modes/run-machine.md#section-resume-m5, docs/modes/run.md#run-an-external-g-code-file-df93,
  * docs/modes/run-recovery.md#start-from-a-line
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { JobContext, Services, Source } from '../commands/context'
@@ -1181,6 +1182,8 @@ export function startChecks(
   if (plan.isErr()) return plan
   const allowed = checkAllowed(planId, plan.unwrap().status, where)
   if (allowed.isErr()) return allowed
+  const shape = refuseStockShape(doc, planId, where)
+  if (shape.isErr()) return shape
   // one program per setup (task E2)
   const chosen = chooseSetup(plan.unwrap().setups, setupId, where)
   if (chosen.isErr()) return Err(chosen.unwrapErr().withContext(where, { planId }))

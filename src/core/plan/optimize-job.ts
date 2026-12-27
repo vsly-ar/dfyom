@@ -8,6 +8,7 @@
  * Changes no document: the result carries the update to run.
  * Doc: docs/plans/proposal-optimal-paths.md#optimize-op6
  */
+import { refuseStockShape } from './stock-gate'
 import { produce } from 'immer'
 import { z } from 'zod'
 import { Err, fail, Ok, tryAsync, type AppResult } from '../../shared/result'
@@ -283,6 +284,9 @@ export const operationOptimize = defineCommand({
         ],
         where,
       })
+    // its values are judged by the program they make, and there is none
+    const shape = refuseStockShape(stored, planId, where)
+    if (shape.isErr()) return shape
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
     // an abort or an edit of the plan ends the search; the best so far counts after an abort only

@@ -30,6 +30,7 @@ const SETTING_NAMES: Record<keyof AppSettings, string> = {
   skipHomeConfirm: 'homing confirmation',
   autoReconnect: 'reconnect automatically',
   advancedUser: 'advanced user',
+  experimental: 'experimental',
   storedWorkZeroUnhomed: 'work zero before homing',
   holdSpindleStop: 'spindle stop on feed hold',
   probeToneMuted: 'probe tone',
@@ -404,6 +405,7 @@ export const shellMessages = {
     groups: {
       appearance: 'Appearance',
       agents: 'Agents',
+      functions: 'Functions',
       editing: 'Editing',
       snapping: 'Snapping',
       safety: 'Safety',
@@ -450,6 +452,8 @@ export const shellMessages = {
     autoReconnect: 'Reconnect automatically after a lost connection',
     /** Hardening DF143 (docs/modes/run.md#advanced-user-df143). */
     advancedUser: 'Advanced user',
+    /** DF1532 (docs/conventions/ui.md#experimental). */
+    experimental: 'Experimental',
     /** Hardening DF177 (docs/modes/run.md#work-zero-across-sessions-df167). */
     storedWorkZeroUnhomed: 'Use the controller’s work zero before homing',
     /** Hardening DF243 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243). */
@@ -528,6 +532,12 @@ export const shellMessages = {
         what: 'Fewer questions and shorter moves, for a fully modelled setup.',
         why: 'On: all outside stock and modelled workholding counts as air; other clamps are not avoided.',
         more: settingsAt('advanced-user'),
+      },
+      experimental: {
+        what: 'Offers what is not finished: now a round bar as the shape of a stock.',
+        why: 'Projects made with it still open when it is off.',
+        unset: 'Off (default): only finished functions are offered.',
+        more: settingsAt('experimental'),
       },
       storedWorkZeroUnhomed: {
         what: 'The [[work-coordinates|work zero]] the controller kept from an earlier session.',

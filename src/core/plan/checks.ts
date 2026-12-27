@@ -113,6 +113,8 @@ export const PLAN_WARNING_CODES = [
   'plan.rebuildBlocked',
   // DF702: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
   'plan.stockChanged',
+  // DF1532: docs/architecture/library.md#shape-df1532
+  'plan.stockShape',
   'plan.broken',
   // DF630: docs/architecture/shapes.md#traps-of-the-library
   'plan.trap',

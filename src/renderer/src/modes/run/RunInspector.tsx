@@ -61,6 +61,7 @@ import { RunFileSection } from './RunFile'
 import { StockCornerLine } from './StockCorner'
 import { useZeroAtStockCorner } from './sim-zero'
 import {
+  planOnBar,
   activeJob,
   goToGate,
   goToOpenGate,
@@ -297,6 +298,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       file !== undefined
         ? fileReady
         : doc !== undefined && planId !== undefined && planId in doc.plans,
+    roundBar: file === undefined && planOnBar(doc, planId),
   })
   const wait = waitKey(status)
   const repeatsConnect = gates.start === runMessages.why.notConnected

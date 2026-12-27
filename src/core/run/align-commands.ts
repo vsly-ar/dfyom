@@ -5,6 +5,7 @@
  * and Stop; the host refuses one outside the travel, `run.travel`).
  * Doc: docs/modes/alignment.md#run-the-alignment-step, #commands
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
@@ -88,6 +89,8 @@ export const runAlignGoto = defineCommand({
       return fail('run.busy', status.job ? `job ${status.job.jobId} is running` : 'not connected', {
         where,
       })
+    const shape = refuseStockShape(doc, args.planId, where)
+    if (shape.isErr()) return shape
     const ready = pointerReady(status, where)
     if (ready.isErr()) return ready
     const found = stepFor(m, doc, args.planId, args.setupId, ctx.services)

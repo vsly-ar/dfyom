@@ -7,7 +7,7 @@
  * Pure, headless, deterministic (no time, no randomness, no iteration order of hash maps).
  */
 import type { Toolpath, ToolpathTool } from '../toolpath/model'
-import { snapshotKey, type SnapshotKey } from './query'
+import { snapshotKey, type SnapshotKey, type StockBox } from './query'
 
 const F64 = new Float64Array(1)
 const U32 = new Uint32Array(F64.buffer)
@@ -75,14 +75,16 @@ export function toolpathContent(h: ContentHash, tool: ToolpathTool, toolpath: To
   }
 }
 
-/** The base key: an uncut stock box at a cell in a model's sweep frames. */
-export function baseKey(
-  stock: { readonly length: number; readonly width: number; readonly thickness: number },
-  cell: number,
-  frames: string,
-): SnapshotKey {
+/** Feeds a stock's box to `h`, and its shape when it is not a block (its keys stay as they were). */
+export function hashStock(h: ContentHash, stock: StockBox): ContentHash {
+  h.number(stock.length).number(stock.width).number(stock.thickness)
+  return stock.shape === undefined ? h : h.string(stock.shape)
+}
+
+/** The base key: an uncut stock at a cell in a model's sweep frames. */
+export function baseKey(stock: StockBox, cell: number, frames: string): SnapshotKey {
   const h = new ContentHash().string('z-dexel').string(frames)
-  h.number(stock.length).number(stock.width).number(stock.thickness).number(cell)
+  hashStock(h, stock).number(cell)
   return snapshotKey(h.digest())
 }
 

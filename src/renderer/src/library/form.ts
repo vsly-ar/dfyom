@@ -24,7 +24,12 @@ import { LASER_MODULES, type LaserModuleId } from '../../../core/library/laser'
 import type { LaserDTO } from '../../../core/library/laser.dto'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'
 import { suggestedForm } from '../../../core/library/stock'
-import type { StockForm, StockValuesDTO } from '../../../core/library/stock.dto'
+import type {
+  StockBlockDTO,
+  StockForm,
+  StockShape,
+  StockValuesDTO,
+} from '../../../core/library/stock.dto'
 import type { WorkholdingType, WorkholdingValuesDTO } from '../../../core/library/workholding.dto'
 import { taperedGrooveWidth, taperHeights, Tool } from '../../../core/library/tool'
 import type { CuttingPresetDTO, ToolType } from '../../../core/library/tool.dto'
@@ -579,27 +584,46 @@ export function toolName(
 
 /** The form a stock is listed and named by: the picked one, else the suggested one (DF1531). */
 export const formOf = (
-  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material'> & {
-    readonly form?: StockForm | undefined
-  },
+  v: StockDraft | (Omit<StockBlockDTO, 'form'> & { readonly form?: StockForm | undefined }),
 ): StockForm =>
   v.form ??
-  suggestedForm(
-    [v.length, v.width, v.thickness].map((q) => quantityOf(q)?.canonical ?? 0),
-    v.material.class,
-  )
+  (v.shape === 'roundBar'
+    ? 'roundBar'
+    : suggestedForm(
+        [v.length, v.width, v.thickness].map((q) => quantityOf(q)?.canonical ?? 0),
+        v.material.class,
+      ))
+
+/** A stock's sizes as entered: "600 × 400 × 18", a round bar "Ø 50 × 300" (DF1532). */
+export const stockSizeText = (v: StockDraft): string =>
+  v.shape === 'roundBar'
+    ? libraryMessages.stock.barSize(v.diameter.source.trim(), v.length.source.trim())
+    : [v.length, v.width, v.thickness].map((q) => q.source.trim()).join(' × ')
+
+/** The draft with another shape: the bar's diameter is the block's thickness, and back (DF1532). */
+export function withShape(v: StockDraft, shape: StockShape): StockDraft {
+  if (v.shape === shape) return v
+  const { kind, name, length, material } = v
+  const common = {
+    kind,
+    name,
+    ...(v.notes === undefined ? {} : { notes: v.notes }),
+    length,
+    material,
+  }
+  return v.shape === 'roundBar'
+    ? { ...common, shape: 'block', width: v.diameter, thickness: v.diameter }
+    : { ...common, shape: 'roundBar', diameter: v.thickness, axis: 'x' }
+}
 
 /**
  * DF1530: names for a stock from its sizes and material, the automatic one first (as Design's
  * Stock dialog names a block, DF96: "Sheet good Birch plywood 600 × 400 × 18"), then without the
  * class, with its form (DF1531), then by thickness ("Birch plywood 18 mm"); none repeats one of `taken` (DF47).
  */
-export function stockNames(
-  v: Pick<StockDraft, 'length' | 'width' | 'thickness' | 'material' | 'form'>,
-  taken: readonly string[] = [],
-): string[] {
+export function stockNames(v: StockDraft, taken: readonly string[] = []): string[] {
   const { name: material, class: cls } = v.material
-  const size = [v.length, v.width, v.thickness].map((q) => q.source.trim()).join(' × ')
+  const size = stockSizeText(v)
   const m = libraryMessages.stock
   const plain = material.trim()
   const names = [
@@ -609,7 +633,9 @@ export function stockNames(
       : [
           `${plain} ${size}`,
           m.withForm(plain, m.forms[formOf(v)], size),
-          m.byThickness(plain, quantityText(v.thickness)),
+          v.shape === 'roundBar'
+            ? m.byDiameter(plain, quantityText(v.diameter))
+            : m.byThickness(plain, quantityText(v.thickness)),
         ]),
   ]
   return [...new Set(names)].map((n) => uniqueName(n.slice(0, 120), taken))

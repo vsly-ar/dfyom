@@ -22,10 +22,10 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c()
 })
 
-async function setup(dir?: string) {
+async function setup(dir?: string, more: Parameters<typeof testHost>[1] = {}) {
   const t = tempDir()
   cleanups.push(t.cleanup)
-  const host = await testHost(dir ?? t.dir, { files: nodeFiles })
+  const host = await testHost(dir ?? t.dir, { files: nodeFiles, ...more })
   cleanups.push(() => host.shutdown())
   const session = host.openSession({ kind: 'agent', id: 'stdio-1' })
   const call = async (name: string, args: object = {}) =>
@@ -337,6 +337,49 @@ describe('app host', () => {
     entries['manifest.json'] = strToU8(JSON.stringify({ ...manifest, schemaVersion: 2 }))
     entries['jobs/j1.json'] = strToU8('{}')
     const bytes = zipSync(entries)
+    await writeFile(file, bytes)
+    for (const args of [{ file }, { file, reset: true }]) {
+      const e = expectErrCode((await session.call('project.open', args)).result, 'persist.newer')
+      expect(isIncompatibleProject(e)).toBe(false)
+    }
+    expect(new Uint8Array(await readFile(file))).toEqual(bytes)
+  })
+
+  it('a round bar is saved and opens unchanged; an unknown shape is refused as newer and left alone (DF1532)', async () => {
+    const { session, call, dir } = await setup(undefined, { experimental: () => true })
+    const ids = await buildSmallPlan(call)
+    const stock = { shape: 'roundBar', length: '100', diameter: '50' }
+    await call('design.part.update', { partId: ids.partId, stock })
+    const file = join(dir, 'bar.dfyom')
+    await call('project.save', { target: file })
+    await call('project.close', { key: ids.key })
+    const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate')
+    const parts = async () =>
+      Object.entries(unzipSync(new Uint8Array(await readFile(file))))
+        .filter(([name]) => name !== 'manifest.json')
+        .map(([name, bytes]) => [name, strFromU8(bytes)])
+    const saved = await parts()
+    // on the part and in the plan's copy of the design
+    expect(JSON.stringify(saved).match(/roundBar/g)!.length).toBeGreaterThan(1)
+    const { key } = (await call('project.open', { file })) as { key: string }
+    const again = join(dir, 'again.dfyom')
+    await call('project.save', { target: again })
+    await call('project.close', { key })
+    const second = unzipSync(new Uint8Array(await readFile(again)))
+    for (const [name, text] of saved) expect(strFromU8(second[name!]!), name).toBe(text)
+
+    // a shape of a later version: refused, also with reset, the bytes as they were
+    const later = unzipSync(new Uint8Array(await readFile(file)))
+    const { createHash } = await import('node:crypto')
+    const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+    let manifest = strFromU8(later['manifest.json']!)
+    for (const [name, bytes] of Object.entries(later)) {
+      const changed = strToU8(strFromU8(bytes).replaceAll('roundBar', 'hexagons'))
+      manifest = manifest.replaceAll(sha(bytes), sha(changed))
+      later[name] = changed
+    }
+    later['manifest.json'] = strToU8(manifest)
+    const bytes = zipSync(later)
     await writeFile(file, bytes)
     for (const args of [{ file }, { file, reset: true }]) {
       const e = expectErrCode((await session.call('project.open', args)).result, 'persist.newer')

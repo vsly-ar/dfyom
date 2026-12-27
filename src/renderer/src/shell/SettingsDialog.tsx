@@ -213,6 +213,16 @@ export function SettingsDialog(): React.JSX.Element {
                     onCheckedChange={(allowLocalAgents) => update({ allowLocalAgents })}
                   />
                 </InspectorGroup>
+                {/* DF1532 (docs/conventions/ui.md#experimental) */}
+                <InspectorGroup title={m.groups.functions} className={styles['settingsGroup']}>
+                  <SwitchRow
+                    label={m.experimental}
+                    infoId={hint('experimental')}
+                    tip={tips.experimental}
+                    checked={settings.experimental}
+                    onCheckedChange={(experimental) => update({ experimental })}
+                  />
+                </InspectorGroup>
               </div>
             ),
           },

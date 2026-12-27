@@ -25,7 +25,7 @@ import { toolProfile, type ToolProfile } from '../toolpath/tool-profile'
 import { fromWcs } from '../toolpath/wcs'
 import { noSteps, type Steps } from '../workers/steps'
 import { addAirFeed, AIR_REMOVAL, airFeed, cuttingAir, NO_AIR_FEED } from './air-feed'
-import { ContentHash, toolpathContent } from './keys'
+import { ContentHash, hashStock, toolpathContent } from './keys'
 import { gridAt, gridState, type GridState, type MetricsKept, type Tally } from './kept-metrics'
 import type { SetupFrame, StockQuery } from './query'
 import { simulateStock, type SnapshotCache } from './simulate-stock'
@@ -234,7 +234,7 @@ export function stockMetrics(
   const { stock } = input.simulate
   const cell = input.simulate.cell ?? metricsCell(stock)
   const base = new ContentHash().string('metrics').number(cell)
-  base.number(stock.length).number(stock.width).number(stock.thickness)
+  hashStock(base, stock)
   const uncut = base.digest()
   /** Everything cut before, on any face, and the stamps: what a tilted setup starts from. */
   let truth = new ContentHash().string(uncut).string(JSON.stringify(input.stamps)).digest()

@@ -34,7 +34,7 @@ vi.mock('../../viewport/Scene', () => ({
 
 async function renderDesign(withPart = true, seed?: (d: Dispatcher) => Promise<unknown>) {
   const bridge: FakeBridge = createFakeBridge()
-  const d: Dispatcher = await designDispatcher()
+  const d: Dispatcher = await designDispatcher('Bracket', 'mm', { experimental: () => true })
   await seed?.(d)
   if (withPart) {
     const stock = await d.dispatch(
@@ -200,6 +200,37 @@ describe('design mode', () => {
     expect(screen.queryByRole('dialog', { name: 'Stock' })).not.toBeInTheDocument()
     await user.click(within(navigator()).getByRole('button', { name: 'Set up stock…' }))
     expect(await screen.findByRole('dialog', { name: 'Stock' })).toBeInTheDocument()
+  })
+
+  it('DF1532: a round bar is offered with Experimental on, and opens as one with it off', async () => {
+    const { user, d, shell } = await renderDesign(false)
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    const w = within(dialog)
+    expect(w.queryByRole('combobox', { name: 'Shape' })).toBeNull()
+    act(() => shell.settings.getState().update({ experimental: true }))
+    const pick = async (el: HTMLElement, name: string) => {
+      el.focus()
+      await user.keyboard('{Enter}')
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    await pick(w.getByRole('combobox', { name: 'Shape' }), 'Round bar')
+    for (const name of ['Width (Y)', 'Thickness (Z)', 'Flatness'])
+      expect(w.queryByRole('combobox', { name })).toBeNull()
+    await retype(user, w.getByRole('combobox', { name: 'Diameter' }), '50{Enter}')
+    await expectNoAxeViolations()
+    await user.click(w.getByRole('button', { name: 'Create part' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    const part = Object.values(d.doc.parts)[0]!
+    expect(d.doc.snapshots[part.stock]!.values).toMatchObject({
+      name: 'Sheet good Birch plywood Ø 50 × 100',
+      shape: 'roundBar',
+      diameter: { source: '50' },
+    })
+    act(() => shell.settings.getState().update({ experimental: false }))
+    await user.click(within(navigator()).getByRole('button', { name: /^Stock: Ø 50 × 100/ }))
+    const again = await screen.findByRole('dialog', { name: 'Stock' })
+    expect(within(again).getByRole('combobox', { name: 'Shape' })).toHaveTextContent('Round bar')
+    expect(within(again).getByRole('combobox', { name: 'Diameter' })).toHaveValue('50')
   })
 
   it('DF235: Tab goes through every field of the Stock dialog in order, Length to Width included', async () => {

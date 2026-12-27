@@ -29,6 +29,8 @@ export interface StockBox {
   readonly length: number
   readonly width: number
   readonly thickness: number
+  /** DF1532: the box holds a round bar along X (geometry/stock-shape.ts); absent: it is full. */
+  readonly shape?: 'roundBar'
 }
 
 /** A content key of a stock snapshot (SM-5); equal keys, equal material. */

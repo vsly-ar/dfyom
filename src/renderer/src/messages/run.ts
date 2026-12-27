@@ -508,6 +508,7 @@ export const runMessages = {
       unverified: 'Unverified',
       workOffset: 'Leftover offset',
       noPlan: 'No plan',
+      roundBar: 'Round bar',
       blocked: 'Blocked',
       ready: 'Ready',
     },
@@ -686,6 +687,10 @@ export const runMessages = {
     /** DF134: `Pn:D`: GRBL refuses to home or unlock while the safety door is open. */
     doorOpen: 'Close the safety door first.',
     noPlan: 'Choose a plan first.',
+    /** DF1532 (docs/architecture/library.md#shape-df1532). */
+    roundBar: 'A round bar cannot be run yet: it can be designed and simulated.',
+    roundBarEdges: 'A round bar has no edge or corner to find here.',
+    roundBarTop: 'The top of a round bar is curved: no map of it yet.',
     nothingToStop: 'Nothing to stop: the machine is not moving.',
     otherPlan: 'The connection emulates another plan’s machine. Disconnect to switch plans.',
     /** DF143: backed off a limit switch: steps may be lost. */

@@ -15,6 +15,7 @@
  *
  * Pure and headless: a loaded plan and the toolpaths in, plain data (structured-cloneable) out.
  */
+import { stockGeometry } from '../../library/stock'
 import { floorPlanOperationId } from '../passes/floor-tool'
 import type { Direction, StockSize } from '../../geometry/face'
 import type { Vec2 } from '../../geometry/model'
@@ -275,11 +276,7 @@ export function planSimInput(
   toolpathOf: (planOperationId: string) => CutToolpathEntry | undefined,
   opts: PlanSimOptions = {},
 ): PlanSimInput {
-  const stock: StockSize = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock: StockSize = stockGeometry(plan.stock)
   const machine = plan.machine.isSome() ? plan.machine.unwrap() : undefined
   // ── every unit in machining order ─────────────────────────────────────────────────────────
   const units: Unit[] = []

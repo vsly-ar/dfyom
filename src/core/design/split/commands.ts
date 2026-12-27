@@ -20,6 +20,7 @@ import { translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { DfmWarning, Vec2 } from '../../geometry/model'
 import type { SnapshotDTO } from '../../library/snapshot'
+import { stockBoxOf } from '../../library/stock.dto'
 import type { ProjectDoc, UnitSystem } from '../../project/document'
 import { Fields, invalid, load, PartArg, Src, withWarnings, Warnings } from '../commands'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
@@ -215,7 +216,8 @@ function storedCell(doc: ProjectDoc, piece: PartDTO): Cell[] {
   const values = doc.snapshots[piece.stock]?.values
   if (values?.kind !== 'stock' || piece.offset === undefined) return []
   const [x, y, z] = piece.offset.map((q) => -mmOf(q)) as [number, number, number]
-  const rect = { x0: x, x1: x + mmOf(values.length), y0: y, y1: y + mmOf(values.width) }
+  const [length, width, thickness] = stockBoxOf(values).map(mmOf) as [number, number, number]
+  const rect = { x0: x, x1: x + length, y0: y, y1: y + width }
   const region = rectRegion(rect)
   return [
     {
@@ -224,7 +226,7 @@ function storedCell(doc: ProjectDoc, piece: PartDTO): Cell[] {
       iy: 0,
       iz: 0,
       rect,
-      band: { zb: z - mmOf(values.thickness), zt: z },
+      band: { zb: z - thickness, zt: z },
       region,
       bounds: { min: [rect.x0, rect.y0], max: [rect.x1, rect.y1] },
     },

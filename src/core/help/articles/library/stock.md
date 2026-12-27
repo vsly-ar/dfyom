@@ -10,13 +10,17 @@ The stock is the blank the part is cut from. The Library keeps the blocks you bu
 
 Length (X), width (Y) and thickness (Z) of the block, as you measure it. Profiles and holes must lie inside it; facing covers its whole top. On a 3020-class bed stock is up to about 300 × 200 mm, unless it is cut in tiles.
 
+## Shape
+
+A **block**, or a **round bar** lying along X with its length and diameter. The round bar is offered while [[app-settings#experimental|Experimental]] is on: you can design a part in it and simulate the cut, but not export or run the plan yet. How to clamp a bar, find its zero and turn it over is not worked out yet.
+
 ## Thickness and tolerance
 
 The thickness is the facing amount and the depth of through cuts. Give it a tolerance when the material varies: plywood sold as 18 mm is often 17.5–18.3 mm, so 18 ±0.3. Plans then cut through cuts deep enough for the thickest sheet, and a probe of the real top sets Z0.
 
 ## Form
 
-What the piece is called: sheet, plate, flat bar, strip, block or offcut. DFYOM suggests one from the sizes and the material; pick another if you call it something else, for example **Offcut** for what is left of a plate. The form helps to find, group and name your stock. It cuts nothing differently, and projects do not keep it.
+What the piece is called: sheet, plate, flat bar, strip, block, round bar or offcut. DFYOM suggests one from the sizes and the material; pick another if you call it something else, for example **Offcut** for what is left of a plate. The form helps to find, group and name your stock. It cuts nothing differently, and projects do not keep it.
 
 ## Flatness
 

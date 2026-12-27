@@ -8,7 +8,7 @@
 import type { Library } from '../../library/library'
 import type { MaterialClass } from '../../library/item'
 import { Stock } from '../../library/stock'
-import type { StockValuesDTO } from '../../library/stock.dto'
+import type { StockBlockDTO } from '../../library/stock.dto'
 import type { PieceBlankDTO } from '../part.dto'
 
 /** Lengths within this (mm) fit. */
@@ -23,7 +23,7 @@ export interface StockOption {
   readonly name: string
   readonly size: Size3
   readonly material: { readonly name: string; readonly class: MaterialClass }
-  readonly values: StockValuesDTO
+  readonly values: StockBlockDTO
 }
 
 /** Every readable block stock of the library (none without a library). */
@@ -41,7 +41,7 @@ export function libraryStockOptions(library: Library | undefined): StockOption[]
               i.values.thickness.canonical,
             ] as const,
             material: { name: i.values.material.name, class: i.values.material.class },
-            values: i.values.toDTO(),
+            values: i.values.toDTO() as StockBlockDTO,
           },
         ]
       : [],
@@ -169,7 +169,7 @@ export function resolveBlank(
 }
 
 /** The library stock's values as a blank's, its length and width swapped when turned. */
-export function blankValues(stock: StockOption, rotation: 0 | 90): StockValuesDTO {
+export function blankValues(stock: StockOption, rotation: 0 | 90): StockBlockDTO {
   const v = stock.values
   return rotation === 90 ? { ...v, length: v.width, width: v.length } : v
 }

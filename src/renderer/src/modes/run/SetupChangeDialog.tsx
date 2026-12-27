@@ -49,7 +49,15 @@ import { BeamZeroRow } from './LaserAim'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { GoToButton } from './GoToButton'
 import { JogPad, useJogControls } from './JogPad'
-import { activeJob, formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
+import {
+  planOnBar,
+  activeJob,
+  formatLength,
+  hhmm,
+  runGates,
+  spotText,
+  topPlace,
+} from './machine-state'
 import { useRunPlan } from './run-plan'
 import {
   cutPassMarks,
@@ -120,7 +128,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // SO5: the axes zeroed since the prompt opened, and a scratch done meanwhile
   const zeroSince = useRun((s) => s.zeroSinceChange)
   const scratched = useRun((s) => s.scratched)
-  const gates = runGates(status, { planChosen: true })
+  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
   const zeroed = (['x', 'y', 'z'] as const).every((x) => zeroSince.includes(x))
   const scratchGate = gates.start ?? (zeroed ? null : m.scratch.info.why)
   const { reasons: scratchReasons, reasonId: scratchReasonId } = useReasons([scratchGate])

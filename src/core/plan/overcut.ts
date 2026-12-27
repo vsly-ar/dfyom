@@ -6,6 +6,7 @@
  *
  * Headless.
  */
+import { stockGeometry } from '../library/stock'
 import { AppError } from '../../shared/errors/app-error'
 import type { Services } from '../commands/context'
 import { sizeGive, wallGive } from '../design/cut-size'
@@ -203,11 +204,7 @@ export function overcutInput(
   before: { readonly setups: readonly SimulateSetup[]; readonly stamps: readonly AsCutStamp[] },
 ): OvercutInput {
   return {
-    stock: {
-      length: plan.stock.length.canonical,
-      width: plan.stock.width.canonical,
-      thickness: plan.stock.thickness.canonical,
-    },
+    stock: stockGeometry(plan.stock),
     setup: simulatedSetup(
       setup,
       program.map(({ tool, toolpath }) => ({ tool, toolpath })),

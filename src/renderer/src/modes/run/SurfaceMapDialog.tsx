@@ -37,7 +37,7 @@ import {
   SegmentedControl,
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
-import { formatLength, isConnected } from './machine-state'
+import { planOnBar, formatLength, isConnected } from './machine-state'
 import { machineProbe, runSetup, setupPlacement, setupStock } from './plan-info'
 import { ProbeInput, useProbeCheck } from './ProbeInput'
 import { guardActive, moveGuard, wcoOf } from './run-guard'
@@ -274,21 +274,23 @@ function SurfaceMapOpen({
       ? m.bed.noMachine
       : !bedMode && plan === undefined
         ? m.noPlan
-        : !connected
-          ? runMessages.why.notConnected
-          : bedMode && !status.homed
-            ? m.bed.homeFirst
-            : status.spindle > 0
-              ? m.spindleOn
-              : status.state !== 'Idle' && !busy
-                ? m.idleFirst
-                : inputError !== null
-                  ? inputError
-                  : order.length < 2
-                    ? m.allSkipped
-                    : !probeOk
-                      ? runMessages.why.probeCheck
-                      : null
+        : !bedMode && planOnBar(doc, planId)
+          ? runMessages.why.roundBarTop
+          : !connected
+            ? runMessages.why.notConnected
+            : bedMode && !status.homed
+              ? m.bed.homeFirst
+              : status.spindle > 0
+                ? m.spindleOn
+                : status.state !== 'Idle' && !busy
+                  ? m.idleFirst
+                  : inputError !== null
+                    ? inputError
+                    : order.length < 2
+                      ? m.allSkipped
+                      : !probeOk
+                        ? runMessages.why.probeCheck
+                        : null
 
   const pointJob = async (args: object): Promise<{ z: number } | 'stopped' | AppErrorData> => {
     const r = await bridge.call('run.machine.surfacePoint', args)

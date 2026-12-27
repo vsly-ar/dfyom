@@ -60,7 +60,7 @@ import { partIndexOf } from './merged-ids'
 import { stockCornerPoint, stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import { withTabHolds } from '../geometry/tab-scrap'
-import type { Stock } from '../library/stock'
+import { stockGeometry as stockGeometryOf, type Stock } from '../library/stock'
 import type { Region2dPort } from '../geometry/2d/port'
 import {
   flatDepth,
@@ -247,11 +247,7 @@ export function toGeometryInput(
     references.map((r) => r.surface),
   )
   if (dependants.isErr()) return Err(dependants.unwrapErr().withContext('toGeometryInput'))
-  const stockGeometry = {
-    length: stock.length.canonical,
-    width: stock.width.canonical,
-    thickness: stock.thickness.canonical,
-  }
+  const stockGeometry = stockGeometryOf(stock)
   // DF1285: where tabs hold, before anything reads their centres
   const held = withTabHolds(operations, stockGeometry, port, { partOf: partIndexOf })
   for (const [i, op] of part.operations.entries()) {

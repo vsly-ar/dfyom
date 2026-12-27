@@ -44,7 +44,7 @@ import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../..
 import { useLibraryItems } from '../plan/usePlan'
 import { parseGoToField, wcoOf } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
-import { formatFeed, formatLength, goToGate } from './machine-state'
+import { planOnBar, formatFeed, formatLength, goToGate } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { machineProbe, planRunInfo, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { ProbeInput, useProbeCheck } from './ProbeInput'
@@ -252,7 +252,9 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
   const safeZOf = (s: RunStatus) =>
     goToSafeZ({ wcoZ: wcoOf(s)[2], zeroLevel: s.zeroLevel, clearance, envelope: s.envelope })
   const from: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
-  const gate = goToGate(status, { noJob: true })
+  const gate = planOnBar(doc, planId)
+    ? runMessages.why.roundBarEdges
+    : goToGate(status, { noJob: true })
 
   // ── Pointer ────────────────────────────────────────────────────────────────────────────────
   const problem =

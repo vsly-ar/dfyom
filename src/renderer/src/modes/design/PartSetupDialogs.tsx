@@ -9,6 +9,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { FLATNESS_UNKNOWN } from '../../../../core/library/stock.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
+import { stockSizeText } from '../../library/form'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
@@ -71,7 +72,7 @@ export function stockReadout(part: DesignPart): string | undefined {
   // PF2: a framed part's size ("· Part 120 × 80"); none when the part is its whole stock
   const frame = frameRect(part.loaded?.part.frame, st)
   return m.readout(
-    s.summary(st.length.source, st.width.source, st.thickness.source),
+    stockSizeText(st.toDTO()),
     st.material.name,
     frame === undefined ? undefined : frameSizeText(frame, part.units),
   )
@@ -292,6 +293,7 @@ function stockEdit(part: DesignPart): StockEdit {
     length: st.length,
     width: st.width,
     thickness: st.thickness,
+    shape: st.shape,
     material: { name: st.material.name, class: st.material.class },
     flatness: st.flatness.mapOr<StockEdit['flatness']>(FLATNESS_UNKNOWN, (f) => f),
     ...(libraryItemId === undefined ? {} : { libraryItemId }),
@@ -326,7 +328,7 @@ function StockFacts({
         {st !== undefined ? (
           <>
             <dt>{m.size}</dt>
-            <dd>{s.summary(st.length.source, st.width.source, st.thickness.source)}</dd>
+            <dd>{stockSizeText(st.toDTO())}</dd>
             <dt>{m.material}</dt>
             <dd>{m.materialValue(st.material.name, s.classes[st.material.class])}</dd>
           </>

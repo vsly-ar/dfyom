@@ -7,6 +7,7 @@
  * travel findings while connected and homed). A query: moves nothing; the start stays `run.quickCut.start`
  * in the UI (Q50). Doc: docs/plans/proposal-scratch-outline.md#agent-api
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Services } from '../commands/context'
@@ -75,6 +76,8 @@ export function checkScratchOutline(
   args: Args,
   services: Services,
 ): AppResult<z.output<typeof Result>> {
+  const shape = refuseStockShape(doc, args.planId, WHERE)
+  if (shape.isErr()) return Err(shape.unwrapErr())
   const loaded = loadPlan(machinedDoc(doc, args.planId, services), args.planId, WHERE)
   if (loaded.isErr()) return Err(loaded.unwrapErr())
   const plan = loaded.unwrap()

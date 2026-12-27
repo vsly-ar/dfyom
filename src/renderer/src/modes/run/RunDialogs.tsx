@@ -7,6 +7,7 @@
 // its jogs with (the incoming tool, Q189) and, until Z is set, the Z note (Q190).
 // Doc: docs/conventions/ui.md#confirmations, #run-mode-safety-ui,
 // docs/modes/run-workholding.md#recovery-and-the-tool-change-dialog
+import { onUnsupportedStock } from '../../../../core/plan/stock-gate'
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
 import { sanitizeComment } from '../../../../core/post/grbl/format'
@@ -383,7 +384,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     info.operations.length > 0 &&
     info.cut.size === info.operations.length
   const machineGate =
-    runGates(status, { planChosen: plan !== undefined }).start ??
+    runGates(status, {
+      planChosen: plan !== undefined,
+      roundBar: stored !== undefined && onUnsupportedStock(stored),
+    }).start ??
     laserGate(status) ??
     realGate ??
     (allCut ? m.allCutGate(info.setup.name) : null)

@@ -134,6 +134,8 @@ export interface StockSize {
   readonly length: number
   readonly width: number
   readonly thickness: number
+  /** DF1532: the box holds a round bar along X (geometry/stock-shape.ts); absent: it is full. */
+  readonly shape?: 'roundBar'
 }
 
 /** The direction whose normal is `vec` (an axis unit vector). */

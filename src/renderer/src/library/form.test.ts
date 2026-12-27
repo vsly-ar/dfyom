@@ -6,7 +6,11 @@ import { describe, expect, it } from 'vitest'
 import { presetHolderDTO } from '../../../core/library/holder'
 import { valuesFromDTO, type ItemValuesDTO } from '../../../core/library/library-item'
 import { MachineValuesDtoSchema } from '../../../core/library/machine.dto'
-import { StockValuesDtoSchema } from '../../../core/library/stock.dto'
+import {
+  StockInputDtoSchema,
+  stockFromInput,
+  type StockInputDTO,
+} from '../../../core/library/stock.dto'
 import {
   ToolApiValuesDtoSchema,
   toolFromApi,
@@ -47,7 +51,7 @@ import { chipLoad } from './PresetTable'
 const SCHEMAS = {
   tool: ToolApiValuesDtoSchema.omit({ kind: true }),
   machine: MachineValuesDtoSchema.omit({ kind: true }),
-  stock: StockValuesDtoSchema.omit({ kind: true }),
+  stock: StockInputDtoSchema,
 }
 
 /** As `library.<kind>.add` reads its input: shape, quantity strings in `units`, the model. */
@@ -55,11 +59,13 @@ const valid = (kind: keyof typeof SCHEMAS, input: { values: object; units: UnitS
   const schema = SCHEMAS[kind]
   const parsed = valuesInputSchema(schema).parse(input.values)
   const r = valuesFromInput(schema, parsed, input.units, ['values']).andThen((v) =>
-    valuesFromDTO(
-      kind === 'tool'
-        ? toolFromApi({ ...(v as object), kind } as ToolApiValuesDTO)
-        : ({ ...(v as object), kind } as ItemValuesDTO),
-    ),
+    kind === 'stock'
+      ? stockFromInput(v as StockInputDTO).andThen(valuesFromDTO)
+      : valuesFromDTO(
+          kind === 'tool'
+            ? toolFromApi({ ...(v as object), kind } as ToolApiValuesDTO)
+            : ({ ...(v as object), kind } as ItemValuesDTO),
+        ),
   )
   if (r.isErr()) throw new Error(JSON.stringify(r.unwrapErr().issues))
   return r.unwrap()

@@ -35,7 +35,7 @@ import { Button, Dialog, Field, FieldInput, Icon, LabelInfo, SegmentedControl } 
 import { follow } from './CheckAlignmentDialog'
 import { currentStep, parseGoToField, wcoOf } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
-import { formatFeed, formatLength, isConnected, runGates } from './machine-state'
+import { planOnBar, formatFeed, formatLength, isConnected, runGates } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { guardActive, moveGuard } from './run-guard'
 import { setupClearance, setupLargestToolDiameter } from './plan-info'
@@ -59,11 +59,11 @@ type Shape = 'hull' | 'rect'
  * Why the trace cannot start now, or null: connected, homed (machine moves), Idle without a run
  * job, the position verified, no spindle reported on, a work zero set.
  */
-export function traceGate(s: RunStatus): string | null {
+export function traceGate(s: RunStatus, roundBar = false): string | null {
   if (!isConnected(s)) return runMessages.why.notConnected
   if (!s.homed) return runMessages.goTo.unknown
   return (
-    runGates(s, { planChosen: true }).start ??
+    runGates(s, { planChosen: true, roundBar }).start ??
     (s.spindle > 0
       ? runMessages.goTo.spindleOn
       : s.workZeroSet !== true && s.workZero.every((v) => v === 0)
@@ -189,7 +189,10 @@ export function useTraceOutline(doc: ProjectDoc | undefined): {
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string | undefined>(undefined)
   const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
-  const gate = plan === undefined && !fileReady ? m.noProgram : traceGate(status)
+  const gate =
+    plan === undefined && !fileReady
+      ? m.noProgram
+      : traceGate(status, !fileReady && planOnBar(doc, planId))
   // a refusal is about the last press: forgotten when the program or the gate changes
   const key = `${planId ?? ''}|${setupId ?? ''}|${fileReady}|${gate ?? ''}`
   const [refusedKey, setRefusedKey] = useState(key)

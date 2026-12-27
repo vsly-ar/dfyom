@@ -37,6 +37,7 @@ import { createGcodeFiles } from '../persistence/gcode-file'
 import { createSourceFiles } from '../persistence/source-files'
 import { createFontCatalog } from '../fonts'
 import { loadHostRegion2d } from '../region2d/node'
+import { loadSettings } from '../settings/store'
 import { createScriptSandbox } from '../script/node'
 import { createNodeWorkerPool } from '../workers/node'
 
@@ -139,6 +140,8 @@ export async function startHeadless(o: HeadlessOptions): AsyncAppResult<Headless
     forward,
     proc: 'worker',
   })
+  // DF1532: the app's setting of this data folder, as it was at the start
+  const { experimental } = await loadSettings(o.dataDir, log)
   const host = await createAppHost({
     appData: o.dataDir,
     appVersion: APP_VERSION,
@@ -154,6 +157,7 @@ export async function startHeadless(o: HeadlessOptions): AsyncAppResult<Headless
     region2d: region2d.unwrap().port,
     sandbox: createScriptSandbox({ entryPath: o.entries.script }),
     toolsOnDemand: true,
+    experimental: () => experimental,
   })
   if (host.isErr()) {
     workers.terminate()

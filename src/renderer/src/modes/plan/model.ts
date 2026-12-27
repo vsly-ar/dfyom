@@ -4,6 +4,7 @@
 // setups (v0.2 task F6): the window's setup, its WCS corner and frame, same-direction moves.
 // Commands do the checking; this only builds what the UI shows and sends.
 // Doc: docs/modes/plan-v0.1.md#commands-and-queries-v01, docs/conventions/ui.md#plan-mode-task-37
+import { stockGeometry } from '../../../../core/library/stock'
 import { isOvercut } from '../../../../core/plan/checks'
 import type { FeedsLevel } from '../../../../core/library/machine.dto'
 import { disabledState, unitOfOperation } from '../../../../core/design/disabled'
@@ -384,9 +385,7 @@ export function currentSetup(
 /** The plan's stock copy as sizes in mm, or undefined when the plan does not load. */
 export function planStockSize(doc: ProjectDoc, plan: PlanDTO): StockSize | undefined {
   const s = planPart(doc, plan).loaded?.stock
-  return s === undefined
-    ? undefined
-    : { length: s.length.canonical, width: s.width.canonical, thickness: s.thickness.canonical }
+  return s === undefined ? undefined : stockGeometry(s)
 }
 
 /**
@@ -795,6 +794,8 @@ export interface PlanStale {
     readonly state: 'changed' | 'planOnly'
     readonly plan: readonly number[]
     readonly design: readonly number[]
+    /** DF1532: the plan's and the part's shape, unless both are blocks. */
+    readonly shapes?: readonly string[]
   } | null
   readonly rebuildBlocked: string | null
   readonly operations: readonly {

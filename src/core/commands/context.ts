@@ -100,6 +100,11 @@ export interface Services {
    * docs/architecture/grbl.md#a-program-is-made-once-alpha-pf3); absent = every export makes its own.
    */
   readonly programs?: KeptPrograms
+  /**
+   * The Experimental setting (docs/conventions/ui.md#experimental): whether commands may make what
+   * is not finished; absent = off. Only the user sets it.
+   */
+  readonly experimental?: () => boolean
   /** The shared library (docs/architecture/library.md#storage); absent = library commands fail. */
   readonly library?: Library
   /** Persistence of the open project (docs/architecture/persistence.md); absent in tests. */

@@ -1,9 +1,11 @@
 /**
- * Stock: the material a part is cut from. v0.1 has one shape, the rectangular block.
- * Doc: docs/architecture/library.md#stock
+ * Stock: the material a part is cut from: a rectangular block, or a round bar lying flat (DF1532).
+ * `length`, `width` and `thickness` are the bounding box of every shape; `stockGeometry` adds the
+ * shape. Doc: docs/architecture/library.md#stock
  */
 import { construct, invariants } from '../../shared/model'
 import { None, Some, type AppResult, type Option } from '../../shared/result'
+import type { StockGeometry } from '../geometry/model'
 import type { Quantity } from '../quantity/quantity'
 import {
   checkNameAndNotes,
@@ -18,8 +20,10 @@ import {
 } from './item'
 import {
   FLATNESS_UNKNOWN,
+  FORMS_OF,
   type StockFlatness,
   type StockForm,
+  type StockShape,
   type StockValuesDTO,
 } from './stock.dto'
 
@@ -31,9 +35,10 @@ export interface StockMaterial {
 export interface StockProps {
   readonly name: string
   readonly notes: Option<string>
-  readonly shape: 'block'
+  readonly shape: StockShape
   /** The form picked for it; none: the suggested one (DF1531). */
   readonly form: Option<StockForm>
+  /** The bounding box; a round bar's width and thickness are both its diameter. */
   readonly length: Quantity
   readonly width: Quantity
   readonly thickness: Quantity
@@ -65,6 +70,17 @@ export function rawOff(stock: Pick<StockProps, 'flatness'>): RawOff | undefined 
   })
 }
 
+/** A stock's box and shape in mm, as the geometry and the simulated cut take it (DF1532). */
+export const stockGeometry = (
+  s: Pick<StockProps, 'length' | 'width' | 'thickness' | 'shape'>,
+): StockGeometry => ({
+  length: s.length.canonical,
+  width: s.width.canonical,
+  thickness: s.thickness.canonical,
+  // (a block says nothing, so what is keyed by its geometry keeps its keys)
+  ...(s.shape === 'roundBar' ? { shape: 'roundBar' } : {}),
+})
+
 /** Wood and sheet good are sold as strips, not as flat bar. */
 const STRIP_CLASSES: readonly MaterialClass[] = ['softwood', 'hardwood', 'sheetGood']
 
@@ -85,7 +101,7 @@ export class Stock implements StockProps {
   private constructor(
     readonly name: string,
     readonly notes: Option<string>,
-    readonly shape: 'block',
+    readonly shape: StockShape,
     readonly form: Option<StockForm>,
     readonly length: Quantity,
     readonly width: Quantity,
@@ -96,9 +112,22 @@ export class Stock implements StockProps {
     invariants('Stock', (c) => {
       checkNameAndNotes(c, name, notes)
       checkPositive(c, ['length'], length, 'length')
-      checkPositive(c, ['width'], width, 'length')
-      checkPositive(c, ['thickness'], thickness, 'length')
+      if (shape === 'block') {
+        checkPositive(c, ['width'], width, 'length')
+        checkPositive(c, ['thickness'], thickness, 'length')
+      } else checkPositive(c, ['diameter'], thickness, 'length')
       checkText(c, ['material', 'name'], material.name, 1, NAME_MAX)
+      const f = form.mapOr<StockForm | null>(null, (v) => v)
+      c.check(
+        f === null || (FORMS_OF[shape] as readonly StockForm[]).includes(f),
+        ['form'],
+        'notForShape',
+        `a ${shape} is not called ${f}`,
+      )
+      if (shape === 'roundBar') {
+        c.check(width.canonical === thickness.canonical, ['diameter'], 'round', 'must be one')
+        c.check(flatness.isNone(), ['flatness'], 'notForShape', 'a round bar has no flat faces')
+      }
     })
     Object.freeze(material)
     Object.freeze(this)
@@ -124,21 +153,26 @@ export class Stock implements StockProps {
 
   /** Load shape-checked values (`parseWith(StockValuesDtoSchema, …)` first). */
   static fromDTO(dto: StockValuesDTO): AppResult<Stock> {
-    return collectFields({
-      length: quantityFromDTO(dto.length, 'length'),
-      width: quantityFromDTO(dto.width, 'width'),
-      thickness: quantityFromDTO(dto.thickness, 'thickness'),
-    }).andThen((q) =>
+    const box =
+      dto.shape === 'roundBar'
+        ? collectFields({
+            length: quantityFromDTO(dto.length, 'length'),
+            diameter: quantityFromDTO(dto.diameter, 'diameter'),
+          }).map(({ length, diameter }) => ({ length, width: diameter, thickness: diameter }))
+        : collectFields({
+            length: quantityFromDTO(dto.length, 'length'),
+            width: quantityFromDTO(dto.width, 'width'),
+            thickness: quantityFromDTO(dto.thickness, 'thickness'),
+          })
+    const flatness = dto.shape === 'roundBar' ? undefined : dto.flatness
+    return box.andThen((q) =>
       Stock.create({
         name: dto.name,
         notes: toOption(dto.notes),
         shape: dto.shape,
         form: toOption(dto.form),
         material: dto.material,
-        flatness:
-          dto.flatness === undefined || dto.flatness === FLATNESS_UNKNOWN
-            ? None
-            : Some(dto.flatness),
+        flatness: flatness === undefined || flatness === FLATNESS_UNKNOWN ? None : Some(flatness),
         ...q,
       }),
     )
@@ -157,8 +191,9 @@ export class Stock implements StockProps {
       shape: this.shape,
       ...optionalField('form', this.form),
       length: this.length.toDTO(),
-      width: this.width.toDTO(),
-      thickness: this.thickness.toDTO(),
+      ...(this.shape === 'roundBar'
+        ? { diameter: this.thickness.toDTO(), axis: 'x' }
+        : { width: this.width.toDTO(), thickness: this.thickness.toDTO() }),
       ...optionalField('flatness', this.flatness),
       material: { name: this.material.name, class: this.material.class },
     } as StockValuesDTO

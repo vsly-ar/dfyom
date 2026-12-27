@@ -291,7 +291,7 @@ describe('AppShell', () => {
         .getAllByRole('tab')
         .map((t) => t.textContent),
     ).toEqual(['General', 'Design', 'Run', 'Hotkeys'])
-    expect(groups()).toEqual(['Appearance', 'Agents'])
+    expect(groups()).toEqual(['Appearance', 'Agents', 'Functions'])
     expect(
       within(within(dialog).getByRole('region', { name: 'Appearance' })).getByRole('switch', {
         name: 'Reduce motion',
@@ -379,6 +379,7 @@ describe('AppShell', () => {
         holdSpindleStop: false,
         probeToneMuted: false,
         advancedUser: false,
+        experimental: false,
         storedWorkZeroUnhomed: false,
         limitBackOff: 3,
         jogFeed: {},

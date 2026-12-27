@@ -21,7 +21,7 @@ import {
   WarningList,
 } from '../../ui'
 import { NameField } from '../design/NameField'
-import { blankText } from '../../messages/shape'
+import { blankText, stockText } from '../../messages/shape'
 import { useShowInDesign, withShow } from '../design-plan-link'
 import { DeviationPanel } from './DeviationPanel'
 import { PlanMetricsGroup } from './Metrics'
@@ -113,7 +113,7 @@ export function PlanSummary({
         ) : null}
         {blank !== undefined || stock === undefined ? null : (
           <p className={styles['muted']}>
-            {t.stock(blankText([stock.length, stock.width, stock.thickness], units))}
+            {t.stock(stockText([stock.length, stock.width, stock.thickness], units, stock.shape))}
           </p>
         )}
         {blank === undefined ? null : (

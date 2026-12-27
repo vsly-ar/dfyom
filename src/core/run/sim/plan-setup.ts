@@ -8,6 +8,7 @@
  *
  * Pure: a loaded plan in, plain data out. Headless.
  */
+import { stockGeometry } from '../../library/stock'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Machine } from '../../library/machine'
 import { setupAlignment, setupZero } from '../../plan/alignment'
@@ -215,11 +216,7 @@ export function simulationSetupOf(
     simulationLayoutOf(plan, machine, setup, port) ??
     (setup.plane === undefined ? undefined : rawLayoutOf(plan, machine, setup, port))
   if (layout === undefined) return undefined
-  const stock = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock = stockGeometry(plan.stock)
   // SM7: the plan, so the compare finds the design the stock is cut to
   return { ...layout, stock, cell: simulationCell(stock), planId: plan.dto.id }
 }
@@ -254,11 +251,7 @@ export function tiltedRunOf(
   const resolved = setupFrameOf(setup, plan, setupZero(plan, setup, opts.port))
   const turn = resolved.tiltTurn
   if (!resolved.tilted || turn === undefined) return undefined
-  const stock = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock = stockGeometry(plan.stock)
   const frame = resolved.wcs
   const up = DIRECTION[resolved.direction].n
   const rad = Math.PI / 180
@@ -302,11 +295,7 @@ export function tiltedLayoutOf(
   const run = tiltedRunOf(plan, machine, setup, port === undefined ? {} : { port })
   if (run === undefined || run.tools.length > 255) return undefined
   const { lay, fixture } = run.pose
-  const stock = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock = stockGeometry(plan.stock)
   return {
     setupId: setup.id,
     pose: { lay, ...(fixture === undefined ? {} : { fixture }) },

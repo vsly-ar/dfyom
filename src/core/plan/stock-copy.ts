@@ -8,6 +8,7 @@
  * stock is measured from there: an update of the copy alone is not the design's change, a new
  * stock in the design always is.
  */
+import type { StockShape } from '../library/stock.dto'
 import type { Issue } from '../../shared/errors/app-error'
 import { Snapshot, type SnapshotDTO } from '../library/snapshot'
 import { Stock } from '../library/stock'
@@ -50,6 +51,8 @@ export interface StockDifference {
   readonly state: 'changed' | 'planOnly'
   readonly plan: readonly [number, number, number]
   readonly design: readonly [number, number, number]
+  /** DF1532: the plan's and the design's shape, unless both are blocks. */
+  readonly shapes?: readonly [StockShape, StockShape]
 }
 
 /** undefined when the plan cuts the part's stock (or the part is gone). */
@@ -65,6 +68,7 @@ export function stockDifference(plan: PlanDTO, doc: ProjectDoc): StockDifference
     state: partStockChanged(plan, doc) ? 'changed' : 'planOnly',
     plan: sizeOf(a),
     design: sizeOf(b),
+    ...(a.shape === 'block' && b.shape === 'block' ? {} : { shapes: [a.shape, b.shape] as const }),
   }
 }
 

@@ -8,6 +8,7 @@
  * `plan.toolpath.generate` (job) and `plan.toolpath.get` come with tasks 2.9/2.10 on the seam in
  * inputs.ts.
  */
+import { stockShapeFindings } from './stock-gate'
 import { finishOf, finishToolCopy } from './passes/finish'
 import type { Draft } from 'immer'
 import { z } from 'zod'
@@ -3408,6 +3409,10 @@ const staleList = defineQuery({
           ),
         plan: z.array(z.number()).describe('Length, width, thickness (mm) the plan cuts'),
         design: z.array(z.number()).describe("The part's"),
+        shapes: z
+          .array(z.string())
+          .exactOptional()
+          .describe("The plan's and the part's shape, unless both are blocks"),
       })
       .nullable()
       .describe("How the plan's stock differs from its part's; null = the same"),
@@ -3797,6 +3802,7 @@ export const warningList = defineQuery({
         rule: 'partFits',
         params: fieldsParam(stale.rebuildBlockedFields),
       })
+    findings.push(...stockShapeFindings(dto.unwrap()))
     findings.push(...stockChangedFindings(dto.unwrap(), stored, ctx.services.region2d))
     const runs = loaded.isOk() ? planZReferences(loaded.unwrap(), ctx.services.region2d) : []
     const places = new Map(

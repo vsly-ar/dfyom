@@ -110,6 +110,14 @@ import {
 } from '../stock/air-trim'
 import { OperationGeometrySchema, RegionSchema } from '../geometry/schemas'
 
+/** A stock's box and, for a bar, its shape (DF1532). */
+const StockBoxSchema = z.object({
+  length: z.number().positive(),
+  width: z.number().positive(),
+  thickness: z.number().positive(),
+  shape: z.literal('roundBar').exactOptional(),
+})
+
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
 const operationCache = new OperationCache()
 
@@ -618,11 +626,7 @@ export const referenceCompare: WorkerTask<CompareInput, CompareRaw> = {
     matrix: z.array(z.number()).length(16),
     part: z.object({ positions: FLOAT32, indices: UINT32, triangleSurface: UINT32 }),
     threshold: z.number().positive(),
-    stock: z.object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      thickness: z.number().positive(),
-    }),
+    stock: StockBoxSchema,
     directions: z.array(z.enum(DIRECTIONS)),
     waste: WasteLoopsSchema.optional(),
   }),
@@ -715,11 +719,7 @@ const V3 = z.tuple([z.number(), z.number(), z.number()]).readonly()
 
 /** A plan's toolpaths per setup as the simulated cut and the stock model take them. */
 const SimulateInputSchema = z.object({
-  stock: z.object({
-    length: z.number().positive(),
-    width: z.number().positive(),
-    thickness: z.number().positive(),
-  }),
+  stock: StockBoxSchema,
   cell: z.number().min(SIMULATE_CELL_MIN).optional(),
   setups: z.array(
     z.object({
@@ -924,11 +924,7 @@ export const toolpathSeedTask: WorkerTask<ToolpathSeedTaskInput, GeneratorReques
   lane: 'toolpath',
   input: z.object({
     request: GeneratorRequestSchema,
-    stock: z.object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      thickness: z.number().positive(),
-    }),
+    stock: StockBoxSchema,
     direction: z.enum(DIRECTIONS),
     plan: SimulateInputSchema.exactOptional(),
     runs: SimulateInputSchema.exactOptional(),
@@ -1009,11 +1005,7 @@ export const referenceHeightmapTask: WorkerTask<ReferenceHeightmapInput, Referen
   lane: 'geometry',
   input: StlReadSchema.extend({
     matrix: z.array(z.number()).length(16),
-    stock: z.object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      thickness: z.number().positive(),
-    }),
+    stock: StockBoxSchema,
     directions: z.array(z.enum(DIRECTIONS)),
     cell: z.number().min(SIMULATE_CELL_MIN),
   }),

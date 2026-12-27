@@ -66,7 +66,12 @@ const Rotation: z.ZodType<WcsRotation> = z.union([
 const Zero: z.ZodType<WorkZero> = z.union([Vec2Schema, Vec3Schema])
 
 const Stock = exactSchema<StockSize>()(
-  z.strictObject({ length: z.number(), width: z.number(), thickness: z.number() }),
+  z.strictObject({
+    length: z.number(),
+    width: z.number(),
+    thickness: z.number(),
+    shape: z.literal('roundBar').exactOptional(),
+  }),
 )
 const Frame = exactSchema<Placement>()(
   z.strictObject({ origin: Vec3Schema, u: Vec3Schema, v: Vec3Schema, n: Vec3Schema }),

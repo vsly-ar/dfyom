@@ -6,6 +6,7 @@
  * following. Window commands, not agent tools: they need eyes on the beam.
  * Doc: docs/modes/run-laser-calibration.md
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, Some, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { JobContext, Services } from '../commands/context'
@@ -258,6 +259,8 @@ function stockProblems(
   },
 ): AppResult<z.output<typeof Problem>[]> {
   const { reach, laser, spec, status, where } = at
+  const shape = refuseStockShape(doc, place.planId, where)
+  if (shape.isErr()) return shape
   if (spec.test === 'offset' || spec.test === 'fire') return Ok([])
   if (status.workZero.every((v) => v === 0))
     return Ok([

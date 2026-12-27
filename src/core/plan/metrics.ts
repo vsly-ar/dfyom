@@ -18,7 +18,8 @@ import type { Services } from '../commands/context'
 import type { StockSize } from '../geometry/face'
 import type { Vec2 } from '../geometry/model'
 import type { ProjectDoc } from '../project/document'
-import { ContentHash } from '../stock/keys'
+import { stockGeometry } from '../library/stock'
+import { ContentHash, hashStock } from '../stock/keys'
 import {
   metricsCell,
   metricsToolpathKey,
@@ -68,11 +69,7 @@ export function metricsTruthInput(
     readonly stamps?: StockMetricsInput['stamps']
   } = {},
 ): MetricsTruthInput {
-  const stock: StockSize = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock: StockSize = stockGeometry(plan.stock)
   const machine = plan.machine.isSome() ? plan.machine.unwrap() : undefined
   const isCut = cutTest(plan.dto.design.part)
   const cell = metricsCell(stock)
@@ -80,7 +77,7 @@ export function metricsTruthInput(
   const measure: (string | null)[] = []
   const missing: string[] = []
   const h = new ContentHash().string('sm11').number(cell)
-  h.number(stock.length).number(stock.width).number(stock.thickness)
+  hashStock(h, stock)
   let outdated = false
   for (const setup of plan.setups) {
     const ops = new Map(setup.operations.map((o) => [o.id, o]))
@@ -329,11 +326,7 @@ export function assembleMetrics(
   outdated: boolean,
 ): PlanMetrics {
   const isCut = cutTest(plan.dto.design.part)
-  const stock = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock = stockGeometry(plan.stock)
   const ready = truth.state === 'ready' ? truth.value : undefined
   const truthOf = new Map((ready?.operations ?? []).map((o) => [o.planOperationId, o]))
   const operations: OperationMetrics[] = []

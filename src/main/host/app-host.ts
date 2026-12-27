@@ -137,6 +137,8 @@ export interface AppHostOptions {
    * absent: not. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
    */
   readonly trustSetup?: () => boolean
+  /** The Experimental setting, read at every call (`Services.experimental`); absent: off. */
+  readonly experimental?: () => boolean
   /** Defaults: storage under `appData`, library under `<appData>/library`. */
   readonly storage?: ProjectStorage
   readonly library?: Library
@@ -368,7 +370,12 @@ class Host implements AppHost {
     this.app = createDispatcher({
       registry: registries.app,
       doc: newProjectDoc({ name: 'app', unitSystem: 'mm' }),
-      services: { workers: o.workers, library, host: this },
+      services: {
+        workers: o.workers,
+        library,
+        host: this,
+        ...(o.experimental === undefined ? {} : { experimental: o.experimental }),
+      },
       ...this.common(),
     })
     // Manual machine control without a project (hardening DF80): the instance's one connection
@@ -699,6 +706,7 @@ class Host implements AppHost {
         this.o.workers.run(planOvercutTask, input, { signal, progress: () => undefined }),
       ),
       library: this.library,
+      ...(this.o.experimental === undefined ? {} : { experimental: this.o.experimental }),
       project: session,
       ...(this.o.machine === undefined ? {} : { machine: this.o.machine }),
       ...(this.o.exportFiles === undefined ? {} : { exportFiles: this.o.exportFiles }),

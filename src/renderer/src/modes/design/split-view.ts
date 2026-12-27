@@ -2,6 +2,7 @@
 // split editor's args (the whole split from the stored sources, one field changed), the pieces'
 // blanks and the preview's rectangles. Pure. Doc: docs/conventions/ui.md#split-part-split-parts-4a,
 // docs/modes/split-parts.md#ui-summary-design
+import { stockBoxOf } from '../../../../core/library/stock.dto'
 import { holds } from '../../../../core/design/split/blanks'
 import { outlineMarginSource } from '../../../../core/design/outline-margin'
 import { isShapeLine, type PartDTO, type SplitDTO } from '../../../../core/design/part.dto'
@@ -176,7 +177,7 @@ export function pieceViews(doc: ProjectDoc, sourceId: string): PieceView[] {
     const snap = doc.snapshots[p.stock]
     if (snap?.values.kind !== 'stock' || p.offset === undefined) return []
     const v = snap.values
-    const blank = [mm(v.length), mm(v.width), mm(v.thickness)] as const
+    const blank = stockBoxOf(v).map(mm) as [number, number, number]
     const [ox, oy, oz] = p.offset.map(mm) as [number, number, number]
     const from = p.blank
     const choice = from?.choice

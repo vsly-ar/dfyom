@@ -1625,6 +1625,7 @@ export const designMessages = {
       length: libraryStockTips.length,
       width: libraryStockTips.width,
       thickness: libraryStockTips.thickness,
+      diameter: libraryStockTips.diameter,
       materialName: libraryStockTips.materialName,
       materialClass: libraryStockTips.materialClass,
     } satisfies Record<string, HelpTip>,

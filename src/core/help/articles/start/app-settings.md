@@ -4,7 +4,7 @@ section: Getting started
 aliases: preferences, settings dialog
 ---
 
-Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`. The dialog has the tabs **General** (appearance and agents), **Design**, **Run**, **Hotkeys** and, while a project is open, **Project**. The app's version is at the bottom of the dialog.
+Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`. The dialog has the tabs **General** (appearance, agents and experimental functions), **Design**, **Run**, **Hotkeys** and, while a project is open, **Project**. The app's version is at the bottom of the dialog.
 
 ## Settings that cannot be read
 
@@ -119,3 +119,9 @@ With a wireless keyboard, use short presses: if its link drops while you hold a 
 ## Agents
 
 **Allow local agents to connect** lets AI agents on this computer work in DFYOM through the same commands as you; their changes appear in place and can be undone. Off, none can connect, and turning it off disconnects those that are.
+
+## Functions
+
+### Experimental
+
+Off by default. On, DFYOM also offers what is not finished: now a round bar as the shape of a [[stock]]. Projects made with it still open when it is off.

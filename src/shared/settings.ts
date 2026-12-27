@@ -287,6 +287,11 @@ const fields = {
    */
   advancedUser: z.boolean(),
   /**
+   * DF1532: "Experimental" (off by default): offers what is not finished, now a round bar as a
+   * stock (docs/conventions/ui.md#experimental). Files that hold it open either way.
+   */
+  experimental: z.boolean(),
+  /**
    * Hardening DF177 (DF173 Q1): "Use the controller's work zero before homing" (off by default):
    * Go to may use the work zero GRBL kept from an earlier session before the machine is homed,
    * in the work frame, with a warning that it counts from the power-up point
@@ -427,6 +432,7 @@ export const AppSettingsSchema = z.object({
   skipHomeConfirm: fields.skipHomeConfirm.default([]),
   autoReconnect: fields.autoReconnect.default(true),
   advancedUser: fields.advancedUser.default(false),
+  experimental: fields.experimental.default(false),
   storedWorkZeroUnhomed: fields.storedWorkZeroUnhomed.default(false),
   holdSpindleStop: fields.holdSpindleStop.default(false),
   probeToneMuted: fields.probeToneMuted.default(false),
@@ -577,6 +583,7 @@ export function mergeSettings(
     skipHomeConfirm: patch.skipHomeConfirm ?? current.skipHomeConfirm,
     autoReconnect: patch.autoReconnect ?? current.autoReconnect,
     advancedUser: patch.advancedUser ?? current.advancedUser,
+    experimental: patch.experimental ?? current.experimental,
     storedWorkZeroUnhomed: patch.storedWorkZeroUnhomed ?? current.storedWorkZeroUnhomed,
     holdSpindleStop: patch.holdSpindleStop ?? current.holdSpindleStop,
     probeToneMuted: patch.probeToneMuted ?? current.probeToneMuted,

@@ -85,7 +85,7 @@ import { parseGoToField } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
 import { useMoveGuard } from './MoveGuardFinding'
 import { traceGate } from './OutlineTraceDialog'
-import { formatLength, isConnected, runGates, withMinus } from './machine-state'
+import { planOnBar, formatLength, isConnected, runGates, withMinus } from './machine-state'
 import { holdsCopy } from '../../../../core/run/spindle-tool'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { cuttingMachine, suggestFeeds } from './cutting-feeds'
@@ -673,7 +673,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const traceEnded = tracing || tracedKey === traceKey ? trace : undefined
 
   // ── Gates ───────────────────────────────────────────────────────────────────────────────────
-  const gates = runGates(status, { planChosen: true })
+  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
   const current = checked?.key === key ? checked.value : undefined
   const badText = [gapText, depthText, diaText, ...sizeTexts].some(
     (t) => t.trim() !== '' && parseGoToField(t, units) === undefined,
@@ -716,7 +716,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       ? null
       : done === undefined
         ? (refused ?? (tool === undefined ? m.why.noTool : m.why.invalid))
-        : (traceGate(status) ??
+        : (traceGate(status, planOnBar(doc, planId)) ??
           (planned?.isErr() === true
             ? sentence(planned.unwrapErr().message)
             : traceGuard.finding !== undefined

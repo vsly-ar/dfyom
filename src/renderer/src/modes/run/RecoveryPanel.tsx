@@ -45,6 +45,7 @@ import {
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { useJogControls, useMachineJog } from './JogPad'
 import {
+  planOnBar,
   formatFeed,
   formatLength,
   goToOpenGate,
@@ -941,7 +942,8 @@ function ChooseStep({
   // RE6: a program without one of the run's operations has other lines
   const changed = now !== undefined && (now.changed || now.notCut !== undefined)
   const gate =
-    runGates(status, { planChosen: true }).start ?? (haveProgram ? null : m.choose.noProgramHint)
+    runGates(status, { planChosen: true, roundBar: planOnBar(doc, last.planId) }).start ??
+    (haveProgram ? null : m.choose.noProgramHint)
   const disabled = gate !== null || pending.includes('run.job.start')
   const c = m.choose
   const s = i.suggestion

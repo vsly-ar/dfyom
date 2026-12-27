@@ -2,6 +2,8 @@
 // right now (and why not), DRO formatting. Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run-v0.1.md#status. They take the settled status (DF906), so the type says that no
 // gate depends on the position or another live value.
+import type { ProjectDoc } from '../../../../core/project/document'
+import { onUnsupportedStock } from '../../../../core/plan/stock-gate'
 import type { UnitSystem } from '../../../../core/project/document'
 import { limitSwitches } from '../../../../core/run/grbl/status'
 import { homeFromPressed } from '../../../../core/run/back-off'
@@ -185,10 +187,15 @@ export interface RunGates {
  * What the controls may do now. Mirrors the host's rules (docs/modes/run-v0.1.md#commands-and-
  * queries): the host still refuses with `run.state`, these only explain it before the click.
  */
-export function runGates(s: SettledStatus, opts: { planChosen: boolean }): RunGates {
+export function runGates(
+  s: SettledStatus,
+  opts: { planChosen: boolean; roundBar?: boolean },
+): RunGates {
+  // DF1532: nothing of a plan on a round bar runs, whatever the machine's state
+  const bar = opts.roundBar === true ? m.why.roundBar : null
   if (!isConnected(s)) {
     const no = m.why.notConnected
-    return { home: no, unlock: no, jog: no, workZero: no, start: no, disconnect: no }
+    return { home: no, unlock: no, jog: no, workZero: no, start: bar ?? no, disconnect: no }
   }
   const job = activeJob(s)
   const st = s.state
@@ -234,6 +241,7 @@ export function runGates(s: SettledStatus, opts: { planChosen: boolean }): RunGa
       (job && !atToolChange ? m.why.running : alarm ? m.why.homeFirst : idle ? offset : m.why.busy),
     start:
       critical ??
+      bar ??
       (job
         ? m.why.running
         : alarm || !s.homed
@@ -246,6 +254,12 @@ export function runGates(s: SettledStatus, opts: { planChosen: boolean }): RunGa
               : (offset ?? (opts.planChosen ? null : m.why.noPlan))),
     disconnect: job ? m.why.running : null,
   }
+}
+
+/** DF1532: whether the plan lies on a stock Run does nothing with yet (a round bar). */
+export const planOnBar = (doc: ProjectDoc | undefined, planId: string | undefined): boolean => {
+  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  return plan !== undefined && onUnsupportedStock(plan)
 }
 
 /** Hardening DF228 RL4: the reason chip's tone (StatusChip). */
@@ -268,6 +282,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.unverified, r.unverified, 'warning'],
     [m.why.workOffset, r.workOffset, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],
+    [m.why.roundBar, r.roundBar, 'neutral'],
     [m.goTo.spindleOn, r.spindle, 'warning'],
     // DF1230: the Laser tab's
     [m.preflight.laserMode, m.laserTab.laserMode, 'warning'],

@@ -1,15 +1,17 @@
 // The stock form of the Library window's editor (library.md#stock): name (suggested from the sizes and material, DF1530), the block's length,
-// width and thickness, the material name and class, notes (a closed accordion, DF110). The stock
+// width and thickness or the bar's diameter, the material name and class, notes (a closed accordion, DF110). The stock
 // setup in design mode keeps its own short form.
 // Docs: docs/conventions/ui-library-window.md#layout, docs/conventions/inspector-layout.md
 import { MATERIAL_CLASSES } from '../../../core/library/item'
 import { FLATNESS_UNKNOWN } from '../../../core/library/stock.dto'
+import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select } from '../ui'
-import { formOf, stockNames, type StockDraft } from './form'
+import { formOf, stockNames, withShape, type StockDraft } from './form'
 import { FormField } from './FormField'
 import { FlatnessField } from './FlatnessField'
-import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
+import { ShapeField } from './ShapeField'
+import { NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 
 const m = libraryMessages.stock
 const g = libraryMessages.window.groups
@@ -21,6 +23,7 @@ export const STOCK_FIELDS: readonly string[] = [
   'length',
   'width',
   'thickness',
+  'diameter',
   'flatness',
   'material.name',
   'material.class',
@@ -43,20 +46,21 @@ export function StockFields({
   takenNames?: readonly string[]
   onNameTyped?: () => void
 }): React.JSX.Element {
-  const set = (patch: Partial<StockDraft>) => onChange({ ...values, ...patch })
+  const set = (patch: object) => onChange({ ...values, ...patch } as StockDraft)
   const size = (
-    field: 'length' | 'width' | 'thickness',
+    field: 'length' | 'width' | 'thickness' | 'diameter',
+    value: QuantityDTO,
     icon: 'stock-length' | 'stock-width' | 'stock-thickness',
   ) => (
     <QuantityField
       field={field}
       label={m[field]}
       kind="length"
-      value={values[field]}
+      value={value}
       units={units}
       icon={icon}
       messages={messages}
-      stepKind={field === 'thickness' ? 'depth' : 'xy'}
+      stepKind={field === 'thickness' || field === 'diameter' ? 'depth' : 'xy'}
       info={m.tips[field]}
       onChange={(v) => {
         if (v !== undefined) set({ [field]: v })
@@ -64,6 +68,7 @@ export function StockFields({
     />
   )
   const names = stockNames(values, takenNames)
+  const { form: _form, ...plain } = values
   return (
     <>
       <NameField
@@ -76,32 +81,36 @@ export function StockFields({
         }}
       />
       <InspectorGroup title={g.size}>
-        <FixedField
-          label={m.shape}
-          value={libraryMessages.window.shapes[values.shape]}
-          info={m.tips.shape}
+        <ShapeField
+          value={values.shape}
+          messages={messages('shape')}
+          onChange={(shape) => onChange(withShape(values, shape))}
         />
         <FormField
+          shape={values.shape}
           value={values.form}
-          suggested={formOf({ ...values, form: undefined })}
+          suggested={formOf(plain)}
           messages={messages('form')}
-          onChange={(form) => {
-            const { form: _, ...rest } = values
-            onChange(form === undefined ? rest : { ...rest, form })
-          }}
+          onChange={(form) => onChange(form === undefined ? plain : { ...plain, form })}
         />
-        {size('length', 'stock-length')}
-        {size('width', 'stock-width')}
-        {size('thickness', 'stock-thickness')}
-        <FlatnessField
-          value={values.flatness ?? FLATNESS_UNKNOWN}
-          units={units}
-          messages={messages('flatness')}
-          onChange={(f) => {
-            const { flatness: _, ...rest } = values
-            onChange(f === FLATNESS_UNKNOWN ? rest : { ...rest, flatness: f })
-          }}
-        />
+        {size('length', values.length, 'stock-length')}
+        {values.shape === 'roundBar' ? (
+          size('diameter', values.diameter, 'stock-thickness')
+        ) : (
+          <>
+            {size('width', values.width, 'stock-width')}
+            {size('thickness', values.thickness, 'stock-thickness')}
+            <FlatnessField
+              value={values.flatness ?? FLATNESS_UNKNOWN}
+              units={units}
+              messages={messages('flatness')}
+              onChange={(f) => {
+                const { flatness: _, ...rest } = values
+                onChange(f === FLATNESS_UNKNOWN ? rest : { ...rest, flatness: f })
+              }}
+            />
+          </>
+        )}
       </InspectorGroup>
       <InspectorGroup title={g.material}>
         <Field

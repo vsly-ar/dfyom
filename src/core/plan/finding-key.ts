@@ -115,9 +115,9 @@ export function findingCause(w: Keyed): string {
   return places.length === 0 ? baseKey(w) : `${baseKey(w)}|${places.join('.')}`
 }
 
-/** Whether a finding can be dismissed: no error, and never that the stock is another one (SF3). */
+/** Whether a finding can be dismissed: no error, and never what the stock is (SF3). */
 export const dismissible = (w: Pick<PlanWarning, 'code' | 'severity'>): boolean =>
-  w.severity !== 'error' && w.code !== 'plan.stockChanged'
+  w.severity !== 'error' && w.code !== 'plan.stockChanged' && w.code !== 'plan.stockShape'
 
 /** A stored key's base and places. */
 function parts(key: string): { base: string; places: string[] } {

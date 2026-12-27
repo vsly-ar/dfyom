@@ -32,7 +32,7 @@ import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../..
 import { useLibraryItems } from '../plan/usePlan'
 import { parseGoToField } from './GoToDialog'
 import { JogPad, useJogControls } from './JogPad'
-import { activeJob, formatLength, runGates } from './machine-state'
+import { planOnBar, activeJob, formatLength, runGates } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { machineProbe, setupPlacement, setupStock } from './plan-info'
 import { ProbeInput, useProbeCheck } from './ProbeInput'
@@ -181,7 +181,9 @@ function XyZeroOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   })
 
   const gates = runGates(status, { planChosen: plan !== undefined })
+  // DF1532: the edges and corners of its box are in the air
   const gate =
+    (planOnBar(doc, planId) ? runMessages.why.roundBarEdges : null) ??
     gates.workZero ??
     (activeJob(status) !== undefined ? m.gate.running : status.spindle > 0 ? m.gate.spindle : null)
   const probeWhy =

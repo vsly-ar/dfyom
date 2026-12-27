@@ -40,7 +40,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
-import { blankText } from '../../messages/shape'
+import { stockText } from '../../messages/shape'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { libraryMessages } from '../../messages/library'
 import {
@@ -383,7 +383,10 @@ function StaleNotices({
   const sizes =
     stock === null
       ? undefined
-      : ([blankText(stock.plan, units), blankText(stock.design, units)] as const)
+      : ([
+          stockText(stock.plan, units, stock.shapes?.[0]),
+          stockText(stock.design, units, stock.shapes?.[1]),
+        ] as const)
   if (!waits && !design && stock === null && stale.rebuildBlocked === null && copies.length === 0)
     return null
   const canRebuild = allows(plan, 'plan.rebuild')

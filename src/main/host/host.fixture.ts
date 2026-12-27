@@ -39,6 +39,7 @@ export async function testHost(
     files?: FileSource
     fonts?: FontCatalog
     region2d?: Region2dPort
+    experimental?: () => boolean
   } = {},
 ): Promise<AppHost> {
   const instanceId = o.instanceId ?? `test-instance-${process.pid}-${++instances}`
@@ -64,6 +65,7 @@ export async function testHost(
       ...(o.fonts === undefined ? {} : { fonts: o.fonts }),
       ...(o.region2d === undefined ? {} : { region2d: o.region2d }),
       ...(o.machine === undefined ? {} : { machine: o.machine }),
+      ...(o.experimental === undefined ? {} : { experimental: o.experimental }),
       // code mode's sandbox (bundled by the Vitest global setup)
       ...(scriptEntry === undefined
         ? {}

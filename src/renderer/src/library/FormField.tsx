@@ -1,6 +1,6 @@
 // The stock's Form (DF1531): what the piece is called, the suggested one of its sizes first.
 // Doc: docs/architecture/library.md#form-df1531
-import { STOCK_FORMS, type StockForm } from '../../../core/library/stock.dto'
+import { FORMS_OF, type StockForm, type StockShape } from '../../../core/library/stock.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, Select, type FieldMessage } from '../ui'
 
@@ -10,11 +10,13 @@ const m = libraryMessages.stock
 const SUGGESTED = 'suggested'
 
 export function FormField({
+  shape,
   value,
   suggested,
   messages = [],
   onChange,
 }: {
+  shape: StockShape
   value: StockForm | undefined
   suggested: StockForm
   messages?: FieldMessage[]
@@ -25,7 +27,7 @@ export function FormField({
       <Select<StockForm | typeof SUGGESTED>
         options={[
           { value: SUGGESTED, label: m.suggestedForm(m.forms[suggested]) },
-          ...STOCK_FORMS.map((f) => ({ value: f, label: m.forms[f] })),
+          ...FORMS_OF[shape].map((f) => ({ value: f, label: m.forms[f] })),
         ]}
         value={value ?? SUGGESTED}
         onValueChange={(f) => onChange(f === SUGGESTED ? undefined : f)}

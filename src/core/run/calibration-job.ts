@@ -8,6 +8,7 @@
  * connection reserved) and refuses on any problem or finding. UI commands, not agent tools (Q229).
  * Doc: docs/modes/run-calibration.md
  */
+import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, type AsyncAppResult } from '../../shared/result'
 import type { JobContext, Services } from '../commands/context'
@@ -170,6 +171,8 @@ async function build(
   workZero: readonly [number, number, number] | undefined,
   signal: AbortSignal = neverAborted,
 ): AsyncAppResult<Built> {
+  const shape = refuseStockShape(stored, args.planId, where)
+  if (shape.isErr()) return shape
   const machined = await awaitMachinedDoc(stored, args.planId, services, signal)
   if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
   const doc = machined.unwrap()

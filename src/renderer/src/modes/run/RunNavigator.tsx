@@ -58,6 +58,7 @@ import { useHotkey, useHotkeyMarks } from '../../shell/app-hotkeys'
 import { planLabel } from '../plan/model'
 import { useLibraryItems } from '../plan/usePlan'
 import {
+  planOnBar,
   actionText,
   actionTitle,
   activeJob,
@@ -476,7 +477,10 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   useEffect(() => {
     if (closed && connectTo === 'serial' && ports === undefined) void store.getState().scanPorts()
   }, [closed, connectTo, ports, store])
-  const gates = runGates(status, { planChosen: chosen !== undefined && !manual })
+  const gates = runGates(status, {
+    planChosen: chosen !== undefined && !manual,
+    roundBar: !manual && planOnBar(doc, chosen),
+  })
   const liveScale = connected ? status.connection.timeScale : timeScale
   // the open connection's target decides, else the choice
   const serial = connected ? status.connection.target === 'serial' : connectTo === 'serial'

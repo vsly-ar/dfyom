@@ -9,6 +9,7 @@
 // docs/modes/workholding-library.md#library-window-tab
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { LibraryTabKind } from '../../../core/library/item'
+import { stockBoxOf } from '../../../core/library/stock.dto'
 import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import { TOOL_TYPES, type ToolType } from '../../../core/library/tool.dto'
 import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/workholding.dto'
@@ -54,11 +55,14 @@ interface Column {
 }
 
 /** `600 × 400 × 12 mm`: a unit all sizes share is written once, so the thickness is not cut off. */
-export function sizeOf(quantities: readonly QuantityDTO[]): string {
+export function sizeOf(quantities: readonly QuantityDTO[], before = ''): string {
   const texts = quantities.map((q) => quantityText(q))
   const unit = /[^\d]*$/.exec(texts[0] ?? '')?.[0] ?? ''
   const shared = unit.trim() !== '' && texts.every((t) => /[^\d]*$/.exec(t)?.[0] === unit)
-  return shared ? texts.map((t) => t.slice(0, -unit.length)).join(' × ') + unit : texts.join(' × ')
+  const text = shared
+    ? texts.map((t) => t.slice(0, -unit.length)).join(' × ') + unit
+    : texts.join(' × ')
+  return before + text
 }
 
 const num = (q: QuantityDTO | undefined): number =>
@@ -168,8 +172,14 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
       key: 'size',
       label: w.columns.size,
       numeric: true,
-      text: (i) => (i.kind === 'stock' ? sizeOf([i.length, i.width, i.thickness]) : ''),
-      sort: (i) => (i.kind === 'stock' ? num(i.length) * num(i.width) * num(i.thickness) : 0),
+      text: (i) =>
+        i.kind === 'stock'
+          ? sizeOf(
+              i.shape === 'roundBar' ? [i.diameter, i.length] : [i.length, i.width, i.thickness],
+              i.shape === 'roundBar' ? 'Ø ' : '',
+            )
+          : '',
+      sort: (i) => (i.kind === 'stock' ? stockBoxOf(i).reduce((v, q) => v * num(q), 1) : 0),
     },
     {
       key: 'material',

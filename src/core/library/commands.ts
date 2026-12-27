@@ -35,7 +35,8 @@ import {
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { parseSettingsText } from '../run/grbl/settings'
 import { PassPresetValuesDtoSchema } from './cutting-preset.dto'
-import { StockValuesDtoSchema } from './stock.dto'
+import { refuseUnlessExperimental } from './experimental'
+import { StockInputDtoSchema, stockFromInput, stockWith, type StockInputDTO } from './stock.dto'
 import {
   itemToApi,
   ToolApiValuesDtoSchema,
@@ -75,7 +76,7 @@ const loadError = (e: ItemLoadError): z.output<typeof LoadErrorSchema> => ({
 
 /** Stored values without `kind` (the command name says it). */
 const VALUES = {
-  stock: StockValuesDtoSchema.omit({ kind: true }),
+  stock: StockInputDtoSchema,
   tool: ToolApiValuesDtoSchema.omit({ kind: true }),
   machine: MachineValuesDtoSchema.omit({ kind: true }),
   workholding: WorkholdingValuesDtoSchema.omit({ kind: true }),
@@ -89,7 +90,7 @@ const LIBRARY_UNITS = z.enum(UnitSystemSchema.options)
 const UNITS_ARG = LIBRARY_UNITS.default('mm')
 
 const ITEM_RESULTS = {
-  stock: StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  stock: stockWith(ItemMetaDtoSchema.shape),
   tool: ToolApiValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   // DF231: results carry the controller's `$$` snapshot (output only: no tools/list cost)
   machine: MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
@@ -217,6 +218,10 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
    */
   const modelValues = (values: object, units: UnitSystem) =>
     valuesFromInput(VALUES[kind], values, units, ['values']).andThen((v) => {
+      if (kind === 'stock')
+        return stockFromInput(v as StockInputDTO)
+          .andThen(valuesFromDTO)
+          .mapErr((e) => e.prefixIssues('values'))
       let dto = toValuesDTO(v as object)
       if (dto.kind === 'tool') {
         const followed = followRecommended(dto, units)
@@ -288,6 +293,8 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
               })
             : snapshotValues(doc, kind, args.fromSnapshot)
       if (values.isErr()) return Err(values.unwrapErr().withContext(where))
+      const allowed = refuseUnlessExperimental(ctx.services, values.unwrap(), undefined, where)
+      if (allowed.isErr()) return Err(allowed.unwrapErr())
       const item = await lib.unwrap().add(values.unwrap(), {
         // ids are lowercase file names: a cutting preset's are `preset-<uuid>` (PW12)
         id: ctx.ids.next(kind === 'cuttingPreset' ? 'preset' : kind),
@@ -322,6 +329,14 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       if (lib.isErr()) return lib
       const values = modelValues(args.values, args.units)
       if (values.isErr()) return Err(values.unwrapErr().withContext(where))
+      const was = kind === 'stock' ? lib.unwrap().lookup('stock', args.id) : undefined
+      const allowed = refuseUnlessExperimental(
+        ctx.services,
+        values.unwrap(),
+        was?.state === 'found' ? was.item.values : undefined,
+        where,
+      )
+      if (allowed.isErr()) return Err(allowed.unwrapErr())
       const item = await lib
         .unwrap()
         .update(args.id, args.revision, values.unwrap(), now(ctx.clock.now()))

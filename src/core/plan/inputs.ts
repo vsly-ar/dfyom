@@ -434,7 +434,8 @@ export interface InstanceInput {
  * (docs/architecture/library.md#flatness-df1132).
  */
 function withoutFlatness(s: SnapshotDTO): SnapshotDTO {
-  if (s.kind !== 'stock' || s.values.flatness === undefined) return s
+  if (s.kind !== 'stock' || s.values.shape !== 'block') return s
+  if (s.values.flatness === undefined) return s
   const { flatness: _, ...values } = s.values
   return { ...s, values }
 }

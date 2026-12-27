@@ -17,7 +17,7 @@ import type { AppErrorData } from '../../../shared/errors/app-error'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
-import { blankText, lengthText } from './shape'
+import { lengthText, stockText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
@@ -2831,11 +2831,13 @@ export function findingText(
       if (w.rule !== 'noBase' || typeof depth !== 'number') return sentence(message)
       return `Add a spoilboard to ${String(p['setup'])}: ${String(p['aid'])} goes ${lengthText(depth, units)} into the table.`
     }
+    case 'plan.stockShape':
+      return 'A round bar can be designed and simulated, but not yet exported or run.'
     case 'plan.stockChanged': {
       // DF702: both sizes in project units, and the way out for the plan's status
       const n = (k: string) => Number(p[k])
       const size = (of: string) =>
-        blankText([n(`${of}Length`), n(`${of}Width`), n(`${of}Thickness`)], units)
+        stockText([n(`${of}Length`), n(`${of}Width`), n(`${of}Thickness`)], units, p[`${of}Shape`])
       const status = p['status'] as PlanStatus
       return planMessages.stale.stockHint(size('plan'), size('design'), status, str('blocked'))
     }
@@ -3627,6 +3629,7 @@ export const FINDING_TITLES: Readonly<
   'plan.libraryBlocked': { default: 'Library update blocked' },
   'plan.rebuildBlocked': { default: 'Rebuild blocked' },
   'plan.stockChanged': { default: 'Stock changed' },
+  'plan.stockShape': { default: 'Round bar: no gCode yet' },
   'plan.partFailed': { default: 'Part can’t be evaluated' },
   'plan.broken': { default: 'Plan does not load' },
   'plan.trap': { default: 'Checks did not run' },

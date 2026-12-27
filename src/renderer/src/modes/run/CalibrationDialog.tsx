@@ -37,7 +37,7 @@ import {
 } from '../../ui'
 import { LaserPowerLine } from './LaserHead'
 import { useMachineJog } from './JogPad'
-import { isConnected, runGates } from './machine-state'
+import { planOnBar, isConnected, runGates } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
@@ -199,7 +199,7 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
 
   const connected = isConnected(status)
   const serial = connected && status.connection.target === 'serial'
-  const gates = runGates(status, { planChosen: true })
+  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
   const tool = checked?.tools.find((t) => t.id === checked.toolId)
   const why =
     key === undefined

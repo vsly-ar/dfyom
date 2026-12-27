@@ -108,6 +108,12 @@ describe('runGates', () => {
     expect(alarm.start).toBe('Home the machine first.')
     expect(runGates(open(), { planChosen: false }).start).toBe('Choose a plan first.')
     expect(runGates(open(), { planChosen: true })).toMatchObject({ start: null, jog: null })
+    // DF1532: a plan on a round bar never starts; the machine is free for the rest
+    expect(runGates(open(), { planChosen: true, roundBar: true })).toMatchObject({
+      start: 'A round bar cannot be run yet: it can be designed and simulated.',
+      jog: null,
+      workZero: null,
+    })
   })
 
   it('allows jog and work zero during a tool change only', () => {

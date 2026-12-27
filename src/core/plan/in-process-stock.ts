@@ -8,6 +8,7 @@
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */
 import { localStock, type Direction, type StockSize } from '../geometry/face'
+import { stockGeometry } from '../library/stock'
 import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { StockGeometry, Vec2 } from '../geometry/model'
@@ -93,11 +94,7 @@ export function inProcessStockInput(
   const done = new Set(upTo < 0 ? [] : order.slice(0, upTo + 1))
   const isCut = (op: Parameters<typeof cutBefore>[0] & { readonly id: string }) =>
     done.has(op.id) || cutBefore(op)
-  const stock: StockSize = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock: StockSize = stockGeometry(plan.stock)
   const setups: SimulateSetup[] = []
   const operations: string[] = []
   const missing: string[] = []
@@ -153,7 +150,15 @@ export function inProcessStockInput(
     recut: [...new Set(stamps.map((st) => st.unit))],
     sides: sideFamilies(setups, stock),
     outdated,
-    key: [plan.dto.id, stock.length, stock.width, stock.thickness, cell, ...keys].join('|'),
+    key: [
+      plan.dto.id,
+      stock.length,
+      stock.width,
+      stock.thickness,
+      ...(stock.shape === undefined ? [] : [stock.shape]),
+      cell,
+      ...keys,
+    ].join('|'),
   }
 }
 
@@ -196,11 +201,7 @@ export function asCutStamps(
   sides = false,
 ): AsCutClaim[] {
   if (port === undefined || recutUnits(plan.dto.design.part).size === 0) return []
-  const stock: StockGeometry = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const stock: StockGeometry = stockGeometry(plan.stock)
   const out: AsCutClaim[] = []
   for (const { geometry: g, unit } of asCutRemovals(plan, port)) {
     const direction = g.direction ?? '+z'

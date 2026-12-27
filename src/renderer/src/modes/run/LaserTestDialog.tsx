@@ -41,7 +41,7 @@ import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { canonical, short } from './LaserFire'
 import { LaserSafetyList, useLaserSafety } from './LaserHead'
-import { activeJob, formatStep, isConnected, runGates, toMm } from './machine-state'
+import { planOnBar, activeJob, formatStep, isConnected, runGates, toMm } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
 import {
   NO_PLAN,
@@ -266,7 +266,7 @@ function LaserTestOpen({
     [current],
   )
   const safety = useLaserSafety(check, shown)
-  const gates = runGates(status, { planChosen: true })
+  const gates = runGates(status, { planChosen: true, roundBar: planOnBar(doc, planId) })
   const why =
     machineWhy ??
     (invalid

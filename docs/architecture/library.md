@@ -18,18 +18,18 @@ The library holds the user's **stock**, **tools**, **machines** and **workholdin
 
 ## Stock
 
-v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so round bar, tube and sheet can be added later.
+`shape` says which solid the stock is: a rectangular **block**, or a **round bar** lying along X ([Shape](#shape-df1532)); the sizes stored depend on it.
 
-| Field            | Kind / type          | v0.1 | Invariants  | Why                                                                                                                        |
-| ---------------- | -------------------- | ---- | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `shape`          | `'block'`            | yes  | –           | Selects the stock solid in `part = stock − …` ([geometry.md](geometry.md#principle-geometry-comes-from-material-removal)). |
-| `length` (X)     | length               | yes  | > 0         | Stock solid; facing region; profile and drilling must lie inside.                                                          |
-| `width` (Y)      | length               | yes  | > 0         | As above.                                                                                                                  |
-| `thickness` (Z)  | length               | yes  | > 0         | Facing amount, through-cut depth for profile and drilling. Its tolerance is the real stock variation.                      |
-| `form`           | `StockForm` enum     | no   | –           | What the piece is called: finding, grouping, names ([Form](#form-df1531)).                                                 |
-| `flatness`       | `StockFlatness` enum | no   | –           | How flat its raw top and bottom are, mm ([Flatness](#flatness-df1132)).                                                    |
-| `material.name`  | string               | yes  | 1–120 chars | Shown to the user ("6061-T6", "birch plywood").                                                                            |
-| `material.class` | `MaterialClass` enum | yes  | –           | Key for feeds-and-speeds presets and DFM hints. Users cannot add classes.                                                  |
+| Field            | Kind / type             | v0.1 | Invariants  | Why                                                                                                                        |
+| ---------------- | ----------------------- | ---- | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `shape`          | `'block'`, `'roundBar'` | yes  | –           | Selects the stock solid in `part = stock − …` ([geometry.md](geometry.md#principle-geometry-comes-from-material-removal)). |
+| `length` (X)     | length                  | yes  | > 0         | Stock solid; facing region; profile and drilling must lie inside.                                                          |
+| `width` (Y)      | length                  | yes  | > 0         | As above.                                                                                                                  |
+| `thickness` (Z)  | length                  | yes  | > 0         | Facing amount, through-cut depth for profile and drilling. Its tolerance is the real stock variation.                      |
+| `form`           | `StockForm` enum        | no   | –           | What the piece is called: finding, grouping, names ([Form](#form-df1531)).                                                 |
+| `flatness`       | `StockFlatness` enum    | no   | –           | How flat its raw top and bottom are, mm ([Flatness](#flatness-df1132)).                                                    |
+| `material.name`  | string                  | yes  | 1–120 chars | Shown to the user ("6061-T6", "birch plywood").                                                                            |
+| `material.class` | `MaterialClass` enum    | yes  | –           | Key for feeds-and-speeds presets and DFM hints. Users cannot add classes.                                                  |
 
 `MaterialClass` (fixed enum): `softwood`, `hardwood`, `sheetGood` (MDF, plywood), `plastic`, `aluminum`, `brass`, `steel`, `other`.
 
@@ -65,7 +65,23 @@ v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so roun
 
 - **Offcut** is never suggested: no size tells it.
 - **Only in the library.** A project's copy leaves it out (`copiedValues`, as a device's `default` flag), so another form makes no copy "library changed", no plan or toolpath out of date, and no cut mark is lost. `design.part.add` and `design.part.update` take a library stock's values with it and do not keep it.
-- **Round bar** is no form yet: it needs its own `shape` ([proposal](../plans/proposal-stock-shapes.md)).
+- **Round bar** is the form of a stock of that shape ([Shape](#shape-df1532)); a bar is called round bar (suggested) or offcut, nothing else.
+
+### Shape (DF1532)
+
+Design and reasons: [proposal-stock-shapes.md](../plans/proposal-stock-shapes.md).
+
+| Shape      | Stored                            | Bounding box (X × Y × Z)     |
+| ---------- | --------------------------------- | ---------------------------- |
+| `block`    | `length`, `width`, `thickness`    | the same                     |
+| `roundBar` | `length`, `diameter`, `axis: 'x'` | length × diameter × diameter |
+
+- **One truth:** `Stock` gives every reader `length`, `width` and `thickness` of the box; a bar's file holds only its diameter. `flatness` is a block's alone. Commands take `shape` and the sizes that belong to it; another size is refused (rule `notForShape`).
+- **Geometry** gets the shape beside the box (`stockGeometry`), and only when it is not a block: every key, kept stock and program of a block stays what it was.
+- **Behind Experimental** ([setting](../conventions/ui.md#experimental)): while it is off, no command makes a bar (`input.malformed`, rule `experimental`). A bar that is there opens and stays editable.
+- **No program yet:** a plan on a bar is designed and simulated. `plan.export`, `run.job.start` and `run.job.check` (and with them the air pass, the outline trace and the laser's moves), calibration cuts, a laser test or scratch on its stock, the moves of Check alignment and Optimize refuse it (`plan.check`, rule `stockShape`; `core/plan/stock-gate.ts`), and `plan.warning.list` says so first (`plan.stockShape`, not dismissible). Run's Set X/Y zero, Check alignment and Surface map say why they do nothing. A Quick cut is no program of the plan: with a bar it counts the stock as unknown.
+- **Changed shape** is a changed stock, also when the box stays the same: the plan says it (`plan.stockChanged`) and its toolpaths are out of date.
+- An unknown shape is a newer file ([file-versions.md](file-versions.md)).
 
 ### Stock variants (DF13)
 

@@ -26,7 +26,7 @@ import {
 import { Machine } from './machine'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { Stock } from './stock'
-import { StockValuesDtoSchema, type StockValuesDTO } from './stock.dto'
+import { StockValuesDtoSchema, stockWith, type StockValuesDTO } from './stock.dto'
 import { Tool } from './tool'
 import { ToolValuesDtoSchema, type ToolValuesDTO } from './tool.dto'
 import { PassPreset } from './cutting-preset'
@@ -59,7 +59,7 @@ export const ItemValuesDtoSchema = z.discriminatedUnion('kind', [
 
 /** One stored file: meta + values, flat. */
 export const LibraryItemDtoSchema = z.discriminatedUnion('kind', [
-  StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  stockWith(ItemMetaDtoSchema.shape),
   ToolValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
     /** DF231: the controller's `$$` snapshot (library.md#controller-settings-snapshot-df231). */

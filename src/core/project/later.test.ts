@@ -59,8 +59,8 @@ describe('a file of a later version', () => {
       'persist.newer',
     )
     expect(e.issues.map((i) => [i.path.join('.'), i.rule]).sort()).toEqual([
+      // DF1532: the other fields depend on the shape, so only it is named
       ['shape', 'unknownValue'],
-      ['wall', 'unknownField'],
     ])
   })
 })

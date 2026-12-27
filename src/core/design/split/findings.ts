@@ -13,7 +13,8 @@ import { isLoopChamfer, isWallChamfer, type DfmWarning } from '../../geometry/mo
 import type { Library } from '../../library/library'
 import { Machine } from '../../library/machine'
 import { Stock } from '../../library/stock'
-import { libraryStockOptions, shortOf } from './blanks'
+import { stockBoxOf } from '../../library/stock.dto'
+import { libraryStockOptions, shortOf, type Size3 } from './blanks'
 import type { ProjectDoc } from '../../project/document'
 import type { LoadedPart } from '../load'
 import type { SplitDTO } from '../part.dto'
@@ -763,9 +764,7 @@ function stockDfm(
     // the blank the piece is on (4c): its snapshot, else the need
     const snap = record === undefined ? undefined : doc.snapshots[record.stock]
     const blank =
-      snap?.values.kind === 'stock'
-        ? [mmOf(snap.values.length), mmOf(snap.values.width), mmOf(snap.values.thickness)]
-        : need
+      snap?.values.kind === 'stock' ? (stockBoxOf(snap.values).map(mmOf) as unknown as Size3) : need
     if (choice?.kind === 'library' && record?.blank?.libraryItemId !== choice.libraryItemId) {
       // the user's choice no longer holds the piece (or left the library): own block (4c)
       const chosen = options.find((o) => o.id === choice.libraryItemId)

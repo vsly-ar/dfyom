@@ -38,7 +38,8 @@ import {
   takeSnapshot,
   type SnapshotDTO,
 } from '../library/snapshot'
-import { StockValuesDtoSchema } from '../library/stock.dto'
+import { refuseUnlessExperimental } from '../library/experimental'
+import { StockInputDtoSchema, stockFromInput, type StockInputDTO } from '../library/stock.dto'
 import { valuesFromInput, valuesInputFromDTO, valuesInputSchema } from '../library/values-input'
 import type { Stock } from '../library/stock'
 import type { ProjectDoc, UnitSystem } from '../project/document'
@@ -2264,7 +2265,7 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
 // ── part and shared operation commands ────────────────────────────────────────────────────
 
 /** A part's own stock (DF13): the block values of `library.stock.add`, quantity strings. */
-const STOCK_VALUES = StockValuesDtoSchema.omit({ kind: true })
+const STOCK_VALUES = StockInputDtoSchema
 const StockArg = valuesInputSchema(STOCK_VALUES).describe(
   'Own block, not from the library: values as library.stock.add, bare numbers in project units',
 )
@@ -2276,12 +2277,26 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
   .strict()
   .describe('Values that change; the rest are kept from the current stock')
 
+/**
+ * The current stock's values a patch leaves as they are: with another shape only those every
+ * shape has (DF1532).
+ */
+function keptStockInput(prev: ItemValuesDTO, patch: object, units: UnitSystem): object {
+  // (`axis` has one value and is no argument)
+  const { axis: _, ...kept } = valuesInputFromDTO(prev, units)
+  const shape = 'shape' in patch ? patch.shape : kept['shape']
+  if (shape === kept['shape']) return kept
+  const { name, notes, length, material } = kept
+  return { name, ...(notes === undefined ? {} : { notes }), length, material }
+}
+
 /** DF1531: a form alone, which the part's copy does not keep: nothing changes. */
 const onlyForm = (stock: object): boolean => Object.keys(stock).every((k) => k === 'form')
 
 /** DF1132: whether two stocks' values differ in the flatness and nothing else. */
 function onlyFlatnessDiffers(a: ItemValuesDTO, b: ItemValuesDTO): boolean {
-  if (a.kind !== 'stock' || b.kind !== 'stock' || a.flatness === b.flatness) return false
+  if (a.kind !== 'stock' || b.kind !== 'stock') return false
+  if (a.shape !== 'block' || b.shape !== 'block' || a.flatness === b.flatness) return false
   return deepEqual({ ...a, flatness: undefined }, { ...b, flatness: undefined })
 }
 
@@ -2462,6 +2477,8 @@ const partAdd = defineCommand({
     const snapshotId = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
     const snap = stockSnapshot(draft, args, snapshotId, ctx, where)
     if (snap.isErr()) return snap
+    const allowed = refuseUnlessExperimental(ctx.services, snap.unwrap().values, undefined, where)
+    if (allowed.isErr()) return Err(allowed.unwrapErr())
     const partId = ctx.ids.next('part')
     draft.snapshots[snapshotId] = snap.unwrap()
     draft.parts[partId] = { id: partId, name: args.name, stock: snapshotId, operations: [] }
@@ -2539,7 +2556,8 @@ function stockSnapshot(
   const takenAt = new Date(ctx.clock.now()).toISOString()
   if (args.stock !== undefined) {
     const own = valuesFromInput(STOCK_VALUES, args.stock, draft.unitSystem, ['stock'])
-      .andThen((v) => valuesFromDTO({ ...(v as object), kind: 'stock' } as ItemValuesDTO))
+      .andThen((v) => stockFromInput(v as StockInputDTO))
+      .andThen(valuesFromDTO)
       .mapErr((e) => (e.issues.some((i) => i.path[0] === 'stock') ? e : e.prefixIssues('stock')))
       .andThen((values) => ownSnapshot(values, snapshotId, takenAt))
     if (own.isErr()) return Err(own.unwrapErr().withContext(where))
@@ -2633,7 +2651,7 @@ const partUpdate = defineCommand({
       // DF193: a partial stock keeps the other values of the current one (design.md#changing-the-stock-df95)
       const stockArg =
         args.stock !== undefined && prev !== undefined
-          ? { ...valuesInputFromDTO(prev.values, draft.unitSystem), ...args.stock }
+          ? { ...keptStockInput(prev.values, args.stock, draft.unitSystem), ...args.stock }
           : args.stock
       const snap = stockSnapshot(
         draft,
@@ -2647,6 +2665,8 @@ const partUpdate = defineCommand({
       const taken = snap.unwrap()
       // DF1132: another flatness alone is the same plate: its link, date and cut marks stay
       // (library.md#flatness-df1132)
+      const allowed = refuseUnlessExperimental(ctx.services, taken.values, prev?.values, where)
+      if (allowed.isErr()) return Err(allowed.unwrapErr())
       const samePlate =
         args.stock !== undefined &&
         prev !== undefined &&

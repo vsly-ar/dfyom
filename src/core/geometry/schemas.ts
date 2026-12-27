@@ -80,6 +80,7 @@ export const StockGeometrySchema = exactSchema<StockGeometry>()(
     length: z.number(),
     width: z.number(),
     thickness: z.number(),
+    shape: z.literal('roundBar').exactOptional(),
   }),
 )
 
