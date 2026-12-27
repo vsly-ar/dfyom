@@ -170,7 +170,9 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
 
   // ── a new one: start at the facing ──────────────────────────────────────────────────────────
   await piece.getByRole('radio', { name: 'New piece' }).click()
-  await expect(resume.getByText('Earlier operation not finished')).toBeVisible({ timeout: 60_000 })
+  await expect(resume.getByRole('alert').getByText('Earlier operation not finished')).toBeVisible({
+    timeout: 60_000,
+  })
   await expect(start).toBeDisabled()
   await shots(page, 'new')
   // the way out is under its (i)
@@ -196,7 +198,9 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   await samePiece(line)
   await expect(atLine).toBeEnabled({ timeout: 60_000 })
   await line.getByRole('radio', { name: 'New piece' }).click()
-  await expect(line.getByText('Cannot start at this line')).toBeVisible({ timeout: 60_000 })
+  await expect(line.getByRole('alert').getByText('Cannot start at this line')).toBeVisible({
+    timeout: 60_000,
+  })
   await expect(atLine).toBeDisabled()
   await line.getByRole('button', { name: 'Cancel' }).click()
 

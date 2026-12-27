@@ -1,6 +1,7 @@
 // Hardening DF143: "Finalize and start" in the real-machine pre-flight: a draft (or settled) plan
-// is finalized through `plan.status.set` (one step, DF991), then the pre-flight continues its checks and starts once they pass; any refusal
-// (the settings check, the soft limits, the check failing) leaves the dialog open with its reason.
+// is finalized through `plan.status.set` (one step, DF991) and started. Alpha UXR8: offered only
+// once every check of the pre-flight passed on the plan as it is, so a refusal (the settings, the
+// soft limits, a failed check) never leaves a plan made read-only for nothing.
 // Doc: docs/modes/run-machine.md#pre-flight-on-a-real-machine
 import { useEffect, useState } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -8,13 +9,15 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { useCall } from '../../shell/hooks'
 
 export interface FinalizeAndStart {
-  /** The plan can be finalized from here (a draft or settled plan). */
-  readonly offered: boolean
   /** Finalizing, or waiting for the checks to start. */
   readonly busy: boolean
   readonly error: AppErrorData | undefined
   run(): Promise<void>
 }
+
+/** The plan can be finalized from the pre-flight: a draft or settled one. */
+export const canFinalize = (plan: PlanDTO): boolean =>
+  plan.status === 'draft' || plan.status === 'settledDesign'
 
 export function useFinalizeAndStart(opts: {
   readonly open: boolean
@@ -43,13 +46,11 @@ export function useFinalizeAndStart(opts: {
       start()
     } else if (blocked) setPhase('idle')
   }, [phase, finalized, startable, blocked, start])
-  const offered = plan !== undefined && (plan.status === 'draft' || plan.status === 'settledDesign')
   return {
-    offered,
     busy: phase !== 'idle',
     error,
     async run() {
-      if (plan === undefined || !offered || phase !== 'idle') return
+      if (plan === undefined || !canFinalize(plan) || !startable || phase !== 'idle') return
       setError(undefined)
       setPhase('finalizing')
       const r = await call('plan.status.set', { planId: plan.id, status: 'finalized' })

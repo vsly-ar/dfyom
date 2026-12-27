@@ -2942,6 +2942,11 @@ export const runMessages = {
         : facing.fits === undefined
           ? ` No overshoot fits it (now ${facing.overshoot} ${unit}): face with a larger tool.`
           : ` Set its overshoot to ${facing.fits} ${unit} (now ${facing.overshoot} ${unit}), or face with a larger tool.`),
+    /** Alpha UXR8: the row while the check waits for what blocks the start. */
+    softLimitsNotChecked: 'Not checked',
+    noWorkZero: 'No work zero is set: set X, Y and Z on the stock.',
+    /** Beside Start, in a few words (`shortReason`). */
+    reason: { travel: 'Outside the travel', settings: 'Settings differ' },
     softLimitsFix: 'Move the work zero so the program fits the travel, then start again.',
     softLimitsDetails: (axis: string) => `About ${axis} and the travel`,
     softLimitsFailed: 'The soft-limit check failed:',
@@ -2965,7 +2970,7 @@ export const runMessages = {
     notFinalized: 'A real machine runs only finalized plans. Finalize the plan in Plan mode first.',
     /** DF143: "Finalize and start" (docs/modes/run-machine.md#pre-flight-on-a-real-machine). */
     finalizeOffer:
-      'A real machine runs only finalized plans. Finalize and start finalizes this plan (it becomes read-only; set it back to Settled design in Plan to edit it), then starts once the checks pass.',
+      'A real machine runs only finalized plans. Finalize and start finalizes this plan (it becomes read-only; set it back to Settled design in Plan to edit it), then starts.',
     finalizeStart: 'Finalize and start',
     finalizing: 'Finalizing…',
     finalizeFailed: 'The plan could not be finalized:',

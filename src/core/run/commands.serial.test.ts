@@ -283,8 +283,12 @@ describe('run commands on a serial target (loopback)', () => {
     // the controller is still checked against the plan's own copy
     const refused = expectErrCode(await check(shorter), 'run.state')
     expect(refused.issues[0]?.rule).toBe('settingsMismatch')
-    // the plan connected with: nothing differs (still a draft: a real machine runs finalized ones)
-    expectErrCode(await check(t.planId), 'plan.status')
+    // the plan connected with: nothing differs; still a draft, so the check says that a real
+    // machine will not start it as it is (UXR8: every check runs before the plan is finalized)
+    const draft = expectOk(await check(t.planId)) as Record<string, unknown>
+    expect(draft['mustFinalize']).toBe(true)
+    expect(draft).not.toHaveProperty('machineDiffers')
+    expect(adopted).not.toHaveProperty('mustFinalize')
     expectOk(await t.run('run.connection.close', {}, ui))
   })
 

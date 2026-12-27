@@ -164,6 +164,17 @@ What a first-timer sees from Connect to the first run. Only the presentation cha
 - **Stop jog** uses the default button look (bordered when enabled, dimmed when disabled), like the jog buttons.
 - **Pre-flight shows the soft-limit result.** Opening "Start run?" runs `run.job.check` ([run-v0.1.md](run-v0.1.md#commands-and-queries)): the same checks and export as `run.job.start` up to the soft-limit check, without streaming. The Soft limits row says "Checking…", then "Inside the travel at this work zero." or, per axis, "X leaves the travel: the program spans −812.000 to −12.000 mm, the travel is −800 to 0 mm." "Start run" is enabled only when the check passed; with findings the dialog focuses Cancel and says to move the work zero. Hardening DF259: a `softLimit` row reads compactly "X needs 299.000 of 300.000 mm" (where the program and the travel lie under its (i)), and the refusal under the facts is an **error** (an alert in the danger tone of Run's notice, title "Program outside the travel", the explanation under its (i)) with one line per axis: "X: 0.800 mm past the right end · move zero 0.800 mm left", or "Z: 10.000 mm longer than the travel · no work zero fits" ([grbl.md § One travel envelope](../architecture/grbl.md#one-travel-envelope-df259)); the same in the file pre-flight. The check runs again when the work zero changes while the dialog is open. A failed check (e.g. the program cannot be exported) shows its error in the row and keeps "Start run" disabled, since the start would fail the same way; `run.job.start` still runs every check itself.
 
+### Why Start waits (alpha UXR8)
+
+The reason stood under the facts, outside the first screen, and "Finalize and start" could make a plan read-only without starting it. `PreflightBlocker.tsx`, for a plan and for a file:
+
+- **First in the dialog:** what blocks the start (the machine's state, settings that differ, a refused file, a failed check, a program outside the travel), with what puts it right: the placement's "Use the current zero" and, in a simulation, "Zero at stock corner".
+- **Beside Start:** the same reason in a few words (`shortReason`, a failed check's title). A question that the dialog asks in a section of its own (a low lift, an overcut, marks, the laser safety list) is named only here.
+- **No work zero:** while none is set (`workZeroSet` not true and G54 at 0, 0, 0) a refusal says only "No work zero is set: set X, Y and Z on the stock."; the heights and distances of the check mean nothing then. A program that fits the travel can still start: 0, 0, 0 may be a zero the controller kept.
+- **The Soft limits row** says "Not checked" while something else blocks the check, or when it failed.
+- **Finalize and start** waits for every check ([run-machine.md](run-machine.md#pre-flight-on-a-real-machine)).
+- **Tests:** `RunMode.serial.test.tsx` "nothing is finalized while a check refuses the start", `RunMode.run.test.tsx` (the refusals), `run-simulation.e2e.ts`.
+
 ### Plan checks before a run (DF292)
 
 Status: implemented (hardening DF292, UX audit 2026-12-08 #6) · UI rules: [ui.md](../conventions/ui.md#run-mode-safety-ui)

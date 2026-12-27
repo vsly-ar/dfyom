@@ -627,7 +627,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
-    expect(await within(preflight).findByText('No laser on this machine')).toBeInTheDocument()
+    expect((await within(preflight).findAllByText('No laser on this machine'))[0]).toBeVisible()
     expect(within(preflight).getByRole('alert')).toHaveTextContent(
       /Add the laser to this machine in the Library/,
     )
@@ -668,6 +668,56 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     // once the replica shows it finalized and the checks pass, it starts on the machine
     await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(1))
     expect(within(preflight).queryByText('Draft')).toBeNull()
+  })
+
+  // docs/modes/run.md#why-start-waits-alpha-uxr8
+  it('nothing is finalized while a check refuses the start: the reason is first, and beside the button (UXR8)', async () => {
+    const t = await renderRun()
+    scriptSerial(t, true)
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    t.machine.push({ state: 'Idle', homed: true, workZero: [0, 0, 0] })
+    // no work zero: every height the check says is of the machine's corner
+    t.machine.findings = [
+      { rule: 'toolChangeLow', params: { toolChangeZ: -5, clearanceZ: 5 } },
+      {
+        rule: 'softLimit',
+        params: {
+          axis: 'z',
+          min: -3,
+          max: 15,
+          travel: 100,
+          rangeMin: -100,
+          rangeMax: 0,
+          shift: -10,
+        },
+      },
+    ]
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const dialog = screen.getByRole('dialog', { name: 'Start run?' })
+    const finalize = within(dialog).getByRole('button', { name: 'Finalize and start' })
+    const why = await within(dialog).findByText('No work zero is set: set X, Y and Z on the stock.')
+    expect(finalize).toBeDisabled()
+    expect(finalize).toHaveAccessibleDescription(/^No work zero is set/)
+    expect(within(dialog).getByText('No work zero')).toBeVisible()
+    expect(within(dialog).queryByText(/Tool changes would move down/)).toBeNull()
+    expect(within(dialog).queryByText(/move the zero/i)).toBeNull()
+    expect(within(dialog).getByText('Not checked')).toBeVisible()
+    // before the facts
+    const facts = within(dialog).getByText('Plan status')
+    expect(why.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    await expectNoAxeViolations()
+    expect(t.callsOf('plan.status.set')).toEqual([])
+    // the zero set and the program inside the travel: now it can be finalized
+    t.machine.findings = []
+    t.machine.push({ workZero: [-400, -300, -60], workZeroSet: true })
+    await waitFor(() => expect(finalize).toBeEnabled())
+    expect(within(dialog).queryByText('No work zero')).toBeNull()
   })
 
   it('a lost real connection says the machine may still move, in the navigator and the failure dialog (M2)', async () => {

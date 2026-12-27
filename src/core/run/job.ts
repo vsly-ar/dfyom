@@ -946,8 +946,10 @@ function realMachineChecks(
   planId: string,
   state: string,
   where: string,
+  /** Alpha UXR8: `run.job.check` of a plan not finalized yet: the start still refuses it. */
+  statusLater = false,
 ): AppResult<void> {
-  if (!REAL_MACHINE_STATUSES.includes(plan.status))
+  if (!statusLater && !REAL_MACHINE_STATUSES.includes(plan.status))
     return statusError(
       planId,
       plan.status,
@@ -1138,6 +1140,8 @@ export function startChecks(
    * ("Stop and start next"): the busy, Idle and homed gates are left to the start.
    */
   preview = false,
+  /** Alpha UXR8: a check before "Finalize and start" (`realMachineChecks`). */
+  statusLater = false,
 ): AppResult<{
   m: MachineService
   workZero: readonly [number, number, number]
@@ -1207,7 +1211,7 @@ export function startChecks(
   // a real machine: finalized plans only, and the controller's $$ must match the machine copy
   // (docs/modes/run.md#4-before-a-real-run-streams)
   if (m.target === 'serial') {
-    const real = realMachineChecks(plan.unwrap(), m, planId, status.state, where)
+    const real = realMachineChecks(plan.unwrap(), m, planId, status.state, where, statusLater)
     if (real.isErr()) return real
   }
   const spindleMode = ofThisRun ? Ok(undefined) : notInLaserMode(m, status.state, where)
@@ -2141,6 +2145,8 @@ export const runJobCheck = defineCommand({
         cut: z.array(PlanWarningSchema).describe("The cut's own softLimit findings"),
       })
       .optional(),
+    // UXR8, output only (undescribed, tools/list budget): docs/modes/run-machine.md#pre-flight-on-a-real-machine
+    mustFinalize: z.literal(true).optional(),
     // DF712, output only: the first tool is not known to be in the spindle, so the run waits at it
     // (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712)
     waitsForTool: z.object({ n: z.number().int(), name: z.string() }).optional(),
@@ -2245,11 +2251,17 @@ export const runJobCheck = defineCommand({
       ctx.services,
       where,
       args.from !== undefined,
+      true,
     )
     if (checked.isErr()) return checked
     const { setup, workZero, m, plan, machineDiffers: differs } = checked.unwrap()
     const stops = m.stopsAsked ?? 0
-    const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
+    const adopted = {
+      ...(differs === undefined ? {} : { machineDiffers: [...differs] }),
+      ...(m.target === 'serial' && !REAL_MACHINE_STATUSES.includes(plan.status)
+        ? { mustFinalize: true as const }
+        : {}),
+    }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args

@@ -1160,6 +1160,15 @@ p.endNote {
   margin: 0;
 }
 
+/* alpha UXR8: what blocks the start, first in the dialog, with what puts it right */
+.blocker {
+  display: grid;
+  gap: var(--space-2);
+}
+.blocker > .notice {
+  min-height: 0;
+}
+
 /* DF639: Start run?'s Placement row: the drift chips and their (i) (wrapping), then the button
    right-aligned across both columns (the values' column is narrow beside the long labels) */
 .preflightPlacement {

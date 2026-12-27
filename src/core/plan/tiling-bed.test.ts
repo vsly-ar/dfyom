@@ -9,6 +9,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { bedHolesMm, type BedPatternMm } from '../library/bed'
 import { exampleBedValues, len, libraryInput, machineValues } from '../library/library.fixture'
 import type { PlanWarning } from './checks'
+import { simulatedStockCorner } from '../run/sim/plan-setup'
 import { loadPlanDTO } from './plan'
 import { planSetup } from './plan.fixture'
 import { pitchLayout, tileLayout } from './tiling'
@@ -158,6 +159,21 @@ describe('plan.setup.update tiling on a bed with holes', () => {
     await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: '50' } })
     expect(tiles()[0]!.tile).not.toHaveProperty('asked')
     expect(warnings().filter((w) => w.rule === 'stepToPitch')).toEqual([])
+  })
+
+  // docs/modes/run-simulation.md#setup-changes-carry-the-stock (alpha UXR8)
+  it('a simulation lays the stock with the tile within the travel, not the longer stock centred', async () => {
+    const { s, planId, setupId, tiles } = await board({ bed: false })
+    await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: '50' } })
+    const plan = loadPlanDTO(s.plan(planId), 'mm', 'test').unwrap()
+    const machine = plan.machine.unwrap()
+    for (const { id, tile } of tiles()) {
+      const setup = plan.setups.find((x) => x.id === id)!
+      const corner = simulatedStockCorner(plan, machine, setup)
+      const from = corner[1] + tile!.start + tile!.index * (tile!.window - tile!.overlap)
+      expect(from).toBeGreaterThanOrEqual(-200)
+      expect(from + tile!.window).toBeLessThanOrEqual(0)
+    }
   })
 
   it('stepUnderPitch: a push under one pitch keeps its step, with a warning', async () => {

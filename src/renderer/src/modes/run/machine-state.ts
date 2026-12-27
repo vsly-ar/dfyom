@@ -273,6 +273,10 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.laserTest.noLaser, m.laserTab.noLaser, 'warning'],
     [m.laserPart.why.noMarksHint, m.laserPart.reason.noMarks, 'neutral'],
     [m.laserPart.why.noZeroHint, m.laserPart.reason.noZero, 'neutral'],
+    [m.preflight.noWorkZero, m.laserPart.reason.noZero, 'danger'],
+    [m.preflight.softLimitsFix, m.preflight.reason.travel, 'danger'],
+    [m.preflight.settingsMismatch, m.preflight.reason.settings, 'danger'],
+    [m.preflight.fileSettingsMismatch, m.preflight.reason.settings, 'danger'],
     [m.preflight.notFinalized, m.laserPart.reason.notFinalized, 'neutral'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
     [m.spindle.runOwns, r.running, 'busy'],

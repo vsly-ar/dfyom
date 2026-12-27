@@ -31,7 +31,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { elementShot, expect, GO_ON, homeAndWait, samePiece, test } from './app.fixture'
-import { chooseCut } from './run-start'
+import { chooseCut, shot } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -502,6 +502,17 @@ for (const look of [
     const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
     await expect(offer).toBeVisible({ timeout: 30_000 })
     await expect(start).toBeDisabled()
+    // alpha UXR8: the reason is on the first screen and beside Start: no zero, not its distances
+    const reason = preflight.locator('[data-preflight-reason]')
+    await expect(preflight.getByRole('alert')).toBeInViewport()
+    await expect(preflight.getByRole('alert')).toContainText('No work zero is set')
+    await expect(reason).toHaveText('No work zero')
+    await shot(page, `uxr8-no-zero-${look.name}`)
+    // a zero at the travel's end: set, but the program does not fit there
+    await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
+    await expect(reason).toHaveText('Outside the travel', { timeout: 30_000 })
+    await expect(preflight.getByText('Program outside the travel')).toBeInViewport()
+    await shot(page, `uxr8-travel-${look.name}`)
     await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
     // the check runs again at the new G54: inside the travel, the offer gone
     await expect(start).toBeEnabled({ timeout: 30_000 })

@@ -215,6 +215,7 @@ describe('Run mode', () => {
       { rule: 'softLimit', params: { axis: 'x', min: -812, max: -12, travel: 800 } },
     ]
     await connectAndHome(t)
+    t.machine.push({ workZeroSet: true })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
@@ -242,6 +243,29 @@ describe('Run mode', () => {
     within(preflight).getByRole('button', { name: 'Cancel' }).focus()
     await t.user.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(1))
+  })
+
+  // alpha UXR8: the check's distances mean nothing while no zero is set
+  it('pre-flight: with no work zero set the reason is that, first and beside Start (UXR8)', async () => {
+    const t = await renderRun()
+    t.machine.findings = [
+      { rule: 'softLimit', params: { axis: 'x', min: -812, max: -12, travel: 800 } },
+    ]
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const alert = await within(preflight).findByRole('alert')
+    expect(alert).toHaveTextContent('No work zero is set: set X, Y and Z on the stock.')
+    const facts = preflight.querySelector('dl')!
+    expect(alert.compareDocumentPosition(facts)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(preflight.querySelector('[data-preflight-reason]')).toHaveTextContent('No work zero')
+    expect(within(preflight).getByText('Not checked')).toBeVisible()
+    expect(within(preflight).queryByText(/leaves the travel/)).toBeNull()
+    t.machine.push({ workZeroSet: true })
+    expect(await within(preflight).findByText(/leaves the travel/)).toBeVisible()
+    expect(preflight.querySelector('[data-preflight-reason]')).toHaveTextContent(
+      'Outside the travel',
+    )
   })
 
   // DF259: the refusal is an error (alert, danger tone) naming each axis, its overrun and the
@@ -272,6 +296,7 @@ describe('Run mode', () => {
       },
     ]
     await connectAndHome(t)
+    t.machine.push({ workZeroSet: true })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))

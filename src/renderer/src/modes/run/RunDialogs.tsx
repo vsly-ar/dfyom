@@ -141,7 +141,7 @@ import {
   useShowInPlan,
 } from './PlanChecks'
 import { SimCrashNotice } from './SimFindings'
-import { useFinalizeAndStart } from './finalize-start'
+import { canFinalize, useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, MarkedCutCheck, useMarkedCut, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
@@ -149,6 +149,7 @@ import { LaserFireDialog } from './LaserFire'
 import { LaserPartDialog } from './LaserPart'
 import { LaserTestDialog } from './LaserTestDialog'
 import { useStockFollowsZero } from './useStockFollowsZero'
+import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
 import { PreflightPlacementRow } from './StockCorner'
 import styles from './Run.module.css'
 
@@ -338,13 +339,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // a real machine: finalized plans and matching settings only (run-machine.md#pre-flight-on-a-real-machine)
   const serial = status.connection.target === 'serial'
   const simulating = status.connection.target === 'virtual'
+  // DF143: a draft or settled plan can be finalized from here, once every check passed (UXR8)
+  const mustFinalize = serial && plan !== undefined && canFinalize(plan)
   const realGate =
     !serial || plan === undefined
       ? null
-      : plan.status !== 'finalized' && plan.status !== 'inUse'
-        ? m.notFinalized
-        : settingsCheck !== undefined && !settingsCheck.matches
-          ? m.settingsMismatch
+      : settingsCheck !== undefined && !settingsCheck.matches
+        ? m.settingsMismatch
+        : !mustFinalize && plan.status !== 'finalized' && plan.status !== 'inUse'
+          ? m.notFinalized
           : null
   // DF135 Q199: a setup cut in full has no program; the offer to clear the marks shows instead
   const allCut =
@@ -356,9 +359,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     runGates(status, { planChosen: plan !== undefined }).start ??
     laserGate(status) ??
     realGate ??
-    (allCut ? m.allCutGate(info.setup.name) : null) ??
-    // DF248: the stopped operation is gone: nothing maps until the user chooses a start
-    (mapping?.kind === 'none' ? m.resumeNotMapped : null)
+    (allCut ? m.allCutGate(info.setup.name) : null)
+  // DF248: the stopped operation is gone: nothing maps until the user chooses a start
+  const unmapped = mapping?.kind === 'none' ? m.resumeNotMapped : null
   const units = doc.unitSystem
   // DF1132: the first tool touches off on an uneven raw top: said before the start
   const firstPlace =
@@ -397,7 +400,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${placed?.x ?? ''},${placed?.y ?? ''}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
   const setupToCheck = info?.setup.id
   const marks = plan === undefined ? 0 : cutPassMarks(plan)
-  const canCheck = open && plan !== undefined && machineGate === null
+  const canCheck = open && plan !== undefined && machineGate === null && unmapped === null
   // docs/modes/run-air-pass.md#ui: the whole program lifted over the stock instead of a cut
   const runKind = useRun((s) => s.runKind)
   const airLift = useRun((s) => s.airLift)
@@ -417,9 +420,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const marked = useMarkedCut(plan, info?.setup.id, !air && !allCut)
   const overcut = useOvercutAnswer(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
-  const gate =
-    machineGate ??
-    (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null) ??
+  // UXR8: what blocks the start, and what the dialog's own sections still ask
+  const blocker = machineGate ?? findingsGate(current, status)
+  const question =
+    unmapped ??
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
@@ -429,6 +433,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     marked.gate ??
     overcut.gate ??
     safety.gate
+  const gate = blocker ?? question
   const startable =
     gate === null &&
     passed &&
@@ -453,8 +458,6 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     blocked: gate !== null || current?.state === 'failed',
     start: doStart,
   })
-  const offerFinalize = serial && realGate === m.notFinalized && finalize.offered
-  const shownGate = offerFinalize ? (marked.gate ?? m.finalizeOffer) : gate
   // "Start run" takes the focus once the check passes, unless the user moved it (ui.md)
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -479,16 +482,23 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       about={{ label: m.info, more: { article: 'run-mode', anchor: 'the-usual-order' } }}
       footer={
         <RunDialogFooter>
+          <PreflightReason
+            id={whyId}
+            blocker={blocker}
+            question={question}
+            check={current}
+            units={units}
+          />
           <DialogClose>
             <Button ref={cancelRef} {...(startable ? {} : { autoFocus: true })}>
               {m.cancel}
             </Button>
           </DialogClose>
-          {offerFinalize || finalize.busy ? (
+          {mustFinalize || finalize.busy ? (
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={finalize.busy || marked.gate !== null}
+              disabled={finalize.busy || !startable}
               aria-describedby={whyId}
               onClick={() => void finalize.run()}
             >
@@ -535,6 +545,33 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </RunDialogFooter>
       }
     >
+      <PreflightBlocker id={whyId} blocker={blocker} check={current} units={units}>
+        {/* DF639: the placement against the zero, with the way out, by the refusal it causes */}
+        {blocker === m.softLimitsFix ? (
+          <dl className={styles['facts']}>
+            <PreflightPlacementRow units={units} />
+          </dl>
+        ) : null}
+        {/* DF227 SM4b: in a simulation the work zero is still where the user left it (often 0):
+            the quick way out of the refusal, beside jogging and zeroing by hand */}
+        {zero.offered && !zero.done && (blocker === m.softLimitsFix || blocker === m.noWorkZero) ? (
+          <div className={styles['notice']} role="group" aria-label={zero.label}>
+            <Icon name="work-zero" />
+            <div>
+              <p className={styles['why']}>{simulationMessages.zeroAtPreflight(zero.on)}</p>
+              <Button
+                icon={<Icon name="work-zero" />}
+                disabled={zero.busy || zero.gate !== null}
+                onClick={() => void zero.run()}
+                data-preflight-sim-zero=""
+              >
+                {zero.label}
+              </Button>
+              {zero.error === undefined ? null : <ErrorMessage error={zero.error} />}
+            </div>
+          </div>
+        ) : null}
+      </PreflightBlocker>
       {resume ? (
         <>
           <div className={styles['row']}>
@@ -829,11 +866,22 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         {plan === undefined || !severalSetups ? null : (
           <LaterSetupsRow plan={plan} groups={later} />
         )}
-        {/* DF639: the placement against the zero, with the way out, before the check it fails */}
-        {allCut ? null : <PreflightPlacementRow units={units} />}
+        {/* DF639: the placement against the zero; by the refusal while it blocks, not beside a
+            zero that is not set */}
+        {allCut || blocker === m.softLimitsFix || blocker === m.noWorkZero ? null : (
+          <PreflightPlacementRow units={units} />
+        )}
         <dt>{m.softLimits}</dt>
         <dd aria-live="polite">
-          {allCut ? '–' : <SoftLimitResult check={current} units={units} />}
+          {allCut ? (
+            '–'
+          ) : (
+            <SoftLimitsRow
+              check={current}
+              units={units}
+              waits={!canCheck || blocker === m.noWorkZero}
+            />
+          )}
           {air ? <CutFindings check={current} units={units} /> : null}
         </dd>
         {allCut ? null : (
@@ -851,31 +899,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {!hardFindings && plan !== undefined && listed !== undefined ? (
         <PlanChecksList plan={plan} findings={listed} units={units} />
       ) : null}
-      {shownGate === null ? null : shownGate === m.softLimitsFix ? (
-        <SoftLimitRefusal id={whyId} check={current} units={units} />
-      ) : (
+      {mustFinalize && gate === null && current?.state !== 'failed' ? (
         <p id={whyId} className={styles['why']}>
-          {shownGate}
+          {m.finalizeOffer}
         </p>
-      )}
-      {/* DF227 SM4b: in a simulation the work zero is still where the user left it (often 0):
-          the quick way out of the soft-limit refusal, beside jogging and zeroing by hand */}
-      {zero.offered && !zero.done && shownGate === m.softLimitsFix ? (
-        <div className={styles['notice']} role="group" aria-label={zero.label}>
-          <Icon name="work-zero" />
-          <div>
-            <p className={styles['why']}>{simulationMessages.zeroAtPreflight(zero.on)}</p>
-            <Button
-              icon={<Icon name="work-zero" />}
-              disabled={zero.busy || zero.gate !== null}
-              onClick={() => void zero.run()}
-              data-preflight-sim-zero=""
-            >
-              {zero.label}
-            </Button>
-            {zero.error === undefined ? null : <ErrorMessage error={zero.error} />}
-          </div>
-        </div>
       ) : null}
       {finalize.error === undefined ? null : (
         <ErrorMessage error={finalize.error} message={m.finalizeFailed} />
@@ -993,6 +1020,27 @@ export function checkFailure(
     if (title !== generic) return { title, message: findingText(w, units) }
   }
   return undefined
+}
+
+/**
+ * The start dialogs' soft-limit row: `SoftLimitResult`, but a check that waits or failed is only
+ * "Not checked" here: why is the dialog's first section (alpha UXR8, `PreflightBlocker`).
+ */
+export function SoftLimitsRow({
+  check,
+  units,
+  waits,
+}: {
+  check: Exclude<PreflightCheck, { state: 'idle' }> | undefined
+  units: ProjectDoc['unitSystem']
+  /** Something else blocks the start: no check runs, or its result says nothing yet. */
+  waits: boolean
+}): React.JSX.Element {
+  return waits || check?.state === 'failed' ? (
+    <span className={styles['hint']}>{runMessages.preflight.softLimitsNotChecked}</span>
+  ) : (
+    <SoftLimitResult check={check} units={units} />
+  )
 }
 
 /** The pre-flight's soft-limit row: checking, inside the travel, the findings, or the failure. */

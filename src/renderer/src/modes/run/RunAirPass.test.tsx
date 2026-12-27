@@ -212,7 +212,7 @@ describe('Cut or Air pass in the pre-flight', () => {
     })
     await connectAndHome(t)
     const d = await airPreflightOf(t)
-    expect(await within(d).findByText('Not enough Z travel for the air pass')).toBeVisible()
+    expect((await within(d).findAllByText('Not enough Z travel for the air pass'))[0]).toBeVisible()
     expect(d).toHaveTextContent(/needs 1\.750 mm more above the stock.*18\.750 mm fits/)
     expect(button(d, 'Start air pass')).toBeDisabled()
     t.machine.air = (lift) => ({
