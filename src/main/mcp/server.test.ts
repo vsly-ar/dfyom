@@ -63,10 +63,13 @@ describe('MCP server', () => {
   it('lists every tool (no output schemas), names the session in the GUI and sends the primer', async () => {
     const { host, client } = await connect()
     const { tools } = await client.listTools()
-    // unlisted tools (CommandMeta.listed: false, EB1) are callable but not listed
-    expect(tools.map((t) => t.name)).toEqual(
-      host.tools.filter((t) => t.listed !== false).map((t) => t.mcpName),
-    )
+    // unlisted tools (listing.ts) are reached through the three before them
+    expect(tools.map((t) => t.name)).toEqual([
+      'api_search',
+      'execute',
+      'confirm',
+      ...host.tools.filter((t) => t.listed !== false).map((t) => t.mcpName),
+    ])
     expect(
       tools.every((t) => t.outputSchema === undefined && t.inputSchema.type === 'object'),
     ).toBe(true)
@@ -91,10 +94,10 @@ describe('MCP server', () => {
     expect(await call('library.tool.list')).toMatchObject({ items: [] })
   })
 
-  it('api_search and dfyom://api/… serve the code-mode API, also when not listed (--tools all)', async () => {
+  it('api_search and dfyom://api/… serve the code-mode API, with --tools all too', async () => {
     const { client } = await connect()
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).not.toContain('api_search')
+    expect(names).toContain('api_search')
     const found = (await client.callTool({
       name: 'api_search',
       arguments: { query: 'pocket add', detail: 'summaries' },
@@ -164,7 +167,8 @@ describe('MCP server', () => {
   it('adds, lists and removes a workholding device (workholding-library.md WL1)', async () => {
     const { client, call, raw } = await connect()
     const names = (await client.listTools()).tools.map((t) => t.name)
-    for (const verb of ['add', 'update', 'remove', 'get', 'list'])
+    // add and update are found by search (listing.ts)
+    for (const verb of ['remove', 'get', 'list'])
       expect(names).toContain(`library_workholding_${verb}`)
     const added = (await call('library.workholding.add', {
       values: { name: 'Strap clamp M8', type: 'toeClamp', width: '25', length: '70', top: '30' },

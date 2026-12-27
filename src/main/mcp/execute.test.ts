@@ -64,7 +64,7 @@ async function connect(tools?: ToolsMode) {
 }
 
 describe('execute over MCP', () => {
-  it('is listed in code mode (the default); with --tools all callable but not listed', async () => {
+  it('is listed in code mode (the default); with --tools all too, execute_read callable but not listed', async () => {
     const listed = (await (await connect()).client.listTools()).tools
     expect(listed.find((t) => t.name === 'execute')?.annotations).toEqual({
       destructiveHint: false,
@@ -74,7 +74,7 @@ describe('execute over MCP', () => {
     })
     const { client, exec } = await connect('all')
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).not.toContain('execute')
+    expect(names).toContain('execute')
     expect(names).not.toContain('execute_read')
     expect((await exec('return 1 + 1')).structuredContent?.value).toBe(2)
   })

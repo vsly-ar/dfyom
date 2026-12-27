@@ -308,15 +308,20 @@ function codeToolEntry(def: CodeToolDef): McpToolEntry {
 
 /**
  * The `tools/list` entries of a mode: `code` = `api_search`, `execute_read`, `execute`, `confirm`,
- * then the classic core in registry order; `all` = every classic tool, filtered by `areas` (`--areas`
- * filters the classic listing only).
+ * then the classic core in registry order; `all` = `api_search`, `execute` and `confirm`, then the classic
+ * tools that are listed, filtered by `areas` (`--areas` filters the classic listing only).
  */
 export function toolsListing(
   mode: ToolsMode,
   tools: readonly AgentTool[],
   areas?: readonly string[],
 ): McpToolEntry[] {
-  if (mode === 'all') return mcpToolList(filterAreas(tools, areas))
+  // the classic listing has the way to what it leaves out: a client calls only listed tools
+  if (mode === 'all')
+    return [
+      ...[API_SEARCH_TOOL, EXECUTE_TOOL, CONFIRM_TOOL].map(codeToolEntry),
+      ...mcpToolList(filterAreas(tools, areas)),
+    ]
   return [
     ...[API_SEARCH_TOOL, EXECUTE_READ_TOOL, EXECUTE_TOOL, CONFIRM_TOOL].map(codeToolEntry),
     ...mcpToolList(tools.filter(isCodeCoreTool)),

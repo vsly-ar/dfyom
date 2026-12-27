@@ -21,6 +21,7 @@ import {
   EXECUTE_READ,
   type ToolsMode,
 } from '../../core/agent/code-tools'
+import { FOUND_BY_SEARCH } from '../../core/agent/listing'
 import { scriptRefusal } from '../../core/agent/script'
 import { fromMcpName, toMcpName, TOOLS_LIST_BUDGET_CHARS } from '../../core/agent/tools'
 import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
@@ -149,11 +150,14 @@ async function expectReachable(client: Client, mode: ToolsMode, mcpNames: readon
   const { tools } = await client.listTools()
   const listed = tools.map((t) => t.name)
   if (mode === 'all') {
-    expect(listed).toEqual(expect.arrayContaining([...mcpNames]))
-    return
+    // what the classic listing leaves out is named in listing.ts and called through `execute`
+    const leftOut = mcpNames.filter((n) => !listed.includes(n)).map(fromMcpName)
+    expect([...FOUND_BY_SEARCH]).toEqual(expect.arrayContaining(leftOut))
+    expect(listed).toEqual(expect.arrayContaining([EXECUTE, 'api_search']))
+  } else {
+    expect(listed).toEqual(expect.arrayContaining([EXECUTE_READ, EXECUTE, 'api_search']))
+    expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
   }
-  expect(listed).toEqual(expect.arrayContaining([EXECUTE_READ, EXECUTE, 'api_search']))
-  expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
   const found = (await client.callTool({
     name: 'api_search',
     arguments: { names: mcpNames.map(fromMcpName), detail: 'names' },
@@ -202,8 +206,8 @@ function tempDirs(mode: ToolsMode): (name: string) => string {
 
 /**
  * The v0.1 exit-criteria flow through `dfyom mcp --tools <mode>` (temp data dir). The classic
- * listing (`all`) also checks that it lists every tool the other flows call: the flows reach the
- * same session either way, so running each again in the classic listing only repeated the work
+ * listing (`all`) also checks that every tool the other flows call is listed or found by search:
+ * the flows reach the same session either way, so running each again in the classic listing only repeated the work
  * (hardening DF434, ≈ 190 s of the suite's time). The later flows run once, in code mode (the
  * default listing), one test file each (`codeModeFlowSuite`, proposal-test-tiers TT3).
  * Specs: the plans' exit criteria named in exit-criteria.mcp.test.ts.

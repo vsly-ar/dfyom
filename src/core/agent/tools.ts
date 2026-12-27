@@ -17,6 +17,7 @@ import { FEATURE_ID_PATTERN } from '../design/feature.dto'
 import { SHAPE_ID_PATTERN } from '../design/shape.dto'
 import { ITEM_ID_PATTERN } from '../library/item'
 import { PROJECT_KEY } from '../project/storage'
+import { isListed } from './listing'
 
 export type JsonObject = Record<string, unknown>
 
@@ -48,7 +49,7 @@ export interface AgentTool {
   /** Served by `dfyom://schema/{name}` and `dfyom tools`, never listed in `tools/list`. */
   readonly outputSchema: JsonObject
   readonly annotations: ToolAnnotations
-  /** false: callable, but not in `tools/list` (`CommandMeta.listed`). */
+  /** false: callable, but not in `tools/list` (`isListed`). */
   readonly listed?: false
 }
 
@@ -82,6 +83,9 @@ export const ALWAYS_LISTED_AREAS = ['history', 'job'] as const
  * the MCP default, descriptions the primer says; DF602's hole texts restored).
  * PF0 (proposal-stock-and-part.md#room-pf0): 119,961 → 119,273 (workholding items in the full
  * schema, the heatsink recipe in the primer). PF1 (the part frame): → 119,643.
+ * DF1511: 119,992 for 168 tools; 14 left the listing for good, `api_search`, `execute` and `confirm`
+ * joined it: 105,910 for 157
+ * (listing.ts says what to leave out next: that is the way to make room, not this number).
  * Raise it deliberately.
  */
 export const TOOLS_LIST_BUDGET_CHARS = 120_000
@@ -168,7 +172,7 @@ function registryTool(
     fullInputSchema: compactSchema(d.inputSchema),
     outputSchema: compactSchema(d.outputSchema),
     annotations: annotationsOf(def, d.inputSchema),
-    ...('listed' in def && def.listed === false ? { listed: false as const } : {}),
+    ...(isListed(def) ? {} : { listed: false as const }),
   }
 }
 
@@ -343,9 +347,7 @@ function toolEntries(registries: Registries): ToolEntry[] {
 /** Makes the tools of `entries` one by one; a schema is only made for a tool that needs it. */
 function toolMaker(entries: readonly ToolEntry[]): (e: ToolEntry) => AppResult<AgentTool> {
   // only listed tools say a field once for the others (an unlisted one's text is not seen)
-  const names = new Set(
-    entries.filter((e) => !('listed' in e.def && e.def.listed === false)).map((e) => e.def.name),
-  )
+  const names = new Set(entries.filter((e) => isListed(e.def)).map((e) => e.def.name))
   const byName = new Map(entries.map((e) => [e.def.name, e.def]))
   const made = new Map<string, AppResult<ToolDescriptor>>()
   const descriptor = (def: AnyCommand | AnyQueryDef): AppResult<ToolDescriptor> => {

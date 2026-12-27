@@ -1,12 +1,14 @@
 // The two listings (C4): code mode (code tools + the classic core, ≤ 20 K chars) and `--tools all`
-// (every classic tool, ≤ 120 K chars); parity: every registry name has an API function; the
-// `confirm` tool (C7 M1) reaches every tool that takes confirm.
+// (the code tools that reach the rest, then the classic tools, ≤ 120 K chars); parity: every
+// registry name has an API function; the `confirm` tool (C7 M1) reaches every tool that takes
+// confirm.
 // Spec: docs/architecture/llm-api.md#listings-tools-code-all,
 // docs/plans/proposal-code-execution-mcp.md#migration-of-tests-and-exit-criteria
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
 import { buildApi } from './api'
+import { FOUND_BY_SEARCH } from './listing'
 import {
   API_SEARCH,
   CODE_CORE_TOOLS,
@@ -85,14 +87,28 @@ describe('tools listings (--tools code|all)', () => {
     expect('result' in bad && bad.result.isError).toBe(true)
   })
 
-  it(`--tools all lists every classic tool (no code tools) within ${TOOLS_LIST_BUDGET_CHARS} chars; --areas filters it`, () => {
+  it(`--tools all lists the search, scripts and confirm, then the classic tools, within ${TOOLS_LIST_BUDGET_CHARS} chars; --areas filters it`, () => {
     const all = toolsListing('all', tools)
-    expect(all).toEqual(mcpToolList(tools))
-    expect(all.map((t) => t.name)).not.toContain(EXECUTE)
+    expect(all.map((t) => t.name).slice(0, 3)).toEqual([API_SEARCH, EXECUTE, CONFIRM])
+    expect(all.slice(3)).toEqual(mcpToolList(tools))
     expect(size(all)).toBeLessThan(TOOLS_LIST_BUDGET_CHARS)
     const plan = toolsListing('all', tools, ['plan']).map((t) => t.name)
     expect(plan).toContain('plan_create')
     expect(plan).not.toContain('design_pocket_add')
+  })
+
+  it('a tool that is not listed is reached: a script or confirm calls it, search finds it (DF1511)', () => {
+    const api = buildApi(tools)
+    const unlisted = tools.filter((t) => t.listed === false)
+    expect(unlisted.length).toBeGreaterThan(20)
+    for (const t of unlisted) {
+      expect(scriptRefusal(registries, t.name, {}, false), t.name).toBeUndefined()
+      // by the words of its own summary, as someone who does not know its name has them
+      const words = t.description.split('.')[0]!
+      const found = api.search({ query: words }).functions.map((f) => f.name)
+      expect(found, `${t.name}: ${words}`).toContain(t.name)
+    }
+    for (const name of FOUND_BY_SEARCH) expect(api.byName(name), name).toBeDefined()
   })
 
   it('every registry name has an API function (parity of code mode)', () => {
