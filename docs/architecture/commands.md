@@ -286,6 +286,7 @@ An edit makes a new plan record, so what is kept per record is computed again, a
 
 - **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Toolpath moves are too long to write out: their list stands for them, as moves are never changed in place and a regenerated toolpath is a new one. Setup links, the material check and the holder check have such keys of their own.
 - **After a generation** the setup links, the material, holder and workholding checks come from the toolpath lane, kept under the same keys ([workers.md](workers.md#the-checks-of-new-toolpaths-ke5)).
+- **Exported programs** are kept by content too, with stricter rules: [grbl.md](grbl.md#a-program-is-made-once-alpha-pf3).
 - **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
 - **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
 

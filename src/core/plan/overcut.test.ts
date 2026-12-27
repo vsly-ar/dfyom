@@ -537,6 +537,22 @@ describe('the answer', () => {
     expect(expectOk(await app.export({ acceptOvercut: true })).warnings).toContainEqual(failed)
   })
 
+  it('one that could not be made is made again, not kept with its program (PF3)', async () => {
+    let gone = true
+    const app = (await planned([pocket(5, RIM)])).app({
+      measure: () =>
+        Promise.resolve(gone ? fail('op.timeout', 'gone') : Ok({ overcuts: [] } as never)),
+    })
+    const accept = { acceptOvercut: true }
+    expect(expectOk(await app.export(accept)).overcut).toBe('unknown')
+    gone = false
+    expect(expectOk(await app.export(accept)).overcut).toBe('none')
+    expect(app.services.programs!.hits).toBe(0)
+    // compared and clean: the same program whether an overcut would have been accepted or not
+    expectOk(await app.export())
+    expect(app.services.programs!.hits).toBe(1)
+  })
+
   it('a part that cannot be evaluated is not a clean program (DF1482)', async () => {
     const app = (await planned([pocket(5, RIM)])).app()
     await app.generate()

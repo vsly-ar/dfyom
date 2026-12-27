@@ -381,6 +381,22 @@ A place counts only when no operation of the plan clears it to the depth the des
 - **Not seen:** a strip narrower than about a quarter of the smaller tool's radius.
 - **Tests:** `plan/cleared-elsewhere.test.ts`.
 
+### A program is made once (alpha PF3)
+
+"Start run?" exports the setup's program to check it, and Start needs the same program again. Making it repeats every export check, seconds on a large job, so the last programs are kept by their content ([kept-programs.ts](../../src/core/post/kept-programs.ts), `Services.programs`): **Start runs the program that was checked**, as long as nothing it is made of has changed.
+
+A stale program on the machine is far worse than a slow dialog. Therefore:
+
+- **The key is all that `exportPlan` gets,** compared as text, not as a hash: the whole document (design, plan, setups, tool and machine copies, dismissed findings), the plan, every option by its name (setup, start point, work zero, tool in the spindle, surface map, what is cut already; an option added later is in it by itself), the app's version, the Advanced user mode, the evaluation of the plan's part and the services themselves. An edit that changes nothing of the program still makes it anew. An option that cannot be written as text is not kept.
+- **Only `acceptOvercut` is left out:** it changes no program, only whether one that cuts into the part is refused. A kept program with such a finding, dismissed or not, is given only to a caller that accepts it; for another the export is made again and refuses by itself.
+- **Not kept:** errors; a program whose comparison with the design could not be made; one made during a trap of the 2D library; one whose inputs changed while it was made. An aborted export neither reads nor keeps one.
+- **Used only while its toolpaths are cached.** Otherwise the export generates them again. `regenerated` of a kept program is empty.
+- **What is not in the program is asked every time:** the machine's state, its settings, the soft limits against the zero in force, the spindle's tool, the plan's open warnings.
+- **Bounded:** the last 4 programs of the open project, 64 million characters with their keys. The trials of **Optimize operation** do not take part.
+- `plan.export` asks with other options (split files), so a saved file is made by an export of its own.
+
+**Tests:** `kept-programs.test.ts` changes each value of a document and each option, and expects a new key each time (a new option has to be named there); compares kept programs with new ones over edits and undo; and compares the hash of the program a run streams with the one that was checked, before and after an edit. A test may turn the keeping off with `keptAnswers.on = false`.
+
 ### Resumed programs (hardening DF129)
 
 `run.job.start { fromLine }` streams a generated **lead-in** and then a plan's or a file's program from that line on ([run-recovery.md § The lead-in](../modes/run-recovery.md#the-lead-in), [§ Implementation (RC2)](../modes/run-recovery.md#implementation-rc2)). The lead-in is not post output (`src/core/run/recovery.ts` writes it from the parsed modal state at the line) and keeps to the dialect above, with these differences:

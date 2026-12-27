@@ -11,6 +11,7 @@ import { createAppRegistry } from '../commands/registry'
 import { agentSource, fakeIds, uiSource } from '../commands/testing'
 import { libraryInput, machineValues } from '../library/library.fixture'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
+import { createKeptPrograms } from '../post/kept-programs'
 import { createToolpathCache } from '../toolpath/cache'
 import { systemTimerHost } from './clock'
 import { followLibrary } from './live-machine'
@@ -231,6 +232,7 @@ export async function setup(
             Ok({ status: 'done', inputHash: 'test', evaluation: planPart(d.doc, planId) }),
           ...(opts.evaluated === undefined ? {} : { planState }),
         }
+  const programs = createKeptPrograms()
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),
     doc: s.d.doc,
@@ -243,6 +245,7 @@ export async function setup(
       ...(opts.region2d === true ? { region2d } : {}),
       library: s.library,
       toolpaths: createToolpathCache(undefined, opts.trustSetup),
+      programs,
       exportFiles: {
         write: async (target, text) => {
           written.push(text)
@@ -271,7 +274,7 @@ export async function setup(
   }
   const open = (over: object = {}) =>
     run('run.connection.open', { target: 'virtual', planId, timeScale: 'max', ...over })
-  return { s, planId, d, client, run, status, job, open, serial, written, evaluations }
+  return { s, planId, d, client, run, status, job, open, serial, written, evaluations, programs }
 }
 
 /** The fields of a `design.reference.compare` plan or simulation result the tests read. */

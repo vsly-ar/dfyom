@@ -61,6 +61,7 @@ import {
 import { checkNoRunJob } from '../../core/run/commands'
 import { followLibrary } from '../../core/run/live-machine'
 import type { MachineService } from '../../core/run/service'
+import { createKeptPrograms } from '../../core/post/kept-programs'
 import { createToolpathCache } from '../../core/toolpath/cache'
 import {
   referenceCompareView,
@@ -665,6 +666,7 @@ class Host implements AppHost {
       log: this.o.log,
       evaluations: scheduler,
       toolpaths: createToolpathCache(undefined, this.o.trustSetup),
+      programs: createKeptPrograms(),
       // SM-11: the truth's metrics, swept in the compute worker, kept by input key
       metrics: createPlanMetricsService((input) =>
         this.o.workers.run(planMetricsTask, input, {

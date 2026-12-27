@@ -10,6 +10,7 @@ import { fakeClock, fakeIds, uiSource } from '../commands/testing'
 import { region2d } from '../design/edge-break.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
 import { loadManifold } from '../geometry/manifold'
+import { createKeptPrograms } from '../post/kept-programs'
 import { exportPlan, type PlanExportOptions } from '../post/plan-export'
 import type { ProjectDoc } from '../project/document'
 import type { OvercutResult } from '../stock/overcut'
@@ -97,6 +98,7 @@ export function overcutApp(
     region2d,
     library,
     toolpaths: createToolpathCache(),
+    programs: createKeptPrograms(),
     evaluations,
     overcut: createOvercutService(
       measure ??

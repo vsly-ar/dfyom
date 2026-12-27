@@ -244,7 +244,8 @@ class Trials {
       if (tp.isErr()) add(`failed|${i.planOperationId}|${tp.unwrapErr().code}`)
     }
     // (the copy is as machined already, and no part of the project's evaluations)
-    const { evaluations: _, ...services } = this.ctx.services
+    // (nor the kept programs: its trials would push the plan's own out)
+    const { evaluations: _, programs: _programs, ...services } = this.ctx.services
     const ctx = { ...this.ctx, services, signal: this.signal }
     const checked = await checkOnLane(doc, this.id, this.cache, ctx, () => undefined)
     if (checked === 'aborted') return undefined
@@ -271,7 +272,8 @@ class Trials {
    * undefined: aborted.
    */
   async refusals(doc: ProjectDoc): Promise<ReadonlySet<string> | undefined> {
-    const { evaluations: _, ...services } = this.ctx.services
+    // (nor the kept programs: its trials would push the plan's own out)
+    const { evaluations: _, programs: _programs, ...services } = this.ctx.services
     const { setups } = doc.plans[this.id]!
     const own = setups.findIndex((s) => s.operations.some((o) => o.id === this.op))
     const out = new Set<string>()

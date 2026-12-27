@@ -12,6 +12,7 @@ import type { EvaluationService } from '../design/evaluation'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { PlanMetricsService } from '../plan/metrics'
 import type { OvercutService } from '../plan/overcut-service'
+import type { KeptPrograms } from '../post/kept-programs'
 import type { ExportFiles } from '../post/plan-export'
 import type { JobHandle, WorkerPort } from './jobs'
 import type { HistoryEntry } from './history'
@@ -94,6 +95,11 @@ export interface Services {
    * tests) = programs are not compared with the design.
    */
   readonly overcut?: OvercutService
+  /**
+   * The programs exported last, by exactly their inputs (alpha PF3,
+   * docs/architecture/grbl.md#a-program-is-made-once-alpha-pf3); absent = every export makes its own.
+   */
+  readonly programs?: KeptPrograms
   /** The shared library (docs/architecture/library.md#storage); absent = library commands fail. */
   readonly library?: Library
   /** Persistence of the open project (docs/architecture/persistence.md); absent in tests. */

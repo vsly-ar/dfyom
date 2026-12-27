@@ -101,6 +101,7 @@ import {
 } from './export'
 import { openWarnings, OpenWarningsSchema } from './open-warnings'
 import { gcodeFileStem } from './file-name'
+import { keepingProgram, type ExportServices } from './kept-programs'
 import { usesMachineCoordinates, type PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
 import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
@@ -272,6 +273,11 @@ export interface PlanExport extends ProgramExport {
   readonly split?: LaserSplit
   /** Plan operations whose toolpath was missing or stale and was generated, in machining order. */
   readonly regenerated: readonly string[]
+  /**
+   * What the comparison with the design found, dismissed findings too (`none`: also when nothing
+   * was compared); `unknown`: it could not be made.
+   */
+  readonly overcut: 'none' | 'found' | 'unknown'
   /** Whether the soft-limit check ran (only with `workZero`). */
   readonly softLimitChecked: boolean
   /** DF1388: why rapids at the tool's edge were not all checked; absent: all were. */
@@ -321,17 +327,30 @@ export interface PlanExport extends ProgramExport {
 const neverAborted = new AbortController().signal
 
 /**
+ * `exportedPlan`, or the program kept of exactly the same inputs (alpha PF3, kept-programs.ts):
+ * the one "Start run?" checked is the one Start runs.
+ * Doc: docs/architecture/grbl.md#a-program-is-made-once-alpha-pf3
+ */
+export const exportPlan = (
+  stored: ProjectDoc,
+  planId: string,
+  services: ExportServices,
+  opts: PlanExportOptions = {},
+): AsyncAppResult<PlanExport> =>
+  keepingProgram(stored, planId, services, opts, (s) => exportedPlan(stored, planId, s, opts))
+
+/**
  * The GRBL program of one setup of a plan (`opts.setupId`, or the only setup; `plan.setup`, rule
  * `setupRequired`, when the plan has several and none is named). Fails like
  * `plan.toolpath.generate` on the setup's plan findings, with `plan.status` for an archived plan, `post.noMachine` without a machine copy
  * (before any generator runs) and with the first generator error (context names the plan
  * operation); toolpaths generated before it stay cached.
  */
-export async function exportPlan(
+async function exportedPlan(
   stored: ProjectDoc,
   planId: string,
-  services: Pick<Services, 'workers' | 'toolpaths' | 'region2d' | 'appVersion' | 'evaluations'>,
-  opts: PlanExportOptions = {},
+  services: ExportServices,
+  opts: PlanExportOptions,
 ): AsyncAppResult<PlanExport> {
   const where = 'plan.export'
   const cache = cacheOf(services, where)
@@ -1433,6 +1452,7 @@ export async function exportPlan(
       },
       setupId: setup.id,
       regenerated,
+      overcut: overcutState(overcut.unwrap()),
       softLimitChecked: opts.workZero !== undefined,
       ...(unread === undefined ? {} : { rimGap: unread }),
       lowLinks: links.summary.low,
@@ -1443,6 +1463,9 @@ export async function exportPlan(
     }))
     .mapErr((e) => e.withContext(where, { planId }))
 }
+
+const overcutState = (found: readonly PlanWarning[]): PlanExport['overcut'] =>
+  found.length === 0 ? 'none' : found.some((f) => f.rule === 'failed') ? 'unknown' : 'found'
 
 /**
  * The overcut check of the program (docs/architecture/stock-model.md#overcut-check): what it
@@ -1727,6 +1750,7 @@ function exportDrawnOnly(
         .flatMap((s) => s.operations.map((o) => ({ operationId: o.id, ids: [o.id] }))),
     setupId: setup.id,
     regenerated: [],
+    overcut: 'none',
     softLimitChecked: opts.workZero !== undefined,
     lowLinks: 0,
     operationLines: operationLines(
