@@ -76,8 +76,9 @@ import { capToolFeeds } from './tool-cap'
 import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
+import { keepRegion, regionTrialInputs, regionTrials } from '../plan/region-order'
 import { roughTrialSteps, trialInputs } from '../plan/rough-suggestion'
-import { inSlices } from '../plan/slices'
+import { breathe, inSlices } from '../plan/slices'
 import { warmFindings } from '../plan/warm-findings'
 import {
   FLAT_MIN_SECONDS,
@@ -424,6 +425,8 @@ async function airTrimmed(
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
     const entry = { input: e, toolpath: tp.unwrap().toolpath }
     if (reaches(entry)) earlier.push(entry)
+    // DF1435: with every toolpath cached nothing else gives commands a turn
+    await breathe()
   }
   if (earlier.length === 0 && stamps.length === 0) return Ok(toolpath)
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
@@ -707,8 +710,9 @@ export const SLOPE_TRIALS_LABEL = 'Cuts compared'
 /**
  * FR3, DF1159: generates the toolpaths of plan `planId`'s trials into the cache, after the plan's
  * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
- * `FLAT_MIN_SECONDS`), the plain passes beside slow adaptive ones (DF1279, `plainTrials`), then the
- * roughing suggestions' (`roughTrialSteps`). A trial that fails is left (no finding), an abort aborts.
+ * `FLAT_MIN_SECONDS`), the plain passes beside slow adaptive ones (DF1279, `plainTrials`), the
+ * separate regions one by one (TP5, `regionTrials`), then the roughing suggestions'
+ * (`roughTrialSteps`). A trial that fails is left (no finding), an abort aborts.
  * Nobody waits for them (DF1352): background tasks. `signal`: theirs, not only the job's;
  * `before`: the operations the job's progress has counted.
  * Docs: docs/modes/rough-suggestion.md#generating-the-best-one,
@@ -755,6 +759,12 @@ async function generateTrials(
       label: SLOPE_TRIALS_LABEL,
       inputs: () => plainTrialInputs(t, region2d),
       done: (inputs: readonly PlanOperationInput[]) => keepPlain(t, cache, inputs),
+    })),
+    ...regionTrials(doc, planId, cache, generated, region2d).map((t) => ({
+      ...t,
+      label: SLOPE_TRIALS_LABEL,
+      inputs: () => regionTrialInputs(t, region2d),
+      done: (inputs: readonly PlanOperationInput[]) => keepRegion(t, cache, inputs),
     })),
     ...rough.value.map((t) => ({
       ...t,

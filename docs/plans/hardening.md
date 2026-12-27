@@ -119,6 +119,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1544](backlog/design.md#df1544) · S3 · Design · later · Designing 20 parts with copies on one stock is slow
 
+- [DF1554](backlog/design.md#df1554) · S4 · Design · later · Features near the hinge of a plane are refused though they fit
+
+- [DF1555](backlog/design.md#df1555) · S4 · Design · later · Clones mirrored about another Clones follow it one command late
+
+- [DF1556](backlog/design.md#df1556) · S4 · Design · later · Carry a facing of an area over to the pieces of a split
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -194,6 +200,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1545](backlog/plan.md#df1545) · S3 · Plan · alpha 4 · Say which plan settings a rebuild dropped
 
 - [DF1546](backlog/plan.md#df1546) · S3 · Plan · later · The first selection of a drilling after opening takes 1.1 s at 41 copies
+
+- [DF1553](backlog/plan.md#df1553) · S3 · Plan · later · A layer joint past the block is refused at export as a travel collision
+
+- [DF1560](backlog/plan.md#df1560) · S4 · Plan · later · Region by region as the default between thick walls
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -349,6 +359,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1517](backlog/run.md#df1517) · S2 · Run · later · A held jog goes on when the app's main process dies
 
+- [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
+
+- [DF1557](backlog/run.md#df1557) · S1 · Run · alpha 5 · Air pass of an exported file can lower a tool into the stock
+
+- [DF1558](backlog/run.md#df1558) · S1 · Run · alpha 5 · After a reconnect Z0 on a lower surface counts as the stock top
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
@@ -411,8 +427,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1432](backlog/app.md#df1432) · S3 · App · open, with DF1263 · Findings asked for while toolpaths generate block the main thread
 
-- [DF1435](backlog/app.md#df1435) · S3 · App · alpha 5, with PF3 · The export blocks the main process in one piece
-
 - [DF1442](backlog/app.md#df1442) · S3 · App · open · The tools/list budget has 23 characters left
 
 - [DF1489](backlog/app.md#df1489) · S3 · App · later · The save history cannot be opened or restored in the app
@@ -429,11 +443,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1535](backlog/app.md#df1535) · S3 · App · alpha 6 · The app speaks English only
 
-- [DF1537](backlog/app.md#df1537) · S3 · App · alpha 5 · The Library window may stop answering while a preset is typed
-
-- [DF1541](backlog/app.md#df1541) · S4 · App · later · Two unit tests time out on a busy machine
-
 - [DF1543](backlog/app.md#df1543) · S4 · App · later · Settings worth adding
+
+- [DF1559](backlog/app.md#df1559) · S4 · App · later · Menus and popovers may take the focus back late
+
+- [DF1561](backlog/app.md#df1561) · S4 · App · later · More unit tests reach the 15 s limit on a busy machine
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

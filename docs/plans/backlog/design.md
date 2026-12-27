@@ -176,6 +176,18 @@ User, 2026-12-27 (polish, not urgent): introduce a stock that is not a box and t
 
 Seen while measuring DF1463 (2026-12-27): building the design of `src/core/plan/plan-parts.perf.ts` takes most of its four minutes. Cause not looked for.
 
+### DF1554
+
+`aboveStockBottom` takes the material under a whole disc, so a feature near the hinge is refused that would fit. Found 2026-12-27 with the concept table.
+
+### DF1555
+
+Changing a Clones that another Clones mirrors about is followed only at the next command. Found 2026-12-27 with the concept table.
+
+### DF1556
+
+The pieces are made without a facing of an area, and without a mark or surface finish that lies across the split. Design names each, but the export of the pieces does not stop. Wish from the concept table, 2026-12-27.
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

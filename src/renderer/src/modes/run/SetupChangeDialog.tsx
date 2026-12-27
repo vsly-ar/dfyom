@@ -217,6 +217,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           header,
           plan.setups.find((s) => s.id === info.setup.id),
           units,
+          touchOff?.onPlane,
         )
   const zero: SetupZero = words?.zero ?? { up, corner: placed?.corner ?? 'front left' }
   const tiltStep = words?.tilt

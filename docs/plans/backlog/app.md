@@ -64,12 +64,6 @@ Found with DF1430 (2026-12-25): findings asked for **while** toolpaths generate 
 
 Doc: [workers.md](../../architecture/workers.md#the-checks-of-new-toolpaths-ke5)
 
-### DF1435
-
-Found in the review of DF1121 (2026-12-26), older: the export blocks the main process in one piece, about 3.6 s with 56 operations, also when every toolpath is cached (a made-up plan, on a loaded machine). Recommended: measure again on a quiet machine, then the export's checks in slices or in a worker.
-
-Doc: [workers.md](../../architecture/workers.md)
-
 ### DF1442
 
 119,977 of 120,000 after `acceptOvercut`. The next field of an agent tool does not fit. Recommended: shorten the longest descriptions before the next change of a schema.
@@ -110,17 +104,17 @@ User, 2026-12-27 (polish, not urgent): a Markdown note on each, shown under the 
 
 User, 2026-12-27: a few languages for the alpha release, since its users will come from different countries; Spanish and German first (decided), more after the release, also by contributors. Settings › Language, from the system by default, English for what is missing; plain files with a check for missing and outdated texts and a guide for contributors; the interface, warnings and errors first, near the end of the alpha when the texts stop changing; help articles (about 79,000 words) in English until translated one by one; a list of CNC terms per language; "beta" until a native speaker who knows CNC has checked it. gCode, files and commands stay the same. A decimal comma must never be misread. Base: [ui.md](../../conventions/ui.md#internationalization).
 
-### DF1537
-
-Seen once in CI, 2026-12-27 (run 52090583148, first attempt, `golden-path-v0.3.e2e.ts`): after a new preset got its material and the spindle speed was confirmed with Enter, the Feed rate field was not found for 30 s; no page error was logged. The rerun and 24 local repeats of that step passed (12 of them on two cores). Not known: whether the window hung or the row was missing. Next: make the test record a page stack or a snapshot when a field is not found, repeat the step under CPU limits, and read what Enter in a preset cell sets off (value committed, popups closing, layout measured).
-
-### DF1541
-
-`left-out` and `outline-rings` reach their 15 s limit under heavy load; both pass alone. Make them smaller rather than raising the limit. Found 2026-12-27.
-
 ### DF1543
 
 From the Settings pass (DF1528, 2026-12-27), for the user to choose: units of new projects, reopen the last project at start, default folders for projects and gCode, default clearance height of new plans, reset panel widths.
+
+### DF1559
+
+`Menu` and `Popover` may do what `Select` did in DF1537: return the focus after another field was taken up. Not looked into.
+
+### DF1561
+
+`enclosure-exit`, `mesh-distance`, `flat-patch`, `face-neighbours` and `heatsink` under heavy load (2026-12-27), as DF1541. `air-pass-file` "any file: refused…" failed once and passed on the next run; that one is looked at with DF1557.
 
 ### U9
 

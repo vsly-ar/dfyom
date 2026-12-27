@@ -43,6 +43,7 @@ import {
 import { liftProgram, type AirPassOptions, type AirPassSummary } from './air-pass'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 import { pushAll } from '../../shared/long-arrays'
+import { finish, type Stepped } from '../workers/steps'
 
 /**
  * A pass of an export operation (Plan workbench PW7): the setup's pass id (`Pass.passId` of the
@@ -80,6 +81,8 @@ export interface ExportOperation {
   readonly pauseBefore?: string
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
   readonly zRef?: ProgramZRef
+  /** DF1562: its tool run takes Z0 on the tilted setup's plane, `below` the highest point left. */
+  readonly onPlane?: { readonly below?: number }
   /** DF978: where its tool is touched off on the up face, for Run (not in the text). */
   readonly place?: RunPlace
   /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
@@ -286,12 +289,20 @@ const EPS = 1e-9
  * The program of one setup, written by the GRBL post. Fails with `post.noMachine` without a
  * machine copy and with `model.invariant` for an empty export or values the post cannot write.
  */
-export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<ProgramExport> {
+export const exportProgram = (input: ExportInput, opts: PostOptions): AppResult<ProgramExport> =>
+  finish(exportingProgram(input, opts))
+
+/** `exportProgram` in pieces (`Stepped`), so that commands are answered in between. */
+export function* exportingProgram(
+  input: ExportInput,
+  opts: PostOptions,
+): Stepped<AppResult<ProgramExport>> {
   if (input.machine.isNone())
     return fail('post.noMachine', 'gCode export needs a machine', { where: 'exportProgram' })
   const machine = input.machine.unwrap()
   const built = toMachiningProgram(input, machine)
   if (built.isErr()) return built
+  yield
   let program = built.unwrap()
   let surface: SurfaceSummary | undefined
   if (input.heightMap !== undefined) {
@@ -305,6 +316,7 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
   const loaded = opts.firstToolLoaded !== false
   const original = program
   let warnings = machineChecks(input, original, machine, loaded)
+  yield
   let air: Omit<AirPassExport, 'waits'> | undefined
   let tops: readonly { readonly block: number; readonly top: number }[] = []
   if (input.airPass !== undefined) {
@@ -328,8 +340,11 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
       ...warnings.filter((w) => !atHeight(w)),
       ...machineChecks(input, program, machine, loaded).filter(atHeight),
     ]
+    yield
   }
-  return postGrblMapped(program, opts).map(({ lines, block, role }) => ({
+  const posted = postGrblMapped(program, opts)
+  yield
+  return posted.map(({ lines, block, role }) => ({
     program,
     ...(air === undefined ? {} : { airPass: { ...air, waits: airPassWaits(lines, block, tops) } }),
     ...(surface === undefined ? {} : { surface }),
@@ -486,6 +501,7 @@ export function toMachiningProgram(
   // the tool run's Z reference (DF69) is on its first operation; a resume inside a run needs it
   let runTool: string | undefined
   let runZRef: ProgramZRef | undefined
+  let runOnPlane: ExportOperation['onPlane']
   for (const [k, operation] of input.operations.entries()) {
     const tp = operation.toolpath
     const n = numbers.get(tp.tool) ?? numbers.size + 1
@@ -493,6 +509,7 @@ export function toMachiningProgram(
     if (tp.tool !== runTool) {
       runTool = tp.tool
       runZRef = operation.zRef
+      runOnPlane = operation.onPlane
     }
     // left out before the resume point: only the tool numbers count
     if (k < resumeFrom) continue
@@ -519,6 +536,7 @@ export function toMachiningProgram(
         number: n,
         tool: operation.tool,
         ...(runZRef === undefined ? {} : { zRef: runZRef }),
+        ...(runOnPlane === undefined ? {} : { onPlane: runOnPlane }),
         ...(operation.place === undefined ? {} : { place: operation.place }),
         op,
         ...tag(),
@@ -689,6 +707,8 @@ export interface ProgramToolChange {
   readonly key?: string
   /** DF978: where to touch off on the stock top; absent: another surface, or not known. */
   readonly place?: RunPlace
+  /** DF1552: its Z0 surface's level (mm, setup frame, < 0); absent: the stock top, or not known. */
+  readonly level?: number
 }
 
 /**
@@ -710,6 +730,7 @@ export function programToolChanges(
       pauses: e.lineBlocks[i + 1] === k,
       ...(b.tool.key === undefined ? {} : { key: b.tool.key }),
       ...(b.place === undefined ? {} : { place: b.place }),
+      ...(b.zRef === undefined || b.zRef.top ? {} : { level: b.zRef.level }),
     })
   })
   return out

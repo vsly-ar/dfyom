@@ -253,6 +253,7 @@ export function ZRefButton({
   units,
   editable,
   storedSurface,
+  stored = storedSurface !== undefined,
   onRefused,
   readOnly: _readOnly,
   ...control
@@ -263,6 +264,8 @@ export function ZRefButton({
   units: UnitSystem
   editable: boolean
   storedSurface: string | undefined
+  /** Some choice is stored, a spot alone too: it can be taken back (DF1562). */
+  stored?: boolean
   onRefused: (message: string | undefined) => void
   /** Field-injected (FieldControlProps): `readOnly` is `editable`'s business here. */
   id?: string
@@ -273,7 +276,7 @@ export function ZRefButton({
   const call = usePlanCommand()
   const [picking, setPicking] = useState(false)
   const z = run.zRef
-  const value = z === null ? m.zNone : zValue(z, units)
+  const value = z !== null ? zValue(z, units) : run.onPlane === undefined ? m.zNone : m.zOnPlane
   const chosen = z?.chosen === true
   // DF670: the surfaces to pick and confirm when none qualifies
   const pickable = run.pickable ?? []
@@ -314,7 +317,7 @@ export function ZRefButton({
       : []),
     ...(pickable.length > 0 ? [{ label: m.zPick, onSelect: () => setPicking(true) }] : []),
   ]
-  return editable && (run.candidates.length > 0 || chosen || pickable.length > 0) ? (
+  return editable && (run.candidates.length > 0 || chosen || stored || pickable.length > 0) ? (
     <>
       <Menu items={items}>
         <button
@@ -715,6 +718,7 @@ export function ToolChanges({
                     units={units}
                     editable={canZ && !again}
                     storedSurface={run.operations[0]!.zRef?.surface}
+                    stored={run.operations[0]!.zRef !== undefined}
                     findings={zRunFindings(warnings ?? [], first)}
                     onRefused={setRefusal}
                   />

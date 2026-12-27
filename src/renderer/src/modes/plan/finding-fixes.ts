@@ -11,6 +11,7 @@
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
 // - `plan.check` `slowStepdown` (DF1143): the entered stepdown reset on the pass that has it;
+// - `plan.check` `regionFaster` (TP5): the clearing pass cut region by region;
 // - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.check` `adaptiveSlower` (DF1279): the plain clearing, the entries made for adaptive reset;
 //   the same on `plan.adaptiveUnused` (DF1325);
@@ -79,6 +80,7 @@ export interface FindingFix {
     | 'stepdown'
     | 'heights'
     | 'facePlane'
+    | 'region'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -237,6 +239,13 @@ export function findingFix(
       edits: [
         { planOperationId: id, passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
       ],
+    }
+  if (w.code === 'plan.check' && w.rule === 'regionFaster')
+    // TP5: docs/modes/rough-suggestion.md#region-by-region-tp5
+    return {
+      label: f.region,
+      kind: 'region',
+      edits: [{ planOperationId: id, passes: [{ type: 'clear', params: { order: 'region' } }] }],
     }
   if (
     (w.code === 'plan.check' && w.rule === 'adaptiveSlower') ||

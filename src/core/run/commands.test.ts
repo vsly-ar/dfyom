@@ -1377,9 +1377,9 @@ describe('run commands', () => {
     // inside the travel, outside [−800, 0]: neither
     const inside = await at(350, 370)
     expect(inside.found).toEqual([])
-    expect(
-      await waitFor(() => ['streaming', 'toolChange'].includes(status().job?.phase ?? '')),
-    ).toBe(true)
+    // it streams for a moment only, then waits at its first stop
+    const started = ['streaming', 'toolChange', 'programPause']
+    expect(await waitFor(() => started.includes(status().job?.phase ?? ''))).toBe(true)
     expectOk(await run('job.abort', { jobId: inside.job.jobId }))
     expectErrCode(await inside.job.result, 'op.aborted')
   })

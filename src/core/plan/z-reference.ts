@@ -21,6 +21,7 @@ import {
   signedArea,
   type Region,
 } from '../geometry/2d/model'
+import { translateRegion } from '../geometry/2d/place'
 import { cutOffPieces, type CutOffPiece } from '../geometry/cut-off'
 import { keptSide } from './workholding/held'
 import {
@@ -39,9 +40,10 @@ import {
   type TouchSpot,
 } from '../geometry/flat-patch'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
+import type { TiltGeometry } from '../geometry/plane'
 import { rawOff, type RawOff } from '../library/stock'
 import { DIRECTION_LABEL } from '../geometry/face'
-import { setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/wcs'
+import { frameWcs, setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/wcs'
 import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
@@ -52,6 +54,7 @@ import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
+import { setupTilt } from './setup-frame'
 import { toolRuns } from './tool-runs'
 import { asCutRemovals, asCutUnplaced, designIdOf, isAsCutId } from './as-cut'
 import { alreadyCutOperations } from '../design/already-cut'
@@ -137,8 +140,13 @@ export interface ToolRunZRef {
   readonly run: number
   /** Tool number in the setup's program (by first use), 0 without a tool. */
   readonly toolNumber: number
-  /** The reference; undefined when none applies (an error finding says why). */
+  /** The reference; undefined when none applies (`onPlane`, else an error finding says why). */
   readonly zRef: ZRef | undefined
+  /**
+   * DF1562: a tilted setup with no level surface to touch off on: Z0 is on the plane, `below` the
+   * highest point the stock has left (mm; absent: not known).
+   */
+  readonly onPlane?: { readonly below?: number } | undefined
   /** Every eligible surface, the up face first, then in machining order. */
   readonly candidates: readonly ZRefCandidate[]
   readonly findings: readonly PlanWarning[]
@@ -229,6 +237,7 @@ export interface FacingCut {
  * `touch-off.ts`: in machining order, one step per section (`machiningSections`).
  */
 export interface SetupFaces {
+  /** The base face; in a tilted setup only the floors on its own plane are listed (DF1562). */
   readonly direction: Direction
   readonly wcs: SetupWcs | undefined
   readonly frame: SpotFrame
@@ -364,11 +373,29 @@ function* computeSteps(
   const out: ToolRunZRef[] = []
   const zeros: PlanWarning[] = []
   const faces = new Map<string, SetupFaces>()
-  const facings: (FacingCut & { readonly direction: Direction })[] = []
+  const facings: (FacingCut & {
+    readonly direction: Direction
+    readonly plane: string | undefined
+  })[] = []
   for (const setup of plan.setups) {
     const direction = setupDirection(setup)
     const zero = setupZero(plan, setup, port)
-    const wcs = setupWcs(direction, setupRotation(setup), stock, zero)
+    // DF1562: what lies level in the setup: a tilted one has its own plane's floors only, taken
+    // from the plane's frame into the setup's (its origin is the footprint's corner)
+    const tilt = setupTilt(setup, plan)
+    const wcs =
+      tilt === undefined
+        ? setupWcs(direction, setupRotation(setup), stock, zero)
+        : frameWcs([tilt.stock.length, tilt.stock.width], setupRotation(setup), zero)
+    const level = (): readonly FlatSurface[] =>
+      setup.plane === undefined
+        ? patches.of(direction)
+        : tilt === undefined
+          ? []
+          : patches.of(direction, setup.plane).map((s) => ({
+              ...s,
+              patch: translateRegion(s.patch, [-tilt.shift[0], -tilt.shift[1]]),
+            }))
     const frame = spotFrame(wcs)
     // IM10: a tile touches off where it cuts: in the range it owns, inside its reach
     // (docs/modes/z-reference.md#default-rule, docs/modes/tiling.md#ownership-and-clipping)
@@ -384,8 +411,8 @@ function* computeSteps(
     const surfacesAt: (readonly FlatSurface[])[] = []
     const facingsAt: (readonly FacingCut[])[] = []
     const snapshot = () => {
-      surfacesAt.push(inBand(port, patches.of(direction), band))
-      facingsAt.push(facings.filter((f) => f.direction === direction))
+      surfacesAt.push(inBand(port, level(), band))
+      facingsAt.push(facings.filter((f) => f.direction === direction && f.plane === setup.plane))
     }
     const starts = new Map(runs.map((r, i) => [r.start, i]))
     // DF952: what took the whole up face before this setup
@@ -397,7 +424,7 @@ function* computeSteps(
         flooredPlanOperation(op.id) !== undefined || (bySection && steps.indexOf(op) < i)
       const more = bySection && steps.lastIndexOf(op) > i
       if (i === 0) {
-        if (patches.of(direction).every((s) => s.owner !== undefined))
+        if (setup.plane === undefined && patches.of(direction).every((s) => s.owner !== undefined))
           faceTakenBy = patches.stockFace(direction)?.takenBy
         // a setup whose operations are all cut already is not zeroed again (DF135)
         if (!setup.operations.every(isCut)) {
@@ -429,7 +456,9 @@ function* computeSteps(
             grid,
             wcs,
             frame,
-            surfaces: inBand(port, patches.of(direction), band),
+            surfaces: inBand(port, level(), band),
+            planeId: setup.plane,
+            below: tilt === undefined ? undefined : heightLeft(patches, tilt),
             setupName: setup.name,
             uneven: unevenFace(plan, setup) !== undefined,
             faceTakenBy,
@@ -438,7 +467,10 @@ function* computeSteps(
             index,
             byId,
             afterCut,
-            cutOffs: cutOffs.filter((c) => (byId.get(c.line)?.direction ?? '+z') === direction),
+            cutOffs: cutOffs.filter((c) => {
+              const g = byId.get(c.line)
+              return (g?.direction ?? '+z') === direction && g?.plane?.id === setup.plane
+            }),
           }),
         )
       } else if (op.zRef !== undefined)
@@ -496,13 +528,15 @@ function* computeSteps(
             label: surfaceLabel(plan, { owner: id, direction }),
             flat: flatTool && g.slope === undefined,
             direction: g.direction ?? '+z',
+            plane: g.plane?.id,
           })
         // DF151: a cut-off frees its offcut: no later touch-off spot on it
         if (g.kind === 'line' && g.through === true && (g.direction ?? '+z') === direction) {
           const face = localStock(direction, stock)
           const pieces = cutOffPieces(g, face)
           if (pieces === undefined) continue
-          const kept = keptSide(plan, id)
+          // (on a plane the pieces are in its frame: no side is freed, the spot is to be checked)
+          const kept = g.plane === undefined ? keptSide(plan, id) : undefined
           if (kept === undefined) cutOffs.push({ line: id, op, pieces })
           else
             for (const p of pieces)
@@ -528,6 +562,16 @@ function* computeSteps(
   return { runs: out, zeros, faces }
 }
 
+/**
+ * DF1562: how far a tilted setup's plane lies below the stock's highest point as the cuts so far
+ * left it (mm); undefined when nothing known stands above the plane. Too small rather than too
+ * large: Z0 taken from it is then too high, never too deep.
+ */
+function heightLeft(patches: FlatPatches, tilt: TiltGeometry): number | undefined {
+  const h = patches.highest(tilt.frame)
+  return h === undefined || h < 0 ? undefined : Math.min(tilt.top, h)
+}
+
 interface RunInput {
   readonly plan: LoadedPlan
   readonly port: Region2dPort
@@ -544,6 +588,10 @@ interface RunInput {
   readonly wcs: SetupWcs | undefined
   readonly frame: SpotFrame
   readonly surfaces: readonly FlatSurface[]
+  /** DF1562: the plane a tilted setup has level. */
+  readonly planeId: string | undefined
+  /** How far the plane lies below the stock's highest point (tilted setup, mm). */
+  readonly below: number | undefined
   readonly setupName: string
   /** The up face is an uneven raw one (DF1132). */
   readonly uneven: boolean
@@ -917,7 +965,26 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
         byDefault,
       )
   }
-  if (zRef === undefined && stored?.surface === undefined)
+  // DF1562: nothing in a tilted setup is level but what its own plane's cuts left
+  const onPlane =
+    r.planeId !== undefined && zRef === undefined && stored === undefined
+      ? { ...(r.below === undefined ? {} : { below: r.below }) }
+      : undefined
+  if (onPlane !== undefined) {
+    // the first tool's zero is the setup's own (the program's header)
+    if (r.run > 0)
+      finding(
+        'info',
+        'onPlane',
+        `no level surface is left for ${toolName} to touch off Z on: Z0 is on the plane ${planeName(r)}`,
+      )
+  } else if (r.planeId !== undefined && zRef === undefined && stored?.surface === undefined)
+    finding(
+      'error',
+      'notLevel',
+      `the touch-off spot chosen for ${toolName} is on no surface that is level in this setup (tilted to the plane ${planeName(r)}): choose the default`,
+    )
+  else if (zRef === undefined && stored?.surface === undefined)
     finding(
       'error',
       'none',
@@ -925,7 +992,9 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
         ? `nothing is left for ${toolName} to touch off Z on: the last run cut the ${DIRECTION_LABEL[r.direction]} face away (${takenByText(plan, r.faceTakenBy.filter(isAsCutId))}), and how high it left it is not known for certain`
         : r.surfaces.length === 0 && r.faceTakenBy !== undefined && r.faceTakenBy.length > 0
           ? `nothing is left for ${toolName} to touch off Z on: ${takenByText(plan, r.faceTakenBy)} cut the ${DIRECTION_LABEL[r.direction]} face away in an earlier setup; machine ${r.setupName} before it`
-          : `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
+          : r.surfaces.length === 0 && cutOnPlanes(r).length > 0
+            ? `no level surface is left for ${toolName} to touch off Z on after ${takenByText(plan, cutOnPlanes(r))} on a tilted plane: machine ${r.setupName} before it`
+            : `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
     )
   if (zRef !== undefined && !zRef.chosen && zRef.rule === 'largest')
     finding(
@@ -997,6 +1066,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     run: r.run,
     toolNumber: r.toolNumber,
     zRef,
+    ...(onPlane === undefined ? {} : { onPlane }),
     candidates,
     findings,
     outline,
@@ -1042,10 +1112,28 @@ function suggestedSpot(port: Region2dPort, patch: Region, grid: number, frame: S
   return [Math.round(c[0] / grid) * grid + 0, Math.round(c[1] / grid) * grid + 0]
 }
 
-/** Why a stored surface is not eligible for the run: `missing`, `notFlat`, `notYetCut`, `cutAway`. */
+/** DF1562: the operations on user planes that ran before the run; none in a tilted setup. */
+const cutOnPlanes = (r: RunInput): readonly string[] =>
+  r.planeId !== undefined
+    ? []
+    : [...r.cutBy.keys()].filter((id) => r.byId.get(id)?.plane !== undefined)
+
+/** The name of the setup's plane, or of plane `id`. */
+const planeName = (r: RunInput, id = r.planeId): string =>
+  r.plan.part.planes?.find((p) => p.id === id)?.name ?? id ?? ''
+
+/**
+ * Why a stored surface is not eligible for the run: `notLevel` (DF1562), `missing`, `notFlat`,
+ * `notYetCut`, `cutAway`.
+ */
 function unavailable(r: RunInput, surface: string): { rule: string; message: string } {
   const stockFace = Object.entries(STOCK_FACE).find(([, id]) => id === surface)
   if (stockFace !== undefined) {
+    if (r.planeId !== undefined)
+      return {
+        rule: 'notLevel',
+        message: `the ${DIRECTION_LABEL[stockFace[0] as Direction]} face is not level in this setup, which is tilted to the plane ${planeName(r)}: Z0 would be off by its slope`,
+      }
     if (stockFace[0] !== r.direction)
       return { rule: 'notFlat', message: `${surface} does not face up in this setup` }
     return {
@@ -1065,6 +1153,16 @@ function unavailable(r: RunInput, surface: string): { rule: string; message: str
   if (owner === undefined || g === undefined)
     return { rule: 'missing', message: `the Z reference surface ${surface} no longer exists` }
   const label = `${planOperationLabel(r.plan.dto.design.part, [owner])} floor`
+  // DF1562: a floor is level only in the setup of its own plane
+  if (g.plane?.id !== r.planeId)
+    return {
+      rule: 'notLevel',
+      message: `${label} is not level in this setup${
+        g.plane === undefined
+          ? `, which is tilted to the plane ${planeName(r)}`
+          : `: it lies on the plane ${planeName(r, g.plane.id)}`
+      }: Z0 would be off by its slope`,
+    }
   // DF280: a sloped floor is not flat
   const kindOk =
     ((g.kind === 'facing' || g.kind === 'pocket') && g.slope === undefined) ||

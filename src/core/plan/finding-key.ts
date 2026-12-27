@@ -69,6 +69,7 @@ const ADVICE: ReadonlySet<string> = new Set([
   'plan.check|slowStepdown',
   'plan.check|adaptiveSlower',
   'plan.check|slopeAdaptive',
+  'plan.check|regionFaster',
 ])
 
 /** Rules that the plan and the export say with other params: the ones both have. */

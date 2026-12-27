@@ -120,6 +120,7 @@ export function ZRefFields({
           units={units}
           editable={!readOnly}
           storedSurface={stored?.surface}
+          stored={stored !== undefined}
           onRefused={setRefusal}
         />
       </Field>

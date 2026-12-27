@@ -5,7 +5,7 @@
  * WCS into this setup's. The earlier setups of the opposite face (an axis setup's flip) leave air
  * below its columns (`FieldBelow`): a column cut down to it holds no material, as a top pocket
  * that meets the bottom one (the generator's DF61 band plans the same). Setups of the side faces
- * do not lower it. The export runs it (`setupMaterialCheck`, errors
+ * do not lower it. The export runs it (`checkingSetupMaterial`, errors
  * `plan.travel.collision` and `plan.check`, warning `plan.travel.engagement`); Plan shows the same
  * result as setup findings once every toolpath it needs is current (`currentSetupMaterial`,
  * `materialFindings`). Doc: docs/modes/safe-links.md#material-check-df224
@@ -43,7 +43,7 @@ import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
-import { finish } from '../workers/steps'
+import { finish, type Stepped } from '../workers/steps'
 import { tiltTruth } from './tilt-truth'
 import { milledOperations, stockSizeOf } from './aids'
 import { asCutStamps, type AsCutClaim } from './in-process-stock'
@@ -463,7 +463,10 @@ function setupTravel(
  * toolpaths (links included) or undefined where not in the program (cut, before a resume, empty
  * in a tile): those only lower the field; `before`: the earlier setups' toolpaths in order.
  */
-function checkSetup(
+const checkSetup = (...args: Parameters<typeof checkingPlanSetup>): AppResult<MaterialCheck> =>
+  finish(checkingPlanSetup(...args))
+
+function* checkingPlanSetup(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   paths: readonly (Toolpath | undefined)[],
@@ -472,12 +475,13 @@ function checkSetup(
   claims: SetupClaims | undefined,
   port: Region2dPort | undefined,
   measure = false,
-): AppResult<MaterialCheck> {
+): Stepped<AppResult<MaterialCheck>> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
-  return finish(
-    checkingSetup(materialRequest(plan, all, paths, generated, before, claims, port, measure)),
-  ).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+  const checked = yield* checkingSetup(
+    materialRequest(plan, all, paths, generated, before, claims, port, measure),
+  )
+  return checked.mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
 /**
@@ -684,10 +688,10 @@ export function exportTravel(
 }
 
 /**
- * The export's check of a setup's program (see `checkSetup`) over `earlierSetups`. `before` absent
+ * The export's check of a setup's program (see `checkSetup`), in pieces (`Stepped`), over `earlierSetups`. `before` absent
  * (DF691's comparisons, when one cannot be generated): nothing is compared.
  */
-export function setupMaterialCheck(
+export function* checkingSetupMaterial(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   paths: readonly (Toolpath | undefined)[],
@@ -696,10 +700,10 @@ export function setupMaterialCheck(
   port?: Region2dPort,
   /** DF691: with each operation's deepest cut (`MaterialCheck.deepest`). */
   measure = false,
-): AppResult<MaterialCheck> {
+): Stepped<AppResult<MaterialCheck>> {
   if (all.length === 0 || before === undefined) return Ok(EMPTY)
   const claims = setupClaims(plan, all[0]!.setup, port)
-  return checkSetup(plan, all, paths, generated, before, claims, port, measure)
+  return yield* checkingPlanSetup(plan, all, paths, generated, before, claims, port, measure)
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────

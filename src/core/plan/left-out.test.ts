@@ -22,6 +22,9 @@ const RIM_FRONT: Vec3 = [50, 19.9, -0.1]
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
 
+/** A stock just thick enough (mm): fewer levels, the same edges (DF1541). */
+const THIN = '12'
+
 const CASES: [rule: string, title: string, features: Features][] = [
   ['gone', 'its edge is cut away', [rim, pocket(5, rect(50, 30, 60, 40, 3)), chamfer('pocket1')]],
   [
@@ -45,8 +48,8 @@ const CASES: [rule: string, title: string, features: Features][] = [
     'its edge is too steep',
     [
       ['plane.set', { hinge: 'uMin', angle: '45°' }],
-      ['pocket', { depth: '0', slope: 'plane1', shape: rect(5, 30, 10.2, 30, 3) }],
-      ['pocket', { depth: '11', shape: rect(5, 30, 8, 14, 3) }],
+      ['pocket', { depth: '0', slope: 'plane1', shape: rect(4, 30, 8.2, 12, 3) }],
+      ['pocket', { depth: '9', shape: rect(4, 30, 6.4, 8, 3) }],
       chamfer('pocket2', { sides: [0] }),
     ],
   ],
@@ -64,7 +67,10 @@ const CASES: [rule: string, title: string, features: Features][] = [
 
 describe('a chamfer that is not cut (RE4)', () => {
   const leftOut = async (rule: string, features: Features, solids = loadManifold) => {
-    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))], { solids })
+    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))], {
+      solids,
+      thickness: THIN,
+    })
     const op = p.op()
     expect(op).toBeDefined()
     const operations = await p.generate()
@@ -97,7 +103,7 @@ describe('a chamfer that is not cut (RE4)', () => {
     leftOut('failed', [rim, chamfer('pocket1', { sides: [0] })], async () =>
       (await loadManifold()).map((k) => noBevelAt(k, RIM_FRONT)),
     ))
-  // the slope's own passes, generated twice: 4 s alone
+  // the slope's own passes, generated twice
   it.each(CASES.filter(([rule]) => slow(rule)))(
     '%s: %s',
     { tags: ['heavy'] },
@@ -137,8 +143,8 @@ describe('a chamfer that is not cut (RE4)', () => {
     const angle = 10
     const p = await planOf([
       ['plane.set', { hinge: 'uMin', angle: `${angle}°` }],
-      ['pocket', { depth: '0', slope: 'plane1', shape: rect(9, 30, 18.2, 70, 3) }],
-      ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(9, 30, 12, 30, 3) }],
+      ['pocket', { depth: '0', slope: 'plane1', shape: rect(9, 30, 18.2, 36, 3) }],
+      ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(9, 30, 12, 20, 3) }],
       chamfer('profile1', { sides: [0, 4] }),
     ])
     const state = await p.evaluate()
@@ -156,11 +162,11 @@ describe('a chamfer that is not cut (RE4)', () => {
           to.map((v, j) => ends[i]![j]! + ((v - ends[i]![j]!) * k) / 1000),
         ),
       )
-    // the front side runs along y = 15, d into the part; the face lies at −x · tan 10°
+    // the front side runs along y = 20, d into the part; the face lies at −x · tan 10°
     const t = Math.tan((angle * Math.PI) / 180)
     const g = Math.sqrt(1 - t * t)
     const at = (x: number, d: number) =>
-      Math.min(...tips.map((q) => q[2]! + Math.hypot(q[0]! - x, q[1]! - 15 - d)))
+      Math.min(...tips.map((q) => q[2]! + Math.hypot(q[0]! - x, q[1]! - 20 - d)))
     for (const x of [7, 8, 9, 10])
       for (const d of [0, 0.2, 0.4])
         expect(Math.abs(at(x, d) - (-x * t - (0.5 - d) * g))).toBeLessThan(0.02)
@@ -329,7 +335,7 @@ describe('the edges in the plan (RE6)', () => {
   ] as [string, Features, boolean, boolean][])(
     'a chamfer widened after a run cut it, %s',
     async (_, features, known, credited) => {
-      const p = await planOf(features)
+      const p = await planOf(features, { thickness: THIN })
       if (known) await p.program(true)
       else await p.generate()
       const { partId } = p

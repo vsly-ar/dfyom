@@ -69,6 +69,32 @@ A whole face that a run cut and that was edited deeper since is cut again for th
 - **Not known, so refused:** a mark by hand or without `flatFloors`, a run of the mark that no longer has its place (DF250), a cut through Line (which side is gone is not known). The error `none` then names the operation and says that the height is not known. No height is guessed. A floor of an earlier run (`earlier`) is never offered.
 - A stored choice of such a floor is `cutAway` once cut again, `missing` when it is no longer known.
 
+### A tilted setup (DF1562)
+
+Status: implemented (hardening DF1562, 2026-12-27) · Code: `FlatSurface.plane`, `FlatPatches.slanted` and `highest` in [`flat-patch.ts`](../../src/core/geometry/flat-patch.ts), `computeSteps` in [`z-reference.ts`](../../src/core/plan/z-reference.ts)
+
+Z0 is right only on a surface that lies **level in the setup**: on an oblique one the height differs with every millimetre of the spot. A surface belongs to one attitude of the stock:
+
+- **A setup on a face** takes that stock face and the floors cut from it. A floor on a user plane is never offered.
+- **A tilted setup** takes only the floors cut on **its own plane** (a facing, a pocket), at their depth below the plane. The stock faces, their floors and the floors on other planes are never offered. The default rule is the same; the spot is in the tilted setup's frame.
+- **Nothing level left in a tilted setup** (always so for its first tool): Z0 is on the plane, as the header says. The tool change repeats it and names no surface; from the second tool run on the info finding `onPlane` says so. `ToolRunZRef.onPlane.below` is the height of the stock's highest point above the plane:
+
+  ```text
+  (Set Z0 on the plane: 34.20 below the stock's highest point)
+  (DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, stickout 42 mm)
+  M0 ;Install T2 Flat 6, 6 mm, then zero Z on the plane
+  ```
+
+- **The highest point is the one earlier cuts left:** after a facing of the top it is lower than the raw stock's corner, and Z0 counted from there with the raw height would be too deep. The header, the tool change and Run's setup-change prompt use the height left (`SetupHeader.tilt.left`); with nothing known above the plane they name only the hinge edge. What is not known to stand is not counted, so a doubt gives a Z0 that is too high, never too deep.
+- **Nothing level left in a setup on a face** (a facing on a plane took the whole top): the error `none` names the cuts on the plane and says to machine this setup before them.
+- **A stored choice that is not level** (made before DF1562, or by an agent) is the error `notLevel`, also when confirmed (`manual`) and for a spot stored without a surface: it stops the export and Start run and lists the level surfaces left. It is never replaced silently.
+- **Sloped floors** are no surface to touch off on in any setup, also where the slope is parallel to the setup's plane; a slot's floor on a plane is not offered either (its region is known only within the face).
+- **Cuts that are not parallel to a surface** (one of the two on a user plane) take from it the section of the box round the cut, open upwards: at least what the cut takes. A cut-off on a plane frees no side; the spot after it is a warning (`cutOff`).
+
+**Programs from before DF1562.** They could ask for Z0 on an oblique surface; replayed on the stock the cuts came out up to 14 mm too deep, or tens of mm too high. No other check sees it: the overcut, holder and travel checks measure the toolpaths in the setup's frame, and the wrong level is added after them, with the operator's Z0. A program kept in the app is never run after an update: kept programs live only as long as the app runs, and a start from the run journal compares the program's hash with a new export (`programChanged`). **A gCode file exported earlier cannot be recognised**: export a plan with a tilted setup again before running its file.
+
+Tests: `src/core/post/tilted-zero.test.ts` (exported programs replayed on the stock with Z0 on the surface they name), `src/core/plan/tilted-z-reference.test.ts`.
+
 ## Touch-off spot
 
 - **Where:** inside the flat patch, at least the **clearance radius** from its boundary: max(tool radius, plate half-size) + 1 mm, where the plate size is a new optional machine field `probe.plateSize` (the largest extent of the plate; Q87). Without a plate size the tool radius + 1 mm is used and the hint says "the plate must lie flat on the surface".
@@ -117,10 +143,20 @@ G54
 G0 Z10.5
 ```
 
-- **DF63 coordination:** DF63 (in progress) puts the tool (number, name, Ø, type) in the `M0` line's comment and the line before it, because gSender shows that comment at the pause. The Z instruction follows DF63's form: if the `M0` line's comment has room within 70 bytes, it ends with `, Z0 on Facing 1 floor`; the two lines above always carry the full text. The [marker rule](../architecture/grbl.md#output-dialect) is DF63's to amend; this doc adds lines only before the marker.
+- **DF63 coordination:** DF63 (in progress) puts the tool (number, name, Ø, type) in the `M0` line's comment and the line before it, because gSender shows that comment at the pause. The Z instruction follows DF63's form: if the `M0` line's comment has room within 70 bytes, it ends with `, Z0 on Facing 1 floor`; the two lines above always carry the depth and the spot ([a long surface name](#a-long-surface-name-df1552) is cut). The [marker rule](../architecture/grbl.md#output-dialect) is DF63's to amend; this doc adds lines only before the marker.
 - **Text:** surfaces by their labels as the Plan list shows them ("Facing 1 floor", "Pocket 2 floor", "Step 1 floor"; the up face "the top face"), levels as a positive distance below the stock top in program units, coordinates as the program writes them (in the WCS, so with the alignment draft's free zero they follow it). Each line through `commentLine` (printable ASCII, ≤ 70 bytes).
 - **First tool:** with `firstToolLoaded` (no `M0`) and the up face as reference, nothing changes. If the first tool's reference is not the up face (Q84), the first tool change pauses like any other, with the same lines.
 - **Plans whose references are all the up face:** no new lines, no move to a spot: every existing golden is unchanged (Q85 for the spot move on those). Exception: a pause on the stock top after a facing ([below](#the-place-on-the-stock-top-df978), DF996).
+
+### A long surface name (DF1552)
+
+Run reads the depth back from `(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)`: it is where Z0 of that tool lies. Until DF1552 the line was cut at its end, so a surface name of more than about 27 characters took the depth with it, and Run counted from the stock top. Code: [`zero-line.ts`](../../src/core/post/grbl/zero-line.ts) (written and read in one place).
+
+- **The post** cuts the surface's name, never the depth or `below the stock top`. A line that fits is written as before. The same holds for the header's `Z0 for tool 1 on …`, a tool's diameter, a workholding item's place and the holder's sizes.
+- **A plan's own program** does not depend on the text: the export hands Run each tool change's level (`ProgramToolChange.level`, `programToolChanges`), also through a start at a line.
+- **A file exported before** is read where the number is certain: it is still whole on the cut line, and the pause's message or the header (for the tool's first run) names the same surface in full, so what follows the name is the depth and not a part of a longer name.
+- **Otherwise the file is refused** (rule `zeroLevel`, with its line: "export the program again"), for a cut and an air pass, from the start and from a line; so is a file whose `Z0 for tool` line does not belong to the next tool change. The machine host checks once more before it streams. Refused rather than run with the level unknown: besides the tool setter's re-zero and Keep this tool, every height counted from the stock top depends on it (Go to, the outline trace, quick cuts), and a new export is all it takes.
+- **No `Z0 for tool` line:** the tool is zeroed on the stock top, as ever.
 
 ## DFYOM Run
 
@@ -165,6 +201,8 @@ Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOper
 | `notFlat`     | error    | The surface is not eligible: side face, cut by a non-flat tool, fillet, tab top, wrong direction                                                  |
 | `spotNotFlat` | error    | The chosen spot lies outside the flat patch eroded by the clearance radius                                                                        |
 | `missing`     | error    | The chosen surface is gone (its operation removed by a rebuild)                                                                                   |
+| `notLevel`    | error    | The chosen surface or spot does not lie level in the setup: it belongs to another plane or face ([DF1562](#a-tilted-setup-df1562))                |
+| `onPlane`     | info     | A later tool of a tilted setup has no level surface: Z0 is on the plane                                                                           |
 | `none`        | error    | No eligible surface for the default rule (rule 4)                                                                                                 |
 | `chosen`      | warning  | The default rule fell to rule 3 (an unusual floor)                                                                                                |
 | `cutOff`      | warning  | The default spot of a tool run after a cut-off whose kept side no one-sided chamfer names: it may be on the loose offcut (DF151)                  |
@@ -204,8 +242,8 @@ Where the implementation settles or differs from the proposal above:
 - **Findings:** `plan.zRef` findings are listed by `plan.warning.list` and block the setup's export (`plan.check`, so `run.job.start` too). They do not block toolpath generation, and a stored `zRef` never makes a toolpath stale (it is out of the input hash). Their `params` carry `setupId`, `surface`, `fixSurface`, `fixAt` ("x,y") and `candidates` ("id x,y; …", up to five), as strings because finding params are flat.
 - **Data source:** `plan.warning.list` returns `zRefs`: per tool run its first operation, tool number, reference (surface, label, level, spot, patch area, `small`, `top`, `chosen`, rule) and the eligible candidates. `plan_get`'s summary and the inspector read it from there; `toolRuns[].zRef` has `{ surface, label, level, at, chosen }` in project units, `null` when the run has no reference.
 - **Header:** `(Z0 on the top face for tool 1, later tools: see each tool change)` (a comma: `commentLine` drops `;`); when tool 1 itself uses another surface, `(Z0 for tool 1 on <label>: see the first tool change)`. The tool lines: `(Tool 2: Flat 6, dia 6 mm, Z0 on Facing 1 floor)`.
-- **Tool change, after DF63:** the rapid to the spot comes after `M5` and the clearance retract and **also when every reference is the up face** (Q85: the goldens gain this one line per tool change, nothing else). The two comment lines come only for a surface other than the up face. DF63's pause line ends `, then zero Z on <label>` when that fits in 70 bytes, else `, then zero Z` as before; the comment lines above carry the full text.
-- **DFYOM Run:** the sender reads the two comment lines before the marker; the tool-change dialog shows the surface, level and spot. The tool change (`run.status.get` `job.toolChange`) carries them as text (`surface`, `spot`) and as numbers: `level` (mm, setup frame, < 0) and `at` (the spot in work coordinates, mm), read from the same lines (program units from the last `G20`/`G21`).
+- **Tool change, after DF63:** the rapid to the spot comes after `M5` and the clearance retract and **also when every reference is the up face** (Q85: the goldens gain this one line per tool change, nothing else). The two comment lines come only for a surface other than the up face. DF63's pause line ends `, then zero Z on <label>` when that fits in 70 bytes, else `, then zero Z` as before; the comment lines above carry the depth and the spot.
+- **DFYOM Run:** the sender reads the two comment lines before the marker; the tool-change dialog shows the surface, level and spot. The tool change (`run.status.get` `job.toolChange`) carries them as text (`surface`, `spot`) and as numbers: `level` (mm, setup frame, < 0) and `at` (the spot in work coordinates, mm), read from the same lines (program units from the last `G20`/`G21`); in a plan's own program the level comes from the export ([below](#a-long-surface-name-df1552)).
 - **Zero level (Z3):** the machine host keeps `zeroLevel`, the level of the surface G54 Z was last set on: a tool change's `level` becomes the run's level, and a Z zero or Probe Z during a run records it; outside a run (and at connect or `prepare`) it is the stock top (0). `run.status.get` reports it when not 0. A run that ends leaves it as it was: G54 Z is still on that surface (a next run started without re-zeroing shows the tool that much lower in the scene, which is where it is). GRBL keeps G54 across a reconnect, the host does not know its level then (0 assumed).
 - **Run scene:** the tool marker, the playback and the travel box are drawn at WPos + `zeroLevel` (the setup frame). At a tool-change wait onto a surface other than the top, the scene shows that run's flat patch and spot (from `plan.warning.list` `zRefs`, the setup's run with that tool number, not draggable). During streaming no surface is shown.
 - **Move to touch-off spot:** in the tool-change dialog when the run's spot is known and the machine is more than 0.01 mm off it in X or Y (the program's rapid put it there; the operator jogged away to change the tool). Confirmed ("Move to the touch-off spot?", rule 3), then two `run.machine.jog { to }` in machine coordinates: Z up to the setup's clearance height above the stock top of the current zero (G54 Z − `zeroLevel` + clearance, capped at the machine top: −pull-off while homed, hardening DF214, [run-goto.md](run-goto.md#the-move-safe-order); it was MPos 0, the Z switch itself), only if lower, at the Z jog feed; then X Y at that height at the XY jog feed. Z never moves down. A longer new tool sits lower than the old one at the same height: the confirmation says so. No new command or tool (jogs; the `tools/list` budget is unchanged).
@@ -222,7 +260,7 @@ Where the implementation settles or differs from the proposal above:
 An outline cut from the top whose slot runs off the stock takes the stock's side there: a later Front setup finds no raw front face where the slot passed. The flat patches therefore count the cuts of **every** direction, in machining order:
 
 - **What a cut from a side takes:** seen from the cut's own face a surface is a line. Where the cut's region covers the 0.02 mm of material just under that line, it takes the surface from the cut's face down to its floor (a through cut: the whole height). The strip is a rectangle; the rest of the surface stays, and the touch-off spot and the drawn patch follow it. Cut floors lose what crosses them in the same way.
-- **Not counted:** a cut on a user plane (tilted) and a cut whose region is not known leave the surfaces they cross as they are, so no spot is refused on a guess.
+- **Not counted:** a cut from a side whose region is not known leaves the surfaces it crosses as they are, so no spot is refused on a guess. A cut on a user plane is counted ([DF1562](#a-tilted-setup-df1562)).
 - **Nothing left:** the run has the error `none`; when earlier setups took the whole up face and no floor is left, the message names the operations and says to machine this setup before them.
 - **Loose offcuts are not known:** a spot may still lie on the waste beside an outline that an earlier setup cut free. `plan.cutoutBeforeSetup` warns about that order.
 - **The setup's X/Y zero** reads the same state of the stock's sides: [`zeroCutAway`](alignment.md#validity-already-cut-and-reachable).

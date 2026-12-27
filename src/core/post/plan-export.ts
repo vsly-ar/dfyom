@@ -15,7 +15,7 @@ import { planCutEdges, type OperationCutEdges } from '../plan/cut-edges'
 import { chamferSteps } from '../plan/chamfer-steps'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
-import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
+import { checkingHolderStock, holderStockFindings } from '../plan/holder-stock'
 import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
@@ -52,7 +52,7 @@ import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
 import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
 import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
-import { setupZReferences, zRefText } from '../plan/z-reference'
+import { setupZReferences, zRefText, type ToolRunZRef } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
 import {
@@ -72,7 +72,7 @@ import {
 } from '../plan/earlier-cuts'
 import type { Vec3 } from '../toolpath/model'
 import { facingRows, toolpathTool } from '../toolpath/inputs'
-import type { ToolpathCache } from '../toolpath/cache'
+import { inOneMode, type ToolpathCache } from '../toolpath/cache'
 import { cutTest } from '../plan/cut'
 import {
   failedFinding,
@@ -94,6 +94,7 @@ import {
 } from '../plan/passes/sections'
 import { isLaserType } from '../plan/passes/model'
 import {
+  exportingProgram,
   exportProgram,
   type ExportInput,
   type ExportLaser,
@@ -102,18 +103,20 @@ import {
   type ProgramExport,
   type TravelFit,
 } from './export'
-import { openWarnings, OpenWarningsSchema } from './open-warnings'
+import { openWarningsAfter, OpenWarningsSchema } from './open-warnings'
 import { gcodeFileStem } from './file-name'
 import { keepingProgram, type ExportServices } from './kept-programs'
 import { usesMachineCoordinates, type PostOptions } from './grbl/post'
 import { splitAtLaser, type LaserSplit } from './laser-split'
-import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
+import { fitName, MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
 import { ranMoves } from '../run/moves-now'
 import type { RanMoves } from '../run/ran-moves'
 import { travelBox } from '../run/grbl/envelope'
 import { holdsTool, spindleToolKey, type ToolInSpindle } from '../run/spindle-tool'
-import { cachedSetupLinks, linkSettings } from '../plan/setup-links'
+import { cachingSetupLinks, linkSettings } from '../plan/setup-links'
+import { inSlices } from '../plan/slices'
+import { aborted, finish, type Stepped } from '../workers/steps'
 import type { LinkSettings, SetupLinks } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
 import { resolveHolder } from '../library/holder'
@@ -140,7 +143,7 @@ import {
   materialParams,
   rimGap,
   type RimGap,
-  setupMaterialCheck,
+  checkingSetupMaterial,
   unsureFinding,
 } from '../plan/material-check'
 import { earlierUnknownFinding, earlierUnknownText } from '../plan/earlier-unknown'
@@ -368,6 +371,11 @@ async function exportedPlan(
   const machined = await awaitMachinedDoc(stored, planId, services, opts.signal ?? neverAborted)
   if (machined.isErr()) return Err(machined.unwrapErr().withContext(where, { planId }))
   const doc = machined.unwrap()
+  // DF1435: the long checks give the event loop a turn in between (workers.md#an-export-in-slices)
+  const sliced = async <T>(steps: Stepped<T>): AsyncAppResult<T> => {
+    const done = await inSlices(steps, () => opts.signal?.aborted === true)
+    return done === 'aborted' ? aborted(where) : Ok(done.value)
+  }
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   // DF234 LZ4: the laser marks are drawn after everything milled, which never sees them
@@ -688,15 +696,15 @@ async function exportedPlan(
     )
   // (an operation the program leaves out is never linked into or out of, DF1397)
   const inProgramAt = new Set(program)
-  const linksOver = (
+  const linksOver = function* (
     k: readonly number[],
     start: number,
     setups: readonly Before[] | undefined,
     { all, generated } = units,
-  ) =>
-    indexedLinks(
+  ): Stepped<ReturnType<typeof indexedLinks>> {
+    return indexedLinks(
       k,
-      cachedSetupLinks(
+      yield* cachingSetupLinks(
         k.map((i) => {
           const x = all[i]!
           const out = i < start || !inProgramAt.has(i)
@@ -707,12 +715,15 @@ async function exportedPlan(
         travelSeed(k, all, setups),
       ),
     )
+  }
   // DF691: an operation left out that is not proven finished stands: it does not lower the field,
   // so the rapids rise over it, and what still runs into it is refused
   const every = all.map((_, i) => i)
   const standing = every.filter((i) => i < from && !order.proven(i, earlier))
   const there = every.filter((i) => !standing.includes(i))
-  const links = linksOver(there, from, under)
+  const linked = await sliced(linksOver(there, from, under))
+  if (linked.isErr()) return linked
+  const links = linked.unwrap()
   const label = (id: string): string => {
     const own = plan.setups.find((x) => x.operations.some((o) => o.id === id))
     const o = own?.operations.find((x) => x.id === id)
@@ -816,27 +827,36 @@ async function exportedPlan(
   const origin = exchanged
     ? machiningUnits(setup, planned.ops, planned.generated, planned.reaches, plan, resumePass?.id)
     : units
-  const apart =
+  const asPlanned =
     exchanged || standing.length > 0 || under?.length !== before?.length
-      ? differing(
-          linksOver(every, from, before, origin),
+      ? await sliced(linksOver(every, from, before, origin))
+      : undefined
+  if (asPlanned?.isErr() === true) return Err(asPlanned.unwrapErr())
+  const apart =
+    asPlanned === undefined
+      ? []
+      : differing(
+          asPlanned.unwrap(),
           program.filter((k) => k >= from),
           from,
           origin.generated,
         ).map((k) => all[k]!.planOperationId)
-      : []
   // DF224, DF225 T1: no cutting or travel move into material still there (other tiles, earlier
   // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2); after the
   // travel pass (T2) a travel hit of the check is a bug
   const inProgramSet = new Set(program.filter((i) => i >= from))
-  const materialResult = setupMaterialCheck(
-    plan,
-    there.map((i) => all[i]!),
-    there.map((i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
-    there.map((i) => generated[i]!.toolpath),
-    provenBefore(earlier, read.before),
-    services.region2d,
+  const materialRun = await sliced(
+    checkingSetupMaterial(
+      plan,
+      there.map((i) => all[i]!),
+      there.map((i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
+      there.map((i) => generated[i]!.toolpath),
+      provenBefore(earlier, read.before),
+      services.region2d,
+    ),
   )
+  if (materialRun.isErr()) return materialRun
+  const materialResult = materialRun.unwrap()
   if (materialResult.isErr())
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   const checkedMoves = materialResult.unwrap()
@@ -859,13 +879,13 @@ async function exportedPlan(
   }
   // DF691: whatever an unproven operation was to clear, no cut goes deeper for it than planned:
   // than the operation goes in the full program, or than its stepdown
-  const measured = (
+  const measured = function* (
     u: Pick<MachiningUnits, 'all' | 'generated'>,
     k: readonly number[],
     over: typeof links,
     setups: readonly Before[] | undefined,
-  ): AppResult<{ hits: MaterialHit[]; deepest: ReadonlyMap<number, CutDepths> }> =>
-    setupMaterialCheck(
+  ): Stepped<AppResult<{ hits: MaterialHit[]; deepest: ReadonlyMap<number, CutDepths> }>> {
+    const checked = yield* checkingSetupMaterial(
       plan,
       k.map((i) => u.all[i]!),
       k.map((i) =>
@@ -875,10 +895,12 @@ async function exportedPlan(
       setups,
       services.region2d,
       true,
-    ).map((c) => ({
+    )
+    return checked.map((c) => ({
       hits: c.hits.flatMap((h) => (h.unsure === true ? [] : [{ ...h, index: k[h.index]! }])),
       deepest: new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])),
     }))
+  }
   // a move into material still there (travel by TV-1, a cut above the cutting height)
   const intoMaterial = (
     blocked: readonly MaterialHit[],
@@ -909,17 +931,17 @@ async function exportedPlan(
     )
   }
   /** `among` in the stock as it stands without `stands` and the earlier setups not proven. */
-  const inStandingStock = (
+  const inStandingStock = function* (
     among: readonly number[],
     stands: readonly number[],
     cuts: EarlierCuts,
     over: typeof links,
-  ): AppResult<void> => {
+  ): Stepped<AppResult<void>> {
     const setups = provenBefore(cuts)
     if (stands.length === 0 && setups?.length === before?.length) return Ok(undefined)
-    const full = measured(origin, every, linksOver(every, 0, before, origin), before)
+    const full = yield* measured(origin, every, yield* linksOver(every, 0, before, origin), before)
     if (full.isErr()) return full
-    const now = measured(
+    const now = yield* measured(
       units,
       every.filter((i) => !stands.includes(i)),
       over,
@@ -985,7 +1007,9 @@ async function exportedPlan(
   }
   const into = intoMaterial([...stuck, ...material.hits], standing, earlier)
   if (into.isErr()) return Err(into.unwrapErr())
-  const deep = inStandingStock([...inProgramSet], standing, earlier, links)
+  const deepRun = await sliced(inStandingStock([...inProgramSet], standing, earlier, links))
+  if (deepRun.isErr()) return deepRun
+  const deep = deepRun.unwrap()
   if (deep.isErr()) return Err(deep.unwrapErr().withContext(where, { planId }))
   // DF1115: a clearing that leaves more than its stepdown, or cuts nothing
   const uncleared = material.standing.filter((s) => s.blocks)
@@ -1011,18 +1035,22 @@ async function exportedPlan(
   // SM-9: the nut, body and a wider shank of the program's operations against the stock as cut
   // (the earlier setups of the face, what runs cut, the program's own moves in order); without
   // the earlier setups (one cannot be generated) the truth starts at the stock top (only more hits)
-  const holder = holderStockCheck(
-    plan,
-    [
-      ...holderBefore(all[0]?.setup, under).map((b) => ({ ...b, check: false })),
-      ...there.map((i) => ({
-        input: all[i]!,
-        toolpath: inProgramSet.has(i) ? linkedPath(i) : generated[i]!.toolpath,
-        check: inProgramSet.has(i),
-      })),
-    ],
-    asCutStamps(plan, services.region2d),
+  const swept = await sliced(
+    checkingHolderStock(
+      plan,
+      [
+        ...holderBefore(all[0]?.setup, under).map((b) => ({ ...b, check: false })),
+        ...there.map((i) => ({
+          input: all[i]!,
+          toolpath: inProgramSet.has(i) ? linkedPath(i) : generated[i]!.toolpath,
+          check: inProgramSet.has(i),
+        })),
+      ],
+      asCutStamps(plan, services.region2d),
+    ),
   )
+  if (swept.isErr()) return swept
+  const holder = swept.unwrap()
   const holderHits = holderStockFindings(setup.id, all, holder)
   const firstHolder = holderHits[0]
   if (firstHolder !== undefined)
@@ -1107,9 +1135,10 @@ async function exportedPlan(
     return place === undefined ? {} : { place }
   }
   // DF996: the pause names the stock top beside a faced surface
-  const pauseZRef = (i: number): ReturnType<typeof programZRef> => {
-    const { zRef } = programZRef(zRefs.get(inProgram[i]!.planOperationId)?.zRef)
-    if (zRef === undefined) return {}
+  const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {
+    const run = zRefs.get(inProgram[i]!.planOperationId)
+    const { zRef } = programZRef(run?.zRef)
+    if (zRef === undefined) return run?.onPlane === undefined ? {} : { onPlane: { ...run.onPlane } }
     const stockTop = zRef.top && startsRun(i) ? places?.pause(stepOf(i), zRef.at) : undefined
     return { zRef: stockTop === undefined ? zRef : { ...zRef, stockTop } }
   }
@@ -1157,7 +1186,7 @@ async function exportedPlan(
           : {}),
         // H6: the tool's own holder for the header (the machine's is the workholding line)
         ...(ownHolder[i] && holderOf[i]!.isSome()
-          ? { holder: holderLine(holderOf[i]!.unwrap(), programUnits) }
+          ? { holder: holderLine(holderOf[i]!.unwrap(), programUnits, 'Holder T99: ') }
           : {}),
       },
       stickout: input.stickout,
@@ -1227,6 +1256,8 @@ async function exportedPlan(
         machineHolder: ownHolder.some((own) => !own),
         settings,
         tilt: all[0]?.setup.tilt,
+        onPlane:
+          inProgram[0] === undefined ? undefined : zRefs.get(inProgram[0].planOperationId)?.onPlane,
         // DF832: only where there is a module to take off
         moduleOff: setup.moduleOff === true,
       }),
@@ -1251,7 +1282,9 @@ async function exportedPlan(
       ? {}
       : { firstToolLoaded: false }),
   }
-  const exported = exportProgram(input, post)
+  const posted = await sliced(exportingProgram(input, post))
+  if (posted.isErr()) return posted
+  const exported = posted.unwrap()
   // DF1293: a part that cannot be evaluated never blocks its program, but it is said
   const partFailed = await awaitPartFailed(stored, planId, services, opts.signal ?? neverAborted)
   // DF255: a program longer than the travel, or past the travel's ends of a placed stock, runs
@@ -1415,15 +1448,17 @@ async function exportedPlan(
         const stands = every.filter((i) => i < at && !order.proven(i, cuts))
         const setups = provenBefore(cuts)
         if (stands.length === 0 && setups?.length === before?.length) return Ok(undefined)
-        const over = linksOver(
-          every.filter((i) => !stands.includes(i)),
-          at,
-          setups,
+        const over = finish(
+          linksOver(
+            every.filter((i) => !stands.includes(i)),
+            at,
+            setups,
+          ),
         )
         const among = program.filter((k) => k >= at && k <= last)
         const [i] = differing(over, among, at)
         if (i !== undefined) return refuse(i, missing([i], stands, cuts)[0] ?? UNKNOWN_OPERATION)
-        return inStandingStock(among, stands, cuts, over)
+        return finish(inStandingStock(among, stands, cuts, over))
       },
       ranMoves: () =>
         Object.fromEntries(
@@ -1597,6 +1632,8 @@ function programHeader(
     readonly machineHolder: boolean
     readonly settings: LinkSettings
     readonly tilt: Parameters<typeof setupTiltLines>[2]
+    /** DF1562: the first tool's Z0 on the plane, below what earlier cuts left. */
+    readonly onPlane?: ToolRunZRef['onPlane']
     readonly moduleOff: boolean
   },
 ): SetupHeader {
@@ -1626,7 +1663,11 @@ function programHeader(
                 plan.dto.snapshots,
                 setup.workholding?.find((w) => w.id === i.id) ?? {},
               )
-              const line = `${i.name}: ${itemSummary(i, programUnits, zero)}`
+              const line = namedText(
+                'Workholding: ',
+                i.name,
+                `: ${itemSummary(i, programUnits, zero)}`,
+              )
               if (device === undefined) return [line]
               const one = `${line} · ${device}`
               return sanitizeComment(`Workholding: ${one}`).length <= MAX_LINE_BYTES - 2
@@ -1645,7 +1686,7 @@ function programHeader(
           },
     ),
     ...clampLine(facts.settings),
-    ...setupTiltLines(plan, setup, facts.tilt),
+    ...setupTiltLines(plan, setup, facts.tilt, facts.onPlane),
     // DF832: only where there is a module to take off
     ...(facts.moduleOff && planLaser(plan).isSome() ? { moduleOff: true } : {}),
   }
@@ -2143,10 +2184,16 @@ function machiningUnits(
  * The header's holder line (DF132 H3, tool-holder.md#run-mode) after the workholding lines:
  * "ER11 nut dia 19 x 12 mm, body dia 52 mm" (program units; "dia" as the tool lines, ASCII).
  */
-function holderLine(h: HolderSizes, units: 'mm' | 'in'): string {
+function holderLine(h: HolderSizes, units: 'mm' | 'in', head = 'Holder: '): string {
   const l = (v: number) => lengthText(v, units)
-  const name = h.name === undefined ? 'Nut' : `${h.name} nut`
-  return `${name} dia ${l(h.nutDiameter)} x ${l(h.nutLength)} ${units}, body dia ${l(h.bodyDiameter)} ${units}`
+  const sizes = ` dia ${l(h.nutDiameter)} x ${l(h.nutLength)} ${units}, body dia ${l(h.bodyDiameter)} ${units}`
+  return h.name === undefined ? `Nut${sizes}` : namedText(head, h.name, ` nut${sizes}`)
+}
+
+/** `name + tail` of a header comment that starts with `head`: too long, the name is cut (DF1552). */
+function namedText(head: string, name: string, tail: string): string {
+  const room = MAX_LINE_BYTES - 2 - head.length
+  return sanitizeComment(name + tail).length <= room ? name + tail : fitName('', name, tail, room)
 }
 
 /**
@@ -2398,12 +2445,14 @@ export const planExport = defineCommand({
       .describe('With stops that lift in machine coordinates: home the machine first'),
   }),
   async run(doc, args, ctx) {
-    const files = ctx.services.exportFiles
+    // the app's mode may be switched while this waits (workers.md#changes-during-an-export)
+    const services = inOneMode(ctx.services)
+    const files = services.exportFiles
     if (files === undefined)
       return fail('internal.unexpected', 'no export file service', { where: 'plan.export' })
-    const workZero = connectedWorkZero(doc, args.planId, ctx.services)
-    const box = workZero === undefined ? undefined : connectedTravelBox(ctx.services)
-    const exported = await exportPlan(doc, args.planId, ctx.services, {
+    const workZero = connectedWorkZero(doc, args.planId, services)
+    const box = workZero === undefined ? undefined : connectedTravelBox(services)
+    const exported = await exportPlan(doc, args.planId, services, {
       split: true,
       ...(args.acceptOvercut === true ? { acceptOvercut: true } : {}),
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
@@ -2441,7 +2490,7 @@ export const planExport = defineCommand({
     const plan = doc.plans[args.planId]
     const uncut = plan === undefined ? undefined : uncutSummary(plan, e.warnings)
     // SF5: the toolpaths are current now, so the plan says all it has to
-    const open = openWarnings(doc, args.planId, e.setupId, ctx, e.warnings)
+    const open = await openWarningsAfter(doc, args.planId, e, { ...ctx, services })
     return Ok({
       ...(uncut === undefined ? {} : { uncut }),
       filePath: written.unwrap().filePath,

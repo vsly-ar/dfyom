@@ -40,6 +40,7 @@ import {
   toolChangeMarker,
 } from './format'
 import { stickoutLine, stickoutText } from './stickout-text'
+import { namedComment, zeroLine } from './zero-line'
 
 export interface PostOptions {
   /** Generator string for the header (e.g. `DFYOM 0.1.42`); tests pass a fixed one. */
@@ -358,7 +359,7 @@ class Writer {
       const dia = `, dia ${d} ${p.units}`
       const room = MAX_LINE_BYTES - 2
       const whole = (tail: string) => fitName(head, b.tool.name, tail, 999).length <= room
-      if (z0 === '' && stickout === '') this.comment(`${head}${b.tool.name}${dia}`)
+      if (z0 === '' && stickout === '') this.out(namedComment(head, b.tool.name, dia))
       else if (whole(dia + z0 + stickout))
         this.out(`(${fitName(head, b.tool.name, dia + z0 + stickout, room)})`)
       else {
@@ -460,9 +461,7 @@ class Writer {
         const [zx, zy] = h.zero.map((v) => this.coord(v))
         this.comment(`Work zero G54 X0 Y0: X ${zx} Y ${zy} ${this.p.units} from that corner`)
       }
-      this.comment(
-        `Z0 on the plane: ${this.coord(tilt.top)} ${this.p.units} below the stock's highest point`,
-      )
+      this.planeZero(tilt)
       if (h.overreach !== undefined) this.reachComments(h.overreach, h.workholding === undefined)
       return
     }
@@ -484,7 +483,7 @@ class Writer {
     const refs = this.p.blocks.flatMap((b) => (b.kind === 'toolChange' ? [b.zRef] : []))
     const first = refs[0]
     if (first !== undefined && !first.top)
-      this.comment(`Z0 for tool 1 on ${first.label}: see the first tool change`)
+      this.out(namedComment('Z0 for tool 1 on ', first.label, ': see the first tool change'))
     else if (refs.some((z) => z !== undefined && !z.top))
       this.comment(`Z0 on the ${h.up} face for tool 1, later tools: see each tool change`)
     else this.comment(`Z0 on the ${h.up} face: the stock surface facing up`)
@@ -492,6 +491,25 @@ class Writer {
       this.reachComments(h.overreach, h.workholding === undefined && h.trusted !== true)
     if (h.workholding !== undefined) this.workholdingComments(h.workholding)
     this.trustedComments(h)
+  }
+
+  /**
+   * DF1562: what a tilted setup's Z0 is on: the plane, below the highest point earlier cuts left,
+   * or a floor of its own for the tools whose change names one.
+   */
+  private planeZero(tilt: NonNullable<SetupHeader['tilt']>): void {
+    const refs = this.p.blocks.flatMap((b) => (b.kind === 'toolChange' ? [b.zRef] : []))
+    const first = refs[0]
+    if (first !== undefined && !first.top)
+      return this.out(namedComment('Z0 for tool 1 on ', first.label, ': see the first tool change'))
+    const left = tilt.left ?? tilt.top
+    this.comment(
+      left === 'unknown'
+        ? 'Z0 on the plane: at the height of the hinge edge'
+        : `Z0 on the plane: ${this.coord(left)} ${this.p.units} ${HIGHEST}`,
+    )
+    if (refs.some((z) => z !== undefined && !z.top))
+      this.comment('Z0 of later tools: see each tool change')
   }
 
   /**
@@ -620,7 +638,7 @@ class Writer {
       case 'comment':
         return this.comment(b.text)
       case 'toolChange':
-        return this.toolChange(b.number, b.tool, b.zRef)
+        return this.toolChange(b.number, b.tool, b.zRef, b.onPlane)
       case 'spindle':
         return this.spindle(b.rpm)
       case 'pause':
@@ -656,7 +674,12 @@ class Writer {
    * Label, `M5`, retract, marker, `M0 ;Install Tn …`; the first tool only gets the marker unless
    * it is not loaded. Marker and `M0` carry the tool (grbl.md#pause-messages-hardening-df63).
    */
-  private toolChange(number: number, tool: ProgramTool, zRef: ProgramZRef | undefined): void {
+  private toolChange(
+    number: number,
+    tool: ProgramTool,
+    zRef: ProgramZRef | undefined,
+    onPlane: { readonly below?: number } | undefined,
+  ): void {
     const first = !this.toolLoaded
     this.toolLoaded = true
     this.brush = tool.type === 'brush'
@@ -677,6 +700,13 @@ class Writer {
     // DF169: the spot (DF69), then up to the tool-change position (G53), then the spot's lines
     if (pauses && zRef !== undefined) this.touchOff(number, zRef)
     else if (pauses) this.toolChangeLift()
+    // DF1562: nothing level to touch off on: the setup's own zero again
+    if (pauses && zRef === undefined && onPlane !== undefined)
+      this.comment(
+        onPlane.below === undefined
+          ? 'Set Z0 on the plane, as at the start of the setup'
+          : `Set Z0 on the plane: ${this.depth(onPlane.below)} ${HIGHEST}`,
+      )
     const spec = `, ${this.coord(tool.diameter)} ${this.p.units} ${TYPE_WORD[tool.type]}${this.taper(tool)}`
     // the stickout after the type (DF130, DF945), only while the whole name still fits
     const set = this.stickout(tool)
@@ -685,7 +715,15 @@ class Writer {
       fitName(head, tool.name, tail, 999).length <= room
     const markerFits = whole(`DFYOM TOOL CHANGE ${number}: `, spec + stickout, MAX_LINE_BYTES - 2)
     const markerSpec = markerFits ? spec + stickout : spec
-    const message = this.installMessage(number, tool, zRef, spec, stickout, manual && !first)
+    const message = this.installMessage(
+      number,
+      tool,
+      zRef,
+      spec,
+      stickout,
+      manual && !first,
+      onPlane !== undefined,
+    )
     // DF945: the number is never missing: on its own line when one of the two has no room for it
     if (set !== undefined && (!markerFits || (pauses && !message.includes(stickout))))
       this.out(stickoutLine(set))
@@ -713,13 +751,21 @@ class Writer {
     spec: string,
     stickout: string,
     stop: boolean,
+    onPlane: boolean,
   ): string {
     const head = `M0 ;`
     const verb = stop ? `Stop spindle, install T${number} ` : `Install T${number} `
     const room = MAX_LINE_BYTES - head.length
     // DF69: the surface on the pause message when the whole name still fits (before the stickout)
     // DF996: the stock top too, beside a faced surface
-    const on = zRef === undefined ? undefined : zRef.top ? stockTopName(zRef) : zRef.label
+    const on =
+      zRef === undefined
+        ? onPlane
+          ? 'the plane'
+          : undefined
+        : zRef.top
+          ? stockTopName(zRef)
+          : zRef.label
     const surface = on === undefined ? '' : ` on ${on}`
     // DF138 F6: the type word goes before the surface or the stickout does when the name already
     // says it ("Chamfer 82, 6.35 mm chamfer" → "Chamfer 82, 6.35 mm")
@@ -767,7 +813,11 @@ class Writer {
       // DF996: the faced surface beside it is not the one
       const { faced, lower } = z.stockTop
       const spot = `X${this.coord(z.at[0])} Y${this.coord(z.at[1])}`
-      this.comment(`Touch off Z here, ${spot}: set Z0 on the ${stockTopName(z)!}`)
+      const here = `Touch off Z here, ${spot}: `
+      const on = `Z0 on the ${stockTopName(z)!}`
+      // a spot metres from the zero: "set" goes, never the surface (DF1552)
+      const fits = here.length + 4 + on.length <= MAX_LINE_BYTES - 2
+      this.comment(`${here}${fits ? 'set ' : ''}${on}`)
       this.out(
         commentLine(
           fitName(
@@ -788,7 +838,8 @@ class Writer {
         )
       return
     }
-    this.comment(`Z0 for tool ${number}: ${z.label}, ${this.depth(-z.level)} below the stock top`)
+    // DF1552: Run and the operator read the depth: a long name is cut, never the number
+    this.out(zeroLine(number, z.label, this.depth(-z.level)))
     this.comment(
       `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on that surface`,
     )
@@ -1123,6 +1174,9 @@ export const HOME_FIRST_TEXT = 'Home the machine first: the stops lift in machin
 
 /** Whether a program line moves in machine coordinates. */
 export const usesMachineCoordinates = (line: string): boolean => line.startsWith('G53 ')
+
+/** What a tilted setup's plane is measured from (DF1562). */
+const HIGHEST = "below the stock's highest point"
 
 /** The shortest rest of a tool's name on an `M0` line that still names its surface (bytes). */
 const MIN_NAME = 6

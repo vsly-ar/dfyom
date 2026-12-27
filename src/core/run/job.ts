@@ -55,7 +55,9 @@ import {
   type PlanExport,
   type PlanExportOptions,
 } from '../post/plan-export'
-import { openWarnings, OpenWarningsSchema } from '../post/open-warnings'
+import { openWarningsAfter, OpenWarningsSchema } from '../post/open-warnings'
+import { inOneMode } from '../toolpath/cache'
+import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhile'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { sameMovesNow } from './moves-now'
@@ -896,7 +898,8 @@ function laserPartOf(e: ProgramExport, stops: number): { laserPart?: LaserPart }
   const read = laserStretches(e.lines, 'laserPartOf')
   const part = read.isOk() ? read.unwrap().at(-1) : undefined
   if (part?.travelZ === undefined || part.focusZ === undefined) return {}
-  const changes = programToolChanges(e).filter((c) => c.line <= part.from)
+  const toolChanges = programToolChanges(e)
+  const changes = toolChanges.filter((c) => c.line <= part.from)
   const last = changes.at(-1)
   return {
     laserPart: {
@@ -904,7 +907,7 @@ function laserPartOf(e: ProgramExport, stops: number): { laserPart?: LaserPart }
       focusZ: part.focusZ,
       ...(part.rect === undefined ? {} : { rect: part.rect.map((p) => [p[0], p[1]]) }),
       ...(part.first === undefined ? {} : { first: [part.first.at[0], part.first.at[1]] }),
-      zeroLevel: last === undefined ? 0 : zeroLevelAt(e.lines, last.line),
+      zeroLevel: last === undefined ? 0 : zeroLevelAt({ lines: e.lines, toolChanges }, last.line),
       ...(last === undefined
         ? {}
         : { tool: { name: last.name, ...(last.key === undefined ? {} : { key: last.key }) } }),
@@ -1319,6 +1322,9 @@ async function runJobSteps(
   const checked = startChecks(doc, planId, setupId, ctx.services, where)
   if (checked.isErr()) return checked
   const { m, workZero, plan: p, setup, next, machineKey } = checked.unwrap()
+  // before the first wait: the mode of now for all of the program, and what changes from here on
+  const services = inOneMode(ctx.services)
+  const changed = watchChanges(doc, planId, m, ctx)
   // DF78: a setup with alignment points runs after its step was confirmed at this G54
   // (docs/modes/alignment.md#ticks-and-the-confirm-gate); not part of run.job.check
   const aligned = alignmentGate(m.alignmentStep(), planId, setup, m.status(), where)
@@ -1341,11 +1347,12 @@ async function runJobSteps(
   const started = await checkAndStart(
     doc,
     { planId, setupId: setup.id, from, at, runPlan, spindleControl: planSpindleControl(p) },
-    ctx,
+    { ...ctx, services },
     m,
     workZero,
     machineKey,
     pause,
+    changed,
   )
   m.release(ctx.jobId)
   if (started.isErr()) return started
@@ -1759,6 +1766,7 @@ async function checkAndStart(
   workZero: readonly [number, number, number],
   machineKey: string,
   pause: RunPause,
+  changed: () => Changed | undefined,
 ): AsyncAppResult<{ running: RunningJob; warnings: PlanWarning[]; estimatedSeconds?: number }> {
   const where = 'run.job.start'
   const { planId, setupId, from } = run
@@ -1924,6 +1932,12 @@ async function checkAndStart(
   if (ctx.signal.aborted) {
     pause.started(false)
     return fail('op.aborted', 'the run was aborted before it started', { where })
+  }
+  // commands ran while the program was made, and while the start was paused
+  const what = changed()
+  if (what !== undefined) {
+    pause.started(false)
+    return changedMeanwhile(what, where, planId)
   }
   // 4. stream
   // notes (`info`, e.g. DF68's zHeadroomUnknown) are not warnings
@@ -2210,7 +2224,9 @@ export const runJobCheck = defineCommand({
       "The checked program's feed moves: convex hull and bounding rectangle, work XY mm, counter-clockwise; empty = no cutting moves",
     ),
   }),
-  async run(doc, args, ctx) {
+  async run(doc, args, given) {
+    // the app's mode may be switched while this waits (workers.md#changes-during-an-export)
+    const ctx = { ...given, services: inOneMode(given.services) }
     const where = 'run.job.check'
     const one = oneOfPlanOrFile(args, where)
     if (one.isErr()) return one
@@ -2266,6 +2282,11 @@ export const runJobCheck = defineCommand({
     )
     if (checked.isErr()) return checked
     const { setup, workZero, m, plan, machineDiffers: differs } = checked.unwrap()
+    /** The findings are for one machine and work zero: those of the start of the check. */
+    const machineNow = () =>
+      JSON.stringify([m.machineKey, m.connectedMachine, m.status().workZero, m.status().envelope])
+    const machineThen = machineNow()
+    const machineChanged = () => machineNow() !== machineThen
     const stops = m.stopsAsked ?? 0
     const adopted = {
       ...(differs === undefined ? {} : { machineDiffers: [...differs] }),
@@ -2287,7 +2308,7 @@ export const runJobCheck = defineCommand({
     const proof = await startCuts(doc, planId, setup.id, m, ctx.services, piece, signal)
     if (proof.isErr()) return Err(proof.unwrapErr().withContext(where, { planId }))
     const cuts = proof.unwrap()
-    const moved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
+    const zeroMoved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
     const { toolInSpindle } = m.status()
     // DF713: the travel the start checks against
     const box = connectedTravelBox(ctx.services)
@@ -2327,7 +2348,7 @@ export const runJobCheck = defineCommand({
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
     const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
-    const open = openWarnings(doc, planId, setup.id, ctx, e.warnings)
+    const open = await openWarningsAfter(doc, planId, e, ctx)
     const warned = {
       ...(others.length === 0 ? {} : { warnings: others }),
       ...(open === undefined || open.count === 0 ? {} : { planWarnings: open }),
@@ -2398,6 +2419,7 @@ export const runJobCheck = defineCommand({
               where,
             )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
+      if (machineChanged()) return changedMeanwhile('machine', where, planId)
       const findings = e.warnings.filter(blocksRun)
       return Ok({
         setupId: setup.id,
@@ -2407,7 +2429,7 @@ export const runJobCheck = defineCommand({
         ...program,
         ...surface,
         ...adopted,
-        ...moved,
+        ...zeroMoved,
         ...laser,
         ...laserPartOf(e, stops),
         ...waitsForTool,
@@ -2451,6 +2473,7 @@ export const runJobCheck = defineCommand({
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
       uncut = proven.unwrap().uncut
     }
+    if (machineChanged()) return changedMeanwhile('machine', where, planId)
     const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
       workZero,
       mpos: m.status().mpos,
@@ -2468,7 +2491,7 @@ export const runJobCheck = defineCommand({
       ...program,
       ...surface,
       ...adopted,
-      ...moved,
+      ...zeroMoved,
       ...laser,
       ...airPass,
     })

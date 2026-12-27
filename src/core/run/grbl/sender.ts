@@ -15,6 +15,7 @@ import type { Vec3 } from '../../toolpath/model'
 import { placeNow, type TouchOffPlace } from '../../plan/touch-off'
 import type { ProgramToolChange } from '../../post/export'
 import { parseStickoutLine, splitStickout } from '../../post/grbl/stickout-text'
+import { readZeroLine, type ZeroLine } from '../../post/grbl/zero-line'
 import {
   headChangeLine,
   parseHeadChange,
@@ -152,11 +153,8 @@ export function homingTimeoutMs(settings: ReadonlyMap<number, number>): number {
 const MARKER = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
 /** The line after a marker: `M0`, or `M0 ;message` since DF63 (grbl.md#output-dialect). */
 const MARKER_PAUSE = /^M0( ;.*)?$/
-/** DF69: the Z reference lines before a marker (docs/modes/z-reference.md#exported-gcode). */
-const ZREF_LINE = /^\(Z0 for tool \d+: ([^()]*)\)$/
+/** DF69: the spot's line before a marker (docs/modes/z-reference.md#exported-gcode). */
 const SPOT_LINE = /^\(Touch off Z here, (X\S+ Y\S+): [^()]*\)$/
-/** The level on the Z reference line (program units) and the spot's coordinates. */
-const ZREF_LEVEL = /, (\d+(?:\.\d+)?) below the stock top$/
 const SPOT_XY = /^X(-?\d+(?:\.\d+)?) Y(-?\d+(?:\.\d+)?)$/
 /** A units word in a line's code (comments stripped). */
 const UNITS_WORD = /G2([01])(?![0-9.])/i
@@ -264,23 +262,23 @@ function programPerUnit(lines: readonly string[], i: number): number {
 
 /** The tool change at the marker line `i`, with the Z reference lines before it (DF69). */
 function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): ToolChangeInfo {
-  let surface: string | undefined
+  let zero: ZeroLine | undefined
   let spot: string | undefined
   const { name, stickout: onMarker } = splitStickout(m[2] ?? '')
   let stickout = onMarker
   let lift: string | undefined
   for (let k = Math.max(0, i - ZREF_LOOKBACK); k < i; k++) {
     const line = lines[k] ?? ''
-    surface = ZREF_LINE.exec(line)?.[1] ?? surface
+    zero = readZeroLine(lines, k, i) ?? zero
     spot = SPOT_LINE.exec(line)?.[1] ?? spot
     // another tool change in between: what came before it is that tool's
     if (onMarker === undefined)
       stickout = MARKER.test(line) ? undefined : (parseStickoutLine(line) ?? stickout)
     lift = LIFT_LINE.exec(line.trim())?.[1] ?? lift
   }
+  const surface = zero?.surface
   const k =
     surface === undefined && spot === undefined && lift === undefined ? 1 : programPerUnit(lines, i)
-  const level = surface === undefined ? undefined : ZREF_LEVEL.exec(surface)
   // DF169: a spot without a surface: the stock top, the tool changed away from it (G53 X Y)
   const xy = spot === undefined ? null : SPOT_XY.exec(spot)
   return {
@@ -288,7 +286,7 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
     name,
     ...(surface === undefined ? {} : { surface }),
     ...(spot === undefined ? {} : { spot }),
-    ...(level == null ? {} : { level: -Number(level[1]) * k || 0 }),
+    ...(zero?.below === undefined ? {} : { level: -Number(zero.below) * k || 0 }),
     ...(xy === null ? {} : { at: [Number(xy[1]) * k, Number(xy[2]) * k] as const }),
     ...stickout,
     ...(lift === undefined ? {} : { raisedTo: Number(lift) * k }),
@@ -296,15 +294,17 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
 }
 
 /**
- * DF978: the tool change on 0-based line `i` with the place the plan gives its stock top; the
- * place's spot goes before the program's (a run stopped and started again still finds it uncut).
+ * The tool change on 0-based line `i` with what the plan knows of it: its Z0 surface's level
+ * (DF1552), and DF978 the place on its stock top; the place's spot goes before the program's (a run
+ * stopped and started again still finds it uncut).
  */
 export function withPlace(
   tc: ToolChangeInfo,
   program: Pick<SenderProgram, 'lines' | 'toolChanges'>,
   i: number,
 ): ToolChangeInfo {
-  const found = program.toolChanges?.find((c) => c.line === i + 1)?.place
+  const { place: found, level } = program.toolChanges?.find((c) => c.line === i + 1) ?? {}
+  if (level !== undefined) return { ...tc, level }
   if (found === undefined || tc.surface !== undefined) return tc
   const place = placeNow(found)
   const { at } = place
@@ -325,9 +325,13 @@ function spotWords(at: readonly [number, number], k: number): string {
  * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in).
  */
 export function touchOffLines(lines: readonly string[], line: number): string[] {
-  return lines
-    .slice(Math.max(0, line - 1 - ZREF_LOOKBACK), line - 1)
-    .filter((l) => ZREF_LINE.test(l) || SPOT_LINE.test(l) || parseStickoutLine(l) !== undefined)
+  const from = Math.max(0, line - 1 - ZREF_LOOKBACK)
+  return lines.slice(from, line - 1).flatMap((l, k) => {
+    // DF1552: one cut short is written whole, for its lead-in has no other line to read it by
+    const zero = readZeroLine(lines, from + k, line - 1)
+    if (zero !== undefined) return [zero.line]
+    return SPOT_LINE.test(l) || parseStickoutLine(l) !== undefined ? [l] : []
+  })
 }
 
 /** The tool change whose marker is on 1-based line `line` (DF718: also a lead-in's). */
@@ -339,10 +343,60 @@ export function toolChangeOnLine(
   return m === null ? undefined : toolChangeAt(lines, line - 1, m)
 }
 
-/** The Z reference level (mm, ≤ 0) of the tool change whose marker is on 1-based line `line`. */
-export function zeroLevelAt(lines: readonly string[], line: number): number {
-  return toolChangeOnLine(lines, line)?.level ?? 0
+/**
+ * The Z reference level (mm, ≤ 0; 0: the stock top) of the tool change whose marker is on 1-based
+ * line `line`: the plan's, else the text's. A program with a line that cannot be read never runs
+ * (`unreadZeroLevels`).
+ */
+export function zeroLevelAt(
+  program: Pick<SenderProgram, 'lines' | 'toolChanges'>,
+  line: number,
+): number {
+  const tc = toolChangeOnLine(program.lines, line)
+  return tc === undefined ? 0 : (withPlace(tc, program, line - 1).level ?? 0)
 }
+
+/** A `Z0 for tool` line whose level is not known for certain. */
+export interface UnreadZeroLevel {
+  /** 1-based. */
+  readonly line: number
+  readonly tool: number
+}
+
+/**
+ * DF1552: the program's `Z0 for tool` lines that do not say how deep the surface is: the name was
+ * so long that an earlier version cut the depth off, or no marker follows closely enough to be the
+ * line's own. Taken for the stock top the tool would cut at a wrong height, so such a program is
+ * refused (docs/modes/z-reference.md#a-long-surface-name-df1552).
+ */
+export function unreadZeroLevels(
+  program: Pick<SenderProgram, 'lines' | 'toolChanges'>,
+): UnreadZeroLevel[] {
+  const { lines } = program
+  const out: UnreadZeroLevel[] = []
+  let last: number | undefined
+  lines.forEach((text, i) => {
+    if (!text.startsWith('(Z0 for tool ')) return
+    const tool = readZeroLine(lines, i, i)?.tool
+    if (tool === undefined) return
+    const after = lines.slice(i + 1, i + 1 + ZREF_LOOKBACK).findIndex((l) => MARKER.test(l))
+    if (after >= 0) {
+      const marker = i + 1 + after
+      const tc = toolChangeOnLine(lines, marker + 1)!
+      if (tc.n === tool && withPlace(tc, program, marker).level !== undefined) return
+    } else {
+      // a part of a program may end between the line and its marker ("Stop after")
+      last ??= lines.findLastIndex((l) => MARKER.test(l))
+      if (last < i) return
+    }
+    out.push({ line: i + 1, tool })
+  })
+  return out
+}
+
+/** What a refusal says of it (the file's own refusal and the host's). */
+export const unreadZeroText = (u: UnreadZeroLevel): string =>
+  `the depth of the surface tool ${u.tool} is zeroed on is cut off: export the program again`
 
 /**
  * Who held the machine (hardening DF82): `app` – DFYOM sent the `!`; `machine` – a hold DFYOM did

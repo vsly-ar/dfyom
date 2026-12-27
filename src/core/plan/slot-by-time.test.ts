@@ -54,10 +54,14 @@ function router() {
   }
 }
 
-/** A 140 × 100 × 15 hardwood lid blank with `tools` and the router in the library. */
+/** A 140 × 100 lid blank (15 mm hardwood) with `tools` and the router in the library. */
 async function lid(
   tools: readonly object[] = LIBRARY,
   units: 'mm' | 'inch' = 'mm',
+  stock: { readonly thickness: string; readonly class: string } = {
+    thickness: '15',
+    class: 'hardwood',
+  },
 ): Promise<{ s: DesignSetup; machineId: string }> {
   const s = await designSetup({
     units,
@@ -71,8 +75,8 @@ async function lid(
       shape: 'block',
       length: '140',
       width: '100',
-      thickness: '15',
-      material: { name: 'Oak', class: 'hardwood' },
+      thickness: stock.thickness,
+      material: { name: stock.class, class: stock.class },
     },
   })
   for (const t of tools) await s.run('library.tool.add', { values: libraryInput(t) })
@@ -284,6 +288,46 @@ describe('a tool max feed (DF860) in the timing', () => {
 
   it('a lower cap makes it slower than the 1/8": the slot stays 6 mm', async () => {
     const { s } = await lid([{ ...capped, maxFeedRate: feed('400') }, EIGHTH, EIGHTH_LONG])
+    await outline(s)
+    expect(slot(s)).toBe('6 mm')
+  })
+})
+
+describe('each slot with the tool that is cut in it (alpha TP3)', () => {
+  const quarter = (name: string, d: string, lcf: string, oal: string, flutes: string) => ({
+    ...flat(name, d, lcf, oal),
+    fluteCount: num(flutes),
+  })
+  // two 1/4" end mills as measured, the long one a little wider
+  const SHORT = quarter('1/4 1F', '6.22', '20', '50', '1')
+  const XL = quarter('1/4 XL', '6.31', '32', '75', '2')
+  const sheet = (tools: readonly object[]) =>
+    lid(tools, 'mm', { thickness: '3', class: 'aluminum' })
+
+  it('a thin aluminium outline takes the 1/4" in a slot of its own width', async () => {
+    const { s, machineId } = await sheet([SHORT, XL, quarter('1/8 4F', '1/8"', '12', '38', '4')])
+    await outline(s)
+    // before: the XL's 6.31 mm slot was timed with the shorter 1/4", which cuts it in two laps
+    expect(slot(s)).toBe('6.22 mm')
+    const wide = await cut(s, machineId)
+    expect(wide.d).toBeCloseTo(6.22, 6)
+    const typed = await sheet([SHORT, XL, quarter('1/8 4F', '1/8"', '12', '38', '4')])
+    await outline(typed.s, { slotWidth: '6' })
+    // 825 s against 2075 s
+    expect(wide.seconds).toBeLessThan(0.5 * (await cut(typed.s, typed.machineId)).seconds)
+  }, 60_000)
+
+  it('also where the wider slot was already faster than the default', async () => {
+    const { s } = await sheet([SHORT, XL, quarter('1/8 1F', '1/8"', '12', '38', '1')])
+    await outline(s)
+    expect(slot(s)).toBe('6.22 mm')
+  })
+
+  it('a 1/4" the plan would warn about makes no slot wider', async () => {
+    const { s } = await sheet([
+      quarter('1/4 3F', '1/4"', '19', '50', '3'),
+      quarter('1/8 2F', '1/8"', '12', '38', '2'),
+    ])
     await outline(s)
     expect(slot(s)).toBe('6 mm')
   })

@@ -280,7 +280,8 @@ export interface SetupZero {
    * operator touches off the stock corner and moves by it.
    */
   readonly part?: { readonly part: string; readonly corner: string }
-  readonly tilt?: { readonly below: string; readonly end?: 'left' | 'front' }
+  /** `below` absent: how high the earlier cuts left the stock is not known (DF1562). */
+  readonly tilt?: { readonly below?: string; readonly end?: 'left' | 'front' }
 }
 
 /** PF4: "X 10 mm, Y 8 mm from the front-left corner of the top face" (none at that corner). */
@@ -3309,7 +3310,7 @@ export const runMessages = {
                   : z.tilt.end !== undefined
                     ? `X0 Y0 at the ${z.tilt.end} end of the hinge edge`
                     : 'X0 Y0 at the front-left corner seen from above'
-              } · Z0 on the plane, ${z.tilt.below} below the highest point`
+              } · Z0 on the plane${z.tilt.below === undefined ? '' : `, ${z.tilt.below} below the highest point`}`
             : `${
                 z.offset !== undefined
                   ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
@@ -3383,7 +3384,7 @@ export const runMessages = {
                     : z.tilt.end !== undefined
                       ? `at the ${z.tilt.end} end of the hinge edge (the front-left corner seen from above)`
                       : 'at the front-left corner of the stock seen from above'
-                }, Z0 on the plane: on the hinge edge, ${z.tilt.below} below the stock’s highest point.`,
+                }, Z0 on the plane: on the hinge edge${z.tilt.below === undefined ? '' : `, ${z.tilt.below} below the stock’s highest point`}.`,
               }
             : {
                 bold: 'Set the work zero',
