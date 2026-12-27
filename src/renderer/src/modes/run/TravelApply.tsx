@@ -239,7 +239,8 @@ export function TravelApply({
             />
             {controller ? (
               <p className={styles['hint']}>
-                {w.warnings['travel']}{' '}
+                {/* the library machine gets the same travel here (DF1510) */}
+                {w.warnings[library ? 'travelAsLibrary' : 'travel']}{' '}
                 {real
                   ? w.confirmBackup(item?.kind === 'machine' ? item.name : '')
                   : w.confirmVirtual}

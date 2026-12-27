@@ -45,6 +45,7 @@ import { laserStretches } from './laser-stretch'
 import { laserFromDTO } from '../library/laser'
 import { isLaserMode, LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
 import { programOutline } from './outline-trace'
+import { readOnce } from './program-reads'
 import type { ProjectDoc } from '../project/document'
 import { programToolChanges, TOOL_OUT_PAUSE, type ProgramExport } from '../post/export'
 import {
@@ -371,21 +372,24 @@ function checkedProgram(
   operationStarts?: readonly number[],
   operations?: readonly { readonly planOperationId: string; readonly fromLine: number }[],
 ): CheckedProgram {
-  const copies = programCopies(program.lines, program.lineOps)
-  const points = resumePoints(
-    scanProgram(program.lines, program),
-    operationStarts === undefined ? {} : { operationStarts },
-  )
-  return {
-    lines: [...program.lines],
-    sections: program.sections.map((s) => ({ ...s })),
-    points: points.map((p) => ({
+  // (the line map and the operations belong to the lines: one export made them all)
+  const points = readOnce(program.lines, 'points', '', () => {
+    const copies = programCopies(program.lines, program.lineOps)
+    return resumePoints(
+      scanProgram(program.lines, program),
+      operationStarts === undefined ? {} : { operationStarts },
+    ).map((p) => ({
       line: p.line,
       kind: p.kind,
       ...(p.label === undefined ? {} : { label: p.label }),
       ...operationAtLine(operations, p.line),
       ...linePlace(program, copies, p.line),
-    })),
+    }))
+  })
+  return {
+    lines: [...program.lines],
+    sections: program.sections.map((s) => ({ ...s })),
+    points: points.map((p) => ({ ...p })),
   }
 }
 
@@ -2477,7 +2481,10 @@ function outlineOf(
   m: MachineService,
   workZero: readonly [number, number, number],
 ): z.output<typeof OutlineSchema> {
-  const o = programOutline(lines, { mpos: m.status().mpos, workZero })
+  const { mpos } = m.status()
+  const o = readOnce(lines, 'outline', JSON.stringify([mpos, workZero]), () =>
+    programOutline(lines, { mpos, workZero }),
+  )
   return { hull: o.hull.map(([x, y]) => [x, y]), rect: o.rect.map(([x, y]) => [x, y]) }
 }
 

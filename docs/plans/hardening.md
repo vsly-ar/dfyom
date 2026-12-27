@@ -195,6 +195,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1505](backlog/plan.md#df1505) · S3 · Plan · alpha 5 · A change to the first operation takes longer than generating from scratch
 
+- [DF1515](backlog/plan.md#df1515) · S3 · Plan · later · Plan has its own copy of the held-toolpaths logic
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -333,8 +335,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
 
-- [DF906](backlog/run.md#df906) · S3 · Run · alpha 5 · A status push re-renders every component that reads the whole status
-
 - [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
 
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
@@ -343,23 +343,19 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1473](backlog/run.md#df1473) · S3 · Run · later · No machine setting for a machine that does not home
 
-- [DF1477](backlog/run.md#df1477) · S3 · Run · alpha 5 · More hotkeys for common Run actions, shown in tooltips
-
 - [DF1488](backlog/run.md#df1488) · S3 · Run · later · A safety door that lifts Z (GRBL parking) could hide the prompt of an M0
 
 - [DF1499](backlog/run.md#df1499) · S3 · Run · later · The depth below the stock is not shown for tilted setups
 
 - [DF1500](backlog/run.md#df1500) · S3 · Run · later · Progress read after a feed hold is lower than the value that triggered it
 
-- [DF1502](backlog/run.md#df1502) · S3 · Run · alpha 5 · Start run? and Start of 41 copies take 1.2 and 2.5 s with the program kept
-
 - [DF1506](backlog/run.md#df1506) · S3 · Run · open · How the Position panel shows the last digit
 
-- [DF1507](backlog/run.md#df1507) · S3 · Run · alpha 5 · Go to in inches sends an untouched field rounded to 4 decimals
+- [DF1513](backlog/run.md#df1513) · S2 · Run · machine · A jog held on a wireless keyboard may go on when the link is lost
 
-- [DF1508](backlog/run.md#df1508) · S3 · Run · alpha 5 · Linux lists 32 built-in ports, so "No serial ports" never shows
+- [DF1514](backlog/run.md#df1514) · S2 · Run · alpha 5 · A held jog goes on when the window hangs or crashes
 
-- [DF1510](backlog/run.md#df1510) · S3 · Run · alpha 5 · The settings confirmation repeats a warning per axis, and says the library may differ
+- [DF1516](backlog/run.md#df1516) · S3 · Run · later · After a stopped run "Start run?" scans the program once more
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

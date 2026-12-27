@@ -214,6 +214,13 @@ export const projectMessages = {
       goToZero: 'Go to work zero: X and Y, the safe height first (Run)',
       probeZ: 'Probe Z? (Run; in a dialog: its Probe Z)',
       home: 'Home (Run; with its confirmation)',
+      /** DF1477: keys for a small keyboard at the machine; none moves it. */
+      workPosition: 'Set work position… (Run)',
+      xyZero: 'Set X/Y zero… (Run)',
+      checkAlign: 'Check alignment… (Run)',
+      jogStepDown: 'Jog step smaller (Run)',
+      jogStepUp: 'Jog step larger (Run)',
+      feedDown: 'Feed override −10 % (Run)',
       newProject: 'New project',
       openProject: 'Open project',
       save: 'Save',

@@ -17,7 +17,8 @@ import { Button, Slider, Tooltip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { jogKeyHint, keyLayout, type JogKeySet } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
-import { JogStepPicker } from './JogStepPicker'
+import { useHotkey } from '../../shell/app-hotkeys'
+import { JogStepPicker, type StepKeys } from './JogStepPicker'
 import { useCurrentToolDiameter } from './useRunWorkholding'
 import { useJogKeySet } from './useJogKeySet'
 import {
@@ -73,6 +74,8 @@ export interface JogControls {
    * 2-row key layout for the videogame, gSender and arrow-key styles. Absent: no keys shown.
    */
   readonly keys?: JogKeySet
+  /** DF1477: the keys of a smaller and a larger step. */
+  readonly stepKeys?: StepKeys
   /**
    * DF133 RW3: the workholding guard while it is on (the notice line is reserved then): its
    * notice and "Jog past once" (offered after a stop). DF213: "Turn the guard off" beside it, and
@@ -115,6 +118,8 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const steps = useSettings((s) => s.settings.jogStep)
   const update = useSettings((s) => s.update)
   const keys = useJogKeySet()
+  const down = useHotkey('jogStepDown')
+  const up = useHotkey('jogStepUp')
   const machine = useMachineJog(doc)
   const key = machine.key ?? NO_MACHINE_KEY
   const feedRange = jogFeedRange(units, machine.maxFeed)
@@ -141,6 +146,7 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   return {
     units,
     keys,
+    stepKeys: { down, up },
     step: stepMm,
     custom,
     toolDiameter,
@@ -347,6 +353,7 @@ export function JogPad({
         toolDiameter={controls.toolDiameter}
         onStep={controls.setStep}
         onCustom={controls.setCustom}
+        keys={controls.stepKeys}
       />
       <div className={styles['jogFeed']}>
         <div className={styles['jogFeedHead']}>

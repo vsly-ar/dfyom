@@ -1,6 +1,7 @@
 // Pure run-mode view logic over `RunStatus`: the machine state badge, what each control may do
 // right now (and why not), DRO formatting. Doc: docs/conventions/ui.md#run-mode-safety-ui,
-// docs/modes/run-v0.1.md#status
+// docs/modes/run-v0.1.md#status. They take the settled status (DF906), so the type says that no
+// gate depends on the position or another live value.
 import type { UnitSystem } from '../../../../core/project/document'
 import { limitSwitches } from '../../../../core/run/grbl/status'
 import { homeFromPressed } from '../../../../core/run/back-off'
@@ -12,8 +13,9 @@ import { lengthSource } from '../../messages/dfm'
 import { flatnessLength } from '../../messages/library'
 import { runMessages as m, type TopPlace } from '../../messages/run'
 import type { MachineState } from '../../ui'
+import type { SettledJob, SettledStatus } from './settled-status'
 
-type Phase = NonNullable<RunStatus['job']>['phase']
+type Phase = SettledJob['phase']
 
 /** Phases after which the run is over (the job ends with them). */
 export const TERMINAL_PHASES: ReadonlySet<Phase> = new Set(['done', 'failed', 'stopped'])
@@ -21,7 +23,7 @@ export const TERMINAL_PHASES: ReadonlySet<Phase> = new Set(['done', 'failed', 's
 /** GRBL answers nothing until a reset after these (docs/modes/run-v0.1.md#stop-errors-and-alarms). */
 const CRITICAL_ALARMS: ReadonlySet<number> = new Set([1, 2])
 
-export const isConnected = (s: RunStatus): boolean => s.connection.state === 'open'
+export const isConnected = (s: SettledStatus): boolean => s.connection.state === 'open'
 
 /**
  * DF360: a serial port's short name for the toolbar chip: the path's last segment without macOS's
@@ -38,26 +40,26 @@ export function serialPortName(path: string): string {
 }
 
 /** The run job in progress (not yet in a terminal phase), if any. */
-export function activeJob(s: RunStatus): RunStatus['job'] {
-  return s.job !== undefined && !TERMINAL_PHASES.has(s.job.phase) ? s.job : undefined
+export function activeJob<S extends SettledStatus>(s: S): S['job'] {
+  return s.job !== undefined && !TERMINAL_PHASES.has(s.job.phase) ? s.job : (undefined as S['job'])
 }
 
 /** ALARM:1/2 not yet followed by a reset: GRBL answers nothing but the reset. */
-export const isCriticalAlarm = (s: RunStatus): boolean =>
+export const isCriticalAlarm = (s: SettledStatus): boolean =>
   s.alarm !== undefined && CRITICAL_ALARMS.has(s.alarm.code) && s.alarm.reset !== true
 
 /**
  * DF173 G2: "Reset and unlock" can go out: a hard or soft limit waits for its reset, no run owns
  * the machine and the door is closed.
  */
-export const canResetUnlock = (s: RunStatus): boolean =>
+export const canResetUnlock = (s: SettledStatus): boolean =>
   isCriticalAlarm(s) && activeJob(s) === undefined && !doorPinOpen(s)
 
 /**
  * DF134: a critical alarm the controller was reset from: GRBL waits locked for `$H` (recommended:
  * a hard limit stops the motors at once) or `$X` (docs/modes/run-machine.md#after-a-hard-limit-df134).
  */
-export const isResetAlarm = (s: RunStatus): boolean =>
+export const isResetAlarm = (s: SettledStatus): boolean =>
   isConnected(s) &&
   s.alarm !== undefined &&
   CRITICAL_ALARMS.has(s.alarm.code) &&
@@ -68,27 +70,27 @@ export const isResetAlarm = (s: RunStatus): boolean =>
  * DF134/DF173 G4: a pressed limit switch blocks Home unless every pressed one is known to be at its
  * axis's homing end (the host decides the end: `RunStatus.switchEnds`).
  */
-export const homeBlockedBySwitch = (s: RunStatus): boolean =>
+export const homeBlockedBySwitch = (s: SettledStatus): boolean =>
   limitSwitches(s.pins).length > 0 &&
   !homeFromPressed(s.pins, s.switchEnds, s.envelope?.homingMask ?? 0)
 
 /** DF173 G4: Home allowed from a pressed switch at its homing end. */
-export const homeFromHomeSwitch = (s: RunStatus): boolean =>
+export const homeFromHomeSwitch = (s: SettledStatus): boolean =>
   limitSwitches(s.pins).length > 0 && !homeBlockedBySwitch(s)
 
 /** DF134: the safety door's input is active (`Pn:D`): GRBL refuses `$H` and `$X`. */
-export const doorPinOpen = (s: RunStatus): boolean => s.pins?.includes('D') === true
+export const doorPinOpen = (s: SettledStatus): boolean => s.pins?.includes('D') === true
 
 /**
  * GRBL's start-up lock (DF46, docs/modes/run.md#run-mode-presentation-df46): `Alarm` with no
  * alarm code on a machine not homed yet. Shown as "Needs homing", not as an error; the gates are
  * those of Alarm all the same.
  */
-export const needsHoming = (s: RunStatus): boolean =>
+export const needsHoming = (s: SettledStatus): boolean =>
   isConnected(s) && s.state.startsWith('Alarm') && s.alarm === undefined && !s.homed
 
 /** The position is known only once homed (DF46): the DRO shows "—" until then. */
-export const positionKnown = (s: RunStatus): boolean => isConnected(s) && s.homed
+export const positionKnown = (s: SettledStatus): boolean => isConnected(s) && s.homed
 
 /**
  * Badge state and label (ui.md#run-mode-safety-ui table: label and shape per state). `setupChange`:
@@ -99,11 +101,11 @@ export const positionKnown = (s: RunStatus): boolean => isConnected(s) && s.home
  * Alpha UXR5: the connection was lost, not closed, and none is open again: the machine may still
  * run its buffer, the spindle may be on (docs/modes/run.md#6-lost-connection-disconnect-and-reconnect).
  */
-export const connectionLost = (s: RunStatus): boolean =>
+export const connectionLost = (s: SettledStatus): boolean =>
   s.connection.state !== 'open' && s.connection.lost !== undefined
 
 export function machineView(
-  s: RunStatus,
+  s: SettledStatus,
   opts: { readonly setupChange?: boolean; readonly lost?: boolean } = {},
 ): { state: MachineState; label: string } {
   if (opts.lost === true) return { state: 'alarm', label: m.state.lost }
@@ -142,7 +144,7 @@ export function machineView(
  * `job.pause` answers once it is `Hold:0` (DF82, docs/modes/run.md#1-emergency-stop-stop-and-reset);
  * a cycle start before then would be lost, so Resume waits.
  */
-export function isHolding(s: RunStatus): boolean {
+export function isHolding(s: SettledStatus): boolean {
   return s.state === 'Hold:1' || (activeJob(s)?.phase === 'held' && s.state.startsWith('Run'))
 }
 
@@ -151,7 +153,7 @@ export function isHolding(s: RunStatus): boolean {
  * (`Door:0`). Not while the hold decelerates (`isHolding`) or the door is open (`Door:1`/`Door:2`,
  * GRBL ignores `~` then) or already resuming (`Door:3`). DF82, docs/modes/run.md#external-holds-df82
  */
-export function canResume(s: RunStatus): boolean {
+export function canResume(s: SettledStatus): boolean {
   return !isHolding(s) && !/^Door:[123]/.test(s.state)
 }
 
@@ -159,13 +161,13 @@ export function canResume(s: RunStatus): boolean {
  * DF234 LZ4: a run before Start laser, with no step under way: the host takes jogs then
  * (docs/modes/run-laser.md#laser-steps).
  */
-export const laserAiming = (job: RunStatus['job']): boolean =>
+export const laserAiming = (job: SettledStatus['job']): boolean =>
   job?.phase === 'headChange' &&
   job.headChange?.stage === 'laser' &&
   job.headChange.steps?.running === undefined
 
 /** A held machine (feed hold or safety door), whoever held it. */
-export const isHeld = (s: RunStatus): boolean => /^(Hold|Door)/.test(s.state)
+export const isHeld = (s: SettledStatus): boolean => /^(Hold|Door)/.test(s.state)
 
 /** `null` = allowed; otherwise the reason shown next to the disabled control. */
 export type Gate = string | null
@@ -183,7 +185,7 @@ export interface RunGates {
  * What the controls may do now. Mirrors the host's rules (docs/modes/run-v0.1.md#commands-and-
  * queries): the host still refuses with `run.state`, these only explain it before the click.
  */
-export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates {
+export function runGates(s: SettledStatus, opts: { planChosen: boolean }): RunGates {
   if (!isConnected(s)) {
     const no = m.why.notConnected
     return { home: no, unlock: no, jog: no, workZero: no, start: no, disconnect: no }
@@ -312,7 +314,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
  * DF128: whether a DRO value may open the Go to dialog (docs/modes/run-goto.md#checks): the
  * position known, no run job but one waiting at a tool change (DF1199; never at another pause).
  */
-export function goToOpenGate(s: RunStatus, o: GoToOptions = {}): Gate {
+export function goToOpenGate(s: SettledStatus, o: GoToOptions = {}): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (!s.homed && !unhomedGoTo(s, o)) return m.goTo.unknown
   const job = activeJob(s)
@@ -333,7 +335,7 @@ export interface GoToOptions {
  * connection (`RunStatus.workZeroSet`), or the setting allows the controller's stored one
  * (docs/modes/run.md#work-zero-across-sessions-df167).
  */
-export const unhomedGoTo = (s: RunStatus, o: GoToOptions = {}): boolean =>
+export const unhomedGoTo = (s: SettledStatus, o: GoToOptions = {}): boolean =>
   isConnected(s) &&
   !s.homed &&
   (s.workZeroSet === true || (o.storedZero === true && s.workZero.some((v) => v !== 0)))
@@ -342,7 +344,7 @@ export const unhomedGoTo = (s: RunStatus, o: GoToOptions = {}): boolean =>
  * DF128: why Go cannot start now, or null: the open gate, then the jog gate's reasons (alarm,
  * hold, door, homing …), a jog still running, a spindle reported running.
  */
-export function goToGate(s: RunStatus, o: GoToOptions = {}): Gate {
+export function goToGate(s: SettledStatus, o: GoToOptions = {}): Gate {
   return (
     goToOpenGate(s, o) ??
     runGates(s, { planChosen: false }).jog ??
@@ -354,7 +356,7 @@ export function goToGate(s: RunStatus, o: GoToOptions = {}): Gate {
  * v0.5 RV1: why "Start spindle" cannot act now, or null (docs/modes/run-machine.md#spindle-while-jogging-rv1):
  * connected, no run job (not even at a wait), Idle; in a jog the reason says to stop it first.
  */
-export function spindleStartGate(s: RunStatus): Gate {
+export function spindleStartGate(s: SettledStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (activeJob(s) !== undefined) return m.spindle.runOwns
   if (s.state.startsWith('Jog')) return m.spindle.notIdle
@@ -367,7 +369,7 @@ export function spindleStartGate(s: RunStatus): Gate {
  * DF1205: why the Console's field is off, or null: a run (also at a tool change) and a machine that
  * moves; in an alarm it stays on for the lines GRBL takes there (docs/modes/run-console.md#alarm-hold-door).
  */
-export function consoleGate(s: RunStatus): Gate {
+export function consoleGate(s: SettledStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (isCriticalAlarm(s)) return m.why.criticalAlarm
   if (activeJob(s) !== undefined) return m.why.running
@@ -377,7 +379,7 @@ export function consoleGate(s: RunStatus): Gate {
 }
 
 /** v0.5 RV1: "Stop spindle": whenever connected, except while a run streams or holds. */
-export function spindleStopGate(s: RunStatus): Gate {
+export function spindleStopGate(s: SettledStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
   const job = activeJob(s)
   return job !== undefined && job.phase !== 'toolChange' ? m.spindle.runOwns : null
@@ -390,7 +392,7 @@ export function spindleStopGate(s: RunStatus): Gate {
  * mode; `pressed` while stopped; `gate`: why it cannot act now (still decelerating, the door,
  * spinning up), else null.
  */
-export function holdSpindleView(s: RunStatus): {
+export function holdSpindleView(s: SettledStatus): {
   shown: boolean
   pressed: boolean
   gate: Gate
@@ -418,7 +420,7 @@ export function holdSpindleView(s: RunStatus): {
  * Hardening DF243: "Stop spindle on feed hold" acts now: the held run stands still (`Hold:0`) with
  * the spindle turning and not stopped or restored in this hold yet (the caller remembers that).
  */
-export const holdSpindleAutoDue = (s: RunStatus): boolean =>
+export const holdSpindleAutoDue = (s: SettledStatus): boolean =>
   isConnected(s) &&
   activeJob(s)?.phase === 'held' &&
   s.state === 'Hold:0' &&
@@ -431,7 +433,7 @@ export const holdSpindleAutoDue = (s: RunStatus): boolean =>
  * a run job or while the machine moves or is held; otherwise why there is nothing to stop.
  * `pending`: the window's commands under way: a laser move stands between its steps too (DF1230).
  */
-export function stopGate(s: RunStatus, pending: readonly string[] = []): Gate {
+export function stopGate(s: SettledStatus, pending: readonly string[] = []): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (pending.includes('run.laser.move')) return null
   if (activeJob(s) !== undefined || s.console === true) return null
@@ -564,7 +566,7 @@ export const aimStepMm = (stepMm: number, units: UnitSystem): number =>
     : Math.max(...JOG_PRESETS[units].map((v) => toMm(v, units)).filter((v) => v <= AIM_STEP_MAX_MM))
 
 /** The wait before Start laser, as a key; undefined outside it. */
-export const aimWait = (job: RunStatus['job']): string | undefined =>
+export const aimWait = (job: SettledStatus['job']): string | undefined =>
   job?.phase === 'headChange' && job.headChange?.stage === 'laser'
     ? `${job.jobId}:${job.headChange.n}`
     : undefined

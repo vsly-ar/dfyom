@@ -12,6 +12,7 @@ import {
 } from '../../../../core/run/goto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
+import type { SettledStatus } from './settled-status'
 import { QUICK_SLOT_COUNT, type QuickSlotsRecord } from '../../../../shared/settings'
 import { runMessages } from '../../messages/run'
 import { formatLength, isConnected } from './machine-state'
@@ -67,7 +68,7 @@ export function currentValue(status: RunStatus, kind: QuickSlotKind): Vec3 {
 }
 
 /** Why nothing may be stored (or a work zero slot used) now: connected and homed (decided). */
-export function storeGate(status: RunStatus): string | null {
+export function storeGate(status: SettledStatus): string | null {
   if (!isConnected(status)) return runMessages.why.notConnected
   return status.homed ? null : runMessages.quickSlots.notHomedHint
 }

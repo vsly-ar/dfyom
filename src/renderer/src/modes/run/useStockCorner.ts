@@ -22,6 +22,7 @@ import { activeJob } from './machine-state'
 import { useRunPlan } from './run-plan'
 import { runSetup } from './plan-info'
 import { useRun } from './run-store'
+import { useSettledStatus } from './settled-status'
 
 export interface RunStockCorner {
   readonly plan: PlanDTO
@@ -40,7 +41,7 @@ export interface RunStockCorner {
 
 export function useStockCorner(): RunStockCorner | undefined {
   const replica = useReplica()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   const planId = useRun((s) => s.planId)
   const chosenSetup = useRun((s) => s.setupId)
   const file = useRun((s) => s.file)

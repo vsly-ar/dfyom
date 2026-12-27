@@ -7,7 +7,7 @@ Clicking a coordinate in the Run inspector's Position table (the DRO) opens a **
 ## What the user does
 
 1. **Click a value** in the Position table: a work coordinate ("Work X 120.400") opens the dialog in the **work** frame, a machine coordinate in the **machine** frame, with that axis's field focused and its text selected. Each value is a button (accessible name "Go to: X 120.400 work"; the per-axis zero buttons stay where they are, [ui.md DF88](../conventions/ui.md#jog-position-and-probing-df88), labelled "=0" since DF140). A work value's **"→0"** goes to that axis's work zero in one click ([below](#go-to-work-zero-per-axis-df140)).
-2. **Type** the target. The X, Y and Z fields start at the current position in the chosen frame, so an axis left as it is does not move. An **emptied** field means "stay" (DF1479, [below](#an-empty-field-df1479)). Fields are quantity fields in the project unit and take expressions (`120.4 + 3/8in`, [quantities.md](../architecture/quantities.md)).
+2. **Type** the target. The X, Y and Z fields start at the current position in the chosen frame, so an axis left as it is does not move: a field that still has the text it was filled with counts as the exact point behind it, not as its rounded text (0.0001 in is up to 0.0013 mm off; DF1507). An **emptied** field means "stay" (DF1479, [below](#an-empty-field-df1479)). Fields are quantity fields in the project unit and take expressions (`120.4 + 3/8in`, [quantities.md](../architecture/quantities.md)).
 3. **Check the preview** (below): the steps, the path drawn in the 3D view, the time.
 4. **Enter** (in any field) or **"Go"** starts the move. The dialog stays open while the machine moves, showing the step it is on, and closes itself on arrival.
 
@@ -46,6 +46,7 @@ Status: implemented. 33 / 25 / empty moves X and Y and does not command Z.
 - The order and every check stay. The checks use the axis's reported position. "Lift to the top first" still lifts when ticked; Z then comes back down to where it was, so in that case it is commanded.
 - A change of frame or mode keeps the field empty. In a relative move it is the same as 0.
 - All three empty: nothing to do, Go is disabled.
+- A field left at its filled value is not empty: it is a target, the exact point it was filled with (DF1507), so after a Stop, Go again brings a lifted Z back to it.
 
 ## Set the work position (DF1476)
 

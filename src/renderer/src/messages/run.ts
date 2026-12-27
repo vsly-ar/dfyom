@@ -2064,6 +2064,8 @@ export const runMessages = {
         homeAgain: 'The machine frame or step scale changes: home again before a run.',
         travel:
           'Soft limits and the settings check use the travel; the library machine may then differ.',
+        /** The travel written is the library machine's own (DF1510). */
+        travelAsLibrary: 'Soft limits and the settings check use the travel.',
         homingOff:
           'Homing off: DFYOM runs only on a homed machine, so runs are refused; GRBL also turns soft limits off.',
         limitsOff: 'Limits off: nothing but DFYOM’s own check stops a move past the travel.',

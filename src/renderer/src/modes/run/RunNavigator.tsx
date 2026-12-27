@@ -30,7 +30,6 @@ import {
   type Ref,
 } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import type { RunStatus } from '../../../../core/run/service'
 import type { TimeScale } from '../../../../core/run/clock'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import type { TipContent } from '../../ui/info/help-tip'
@@ -87,6 +86,7 @@ import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
 import { RUN_INFO, useHomingViews, useWorkZeroViews } from './runInfoViews'
+import { useSettledStatus, type SettledStatus } from './settled-status'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -359,7 +359,7 @@ function usePinnedJog(): (panel: HTMLDivElement | null) => void {
 export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const pinJog = usePinnedJog()
   const store = useRunStore()
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
   // alpha UXR6: the alarm badge leads here: the section in view, its button with the focus
   const homingFocus = useRun((s) => s.homingFocus)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -1029,7 +1029,7 @@ function StoredWorkZero({
   status,
   units,
 }: {
-  status: RunStatus
+  status: SettledStatus
   units: UnitSystem
 }): React.JSX.Element | null {
   const set = status.workZero.some((v) => v !== 0)
@@ -1072,7 +1072,7 @@ export function GoToWorkZero({
   options,
   onGoTo,
 }: {
-  status: RunStatus
+  status: SettledStatus
   units: UnitSystem
   /** DF173 G3/DF177: Go to before homing. */
   options: GoToOptions

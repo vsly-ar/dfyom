@@ -4,7 +4,7 @@
 // RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { CallReply } from '../../../../shared/preload-api'
 import { expectNoAxeViolations } from '../../test/render'
 import {
@@ -139,6 +139,22 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.jogCancel')).toHaveLength(3)
     expect(t.callsOf('run.machine.jog')).toHaveLength(4)
     await expectNoAxeViolations(t.container)
+  })
+
+  it('a jog held by a hotkey ends when the window loses the focus or hides, with no key up', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.keyboard('{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    expect(t.callsOf('run.machine.jog')[0]).toMatchObject({ by: [1, 0, 0], continuous: true })
+    act(() => void window.dispatchEvent(new Event('blur')))
+    await waitFor(() => expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1))
+    await t.user.keyboard('{/d}{d>}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await waitFor(() => expect(t.callsOf('run.machine.jogCancel')).toHaveLength(2))
+    visibility.mockRestore()
   })
 
   it('jog hotkeys: WASD taps step, Escape stops; not while typing (DF88)', async () => {

@@ -4,7 +4,9 @@
 // `on` is false while the user switched the guard off (the scene then drops the red and amber).
 // Doc: docs/modes/run-workholding.md#live-clearance, #implementation-rw5
 import { useMemo } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useRun } from './run-store'
+import { useSettledStatus } from './settled-status'
 import { guardActive, liveClearance, type LiveClearance } from './run-guard'
 
 export interface LiveClearanceState {
@@ -14,12 +16,13 @@ export interface LiveClearanceState {
 }
 
 export function useLiveClearance(): LiveClearanceState | undefined {
-  const status = useRun((s) => s.status)
+  const status = useSettledStatus()
+  const wpos = useRun(useShallow((s) => s.status.wpos))
   const setup = useRun((s) => s.guardSetup)
   const off = useRun((s) => s.guardOff)
   return useMemo(() => {
     if (!guardActive(status, setup, false)) return undefined
-    const clearance = liveClearance(status, setup)
+    const clearance = liveClearance({ ...status, wpos }, setup)
     return clearance === undefined ? undefined : { clearance, on: !off }
-  }, [status, setup, off])
+  }, [status, wpos, setup, off])
 }

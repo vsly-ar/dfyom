@@ -9,6 +9,8 @@ import {
   hotkeyChords,
   hotkeyProblem,
   HOTKEYS,
+  JOG_KEY_DEFAULTS,
+  RESERVED_JOG_CODES,
   isModifierCode,
   jogKeyCodes,
   jogKeyProblem,
@@ -88,6 +90,19 @@ describe('hotkeys table (DF677)', () => {
       kind: 'inUse',
       other: 'probeZ',
     })
+  })
+
+  it('an Alt key whose Alt got lost jogs in no built-in style (DF1477)', () => {
+    const plain = HOTKEYS.map((h) => chord(h.default)).filter((c) => !c.mod)
+    expect(plain.length).toBeGreaterThan(0)
+    const jogs = [...Object.values(JOG_KEY_DEFAULTS), ...Object.keys(RESERVED_JOG_CODES)]
+    for (const c of plain) expect(jogs).not.toContain(c.code)
+  })
+
+  it('a key the user gave an older action before DF1477 stays that action’s', () => {
+    const mine = hotkeyChords({ home: 'Alt+KeyX' })
+    const e = ev('x', 'KeyX', { alt: true })
+    expect(HOTKEYS.find((h) => chordMatches(mine[h.id], e, false))?.id).toBe('home')
   })
 
   it('custom jog keys: no modifiers, not Escape or G, one key per direction (UXR1: nor Shift)', () => {

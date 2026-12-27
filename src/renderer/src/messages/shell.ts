@@ -262,6 +262,12 @@ export const shellMessages = {
       goToZero: 'Go to work zero',
       probeZ: 'Probe Z',
       home: 'Home',
+      workPosition: 'Set work position',
+      xyZero: 'Set X/Y zero',
+      checkAlign: 'Check alignment',
+      jogStepDown: 'Jog step smaller',
+      jogStepUp: 'Jog step larger',
+      feedDown: 'Feed −10 %',
     } satisfies Record<HotkeyId, string>,
     jogDirs: {
       'x-': 'Jog X−',
@@ -275,6 +281,8 @@ export const shellMessages = {
     notShown: 'Not shown',
     /** The notice of a key whose button is disabled without a stated reason. */
     unavailable: 'Not available now',
+    /** DF1477: no smaller or larger jog step to go to. */
+    stepEnd: { jogStepDown: 'Smallest step', jogStepUp: 'Largest step' },
     record: 'Record',
     recordName: (action: string) => `Record a key for ${action}`,
     recording: 'Press a key',

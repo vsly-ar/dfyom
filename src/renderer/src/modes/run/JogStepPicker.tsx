@@ -17,6 +17,8 @@ import {
   MAX_JOG_STEP_MM,
   toMm,
 } from './machine-state'
+import type { HotkeyMarks } from '../../shell/app-hotkeys'
+import { Tooltip } from '../../ui'
 import styles from './JogStepPicker.module.css'
 
 const m = runMessages.navigator
@@ -32,6 +34,14 @@ export interface JogStepPickerProps {
   /** DF1203: the current tool's diameter (mm): the steps "1/2 D" and "1 D"; off when not known. */
   toolDiameter?: number | undefined
   disabled?: boolean
+  /** DF1477: the keys of the next smaller and larger preset. */
+  keys?: StepKeys | undefined
+}
+
+/** DF1477: the hotkeys Jog step smaller and Jog step larger. */
+export interface StepKeys {
+  readonly down: HotkeyMarks
+  readonly up: HotkeyMarks
 }
 
 /** DF1203: the steps of the tool's diameter (their share of it). */
@@ -64,6 +74,7 @@ export function JogStepPicker({
   onCustom,
   toolDiameter,
   disabled = false,
+  keys,
 }: JogStepPickerProps): React.JSX.Element {
   const presets = JOG_PRESETS[units]
   const unit = runMessages.dro.units[units]
@@ -97,6 +108,9 @@ export function JogStepPicker({
     preset === undefined
       ? cells.findIndex((c) => c.mm !== undefined && Math.abs(c.mm - step) <= c.mm * 1e-9)
       : presets.indexOf(preset)
+  // DF1477: the presets beside the step, which its keys press (none past the ends)
+  const smaller = ladder.findLastIndex((c) => c.mm! < step * (1 - 1e-9))
+  const larger = ladder.findIndex((c) => c.mm! > step * (1 + 1e-9))
   const customMm = chosenIndex < 0 ? step : custom
   const shown = (mm: number | undefined) => (mm === undefined ? '' : formatStep(fromMm(mm, units)))
   // the text being typed; undefined = the custom value as stored
@@ -174,9 +188,9 @@ export function JogStepPicker({
 
   const cell = (c: StepCell, i: number) => {
     const checked = i === chosenIndex
-    return (
+    const key = i === smaller ? keys?.down : i === larger ? keys?.up : undefined
+    const button = (
       <button
-        key={c.key}
         ref={(el) => {
           radios.current[i] = el
         }}
@@ -192,9 +206,20 @@ export function JogStepPicker({
           if (c.mm !== undefined) onStep(c.mm)
         }}
         onKeyDown={(e) => onRadioKey(e, i)}
+        {...key?.attrs}
       >
         {c.text}
       </button>
+    )
+    return (
+      <Tooltip
+        key={c.key}
+        content={c.name}
+        side="top"
+        {...(key === undefined ? {} : { shortcut: key.shortcut })}
+      >
+        {button}
+      </Tooltip>
     )
   }
 

@@ -32,7 +32,6 @@ import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
 import { lengthSource } from '../../messages/dfm'
 import { stickoutValue } from '../../messages/stickout'
 import { runMessages } from '../../messages/run'
-import { isConnected } from './machine-state'
 import { settingsOf } from '../../../../core/plan/passes/persisted'
 
 /**
@@ -51,7 +50,7 @@ export function workholdingTrust(
   zeroStale = false,
 ): WorkholdingTrust {
   if (!hasItems) return 'noItems'
-  if (!isConnected(status as RunStatus)) return 'disconnected'
+  if (status.connection.state !== 'open') return 'disconnected'
   if (!status.homed) return 'notHomed'
   if (status.workZero.every((v) => v === 0)) return 'zeroUnset'
   if (zeroStale) return 'zeroStale'

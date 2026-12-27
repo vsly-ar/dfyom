@@ -47,10 +47,20 @@ The [v0.1 decisions](run-v0.1.md#decisions) these change; the others hold for re
 
 ## Ports and the port picker
 
-- **Command `run.ports.scan {}`** (an `effect` with `machine: false`, not a query: queries are synchronous and the OS is asked each time; nothing is opened) → `{ ports: [{ path, manufacturer?, serialNumber?, vendorId?, productId?, usb }] }`, answered by the machine host (spawned for the scan if none runs; it stays for the next connect). `usb` is true when the OS reports a USB vendor id; USB ports sort first, then by path. No `serialport` in the process → `machine.connection`, "serial ports are not available here". Every source may scan.
+- **Command `run.ports.scan {}`** (an `effect` with `machine: false`, not a query: queries are synchronous and the OS is asked each time; nothing is opened) → `{ ports: [{ path, manufacturer?, serialNumber?, vendorId?, productId?, usb }] }`, answered by the machine host (spawned for the scan if none runs; it stays for the next connect). `usb` is true when the OS reports a USB vendor id; USB ports sort first, then by path (`ttyS2` before `ttyS10`). No `serialport` in the process → `machine.connection`, "serial ports are not available here". Every source may scan.
 - **UI:** the Run navigator's Connection section gets a **Connect to** choice: "Serial port" (first and chosen by default since hardening DF101, the ports listed as Run opens; the choice is not remembered across launches, the port and baud are per machine, below) or "Virtual machine". For a serial port it shows a port select (USB ports first, labelled `path · manufacturer`), a refresh button and a baud select (115200 default; 250000, 230400, 57600, 38400, 19200, 9600); the time-scale select is shown for the virtual machine only. The chosen port and baud are kept per window while the app runs. The connect button reads "Connect to machine" for a serial port. Connected, the machine badge's chip reads "Serial · usbmodem1101" (the port's short name: the path's last segment without macOS's `cu.`/`tty.`; the full path in its tooltip; capped at the simulation chip's width with "…", hardening DF360) instead of "Simulation · 1×".
 - **Remembered per machine (hardening DF363):** a serial connect remembers its port path, baud and USB identity (serial number, vendor and product id) for the connection's library machine (the chosen machine, or the one the plan's machine copy came from) in app state ([ui.md § Remembered window state](../conventions/ui.md#remembered-window-state-and-dialog-folders); not in the project or the library). When Run shows that machine again, also after a relaunch, the scan preselects that port and its baud when it is present (found again by serial number when the OS renamed it, [`matchPort`](../../src/core/run/host/reconnect.ts)); a port or baud chosen in the window for that machine wins while it is there; an absent port selects [nothing in its place](#the-last-port-after-refresh-df1480). The Connect to choice (serial or simulation) stays per window.
 - No port: the select says "No serial ports found. Connect the controller by USB and refresh."
+
+### Built-in ports without a device (DF1508)
+
+Status: implemented · Code: `withoutDevice` in [`serial-transport.ts`](../../src/main/machine/serial-transport.ts)
+
+Linux makes 32 `/dev/ttyS*` ports whatever the PC has. The scan leaves out the ones the kernel found no serial chip behind, so a PC without serial ports shows "No serial ports found" and offers Simulate first.
+
+- Left out only when all of this holds: the name is `/dev/ttyS<N>`, the OS reports no USB vendor id, `/sys/class/tty/ttyS<N>/type` reads `0` (`PORT_UNKNOWN`) and `iomem_base` reads `0x0`. Opening such a port only gives an I/O error.
+- Every other port is listed: another name (`ttyUSB0`, `ttyACM0`, `ttyAMA0`, `rfcomm0`), another type, a value that cannot be read. They come after the USB ports, by number.
+- macOS and Windows list only ports with a device: nothing is left out.
 
 ### The last port after Refresh (DF1480)
 
