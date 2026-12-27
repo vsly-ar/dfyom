@@ -151,7 +151,10 @@ describe('loop chamfer solids (E1, inside edges)', () => {
     const facing = (shape: Extract<OperationGeometry, { kind: 'pocket' }>['shape']) => {
       const op: OperationGeometry = { kind: 'facing', id: 'facing1', depth: 1, region: shape }
       const input = { stock: STOCK, operations: [op] }
-      return [needsRegion2d(input), operationSolids(op, STOCK, { triangulate: ctx.triangulate }).isErr()]
+      return [
+        needsRegion2d(input),
+        operationSolids(op, STOCK, { triangulate: ctx.triangulate }).isErr(),
+      ]
     }
     const turned = regionPocket(
       'p',
