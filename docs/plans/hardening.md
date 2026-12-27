@@ -427,8 +427,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1512](backlog/app.md#df1512) · S3 · App · alpha 5 · An agent's change of an operation takes 3.6 s in the main process at 41 copies
 
-- [DF1521](backlog/app.md#df1521) · S3 · App · later · tools/list is almost at its size budget
-
 - [DF1531](backlog/app.md#df1531) · S4 · App · alpha 4 · Stock has no form (sheet, plate, bar, strip)
 
 - [DF1533](backlog/app.md#df1533) · S3 · App · alpha 4 · Notes on operations, features, passes and setups
