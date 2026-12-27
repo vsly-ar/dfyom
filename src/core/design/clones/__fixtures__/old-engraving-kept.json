@@ -1,0 +1,796 @@
+{
+  "project.json": { "name": "Bracket", "unitSystem": "mm" },
+  "parts/part-3.json": {
+    "features": [
+      {
+        "center": [
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "20" },
+            "kind": "length",
+            "source": "20"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "20" },
+            "kind": "length",
+            "source": "20"
+          }
+        ],
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "2", "num": "1" },
+          "kind": "length",
+          "source": "0.5"
+        },
+        "id": "engraving1",
+        "kind": "engraving",
+        "margin": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "3" },
+          "kind": "length",
+          "source": "3 mm"
+        },
+        "motif": { "preset": "greek-key" },
+        "name": "Engraved pattern 1",
+        "on": "stock.top",
+        "size": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "16" },
+          "kind": "length",
+          "source": "16"
+        }
+      },
+      {
+        "id": "clones1",
+        "kind": "clones",
+        "name": "Engraved pattern 1 clones",
+        "on": "stock.top",
+        "rows": [
+          {
+            "at": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "50" },
+              "kind": "length",
+              "source": "50"
+            },
+            "flip": "u",
+            "keep": true,
+            "kind": "mirror"
+          }
+        ],
+        "source": { "featureId": "engraving1" }
+      }
+    ],
+    "id": "part-3",
+    "name": "Bracket",
+    "operations": [
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "2", "num": "1" },
+          "kind": "length",
+          "source": "0.5"
+        },
+        "featureId": "engraving1",
+        "featureRole": "line",
+        "id": "engraving1_line",
+        "kind": "line",
+        "name": "Engraved pattern 1 · line",
+        "on": "stock.top",
+        "paths": [
+          {
+            "anchor": { "u": "min", "v": "min" },
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "kind": "named",
+            "shapeId": "engraving1_lines"
+          }
+        ],
+        "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+      },
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "2", "num": "1" },
+          "kind": "length",
+          "source": "0.5"
+        },
+        "featureId": "clones1",
+        "featureRole": "2_engraving1_line",
+        "id": "clones1_2_engraving1_line",
+        "kind": "line",
+        "name": "Engraved pattern 1 · line · 2",
+        "on": "stock.top",
+        "paths": [
+          {
+            "anchor": { "u": "min", "v": "min" },
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "100" },
+                "kind": "length",
+                "source": "100 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "kind": "named",
+            "shapeId": "engraving1_lines"
+          }
+        ],
+        "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+      }
+    ],
+    "shapes": [
+      {
+        "engraving": {
+          "boundary": { "max": [100, 60], "min": [0, 0] },
+          "center": [20, 20],
+          "margin": 3,
+          "motif": { "preset": "greek-key" },
+          "rotation": 0,
+          "size": 16
+        },
+        "id": "engraving1_lines",
+        "items": [],
+        "name": "Engraved pattern 1 · lines",
+        "owner": "engraving1"
+      }
+    ],
+    "stock": "snapshot-2"
+  },
+  "snapshots/snapshot-2.json": {
+    "id": "snapshot-2",
+    "kind": "stock",
+    "libraryItemId": "stock-1",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "kind": "stock",
+      "length": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "100" },
+        "kind": "length",
+        "source": "100"
+      },
+      "material": { "class": "aluminum", "name": "6061-T6" },
+      "name": "Block",
+      "shape": "block",
+      "thickness": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "12" },
+        "kind": "length",
+        "source": "12"
+      },
+      "width": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "60" },
+        "kind": "length",
+        "source": "60"
+      }
+    }
+  },
+  "snapshots/snapshot-10.json": {
+    "id": "snapshot-10",
+    "kind": "tool",
+    "libraryItemId": "tool-9",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "angle": {
+        "defaultUnit": "deg",
+        "exact": { "den": "1", "num": "60" },
+        "kind": "angle",
+        "source": "60"
+      },
+      "diameter": {
+        "defaultUnit": "mm",
+        "exact": { "den": "40", "num": "127" },
+        "kind": "length",
+        "source": "3.175"
+      },
+      "fluteCount": {
+        "defaultUnit": "1",
+        "exact": { "den": "1", "num": "1" },
+        "kind": "scalar",
+        "source": "1"
+      },
+      "fluteLength": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "12" },
+        "kind": "length",
+        "source": "12"
+      },
+      "kind": "tool",
+      "name": "V 60",
+      "overallLength": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "38" },
+        "kind": "length",
+        "source": "38"
+      },
+      "presets": [],
+      "toolMaterial": "carbide",
+      "type": "chamferMill"
+    }
+  },
+  "plans/plan-12.json": {
+    "design": {
+      "hash": "1cafacce752503",
+      "part": {
+        "features": [
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "20" },
+                "kind": "length",
+                "source": "20"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "20" },
+                "kind": "length",
+                "source": "20"
+              }
+            ],
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "id": "engraving1",
+            "kind": "engraving",
+            "margin": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "3" },
+              "kind": "length",
+              "source": "3 mm"
+            },
+            "motif": { "preset": "greek-key" },
+            "name": "Engraved pattern 1",
+            "on": "stock.top",
+            "size": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "16" },
+              "kind": "length",
+              "source": "16"
+            }
+          },
+          {
+            "id": "clones1",
+            "kind": "clones",
+            "name": "Engraved pattern 1 clones",
+            "on": "stock.top",
+            "rows": [
+              {
+                "at": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50"
+                },
+                "flip": "u",
+                "keep": true,
+                "kind": "mirror"
+              }
+            ],
+            "source": { "featureId": "engraving1" }
+          }
+        ],
+        "id": "part-3",
+        "name": "Bracket",
+        "operations": [
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "featureId": "engraving1",
+            "featureRole": "line",
+            "id": "engraving1_line",
+            "kind": "line",
+            "name": "Engraved pattern 1 · line",
+            "on": "stock.top",
+            "paths": [
+              {
+                "anchor": { "u": "min", "v": "min" },
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "kind": "named",
+                "shapeId": "engraving1_lines"
+              }
+            ],
+            "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+          },
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "featureId": "clones1",
+            "featureRole": "2_engraving1_line",
+            "id": "clones1_2_engraving1_line",
+            "kind": "line",
+            "name": "Engraved pattern 1 · line · 2",
+            "on": "stock.top",
+            "paths": [
+              {
+                "anchor": { "u": "min", "v": "min" },
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "100" },
+                    "kind": "length",
+                    "source": "100 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "kind": "named",
+                "shapeId": "engraving1_lines"
+              }
+            ],
+            "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+          }
+        ],
+        "shapes": [
+          {
+            "engraving": {
+              "boundary": { "max": [100, 60], "min": [0, 0] },
+              "center": [20, 20],
+              "margin": 3,
+              "motif": { "preset": "greek-key" },
+              "rotation": 0,
+              "size": 16
+            },
+            "id": "engraving1_lines",
+            "items": [],
+            "name": "Engraved pattern 1 · lines",
+            "owner": "engraving1"
+          }
+        ],
+        "stock": "snapshot-2"
+      },
+      "partId": "part-3",
+      "taken": {
+        "features": [
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "20" },
+                "kind": "length",
+                "source": "20"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "20" },
+                "kind": "length",
+                "source": "20"
+              }
+            ],
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "id": "engraving1",
+            "kind": "engraving",
+            "margin": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "3" },
+              "kind": "length",
+              "source": "3 mm"
+            },
+            "motif": { "preset": "greek-key" },
+            "name": "Engraved pattern 1",
+            "on": "stock.top",
+            "size": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "16" },
+              "kind": "length",
+              "source": "16"
+            }
+          },
+          {
+            "id": "clones1",
+            "kind": "clones",
+            "name": "Engraved pattern 1 clones",
+            "on": "stock.top",
+            "rows": [
+              {
+                "at": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50"
+                },
+                "flip": "u",
+                "keep": true,
+                "kind": "mirror"
+              }
+            ],
+            "source": { "featureId": "engraving1" }
+          }
+        ],
+        "id": "part-3",
+        "name": "Bracket",
+        "operations": [
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "featureId": "engraving1",
+            "featureRole": "line",
+            "id": "engraving1_line",
+            "kind": "line",
+            "name": "Engraved pattern 1 · line",
+            "on": "stock.top",
+            "paths": [
+              {
+                "anchor": { "u": "min", "v": "min" },
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "kind": "named",
+                "shapeId": "engraving1_lines"
+              }
+            ],
+            "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+          },
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "2", "num": "1" },
+              "kind": "length",
+              "source": "0.5"
+            },
+            "featureId": "clones1",
+            "featureRole": "2_engraving1_line",
+            "id": "clones1_2_engraving1_line",
+            "kind": "line",
+            "name": "Engraved pattern 1 · line · 2",
+            "on": "stock.top",
+            "paths": [
+              {
+                "anchor": { "u": "min", "v": "min" },
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "100" },
+                    "kind": "length",
+                    "source": "100 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "kind": "named",
+                "shapeId": "engraving1_lines"
+              }
+            ],
+            "tool": { "kind": "specific", "snapshotId": "snapshot-10" }
+          }
+        ],
+        "shapes": [
+          {
+            "engraving": {
+              "boundary": { "max": [100, 60], "min": [0, 0] },
+              "center": [20, 20],
+              "margin": 3,
+              "motif": { "preset": "greek-key" },
+              "rotation": 0,
+              "size": 16
+            },
+            "id": "engraving1_lines",
+            "items": [],
+            "name": "Engraved pattern 1 · lines",
+            "owner": "engraving1"
+          }
+        ],
+        "stock": "snapshot-2"
+      },
+      "takenAt": "2026-11-17T10:00:00.000Z"
+    },
+    "id": "plan-12",
+    "machine": "snapshot-14",
+    "name": "Plan 1",
+    "setups": [
+      {
+        "clearanceHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "10" },
+          "kind": "length",
+          "source": "10 mm"
+        },
+        "id": "setup-15",
+        "name": "Top",
+        "operations": [
+          {
+            "designOperationIds": ["engraving1_line", "clones1_2_engraving1_line"],
+            "id": "planOp-13",
+            "tool": "snapshot-10",
+            "toolSource": "design"
+          }
+        ],
+        "passes": [
+          {
+            "enabled": true,
+            "id": "planOp-13.engrave",
+            "params": {},
+            "targets": [{ "op": "planOp-13" }],
+            "type": "engrave"
+          }
+        ],
+        "retractHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2 mm"
+        },
+        "workOffset": "G54"
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "snapshot-2",
+        "kind": "stock",
+        "libraryItemId": "stock-1",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "kind": "stock",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "100" },
+            "kind": "length",
+            "source": "100"
+          },
+          "material": { "class": "aluminum", "name": "6061-T6" },
+          "name": "Block",
+          "shape": "block",
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "12" },
+            "kind": "length",
+            "source": "12"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "60" },
+            "kind": "length",
+            "source": "60"
+          }
+        }
+      },
+      {
+        "id": "snapshot-10",
+        "kind": "tool",
+        "libraryItemId": "tool-9",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "angle": {
+            "defaultUnit": "deg",
+            "exact": { "den": "1", "num": "60" },
+            "kind": "angle",
+            "source": "60"
+          },
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "40", "num": "127" },
+            "kind": "length",
+            "source": "3.175"
+          },
+          "fluteCount": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "1" },
+            "kind": "scalar",
+            "source": "1"
+          },
+          "fluteLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "12" },
+            "kind": "length",
+            "source": "12"
+          },
+          "kind": "tool",
+          "name": "V 60",
+          "overallLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "38" },
+            "kind": "length",
+            "source": "38"
+          },
+          "presets": [],
+          "toolMaterial": "carbide",
+          "type": "chamferMill"
+        }
+      },
+      {
+        "id": "snapshot-14",
+        "kind": "machine",
+        "libraryItemId": "machine-11",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "controller": "grbl",
+          "kind": "machine",
+          "laser": {
+            "control": {
+              "maxS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "1000" },
+                "kind": "scalar",
+                "source": "1000"
+              },
+              "minS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "scalar",
+                "source": "0"
+              }
+            },
+            "focusBelowNose": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "45" },
+              "kind": "length",
+              "source": "45"
+            },
+            "name": "IR 2 W",
+            "offset": {
+              "x": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "-45" },
+                "kind": "length",
+                "source": "-45"
+              },
+              "y": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2"
+              }
+            },
+            "power": {
+              "defaultUnit": "W",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "power",
+              "source": "2"
+            },
+            "presets": [
+              {
+                "name": "Marks",
+                "passes": 1,
+                "power": {
+                  "defaultUnit": "1",
+                  "exact": { "den": "5", "num": "3" },
+                  "kind": "scalar",
+                  "source": "60%"
+                },
+                "speed": {
+                  "defaultUnit": "mm/min",
+                  "exact": { "den": "1", "num": "300" },
+                  "kind": "feedRate",
+                  "source": "300"
+                }
+              }
+            ],
+            "wavelength": {
+              "defaultUnit": "1",
+              "exact": { "den": "1", "num": "1064" },
+              "kind": "scalar",
+              "source": "1064"
+            },
+            "wiring": "sharedPwm"
+          },
+          "maxFeedRate": {
+            "x": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "y": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "z": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "1000" },
+              "kind": "feedRate",
+              "source": "1000"
+            }
+          },
+          "name": "Router",
+          "programUnits": "mm",
+          "spindle": {
+            "control": "manual",
+            "maxSpeed": {
+              "defaultUnit": "rpm",
+              "exact": { "den": "1", "num": "30000" },
+              "kind": "spindleSpeed",
+              "source": "30000"
+            }
+          },
+          "toolChanger": "none",
+          "travel": {
+            "x": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "y": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "z": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "100" },
+              "kind": "length",
+              "source": "100"
+            }
+          }
+        }
+      }
+    ],
+    "status": "draft"
+  }
+}

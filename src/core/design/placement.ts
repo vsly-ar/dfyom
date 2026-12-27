@@ -43,7 +43,8 @@ import {
   type AnyShapeDefinition,
   type ResolvedShape,
 } from './shape'
-import { resolveEngraving } from './engraving/resolve'
+import { resolveEngraving, type EngravingLine } from './engraving/resolve'
+import type { EngravingRecord } from './shape.dto'
 import { isClosedLine, isOpenShape } from './surfaces'
 import { areaOffFloor, floorStart, slotBand } from './floor-start'
 import type { Outline } from '../geometry/outline'
@@ -342,6 +343,35 @@ export function placeShape(
     centre,
     size,
   })
+}
+
+/**
+ * An engraved pattern's lines where the placement `s` of its owned shape puts them. The resolved
+ * lines are in the face frame, so the placement mirrors and turns them about the face frame's
+ * origin and then moves them by its centre; its anchor has no meaning here (`placeShape` anchors
+ * the box of what is drawn). A mirrored copy's lines keep their direction of travel, so their
+ * levels stay with their ends.
+ * Doc: docs/modes/clones-mirror.md#how-an-instance-is-mirrored
+ */
+export function placedEngraving(
+  port: Region2dPort | undefined,
+  s: Extract<Shape, { kind: 'named' }>,
+  rec: EngravingRecord,
+  shapes: Part['shapes'],
+): AppResult<readonly EngravingLine[]> {
+  const o = shapeOrientation(s)
+  const turned = o.mirror || o.rotation % 360 !== 0 || (o.scale ?? 1) !== 1
+  const center: Vec2 = [s.center[0].canonical, s.center[1].canonical]
+  if (!turned && center[0] === 0 && center[1] === 0)
+    return resolveEngraving(rec, shapes, port).map((r) => r.lines)
+  const orient = (c: EngravingLine['shape']['contour']): EngravingLine['shape']['contour'] => {
+    if (!turned) return c
+    if (c.kind === 'path') return { ...c, path: orientPath(c.path, o) }
+    return c.kind === 'region' ? { ...c, region: orientRegion(c.region, o) } : c
+  }
+  return resolveEngraving(rec, shapes, port).map((r) =>
+    r.lines.map((l) => ({ ...l, shape: { ...l.shape, center, contour: orient(l.shape.contour) } })),
+  )
 }
 
 /** Placed extents as exact rationals for re-anchoring (rounded to 1e-9 mm). */

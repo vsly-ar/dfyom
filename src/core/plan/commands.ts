@@ -184,6 +184,7 @@ import {
   setupRetraction,
 } from './setup-links'
 import { currentOvercutFindings } from './overcut'
+import { misplacedCopyFindings } from './misplaced-copies'
 import {
   currentSetup,
   currentSetupMaterial,
@@ -3856,6 +3857,8 @@ export const warningList = defineQuery({
           inputs === undefined || cache === undefined
             ? undefined
             : currentSetup(plan, inputs, cache, s, own, ctx.services.region2d)
+        // from the documents alone: also before the toolpaths are made
+        findings.push(...misplacedCopyFindings(stored, plan.dto.id, s, ctx.services.region2d))
         if (program !== undefined)
           findings.push(
             ...currentOvercutFindings(stored, plan, inputs!, s, program, ctx.services),

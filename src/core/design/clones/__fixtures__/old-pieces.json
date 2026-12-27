@@ -1,0 +1,2358 @@
+{
+  "project.json": { "name": "Bracket", "unitSystem": "mm" },
+  "parts/part-3.json": {
+    "features": [
+      {
+        "id": "clones1",
+        "kind": "clones",
+        "name": "Pocket 1 clones",
+        "on": "stock.top",
+        "rows": [{ "about": "mark1", "flip": "u", "kind": "mirror" }],
+        "source": { "operationIds": ["pocket1"] }
+      }
+    ],
+    "id": "part-3",
+    "name": "Bracket",
+    "operations": [
+      {
+        "id": "mark1",
+        "kind": "mark",
+        "name": "Mark 1",
+        "on": "stock.top",
+        "shape": {
+          "anchor": { "u": "min", "v": "min" },
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "30" },
+              "kind": "length",
+              "source": "30"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "20" },
+              "kind": "length",
+              "source": "20"
+            }
+          ],
+          "cornerRadius": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0"
+          },
+          "kind": "rectangle",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "10" },
+            "kind": "length",
+            "source": "10"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6"
+          }
+        }
+      },
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2"
+        },
+        "floorRadius": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "0" },
+          "kind": "length",
+          "source": "0"
+        },
+        "id": "pocket1",
+        "kind": "pocket",
+        "name": "Pocket 1",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "20" },
+              "kind": "length",
+              "source": "20"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "45" },
+              "kind": "length",
+              "source": "45"
+            }
+          ],
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "8" },
+            "kind": "length",
+            "source": "8"
+          },
+          "kind": "circle"
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      },
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2"
+        },
+        "featureId": "clones1",
+        "featureRole": "2_pocket1",
+        "floorRadius": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "0" },
+          "kind": "length",
+          "source": "0"
+        },
+        "id": "clones1_2_pocket1",
+        "kind": "pocket",
+        "name": "Pocket 1 · 2",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "80" },
+              "kind": "length",
+              "source": "80"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "45" },
+              "kind": "length",
+              "source": "45"
+            }
+          ],
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "8" },
+            "kind": "length",
+            "source": "8"
+          },
+          "kind": "circle"
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      },
+      {
+        "id": "profile1",
+        "kind": "profile",
+        "name": "Profile 1",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "50" },
+              "kind": "length",
+              "source": "50"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "30" },
+              "kind": "length",
+              "source": "30"
+            }
+          ],
+          "cornerRadius": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "4" },
+            "kind": "length",
+            "source": "4"
+          },
+          "kind": "rectangle",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "92" },
+            "kind": "length",
+            "source": "92"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "52" },
+            "kind": "length",
+            "source": "52"
+          }
+        },
+        "side": "outside",
+        "slotWidth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "6" },
+          "kind": "length",
+          "source": "6 mm"
+        },
+        "tabs": {
+          "count": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "4" },
+            "kind": "scalar",
+            "source": "4"
+          },
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "2" },
+            "kind": "length",
+            "source": "2 mm"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6 mm"
+          }
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      }
+    ],
+    "split": {
+      "id": "split1",
+      "joint": { "kind": "butt" },
+      "levels": [],
+      "lines": [
+        {
+          "at": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "60" },
+            "kind": "length",
+            "source": "60"
+          },
+          "axis": "x"
+        }
+      ],
+      "margin": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "9" },
+        "kind": "length",
+        "source": "9 mm"
+      }
+    },
+    "stock": "snapshot-2"
+  },
+  "parts/part-10.json": {
+    "derivedFrom": { "index": 1, "partId": "part-3", "splitId": "split1" },
+    "id": "part-10",
+    "name": "Bracket · 1",
+    "offset": [
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "5" },
+        "kind": "length",
+        "source": "5 mm"
+      },
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "5" },
+        "kind": "length",
+        "source": "5 mm"
+      },
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "0" },
+        "kind": "length",
+        "source": "0 mm"
+      }
+    ],
+    "operations": [
+      {
+        "id": "mark1",
+        "kind": "mark",
+        "name": "Mark 1",
+        "on": "stock.top",
+        "shape": {
+          "anchor": { "u": "min", "v": "min" },
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "35" },
+              "kind": "length",
+              "source": "35 mm"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "25" },
+              "kind": "length",
+              "source": "25 mm"
+            }
+          ],
+          "cornerRadius": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0"
+          },
+          "kind": "rectangle",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "10" },
+            "kind": "length",
+            "source": "10"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6"
+          }
+        }
+      },
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2 mm"
+        },
+        "floorRadius": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "0" },
+          "kind": "length",
+          "source": "0"
+        },
+        "id": "pocket1",
+        "kind": "pocket",
+        "name": "Pocket 1",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "25" },
+              "kind": "length",
+              "source": "25 mm"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "50" },
+              "kind": "length",
+              "source": "50 mm"
+            }
+          ],
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "8" },
+            "kind": "length",
+            "source": "8"
+          },
+          "kind": "circle"
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      },
+      {
+        "id": "split1_outline",
+        "kind": "profile",
+        "name": "Profile 1",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "37" },
+              "kind": "length",
+              "source": "37 mm"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "35" },
+              "kind": "length",
+              "source": "35 mm"
+            }
+          ],
+          "kind": "named",
+          "shapeId": "shape1"
+        },
+        "side": "outside",
+        "slotWidth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "6" },
+          "kind": "length",
+          "source": "6 mm"
+        },
+        "tabs": {
+          "count": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "4" },
+            "kind": "scalar",
+            "source": "4"
+          },
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "2" },
+            "kind": "length",
+            "source": "2 mm"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6 mm"
+          }
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      }
+    ],
+    "shapes": [
+      {
+        "id": "shape1",
+        "items": [
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "cornerRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "4" },
+              "kind": "length",
+              "source": "4"
+            },
+            "kind": "rectangle",
+            "length": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "92" },
+              "kind": "length",
+              "source": "92"
+            },
+            "op": "add",
+            "width": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "52" },
+              "kind": "length",
+              "source": "52"
+            }
+          },
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "-20" },
+                "kind": "length",
+                "source": "-20 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "cornerRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0 mm"
+            },
+            "kind": "rectangle",
+            "length": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "60" },
+              "kind": "length",
+              "source": "60 mm"
+            },
+            "op": "intersect",
+            "width": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "60" },
+              "kind": "length",
+              "source": "60 mm"
+            }
+          }
+        ],
+        "name": "Profile 1 · piece"
+      }
+    ],
+    "stock": "snapshot-11"
+  },
+  "parts/part-12.json": {
+    "derivedFrom": { "index": 2, "partId": "part-3", "splitId": "split1" },
+    "id": "part-12",
+    "name": "Bracket · 2",
+    "offset": [
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "-51" },
+        "kind": "length",
+        "source": "-51 mm"
+      },
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "5" },
+        "kind": "length",
+        "source": "5 mm"
+      },
+      {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "0" },
+        "kind": "length",
+        "source": "0 mm"
+      }
+    ],
+    "operations": [
+      {
+        "depth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2 mm"
+        },
+        "floorRadius": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "0" },
+          "kind": "length",
+          "source": "0"
+        },
+        "id": "clones1_2_pocket1",
+        "kind": "pocket",
+        "name": "Pocket 1 · 2",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "29" },
+              "kind": "length",
+              "source": "29 mm"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "50" },
+              "kind": "length",
+              "source": "50 mm"
+            }
+          ],
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "8" },
+            "kind": "length",
+            "source": "8"
+          },
+          "kind": "circle"
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      },
+      {
+        "id": "split1_outline",
+        "kind": "profile",
+        "name": "Profile 1",
+        "on": "stock.top",
+        "shape": {
+          "center": [
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "27" },
+              "kind": "length",
+              "source": "27 mm"
+            },
+            {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "35" },
+              "kind": "length",
+              "source": "35 mm"
+            }
+          ],
+          "kind": "named",
+          "shapeId": "shape1"
+        },
+        "side": "outside",
+        "slotWidth": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "6" },
+          "kind": "length",
+          "source": "6 mm"
+        },
+        "tabs": {
+          "count": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "4" },
+            "kind": "scalar",
+            "source": "4"
+          },
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "2" },
+            "kind": "length",
+            "source": "2 mm"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6 mm"
+          }
+        },
+        "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+      }
+    ],
+    "shapes": [
+      {
+        "id": "shape1",
+        "items": [
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "cornerRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "4" },
+              "kind": "length",
+              "source": "4"
+            },
+            "kind": "rectangle",
+            "length": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "92" },
+              "kind": "length",
+              "source": "92"
+            },
+            "op": "add",
+            "width": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "52" },
+              "kind": "length",
+              "source": "52"
+            }
+          },
+          {
+            "center": [
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "30" },
+                "kind": "length",
+                "source": "30 mm"
+              },
+              {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0 mm"
+              }
+            ],
+            "cornerRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0 mm"
+            },
+            "kind": "rectangle",
+            "length": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "40" },
+              "kind": "length",
+              "source": "40 mm"
+            },
+            "op": "intersect",
+            "width": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "60" },
+              "kind": "length",
+              "source": "60 mm"
+            }
+          }
+        ],
+        "name": "Profile 1 · piece"
+      }
+    ],
+    "stock": "snapshot-13"
+  },
+  "snapshots/snapshot-2.json": {
+    "id": "snapshot-2",
+    "kind": "stock",
+    "libraryItemId": "stock-1",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "kind": "stock",
+      "length": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "100" },
+        "kind": "length",
+        "source": "100"
+      },
+      "material": { "class": "aluminum", "name": "6061-T6" },
+      "name": "Block",
+      "shape": "block",
+      "thickness": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "12" },
+        "kind": "length",
+        "source": "12"
+      },
+      "width": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "60" },
+        "kind": "length",
+        "source": "60"
+      }
+    }
+  },
+  "snapshots/snapshot-11.json": {
+    "id": "snapshot-11",
+    "kind": "stock",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "kind": "stock",
+      "length": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "74" },
+        "kind": "length",
+        "source": "74 mm"
+      },
+      "material": { "class": "aluminum", "name": "6061-T6" },
+      "name": "Blank 74 × 70 × 12",
+      "shape": "block",
+      "thickness": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "12" },
+        "kind": "length",
+        "source": "12 mm"
+      },
+      "width": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "70" },
+        "kind": "length",
+        "source": "70 mm"
+      }
+    }
+  },
+  "snapshots/snapshot-13.json": {
+    "id": "snapshot-13",
+    "kind": "stock",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "kind": "stock",
+      "length": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "54" },
+        "kind": "length",
+        "source": "54 mm"
+      },
+      "material": { "class": "aluminum", "name": "6061-T6" },
+      "name": "Blank 54 × 70 × 12",
+      "shape": "block",
+      "thickness": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "12" },
+        "kind": "length",
+        "source": "12 mm"
+      },
+      "width": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "70" },
+        "kind": "length",
+        "source": "70 mm"
+      }
+    }
+  },
+  "snapshots/snapshot-14.json": {
+    "id": "snapshot-14",
+    "kind": "tool",
+    "libraryItemId": "tool-4",
+    "takenAt": "2026-11-17T10:00:00.000Z",
+    "values": {
+      "diameter": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "6" },
+        "kind": "length",
+        "source": "6"
+      },
+      "fluteCount": {
+        "defaultUnit": "1",
+        "exact": { "den": "1", "num": "2" },
+        "kind": "scalar",
+        "source": "2"
+      },
+      "fluteLength": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "25" },
+        "kind": "length",
+        "source": "25"
+      },
+      "kind": "tool",
+      "name": "Flat 6",
+      "overallLength": {
+        "defaultUnit": "mm",
+        "exact": { "den": "1", "num": "60" },
+        "kind": "length",
+        "source": "60"
+      },
+      "presets": [
+        {
+          "feedRate": {
+            "defaultUnit": "mm/min",
+            "exact": { "den": "1", "num": "800" },
+            "kind": "feedRate",
+            "source": "800"
+          },
+          "materialClass": "aluminum",
+          "name": "Alu finish",
+          "plungeRate": {
+            "defaultUnit": "mm/min",
+            "exact": { "den": "1", "num": "200" },
+            "kind": "feedRate",
+            "source": "200"
+          },
+          "spindleSpeed": {
+            "defaultUnit": "rpm",
+            "exact": { "den": "1", "num": "18000" },
+            "kind": "spindleSpeed",
+            "source": "18000"
+          },
+          "stepdown": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "1" },
+            "kind": "length",
+            "source": "1"
+          },
+          "stepover": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "3" },
+            "kind": "length",
+            "source": "3"
+          }
+        }
+      ],
+      "toolMaterial": "carbide",
+      "type": "flatEndMill"
+    }
+  },
+  "plans/plan-16.json": {
+    "design": {
+      "hash": "14d28c2611474a",
+      "part": {
+        "derivedFrom": { "index": 1, "partId": "part-3", "splitId": "split1" },
+        "id": "part-10",
+        "name": "Bracket · 1",
+        "offset": [
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0 mm"
+          }
+        ],
+        "operations": [
+          {
+            "id": "mark1",
+            "kind": "mark",
+            "name": "Mark 1",
+            "on": "stock.top",
+            "shape": {
+              "anchor": { "u": "min", "v": "min" },
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "25" },
+                  "kind": "length",
+                  "source": "25 mm"
+                }
+              ],
+              "cornerRadius": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0"
+              },
+              "kind": "rectangle",
+              "length": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "10" },
+                "kind": "length",
+                "source": "10"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6"
+              }
+            }
+          },
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "length",
+              "source": "2 mm"
+            },
+            "floorRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0"
+            },
+            "id": "pocket1",
+            "kind": "pocket",
+            "name": "Pocket 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "25" },
+                  "kind": "length",
+                  "source": "25 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50 mm"
+                }
+              ],
+              "diameter": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "8" },
+                "kind": "length",
+                "source": "8"
+              },
+              "kind": "circle"
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          },
+          {
+            "id": "split1_outline",
+            "kind": "profile",
+            "name": "Profile 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "37" },
+                  "kind": "length",
+                  "source": "37 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                }
+              ],
+              "kind": "named",
+              "shapeId": "shape1"
+            },
+            "side": "outside",
+            "slotWidth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "6" },
+              "kind": "length",
+              "source": "6 mm"
+            },
+            "tabs": {
+              "count": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "4" },
+                "kind": "scalar",
+                "source": "4"
+              },
+              "thickness": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2 mm"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6 mm"
+              }
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          }
+        ],
+        "shapes": [
+          {
+            "id": "shape1",
+            "items": [
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "4" },
+                  "kind": "length",
+                  "source": "4"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "92" },
+                  "kind": "length",
+                  "source": "92"
+                },
+                "op": "add",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "52" },
+                  "kind": "length",
+                  "source": "52"
+                }
+              },
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "-20" },
+                    "kind": "length",
+                    "source": "-20 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "0" },
+                  "kind": "length",
+                  "source": "0 mm"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                },
+                "op": "intersect",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                }
+              }
+            ],
+            "name": "Profile 1 · piece"
+          }
+        ],
+        "stock": "snapshot-11"
+      },
+      "partId": "part-10",
+      "taken": {
+        "derivedFrom": { "index": 1, "partId": "part-3", "splitId": "split1" },
+        "id": "part-10",
+        "name": "Bracket · 1",
+        "offset": [
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0 mm"
+          }
+        ],
+        "operations": [
+          {
+            "id": "mark1",
+            "kind": "mark",
+            "name": "Mark 1",
+            "on": "stock.top",
+            "shape": {
+              "anchor": { "u": "min", "v": "min" },
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "25" },
+                  "kind": "length",
+                  "source": "25 mm"
+                }
+              ],
+              "cornerRadius": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "length",
+                "source": "0"
+              },
+              "kind": "rectangle",
+              "length": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "10" },
+                "kind": "length",
+                "source": "10"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6"
+              }
+            }
+          },
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "length",
+              "source": "2 mm"
+            },
+            "floorRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0"
+            },
+            "id": "pocket1",
+            "kind": "pocket",
+            "name": "Pocket 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "25" },
+                  "kind": "length",
+                  "source": "25 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50 mm"
+                }
+              ],
+              "diameter": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "8" },
+                "kind": "length",
+                "source": "8"
+              },
+              "kind": "circle"
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          },
+          {
+            "id": "split1_outline",
+            "kind": "profile",
+            "name": "Profile 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "37" },
+                  "kind": "length",
+                  "source": "37 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                }
+              ],
+              "kind": "named",
+              "shapeId": "shape1"
+            },
+            "side": "outside",
+            "slotWidth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "6" },
+              "kind": "length",
+              "source": "6 mm"
+            },
+            "tabs": {
+              "count": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "4" },
+                "kind": "scalar",
+                "source": "4"
+              },
+              "thickness": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2 mm"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6 mm"
+              }
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          }
+        ],
+        "shapes": [
+          {
+            "id": "shape1",
+            "items": [
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "4" },
+                  "kind": "length",
+                  "source": "4"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "92" },
+                  "kind": "length",
+                  "source": "92"
+                },
+                "op": "add",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "52" },
+                  "kind": "length",
+                  "source": "52"
+                }
+              },
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "-20" },
+                    "kind": "length",
+                    "source": "-20 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "0" },
+                  "kind": "length",
+                  "source": "0 mm"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                },
+                "op": "intersect",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                }
+              }
+            ],
+            "name": "Profile 1 · piece"
+          }
+        ],
+        "stock": "snapshot-11"
+      },
+      "takenAt": "2026-11-17T10:00:00.000Z"
+    },
+    "id": "plan-16",
+    "machine": "snapshot-20",
+    "name": "Plan 1",
+    "setups": [
+      {
+        "clearanceHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "10" },
+          "kind": "length",
+          "source": "10 mm"
+        },
+        "id": "setup-21",
+        "name": "Top",
+        "operations": [
+          { "designOperationIds": ["mark1"], "id": "planOp-17", "toolSource": "design" },
+          {
+            "designOperationIds": ["pocket1"],
+            "id": "planOp-18",
+            "tool": "snapshot-14",
+            "toolSource": "design"
+          },
+          {
+            "designOperationIds": ["split1_outline"],
+            "id": "planOp-19",
+            "tool": "snapshot-14",
+            "toolSource": "design"
+          }
+        ],
+        "passes": [
+          {
+            "enabled": true,
+            "id": "planOp-18.clear",
+            "params": {},
+            "targets": [{ "op": "planOp-18" }],
+            "type": "clear"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-18.walls",
+            "params": {},
+            "targets": [{ "op": "planOp-18" }],
+            "type": "walls"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-19.profile",
+            "params": {},
+            "targets": [{ "op": "planOp-19" }],
+            "type": "profile"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-19.walls",
+            "params": {},
+            "targets": [{ "op": "planOp-19" }],
+            "type": "walls"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-17.laserLine",
+            "params": { "laserPreset": "Marks" },
+            "targets": [{ "op": "planOp-17" }],
+            "type": "laserLine"
+          }
+        ],
+        "retractHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2 mm"
+        },
+        "workOffset": "G54"
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "snapshot-11",
+        "kind": "stock",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "kind": "stock",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "74" },
+            "kind": "length",
+            "source": "74 mm"
+          },
+          "material": { "class": "aluminum", "name": "6061-T6" },
+          "name": "Blank 74 × 70 × 12",
+          "shape": "block",
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "12" },
+            "kind": "length",
+            "source": "12 mm"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "70" },
+            "kind": "length",
+            "source": "70 mm"
+          }
+        }
+      },
+      {
+        "id": "snapshot-14",
+        "kind": "tool",
+        "libraryItemId": "tool-4",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6"
+          },
+          "fluteCount": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "2" },
+            "kind": "scalar",
+            "source": "2"
+          },
+          "fluteLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "25" },
+            "kind": "length",
+            "source": "25"
+          },
+          "kind": "tool",
+          "name": "Flat 6",
+          "overallLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "60" },
+            "kind": "length",
+            "source": "60"
+          },
+          "presets": [
+            {
+              "feedRate": {
+                "defaultUnit": "mm/min",
+                "exact": { "den": "1", "num": "800" },
+                "kind": "feedRate",
+                "source": "800"
+              },
+              "materialClass": "aluminum",
+              "name": "Alu finish",
+              "plungeRate": {
+                "defaultUnit": "mm/min",
+                "exact": { "den": "1", "num": "200" },
+                "kind": "feedRate",
+                "source": "200"
+              },
+              "spindleSpeed": {
+                "defaultUnit": "rpm",
+                "exact": { "den": "1", "num": "18000" },
+                "kind": "spindleSpeed",
+                "source": "18000"
+              },
+              "stepdown": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "1" },
+                "kind": "length",
+                "source": "1"
+              },
+              "stepover": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "3" },
+                "kind": "length",
+                "source": "3"
+              }
+            }
+          ],
+          "toolMaterial": "carbide",
+          "type": "flatEndMill"
+        }
+      },
+      {
+        "id": "snapshot-20",
+        "kind": "machine",
+        "libraryItemId": "machine-15",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "controller": "grbl",
+          "kind": "machine",
+          "laser": {
+            "control": {
+              "maxS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "1000" },
+                "kind": "scalar",
+                "source": "1000"
+              },
+              "minS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "scalar",
+                "source": "0"
+              }
+            },
+            "focusBelowNose": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "45" },
+              "kind": "length",
+              "source": "45"
+            },
+            "name": "IR 2 W",
+            "offset": {
+              "x": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "-45" },
+                "kind": "length",
+                "source": "-45"
+              },
+              "y": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2"
+              }
+            },
+            "power": {
+              "defaultUnit": "W",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "power",
+              "source": "2"
+            },
+            "presets": [
+              {
+                "name": "Marks",
+                "passes": 1,
+                "power": {
+                  "defaultUnit": "1",
+                  "exact": { "den": "5", "num": "3" },
+                  "kind": "scalar",
+                  "source": "60%"
+                },
+                "speed": {
+                  "defaultUnit": "mm/min",
+                  "exact": { "den": "1", "num": "300" },
+                  "kind": "feedRate",
+                  "source": "300"
+                }
+              }
+            ],
+            "wavelength": {
+              "defaultUnit": "1",
+              "exact": { "den": "1", "num": "1064" },
+              "kind": "scalar",
+              "source": "1064"
+            },
+            "wiring": "sharedPwm"
+          },
+          "maxFeedRate": {
+            "x": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "y": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "z": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "1000" },
+              "kind": "feedRate",
+              "source": "1000"
+            }
+          },
+          "name": "Router",
+          "programUnits": "mm",
+          "spindle": {
+            "control": "manual",
+            "maxSpeed": {
+              "defaultUnit": "rpm",
+              "exact": { "den": "1", "num": "30000" },
+              "kind": "spindleSpeed",
+              "source": "30000"
+            }
+          },
+          "toolChanger": "none",
+          "travel": {
+            "x": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "y": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "z": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "100" },
+              "kind": "length",
+              "source": "100"
+            }
+          }
+        }
+      }
+    ],
+    "status": "draft"
+  },
+  "plans/plan-23.json": {
+    "design": {
+      "hash": "03a0bb340a0b45",
+      "part": {
+        "derivedFrom": { "index": 2, "partId": "part-3", "splitId": "split1" },
+        "id": "part-12",
+        "name": "Bracket · 2",
+        "offset": [
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "-51" },
+            "kind": "length",
+            "source": "-51 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0 mm"
+          }
+        ],
+        "operations": [
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "length",
+              "source": "2 mm"
+            },
+            "floorRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0"
+            },
+            "id": "clones1_2_pocket1",
+            "kind": "pocket",
+            "name": "Pocket 1 · 2",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "29" },
+                  "kind": "length",
+                  "source": "29 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50 mm"
+                }
+              ],
+              "diameter": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "8" },
+                "kind": "length",
+                "source": "8"
+              },
+              "kind": "circle"
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          },
+          {
+            "id": "split1_outline",
+            "kind": "profile",
+            "name": "Profile 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "27" },
+                  "kind": "length",
+                  "source": "27 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                }
+              ],
+              "kind": "named",
+              "shapeId": "shape1"
+            },
+            "side": "outside",
+            "slotWidth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "6" },
+              "kind": "length",
+              "source": "6 mm"
+            },
+            "tabs": {
+              "count": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "4" },
+                "kind": "scalar",
+                "source": "4"
+              },
+              "thickness": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2 mm"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6 mm"
+              }
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          }
+        ],
+        "shapes": [
+          {
+            "id": "shape1",
+            "items": [
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "4" },
+                  "kind": "length",
+                  "source": "4"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "92" },
+                  "kind": "length",
+                  "source": "92"
+                },
+                "op": "add",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "52" },
+                  "kind": "length",
+                  "source": "52"
+                }
+              },
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "30" },
+                    "kind": "length",
+                    "source": "30 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "0" },
+                  "kind": "length",
+                  "source": "0 mm"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "40" },
+                  "kind": "length",
+                  "source": "40 mm"
+                },
+                "op": "intersect",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                }
+              }
+            ],
+            "name": "Profile 1 · piece"
+          }
+        ],
+        "stock": "snapshot-13"
+      },
+      "partId": "part-12",
+      "taken": {
+        "derivedFrom": { "index": 2, "partId": "part-3", "splitId": "split1" },
+        "id": "part-12",
+        "name": "Bracket · 2",
+        "offset": [
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "-51" },
+            "kind": "length",
+            "source": "-51 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "5" },
+            "kind": "length",
+            "source": "5 mm"
+          },
+          {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "0" },
+            "kind": "length",
+            "source": "0 mm"
+          }
+        ],
+        "operations": [
+          {
+            "depth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "length",
+              "source": "2 mm"
+            },
+            "floorRadius": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "0" },
+              "kind": "length",
+              "source": "0"
+            },
+            "id": "clones1_2_pocket1",
+            "kind": "pocket",
+            "name": "Pocket 1 · 2",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "29" },
+                  "kind": "length",
+                  "source": "29 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "50" },
+                  "kind": "length",
+                  "source": "50 mm"
+                }
+              ],
+              "diameter": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "8" },
+                "kind": "length",
+                "source": "8"
+              },
+              "kind": "circle"
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          },
+          {
+            "id": "split1_outline",
+            "kind": "profile",
+            "name": "Profile 1",
+            "on": "stock.top",
+            "shape": {
+              "center": [
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "27" },
+                  "kind": "length",
+                  "source": "27 mm"
+                },
+                {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "35" },
+                  "kind": "length",
+                  "source": "35 mm"
+                }
+              ],
+              "kind": "named",
+              "shapeId": "shape1"
+            },
+            "side": "outside",
+            "slotWidth": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "6" },
+              "kind": "length",
+              "source": "6 mm"
+            },
+            "tabs": {
+              "count": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "4" },
+                "kind": "scalar",
+                "source": "4"
+              },
+              "thickness": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2 mm"
+              },
+              "width": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "6" },
+                "kind": "length",
+                "source": "6 mm"
+              }
+            },
+            "tool": { "kind": "specific", "snapshotId": "snapshot-14" }
+          }
+        ],
+        "shapes": [
+          {
+            "id": "shape1",
+            "items": [
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "4" },
+                  "kind": "length",
+                  "source": "4"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "92" },
+                  "kind": "length",
+                  "source": "92"
+                },
+                "op": "add",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "52" },
+                  "kind": "length",
+                  "source": "52"
+                }
+              },
+              {
+                "center": [
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "30" },
+                    "kind": "length",
+                    "source": "30 mm"
+                  },
+                  {
+                    "defaultUnit": "mm",
+                    "exact": { "den": "1", "num": "0" },
+                    "kind": "length",
+                    "source": "0 mm"
+                  }
+                ],
+                "cornerRadius": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "0" },
+                  "kind": "length",
+                  "source": "0 mm"
+                },
+                "kind": "rectangle",
+                "length": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "40" },
+                  "kind": "length",
+                  "source": "40 mm"
+                },
+                "op": "intersect",
+                "width": {
+                  "defaultUnit": "mm",
+                  "exact": { "den": "1", "num": "60" },
+                  "kind": "length",
+                  "source": "60 mm"
+                }
+              }
+            ],
+            "name": "Profile 1 · piece"
+          }
+        ],
+        "stock": "snapshot-13"
+      },
+      "takenAt": "2026-11-17T10:00:00.000Z"
+    },
+    "id": "plan-23",
+    "machine": "snapshot-26",
+    "name": "Plan 2",
+    "setups": [
+      {
+        "clearanceHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "10" },
+          "kind": "length",
+          "source": "10 mm"
+        },
+        "id": "setup-27",
+        "name": "Top",
+        "operations": [
+          {
+            "designOperationIds": ["clones1_2_pocket1"],
+            "id": "planOp-24",
+            "tool": "snapshot-14",
+            "toolSource": "design"
+          },
+          {
+            "designOperationIds": ["split1_outline"],
+            "id": "planOp-25",
+            "tool": "snapshot-14",
+            "toolSource": "design"
+          }
+        ],
+        "passes": [
+          {
+            "enabled": true,
+            "id": "planOp-24.clear",
+            "params": {},
+            "targets": [{ "op": "planOp-24" }],
+            "type": "clear"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-24.walls",
+            "params": {},
+            "targets": [{ "op": "planOp-24" }],
+            "type": "walls"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-25.profile",
+            "params": {},
+            "targets": [{ "op": "planOp-25" }],
+            "type": "profile"
+          },
+          {
+            "enabled": true,
+            "id": "planOp-25.walls",
+            "params": {},
+            "targets": [{ "op": "planOp-25" }],
+            "type": "walls"
+          }
+        ],
+        "retractHeight": {
+          "defaultUnit": "mm",
+          "exact": { "den": "1", "num": "2" },
+          "kind": "length",
+          "source": "2 mm"
+        },
+        "workOffset": "G54"
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "snapshot-13",
+        "kind": "stock",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "kind": "stock",
+          "length": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "54" },
+            "kind": "length",
+            "source": "54 mm"
+          },
+          "material": { "class": "aluminum", "name": "6061-T6" },
+          "name": "Blank 54 × 70 × 12",
+          "shape": "block",
+          "thickness": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "12" },
+            "kind": "length",
+            "source": "12 mm"
+          },
+          "width": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "70" },
+            "kind": "length",
+            "source": "70 mm"
+          }
+        }
+      },
+      {
+        "id": "snapshot-14",
+        "kind": "tool",
+        "libraryItemId": "tool-4",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "diameter": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "6" },
+            "kind": "length",
+            "source": "6"
+          },
+          "fluteCount": {
+            "defaultUnit": "1",
+            "exact": { "den": "1", "num": "2" },
+            "kind": "scalar",
+            "source": "2"
+          },
+          "fluteLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "25" },
+            "kind": "length",
+            "source": "25"
+          },
+          "kind": "tool",
+          "name": "Flat 6",
+          "overallLength": {
+            "defaultUnit": "mm",
+            "exact": { "den": "1", "num": "60" },
+            "kind": "length",
+            "source": "60"
+          },
+          "presets": [
+            {
+              "feedRate": {
+                "defaultUnit": "mm/min",
+                "exact": { "den": "1", "num": "800" },
+                "kind": "feedRate",
+                "source": "800"
+              },
+              "materialClass": "aluminum",
+              "name": "Alu finish",
+              "plungeRate": {
+                "defaultUnit": "mm/min",
+                "exact": { "den": "1", "num": "200" },
+                "kind": "feedRate",
+                "source": "200"
+              },
+              "spindleSpeed": {
+                "defaultUnit": "rpm",
+                "exact": { "den": "1", "num": "18000" },
+                "kind": "spindleSpeed",
+                "source": "18000"
+              },
+              "stepdown": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "1" },
+                "kind": "length",
+                "source": "1"
+              },
+              "stepover": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "3" },
+                "kind": "length",
+                "source": "3"
+              }
+            }
+          ],
+          "toolMaterial": "carbide",
+          "type": "flatEndMill"
+        }
+      },
+      {
+        "id": "snapshot-26",
+        "kind": "machine",
+        "libraryItemId": "machine-15",
+        "takenAt": "2026-11-17T10:00:00.000Z",
+        "values": {
+          "controller": "grbl",
+          "kind": "machine",
+          "laser": {
+            "control": {
+              "maxS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "1000" },
+                "kind": "scalar",
+                "source": "1000"
+              },
+              "minS": {
+                "defaultUnit": "1",
+                "exact": { "den": "1", "num": "0" },
+                "kind": "scalar",
+                "source": "0"
+              }
+            },
+            "focusBelowNose": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "45" },
+              "kind": "length",
+              "source": "45"
+            },
+            "name": "IR 2 W",
+            "offset": {
+              "x": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "-45" },
+                "kind": "length",
+                "source": "-45"
+              },
+              "y": {
+                "defaultUnit": "mm",
+                "exact": { "den": "1", "num": "2" },
+                "kind": "length",
+                "source": "2"
+              }
+            },
+            "power": {
+              "defaultUnit": "W",
+              "exact": { "den": "1", "num": "2" },
+              "kind": "power",
+              "source": "2"
+            },
+            "presets": [
+              {
+                "name": "Marks",
+                "passes": 1,
+                "power": {
+                  "defaultUnit": "1",
+                  "exact": { "den": "5", "num": "3" },
+                  "kind": "scalar",
+                  "source": "60%"
+                },
+                "speed": {
+                  "defaultUnit": "mm/min",
+                  "exact": { "den": "1", "num": "300" },
+                  "kind": "feedRate",
+                  "source": "300"
+                }
+              }
+            ],
+            "wavelength": {
+              "defaultUnit": "1",
+              "exact": { "den": "1", "num": "1064" },
+              "kind": "scalar",
+              "source": "1064"
+            },
+            "wiring": "sharedPwm"
+          },
+          "maxFeedRate": {
+            "x": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "y": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "5000" },
+              "kind": "feedRate",
+              "source": "5000"
+            },
+            "z": {
+              "defaultUnit": "mm/min",
+              "exact": { "den": "1", "num": "1000" },
+              "kind": "feedRate",
+              "source": "1000"
+            }
+          },
+          "name": "Router",
+          "programUnits": "mm",
+          "spindle": {
+            "control": "manual",
+            "maxSpeed": {
+              "defaultUnit": "rpm",
+              "exact": { "den": "1", "num": "30000" },
+              "kind": "spindleSpeed",
+              "source": "30000"
+            }
+          },
+          "toolChanger": "none",
+          "travel": {
+            "x": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "y": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "300" },
+              "kind": "length",
+              "source": "300"
+            },
+            "z": {
+              "defaultUnit": "mm",
+              "exact": { "den": "1", "num": "100" },
+              "kind": "length",
+              "source": "100"
+            }
+          }
+        }
+      }
+    ],
+    "status": "draft"
+  }
+}

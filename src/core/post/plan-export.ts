@@ -82,6 +82,7 @@ import {
   overcutHints,
   overcutPart,
 } from '../plan/overcut'
+import { misplacedCopyFindings } from '../plan/misplaced-copies'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
   idleSection,
@@ -493,8 +494,8 @@ async function exportedPlan(
       })),
     })
   if (drawnOnly)
-    return exportDrawnOnly(doc, plan, setup, setupIndex, laserOps, services, opts).mapErr((e) =>
-      e.withContext(where, { planId }),
+    return exportDrawnOnly(stored, doc, plan, setup, setupIndex, laserOps, services, opts).mapErr(
+      (e) => e.withContext(where, { planId }),
     )
   const total = ops.length
   const generatedOps: { toolpath: Toolpath; ids: string[]; label: string }[] = []
@@ -1475,6 +1476,38 @@ async function exportedPlan(
 const overcutState = (found: readonly PlanWarning[]): PlanExport['overcut'] =>
   found.length === 0 ? 'none' : found.some((f) => f.rule === 'failed') ? 'unknown' : 'found'
 
+/** What the plan's design holds in the wrong place: an old split's holes, mirrored copies. */
+const misplacedFindings = (
+  stored: ProjectDoc,
+  plan: LoadedPlan['dto'],
+  setup: SetupDTO,
+  region2d: Region2dPort | undefined,
+) => [
+  ...oldSplitFindings(stored, plan, setup),
+  ...misplacedCopyFindings(stored, plan.id, setup, region2d),
+]
+
+/** `findings` of a program that stop it with `plan.overcut` unless accepted (Continue anyway). */
+function answeredOvercuts(
+  findings: PlanWarning[],
+  planId: string,
+  setupId: string,
+  accept: boolean,
+): AppResult<PlanWarning[]> {
+  const first = findings[0]
+  if (first === undefined || accept) return Ok(findings)
+  return fail('plan.overcut', first.message, {
+    where: 'plan.overcut',
+    data: { planId, setupId },
+    issues: findings.map((f) => ({
+      path: [f.planOperationId ?? setupId, 'overcut'],
+      rule: f.rule,
+      message: f.message,
+      params: f.params,
+    })),
+  })
+}
+
 /**
  * The overcut check of the program (docs/architecture/stock-model.md#overcut-check): what it
  * removes that the design keeps fails it with `plan.overcut`, unless accepted (Continue anyway):
@@ -1494,23 +1527,10 @@ async function programOvercuts(o: {
 }): AsyncAppResult<PlanWarning[]> {
   const { stored, plan, setup, program, services } = o
   const planId = plan.dto.id
-  // said also for a program that mills nothing: the laser draws in the wrong place too
-  const old = oldSplitFindings(stored, plan.dto, setup)
-  const answered = (compared: PlanWarning[]): AppResult<PlanWarning[]> => {
-    const findings = [...old, ...compared]
-    const first = findings[0]
-    if (first === undefined || o.accept) return Ok(findings)
-    return fail('plan.overcut', first.message, {
-      where: 'plan.overcut',
-      data: { planId, setupId: setup.id },
-      issues: findings.map((f) => ({
-        path: [f.planOperationId ?? setup.id, 'overcut'],
-        rule: f.rule,
-        message: f.message,
-        params: f.params,
-      })),
-    })
-  }
+  // from the documents alone, so also without the comparison
+  const wrong = misplacedFindings(stored, plan.dto, setup, services.region2d)
+  const answered = (compared: PlanWarning[]) =>
+    answeredOvercuts([...wrong, ...compared], planId, setup.id, o.accept)
   if (program.length === 0 || services.overcut === undefined) return answered([])
   const part = overcutPart(stored, planId, services)
   if (part === undefined) return answered([])
@@ -1637,6 +1657,7 @@ function programHeader(
  * milled toolpath, link, stock or module check: only the laser's own, made in Plan.
  */
 function exportDrawnOnly(
+  stored: ProjectDoc,
   doc: ProjectDoc,
   plan: LoadedPlan,
   setup: SetupDTO,
@@ -1736,6 +1757,14 @@ function exportDrawnOnly(
         params: f.params,
       })),
     })
+  // nothing milled to compare; copies in the wrong place are drawn there all the same
+  const copies = answeredOvercuts(
+    misplacedFindings(stored, plan.dto, setup, services.region2d),
+    plan.dto.id,
+    setup.id,
+    opts.acceptOvercut === true,
+  )
+  if (copies.isErr()) return copies
   const split =
     opts.split === true
       ? splitAtLaser(input, e.program, plan.machine.unwrap(), post)
@@ -1749,6 +1778,7 @@ function exportDrawnOnly(
       ...stockChangedFindings(plan.dto, doc, services.region2d),
       ...partFailedFindings(doc, plan.dto.id, services),
       ...e.warnings,
+      ...copies.unwrap(),
     ],
     apart: [],
     cutEdges: [],
@@ -1761,7 +1791,7 @@ function exportDrawnOnly(
         .flatMap((s) => s.operations.map((o) => ({ operationId: o.id, ids: [o.id] }))),
     setupId: setup.id,
     regenerated: [],
-    overcut: 'none',
+    overcut: overcutState(copies.unwrap()),
     softLimitChecked: opts.workZero !== undefined,
     lowLinks: 0,
     operationLines: operationLines(

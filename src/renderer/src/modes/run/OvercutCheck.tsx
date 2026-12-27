@@ -23,12 +23,14 @@ export interface OvercutAnswer {
   readonly gate: string | null
 }
 
-/** Title, hint and gate: a check that could not be made (DF1482) and a wrong piece say so. */
+/** Title, hint and gate: a check that could not be made (DF1482) and a design in the wrong place say so. */
 function wordsOf(overcuts: readonly PlanWarning[]) {
   const only = (rule: string) => overcuts.every((w) => w.rule === rule)
   if (only('failed'))
     return { title: m.notCompared, hint: m.notComparedHint, gate: m.notComparedGate }
   if (only('oldSplit')) return { title: m.oldSplit, hint: m.oldSplitHint, gate: m.oldSplitGate }
+  if (only('misplacedCopies'))
+    return { title: m.misplacedCopies, hint: m.misplacedCopiesHint, gate: m.misplacedCopiesGate }
   return { title: m.overcut, hint: m.continueAnywayHint, gate: m.overcutGate }
 }
 
