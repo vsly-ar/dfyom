@@ -451,7 +451,7 @@ describe('Library window', () => {
     bridge.handle('library.tool.list', async (args) => {
       const r = (await d.queryAsync('library.tool.list', args ?? {}, UI)).unwrap()
       const errors = [
-        { id: 'tool-new', code: 'persist.newer', message: 'finish: unknown' },
+        { id: 'tool-new', name: 'Flat 8', code: 'persist.newer', message: 'finish: unknown' },
         { id: 'tool-bad', code: 'input.malformed', message: 'no name' },
       ]
       return { ok: true, ...r, value: { ...(r.value as object), errors } }
@@ -461,10 +461,10 @@ describe('Library window', () => {
     act(() =>
       bridge.emitLibraryChange({ kind: 'tool', id: 'tool-new', change: 'updated', revision: 2 }),
     )
-    const row = await within(grid()).findByRole('row', { name: /tool-new/ })
+    const row = await within(grid()).findByRole('row', { name: /^Flat 8/ })
     expect(row).toHaveTextContent('Newer DFYOM')
     expect(within(grid()).getByRole('row', { name: /tool-bad/ })).toHaveTextContent('Does not load')
-    expect(within(row).getByRole('button', { name: 'About tool-new' })).toHaveAccessibleDescription(
+    expect(within(row).getByRole('button', { name: 'About Flat 8' })).toHaveAccessibleDescription(
       /made by a newer version of DFYOM/,
     )
     await expectNoAxeViolations()

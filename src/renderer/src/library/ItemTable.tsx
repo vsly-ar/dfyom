@@ -531,14 +531,19 @@ export function ItemTable({
               data-unreadable=""
             >
               <div role="gridcell" className={styles['nameCell']}>
-                <span className={styles['name']}>{e.id}</span>
-                {e.code === 'persist.newer' ? (
-                  <StatusChip tone="warning">{w.newer}</StatusChip>
-                ) : (
-                  <StatusChip tone="danger">{w.unreadable}</StatusChip>
-                )}
+                <TruncatedText className={styles['name']}>{e.name ?? e.id}</TruncatedText>
+                {/* a narrow list shows the chip's icon only, so the name stays readable */}
+                <Tooltip content={e.code === 'persist.newer' ? w.newer : w.unreadable} side="top">
+                  <span className={styles['chip']} data-shrinks="">
+                    <StatusChip tone={e.code === 'persist.newer' ? 'warning' : 'danger'}>
+                      <span className={styles['chipText']}>
+                        {e.code === 'persist.newer' ? w.newer : w.unreadable}
+                      </span>
+                    </StatusChip>
+                  </span>
+                </Tooltip>
                 {/* RL10: the error's sentence behind the chip's (i) */}
-                <Info label={libraryMessages.machine.about(e.id)} align="start">
+                <Info label={libraryMessages.machine.about(e.name ?? e.id)} align="start">
                   {e.code === 'persist.newer' ? w.newerHint : w.unreadableHint(e.message)}
                 </Info>
               </div>

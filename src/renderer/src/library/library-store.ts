@@ -42,7 +42,7 @@ export const KINDS: readonly LibraryTabKind[] = ['machine', 'tool', 'stock', 'wo
 
 export interface Listing {
   readonly items: readonly LibraryItemApiDTO[]
-  readonly errors: readonly { id: string; code: string; message: string }[]
+  readonly errors: readonly { id: string; name?: string; code: string; message: string }[]
   readonly loaded: boolean
 }
 

@@ -48,6 +48,7 @@ describe('Library', () => {
   it('an item of a newer version is neither changed nor removed, also not on request (A1)', async () => {
     const later = stored('a', 1, { ...stockValues(), later: 1 })
     const { lib, storage } = await open([{ kind: 'stock', id: 'a', content: later }])
+    expect(lib.list('stock').errors[0]?.name).toBe(stockValues().name) // the list names it
     expectErrCode(await lib.remove('stock', 'a'), 'persist.newer')
     expectErrCode(await lib.remove('stock', 'a', 1), 'persist.newer')
     expectErrCode(await lib.update('a', 1, values(stockValues()), T1), 'persist.newer')

@@ -14,7 +14,7 @@ import {
   type ControllerSettingsBackupDTO,
   type ControllerSettingsDTO,
 } from './controller-settings'
-import { LIBRARY_ITEM_KINDS, toOption, type LibraryItemKind } from './item'
+import { LIBRARY_ITEM_KINDS, NAME_MAX, toOption, type LibraryItemKind } from './item'
 import { LibraryItem, readLibraryItem, type ItemValues } from './library-item'
 import type { ItemLookup, ItemLookupResult } from './snapshot'
 import type { LibraryStorage, StoredEntry } from './storage'
@@ -23,6 +23,8 @@ import type { LibraryStorage, StoredEntry } from './storage'
 export interface ItemLoadError {
   readonly kind: LibraryItemKind
   readonly id: string
+  /** The name in the file, when it has one (the file of a newer version does). */
+  readonly name?: string
   readonly error: AppError
 }
 
@@ -347,7 +349,19 @@ export class Library {
 function toSlot(kind: LibraryItemKind, e: StoredEntry): Slot {
   const where = `library/${kind}/${e.id}`
   const parsed = e.content.andThen((raw) => readLibraryItem(raw, where))
-  if (parsed.isErr()) return { kind, id: e.id, error: parsed.unwrapErr() }
+  if (parsed.isErr()) {
+    const name = e.content.mapOr<unknown>(
+      undefined,
+      (raw) => (raw as { name?: unknown } | null)?.name,
+    )
+    const named = typeof name === 'string' && name.trim() !== ''
+    return {
+      kind,
+      id: e.id,
+      ...(named ? { name: name.slice(0, NAME_MAX) } : {}),
+      error: parsed.unwrapErr(),
+    }
+  }
   const item = parsed.unwrap()
   if (item.kind !== kind || item.id !== e.id)
     return {
