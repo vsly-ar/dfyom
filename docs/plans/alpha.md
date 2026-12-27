@@ -25,7 +25,7 @@ Taken on the recommendation, open to objection: the start dialog always asks abo
 
 ## Stage 0 · Groundwork
 
-1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; 0.5 waits for the developer's OK (DF1426).
+1. **Done 2026-12-26:** run-proof, compare-cost, bevel-wall and op6-optimize reviewed and merged, AD3 fixed first and measured again. The default ring stepover stays 0.4 of the diameter; decided by the developer 2026-12-26 (DF1426).
 2. Rewrite the history, once, after these merges and with no other branch in work: scope agreed first, full backup, then the rewrite. Commit ids in the docs are mapped to the new ones.
 3. Process: no version bump per commit, builds show their commit (DP3, DU11), one queue for full suites that waits and reruns failed files (DP1, DP4), nine quick speed tests in the normal checks (PF8): **done 2026-12-26** ([versioning](../conventions/versioning.md), [testing](../conventions/testing.md)). Open: full suites in CI on the branch before the merge (DP2: prepared, not yet run on GitHub); old worktrees removed with `npm run worktrees` after a look at untracked files (DP10); DF1176, its cause known.
 4. Plans: short next.md, one-line [backlog](hardening.md), machine checks and size limits in the docs lint, monthly log, archive; the closed Plan workbench plan has lost the 0.7 name: **done 2026-12-26**.

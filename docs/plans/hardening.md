@@ -263,8 +263,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1417](backlog/toolpaths.md#df1417) · S3 · Toolpaths · later · A whole edge a little wider than the V-bit's radius is refused with short flutes
 
-- [DF1426](backlog/toolpaths.md#df1426) · S? · Toolpaths · stage 2a, waits on the user's OK · Offset rings half the tool apart by default (0.5 D in place of 0.4 D)
-
 - [DF1427](backlog/toolpaths.md#df1427) · S? · Toolpaths · stage 2a · Rings wider than half the tool clear rectangles and circles sooner; the default does not know the outline
 
 - [DF1428](backlog/toolpaths.md#df1428) · S? · Toolpaths · stage 2a · Choose the entry by time: a ramp is sooner than the helix in some pockets
