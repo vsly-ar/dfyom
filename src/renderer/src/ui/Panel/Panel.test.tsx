@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Panel, PanelGroup, PanelHeader, PanelResizeHandle, usePanelRef } from './Panel'
@@ -59,6 +59,29 @@ describe('Panel', () => {
     expect(heading.parentElement).not.toHaveTextContent('chamfer1')
     expect(heading).toHaveAttribute('title', 'Id: chamfer1')
     expect(heading).toHaveAttribute('data-item-id', 'chamfer1')
+  })
+
+  it('a double-click resets where a drag takes the handle, not only on its hairline (DF1525)', () => {
+    const onReset = vi.fn()
+    renderUi(
+      <PanelGroup id="test">
+        <Panel id="left">
+          <p>beside</p>
+        </Panel>
+        <PanelResizeHandle label="Resize navigator" onReset={onReset} />
+        <Panel id="centre">scene</Panel>
+      </PanelGroup>,
+    )
+    const handle = screen.getByRole('separator', { name: 'Resize navigator' })
+    const beside = screen.getByText('beside')
+    handle.getBoundingClientRect = () => new DOMRect(300, 0, 1, 500)
+    fireEvent.dblClick(beside, { clientX: 290 })
+    fireEvent.dblClick(document.body, { clientX: 300 })
+    expect(onReset).not.toHaveBeenCalled()
+    fireEvent.dblClick(beside, { clientX: 297 })
+    expect(onReset).toHaveBeenCalledTimes(1)
+    fireEvent.dblClick(handle)
+    expect(onReset).toHaveBeenCalledTimes(2)
   })
 
   it('has no axe violations', async () => {
