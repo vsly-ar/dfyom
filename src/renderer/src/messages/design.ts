@@ -306,6 +306,9 @@ export const designMessages = {
     addText: 'Text',
     /** Layer joints DF185 (layer-joints.md § UI). */
     addJoint: 'Layer joint',
+    /** UXD-13: why Add › Layer joint is disabled, and the toast of a refused Add. */
+    jointNeedsOutline: 'Needs a through outside profile',
+    notAdded: (item: string, why: string) => `${item} not added: ${why}`,
     /** EB7: Add › Fillet, an edge break of the fillet form (proposal-edge-finishes.md § Entry points). */
     fillet: 'Fillet',
     /** Layer joint inspector DF185 (layer-joints.md § UI, ui.md § Layer joint inspector). */

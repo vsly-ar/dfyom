@@ -4,6 +4,7 @@
 // surfaces are compared in Design.test.tsx ("every Add list offers the same items").
 // Doc: docs/conventions/ui.md#add-lists-df98
 import { describe, expect, it } from 'vitest'
+import { None } from '../../../../shared/result'
 import { PROJECT_COMMANDS } from '../../../../core/commands/registry'
 import {
   ADD_EXCEPTIONS,
@@ -11,9 +12,11 @@ import {
   addItemLabel,
   addItemsFor,
   NOT_ADDED,
+  partRefusal,
   planeRefusal,
   type AddSurface,
 } from './add-items'
+import { addRefusalText } from './useAddOperation'
 
 const SURFACES: readonly AddSurface[] = ['menu', 'empty', 'face']
 const addCommands = PROJECT_COMMANDS.map((c) => c.name).filter((n) =>
@@ -80,5 +83,33 @@ describe('Add on a plane (SM-10e, DF406)', () => {
     )
     expect(planeRefusal('hole', floor)).toBeUndefined()
     expect(planeRefusal('pattern', plane)).toBeDefined()
+  })
+})
+
+describe('refused Adds (UXD-13)', () => {
+  it('a layer joint needs the cut-out profile', () => {
+    const loaded = (operations: readonly object[]) =>
+      ({ loaded: { part: { operations } } }) as never
+    expect(partRefusal('joint', loaded([]))).toBe('Needs a through outside profile')
+    const cutOut = { kind: 'profile', side: 'outside', depth: None, owner: None }
+    expect(partRefusal('joint', loaded([cutOut]))).toBeUndefined()
+    expect(partRefusal('pocket', loaded([]))).toBeUndefined()
+    // a part that does not load says so elsewhere
+    expect(partRefusal('joint', { loaded: undefined })).toBeUndefined()
+  })
+
+  it('the reason names the field, not the item that was not made', () => {
+    const e = (path: (string | number)[]) =>
+      addRefusalText({
+        code: 'model.invariant',
+        message: '1 invalid value(s)',
+        issues: [{ path, rule: 'x', message: 'no cut-out profile' }],
+      } as never)
+    expect(e(['features', 'joint1', 'outline'])).toBe('outline: no cut-out profile')
+    expect(e(['features', 'joint1'])).toBe('no cut-out profile')
+    expect(e(['depth'])).toBe('depth: no cut-out profile')
+    expect(addRefusalText({ code: 'model.invariant', message: 'x', issues: [] } as never)).toMatch(
+      /\S/,
+    )
   })
 })

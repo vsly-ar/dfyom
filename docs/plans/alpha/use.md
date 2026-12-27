@@ -217,6 +217,7 @@ sev 4 · gate: before-DFYSM · effort S · breaks no · tracked no · checked ye
 "Layer joint" without an outline closes the menu and nothing happens. The text and plane functions ignore a refusal in the same way.
 Direction: show the refusal as a toast, and disable the joint item with its reason.
 Code: `src/renderer/src/modes/design/useAddOperation.ts:186-200`. Source: 01.
+Done 2026-12-26 for every Add ([navigator and Add](../../conventions/ui.md#navigator-and-add)).
 
 ### UXD-09 · "Edit plane" deselects the operation instead of opening the plane
 

@@ -49,6 +49,7 @@ import {
   addItemDescription,
   addItemLabel,
   addItemsFor,
+  partRefusal,
   planeRefusal,
   runAddItem,
 } from './add-items'
@@ -247,6 +248,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   // the undo toast lives in the ui store: the inspector's segment table removes rows too
   const removed = useUi((st) => st.removedToast)
   const removedEdit = useUi((st) => st.removedToastEdit)
+  const refusal = useUi((st) => st.removedToastRefusal)
   const setRemovedToast = useUi((st) => st.setRemovedToast)
   useRechosenToast(part, setRemovedToast)
   const ops = part.dto.operations
@@ -295,7 +297,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         ...(i.laser === true
           ? { badge: <StatusChip tone="laser">{m.inspector.mark.laser}</StatusChip> }
           : {}),
-        disabledReason: planeRefusal(i.id, adder.face),
+        disabledReason: planeRefusal(i.id, adder.face) ?? partRefusal(i.id, part),
         onSelect: () => void addAndFocus(i.id, true),
       })),
   }))
@@ -455,14 +457,18 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
               if (!o) setRemovedToast(null)
             }}
             message={removed}
-            action={{
-              label: m.navigator.undo,
-              altText: m.navigator.undoAlt,
-              onClick: () => {
-                void (removedEdit ? undoEdit(bridge) : bridge.call('history.undo', {}))
-                setRemovedToast(null)
-              },
-            }}
+            {...(refusal
+              ? {}
+              : {
+                  action: {
+                    label: m.navigator.undo,
+                    altText: m.navigator.undoAlt,
+                    onClick: () => {
+                      void (removedEdit ? undoEdit(bridge) : bridge.call('history.undo', {}))
+                      setRemovedToast(null)
+                    },
+                  },
+                })}
           />
         ) : null}
       </ToastRegion>

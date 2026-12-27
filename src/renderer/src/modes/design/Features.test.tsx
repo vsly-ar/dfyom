@@ -112,7 +112,8 @@ describe('feature UI (U1)', () => {
       'Pattern',
       'Engraved pattern',
       'Text',
-      'Layer joint',
+      // UXD-13: disabled, with the reason, on a part without a cut-out
+      'Layer jointNeeds a through outside profile',
     ])
     expect(within(menu).queryByRole('menuitem', { name: /Make Clones/ })).toBeNull()
     // DF18: the focused item's one-line description as a tooltip
