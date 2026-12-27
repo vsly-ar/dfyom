@@ -19,7 +19,6 @@ import {
   type Clearance,
   type JogContact,
 } from '../../../../core/run/jog-guard'
-import { JOG_KEY_HOLD_MS } from '../../../../core/run/host/jog-leases'
 import type { RunStatus } from '../../../../core/run/service'
 import type { SettledStatus } from './settled-status'
 import type { Vec3 } from '../../../../core/toolpath/model'
@@ -54,11 +53,8 @@ export type GuardNotice =
   | { readonly kind: 'moving' }
   /** "Jog past once" pressed: the next jog or Go to goes unguarded. */
   | { readonly kind: 'pastOnce' }
-  /**
-   * The machine host ended a held jog: this window had stopped answering for a while (DF1514), or
-   * a key held it for as long as a key may (`limit`, DF1513).
-   */
-  | { readonly kind: 'leaseEnded'; readonly limit?: true }
+  /** DF1514: the machine host ended a held jog: this window had stopped answering for a while. */
+  | { readonly kind: 'leaseEnded' }
 
 /** "Jog past once" lasts this long (ms, Q186). */
 export const PAST_ONCE_MS = 30_000
@@ -165,7 +161,7 @@ export function guardNoticeText(n: GuardNotice, units: UnitSystem): string {
     case 'pastOnce':
       return g.pastOnceArmed
     case 'leaseEnded':
-      return n.limit === true ? g.holdLimit(JOG_KEY_HOLD_MS / 1000) : g.leaseEnded
+      return g.leaseEnded
   }
 }
 

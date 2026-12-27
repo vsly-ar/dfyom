@@ -340,7 +340,7 @@ Adaptive clearing AC5's rest part ([proposal-adaptive-clearing.md](../plans/prop
 
 - **The truth's contours:** SM-7's rule (`truthRegion`) on a window of cells round the ROI's box (two cells more): the rays whose material top along the face's axis is at or below −d + `Z_STEP`, shrunk by one cell (past the stock's edge air, past the window material), traced as cell-edge loops. The material top is the lower of `plan`'s and `runs`' + `REWORK_MARGIN` (a run's cut counts 0.5 mm higher, DF246). The window keeps an edit outside it out of the loops.
 - **The pass's own claim:** what `restAfter` says is cleared (`roughCleared`: the roughing tool's swept region, or the as-cut region), down to its floor. It joins where the truth **confirms** it (every ray centre inside it shrunk by one cell cleared to its floor, SM-7's rule) and the level is at or above that floor; a refuted claim is left out (the truth wins, STQ3; no cut at all refutes it). The claim gives the seed its exact outline where the truth's contour is a cell short.
-- The union, clipped to the ROI and the face, every coordinate rounded to 1 µm.
+- The union, clipped to the ROI and the face, every coordinate rounded to 1 µm. An arc whose rounded ends lie at different distances from its rounded centre is built again through the ends (DF1434): the 2D port refuses it otherwise, and its check stays strict.
 
 **The generator from a seed** (AC1–AC4b otherwise unchanged):
 

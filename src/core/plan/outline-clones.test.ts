@@ -23,7 +23,10 @@ import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
 import { cutFree, gouged, type CutOutline } from './cut-free.testing'
+import { planFindings } from './evaluate'
+import { keptAnswers } from './kept-by-content'
 import { planOperationLabel } from './labels'
+import { neighbourSearches } from './neighbour-findings'
 import { loadPlan } from './plan'
 import { flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
@@ -133,6 +136,14 @@ function findingsOf(s: PlanSetup, planId: string) {
 const warnings = (s: PlanSetup, planId: string) =>
   (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
 
+/** The findings between slots, of a plan loaded anew. */
+const neighbourSlotOf = (s: PlanSetup, planId: string) =>
+  planFindings(
+    expectOk(loadPlan(structuredClone(s.d.doc), planId, 'test')),
+    undefined,
+    region2d,
+  ).filter((w) => w.code === 'plan.neighbourSlot')
+
 async function toolpath(s: PlanSetup, planId: string, planOperationId: string) {
   const { jobId } = expectOk(
     await s.d.dispatch(
@@ -178,6 +189,48 @@ describe('42 key tags (FR5 acceptance)', () => {
     for (const f of free) expect(f, f.id).toEqual({ id: f.id, tabs: 4, uncut: 4 })
     expect(gouged([tp], parts, D / 2)).toEqual([])
   }, 120_000)
+})
+
+describe('the search for neighbours is kept (DF1512)', () => {
+  it('a feed asks no new one; a wider slot does, with the answer of a fresh one', async () => {
+    const { s, profile } = await sheet(200, 60)
+    await profile(tag([25, 20]))
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['profile1'] },
+      rows: [{ kind: 'offset', count: 3, du: '45', dv: '0' }],
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const asked = () => warnings(s, planId).filter((w) => w.code === 'plan.neighbourSlot')
+    expect(asked()).toEqual([])
+    const count = async (edit: () => Promise<unknown>) => {
+      const before = neighbourSearches()
+      await edit()
+      asked()
+      return neighbourSearches() - before
+    }
+    const planOperationId = opsOf(s.plan(planId))[0]!.id
+    const feed = () =>
+      s.run('plan.operation.update', {
+        planId,
+        planOperationId,
+        passes: [{ feeds: { overrides: { plungeRate: '111' } } }],
+      })
+    expect(await count(feed)).toBe(0)
+    const widen = async () => {
+      const args = { partId: s.partId, operationId: 'profile1', slotWidth: '7' }
+      await s.run('design.profile.update', args)
+      await s.run('project.apply', {})
+    }
+    expect(await count(widen)).toBeGreaterThan(0)
+    const kept = asked()
+    expect(kept.map((w) => w.rule)).toContain('web')
+    keptAnswers.on = false
+    const fresh = neighbourSlotOf(s, planId)
+    keptAnswers.on = true
+    expect(kept.map((w) => w.params)).toEqual(fresh.map((w) => w.params))
+  }, 60_000)
 })
 
 describe('a shared slot (FR5)', () => {

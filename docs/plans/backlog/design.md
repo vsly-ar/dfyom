@@ -172,6 +172,10 @@ A DXF whose elements on one layer overlap and leave a hole says nothing about it
 
 User, 2026-12-27 (polish, not urgent): introduce a stock that is not a box and test the concept; which shape matters less. First a round bar, lying flat, axis along X by default. Proposal first: every place that assumes a box (3D view, simulation, air moves, workholding, zero and probing on a curved top, warnings), with a test for each. Changes the files. **Proposal:** [proposal-stock-shapes.md](../proposal-stock-shapes.md) (draft; steps SH1 to SH9).
 
+### DF1544
+
+Seen while measuring DF1463 (2026-12-27): building the design of `src/core/plan/plan-parts.perf.ts` takes most of its four minutes. Cause not looked for.
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

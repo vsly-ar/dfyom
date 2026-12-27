@@ -13,12 +13,14 @@
  * Pure; regions need the 2D port.
  */
 import type { Region2dPort } from './2d/port'
-import { regionArea, type Region } from './2d/model'
+import { chainBounds, regionArea, type Region } from './2d/model'
 import type { PartialCover } from './through-depth'
 import { EPSILON, type OperationGeometry } from './model'
 
 /** Uncovered slot area that still counts as covered (mm²): boolean slivers along shared edges. */
 export const COVER_AREA = 1e-3
+/** Uncovered area (mm²) told from the boxes alone: far above what a boolean's rounding can add. */
+const SURE_AREA = 1
 
 /**
  * One layer of the stack: no material over `region` (the whole face: `'face'`; computed on first
@@ -73,6 +75,21 @@ export function stackLayers(
 }
 
 /**
+ * Whether much more of `target` than `COVER_AREA` surely lies outside `region`: more area than the
+ * two boxes share. In a plan of many copies nearly every pair of cuts is apart, and is told so
+ * without a boolean (DF1512).
+ */
+function sticksOut(target: Region, region: Region): boolean {
+  const box = (r: Region) => chainBounds(r.pieces.flatMap((p) => p.outer.elements))
+  const [a, b] = [box(target), box(region)]
+  if (a === undefined || b === undefined) return false
+  const shared = ([0, 1] as const).map((k) =>
+    Math.max(0, Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k])),
+  )
+  return regionArea(target) - shared[0]! * shared[1]! > SURE_AREA
+}
+
+/**
  * Depth below the stock face of the clearings' direction (mm) to which `layers` (machined
  * earlier) clear the whole `target`: a facing from the face, a pocket only where its `on` level
  * is already cleared (stacked pockets add up), a blind profile or opening from the face, each only
@@ -94,6 +111,7 @@ export function stackClearedDepth(
         t !== undefined &&
         r !== undefined &&
         port !== undefined &&
+        !sticksOut(t, r) &&
         port.difference(t, r).mapOr(false, (left) => regionArea(left) <= COVER_AREA)
       memo.set(c.id, v)
     }

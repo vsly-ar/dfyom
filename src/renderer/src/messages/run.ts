@@ -125,7 +125,7 @@ export const runTips = {
     more: RUN_ARTICLES.homing,
   },
   jog: {
-    what: 'Click jogs one step; hold jogs at the jog feed until released, a key for 3 s at most.',
+    what: 'Click jogs one step; hold jogs at the jog feed until released.',
     typical: 'Step 0.1–1 mm near the stock, 10–50 mm across · feed 1000–3000 mm/min',
     more: RUN_ARTICLES.jog,
   },
@@ -2349,8 +2349,6 @@ export const runMessages = {
     moving: 'Not moved: machine still moving',
     /** DF1514: a held jog the machine host ended (docs/modes/run-machine.md#a-hold-is-leased-df1514). */
     leaseEnded: 'Stopped: window not responding',
-    /** DF1513: a jog held by key ends by itself (docs/modes/run-machine.md#a-hold-by-key-is-limited-df1513). */
-    holdLimit: (seconds: number) => `Stopped: key held for ${seconds} s`,
     part: { tool: 'tool', nut: 'collet nut', body: 'spindle body' },
     stockTop: 'the stock top',
     anItem: 'an item',

@@ -43,8 +43,8 @@ const rectangle = (x: number, y: number, l: number, w: number, r: number, depth:
 /** 6 mm deep, X 6–26: it opens the left 4 mm of `SECOND`. */
 const FIRST = rectangle(16, 25, 20, 40, 4, '6')
 
-/** `FIRST`, then `second` cleared adaptively, generated. */
-async function made(second: object) {
+/** `earlier`, then `second` cleared adaptively, generated. */
+async function made(second: object, earlier: object = FIRST, size = SIZE) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -56,14 +56,14 @@ async function made(second: object) {
     stock: {
       name: 'Lid',
       shape: 'block',
-      length: '80',
-      width: '50',
+      length: `${size.length}`,
+      width: `${size.width}`,
       thickness: '12',
       material: { name: 'Walnut', class: 'hardwood' },
     },
   })
   await s.run('library.tool.add', { values: libraryInput({ ...flat6(), presets: [] }) })
-  await s.run('design.pocket.add', { partId: s.partId, ...FIRST })
+  await s.run('design.pocket.add', { partId: s.partId, ...earlier })
   await s.run('design.pocket.add', { partId: s.partId, ...second })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
@@ -80,13 +80,20 @@ async function made(second: object) {
   expectOk(await s.d.job(jobId).unwrap().result)
   const toolpath = (planOperationId: string) =>
     (s.query('plan.toolpath.get', { planId, planOperationId }) as { toolpath: Toolpath }).toolpath
-  const notes = (
-    s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
-  ).warnings.filter((w) => w.code === 'plan.adaptiveUnused')
+  const { warnings } = s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
+  const notes = warnings.filter((w) => w.code === 'plan.adaptiveUnused')
+  const errors = warnings.filter((w) => w.severity === 'error')
   const input = expectOk(planOperationInputs(s.d.doc, planId, [mine], region2d))[0]!
   const request = expectOk(toGeneratorInputs(input, region2d))
   if (request.kind !== 'regionPocket') throw new Error('not a region pocket')
-  return { first: toolpath(first), mine: toolpath(mine), notes, inputs: request.inputs, id: mine }
+  return {
+    first: toolpath(first),
+    mine: toolpath(mine),
+    notes,
+    errors,
+    inputs: request.inputs,
+    id: mine,
+  }
 }
 
 describe('DF1161 adaptive clearing of a partly cleared pocket', () => {
@@ -160,4 +167,22 @@ describe('DF1161 adaptive clearing of a partly cleared pocket', () => {
     expect(beside.inputs.every((i) => i.operation.partly === undefined)).toBe(true)
     expect(beside.notes).toMatchObject([{ rule: 'narrow', planOperationId: beside.id }])
   }, 300_000)
+
+  // DF1434: the seed's arcs, rounded to 1 µm, were refused by the offset ("one circle")
+  it.each(['8', '4'])(
+    'a larger pocket over an earlier, smaller one, %s mm deep',
+    async (depth) => {
+      const got = await made(
+        rectangle(60, 30, 50, 36, 4, depth),
+        rectangle(35, 30, 40, 30, 4, '8'),
+        {
+          length: 120,
+          width: 60,
+        },
+      )
+      expect(got.mine.stats.cutLength).toBeGreaterThan(100)
+      expect(got.errors).toEqual([])
+    },
+    300_000,
+  )
 })

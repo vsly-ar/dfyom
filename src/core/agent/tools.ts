@@ -7,7 +7,7 @@
  * tools (`SESSION_TOOLS`), so parity with the UI is structural.
  */
 import { z } from 'zod'
-import { Ok, type AppResult } from '../../shared/result'
+import { None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import type { AnyCommand, AnyQueryDef } from '../commands/define'
 import { toolDescriptor, type ToolDescriptor } from '../commands/json-schema'
 import type { Registry } from '../commands/registry'
@@ -320,38 +320,99 @@ function sessionTool(def: SessionToolDef): AgentTool {
   }
 }
 
-/**
- * Every tool: app-scope commands and queries, project-scope commands and queries, then the
- * session tools. A schema that is not JSON-representable → `internal.unexpected` (a bug).
- */
-export function buildAgentTools(
-  registries: { readonly app: Registry; readonly project: Registry },
-  sessionTools: readonly SessionToolDef[],
-): AppResult<AgentTool[]> {
-  const entries: { def: AnyCommand | AnyQueryDef; scope: ToolScope; d: ToolDescriptor }[] = []
-  for (const [scope, reg] of [
-    ['app', registries.app],
-    ['project', registries.project],
-  ] as const)
-    for (const def of [...reg.commands, ...reg.queries]) {
+interface Registries {
+  readonly app: Registry
+  readonly project: Registry
+}
+
+interface ToolEntry {
+  readonly def: AnyCommand | AnyQueryDef
+  readonly scope: ToolScope
+}
+
+/** The registry entries that are tools, in the order of the tools. */
+function toolEntries(registries: Registries): ToolEntry[] {
+  return (['app', 'project'] as const).flatMap((scope) =>
+    [...registries[scope].commands, ...registries[scope].queries]
       // UI-first commands are no tools (v0.5 Q229, CommandMeta.agentTool)
-      if ('agentTool' in def && def.agentTool === false) continue
-      const d = toolDescriptor(def)
-      if (d.isErr()) return d
-      entries.push({ def, scope, d: d.unwrap() })
-    }
-  const listed = new Map(entries.map((e) => [e.def.name, e.d.listedInputSchema]))
+      .filter((def) => !('agentTool' in def && def.agentTool === false))
+      .map((def) => ({ def, scope })),
+  )
+}
+
+/** Makes the tools of `entries` one by one; a schema is only made for a tool that needs it. */
+function toolMaker(entries: readonly ToolEntry[]): (e: ToolEntry) => AppResult<AgentTool> {
   // only listed tools say a field once for the others (an unlisted one's text is not seen)
   const names = new Set(
     entries.filter((e) => !('listed' in e.def && e.def.listed === false)).map((e) => e.def.name),
   )
-  const out: AgentTool[] = entries.map(({ def, scope, d }) => {
+  const byName = new Map(entries.map((e) => [e.def.name, e.def]))
+  const made = new Map<string, AppResult<ToolDescriptor>>()
+  const descriptor = (def: AnyCommand | AnyQueryDef): AppResult<ToolDescriptor> => {
+    let d = made.get(def.name)
+    if (d === undefined) made.set(def.name, (d = toolDescriptor(def)))
+    return d
+  }
+  return ({ def, scope }) => {
+    const own = descriptor(def)
+    if (own.isErr()) return own
     const { sources, argsAs } = describedOn(def.name, names)
+    const listed = new Map<string, JsonObject>()
+    for (const { tool } of sources) {
+      const source = byName.get(tool)
+      if (source === undefined) continue
+      const d = descriptor(source)
+      if (d.isErr()) return d
+      listed.set(tool, d.unwrap().listedInputSchema)
+    }
     const schemas = sources.map((src) => sourceSchema(listed, src))
-    return registryTool(def, scope, d, schemas, argsAs)
-  })
+    return Ok(registryTool(def, scope, own.unwrap(), schemas, argsAs))
+  }
+}
+
+/**
+ * Every tool: app-scope commands and queries, project-scope commands and queries, then the
+ * session tools. A schema that is not JSON-representable → `internal.unexpected` (a bug).
+ * Takes about a second: a caller that needs one tool or the names asks for those below.
+ */
+export function buildAgentTools(
+  registries: Registries,
+  sessionTools: readonly SessionToolDef[],
+): AppResult<AgentTool[]> {
+  const entries = toolEntries(registries)
+  const make = toolMaker(entries)
+  const out: AgentTool[] = []
+  for (const e of entries) {
+    const tool = make(e)
+    if (tool.isErr()) return tool
+    out.push(tool.unwrap())
+  }
   for (const def of sessionTools) out.push(sessionTool(def))
   return Ok(out)
+}
+
+/**
+ * The tool `name` as `buildAgentTools` makes it, without making the others (PF10: a CLI command
+ * calls one). `None`: no such tool.
+ */
+export function buildAgentTool(
+  registries: Registries,
+  sessionTools: readonly SessionToolDef[],
+  name: string,
+): AppResult<Option<AgentTool>> {
+  const entries = toolEntries(registries)
+  const entry = entries.find((e) => e.def.name === name)
+  if (entry !== undefined) return toolMaker(entries)(entry).map(Some)
+  const session = sessionTools.find((t) => t.name === name)
+  return Ok(session === undefined ? None : Some(sessionTool(session)))
+}
+
+/** The names of `buildAgentTools`, in its order. */
+export function agentToolNames(
+  registries: Registries,
+  sessionTools: readonly SessionToolDef[],
+): string[] {
+  return [...toolEntries(registries).map((e) => e.def.name), ...sessionTools.map((t) => t.name)]
 }
 
 /** `--areas design,plan`: those areas plus the session tools and `history`/`job` (always). */

@@ -245,6 +245,12 @@ describe('3D focus', () => {
   it('boxes a toolpath’s segments, grown to the least size about its centre', () => {
     expect(toolpathBounds(lines, 0)).toEqual({ min: [0, 0, 0], max: [10, 0, 5] })
     expect(toolpathBounds(lines, 2)).toBeUndefined()
+    // measured once per lines (DF1501), and other lines on their own
+    expect(toolpathBounds(lines, 0)).toBe(toolpathBounds(lines, 0))
+    expect(toolpathBounds({ ...lines, positions: lines.positions.map((v) => v + 1) }, 0)).toEqual({
+      min: [1, 1, 1],
+      max: [11, 1, 6],
+    })
     const box = toolpathBox(lines, 1)!
     for (let k = 0; k < 3; k++) expect(box.max[k]! - box.min[k]!).toBeCloseTo(TOOLPATH_FOCUS_MIN_MM)
     expect(box.min[0]! + box.max[0]!).toBeCloseTo(100)

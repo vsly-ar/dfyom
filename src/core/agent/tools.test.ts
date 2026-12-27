@@ -10,6 +10,8 @@ import { createAppScopeRegistry, createProjectRegistry } from '../commands/regis
 import { ToolChangeDtoSchema, ToolSetterDtoSchema } from '../library/machine.dto'
 import { SESSION_TOOLS } from './session'
 import {
+  agentToolNames,
+  buildAgentTool,
   buildAgentTools,
   compactSchema,
   EXPECTED_REVISION,
@@ -723,5 +725,19 @@ describe('agent tools', () => {
       )
     }
     expect(PRIMER).toContain('As <tool> <arg>')
+  })
+})
+
+describe('one tool without the others (PF10)', () => {
+  it('is the very tool of the whole list, for every tool; the names are the list’s', () => {
+    const [regs, tools] = [registries(), allTools()]
+    for (const t of tools)
+      expect(expectOk(buildAgentTool(regs, SESSION_TOOLS, t.name)).unwrap()).toEqual(t)
+    expect(agentToolNames(regs, SESSION_TOOLS)).toEqual(tools.map((t) => t.name))
+  })
+
+  it('there is none for an unknown name', () => {
+    const made = expectOk(buildAgentTool(registries(), SESSION_TOOLS, 'design.nothing'))
+    expect(made.isNone()).toBe(true)
   })
 })

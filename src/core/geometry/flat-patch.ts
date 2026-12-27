@@ -21,6 +21,7 @@ import {
   type Loop,
   type Region,
 } from './2d/model'
+import { distanceWithin } from './2d/measure'
 import {
   EPSILON,
   onAxisFace,
@@ -264,6 +265,8 @@ export class FlatPatches {
     private readonly stock: StockGeometry,
     private readonly port: Region2dPort,
     directions: readonly Direction[],
+    /** `port.difference`, or one that keeps its answers (z-reference.ts). */
+    private readonly less: Region2dPort['difference'] = (a, b) => port.difference(a, b),
   ) {
     for (const d of new Set(directions)) {
       const face = localStock(d, stock)
@@ -368,7 +371,7 @@ export class FlatPatches {
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       if (s.direction !== direction || s.patch.pieces.length === 0) continue
-      const patch = this.port.difference(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
+      const patch = this.less(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
       this.surfaces[i] = { ...s, patch }
     }
   }
@@ -390,7 +393,7 @@ export class FlatPatches {
     if (region === 'face') return { pieces: [] }
     // a cut whose region the port failed on: the patch is no longer known flat
     if (region === undefined) return { pieces: [] }
-    const rest = this.port.difference(patch, region)
+    const rest = this.less(patch, region)
     if (rest.isErr()) {
       this.sure = false
       return { pieces: [] }
@@ -454,7 +457,7 @@ export class FlatPatches {
         Math.max(p[0], q[0]),
         Math.max(p[1], q[1]),
       )
-      const rest = this.port.difference(left, strip)
+      const rest = this.less(left, strip)
       if (rest.isErr()) {
         this.sure = false
         return { pieces: [] }
@@ -475,6 +478,8 @@ const IDENTITY: SpotFrame = { toWcs: (p) => p, fromWcs: (p) => p }
 
 /** Distances closer than this (mm) tie: the offsets' arcs and lines are not exact. */
 const TIE = 1e-3
+/** Slack (mm) on a distance derived from a neighbour's: float noise never makes it the answer. */
+const REACH_SLACK = 1e-6
 /** Coarse lattice size per axis before refinement. */
 const COARSE = 40
 /** Coarse points refined at most. */
@@ -490,13 +495,14 @@ const INDEX_MIN_LOOPS = 32
  * grid over `bounds` (by their boxes, grown by a margin): containment reads the loops of p's
  * bucket only, the distance the buckets ring by ring until the next ring lies farther than the
  * best distance. Same answers as the plain scan, linear in the loops near p instead of all of
- * them (patterns P1: ≈ 2 000 holes took 1.8 s per touch-off spot).
+ * them (patterns P1: ≈ 2 000 holes took 1.8 s per touch-off spot). `within`: the distance is known
+ * to be no more than this, so no loop farther away is measured (DF1463).
  */
 export function spotIndex(
   port: Region2dPort,
   region: Region,
   bounds: Bounds2,
-): (p: Vec2) => number {
+): (p: Vec2, within?: number) => number {
   const loops = regionLoops(region)
   const w = Math.max(bounds.max[0] - bounds.min[0], EPSILON)
   const h = Math.max(bounds.max[1] - bounds.min[1], EPSILON)
@@ -529,28 +535,33 @@ export function spotIndex(
     })
     for (const hole of piece.holes) spread(hole, (b) => local.get(b)?.holes.push(hole))
   }
-  return (p) => {
+  // the query that saw a loop last: a loop of several buckets is measured once per query
+  const seenBy = new Uint32Array(loops.length)
+  let query = 0
+  return (p, within = Infinity) => {
     const bi = Math.floor((p[0] - bounds.min[0]) / cell)
     const bj = Math.floor((p[1] - bounds.min[1]) / cell)
     if (bi < 0 || bj < 0 || bi >= nx || bj >= ny) return port.contains(region, p) ? 0 : -1
     if (!port.contains({ pieces: pieceSets[bucket(bi, bj)]! }, p)) return -1
-    const seen = new Set<number>()
-    let best = Infinity
+    query++
+    const [x, y] = [p[0] - bounds.min[0] - bi * cell, p[1] - bounds.min[1] - bj * cell]
+    const toEdge = Math.max(0, Math.min(x, cell - x, y, cell - y) - INDEX_MARGIN)
+    let best = within
     for (let r = 0; r <= Math.max(nx, ny); r++) {
-      const near: Loop[] = []
-      for (let i = bi - r; i <= bi + r; i++)
-        for (let j = bj - r; j <= bj + r; j++) {
-          if (Math.max(Math.abs(i - bi), Math.abs(j - bj)) !== r) continue
-          if (i < 0 || j < 0 || i >= nx || j >= ny) continue
-          for (const k of loopIds[bucket(i, j)]!)
-            if (!seen.has(k)) {
-              seen.add(k)
-              near.push(loops[k]!)
-            }
+      for (let i = Math.max(0, bi - r); i <= Math.min(nx - 1, bi + r); i++) {
+        // the ring only: whole columns at its two sides, two cells of the others
+        const stride = Math.abs(i - bi) === r ? 1 : 2 * r
+        for (let j = bj - r; j <= bj + r; j += stride) {
+          if (j < 0 || j >= ny) continue
+          for (const k of loopIds[bucket(i, j)]!) {
+            if (seenBy[k] === query) continue
+            seenBy[k] = query
+            best = distanceWithin(loops[k]!, p, best)
+          }
         }
-      if (near.length > 0) best = Math.min(best, port.distance(near, p)?.distance ?? Infinity)
-      // a loop not seen yet lies outside these rings: at least r cells from p
-      if (best <= r * cell) break
+      }
+      // a loop not seen yet lies outside these rings: r cells and the way to p's own cell's edge
+      if (best <= r * cell + toEdge) break
     }
     return Number.isFinite(best) ? best : -1
   }
@@ -620,16 +631,17 @@ export function spotInArea(
   const nx = k1[0] - k0[0] + 1
   const ny = k1[1] - k0[1] + 1
   if (nx <= 0 || ny <= 0) return undefined
-  const memo = new Map<string, number>()
+  const memo = new Map<number, number>()
   const index = loops.length > INDEX_MIN_LOOPS ? spotIndex(port, eroded, b) : undefined
-  const score = (i: number, j: number): number => {
-    const key = `${i},${j}`
+  // `within`: a distance the point's own is known not to exceed (from a neighbour's)
+  const score = (i: number, j: number, within = Infinity): number => {
+    const key = (i - k0[0]) * ny + (j - k0[1])
     const known = memo.get(key)
     if (known !== undefined) return known
     const p = frame.fromWcs([i * grid, j * grid])
     let v = -1
-    if (index !== undefined) v = index(p)
-    else if (port.contains(eroded, p)) v = port.distance(loops, p)?.distance ?? -1
+    if (index !== undefined) v = index(p, within)
+    else if (port.contains(eroded, p)) v = loops.reduce((d, l) => distanceWithin(l, p, d), within)
     memo.set(key, v)
     return v
   }
@@ -645,13 +657,22 @@ export function spotInArea(
     if (Math.abs(m) > 1e-9) return m < 0
     return Math.hypot(a.i, a.j) < Math.hypot(c.i, c.j)
   }
+  // how many grid points after one of distance `v` (< 0: outside) cannot come within a tie of the
+  // best either: each step adds a grid width at most
+  const tooLow = (v: number, best: Best | undefined): number =>
+    best === undefined
+      ? 0
+      : Math.max(0, Math.ceil((best.v - TIE - REACH_SLACK - Math.max(v, 0)) / grid) - 1)
   const step = Math.max(1, Math.ceil(Math.max(nx, ny) / COARSE))
   const seeds: Best[] = []
-  for (let i = k0[0]; i <= k1[0]; i += step)
+  for (let i = k0[0]; i <= k1[0]; i += step) {
+    let before = -1
     for (let j = k0[1]; j <= k1[1]; j += step) {
-      const v = score(i, j)
+      const v = score(i, j, before < 0 ? Infinity : before + step * grid + REACH_SLACK)
       if (v >= 0) seeds.push({ i, j, v })
+      before = v
     }
+  }
   let best: Best | undefined
   if (seeds.length === 0) {
     if (step === 1 || nx * ny > MAX_SCAN) return undefined
@@ -659,6 +680,7 @@ export function spotInArea(
       for (let j = k0[1]; j <= k1[1]; j++) {
         const c = { i, j, v: score(i, j) }
         if (c.v >= 0 && better(c, best)) best = c
+        j += tooLow(c.v, best)
       }
   } else {
     seeds.sort((a, c) => (better(a, c) ? -1 : better(c, a) ? 1 : 0))
@@ -671,11 +693,17 @@ export function spotInArea(
       for (let i = s.i - step; i <= s.i + step; i++)
         for (let j = s.j - step; j <= s.j + step; j++) {
           if (i < k0[0] || i > k1[0] || j < k0[1] || j > k1[1]) continue
-          const c = { i, j, v: score(i, j) }
+          // at most the seed's distance and the way from it: a point that cannot come within a tie
+          // of the best is not measured (DF1463: most of the search on a sheet of parts)
+          const most = s.v + Math.hypot(i - s.i, j - s.j) * grid + REACH_SLACK
+          if (most < best!.v - TIE) continue
+          const c = { i, j, v: score(i, j, most) }
           if (c.v >= 0 && better(c, best)) best = c
+          j += tooLow(c.v, best)
         }
     }
   }
+
   if (best === undefined) return undefined
   return { at: [best.i * grid + 0, best.j * grid + 0], radius: best.v + clearance }
 }

@@ -20,17 +20,15 @@ import { asideCache, type ToolpathCache } from '../toolpath/cache'
 import { cacheOf, ensureToolpath, planUpstream } from '../toolpath/generate'
 import type { PlanWarning } from './checks'
 import { operationUpdate, warningList } from './commands'
-import { cutIds } from './cut'
-import { searchCut, type CutChoice, type CutMeasure, type CutSpace } from './cut-search'
-import { evaluateOperation } from './evaluate'
+import { searchCut, type CutChoice, type CutMeasure } from './cut-search'
 import { findingCause } from './finding-key'
 import { planOperationInputs } from './inputs'
 import { checkOnLane } from './lane-check'
 import { awaitMachinedDoc } from './left-out'
-import { targetOf } from './passes/persisted'
-import { decorPlanOperationId, machiningDTO } from './passes/roughing'
+import { optimizeSpace, type OptimizeRefusal } from './optimize-space'
+import { decorPlanOperationId } from './passes/roughing'
 import { loadPlan } from './plan'
-import { PlanIdSchema, PlanRecordIdSchema, type PassDTO, type PlanDTO } from './plan.dto'
+import { PlanIdSchema, PlanRecordIdSchema, type PlanDTO } from './plan.dto'
 
 /** Trials without a number asked for, and at most. */
 export const OPTIMIZE_TRIALS = 24
@@ -56,7 +54,7 @@ const ApplySchema = z.object({
 })
 type Apply = z.output<typeof ApplySchema>
 
-const ResultSchema = z.object({
+export const OptimizeResultSchema = z.object({
   planOperationId: z.string(),
   before: z
     .number()
@@ -76,67 +74,21 @@ const ResultSchema = z.object({
     'Arguments for plan.operation.update (one undo step); null when nothing is 1 % quicker',
   ),
 })
-type Result = z.output<typeof ResultSchema>
+export type OptimizeResult = z.output<typeof OptimizeResultSchema>
 
-const refusal = (rule: string, message: string) =>
+const REFUSALS: Readonly<Record<OptimizeRefusal, string>> = {
+  unknownPlanOperation: 'no such plan operation; plan_operation_list lists them',
+  optimizeKind: 'only a pocket can be optimized',
+  optimizeCut: 'the operation is marked as already cut',
+  optimizePass: 'the pocket has no clearing pass of its own',
+  optimizeShared: 'its clearing pass cuts other operations too: separate it first',
+  optimizeTool: 'choose a tool first',
+}
+const refusal = (rule: OptimizeRefusal, message: string) =>
   fail('input.malformed', `plan.operation.optimize: ${message}`, {
     issues: [{ path: ['planOperationId'], rule, message }],
     where: 'plan.operation.optimize',
   })
-
-/** What the search may move on the operation, or why it cannot. */
-function spaceOf(
-  doc: ProjectDoc,
-  planId: string,
-  opId: string,
-): AppResult<{ readonly space: CutSpace; readonly pass: PassDTO }> {
-  const loaded = loadPlan(doc, planId, 'plan.operation.optimize')
-  if (loaded.isErr()) return loaded
-  const plan = loaded.unwrap()
-  const op = plan.operations.find((o) => o.id === opId)
-  if (op === undefined)
-    return refusal('unknownPlanOperation', 'no such plan operation; plan_operation_list lists them')
-  const e = evaluateOperation(plan, op)
-  const s = e.strategy
-  if (s.kind !== 'pocket' || !e.ops.every((o) => o.kind === 'pocket'))
-    return refusal('optimizeKind', 'only a pocket can be optimized')
-  if (cutIds(machiningDTO(plan.dto)).has(opId))
-    return refusal('optimizeCut', 'the operation is marked as already cut')
-  const passes = plan.dto.setups
-    .flatMap((x) => x.passes)
-    .filter((p) => p.type === 'clear' && p.enabled && targetOf(p, opId) !== undefined)
-  const pass = passes[0]
-  if (pass === undefined || passes.length > 1)
-    return refusal('optimizePass', 'the pocket has no clearing pass of its own')
-  if (pass.targets.length > 1)
-    return refusal(
-      'optimizeShared',
-      'its clearing pass cuts other operations too: separate it first',
-    )
-  if (e.tool.isNone() || e.feeds.isNone()) return refusal('optimizeTool', 'choose a tool first')
-  const entered = pass.feeds?.overrides ?? {}
-  const params = { ...pass.params, ...targetOf(pass, opId)?.overrides }
-  // a preset's pair is its own (OQ1): only the entry is left to try
-  const free = e.feeds.unwrap().auto === 'on' && entered.feedRate === undefined
-  return Ok({
-    pass,
-    space: {
-      diameter: e.tool.unwrap().diameter.canonical,
-      clearing: s.clearing ?? 'offset',
-      otherClearing:
-        free &&
-        params.clearing === undefined &&
-        entered.stepover === undefined &&
-        entered.stepdown === undefined,
-      entry: params.entry === undefined,
-      stepover: free && entered.stepover === undefined,
-      stepdown:
-        free &&
-        entered.stepdown === undefined &&
-        e.ops.some((o) => 'slope' in o && o.slope !== undefined),
-    },
-  })
-}
 
 /** The update that sets `c` on the operation's clearing pass. */
 const applyOf = (planId: string, planOperationId: string, passId: string, c: CutChoice): Apply => {
@@ -164,6 +116,12 @@ const applyOf = (planId: string, planOperationId: string, passId: string, c: Cut
 /** Findings a trial must not add: errors, warnings, and what stays uncut. */
 const counts = (w: Pick<PlanWarning, 'severity' | 'code'>): boolean =>
   w.severity !== 'info' || w.code === 'plan.restMaterial'
+
+/** "2 min 31 s", as the app writes a time under an hour. */
+const durationText = (seconds: number): string => {
+  const s = Math.round(seconds)
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 === 0 ? '' : ` ${s % 60} s`}`
+}
 
 /** The trial copies of one plan: made, generated, timed and checked. */
 class Trials {
@@ -314,7 +272,7 @@ export const operationOptimize = defineCommand({
       .optional()
       .describe(`Toolpaths to try at most; default ${OPTIMIZE_TRIALS}`),
   }),
-  result: ResultSchema,
+  result: OptimizeResultSchema,
   async run(stored, args, ctx) {
     const where = 'plan.operation.optimize'
     const { planId, planOperationId } = args
@@ -340,9 +298,11 @@ export const operationOptimize = defineCommand({
     })
     const machined = await awaitMachinedDoc(stored, planId, ctx.services, ctx.signal)
     if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
-    const found = spaceOf(machined.unwrap(), planId, planOperationId)
-    if (found.isErr()) return found
-    const { space, pass } = found.unwrap()
+    const loaded = loadPlan(machined.unwrap(), planId, where)
+    if (loaded.isErr()) return loaded
+    const found = optimizeSpace(loaded.unwrap(), planOperationId)
+    if (typeof found === 'string') return refusal(found, REFUSALS[found])
+    const { space, pass } = found
 
     const trials = new Trials(
       machined.unwrap(),
@@ -363,7 +323,11 @@ export const operationOptimize = defineCommand({
 
     let used = 0
     let refused = 0
-    const result = (state: Result['state'], seconds: number, choice: CutChoice): Result => {
+    const result = (
+      state: OptimizeResult['state'],
+      seconds: number,
+      choice: CutChoice,
+    ): OptimizeResult => {
       const gains = state !== 'edited' && seconds < now.seconds * (1 - LEAST_GAIN)
       return {
         planOperationId,
@@ -389,7 +353,7 @@ export const operationOptimize = defineCommand({
         ctx.progress({
           done: used,
           total,
-          label: `Best so far ${Math.round(so.measure.seconds)} s of ${Math.round(now.seconds)} s`,
+          label: `Best so far ${durationText(so.measure.seconds)} of ${durationText(now.seconds)}`,
         })
         // a paused job parks here
         const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
