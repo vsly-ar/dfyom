@@ -419,6 +419,12 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1442](backlog/app.md#df1442) · S3 · App · open · The tools/list budget has 23 characters left
 
+- [DF1489](backlog/app.md#df1489) · S3 · App · later · The save history cannot be opened or restored in the app
+
+- [DF1490](backlog/app.md#df1490) · S3 · App · open · Settings a version does not know are dropped at its next write
+
+- [DF1491](backlog/app.md#df1491) · S3 · App · later · `dfyom tools | head` ends with a stack trace
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer

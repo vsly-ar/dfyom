@@ -61,7 +61,7 @@ If this stage drags on, DFYSM is frozen without its rest.
 
 ## Stage 3 · Freeze DFYSM
 
-1. Prepare on main: newer files are refused with a clear text and never offered for discarding (EX2); two apps cannot overwrite each other's saves (EX4); the data folder of CLI and agents follows the app's name too (EX6); one bad setting does not reset all (EX5); unreadable run records are kept (EX12).
+1. Prepare on main: newer files are refused with a clear text and never offered for discarding (EX2); two apps cannot overwrite each other's saves (EX4); the data folder of CLI and agents follows the app's name too (EX6); one bad setting does not reset all (EX5); unreadable run records are kept (EX12). Done 2026-12-26 (merged; not released), except for a file of the same version with content this one does not know: only version 2 (stage 4) can mark it as newer, until then it gets the reset question (decided 2026-12-26).
 2. Branch `DFYSM`: own app name, install folder, menu entry and icon colour, own data folder starting from a copy of the present one, own agent connection. `.dfyom` files stay with the main app; DFYSM opens them from its own menu.
 3. The developer opens real projects, simulates, and does an air pass or a cut.
 
