@@ -585,7 +585,12 @@ describe('operation inspector for shapes', () => {
     const file = within(options).getByText('enclosure-sections.svg')
     expect(file).not.toHaveAttribute('title')
     // the path behind the name: its own Tab stop (TruncatedText with `full`, HL7)
-    act(() => file.focus())
+    // the dialog opens with the focus on it, which shows no tip (DF1542); Tab and back does
+    await waitFor(() => expect(file).toHaveFocus())
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await user.tab()
+    await user.tab({ shift: true })
+    expect(file).toHaveFocus()
     expect(await screen.findByRole('tooltip', { name: SVG })).toBeInTheDocument()
     act(() => file.blur())
     await expectNoAxeViolations(options)
