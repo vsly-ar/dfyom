@@ -78,7 +78,7 @@ Files break here, once.
 5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason.
 6. If time is left, in this order: one word for chamfer (F4), one way to name a face (G3, G4), shorter replies (G7, AI14), other names (F3, F5, F6, G5), DF693, formulas for clone count and scale (E4, FT6, UXD-04).
 
-7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box, by proposal (DF1532).
+7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box (DF1532), by [proposal](proposal-stock-shapes.md).
 
 **Done when:** programs of the fixed set of projects equal DFYSM's, or each difference has a named reason.
 
