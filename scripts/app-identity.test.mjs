@@ -48,7 +48,7 @@ describe('the present app keeps its names and paths', () => {
 
   it('Linux menu entry, icon and file type', () => {
     expect(linuxDesktopFiles('/h/.local/opt/dfyom/dfyom')).toEqual({
-      icon: 'icons/dfyom.png',
+      icon: 'icons/hicolor/512x512/apps/dfyom.png',
       mime: {
         path: 'mime/packages/dfyom.xml',
         content: `<?xml version="1.0" encoding="UTF-8"?>
@@ -90,7 +90,7 @@ it('another identity installs beside it, with no path in common', () => {
   }
   const files = linuxDesktopFiles('/h/.local/opt/other/other', OTHER)
   expect([files.icon, files.mime.path, files.entry.path]).toEqual([
-    'icons/other.png',
+    'icons/hicolor/512x512/apps/other.png',
     'mime/packages/other.xml',
     'applications/other.desktop',
   ])

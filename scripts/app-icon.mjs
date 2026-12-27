@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* global document */
 // Builds the app icon (B21 concept C "Routed D", approved in L3, D33) into electron-builder's
-// `buildResources` slot: build/icon.png (1024 px), build/icon.icns (macOS) and build/icon.ico
-// (Windows). 16 and 32 px images use the simplified drawing (the D alone, B21-2 a); larger ones
+// `buildResources` slot: build/icon.png (1024 px), build/icon-512.png (the Linux menu),
+// build/icon.icns (macOS) and build/icon.ico (Windows). 16 and 32 px images use the simplified drawing (the D alone, B21-2 a); larger ones
 // the full drawing. Renders with Playwright's headless Chromium (no window), packs the .icns with
 // macOS `iconutil` and writes the .ico itself (PNG entries). Run `npm run icon` after changing a
 // source SVG and commit build/icon.*; the outputs are deterministic for a given Chromium.
@@ -83,6 +83,7 @@ await browser.close()
 
 mkdirSync(OUT, { recursive: true })
 writeFileSync(join(OUT, 'icon.png'), pngs.get(1024))
+writeFileSync(join(OUT, 'icon-512.png'), pngs.get(512))
 writeFileSync(join(OUT, 'icon.ico'), ico(ICO_SIZES.map((px) => [px, pngs.get(px)])))
 if (process.platform === 'darwin') {
   const tmp = mkdtempSync(join(tmpdir(), 'dfyom-icon-'))
@@ -95,5 +96,5 @@ if (process.platform === 'darwin') {
   console.warn('app-icon: build/icon.icns needs macOS iconutil; left unchanged')
 }
 console.log(
-  `app-icon: icon.png, icon.ico${process.platform === 'darwin' ? ', icon.icns' : ''} in ${OUT}`,
+  `app-icon: icon.png, icon-512.png, icon.ico${process.platform === 'darwin' ? ', icon.icns' : ''} in ${OUT}`,
 )
