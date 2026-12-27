@@ -562,6 +562,8 @@ Only names and summaries are searched and every word must match, so 19 of 54 pla
 Direction: search arguments, values and help aliases too, fall back to any word, and return the nearest names. Keep a test list of shop words.
 Code: `src/core/agent/api.ts:383-396`. Source: 13.
 
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#search)): of 137 queries written beforehand 31 had their function in the first five, now 136.
+
 ### AI4 · Clients may cut the primer after its first quarter
 
 sev 5 · gate: alpha · effort M · breaks no · tracked no · checked no (never seen in a client)

@@ -39,7 +39,7 @@ export const ApiSearchArgs = z.object({
   query: z
     .string()
     .optional()
-    .describe('Words to find in function names and summaries (all must match)'),
+    .describe('Ordinary words: what you want to do, or the thing (best match first)'),
   names: z.array(z.string()).optional().describe('Exact names, e.g. design.pocket.add'),
   detail: z
     .enum(['names', 'summaries', 'types'])

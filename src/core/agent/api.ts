@@ -8,6 +8,8 @@
  * every tool name is a function, so parity with the tool list is structural.
  */
 import { DETAIL_DEFAULT } from './shape'
+import { functionSearch, SEARCH_TYPES_BUDGET_CHARS, type SearchHits } from './api-search'
+import { nearestFunctions, unknownName } from './nearest'
 import type { AgentTool, JsonObject } from './tools'
 
 export type ApiDetail = 'names' | 'summaries' | 'types'
@@ -44,17 +46,18 @@ export interface ApiSearchResult {
   readonly more: boolean
   /** Names asked for that are no API function. */
   readonly unknown?: readonly string[]
-  /** `detail: "types"` over the cap: how many matches came without types, and what to do. */
+  /** Words of the query that no function has. */
+  readonly unmatched?: readonly string[]
+  /**
+   * What to do next: nothing or not everything matched, or (`detail: "types"` over the cap) how
+   * many matches came without types.
+   */
   readonly note?: string
 }
 
 /** Most functions one `api_search` query returns. */
 export const MAX_SEARCH_RESULTS = 40
-/**
- * Most `.d.ts` chars one `api_search` returns (`detail: "types"`): types are added in match order
- * while they fit (the first always), the rest come as summaries with a `note` (C7 M2).
- */
-export const SEARCH_TYPES_BUDGET_CHARS = 12_000
+export { SEARCH_TYPES_BUDGET_CHARS }
 
 /** The API of one instance (built once from its tools). */
 export interface AgentApi {
@@ -346,11 +349,14 @@ function tree(names: readonly string[]): Tree {
   return root
 }
 
-function words(s: string): string[] {
-  return s
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 0)
+/** What a query without a full match says, so that nobody takes a near match for the answer. */
+function matchNote(hits: SearchHits): string[] {
+  if (hits.found.length === 0)
+    return [
+      'no function has these words: try a plainer one or the thing it is about (pocket, hole, edge, tool, clamp, plan); a search without query lists every name',
+    ]
+  if (hits.complete) return []
+  return ['no function has every word of the query: these are the nearest, not a sure answer']
 }
 
 /** The API of `tools` (every agent tool; the code tools are not among them). */
@@ -361,6 +367,8 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
   if (types.size !== functions.length) throw new Error('api: two names give one type name')
   const t = tree(functions.map((f) => f.name))
   let index: string | undefined
+  const lookup = functionSearch(tools)
+  const names = functions.map((f) => f.name)
   return {
     functions,
     byName: (name) => byName.get(name),
@@ -377,24 +385,13 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
       const detail = args.detail ?? (asked !== undefined ? 'types' : 'names')
       let found: ApiFunction[]
       let unknown: string[] = []
+      let hits: SearchHits | undefined
       if (asked !== undefined) {
         found = asked.map((n) => byName.get(n)).filter((f): f is ApiFunction => f !== undefined)
         unknown = asked.filter((n) => !byName.has(n))
       } else if (query.length > 0) {
-        const terms = words(query)
-        const scored = functions
-          .map((f, i) => {
-            const name = words(f.name.replaceAll(/([a-z])([A-Z])/g, '$1 $2'))
-            const summary = words(f.summary)
-            const inName = terms.filter((w) => name.some((n) => n.startsWith(w))).length
-            const all = terms.every(
-              (w) => name.some((n) => n.startsWith(w)) || summary.some((s) => s.startsWith(w)),
-            )
-            return { f, i, inName, all }
-          })
-          .filter((s) => s.all)
-          .sort((a, b) => b.inName - a.inName || a.i - b.i)
-        found = scored.map((s) => s.f)
+        hits = lookup(query)
+        found = hits.found.map((i) => functions[i]!)
       } else found = functions
       const capped =
         asked !== undefined || query.length === 0 ? found : found.slice(0, MAX_SEARCH_RESULTS)
@@ -407,6 +404,15 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
           typed += 1
         }
       const untyped = detail === 'types' ? capped.length - typed : 0
+      const notes = [
+        ...(hits === undefined ? [] : matchNote(hits)),
+        ...unknown.map((name) => unknownName(name, nearestFunctions(name, names))),
+        ...(untyped > 0
+          ? [
+              `types of the first ${typed} only (${SEARCH_TYPES_BUDGET_CHARS} chars per search); ${untyped} more without: narrow your query, or ask for the few you need by names`,
+            ]
+          : []),
+      ]
       return {
         functions: capped.map((f, i) => ({
           name: f.name,
@@ -417,11 +423,8 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
         total: found.length,
         more: capped.length < found.length,
         ...(unknown.length > 0 ? { unknown } : {}),
-        ...(untyped > 0
-          ? {
-              note: `types of the first ${typed} only (${SEARCH_TYPES_BUDGET_CHARS} chars per search); ${untyped} more without: narrow your query, or ask for the few you need by names`,
-            }
-          : {}),
+        ...(hits !== undefined && hits.unmatched.length > 0 ? { unmatched: hits.unmatched } : {}),
+        ...(notes.length > 0 ? { note: notes.join('. ') } : {}),
       }
     },
   }
