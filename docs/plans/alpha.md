@@ -75,7 +75,7 @@ Files break here, once.
 2. Ids are never used twice (C1, DIR2): **built 2026-12-27** ([how](../modes/design.md#ids-are-never-used-twice)). Split lines are measured from the part, lines and pieces have permanent ids, and framed parts are split right (C2, C3, SP1, SP3, SP4, DF1457, DF1458): **built 2026-12-27**, not cut ([how](../modes/split-parts.md#measured-from-the-part)); splits of framed parts from before are kept, said and [remade on request](../modes/split-parts.md#old-splits-of-a-framed-part).
 3. A failed `dfyom exec` does not save (G1, AI7): **built 2026-12-27** (`--save-failed` saves it).
 4. Left-over roughing fields and the old conversion go (D4, DIR11, EX15). Written decisions: clones of outlines stay (B6); pass targets and ids are open for more kinds (C6, C7); a second form of plane may come (E1); bare numbers from agents (G2, AI1).
-5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason.
+5. A table of every feature against every concept (frame, plane, clone, mirror, split, tile, second side, mark, neighbour): each cell is correct in replayed gCode or refused with a reason: **built 2026-12-27**, not cut ([table](../architecture/concept-table.md)).
 6. If time is left, in this order: one word for chamfer (F4), one way to name a face (G3, G4), shorter replies (G7, AI14), other names (F3, F5, F6, G5), DF693, formulas for clone count and scale (E4, FT6, UXD-04).
 
 7. Wishes of 2026-12-27 that change the files: a stock's form (DF1531), notes (DF1533), a stock that is not a box (DF1532), by [proposal](proposal-stock-shapes.md).
