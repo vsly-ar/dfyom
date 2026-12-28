@@ -96,7 +96,7 @@ import {
 import { firstToolOf, namedTool, otherZeroTool } from '../zero-tool'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
-import { carriedFinished, finishedOperations } from '../cut-marks'
+import { carriedFinished, finishedOperations, ofSameProgram } from '../cut-marks'
 import type { OperationCutEdges } from '../../plan/cut-edges'
 import type { LastCutEdges } from '../service'
 import {
@@ -111,9 +111,11 @@ import {
 import { programCopies, runLevels, type ProgramCopy } from '../places'
 import {
   endRecord,
+  firstCutLine,
   inOriginFile,
   liveRecord,
   recordKey,
+  standingRecord,
   startRecord,
   sameWork,
   type OperationRecord,
@@ -350,6 +352,11 @@ interface Job {
    * operations are made (docs/modes/run-operations.md#the-run-record-across-jobs).
    */
   readonly recordKey: string | undefined
+  /** DF1644: the first line that may cut (none: undefined), and that the controller has it. */
+  readonly firstCut: number | undefined
+  cuts?: true
+  /** DF1644: what the last run left, which stands until this job cuts; none for a new piece. */
+  readonly before: LastCut | undefined
   readonly frame: RecordFrame
   record?: OperationRecord
   /** DF226 RO3: the timeline `ops` were made with (zeros when made at the end without rates). */
@@ -357,6 +364,29 @@ interface Job {
   /** The program's line count. */
   readonly lineCount: number
 }
+
+/** DF1644: the last run as the client keeps it, to put back after a run that cut nothing. */
+interface LastCut {
+  readonly lastRun: LastRun | undefined
+  readonly lastAbout: JobAbout | FileJobAbout | undefined
+  readonly lastProgram: RunProgram | undefined
+  readonly record: { recorder: RunRecorder; jobId: string; journaled: boolean } | undefined
+  readonly opRecord: OperationRecord | undefined
+  readonly onDisk: KeptJournal | undefined
+}
+
+/** The run journal on disk and the original program beside it, when known. */
+interface KeptJournal {
+  readonly journal: RunJournal
+  readonly lines?: readonly string[] | undefined
+}
+
+/** What `carriedFinished` compares a plan's job by. */
+const nextOf = (about: JobAbout) => ({
+  planId: about.plan.planId,
+  setupId: about.plan.setupId,
+  ...(about.planHash === undefined ? {} : { planHash: about.planHash }),
+})
 
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
 const TRACE_SLICE = 5000
@@ -575,6 +605,8 @@ export class MachineClient implements MachineService {
    * power loss is not that run's).
    */
   private untracedSince = false
+  /** DF1644: the run journal as last written or found at launch. */
+  private onDisk: KeptJournal | undefined
   /** DF1232: the journal on disk is of a cut that can be resumed (`leftToResume`). */
   private journalKept = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
@@ -1303,20 +1335,32 @@ export class MachineClient implements MachineService {
     const op = section?.planOperationId
     const outcome = r.isOk() ? 'done' : r.unwrapErr().code === 'op.aborted' ? 'stopped' : 'failed'
     // DF135 C2: what the run finished, with what the run it resumed had (cut-state.md#marking)
+    // DF1644: lost before it cut: what the run before finished stands, also of what this one was to
+    // cut again
+    const last = job.cuts === true ? undefined : job.before?.lastRun
+    const stood =
+      last !== undefined && ofSameProgram(last, { ...nextOf(about), real: job.real })
+        ? last
+        : undefined
+    const carried = stood === undefined ? job.carried : (stood.finished ?? [])
     const finished = [
       ...new Set([
-        ...job.carried,
-        ...finishedOperations(about.operations, outcome, op, section?.fromLine),
+        ...carried,
+        ...(stood === undefined
+          ? finishedOperations(about.operations, outcome, op, section?.fromLine)
+          : []),
       ]),
     ]
     // DF1167: with the edges of the operations it took over from the run it resumed
     const cut = new Set(finished)
-    const streamed = new Set(about.operations.map((o) => o.planOperationId))
+    const streamed = new Set(
+      stood === undefined ? about.operations.map((o) => o.planOperationId) : [],
+    )
     this.cutEdges = {
       jobId: job.jobId,
       edges: [
         ...(this.cutEdges?.edges ?? []).filter(
-          (c) => job.carried.includes(c.planOperationId) && !streamed.has(c.planOperationId),
+          (c) => carried.includes(c.planOperationId) && !streamed.has(c.planOperationId),
         ),
         ...(about.cutEdges ?? []).filter((c) => cut.has(c.planOperationId)),
       ],
@@ -1325,13 +1369,17 @@ export class MachineClient implements MachineService {
     const apart =
       section !== undefined &&
       about.operations.filter((o) => o.planOperationId === section.planOperationId).length > 1
-    const passId = apart ? job.passAt(section.fromLine) : undefined
+    // and where it stopped is where the next resume starts
+    const stop = stood?.planOperationId
+    const stoppedIn = stop ?? op
+    const passId =
+      stop !== undefined ? stood?.passId : apart ? job.passAt(section.fromLine) : undefined
     this.lastRun = {
       jobId: job.jobId,
       planId: about.plan.planId,
       setupId: about.plan.setupId,
       outcome,
-      ...(op === undefined ? {} : { planOperationId: op }),
+      ...(stoppedIn === undefined ? {} : { planOperationId: stoppedIn }),
       ...(passId === undefined ? {} : { passId }),
       ...(about.planHash === undefined ? {} : { planHash: about.planHash }),
       ...(about.order === undefined ? {} : { operations: [...about.order] }),
@@ -1412,6 +1460,8 @@ export class MachineClient implements MachineService {
       this.keptSetter = { kept: record.toolSetter.kept, machineKey: record.toolSetter.machineKey }
     // DF226 RO3: the record's statuses and stop lines (the operation it ran: interrupted)
     if (record.operations !== undefined) this.opRecord = record.operations
+    if (record.journal !== undefined)
+      this.onDisk = { journal: record.journal, lines: record.program?.lines }
     // DF1232: a record without a last run is of a run the operator stopped (or that failed)
     this.journalKept = record.lastRun === undefined || leftToResume(record)
     this.notify()
@@ -1430,6 +1480,7 @@ export class MachineClient implements MachineService {
       this.lastRun = rest
     }
     this.opts.journal?.discard?.()
+    this.onDisk = undefined
     this.journalKept = false
     this.notify()
   }
@@ -1476,6 +1527,7 @@ export class MachineClient implements MachineService {
 
   private saveJournal(journal: RunJournal): void {
     this.journalKept = leftToResume({ journal })
+    this.onDisk = { ...this.onDisk, journal }
     this.opts.journal?.save(journal)
   }
 
@@ -1551,7 +1603,51 @@ export class MachineClient implements MachineService {
       job.record = { ...job.record, workZero: h.workZero }
     const record = liveRecord(job.record, this.recordJob(job, timeline), job.executing?.line)
     this.opRecord = record
-    this.journal(this.recorder(job.jobId)?.setOperationRecord(record) === true)
+    // DF1644: a crash before it cuts leaves the record before it
+    const kept = this.standing(job) ?? record
+    this.journal(this.recorder(job.jobId)?.setOperationRecord(kept) === true)
+  }
+
+  /** DF1644: the operation record that stands while `job` has cut nothing (`standingRecord`). */
+  private standing(job: Job): OperationRecord | undefined {
+    if (job.cuts === true || job.before === undefined) return undefined
+    return standingRecord(
+      job.before.opRecord,
+      { jobId: job.jobId, key: job.recordKey, real: job.serial },
+      job.before.lastRun?.interruption?.reason === 'machinePowerLost',
+    )
+  }
+
+  /** DF1644: whether the controller has got a line of the job that may cut. */
+  private followCuts(job: Job, sent = 0): void {
+    if (job.firstCut !== undefined && Math.max(sent, job.done) >= job.firstCut) job.cuts = true
+  }
+
+  /**
+   * DF1644: a run that ended before it cut leaves the last run as it was, in memory and on disk.
+   * Doc: docs/modes/run-operations.md#a-run-that-cut-nothing-df1644
+   */
+  private putBack(job: Job, before: LastCut): void {
+    this.lastRun = before.lastRun
+    this.lastAbout = before.lastAbout
+    this.lastProgram = before.lastProgram
+    this.opRecord = before.opRecord
+    const journaled = this.record?.jobId === job.jobId && this.record.journaled
+    this.record = before.record
+    // a power loss from now on is not the last run's
+    this.untracedSince = true
+    const setter = this.keptSetter
+    if (setter !== undefined && before.record?.recorder.machineKey === setter.machineKey)
+      before.record.recorder.setToolSetter(setter.kept)
+    const { onDisk } = before
+    // nothing was there: this run's own journal stays, with the record before it
+    if (!journaled || onDisk === undefined) return
+    // the program first: the journal's hash must find it
+    if (onDisk.lines !== undefined) this.opts.journal?.saveProgram?.(onDisk.lines)
+    this.onDisk = onDisk
+    const { toolSetter: _old, ...journal } = onDisk.journal
+    const kept = setter?.machineKey === journal.machine.machineKey ? setter.kept : undefined
+    this.saveJournal(kept === undefined ? journal : { ...journal, toolSetter: { ...kept } })
   }
 
   private recordJob(job: Job, timeline: Float64Array) {
@@ -1581,7 +1677,7 @@ export class MachineClient implements MachineService {
       : outcome === 'stopped'
         ? 'user'
         : 'failure'
-    const record = {
+    const record = this.standing(job) ?? {
       ...endRecord(job.record, this.recordJob(job, timeline), {
         outcome,
         by,
@@ -2268,8 +2364,23 @@ export class MachineClient implements MachineService {
         }
         // the record's final state first: an interrupted run's lastRun carries it (RC5)
         this.recordEnd(jobId, r)
+        this.followCuts(job)
+        // one that ran to its end is the last run, whatever it held
+        if (r.isOk()) job.cuts = true
         // DF226 RO3: the operation it was in stops with its line (after the end: interrupted?)
         this.endOperations(job, r)
+        // DF1644: stopped (or failed) before it cut; an interruption keeps its own last run, with
+        // where the recovery goes on
+        if (
+          r.isErr() &&
+          job.cuts !== true &&
+          job.before?.opRecord !== undefined &&
+          this.recorder(jobId)?.state !== 'interrupted'
+        ) {
+          this.putBack(job, job.before)
+          resolveEnd(r)
+          return
+        }
         this.ended(job, r)
         resolveEnd(r)
       },
@@ -2287,19 +2398,15 @@ export class MachineClient implements MachineService {
       small,
       carried:
         about !== undefined && 'operations' in about && !newPiece
-          ? carriedFinished(
-              this.lastRun,
-              {
-                planId: about.plan.planId,
-                setupId: about.plan.setupId,
-                ...(about.planHash === undefined ? {} : { planHash: about.planHash }),
-                real,
-              },
-              about.operations,
-            )
+          ? carriedFinished(this.lastRun, { ...nextOf(about), real }, about.operations)
           : [],
       ...this.jobOperations(program, about),
       recordKey: untraced ? undefined : recordKey(about),
+      firstCut: firstCutLine(program.lines),
+      before:
+        untraced || about === undefined || newPiece
+          ? undefined
+          : { ...before, record: this.record, opRecord: this.opRecord, onDisk: this.onDisk },
       frame: frameOf(about),
       lineCount: program.lines.length,
       passAt: (line) => {
@@ -2429,7 +2536,9 @@ export class MachineClient implements MachineService {
       this.record.journaled = true
       this.opts.keepAwake?.(true)
       // RC6: the original program first, so the start's journal finds it after a crash
-      this.opts.journal?.saveProgram?.(about?.origin?.resumed?.lines ?? program.lines)
+      const original = about?.origin?.resumed?.lines ?? program.lines
+      this.opts.journal?.saveProgram?.(original)
+      this.onDisk = { journal: this.record.recorder.snapshot(), lines: original }
       this.journal(true)
     }
     return Ok({ ended })
@@ -2737,6 +2846,7 @@ export class MachineClient implements MachineService {
           this.estimate(this.job, m.status)
           this.clockStreaming(this.job, m.status)
           const rec = this.recorder(this.job.jobId)
+          if (m.status.job?.jobId === this.job.jobId) this.followCuts(this.job, m.status.job.sent)
           if (rec !== undefined && m.status.job?.jobId === this.job.jobId)
             this.journal(rec.status(m.status, this.job.executing?.line, this.now()))
           this.updateRecord(this.job)

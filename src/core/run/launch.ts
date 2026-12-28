@@ -32,6 +32,8 @@ export interface LaunchInput {
 }
 
 export interface LaunchRecord {
+  /** DF1644: the journal it was read from, put back when the next run ends before it cuts. */
+  readonly journal?: RunJournal | undefined
   /** The last run's record; with `interruption.launch` when it was interrupted. */
   readonly lastRun?: LastRun | undefined
   /** The original program for the gCode panel (the kept copy); absent without it. */
@@ -65,6 +67,11 @@ export function originalProgramHash(j: RunJournal): string | undefined {
  * setup; a file's or a bare program's `done` run is nothing to come back to.
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
+  const r = recordOf(input)
+  return r === undefined ? undefined : { ...r, journal: input.journal }
+}
+
+function recordOf(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
   if (j.state === 'done') return withToolSetter(withOperations(completedRecord(j), j), j)
   if (j.state === 'stopped' || j.state === 'failed') {
@@ -195,7 +202,8 @@ function endedRecord(input: LaunchInput, outcome: 'stopped' | 'failed'): LaunchR
   const j = input.journal
   const plan = j.job.plan
   if (plan === undefined) return undefined
-  const entries = j.operations?.operations ?? []
+  // DF1644: a run that cut nothing may keep the record of another program: not what this one did
+  const entries = j.operations?.jobId === j.job.jobId ? j.operations.operations : []
   const at = entries.findLast(
     (e) => e.jobId === j.job.jobId && (e.status === 'stopped' || e.status === 'completedStopped'),
   )

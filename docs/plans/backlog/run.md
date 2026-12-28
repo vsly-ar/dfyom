@@ -120,10 +120,6 @@ DF1595 shades the edges of a shallow cut in the normal simulated stock. The coar
 
 Compare now checks both since DF1608. Seen 2026-12-28.
 
-### DF1644
-
-A resume that is stopped at its first tool wait puts the operations of the run before back to "pending" and loses its stop line, so the next Resume cannot start there. Cause: `startRecord` in `src/core/run/operation-record.ts`; older than the walk fixes. Seen in the app (follow-up of DF1629).
-
 ### DF1645
 
 The tool-change window covers the place of contact in the view (left open from DF1634).

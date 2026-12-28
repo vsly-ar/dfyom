@@ -19,7 +19,7 @@ DFYOM knows which lines the controller acknowledged and which it was executing (
 
 ## How it resumes
 
-Run replays the program's state up to the start line (units, spindle, feed) without moving, rises to the [[safe-height|safe height]], moves over the start point, starts the spindle and plunges back. **Start at** in the pre-flight picks an earlier line or an operation's start; Run moves a line inside a pass back to a [[resume-point|resume point]]. A stopped operation remembers its [[stop-line|stop line]].
+Run replays the program's state up to the start line (units, spindle, feed) without moving, rises to the [[safe-height|safe height]], moves over the start point, starts the spindle and plunges back. **Start at** in the pre-flight picks an earlier line or an operation's start; Run moves a line inside a pass back to a [[resume-point|resume point]]. A stopped operation remembers its [[stop-line|stop line]], also when a resume is stopped again before it cuts.
 
 Each start in the list names its pass, its operation and, in a Clones, the copy it is in: **Pocket 1 × 48 · Walls · copy 12/48 · line 1234**.
 
