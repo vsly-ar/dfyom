@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
 import { buildApi } from './api'
-import { CHECK, TOP, TUNE, type SearchCase } from './api-search.fixture'
+import { CHECK, FIRST, TOP, TUNE, type SearchCase } from './api-search.fixture'
 import { SEARCH_WORDS } from './search-words'
 import { SESSION_TOOLS } from './session'
 import { buildAgentTools } from './tools'
@@ -30,6 +30,11 @@ describe('api_search finds functions by ordinary words', () => {
     expect(missed(TUNE)).toEqual([])
   })
 
+  it('the function that does it comes first, before those about it (DF1565)', () => {
+    for (const [query, name] of FIRST)
+      expect(api.search({ query }).functions[0]!.name, query).toBe(name)
+  })
+
   it('so do at least 95 % of the queries kept aside', () => {
     const m = missed(CHECK)
     expect(m.length, m.join(', ')).toBeLessThanOrEqual(Math.floor(CHECK.length * 0.05))
@@ -37,7 +42,7 @@ describe('api_search finds functions by ordinary words', () => {
 
   it('the fixture and the synonyms name functions that exist', () => {
     const names = tools.map((t) => t.name)
-    for (const [query, ...anyOf] of [...TUNE, ...CHECK])
+    for (const [query, ...anyOf] of [...FIRST, ...TUNE, ...CHECK])
       for (const n of anyOf) expect(names, query).toContain(n)
     for (const key of Object.keys(SEARCH_WORDS))
       expect(

@@ -85,14 +85,14 @@ export const SEARCH_WORDS: Readonly<Record<string, string>> = {
     'feed feeds rate rpm spindle speed chipload chip load stepdown depth per pass surface sfm calculator material aluminium aluminum wood plywood mdf acrylic plastic brass steel',
   'plan.tool.suggest': 'best cutter bit which choose recommended job suitable',
   'plan.tool.assign': 'change cutter bit swap select choose end mill different',
-  'plan.setup.': 'flip side second op fixture orientation',
+  'plan.setup.': 'flip side second op orientation',
   'plan.setup.update':
-    'origin datum work coordinate system wcs zero offset flip turn over second side safe height clearance retract fixture orientation tiling tile rotate',
+    'origin datum work coordinate system wcs zero offset flip turn over second side safe height clearance retract orientation tiling tile rotate',
   'plan.setup.split': 'second side flip turn over two sided double workpiece',
   'plan.alignment.set': 'flip turn over second side two sided double register registration locate',
   'plan.aid.set': 'dowel pin pins registration flip second side two sided double locate marks',
   'plan.workholding.set':
-    'clamp clamps clamping vise vice fixture hold holding down screw tape double sided vacuum collision obstacle spoilboard',
+    'clamp clamps clamping stock workpiece vise vice fixture hold holding down screw tape double sided vacuum collision obstacle spoilboard',
   'plan.toolpath.generate': 'tool path calculate compute generate gcode cam simulate simulation',
   'plan.toolpath.get': 'tool path moves preview time duration length how long take',
   'plan.export':
@@ -112,7 +112,8 @@ export const SEARCH_WORDS: Readonly<Record<string, string>> = {
   'library.machine.get': 'cnc router mill travel work area envelope limits spindle laser size',
   'library.machine.update': 'cnc router travel work area envelope limits spindle laser size bed',
   'library.machine.list': 'cnc router mill available my machines',
-  'library.workholding.': 'clamp vise vice fixture screw tape vacuum hold holding',
+  // the plan clamps a job (plan.workholding.set): shared words here would rank five of these first
+  'library.workholding.': 'device own',
   'library.cuttingPreset.': 'feeds speeds recipe material settings favourite',
   // project, history, jobs
   'project.create': 'new file document start blank',

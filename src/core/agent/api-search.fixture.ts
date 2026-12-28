@@ -11,6 +11,17 @@ export type SearchCase = readonly [query: string, ...anyOf: string[]]
 /** An answer further down than this is not read. */
 export const TOP = 5
 
+/**
+ * Queries whose first answer decides: to clamp a job is the plan's `plan.workholding.set`, not the
+ * library's list of devices (DF1565).
+ */
+export const FIRST: readonly SearchCase[] = [
+  ['fixture', 'plan.workholding.set'],
+  ['clamp the stock', 'plan.workholding.set'],
+  ['hold the workpiece', 'plan.workholding.set'],
+  ['add a clamp to my library', 'library.workholding.add'],
+]
+
 export const TUNE: readonly SearchCase[] = [
   // shapes and features
   ['bevel', 'design.edgeBreak.add', 'design.chamfer.add'],
@@ -135,7 +146,6 @@ export const CHECK: readonly SearchCase[] = [
   ['toolpath', 'plan.toolpath.generate', 'plan.toolpath.get'],
   ['second side', 'plan.setup.update', 'plan.setup.split', 'plan.alignment.set', 'plan.aid.set'],
   ['double sided tape', 'plan.workholding.set', 'library.workholding.add'],
-  ['fixture', 'plan.workholding.set', 'plan.setup.update'],
   ['how long does it take', 'plan.export', 'plan.toolpath.get', 'plan.operation.list'],
   ['errors in the plan', 'plan.warning.list'],
   ['safe height', 'plan.setup.update'],
