@@ -7,7 +7,7 @@ import { laterToolFindings } from '../../../../core/post/later-tools'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RecordEntry } from '../../../../core/run/operation-record'
-import type { ZeroOther } from '../../../../core/run/host/protocol'
+import type { ZeroOther, ZeroTool } from '../../../../core/run/host/protocol'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import { runStoreOf } from './run-store'
@@ -559,6 +559,46 @@ describe('Run mode', () => {
     // on a higher surface: said, not asked
     at({ level: 0, surface: 'the stock top', needed: -3, neededSurface: floor.surface })
     await within(dialog).findByRole('button', { name: 'Z is already right' })
+    await expectNoAxeViolations()
+  })
+
+  // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+  it('a run’s first tool: a Z zero set with another tool names both (DF1628)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = { n: 1, name: 'Drill 6', stickout: 31 }
+    const at = (zeroTool: ZeroTool, more = {}) =>
+      t.machine.push(
+        t.machine.job('toolChange', { toolChange, zUnset: 'start', zeroTool, ...more }),
+      )
+    at({ name: 'Flat 6', stickout: 30 })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 1' })
+    expect(within(dialog).queryByRole('button', { name: 'Z is already right' })).toBeNull()
+    const anyway = within(dialog).getByRole('button', { name: 'Use this Z anyway' })
+    expect(anyway).toHaveAccessibleDescription('Z0 set with Flat 6 · this tool is Drill 6')
+    expect(anyway).not.toHaveAttribute('aria-keyshortcuts')
+    await t.user.click(anyway)
+    const sent = { jobId: 'run-1', toolChange: 1, line: 1, zIsRight: true }
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue')).toEqual([{ ...sent, zAnyway: { tool: 'Flat 6' } }]),
+    )
+    // the same tool at another stickout; and on a lower surface too
+    at(
+      { name: 'Drill 6', stickout: 30 },
+      { zeroOther: { level: -3, surface: 'a floor', needed: 0, neededSurface: 'the stock top' } },
+    )
+    await waitFor(() =>
+      expect(anyway).toHaveAccessibleDescription(
+        'Z0 is on a floor · this tool needs the stock top Z0 set with Drill 6, stickout 30.000 mm · this tool is Drill 6, stickout 31.000 mm',
+      ),
+    )
+    await t.user.click(anyway)
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue').at(-1)).toEqual({
+        ...sent,
+        zAnyway: { level: -3, needed: 0, tool: 'Drill 6' },
+      }),
+    )
     await expectNoAxeViolations()
   })
 

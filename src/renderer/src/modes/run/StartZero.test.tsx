@@ -77,6 +77,22 @@ describe('Start run? on a Z zero of another surface (DF1572)', () => {
     expect(t.startOf(d)).toBeEnabled()
   })
 
+  it('a zero set with another tool than a file’s first: both named, Start stays free (DF1628)', async () => {
+    const t = await ready()
+    t.machine.zeroNeeded = { ...TOP, tool: { name: 'Drill 6', keys: [] } }
+    t.machine.push({ zeroSetWith: { key: 'x@30', name: 'Flat 6' } })
+    const d = await t.open()
+    expect(d.querySelector('[data-start-zero="tool"]')).toHaveTextContent(
+      'Z0 set with another tool',
+    )
+    expect(d.querySelector('[data-start-zero]')).toHaveTextContent(
+      'Z0 set withFlat 6First toolDrill 6',
+    )
+    expect(t.startOf(d)).toBeEnabled()
+    t.machine.push({ zeroSetWith: { key: 'y@31', name: 'Drill 6' } })
+    await waitFor(() => expect(d.querySelector('[data-start-zero]')).toBeNull())
+  })
+
   it('a start refused before anything moved is not a failed run', async () => {
     const t = await ready()
     t.machine.progress = { done: 0, total: 20, label: 'started' }

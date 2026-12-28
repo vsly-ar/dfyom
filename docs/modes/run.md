@@ -277,7 +277,7 @@ The setup-change prompt comes when a setup finished. A setup reached another way
 
 ### The Z zero after a tool change (UXR4)
 
-Status: implemented (alpha 1c UXR4, SF2, DF1217) · Enforced in the machine host (`changeBegins`, `zeroKnown`, `zeroAtWait` in [`host.ts`](../../src/core/run/host/host.ts); `zeroOther`, `zeroAnyway` in [`zero-level.ts`](../../src/core/run/zero-level.ts))
+Status: implemented (alpha 1c UXR4, SF2, DF1217; DF1628, 2026-12-28) · Enforced in the machine host (`changeBegins`, `zeroKnown`, `zeroAtWait` in [`host.ts`](../../src/core/run/host/host.ts); `zeroOther`, `zeroAnyway` in [`zero-level.ts`](../../src/core/run/zero-level.ts); whose tool: [`zero-tool.ts`](../../src/core/run/zero-tool.ts), `followZeroSetWith` in [`client.ts`](../../src/core/run/host/client.ts))
 
 A run that goes on with the last tool's Z zero plunges by the difference of the two tool lengths. So a tool change waits for a zero of its own.
 
@@ -288,11 +288,16 @@ A run that goes on with the last tool's Z zero plunges by the difference of the 
   - **A lower surface with the same tool still in** (the one confirmed at the last tool change): certainly too deep by the difference. The button is disabled and the host refuses whatever is said (`zeroLevelOther`): only a new Z zero goes on.
   - **A higher surface** cuts too shallow at worst: only the line, no question.
 - **A run's first tool:** the zero may well be this tool's, touched off before Start; the card says "Z set before the start · right only for this tool on this stock", with the same button.
+- **The zero of another tool (DF1628).** The app follows with which tool Z was set: the one confirmed in the spindle when G54 Z changed, or the one a tool change went on with. When a run's first tool is certainly another one (another name, or the same at another stickout), the card names both, "Z0 set with Flat 6 · this tool is Drill 6", and the button is **Use this Z anyway**. The host takes it only with the tool named (`zAnyway.tool`), beside the levels where the surface differs too.
+  - **Not known, as before:** Z set while the tool in the spindle was not known, or outside DFYOM between two connections; after a cut whose program names no tool; a tool edited in the library with the same name and stickout. Nothing is claimed then.
+  - **A tool changed by hand** and touched off before Start is not noticed ([DF712](#the-tool-in-the-spindle-hardening-df712)): the card names the last confirmed one, and the button is for that.
+  - **After a restart** no file is needed for it: the zero is the recorded tool's while G54 Z is still the one on record ([zero level](z-reference.md#the-zero-level-over-connections-df1558)). After a stop at a tool change no tool is on record, so it is not known.
+  - **A start that does not wait** for its first tool: "Start run?" names both tools, with **Set Z zero…**. It never blocks. A plan's run starts at once only with the tool known to be in; this is for a file, compared by its tool's name and stickout.
 - **A zero far from the expected one is noted (DF1217).** Expected: the last tool's zero plus the difference between the two stickouts in the program, both zeros taken to the stock top (their [levels](z-reference.md)). More than 5 mm away, the dialog says by how much and which way: a tool set to another stickout, or the wrong surface touched. A note, never a gate: the stickouts are the plan's, not measured. No note when a stickout is not known or when the zero before was only said to be right.
 - **An air pass** has [Keep this tool](run-air-pass.md#keep-this-tool-ap2) for the zero in the spindle; it counts as said.
 - **The virtual machine:** its operator sets every tool to the same length, so the last zero holds: the dialog is the same, but the command goes on without the word, and nothing is noted. With [practice errors](run-simulation.md#implementation-sm8) each tool has its own length and the rule is the real one.
-- **Agents:** `run.status.get` has `job.zUnset` (`tool`: the last tool's zero; `start`: from before the run) and `job.zeroOff` (`{ by, than }`, mm). `job.zeroOther` (`{ level?, surface?, needed, neededSurface, sameTool? }`; no `level`: not known) comes with `zUnset`. `run.job.continue { zIsRight: true }` says it, with `zAnyway: { level, needed }` (no `level`: not known) where the zero is lower or not known; on a real connection no agent can ([§ 2](#2-who-may-command-a-real-connection-q50)).
-- **Tests:** `commands.tool-change-zero.test.ts` (loopback serial and virtual), `RunMode.run.test.tsx`; e2e `run-toolchange.e2e.ts`.
+- **Agents:** `run.status.get` has `job.zUnset` (`tool`: the last tool's zero; `start`: from before the run) and `job.zeroOff` (`{ by, than }`, mm). `job.zeroOther` (`{ level?, surface?, needed, neededSurface, sameTool? }`; no `level`: not known) comes with `zUnset`, and so does `job.zeroTool` (`{ name, stickout? }`: the other tool it was set with). `zeroSetWith` is the tool of the live zero, when known. `run.job.continue { zIsRight: true }` says it, with `zAnyway: { level, needed, tool }`: the levels (no `level`: not known) where the zero is lower or not known, `tool` where it is another tool's; on a real connection no agent can ([§ 2](#2-who-may-command-a-real-connection-q50)).
+- **Tests:** `commands.tool-change-zero.test.ts`, `commands.zero-tool.test.ts` (loopback serial and virtual), `RunMode.run.test.tsx`; e2e `run-toolchange.e2e.ts`.
 
 ### The travel after a tool change (DF1216)
 

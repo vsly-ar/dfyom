@@ -11,7 +11,7 @@ import { runMessages, runTip } from '../../messages/run'
 import { findHotkeyButton } from '../../shell/app-hotkeys'
 import { useUi } from '../../shell/ShellContext'
 import { Button, Icon, LabelInfo } from '../../ui'
-import { formatLength } from './machine-state'
+import { formatLength, zeroToolNames } from './machine-state'
 import { useRunStore, type PreflightCheck } from './run-store'
 import styles from './Run.module.css'
 
@@ -28,7 +28,7 @@ export const startZeroOf = (
 
 /** Why Start waits for it; null: the host takes it. */
 export const startZeroGate = (zero: StartZero | undefined): string | null =>
-  zero?.refused !== true ? null : zero.other.level === undefined ? m.zeroUnknown : m.zeroOther
+  zero?.refused !== true ? null : zero.other?.level === undefined ? m.zeroUnknown : m.zeroOther
 
 /** Closes the dialog and goes to "Set Z to zero" in the Position panel. */
 export function useSetZZero(): {
@@ -66,23 +66,29 @@ export function StartZeroNotice({
   units: UnitSystem
   onSetZ: () => void
 }): React.JSX.Element {
-  const { other, refused } = zero
+  const { other, refused, tool } = zero
   const unit = runMessages.dro.units[units]
-  const title = other.level === undefined ? m.zeroUnknown : m.zeroOther
-  const by = formatLength(Math.abs((other.level ?? 0) - other.needed), units)
-  const hint =
-    other.level === undefined
+  const surfaceTitle = other?.level === undefined ? m.zeroUnknown : m.zeroOther
+  const title = other === undefined ? m.zeroTool : surfaceTitle
+  const by = formatLength(Math.abs((other?.level ?? 0) - (other?.needed ?? 0)), units)
+  const surfaceHint =
+    other?.level === undefined
       ? m.zeroUnknownHint
       : refused
         ? m.zeroTooDeep(by, unit)
         : m.zeroTooHigh(by, unit)
+  const hint = [
+    ...(other === undefined ? [] : [surfaceHint]),
+    ...(tool === undefined ? [] : [m.zeroToolHint]),
+  ].join(' ')
+  const names = tool === undefined ? undefined : zeroToolNames(tool.set, tool.needed, units)
   return (
     <div
       {...(id === undefined ? {} : { id })}
       role={refused ? 'alert' : 'note'}
       className={styles['notice']}
       data-tone={refused ? 'danger' : 'warning'}
-      data-start-zero={refused ? 'refused' : 'higher'}
+      data-start-zero={refused ? 'refused' : other === undefined ? 'tool' : 'higher'}
     >
       <Icon name={refused ? 'error' : 'warning'} />
       <div>
@@ -90,10 +96,22 @@ export function StartZeroNotice({
           <strong>{title}</strong>
         </LabelInfo>
         <dl className={styles['facts']}>
-          <dt>{m.zeroOn}</dt>
-          <dd>{other.surface ?? m.zeroNotKnown}</dd>
-          <dt>{m.zeroNeeds}</dt>
-          <dd>{other.neededSurface}</dd>
+          {other === undefined ? null : (
+            <>
+              <dt>{m.zeroOn}</dt>
+              <dd>{other.surface ?? m.zeroNotKnown}</dd>
+              <dt>{m.zeroNeeds}</dt>
+              <dd>{other.neededSurface}</dd>
+            </>
+          )}
+          {names === undefined ? null : (
+            <>
+              <dt>{m.zeroSetWith}</dt>
+              <dd>{names[0]}</dd>
+              <dt>{m.zeroFirstTool}</dt>
+              <dd>{names[1]}</dd>
+            </>
+          )}
         </dl>
         <div className={styles['buttons']}>
           <Button size="sm" icon={<Icon name="work-zero" />} onClick={onSetZ}>

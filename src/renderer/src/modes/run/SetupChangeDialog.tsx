@@ -260,7 +260,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const zeroGate =
     startZeroGate(otherZero) === null
       ? null
-      : otherZero?.other.level === undefined
+      : otherZero?.other?.level === undefined
         ? runMessages.why.zeroLevelUnknown
         : runMessages.why.zeroLevelOther(
             otherZero.other.surface ?? '',

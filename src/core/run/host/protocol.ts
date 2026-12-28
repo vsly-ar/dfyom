@@ -162,8 +162,22 @@ export const ZeroOtherSchema = z.object({
 })
 export type ZeroOther = Readonly<z.output<typeof ZeroOtherSchema>>
 
-/** The operator's word to go on with it: the two levels as shown (no `level`: not known). */
-export const ZeroAnywaySchema = z.object({ level: z.number().optional(), needed: z.number() })
+/** A tool as the dialogs name it: its name and stickout (mm). */
+export const ZeroToolSchema = z.object({
+  name: z.string().max(500),
+  stickout: z.number().finite().exactOptional(),
+})
+export type ZeroTool = Readonly<z.output<typeof ZeroToolSchema>>
+
+/**
+ * The operator's word to go on with it: the two levels as shown (no `level`: not known), and
+ * DF1628 the tool the zero was set with, when that is another one.
+ */
+export const ZeroAnywaySchema = z.object({
+  level: z.number().optional(),
+  needed: z.number().optional(),
+  tool: z.string().max(500).optional(),
+})
 export type ZeroAnyway = Readonly<z.output<typeof ZeroAnywaySchema>>
 
 /**
@@ -526,6 +540,8 @@ export const HostStatusSchema = z.object({
       zeroOff: ZeroOffSchema.exactOptional(),
       /** DF1570: with `zUnset`: the live zero is on another surface than this tool needs. */
       zeroOther: ZeroOtherSchema.exactOptional(),
+      /** DF1628: … was set with this tool, another than the one waited for. */
+      zeroTool: ZeroToolSchema.exactOptional(),
       elapsedSeconds: Num,
     })
     .exactOptional(),
@@ -1076,6 +1092,8 @@ export const MainMessage = z.discriminatedUnion('type', [
       machineKey: z.string().max(200),
       target: z.enum(TARGET_KINDS),
     }),
+    /** DF1628: the Z zero was set with this tool, another than the program's first (main knows). */
+    zeroTool: ZeroToolSchema.exactOptional(),
     /** DF234 LZ3: the machine's laser; a program with head changes needs it. */
     laser: RunLaserSchema.exactOptional(),
     /** DF234 LZ4: the safety list was ticked for this run; a real laser run needs it. */

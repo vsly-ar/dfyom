@@ -61,7 +61,8 @@ import { inOneMode } from '../toolpath/cache'
 import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhile'
 import type { AppError } from '../../shared/errors/app-error'
 import { NOT_STARTED } from './not-started'
-import { startZero, type NeededZero } from './zero-level'
+import { startZero, type StartZero } from './zero-level'
+import { FirstToolSchema, firstToolOf } from './zero-tool'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { sameMovesNow } from './moves-now'
@@ -2226,7 +2227,7 @@ export const runJobCheck = defineCommand({
     waitsForTool: z.object({ n: z.number().int(), name: z.string() }).optional(),
     // DF1572, output only: docs/modes/z-reference.md#before-start-is-pressed-df1572
     zeroNeeded: z
-      .object({ level: z.number(), surface: z.string() })
+      .object({ level: z.number(), surface: z.string(), tool: FirstToolSchema.optional() })
       .optional()
       .describe(
         'The run cuts at once with this Z0: run.job.start is refused while zeroLevel (run.status.get) is lower or not known',
@@ -2821,9 +2822,10 @@ const fileProgram = (f: {
 }): SenderProgram => f.resume?.resumed.program ?? { lines: f.lines, sections: f.file.sections }
 
 /** DF1572: the check's `zeroNeeded`, by the rule the host refuses the start of `program` with. */
-function zeroNeeded(program: SenderProgram): { zeroNeeded?: NeededZero } {
+function zeroNeeded(program: SenderProgram): { zeroNeeded?: StartZero } {
   const needed = startZero(program)
-  return needed === undefined ? {} : { zeroNeeded: needed }
+  const tool = firstToolOf(program)
+  return needed === undefined ? {} : { zeroNeeded: { ...needed, ...(tool && { tool }) } }
 }
 
 async function runFileSteps(

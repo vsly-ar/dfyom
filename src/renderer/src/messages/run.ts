@@ -2866,6 +2866,12 @@ export const runMessages = {
     /** DF1572: Z0 is on another surface than the first tool needs, which cuts at once. */
     zeroOther: 'Z0 is on another surface than the first tool needs',
     zeroUnknown: 'Surface of Z0 not known',
+    /** DF1628: the zero was set with another tool than the first one, which cuts at once. */
+    zeroTool: 'Z0 set with another tool',
+    zeroSetWith: 'Z0 set with',
+    zeroFirstTool: 'First tool',
+    zeroToolHint:
+      'Another tool may reach lower or less far, and every cut would be off by the difference. If you changed the tool by hand and touched off with it, Z0 is right.',
     zeroOn: 'Z0 is on',
     zeroNotKnown: 'Not known',
     zeroNeeds: 'First tool needs',
@@ -3210,6 +3216,9 @@ export const runMessages = {
     /** DF1570: that zero is on another surface than this tool needs, or on one not known. */
     zeroOther: (on: string | undefined, needed: string) =>
       `${on === undefined ? 'Surface of Z0 not known' : `Z0 is on ${on}`} · this tool needs ${needed}`,
+    /** DF1628: at a run's first tool: the zero was set with another tool. */
+    zeroTool: (set: string, needed: string) => `Z0 set with ${set} · this tool is ${needed}`,
+    withStickout: (name: string, stickout: string) => `${name}, stickout ${stickout}`,
     zAnyway: 'Use this Z anyway',
     /** DF1217: the zero set for this tool against the last tool's and the two stickouts. */
     zeroOff: {

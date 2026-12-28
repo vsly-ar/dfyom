@@ -7,6 +7,7 @@ import { expectOk } from '../../shared/testing/result'
 import { setup, ui, waitFor } from './commands.fixture'
 import { prepareWorkZero } from './commands'
 import type { RunJournal } from './journal'
+import { anywayWord } from './zero-level'
 
 export const PATH = '/dev/cu.usbmodem1101'
 export type T = Awaited<ReturnType<typeof setup>>
@@ -143,12 +144,18 @@ export async function begin(t: T, args: object): Promise<Run> {
 
 export const waits = (t: T) => ['toolChange', 'programPause'].includes(t.status().job?.phase ?? '')
 
+/** The operator's word that the live Z zero is right, whatever surface or tool it is of. */
+export function zRight(t: T) {
+  const { zeroOther, zeroTool } = t.status().job ?? {}
+  return { zIsRight: true, zAnyway: anywayWord(zeroOther, zeroTool) }
+}
+
 /** Runs to the end through every wait. */
 export async function finish(t: T, r: Run): Promise<AppResult<unknown>> {
   for (;;) {
     expect(await waitFor(() => r.over() || waits(t))).toBe(true)
     if (r.over()) break
-    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
+    expectOk(await t.run('run.job.continue', zRight(t), ui))
     await waitFor(() => r.over() || !waits(t))
   }
   expect(await waitFor(() => t.status().job === undefined)).toBe(true)
@@ -168,7 +175,7 @@ export async function stopInPocket(t: T): Promise<Run> {
     expect(await waitFor(() => cut.over() || inPocket() || waits(t))).toBe(true)
     expect(cut.over()).toBe(false)
     if (waits(t)) {
-      expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
+      expectOk(await t.run('run.job.continue', zRight(t), ui))
       await waitFor(() => !waits(t))
     }
   }
@@ -186,7 +193,7 @@ export async function moving(t: T): Promise<boolean> {
   for (;;) {
     if (!(await waitFor(() => at() || waits(t)))) return false
     if (at()) return true
-    expectOk(await t.run('run.job.continue', { zIsRight: true }, ui))
+    expectOk(await t.run('run.job.continue', zRight(t), ui))
     await waitFor(() => !waits(t))
   }
 }

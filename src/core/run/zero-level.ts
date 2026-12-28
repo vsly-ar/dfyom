@@ -8,10 +8,11 @@
  */
 import { z } from 'zod'
 import { fail, Ok, type AppResult } from '../../shared/result'
-import type { ZeroAnyway, ZeroOther } from './host/protocol'
+import type { ZeroAnyway, ZeroOther, ZeroTool } from './host/protocol'
 import { isTiltLine, toolChangeOnLine, zeroLevelAt, type SenderProgram } from './grbl/sender'
 import { markerOf } from './recovery'
-import { SpindleMachineSchema, type SpindleMachine } from './spindle-tool'
+import { SpindleMachineSchema, type SpindleMachine, type SpindleTool } from './spindle-tool'
+import { otherZeroTool, type FirstTool } from './zero-tool'
 
 export const ZERO_LEVEL_FORMAT = 1
 /** A G54 Z read again is the same: within the reports' last digit (mm). */
@@ -69,12 +70,13 @@ export interface ZeroLevelPort {
  * Whether a record is this machine's: its library entry or its cable is the same. One of them may
  * change (another port, a machine added again) and a wrong match costs only a new Z zero.
  */
-const same = (a: SpindleMachine, b: SpindleMachine): boolean => a.id === b.id || a.link === b.link
+const sameMachine = (a: SpindleMachine, b: SpindleMachine): boolean =>
+  a.id === b.id || a.link === b.link
 
 export const keptFor = (
   kept: readonly KeptZeroLevel[],
   machine: SpindleMachine,
-): KeptZeroLevel | undefined => kept.find((k) => same(k.machine, machine))
+): KeptZeroLevel | undefined => kept.find((k) => sameMachine(k.machine, machine))
 
 /** What all copies of the app know of one machine's Z zero. */
 export interface KnownZeros {
@@ -145,8 +147,33 @@ export function followZeroLevel(
       ...{ machine, workZeroZ, level, at: new Date(Math.max(at, ...last)).toISOString() },
       ...(now.zeroSurface === undefined ? {} : { surface: now.zeroSurface }),
     },
-    ...kept.filter((k) => !same(k.machine, machine)),
+    ...kept.filter((k) => !sameMachine(k.machine, machine)),
   ].slice(0, MOST_MACHINES)
+}
+
+/** With which tool a machine's Z zero was set (DF1628). */
+export interface ZeroSetWith {
+  readonly machine: SpindleMachine
+  /** The controller's G54 Z (mm, machine) this is about. */
+  readonly workZeroZ: number
+  /** Undefined: not known. */
+  readonly tool?: SpindleTool | undefined
+}
+
+/**
+ * The same after a status with G54 Z `workZeroZ`, while it has not moved; else `now`, the tool in
+ * at this moment. Kept in memory over runs and connections; after a restart the client takes the
+ * tool on record while G54 Z is the one on record.
+ */
+export function followZeroTool(
+  was: ZeroSetWith | undefined,
+  machine: SpindleMachine,
+  workZeroZ: number,
+  now: SpindleTool | undefined,
+): ZeroSetWith {
+  const kept = was !== undefined && sameMachine(was.machine, machine)
+  if (kept && Math.abs(was.workZeroZ - workZeroZ) <= SAME_G54_MM) return was
+  return { machine, workZeroZ, tool: now }
 }
 
 /**
@@ -176,6 +203,11 @@ export const zeroSurfaceText = (now: Pick<ZeroNow, 'zeroLevel' | 'zeroSurface'>)
 export interface NeededZero {
   readonly level: number
   readonly surface: string
+}
+
+/** What a start that cuts at once needs of the Z zero: the surface, and its first tool (DF1628). */
+export interface StartZero extends NeededZero {
+  readonly tool?: FirstTool | undefined
 }
 
 /**
@@ -242,26 +274,46 @@ export function zeroOtherError(o: ZeroOther, where: string): AppResult<never> {
   })
 }
 
-/** `run.job.continue` with the word that Z is right, at a wait whose zero is `o` (DF1570). */
+/** The word that takes a zero on another surface (DF1570) or of another tool (DF1628) all the same. */
+export function anywayWord(o: ZeroOther | undefined, tool: ZeroTool | undefined): ZeroAnyway {
+  const levels =
+    o === undefined || zeroOtherGate(o) !== 'ask'
+      ? {}
+      : { ...(o.level === undefined ? {} : { level: o.level }), needed: o.needed }
+  return { ...levels, ...(tool === undefined ? {} : { tool: tool.name }) }
+}
+
+/**
+ * `run.job.continue` with the word that Z is right, at a wait whose zero is `o` (DF1570) and was
+ * set with another tool, `tool` (DF1628; `waits`: the one waited for).
+ */
 export function zeroAnyway(
   o: ZeroOther | undefined,
   said: ZeroAnyway | undefined,
   where: string,
+  tool?: ZeroTool,
+  waits = 'this tool',
 ): AppResult<void> {
   const gate = zeroOtherGate(o)
-  if (o === undefined || gate === undefined) return Ok(undefined)
-  if (gate === 'refused') return zeroOtherError(o, where)
-  const near = (a: number, b: number) => Math.abs(a - b) < SAME_G54_MM
-  const { level, needed } = o
+  if (o !== undefined && gate === 'refused') return zeroOtherError(o, where)
+  const near = (a: number | undefined, b: number | undefined) =>
+    a === undefined || b === undefined ? a === b : Math.abs(a - b) < SAME_G54_MM
+  const asked = anywayWord(o, tool)
   if (
-    said !== undefined &&
-    near(said.needed, needed) &&
-    (level === undefined || said.level === undefined
-      ? level === said.level
-      : near(level, said.level))
+    (gate === undefined ||
+      (said !== undefined && near(said.needed, asked.needed) && near(said.level, asked.level))) &&
+    (tool === undefined || said?.tool === tool.name)
   )
     return Ok(undefined)
-  const message = `Z0 is on ${o.surface ?? 'a surface not known'}, this tool needs it on ${o.neededSurface}: set Z zero, or pass zAnyway ${JSON.stringify({ level, needed })} if it is right all the same`
+  const wrong = [
+    ...(o === undefined || gate === undefined
+      ? []
+      : [
+          `Z0 is on ${o.surface ?? 'a surface not known'}, this tool needs it on ${o.neededSurface}`,
+        ]),
+    ...(tool === undefined ? [] : [`Z0 was set with ${tool.name}, not with ${waits}`]),
+  ]
+  const message = `${wrong.join('; ')}: set Z zero, or pass zAnyway ${JSON.stringify(asked)} if it is right all the same`
   return fail('run.state', message, {
     where,
     issues: [{ path: ['zAnyway'], rule: 'zAnyway', message }],
@@ -290,13 +342,28 @@ export function zeroRightFor(
 /**
  * What the pre-flight shows of a start that cuts with the Z zero as it is (DF1572): the surface Z0
  * is on when it is not the one `needed`, and whether the host refuses the start for it, by the
- * host's own rule (`zeroRightFor`). Undefined: nothing to show.
+ * host's own rule (`zeroRightFor`); DF1628: both tools when the zero was set with another one,
+ * which is only said (a tool changed by hand is not known). Undefined: nothing to show.
  */
 export function startZeroOther(
-  needed: NeededZero | undefined,
-  now: Pick<ZeroNow, 'zeroLevel' | 'zeroSurface' | 'zeroLevelUnknown'>,
-): { readonly other: ZeroOther; readonly refused: boolean } | undefined {
-  const other = needed === undefined ? undefined : zeroOther(needed, now)
-  if (other === undefined) return undefined
-  return { other, refused: zeroRightFor(needed, now, 'startZeroOther').isErr() }
+  needed: StartZero | undefined,
+  now: Pick<ZeroNow, 'zeroLevel' | 'zeroSurface' | 'zeroLevelUnknown'> & {
+    readonly zeroSetWith?: SpindleTool | undefined
+  },
+):
+  | {
+      readonly other?: ZeroOther
+      readonly refused: boolean
+      readonly tool?: { readonly set: ZeroTool; readonly needed: ZeroTool }
+    }
+  | undefined {
+  if (needed === undefined) return undefined
+  const other = zeroOther(needed, now)
+  const set = otherZeroTool(now.zeroSetWith, needed.tool)
+  if (other === undefined && set === undefined) return undefined
+  return {
+    refused: zeroRightFor(needed, now, 'startZeroOther').isErr(),
+    ...(other === undefined ? {} : { other }),
+    ...(set === undefined ? {} : { tool: { set, needed: needed.tool! } }),
+  }
 }
