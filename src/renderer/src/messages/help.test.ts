@@ -153,6 +153,13 @@ describe('help tips (DF229)', () => {
       expect(tip.more?.article, `${field} has More ›`).toBeDefined()
   })
 
+  it('DF1600: the minimum spindle speed says which machine needs it and what empty means', () => {
+    const tip = machineTips['spindle.minSpeed']!
+    expect(tip.why).toMatch(/trim router/)
+    expect(tip.typical).toMatch(/^10,000 rpm \(trim router; some 16,000\)/)
+    expect(tip.unset).toBe('no limit, no warning')
+  })
+
   it('HL2: every GRBL-mapped machine field has a tip naming its $N', () => {
     const plain = machineValues()
     // $30/$31 map to the controller range when the machine sets one

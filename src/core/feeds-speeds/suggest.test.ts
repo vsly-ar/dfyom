@@ -1140,6 +1140,19 @@ describe('suggestCutting: machine clamps', () => {
     expect(codes(s)).toContain('feeds.rpmBelowMachine')
   })
 
+  // what the field's help says (DF1600): the limit counts only when it is entered
+  it('no minimum entered: the speed goes as low as the data asks, without a finding', () => {
+    const { minSpeed: _, ...spindle } = machineValues().spindle
+    const raw = { ...machineValues(), spindle }
+    const m = expectOk(
+      parseWith(MachineValuesDtoSchema, raw, 'test').andThen((d) => Machine.fromDTO(d)),
+    )
+    expect(m.spindle.minSpeed.isNone()).toBe(true)
+    const s = suggest({ machine: Some(machineLimits(m)) })
+    expect(value(s.spindleSpeed)).toBeLessThan(10_000)
+    expect(codes(s)).not.toContain('feeds.rpmBelowMachine')
+  })
+
   it('feed clamped: vf = max, n lowered to keep fz', () => {
     const s = suggest({ machine: limits({ maxFeedXY: 100 }) })
     expect(value(s.feedRate)).toBe(100)

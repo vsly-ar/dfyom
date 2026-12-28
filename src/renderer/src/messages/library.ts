@@ -269,10 +269,12 @@ const machineTips: Readonly<Record<string, HelpTip>> = {
     grbl: 30,
     more: { article: 'spindle-speed', anchor: 'max-spindle-speed' },
   },
+  // DF1600: a trim router is the machine that needs it; empty reads as "no limit" in the calculator
   'spindle.minSpeed': {
-    what: 'The slowest speed the spindle runs reliably; DFYOM never writes a lower S and flags presets below it.',
-    typical: '6000–8000 rpm (VFD) · 10,000–16,000 rpm (trim router) · 2000–3000 rpm (DC)',
-    unset: 'not checked',
+    what: 'The slowest speed the spindle runs reliably: suggested speeds and the S word never go below it.',
+    why: 'Fill it in for a trim router, which cannot turn slowly.',
+    typical: '10,000 rpm (trim router; some 16,000) · 6000–8000 (VFD) · 2000–3000 (DC)',
+    unset: 'no limit, no warning',
     grbl: 31,
     more: { article: 'spindle-speed', anchor: 'min-spindle-speed' },
   },

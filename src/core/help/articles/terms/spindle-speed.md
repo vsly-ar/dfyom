@@ -19,7 +19,9 @@ The fastest the spindle turns. Feeds and speeds stay below it. With a spindle se
 
 ## Min spindle speed
 
-The slowest speed the spindle runs reliably. DFYOM never writes a lower `S` and flags presets below it; GRBL's matching setting is [[grbl-31|$31]].
+The slowest speed the spindle runs reliably. DFYOM never suggests or writes a lower `S`, and flags speeds and presets below it; GRBL's matching setting is [[grbl-31|$31]].
+
+**Fill it in for a trim router.** A trim router cannot turn slowly: most stop at about 10,000 rpm, some at 16,000 rpm. The calculator knows this only from the field. Left empty, there is no lower limit: a large cutter or a hard metal can get 5000 rpm, a speed the router's dial does not have, without a warning. With the field filled the speed stays at the minimum, and DFYOM warns where that is too fast for the cutter. Importing GRBL settings with `$31=0` leaves the field empty.
 
 | Spindle     | Min                 |
 | ----------- | ------------------- |
