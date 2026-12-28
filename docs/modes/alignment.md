@@ -203,7 +203,7 @@ A docked **alignment panel** in the Run inspector below the DRO (Q107, user yes 
 3. **Previous / Next** move to the neighbouring entry, wrapping (zero → point 1 → … → point n → zero). Each move: Z up to the setup's clearance height (`$J=G21 G53 Z<min(G54.z + clearance, −0.5, the machine top)>`; hardening DF214: never above the machine top, −pull-off, [run-goto.md](run-goto.md#the-move-safe-order)), then XY (`$J=G21 G90 X<x> Y<y>`, WCS): **jog moves**, so the existing jog cancel and Stop end them, and the host refuses one outside the travel in words (`run.travel`, [run.md DF33](run.md#machine-coordinates-and-the-homing-corner-df33)) before sending it. Feeds: the jog feeds (2000 mm/min XY, 500 Z, capped by the machine's max rates).
 4. At an entry the operator may jog Z down to sight the tip against the mark, hole or edge (the jog pad; Z only is expected, an XY jog un-ticks nothing but leaves the entry, [below](#ticks-and-the-confirm-gate)), nudges the stock, and ticks **"Lines up"**.
 5. If nudging moved the stock off the zero, the operator returns to the zero and presses **"Set zero here"** (`run.workZero.set { axes: ['x', 'y'] }`, `G10 L20 P1 X0 Y0`): every pointer position follows the zero, so this **clears every tick** and the cycle starts again.
-6. **Confirm alignment** ends the step; "Start setup n" is enabled after it.
+6. **Confirm alignment** ends the step; "Start setup n" is enabled after it. Without the cycle: [Skip the step](#skip-the-step-df1656).
 
 - **Spindle off:** every move is refused while the status reports a spindle speed (`run.state`, rule `spindleOn`, as Probe Z on `machine-lane`); a hand-switched router is the operator's: the step's confirmation says so.
 - **Allowed** in Idle, between run jobs (the setup change), on a homed machine; never while a run job runs or waits.
@@ -219,6 +219,15 @@ A docked **alignment panel** in the Run inspector below the DRO (Q107, user yes 
 - **Ticking needs the pointer at the entry:** the current WPos XY within 0.01 mm of the entry's target; else `run.state`, rule `notAtPoint` ("Go to Witness mark 1 first").
 - **Confirm alignment** is enabled when every entry, the zero included, is ticked since the last zero change. With unticked entries the UI asks once: "2 of 4 points not checked. Continue anyway?" (Continue / Cancel), and the confirmation records them as skipped.
 - **Gate:** `run.job.start` of a setup that has alignment points refuses until its step is confirmed at the current G54 (`run.state`, rule `alignmentPending`, `data: { setupId, unticked }`), on every connection (the same flow on the virtual machine).
+
+### Skip the step (DF1656)
+
+The setup-change window has **Skip alignment** beside "Align in the Run panel". It asks once ("3 of 3 points not checked. Continue anyway?", the zero counted), then confirms the step with every unticked entry recorded as skipped, **without moving the machine**. The window then says "Alignment confirmed · 3 not checked", as the panel does. Start's reason, "Confirm the alignment first.", is a button that leads to the window's alignment section.
+
+- **Command:** `run.align.skip`. A step already started for the setup keeps its ticks; without one the step is made at the current G54. It refuses without a connection (`run.notConnected`), with a running job (`run.busy`), not homed or in Alarm (`run.state`), and for a setup without points (`noAlignment`).
+- **The gate is unchanged:** the confirmation holds for this plan and setup at this G54. Zeroing X or Y after the skip clears it, so skip after the zero is set.
+- **Moves still ask:** the skip never sent the pointer anywhere, so the panel keeps **Start alignment** with its question before the first move (a step without `current`).
+- **Agents:** not a tool (`agentTool: false`, `tools/list` unchanged). On the virtual machine they start the step with `run.align.goto` and confirm it with `skipUnticked`.
 
 ### State
 
@@ -276,11 +285,12 @@ Nothing new: the probe scene's box already turns about its min corner (`angle`, 
 | `plan.setup.update`  | doc    | existing, plus `zero?: { at } \| { point } \| null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | no      |
 | `run.align.goto`     | effect | `{ planId, setupId, to: 'zero' \| alignmentPointId \| 'next' \| 'previous' }` → `{ current, target }`; starts the step when none runs for that setup                                                                                                                                                                                                                                                                                                                                                                                         | yes     |
 | `run.align.tick`     | effect | `{ entry?: 'zero' \| alignmentPointId, ticked?: boolean, confirm?: true, skipUnticked?: true }` → the step state                                                                                                                                                                                                                                                                                                                                                                                                                             | yes     |
+| `run.align.skip`     | effect | `{ planId, setupId }` → the step state, confirmed with the unticked entries skipped; no move; UI only ([DF1656](#skip-the-step-df1656))                                                                                                                                                                                                                                                                                                                                                                                                      | yes     |
 | `run.workZero.set`   | effect | existing; "Set zero here" uses it ("Zero on this point" removed, DF212); clears the ticks                                                                                                                                                                                                                                                                                                                                                                                                                                                    | yes     |
 
 - Aid tools, strategies and feeds use the existing `plan.tool.assign`, `plan.operation.update` and `plan.operation.move` (DF83: a witness mark's strategy and a registration hole's `breakthrough` are refused there, `plan.aid` rule `aidParameter`: they are the aid's own parameters, S31).
 - Doc commands are undoable like every plan edit; `run.align.*` are not document commands.
-- Errors: `plan.alignment` and `plan.aid` (new codes in the [registry](../conventions/error-handling/app-error.md#error-code-registry)) for refused edits (`notYetCut` on an add is allowed and reported as a finding, not refused); `run.state` rules `spindleOn`, `notAtPoint`, `alignmentPending`, `noAlignment` (a setup without points); `run.travel`.
+- Errors: `plan.alignment` and `plan.aid` (new codes in the [registry](../conventions/error-handling/app-error.md#error-code-registry)) for refused edits (`notYetCut` on an add is allowed and reported as a finding, not refused); `run.state` rules `spindleOn`, `notAtPoint`, `alignmentPending`, `noAlignment` (a setup without points, or a tick before the step was started); `run.travel`.
 
 ## Agent API
 
@@ -372,13 +382,13 @@ Task 1.3. Amends [plan-v0.2.md § Setup change in Run](plan-v0.2.md#setup-change
 
 - The prompt's steps become: raise, turn and clamp; set X/Y at the **zero** (the corner, or the point the setup names) and Z on the top; **align** (only with alignment points: [§ The cycle](#the-cycle)); start. "Start setup n" is enabled only after "Confirm alignment" for a setup with points.
 - M7's "Zero to set" row names the zero as in [Setup work zero](#setup-work-zero-q61); `run.job.start`'s `next` gains `zero` and `alignment` (the count of points) for agents.
-- The step lives in its own docked Run panel; the prompt's alignment section says so with "Align in the Run panel" (closes the prompt, focuses the panel) and "Alignment confirmed in the Alignment panel." once done (Q107, user yes 2026-11-24; S27).
+- The step lives in its own docked Run panel; the prompt's alignment section says so with "Align in the Run panel" (closes the prompt, focuses the panel) and "Alignment confirmed" once done, with the number of points not checked (Q107, user yes 2026-11-24; S27; [Skip alignment](#skip-the-step-df1656) since DF1656).
 
 ### Amendment to run.md § Safety (proposed, alignment phase 1)
 
 Task 1.4. `run.md` § Safety is drafted on `machine-lane` (hardening 1.1); on `main` it is still a stub. These rows join its tables when both are accepted.
 
-- **§ 2 Who may command a real connection:** `run.align.goto` and `run.align.tick` join the row "Motion and machine state" (UI yes; agents, CLI, automation **no**, `permission.denied`). Reading the step (`run.status.get`) stays open to every source.
+- **§ 2 Who may command a real connection:** `run.align.goto`, `run.align.tick` and `run.align.skip` join the row "Motion and machine state" (UI yes; agents, CLI, automation **no**, `permission.denied`). Reading the step (`run.status.get`) stays open to every source.
 - **§ 3 Confirmations before motion:** a new row, every connection: **Start alignment** – "Move the spindle over the alignment points? It moves at the clearance height each time you press Previous or Next. Keep your hands clear while it moves; the spindle must be off." Confirm "Start alignment". Once per step; later Previous/Next are clicks like jogs (cancellable, refused outside the travel, never from a single key).
 - **§ 4 Before a real run streams:** a setup with alignment points needs its step confirmed at the current G54 (`alignmentPending`).
 - Stop, jog cancel and Reset stay unconditional; a pointer move is a jog, so all three end it.

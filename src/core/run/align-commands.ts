@@ -1,9 +1,9 @@
 /**
- * `run.align.goto` and `run.align.tick`: the Run alignment step (hardening DF78, alignment phase
- * 1). Machine commands: the UI on every connection, other sources on the virtual machine only
+ * `run.align.goto`, `run.align.tick` and `run.align.skip` (DF1656: confirms without a move, a UI
+ * command): the Run alignment step (hardening DF78, alignment phase 1). Machine commands: the UI on every connection, other sources on the virtual machine only
  * (Q64, the default permission policy). The pointer's moves are jogs (cancelled by the jog cancel
  * and Stop; the host refuses one outside the travel, `run.travel`).
- * Doc: docs/modes/alignment.md#run-the-alignment-step, #commands
+ * Doc: docs/modes/alignment.md#run-the-alignment-step, #skip-the-step-df1656, #commands
  */
 import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
@@ -30,6 +30,7 @@ import { stockTopKnown } from './zero-level'
 
 const ALIGN_GOTO = 'run.align.goto'
 const ALIGN_TICK = 'run.align.tick'
+const ALIGN_SKIP = 'run.align.skip'
 
 /** The step of the setup, kept when one runs for it, else a new one (rule `noAlignment`). */
 function stepFor(
@@ -38,8 +39,8 @@ function stepFor(
   planId: string,
   setupId: string,
   services: { region2d?: Parameters<typeof alignmentEntries>[2] },
+  where: string,
 ): AppResult<{ step: AlignmentStep; clearance: number }> {
-  const where = ALIGN_GOTO
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return Err(loaded.unwrapErr())
   const plan = loaded.unwrap()
@@ -96,7 +97,7 @@ export const runAlignGoto = defineCommand({
     if (ready.isErr()) return ready
     const top0 = stockTopKnown(status, where)
     if (top0.isErr()) return top0
-    const found = stepFor(m, doc, args.planId, args.setupId, ctx.services)
+    const found = stepFor(m, doc, args.planId, args.setupId, ctx.services, where)
     if (found.isErr()) return found
     const { step, clearance } = found.unwrap()
     const entry = entryTo(step, args.to)
@@ -155,5 +156,44 @@ export const runAlignTick = defineCommand({
     }
     m.setAlignmentStep(next)
     return Ok(next)
+  },
+})
+
+/**
+ * DF1656: confirms the setup's step with every unticked entry skipped, without moving: a step that
+ * was not started is made at the current G54. Not a tool: agents start the step and confirm it with
+ * `skipUnticked`.
+ */
+export const runAlignSkip = defineCommand({
+  kind: 'effect',
+  name: ALIGN_SKIP,
+  summary: 'Alignment step: confirm it with every unticked entry skipped, without moving.',
+  title: () => 'Skip alignment',
+  machine: true,
+  agentTool: false,
+  args: z.object({ planId: PlanIdSchema, setupId: PlanRecordIdSchema }),
+  result: AlignmentStepSchema,
+  run: async (doc, args, ctx) => {
+    const where = ALIGN_SKIP
+    const machine = machineOf(ctx.services, where)
+    if (machine.isErr()) return machine
+    const m = machine.unwrap()
+    const status = m.status()
+    if (status.job !== undefined || status.connection.state !== 'open')
+      return fail('run.busy', status.job ? `job ${status.job.jobId} is running` : 'not connected', {
+        where,
+      })
+    // as `reconcileStep`: without a known position there is no step
+    if (!status.homed || status.state.startsWith('Alarm'))
+      return fail('run.state', 'home the machine first', {
+        where,
+        data: { state: status.state, homed: status.homed },
+      })
+    const found = stepFor(m, doc, args.planId, args.setupId, ctx.services, where)
+    if (found.isErr()) return found
+    const step = confirmStep(found.unwrap().step, true, where)
+    if (step.isErr()) return step
+    m.setAlignmentStep(step.unwrap())
+    return step
   },
 })

@@ -6,6 +6,8 @@
 // Stop. It never continues by itself; Minimize (DF989) puts it off to a small panel. A setup
 // with alignment points aligns in the docked Run panel (AlignmentPanel, Q107 assumed): the prompt
 // says so with "Align in the Run panel" and keeps "Start setup n" disabled until it is confirmed.
+// DF1656: "Skip alignment" beside it confirms the step without a move, asked once; Start's reason
+// leads to that section.
 // DF206/DF207: laid out like the tool-change dialog (controls left, step cards right); the stock's
 // state worded from the setup, not as a flip. DF208: the last card and the facts name the setup's
 // first tool and the one in the spindle; when they differ (or either is unknown) Start runs the
@@ -30,7 +32,7 @@
 import { startZeroGate, startZeroOf } from './StartZero'
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
-import { useEffect, useId, useMemo } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -46,7 +48,16 @@ import { runMessages, runTip, topPlaceText, type SetupZero } from '../../message
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
-import { Icon, Button, Checkbox, Dialog, focusMinimized, Info, LabelInfo } from '../../ui'
+import {
+  Icon,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  focusMinimized,
+  Info,
+  LabelInfo,
+} from '../../ui'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { BeamZeroRow } from './LaserAim'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
@@ -156,9 +167,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       : setupErrors(allFindings, plan, setupId).filter((w) => !isOvercut(w))
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
   const points = plan?.setups.find((s) => s.id === setupId)?.alignment?.length ?? 0
-  const aligned =
-    points === 0 ||
-    (setupId !== undefined && stepOf(status.alignment, planId, setupId)?.confirmed === true)
+  const step = setupId === undefined ? undefined : stepOf(status.alignment, planId, setupId)
+  const aligned = points === 0 || step?.confirmed === true
+  // DF1656: the work zero is an entry too
+  const unticked = step?.entries.filter((e) => !e.ticked).length ?? points + 1
+  const [askSkip, setAskSkip] = useState(false)
+  const alignSection = useRef<HTMLElement>(null)
   // DF694: the setup counts on the ones before it: run.job.check says whether the piece matters
   const piece = useRun((s) => s.piece)
   const check = useRun((s) => s.preflightCheck)
@@ -437,7 +451,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             points={placed.points}
             partRect={placed.partRect}
             partRects={placed.partRects}
-            current={pointerAt(stepOf(status.alignment, planId, info.setup.id), status.wpos)}
+            current={pointerAt(step, status.wpos)}
             caption={planPartName(doc, plan)}
           />
         ) : null}
@@ -548,13 +562,18 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               )}
               {points === 0 ? null : (
                 // Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad
-                <section className={styles['alignHandover']} aria-label={m.align.title}>
+                <section
+                  ref={alignSection}
+                  tabIndex={-1}
+                  className={styles['alignHandover']}
+                  aria-label={m.align.title}
+                >
                   <h3 className={styles['alignTitle']}>
                     <Icon name="pick" /> {m.align.title}
                   </h3>
                   {aligned ? (
                     <p className={styles['alignDone']} role="status">
-                      <Icon name="success" /> {m.align.handoverDone}
+                      <Icon name="success" /> {m.align.confirmed(step?.skipped.length ?? 0)}
                     </p>
                   ) : (
                     <>
@@ -565,7 +584,23 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                         <Button icon={<Icon name="pick" />} onClick={() => a.showAlignPanel()}>
                           {m.align.openPanel}
                         </Button>
+                        <Button
+                          disabled={gates.start !== null || pending.includes('run.align.skip')}
+                          {...(gates.start === null ? {} : { 'aria-describedby': ids.start })}
+                          onClick={() => setAskSkip(true)}
+                        >
+                          {m.align.skip}
+                        </Button>
                       </div>
+                      <ConfirmDialog
+                        open={askSkip}
+                        onOpenChange={setAskSkip}
+                        title={m.align.skipTitle(unticked, step?.entries.length ?? points + 1)}
+                        description={m.align.skipDescription}
+                        confirmLabel={m.align.skip}
+                        destructive={false}
+                        onConfirm={() => void a.alignSkip(info.setup.id)}
+                      />
                     </>
                   )}
                 </section>
@@ -602,7 +637,18 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               <LaterTools check={checked} units={units} />
               {startGate === null && askedGate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
-                  {startGate ?? askedGate}
+                  {startGate === m.align.pending ? (
+                    // DF1656: the reason leads to what waits
+                    <button
+                      type="button"
+                      className={styles['whyGo']}
+                      onClick={() => alignSection.current?.focus()}
+                    >
+                      {startGate}
+                    </button>
+                  ) : (
+                    (startGate ?? askedGate)
+                  )}
                 </p>
               )}
               <PlanErrorsList

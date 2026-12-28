@@ -88,8 +88,14 @@ export function AlignmentStep({
           {runTip('checkAlignment', m.introHint(points, zeroPoint))}
         </Info>
       </div>
-      {step === undefined ? (
+      {/* DF1656: a skipped step never sent the pointer: its first move still asks */}
+      {step?.current === undefined ? (
         <>
+          {step?.confirmed === true ? (
+            <p className={styles['alignDone']} role="status">
+              <Icon name="success" /> {m.confirmed(step.skipped.length)}
+            </p>
+          ) : null}
           <div className={styles['buttons']}>
             <Button
               icon={<Icon name="jog" />}

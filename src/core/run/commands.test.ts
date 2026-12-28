@@ -27,6 +27,8 @@ import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import { runCutMarks } from './cut-marks'
+import { loadPlan } from '../plan/plan'
+import { alignmentGate, type AlignmentStep } from './alignment'
 import { MachineClient } from './host/client'
 import type { RunStatus } from './service'
 import { Machine } from '../library/machine'
@@ -1786,6 +1788,96 @@ describe('run commands', () => {
     if (!ended) expectOk(await t.run('job.abort', { jobId: r.jobId }))
     const outcome = await r.result
     if (outcome.isErr()) expect(outcome.unwrapErr().code).not.toBe('run.state')
+  })
+
+  // DF1656: docs/modes/alignment.md#skip-the-step-df1656
+  describe('run.align.skip', () => {
+    /** Two setups, the second with one alignment point. */
+    const withPoint = async () => {
+      const t = await setup({ bottom: true })
+      const [first, second] = t.s.plan(t.planId).setups
+      const [other, setupId] = [first!.id, second!.id]
+      const points = [{ name: 'Back right', source: { corner: 'top back right' } }]
+      expectOk(await t.run('plan.alignment.set', { planId: t.planId, setupId, points }, ui))
+      const skip = (id = setupId) =>
+        t.run('run.align.skip', { planId: t.planId, setupId: id }, ui) as Promise<
+          AppResult<AlignmentStep>
+        >
+      /** The start's gate for the second setup. */
+      const gate = () => {
+        const plan = expectOk(loadPlan(t.d.doc, t.planId, 'test'))
+        const dto = plan.setups.find((s) => s.id === setupId)!
+        expect(dto.alignment).toHaveLength(1)
+        return alignmentGate(t.client.alignmentStep(), t.planId, dto, t.status(), 'test')
+      }
+      return { t, other, setupId, points, skip, gate }
+    }
+
+    it('confirms without a started step and without a move; the start is free', async () => {
+      const { t, setupId, skip, gate } = await withPoint()
+      expectOk(await t.open({ prepare: true }))
+      expectErrCode(gate(), 'run.state')
+      const at = [...t.status().mpos]
+      const step = expectOk(await skip())
+      expect(step).toMatchObject({ planId: t.planId, setupId, confirmed: true })
+      expect(step.skipped).toEqual(step.entries.map((e) => e.id))
+      expect(step.entries).toHaveLength(2)
+      expect(t.status().alignment).toEqual(step)
+      expect(t.status()).toMatchObject({ state: 'Idle', mpos: at })
+      expectOk(gate())
+    })
+
+    it('keeps the ticks of a started step and records the rest', async () => {
+      const { t, setupId, skip } = await withPoint()
+      expectOk(await t.open({ prepare: true }))
+      expectOk(await t.run('run.align.goto', { planId: t.planId, setupId, to: 'zero' }))
+      expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      expectOk(await t.run('run.align.tick', { entry: 'zero' }))
+      const step = expectOk(await skip())
+      expect(step.skipped).toEqual([step.entries[1]!.id])
+    })
+
+    it('a work zero changed after it clears the confirmation', async () => {
+      const { t, skip, gate } = await withPoint()
+      expectOk(await t.open({ prepare: true }))
+      expectOk(await skip())
+      expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [3, 0, 0] }))
+      expect(await waitFor(() => t.status().alignment?.confirmed === false)).toBe(true)
+      expect(t.status().alignment?.skipped).toEqual([])
+      expectErrCode(gate(), 'run.state')
+    })
+
+    it('refuses without a connection and not homed', async () => {
+      const { t, skip } = await withPoint()
+      expectErrCode(await skip(), 'run.notConnected')
+      expectOk(await t.open())
+      expect(t.status().homed).toBe(false)
+      expectErrCode(await skip(), 'run.state')
+      expect(t.status().alignment).toBeUndefined()
+    })
+
+    it('refuses while a job runs', async () => {
+      const { t, other, skip } = await withPoint()
+      expectOk(await t.open({ prepare: true, timeScale: 1 }))
+      const r = await t.job('run.job.start', { planId: t.planId, setupId: other })
+      expect(await waitFor(() => t.status().job !== undefined)).toBe(true)
+      expectErrCode(await skip(), 'run.busy')
+      expectOk(await t.run('job.abort', { jobId: r.jobId }))
+      await r.result
+    })
+
+    it('holds for its own setup only', async () => {
+      const { t, other, points, skip, gate } = await withPoint()
+      expectOk(await t.open({ prepare: true }))
+      expect(expectErrCode(await skip(other), 'run.state').issues[0]?.rule).toBe('noAlignment')
+      expect(expectErrCode(await skip('nope'), 'input.malformed').issues[0]?.rule).toBe(
+        'unknownSetup',
+      )
+      // the other setup gets a point and is skipped: this one still waits
+      expectOk(await t.run('plan.alignment.set', { planId: t.planId, setupId: other, points }, ui))
+      expectOk(await skip(other))
+      expect(expectErrCode(gate(), 'run.state').issues[0]?.rule).toBe('alignmentPending')
+    })
   })
 
   it('job.pause holds, job.resume resumes, job.abort stops; close is refused while running', async () => {

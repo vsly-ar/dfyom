@@ -94,7 +94,7 @@ import { placeFromZero } from './place-from-zero'
 import { consoleSend, runConsoleCheck } from './console-commands'
 import { spindleRange } from './spindle-range'
 import { stockTopKnown } from './zero-level'
-import { runAlignGoto, runAlignTick } from './align-commands'
+import { runAlignGoto, runAlignSkip, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { spindleModeChanges } from './laser-switch'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
@@ -2261,6 +2261,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runOverrideSet,
   runAlignGoto,
   runAlignTick,
+  runAlignSkip,
   placeFromZero,
   runJobStart,
   runJobCheck,

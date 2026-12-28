@@ -41,6 +41,8 @@ Turns the stock on the table in quarter turns, for example so the long side runs
 
 Points on the stock the spindle visits after zeroing, so the operator can check the stock sits where the plan expects: stock corners and edges, holes and corners cut by an earlier setup, or [[alignment-aids|alignment aids]]. A point must exist and be reachable from above when the setup starts. Points far apart show a small turn of the stock best. A setup after the first without points gets a note.
 
+In Run, the setup starts once its alignment is confirmed. **Align in the Run panel** visits the points one by one; **Skip alignment** in the setup-change window confirms without checking them and moves nothing. Set X and Y zero first: a new X or Y zero asks for the alignment again.
+
 ## Links and heights
 
 - **Clearance height**: where the tool travels between operations, at tool changes and at the start and end. By default 10 mm above the stock top, or higher over tall [[plan-workholding#margin-and-clearance|workholding]].

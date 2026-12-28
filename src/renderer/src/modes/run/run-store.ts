@@ -1388,6 +1388,8 @@ export interface RunState {
     confirm?: true
     skipUnticked?: true
   }): Promise<void>
+  /** DF1656: `run.align.skip`: confirm the setup's step, unticked entries skipped, no move. */
+  alignSkip(setupId: string): Promise<void>
   /** DF129 RC5: G54 back to `g54` (machine, mm), the interrupted run's work zero. */
   restoreWorkZero(g54: readonly [number, number, number]): Promise<void>
   /** "Zero on this point": G54 X/Y so the current position gets these work coordinates. */
@@ -2854,6 +2856,10 @@ export function createRunStore(
         await call('run.align.goto', { planId, setupId, to })
       },
       alignTick: async (change) => void (await call('run.align.tick', change)),
+      async alignSkip(setupId) {
+        const { planId } = get()
+        if (planId !== undefined) await call('run.align.skip', { planId, setupId })
+      },
       async restoreWorkZero(g54) {
         const p = get().status.mpos
         const values = [p[0] - g54[0], p[1] - g54[1], p[2] - g54[2]]

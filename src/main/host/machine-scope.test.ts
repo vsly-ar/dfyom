@@ -51,7 +51,7 @@ describe('machine scope (DF80)', () => {
     for (const q of MACHINE_SCOPE_QUERIES)
       expect(host.registries.project.query(q.name).isSome(), q.name).toBe(true)
     // the plan-reading run commands are not in it; run.job.start/check are, for files (DF93)
-    for (const name of ['run.align.goto', 'run.align.tick'])
+    for (const name of ['run.align.goto', 'run.align.tick', 'run.align.skip'])
       expect(host.machineScope.registry.command(name).isNone(), name).toBe(true)
     for (const name of ['run.job.start', 'run.job.check'])
       expect(host.machineScope.registry.command(name).isSome(), name).toBe(true)

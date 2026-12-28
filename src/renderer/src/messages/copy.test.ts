@@ -147,7 +147,6 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'setupChange.planErrors': 'the setup-change dialog: Start’s reason (DF550)',
   'setupChange.align.pending': 'a gate: the reason chips’ (i) and descriptions',
   'setupChange.align.handover': 'the setup-change dialog',
-  'setupChange.align.handoverDone': 'the setup-change dialog',
   'recovery.goTo': 'the Go to confirmation of the recovery panel (a dialog, RecoveryGoTo)',
 }
 /**

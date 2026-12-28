@@ -349,6 +349,23 @@ export function scriptMachine(bridge: FakeBridge): Machine {
     )
     return ok({ current: entry.id, target: entry.target })
   })
+  // DF1656: a step not started is made and confirmed, nothing moves
+  bridge.handle('run.align.skip', (a) => {
+    const { planId, setupId } = a as { planId: string; setupId: string }
+    const next = {
+      planId,
+      setupId,
+      entries: [
+        { id: 'zero', name: 'Work zero', target: [0, 0] as [number, number], ticked: false },
+        { id: 'al1', name: 'Back right', target: [80, 50] as [number, number], ticked: false },
+      ],
+      confirmed: true,
+      skipped: ['zero', 'al1'],
+      zeroAt: [m.status.workZero[0], m.status.workZero[1]] as [number, number],
+    }
+    queueMicrotask(() => m.push({ alignment: next }))
+    return ok(next)
+  })
   bridge.handle('run.align.tick', (a) => {
     const c = a as { entry?: string; ticked?: boolean; confirm?: true; skipUnticked?: true }
     const step = m.status.alignment!

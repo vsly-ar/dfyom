@@ -3525,8 +3525,9 @@ export const runMessages = {
       panelLabel: (setup: string) => `Alignment of ${setup}`,
       handover: (n: number, zeroPoint?: string) =>
         `${zeroPoint === undefined ? 'Set the work zero, then line' : `Set the work zero on ${zeroPoint}, then line`} up the stock in the Alignment panel beside the DRO (${n === 1 ? '1 point' : `${n} points`}): the jog pad and the position stay in view while you nudge it. Come back here to start.`,
-      handoverDone: 'Alignment confirmed in the Alignment panel.',
       openPanel: 'Align in the Run panel',
+      /** DF1656: confirms the step from the setup-change window, without a move. */
+      skip: 'Skip alignment',
       backToChange: (n: number) => `Back to the setup change (start setup ${n})`,
       setupFor: (n: number, name: string) => `Setup ${n}, ${name}`,
     },

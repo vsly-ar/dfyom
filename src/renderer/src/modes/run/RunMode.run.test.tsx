@@ -1937,13 +1937,86 @@ describe('Run mode', () => {
       within(panel).getByRole('button', { name: 'Back to the setup change (start setup 2)' }),
     )
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
-    expect(
-      within(again).getByText('Alignment confirmed in the Alignment panel.'),
-    ).toBeInTheDocument()
+    expect(within(again).getByText('Alignment confirmed · 2 not checked')).toBeInTheDocument()
     await t.user.click(
       within(again).getByRole('checkbox', { name: 'Already right for this setup' }),
     )
     expect(within(again).getByRole('button', { name: 'Start cutting setup 2' })).toBeEnabled()
+  })
+
+  // DF1656: docs/modes/alignment.md#skip-the-step-df1656
+  it('Skip alignment frees the start from the window; a new X/Y zero takes it back', async () => {
+    const t = await renderRun({ bottom: true, points: true })
+    noPlanErrors(t)
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    await t.user.click(
+      within(prompt).getByRole('checkbox', { name: 'Already right for this setup' }),
+    )
+    const start = within(prompt).getByRole('button', { name: 'Start cutting setup 2' })
+    expect(start).toBeDisabled()
+    // Start's reason leads to the section that waits
+    const section = within(prompt).getByRole('region', { name: 'Alignment' })
+    await t.user.click(within(prompt).getByRole('button', { name: 'Confirm the alignment first.' }))
+    expect(section).toHaveFocus()
+
+    // cancelled: nothing changes
+    const ask = async () => {
+      await t.user.click(within(section).getByRole('button', { name: 'Skip alignment' }))
+      return screen.findByRole('alertdialog', {
+        name: '2 of 2 points not checked. Continue anyway?',
+      })
+    }
+    const gone = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await t.user.click(within(await ask()).getByRole('button', { name: 'Cancel' }))
+    await gone()
+    expect(t.callsOf('run.align.skip')).toEqual([])
+    expect(start).toBeDisabled()
+
+    // Enter confirms the question only; nothing moves and nothing starts
+    await ask()
+    await expectNoAxeViolations()
+    await t.user.keyboard('{Enter}')
+    await gone()
+    expect(t.callsOf('run.align.skip')).toEqual([{ planId: t.plan().id, setupId: top!.id }])
+    expect(t.callsOf('run.align.goto')).toEqual([])
+    expect(await within(section).findByText('Alignment confirmed · 2 not checked')).toBeVisible()
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('run.job.start')).toEqual([])
+
+    // the panel says it too, and the pointer's first move still asks
+    const panel = screen.getByRole('region', { name: 'Alignment of Top', hidden: true })
+    expect(within(panel).getByText('Alignment confirmed · 2 not checked')).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Next', hidden: true })).toBeNull()
+    expect(
+      within(panel).getByRole('button', { name: 'Start alignment', hidden: true }),
+    ).toBeInTheDocument()
+
+    // main clears the step when G54 X/Y changes
+    const step = t.machine.status.alignment!
+    t.machine.push({ alignment: { ...step, confirmed: false, skipped: [], zeroAt: [3, 0] } })
+    await waitFor(() => expect(start).toBeDisabled())
+    expect(within(section).getByRole('button', { name: 'Skip alignment' })).toBeEnabled()
+    expect(
+      within(panel).getByRole('button', { name: 'Start alignment', hidden: true }),
+    ).toBeInTheDocument()
   })
 
   it('a run started elsewhere names its plan; once stopped, "Resume from…" restarts at an operation (M5, M7)', async () => {

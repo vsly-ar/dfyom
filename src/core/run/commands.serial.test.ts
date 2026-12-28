@@ -167,6 +167,7 @@ describe('run commands on a serial target (loopback)', () => {
       'permission.denied',
     )
     expectErrCode(await t.run('run.align.tick', { confirm: true }), 'permission.denied')
+    expectErrCode(await t.run('run.align.skip', { planId: t.planId, setupId }), 'permission.denied')
     expect(
       expectOk(await t.run('run.override.set', { feed: '-10' }, ui)) as {
         overrides?: { feed: number }
