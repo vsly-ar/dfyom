@@ -23,7 +23,8 @@ Deviating places are grouped into regions, largest first. **Over-cut** means the
 - **Tool radius**: an inside corner the tool is too round for.
 - **Workholding**: inside a clamp's keep-out zone.
 - **Hole mouth**: a countersink or counterbore the design does not have.
-- **Drill point** or **Tab**: the drill's tip, or material the [[tabs]] keep.
+- **Drill point**: the drill's tip.
+- **Tab** or **Alignment aid**: material the [[tabs]] keep, or a mark cut into the waste. They are as planned: listed last, and neither counted nor in the statistics.
 - **No known cause**: check it.
 
 Choosing a region selects its operation.

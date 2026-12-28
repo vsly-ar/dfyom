@@ -559,13 +559,13 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   const deviation = inspector.getByRole('region', { name: 'Compare with reference' })
   await deviation.scrollIntoViewIfNeeded()
   await deviation.getByRole('button', { name: 'Compare' }).click()
-  // X1's numbers: 10 regions over 0.1 mm, the outline's tabs from both faces and the cavity's two
-  // sharp corners; none without a known cause, no over-cut
-  await expect(deviation.getByRole('status')).toHaveText('10 regions over 0.1 mm', {
+  // X1's numbers: 2 regions over 0.1 mm, the cavity's two sharp corners; the outline's four tabs are
+  // listed too, as planned (DF1608); none without a known cause, no over-cut
+  await expect(deviation.getByRole('status')).toHaveText('2 regions over 0.1 mm', {
     timeout: 120_000,
   })
   const regions = deviation.getByRole('list', { name: 'Regions' }).getByRole('button')
-  await expect(regions).toHaveCount(10)
+  await expect(regions).toHaveCount(6)
   for (const name of await regions.evaluateAll((rows) =>
     rows.map((r) => r.getAttribute('aria-label') ?? ''),
   ))

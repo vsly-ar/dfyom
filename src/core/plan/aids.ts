@@ -8,8 +8,15 @@
  * Doc: docs/modes/alignment.md#alignment-aids, docs/modes/alignment.md#implementation-slice-2
  */
 import { operationFromDTO, type Operation } from '../design/operation'
+import type { PlannedAid } from '../design/reference-compare-plan'
 import type { Region2dPort } from '../geometry/2d/port'
-import { faceFrame, localStock, STOCK_FACE, type StockSize } from '../geometry/face'
+import {
+  faceFrame,
+  localStock,
+  oppositeDirection,
+  STOCK_FACE,
+  type StockSize,
+} from '../geometry/face'
 import {
   applyPlacement,
   outlinesPart,
@@ -631,6 +638,41 @@ export function touchesPart(
     }
   }
   return false
+}
+
+/**
+ * The marks and holes the plan cuts into the waste of its top and bottom setups, for the compare
+ * of the cut stock with the design (DF1608): there they are as planned. One that touches the part
+ * is left out: on the part it is a defect (`inPart`). A laser's mark removes nothing.
+ * Doc: docs/modes/deviation.md#implementation-v3
+ */
+export function plannedAids(plan: LoadedPlan, port?: Region2dPort): PlannedAid[] {
+  const stock = stockSizeOf(plan)
+  const out: PlannedAid[] = []
+  for (const setup of plan.setups) {
+    const direction = setupDirection(setup)
+    if (direction !== '+z' && direction !== '-z') continue
+    for (const op of setup.operations) {
+      const aid = aidOf(op)
+      if (aid === undefined || isLaserMark(op)) continue
+      const depth =
+        aid.kind === 'registrationHole'
+          ? Infinity
+          : markDepthWith(aid, op.tool === undefined ? undefined : plan.tools.get(op.tool))
+      if (depth === undefined) continue
+      const foot = aidFootprint(aid)
+      if (touchesPart(foot, partOutline(plan, setup, port), setupXY(setup, stock))) continue
+      const xy = (p: Vec2): Vec2 => {
+        const q = setupToPart(setup, stock, [p[0], p[1], 0])
+        return [q[0], q[1]]
+      }
+      const cut = { direction, a: xy(foot.a), b: xy(foot.b), r: foot.r, depth }
+      out.push(cut)
+      // a hole goes through: from the other side too
+      if (depth === Infinity) out.push({ ...cut, direction: oppositeDirection(direction) })
+    }
+  }
+  return out
 }
 
 /** Whether the setup has a sacrificial base (spoilboard) in its workholding. */

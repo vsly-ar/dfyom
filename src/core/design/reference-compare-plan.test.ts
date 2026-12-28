@@ -156,7 +156,7 @@ describe('comparePlanMaps', () => {
     // a strip of the pocket operation joining the floor to the top (no reference step there)
     for (let v = 3; v < 5; v += CELL) cut.h[at(10, v)] = -2.5
     for (let v = 3; v < 5; v += CELL) cut.by[at(10, v)] = 2
-    const owners = [...OWNERS, { operationId: 'pop2', toolRadius: 3, tabs: false }]
+    const owners: CutOwner[] = [...OWNERS, { operationId: 'pop2', toolRadius: 3, tabs: false }]
     const r = compare(cut, { owners })
     const over = r.regions.filter((g) => g.sign === 'overcut')
     expect(over.map((g) => [g.operationId, g.maxDev]).sort()).toEqual([
@@ -202,7 +202,7 @@ describe('comparePlanMaps', () => {
     const cut = cutMap()
     // a tab across the 1 mm ring left of the outline (u 1..2; the band is the cell at 1.5..2)
     for (let v = 9; v < 11; v += CELL) cut.h[at(1, v)] = -7
-    const tabbed = [{ operationId: 'pop1', toolRadius: 3, tabs: true }]
+    const tabbed = [{ operationId: 'pop1', toolRadius: 3, tabs: { height: 3, length: 2 } }]
     expect(compare(cut, { owners: tabbed }).regions[0]).toMatchObject({
       sign: 'undercut',
       maxDev: 3,
@@ -215,10 +215,28 @@ describe('comparePlanMaps', () => {
     // without tabs, a lump this small beside the wall reads as the tool's radius; with a small
     // tool nothing explains it
     expect(compare(cut).regions[0]!.cause).toBe('toolRadius')
-    const small = [{ operationId: 'pop1', toolRadius: 0.5, tabs: false }]
+    const small: CutOwner[] = [{ operationId: 'pop1', toolRadius: 0.5, tabs: false }]
     expect(compare(cut, { owners: small }).regions[0]!.cause).toBeUndefined()
-    // seen from the bottom: the tab's column (the top cut it to −7), the bottom step's cut by
-    // an operation without tabs; the cause comes from the top map's owner across the column
+    // DF1608: as planned, so in no statistics and not to be explained
+    const planned = compare(cut, { owners: tabbed })
+    expect(planned.stats).toMatchObject({ max: 0, areaOver: 0 })
+    expect(planned).toMatchObject({ planned: 1, unexplained: 0 })
+    // higher or longer than planned the cut fell short: a deviation again, not a tab
+    for (const tabs of [
+      { height: 2, length: 2 },
+      { height: 3, length: 0.1 },
+    ]) {
+      const short = compare(cut, { owners: [{ operationId: 'pop1', toolRadius: 0.1, tabs }] })
+      expect(short.regions[0]!.cause).toBeUndefined()
+      expect(short.stats.undercutMax).toBe(3)
+      expect(short.unexplained).toBe(1)
+      expect(short).not.toHaveProperty('planned')
+    }
+    // an onion skin has no length
+    const skin = [{ operationId: 'pop1', toolRadius: 0.1, tabs: { height: 3 } }]
+    expect(compare(cut, { owners: skin }).planned).toBe(1)
+    // with a bottom setup (it cut 1 mm there, without tabs): what stands is 2 mm, once, from the
+    // face that cut deeper
     const bottomRef = refMap('-z', (u, v) => refHeight(u, 20 - v))
     const bottom = cutMap('-z', bottomRef)
     for (let v = 9; v < 11; v += CELL) bottom.h[at(1, 20 - v - CELL)] = -1
@@ -230,8 +248,15 @@ describe('comparePlanMaps', () => {
       cut: [cut, bottom],
       owners: [...tabbed, { operationId: 'pop2', toolRadius: 3, tabs: false }],
     })
-    const fromBottom = r.regions.find((g) => g.face === 'stock.bottom')!
-    expect(fromBottom).toMatchObject({ cause: 'tab', operationId: 'pop2', maxDev: 9 })
+    expect(r.regions).toHaveLength(1)
+    expect(r.regions[0]).toMatchObject({
+      face: 'stock.top',
+      cause: 'tab',
+      operationId: 'pop1',
+      maxDev: 2,
+      depthRange: [7, 9],
+    })
+    expect(r.stats.max).toBe(0)
   })
 
   it('a column cut through from the other face is empty from both', () => {
@@ -389,7 +414,7 @@ function enclosure(cell: number): PlanCompareResult {
     s.toolpaths.map((p) => ({
       operationId: `${s.direction}/${p.toolpath.planOperationId}`,
       toolRadius: p.tool.diameter / 2,
-      tabs: s.direction === '+z',
+      tabs: s.direction === '+z' && { height: 4, length: 8 },
     })),
   )
   return comparePlanMaps({
@@ -416,9 +441,11 @@ describe('X0: the enclosure programs against the STL (Q44)', () => {
       ['stock.bottom', 0.001, 0.001],
     ])
     expect(JSON.stringify(r).length).toBeLessThanOrEqual(PLAN_RESULT_BYTES_MAX)
-    // the tabs (both faces) and the outline's corner steps come back with their causes
+    // the tabs (once each, from the top that left them) and the outline's corner steps come back with their causes
     const causes = r.regions.map((g) => g.cause ?? 'none')
-    expect(causes.filter((c) => c === 'tab').length).toBeGreaterThanOrEqual(8)
+    expect(r.planned).toBe(6)
+    expect(causes.filter((c) => c === 'tab')).toHaveLength(6)
+    expect(r.regions).toHaveLength(16)
     expect(causes.filter((c) => c === 'toolRadius')).toHaveLength(2)
     // Q44 misses here: the 2.5 mm drill's point reaches 5.559 mm into the bottom, 0.374 mm past
     // the 5.185 mm the cavity leaves, at all four holes; seen from both faces (8 regions over
@@ -538,9 +565,10 @@ describe('design.reference.compare { source: plan } (headless, the enclosure)', 
     expect(topStats.p99).toBeLessThanOrEqual(0.1)
     const of = (face: string, cause?: string) =>
       r.regions.filter((g) => g.face === face && g.cause === cause)
-    // the tabs, from the top (the profile) and from the bottom (the facing leaves them)
+    // the tabs, once: from the top, the profile that left them (DF1608)
     expect(of('stock.top', 'tab').map((g) => g.operationId)).toEqual(Array(4).fill(opOf('profile')))
-    expect(of('stock.bottom', 'tab')).toHaveLength(4)
+    expect(of('stock.bottom', 'tab')).toEqual([])
+    expect(r.planned).toBe(4)
     // the cavity's two sharp corners: the 6 mm tool's radius, on the pocket
     expect(of('stock.top', 'toolRadius').map((g) => g.operationId)).toEqual(
       Array(2).fill(opOf('pocket')),

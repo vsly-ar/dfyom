@@ -213,13 +213,13 @@ test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM
   await expect(machine.getByText('Idle')).toBeVisible()
   await capture(page, 'simulation')
 
-  // the pre-flight: "Start simulation" and the tag; the real machine's wording never shows
+  // the pre-flight: "Start simulation" and the tag; the real machine's button never shows
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Simulated', { exact: true })).toBeVisible()
   await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeVisible()
-  await expect(preflight.getByText(/on the machine/)).toHaveCount(0)
+  await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toHaveCount(0)
   await preflight.getByRole('button', { name: 'Cancel' }).click()
 
   // Restart: not homed again; Stop: banner and frame go

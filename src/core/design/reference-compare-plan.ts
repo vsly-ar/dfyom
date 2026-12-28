@@ -10,14 +10,17 @@
  * negative = cut too deep (over-cut).
  */
 import {
+  faceFrame,
   faceToFace,
   localStock,
   oppositeDirection,
   STOCK_FACE,
+  toPartFrame,
   type Direction,
   type StockSize,
 } from '../geometry/face'
 import type { Vec2 } from '../geometry/model'
+import type { Operation } from './operation'
 import type { ToolpathTool } from '../toolpath/model'
 import type { CutMap, SimulateInput } from '../toolpath/simulate'
 import { toolProfile } from '../toolpath/tool-profile'
@@ -34,14 +37,68 @@ export const DOMAIN_GROW_MM = 1
 /** Regions deeper than this need a cause (Q44, mm). */
 export const EXPLAIN_OVER_MM = 0.5
 
+/** The tabs (or the onion skin) a cut leaves standing on purpose (mm), DF1608. */
+export interface PlannedTabs {
+  /** The tallest. */
+  readonly height: number
+  /** The longest; absent: an onion skin, all the way round. */
+  readonly length?: number | undefined
+}
+
+/** What the outlines and cut-offs of `ops` leave standing; false: nothing. */
+export function plannedTabs(ops: readonly Operation[]): PlannedTabs | false {
+  let height = 0
+  let length: number | undefined = 0
+  for (const o of ops) {
+    if (o.kind === 'profile' && o.skin !== undefined) {
+      height = Math.max(height, o.skin.thickness.canonical)
+      length = undefined
+      continue
+    }
+    const tabs = o.kind === 'profile' || o.kind === 'line' ? o.tabs : undefined
+    if (tabs === undefined) continue
+    const count =
+      o.kind === 'profile'
+        ? o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length)
+        : tabs.count.canonical
+    if (count <= 0) continue
+    height = Math.max(height, tabs.thickness.canonical)
+    if (length !== undefined) length = Math.max(length, tabs.width.canonical)
+  }
+  return height === 0 ? false : { height, ...(length === undefined ? {} : { length }) }
+}
+
+/**
+ * A witness mark or registration hole the plan cuts into the waste (DF1608), seen from
+ * `direction`: the line it runs along in the part frame's XY, its radius at the face and how deep
+ * it goes below it (mm).
+ */
+export interface PlannedAid {
+  readonly direction: Direction
+  readonly a: Vec2
+  readonly b: Vec2
+  readonly r: number
+  /** `Infinity`: through the stock. */
+  readonly depth: number
+}
+
+/** Whether `p` (part frame XY) lies in the aid's footprint, grown by `by`. */
+export function inAid(aid: PlannedAid, p: Vec2, by = 0): boolean {
+  const [dx, dy] = sub(aid.b, aid.a)
+  const l2 = dx * dx + dy * dy
+  const [px, py] = sub(p, aid.a)
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, (px * dx + py * dy) / l2))
+  return Math.hypot(px - t * dx, py - t * dy) <= aid.r + by
+}
+
 /** What the plan knows about the operation of each toolpath (index = `CutMap.by` − 1). */
 export interface CutOwner {
   /** The plan operation id (absent: the simulated stock's tools name no operation, DF227 SM7). */
   readonly operationId?: string | undefined
   /** The tool radius (mm). */
   readonly toolRadius: number
-  /** A profile that leaves tabs. */
-  readonly tabs: boolean
+  /** The tabs it leaves (`plannedTabs`). */
+  readonly tabs: PlannedTabs | false
   /**
    * The size adjustment its walls are cut with (mm, wanted − measured; absent for none, FR1/FR2):
    * the reference is nominal, so a region names it beside its value (hardening DF854).
@@ -72,6 +129,8 @@ export interface PlanCompareInput {
   readonly owners: readonly CutOwner[]
   readonly holes?: readonly CutHole[] | undefined
   readonly keepOut?: readonly CutKeepOut[] | undefined
+  /** The alignment aids in the waste, where the reference has the waste too (the simulation). */
+  readonly aids?: readonly PlannedAid[] | undefined
   /** Regions listed at most (≤ `PLAN_REGIONS_MAX`). */
   readonly limit?: number | undefined
   /**
@@ -81,7 +140,10 @@ export interface PlanCompareInput {
   readonly through?: boolean | undefined
 }
 
-export type PlanCause = 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab'
+export type PlanCause = 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab' | 'aid'
+
+/** DF1608: the causes that are the plan's own doing: such a region is no deviation. */
+const AS_PLANNED: ReadonlySet<PlanCause | undefined> = new Set<PlanCause>(['tab', 'aid'])
 
 export interface PlanRegion {
   /** The stock face looked from (`stock.top`). */
@@ -133,6 +195,11 @@ export interface PlanCompareResult {
   readonly more?: number
   /** Regions deeper than `EXPLAIN_OVER_MM` without a cause, listed or not (Q44: 0). */
   readonly unexplained: number
+  /**
+   * DF1608: how many regions are as planned (tabs, alignment aids), listed (last) or not: in no
+   * statistics.
+   */
+  readonly planned?: number
 }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000 || 0
@@ -194,6 +261,11 @@ interface Maps {
   readonly across: (c: number) => number
   /** The opposite direction's `by`, when it was cut. */
   readonly byAcross?: Uint16Array | undefined
+  /** Per cell, the deviation; meaningful where `compared` is 1. */
+  readonly dev: Float64Array
+  readonly compared: Uint8Array
+  /** Cells beyond the threshold, 1 under-cut and −1 over-cut. */
+  readonly sign: Int8Array
 }
 
 /**
@@ -252,13 +324,16 @@ function throughColumns(cut: readonly CutMap[], stock: StockSize): Map<Direction
  * one operation (the one that last cut its cells), so touching over-cuts of a facing and the
  * pockets inside it stay apart, each with its own operation and worst value (R6); material left
  * is not split (no one operation made it; its operation is still the majority's).
+ *
+ * DF1608: a column off the part has no surface to measure from, only material that is there or
+ * not. Its deviation is the height that stands in it, counted once, from the face that cut it
+ * deeper; and a tab as high and as long as planned, or an alignment aid cut into the waste, is no
+ * deviation: listed last with its cause, in no statistics.
  */
 export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
   const { threshold } = input
   const cell = input.cut[0]?.cell ?? input.reference[0]?.cell ?? 0.5
   const area = cell * cell
-  const all: number[] = []
-  let overAll = 0
   const faces: (PlanStats & { face: string })[] = []
   let outsidePart = 0
   let edgeBand = 0
@@ -279,6 +354,28 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
       const v = ref.h[c]!
       return Number.isNaN(v) ? floor : v
     }
+    const n = nu * nv
+    const dev = new Float64Array(n)
+    const sign = new Int8Array(n)
+    const compared = new Uint8Array(n)
+    const across =
+      back === undefined || back.nu * back.nv !== n
+        ? () => -1
+        : columnMap(cut.direction, back.direction, input.stock, cut)
+    const backH = back === undefined ? undefined : through.get(back.direction)
+    /** The height standing in a column off the part; undefined: the other face counts it. */
+    const standing = (c: number): number | undefined => {
+      const mine = cut.h[c]!
+      const k = across(c)
+      const theirs = k < 0 || backH === undefined ? undefined : backH[k]!
+      if (
+        theirs !== undefined &&
+        (theirs < mine - 1e-6 ||
+          (Math.abs(theirs - mine) <= 1e-6 && back!.direction < cut.direction))
+      )
+        return undefined
+      return Math.max(0, mine - floor + (theirs ?? 0))
+    }
     const m: Maps = {
       direction: cut.direction,
       nu,
@@ -288,14 +385,13 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
       cut: cut.h,
       by: cut.by,
       refAt,
-      across:
-        back === undefined || back.nu * back.nv !== nu * nv
-          ? () => -1
-          : columnMap(cut.direction, back.direction, input.stock, cut),
+      across,
       byAcross: back?.by,
+      dev,
+      compared,
+      sign,
     }
     maps.push(m)
-    const n = nu * nv
     const grow = Math.ceil(DOMAIN_GROW_MM / cell - 1e-9)
     const domain = new Uint8Array(n)
     for (let j = 0; j < nv; j++)
@@ -304,10 +400,6 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
         for (let jj = Math.max(0, j - grow); jj <= Math.min(nv - 1, j + grow); jj++)
           domain.fill(1, jj * nu + Math.max(0, i - grow), jj * nu + Math.min(nu - 1, i + grow) + 1)
       }
-    const dev = new Float64Array(n)
-    const sign = new Int8Array(n)
-    const devs: number[] = []
-    let over = 0
     for (let j = 0; j < nv; j++)
       for (let i = 0; i < nu; i++) {
         const c = j * nu + i
@@ -328,17 +420,12 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
           edgeBand += area
           continue
         }
-        const d = cut.h[c]! - r
+        const d = Number.isNaN(ref.h[c]!) ? standing(c) : cut.h[c]! - r
+        if (d === undefined) continue
         dev[c] = d
-        devs.push(d)
-        if (Math.abs(d) >= threshold) {
-          sign[c] = d > 0 ? 1 : -1
-          over++
-        }
+        compared[c] = 1
+        if (Math.abs(d) >= threshold) sign[c] = d > 0 ? 1 : -1
       }
-    faces.push({ face: STOCK_FACE[cut.direction], ...statsOf(devs, over, area) })
-    for (const d of devs) all.push(d)
-    overAll += over
     // regions: 4-connected cells of one sign; an over-cut also of one operation (R6)
     const seen = new Uint8Array(n)
     const opOf = (c: number) => opKey(input.owners, cut.by[c]!)
@@ -369,8 +456,10 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
         i1 = Math.max(i1, i)
         j0 = Math.min(j0, j)
         j1 = Math.max(j1, j)
-        w0 = Math.min(w0, cut.h[c]!, refAt(c))
-        w1 = Math.max(w1, cut.h[c]!, refAt(c))
+        // off the part the material's own bottom, else the reference's surface
+        const from = Number.isNaN(ref.h[c]!) ? cut.h[c]! - dev[c]! : refAt(c)
+        w0 = Math.min(w0, cut.h[c]!, from)
+        w1 = Math.max(w1, cut.h[c]!, from)
         for (const cc of [i > 0 ? c - 1 : -1, i < nu - 1 ? c + 1 : -1, c - nu, c + nu]) {
           if (cc < 0 || cc >= n || seen[cc] === 1 || sign[cc] !== sg) continue
           if (op !== undefined && opOf(cc) !== op) continue
@@ -394,14 +483,17 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
     }
   }
   raw.sort((a, b) => b.volume - a.volume)
-  const regions: PlanRegion[] = []
+  const deviations: PlanRegion[] = []
+  const planned: PlanRegion[] = []
   let unexplained = 0
   for (const x of raw) {
     const m = maps.find((q) => q.direction === x.direction)!
     const owner = ownerOf(m, x, input.owners)
     const cause = causeOf(m, x, owner, input, threshold)
     if (cause === undefined && x.maxDev > EXPLAIN_OVER_MM) unexplained++
-    regions.push({
+    // as planned: out of the statistics
+    if (AS_PLANNED.has(cause)) for (const c of x.cells) m.compared[c] = 0
+    ;(AS_PLANNED.has(cause) ? planned : deviations).push({
       face: STOCK_FACE[x.direction],
       bounds: [
         [r3(x.i0 * cell), r3(x.j0 * cell)],
@@ -417,6 +509,21 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
       ...(owner?.sizeAdjustment === undefined ? {} : { sizeAdjustment: r3(owner.sizeAdjustment) }),
     })
   }
+  const all: number[] = []
+  let overAll = 0
+  for (const m of maps) {
+    const devs: number[] = []
+    let over = 0
+    for (let c = 0; c < m.dev.length; c++) {
+      if (m.compared[c] === 0) continue
+      devs.push(m.dev[c]!)
+      if (m.sign[c] !== 0) over++
+    }
+    faces.push({ face: STOCK_FACE[m.direction], ...statsOf(devs, over, area) })
+    for (const d of devs) all.push(d)
+    overAll += over
+  }
+  const regions = [...deviations, ...planned]
   const limit = Math.min(PLAN_REGIONS_MAX, input.limit ?? PLAN_REGIONS_MAX)
   const result: PlanCompareResult = {
     source: 'plan',
@@ -428,6 +535,7 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
     excluded: { outsidePart: r3(outsidePart), edgeBand: r3(edgeBand) },
     regions: regions.slice(0, limit),
     unexplained,
+    ...(planned.length === 0 ? {} : { planned: planned.length }),
   }
   return capped(result, regions.length)
 }
@@ -485,9 +593,11 @@ function ownerOf(m: Maps, x: RawRegion, owners: readonly CutOwner[]): CutOwner |
 /**
  * Why a region deviates, when the plan knows (DV-D), first match:
  * - `workholding`: it overlaps material a keep-out leaves (`plan.workholding.unmachined`);
+ * - `aid` (over-cut): wholly in an alignment aid's footprint, no deeper than it is cut (DF1608);
  * - `holeMouth`: material left within `HOLE_MOUTH_REACH` hole diameters of a drilled hole's
  *   centre (a countersink or counterbore the design does not model, or the drill point);
- * - `tab`: material left wholly outside the reference's columns by a profile with tabs;
+ * - `tab`: material left wholly outside the reference's columns by a cut with tabs, no higher and
+ *   no longer than they are planned (else the cut fell short: no cause, DF1608);
  * - `toolRadius`: material left within the tool radius of a reference wall (every cell), no wider
  *   than the tool's diameter, beside cells the same operation cut down to the region's
  *   reference: an inside corner or step the tool is too big for.
@@ -516,6 +626,19 @@ function causeOf(
   const within = (at: Vec2, reach: number) =>
     x.cells.every((cc) => Math.hypot(...sub(centre(cc), at)) <= reach)
   if (x.sign < 0) {
+    const frame = faceFrame(x.direction, input.stock)
+    const xy = (cc: number): Vec2 => {
+      const [u, v] = centre(cc)
+      const p = toPartFrame(frame, [u, v, 0])
+      return [p[0], p[1]]
+    }
+    for (const a of input.aids ?? [])
+      if (
+        a.direction === x.direction &&
+        x.maxDev <= a.depth + threshold &&
+        x.cells.every((cc) => inAid(a, xy(cc), c))
+      )
+        return 'aid'
     // the drill's cone where the reference's hole bottom is flatter or shallower
     for (const h of input.holes ?? [])
       if (
@@ -532,8 +655,17 @@ function causeOf(
       return 'holeMouth'
   if (x.cells.every((cc) => Number.isNaN(m.ref[cc]!))) {
     // material outside the part held by a tab, cut from this face or the opposite one
-    const tabbed = (b: number | undefined) =>
-      b !== undefined && b > 0 && input.owners[b - 1]?.tabs === true
+    const long = Math.max(u1 - u0, v1 - v0)
+    const tabbed = (b: number | undefined) => {
+      const o = b === undefined || b === 0 ? undefined : input.owners[b - 1]
+      if (o === undefined || o.tabs === false) return false
+      const { height, length } = o.tabs
+      return (
+        x.maxDev <= height + threshold &&
+        // the tool rounds a tab's ends: up to its diameter at each
+        (length === undefined || long <= length + 4 * o.toolRadius + 2 * c)
+      )
+    }
     if (
       x.cells.some(
         (cc) =>

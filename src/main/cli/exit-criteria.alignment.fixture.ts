@@ -147,8 +147,12 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
   expect(marks.planOperationIds).toHaveLength(2)
   // in the waste, on a base, cut before the Bottom, reachable from it (the feeds come below)
   // (the Bottom's facing limits the dowels' height, DF812)
-  const notes = [...holes.findings, ...marks.findings].filter((f) => f.rule !== 'unresolved')
-  expect(notes.map((f) => f.rule)).toEqual(['pinHeight', 'pinHeight'])
+  const notes = (r: AidResult) =>
+    r.findings.filter((f) => f.rule !== 'unresolved').map((f) => f.rule)
+  // DF1603: the two holes alone also fit the stock turned end for end (the 9 mm of waste have no
+  // room for one further in); with the marks nothing does
+  expect(notes(holes)).toEqual(['pinHeight', 'pinHeight', 'fitsWrongTurn'])
+  expect(notes(marks)).toEqual([])
   plan = (await ok<PlanGet>('plan.get', { planId })).value.plan
   const topOps = plan.setups[0]!.operations
   // marks last: the V-bit stays in for the Bottom's alignment (no markLast)

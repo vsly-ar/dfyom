@@ -65,9 +65,11 @@ import type { SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
 import { isLaserType } from '../../../../core/plan/passes/model'
+import { plannedAids } from '../../../../core/plan/aids'
 import { setupZero } from '../../../../core/plan/alignment'
 import { laserDrawings } from '../plan/laser-scene'
-import { loadMachiningPlan, loadPlanDTO } from '../../../../core/plan/plan'
+import { designOperations, loadMachiningPlan, loadPlanDTO } from '../../../../core/plan/plan'
+import { plannedTabs } from '../../../../core/design/reference-compare-plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupPose } from '../plan/plan-scene-pose'
 import { useRunPlan } from './run-plan'
@@ -544,6 +546,17 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const colourMode = useSimStock((s) => s.colours)
   const simPlanId = simHeader?.planId
   const planPart = usePlanEvaluation(simPlanId)?.mesh
+  // DF1608: the plan's tabs and alignment aids are no deviation
+  const simPlan =
+    replica.status === 'open' && simPlanId !== undefined ? replica.doc.plans[simPlanId] : undefined
+  const planned = useMemo(() => {
+    if (colourMode !== 'deviation' || simPlan === undefined) return undefined
+    const loaded = loadMachiningPlan(simPlan, units, 'run deviation colours')
+    if (loaded.isErr()) return undefined
+    const p = loaded.unwrap()
+    const tabs = plannedTabs(p.operations.flatMap((o) => designOperations(p, o)))
+    return { tabHeight: tabs === false ? 0 : tabs.height, aids: plannedAids(p, region2d) }
+  }, [colourMode, simPlan, units, region2d])
   const simGrid =
     simHeader === undefined
       ? undefined
@@ -552,9 +565,9 @@ export function useRunScene(mode: AppMode): RunScene | null {
     () =>
       colourMode !== 'deviation' || planPart == null || simHeader === undefined
         ? undefined
-        : simDesignTexture(planPart, simHeader),
+        : simDesignTexture(planPart, simHeader, planned),
     // the header by value (`simGrid`): a new object with every tile message
-    [colourMode, planPart, simGrid],
+    [colourMode, planPart, simGrid, planned],
   )
   const simStock = useMemo(
     () =>

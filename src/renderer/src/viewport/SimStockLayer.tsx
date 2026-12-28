@@ -67,6 +67,7 @@ import {
 } from './sim-surface'
 import { rendererName } from './software-gl'
 import type { SimTilesHeader } from '../../../core/run/sim/tiles'
+import { DESIGN_EMPTY } from '../../../core/design/reference-compare-sim'
 import {
   SIM_DEVIATION_FULL,
   SIM_DEVIATION_THRESHOLD,
@@ -136,9 +137,7 @@ float simZ(vec2 tb, bool bottom) {
   return bottom ? tb.y : tb.x;
 }
 float simMachinedAt(vec2 tb) {
-#if defined(SIM_WALL)
-  return (tb.x < simGrid.w - SIM_EPS || tb.y > SIM_EPS) ? 1.0 : 0.0;
-#elif defined(SIM_BOTTOM)
+#if defined(SIM_BOTTOM)
   return tb.y > SIM_EPS ? 1.0 : 0.0;
 #else
   return tb.x < simGrid.w - SIM_EPS ? 1.0 : 0.0;
@@ -191,14 +190,15 @@ const VERTEX_MAIN = /* glsl */ `
   vec2 simTB = simTopBot(simC);
   vec3 simPos = vec3(simX(simC.x), simY(simC.y), simZ(simTB, position.z < 0.5));
   vec3 objectNormal = normal;
-  vSimMachined = simMachinedAt(simTB);
+  // DF1608: the stock's own sides stay raw: a cut that reaches one only lowers its edge there
+  vSimMachined = 0.0;
   vSimEmpty = 0.0;
   vSimUp = 0.0;
   vSimAo = 1.0;
-  // SM7: the outer walls are not compared (Material); in Tool colours the border cell's tool
+  // SM7: the outer walls are not compared, and no tool cut them (Material)
   vSimDev = 0.0;
   vSimDevMask = 1.0;
-  vSimTool = simMode > 1.5 ? simToolNear(simC) : 0.0;
+  vSimTool = 0.0;
 #else
 #ifdef SIM_BOTTOM
   const bool simBottom = true;
@@ -256,7 +256,11 @@ const VERTEX_MAIN = /* glsl */ `
     float simRef = simBottom ? simD.g : simD.r;
     vSimDevMask = simRef < -1.5e6 ? 2.0 : simRef < -5.0e5 ? 1.0 : 0.0;
     if (vSimDevMask < 0.5 && !simEmpty(simTB))
-      vSimDev = (simBottom ? -simTB.y : simTB.x) - simRef;
+      // DF1608, sim-colours.ts emptyDeviation: off the part, what stands higher than a tab
+      vSimDev = simRef < ${(DESIGN_EMPTY / 2).toFixed(1)}
+        ? (simTB.x - simTB.y <= ${DESIGN_EMPTY.toFixed(1)} - simRef + ${SIM_DEVIATION_THRESHOLD.toFixed(3)}
+          ? 0.0 : simTB.x - simTB.y)
+        : (simBottom ? -simTB.y : simTB.x) - simRef;
   }
   vSimTool = simMode > 1.5 ? simToolNear(simC) : 0.0;
 #endif

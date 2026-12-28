@@ -132,7 +132,7 @@ export function SimColours({ head }: { head: ReactNode }): React.JSX.Element {
           <dt>{m.stat.areaOver}</dt>
           <dd>{areaText(result.stats.areaOver, units)}</dd>
           <dt>{m.stat.regions}</dt>
-          <dd>{result.regions.length + (result.more ?? 0)}</dd>
+          <dd>{result.regions.length + (result.more ?? 0) - (result.planned ?? 0)}</dd>
         </dl>
       )}
       {compare?.error ? <ErrorMessage error={compare.error} /> : null}

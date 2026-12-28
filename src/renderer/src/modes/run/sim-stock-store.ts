@@ -34,6 +34,8 @@ export interface SimCompareView {
   readonly regions: readonly unknown[]
   readonly more?: number
   readonly unexplained: number
+  /** How many of the regions are as planned: tabs, alignment aids (DF1608). */
+  readonly planned?: number
 }
 
 /** The last "Compare now": running, its result and the map revision it saw, or its error. */

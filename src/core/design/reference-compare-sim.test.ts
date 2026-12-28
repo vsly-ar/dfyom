@@ -3,13 +3,15 @@
 // a stock cut by the simulation: on size, over-cut, material left, from the top and the bottom.
 // Doc: docs/modes/run-simulation.md#implementation-sm7
 import { describe, expect, it } from 'vitest'
+import type { Vec2 } from '../geometry/model'
 import type { Vec3 } from '../toolpath/model'
 import { endMill } from '../toolpath/testing/fixtures'
 import type { MotionSegment } from '../run/grbl/emulator/motion-tap'
 import { StockSimulation, type SimulationSetup } from '../run/sim/stock-simulation'
-import { comparePlanMaps } from './reference-compare-plan'
+import { comparePlanMaps, type PlannedAid } from './reference-compare-plan'
 import {
   DESIGN_BAND,
+  DESIGN_EMPTY,
   DESIGN_OUTSIDE,
   designColumns,
   designTexture,
@@ -121,9 +123,14 @@ describe('the simulated stock against the design (DF227 SM7)', () => {
     const top = (x: number, y: number) => t[2 * cellAt(d.nu, x, y)]
     const under = (x: number, y: number) => t[2 * cellAt(d.nu, x, y) + 1]
     expect(top(5, 30)).toBe(DESIGN_OUTSIDE)
-    // within the 1 mm the domain grows by: compared against the stock's bottom (or its band)
+    // within the 1 mm the domain grows by: off the part, nothing should stand (or its band)
     expect(top(8.75, 30)).toBe(DESIGN_OUTSIDE)
-    expect(top(9.25, 30)).toBe(0)
+    expect(top(9.25, 30)).toBe(DESIGN_EMPTY)
+    expect(under(9.25, 30)).toBe(DESIGN_EMPTY)
+    // DF1608: less the height a tab may stand there
+    expect(designTexture(d, 0.1, { tabHeight: 2, aids: [] })[2 * cellAt(d.nu, 9.25, 30)]).toBe(
+      DESIGN_EMPTY - 2,
+    )
     expect(top(9.75, 30)).toBe(DESIGN_BAND)
     // the hole's floor and the raw top: their heights; its rim: the band
     expect(top(30, 30)).toBeCloseTo(8, 6)
@@ -172,6 +179,51 @@ describe('the simulated stock against the design (DF227 SM7)', () => {
     expect(under.bounds[0][0]).toBeGreaterThan(67)
     // no operation: the map knows the tool, not the operation
     expect(over.operationId).toBeUndefined()
+  })
+
+  it('DF1608: an alignment aid is no over-cut as deep as planned, deeper it is one', () => {
+    // nothing designed there: a Ø 6 mark 1 mm deep at (30, 20) from below, the part's (30, 40)
+    const m = partMesh(
+      () => 0,
+      () => -12,
+    )
+    const d = designColumns(m.positions, m.indices, STOCK, CELL)
+    const aid = {
+      direction: '-z' as const,
+      a: [30, 40] as Vec2,
+      b: [30, 40] as Vec2,
+      r: 3,
+      depth: 1,
+    }
+    const s = new StockSimulation(setup({ direction: '-z' }))
+    const compared = (aids: PlannedAid[]) => {
+      const maps = simulationCompareMaps(columnsOf(s), d, ['+z', '-z'])
+      return comparePlanMaps({
+        stock: STOCK,
+        threshold: 0.1,
+        reference: maps.reference,
+        cut: maps.cut,
+        owners: [{ toolRadius: 3, tabs: false }],
+        aids,
+        through: false,
+      })
+    }
+    plunge(s, 30, 20, -1)
+    expect(compared([]).stats.overcutMax).toBe(1)
+    const planned = compared([aid])
+    expect(planned.stats).toMatchObject({ overcutMax: 0, areaOver: 0 })
+    expect(planned).toMatchObject({ planned: 1, unexplained: 0 })
+    expect(planned.regions).toMatchObject([{ face: 'stock.bottom', cause: 'aid' }])
+    // seen from the top, or elsewhere, it explains nothing
+    expect(compared([{ ...aid, direction: '+z' }]).stats.overcutMax).toBe(1)
+    expect(compared([{ ...aid, a: [30, 20], b: [30, 20] }]).stats.overcutMax).toBe(1)
+    plunge(s, 30, 20, -2)
+    expect(compared([aid]).stats.overcutMax).toBe(2)
+    // the colours: its cells are left out on its own face
+    const t = designTexture(d, 0.1, { tabHeight: 0, aids: [aid] })
+    const c = cellAt(d.nu, 30, 40)
+    expect(t[2 * c + 1]).toBe(DESIGN_BAND)
+    expect(t[2 * c]).toBeCloseTo(12, 6)
   })
 
   it('compares from below: the rows of the −z face frame, the bottom as −bottom', () => {

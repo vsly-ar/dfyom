@@ -278,7 +278,7 @@ export interface DeviationRegionView {
   readonly maxDev: number
   readonly sign: 'overcut' | 'undercut'
   readonly depthRange: readonly [number, number]
-  readonly cause?: 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab'
+  readonly cause?: 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab' | 'aid'
   /** The plan operation that cut most of it. */
   readonly operationId?: string
   /** That operation's size adjustment (mm, wanted − measured; hardening DF854). */
@@ -310,6 +310,8 @@ export interface DeviationResultView {
   readonly regions: readonly DeviationRegionView[]
   readonly more?: number
   readonly unexplained: number
+  /** How many of the regions are tabs or alignment aids, listed last (DF1608). */
+  readonly planned?: number
   readonly planId: string
 }
 

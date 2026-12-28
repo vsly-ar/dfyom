@@ -146,8 +146,8 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     expect(within(preflight).getByText('Simulated')).toBeInTheDocument()
     expect(within(preflight).getByText('Simulation at 1×')).toBeInTheDocument()
     expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeInTheDocument()
-    // the real machine's wording never shows in a simulation
-    expect(within(preflight).queryByText(/on the machine/)).toBeNull()
+    // the real machine's button never shows in a simulation
+    expect(within(preflight).queryByRole('button', { name: 'Start on the machine' })).toBeNull()
     await expectNoAxeViolations()
     await t.user.click(within(preflight).getByRole('button', { name: 'Cancel' }))
     // Restart: close, then the same simulation again

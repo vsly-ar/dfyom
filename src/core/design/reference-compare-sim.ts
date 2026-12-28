@@ -14,7 +14,7 @@ import { localStock, type Direction, type StockSize } from '../geometry/face'
 import type { CutMap } from '../toolpath/simulate'
 import { cutGridSize } from '../toolpath/simulate'
 import { heightMap, type ReferenceMap } from './reference-compare'
-import { DOMAIN_GROW_MM } from './reference-compare-plan'
+import { DOMAIN_GROW_MM, inAid, type PlannedAid } from './reference-compare-plan'
 
 /**
  * The design per column of the simulated stock's grid (stock frame: origin at the stock's
@@ -81,25 +81,45 @@ export function designColumns(
 export const DESIGN_OUTSIDE = -1e6
 /** A design cell in the edge band (a design step over the threshold to a neighbour). */
 export const DESIGN_BAND = -2e6
+/**
+ * DF1608: a compared column off the part holds this less the height the plan's tabs may stand in
+ * it: there is no surface to measure from, so what stands in it higher than that is left over.
+ */
+export const DESIGN_EMPTY = -1e4
+
+/** What a plan leaves off its design on purpose (DF1608), for the colours. */
+export interface PlannedOff {
+  /** The tallest tab (mm; 0: none). */
+  readonly tabHeight: number
+  readonly aids: readonly PlannedAid[]
+}
 
 /**
  * The window's design texture (SM7's Deviation colours): per cell the design's top and under
  * (RG, as the height texture), or `DESIGN_OUTSIDE` / `DESIGN_BAND` where deviation.md leaves the
  * cell out: outside the part's columns grown by 1 mm, or in the edge band of that surface (any
- * of its 8 neighbours more than `threshold` away; an empty column counts as the far face).
+ * of its 8 neighbours more than `threshold` away; an empty column counts as the far face), and
+ * `DESIGN_EMPTY` less the tab height in a compared column off the part. An alignment aid's cells
+ * are band too: on the face it is cut into, there is nothing to compare.
  */
-export function designTexture(d: DesignColumns, threshold: number): Float32Array {
+export function designTexture(
+  d: DesignColumns,
+  threshold: number,
+  planned?: PlannedOff,
+): Float32Array {
   const { nu, nv } = d
   const n = nu * nv
   const out = new Float32Array(2 * n)
   const domain = grownDomain(d)
   const T = d.stock.thickness
+  const tabHeight = planned?.tabHeight ?? 0
   // an empty design column: its top at the stock's bottom, its bottom at the stock's top
   const sides = [
-    { at: 0, h: d.top, empty: 0 },
-    { at: 1, h: d.under, empty: -T },
+    { at: 0, h: d.top, empty: 0, direction: '+z' },
+    { at: 1, h: d.under, empty: -T, direction: '-z' },
   ]
   for (const s of sides) {
+    const aids = (planned?.aids ?? []).filter((a) => a.direction === s.direction)
     const ref = (c: number) => (Number.isNaN(s.h[c]!) ? s.empty : s.h[c]!)
     for (let j = 0; j < nv; j++)
       for (let i = 0; i < nu; i++) {
@@ -109,7 +129,9 @@ export function designTexture(d: DesignColumns, threshold: number): Float32Array
           continue
         }
         const r = ref(c)
-        let band = false
+        let band =
+          aids.length > 0 &&
+          aids.some((a) => inAid(a, [(i + 0.5) * d.cell, (j + 0.5) * d.cell], d.cell))
         for (let dj = -1; dj <= 1 && !band; dj++)
           for (let di = -1; di <= 1 && !band; di++) {
             const ii = i + di
@@ -117,7 +139,11 @@ export function designTexture(d: DesignColumns, threshold: number): Float32Array
             if (ii < 0 || jj < 0 || ii >= nu || jj >= nv) continue
             if (Math.abs(ref(jj * nu + ii) - r) > threshold) band = true
           }
-        out[2 * c + s.at] = band ? DESIGN_BAND : r
+        out[2 * c + s.at] = band
+          ? DESIGN_BAND
+          : Number.isNaN(s.h[c]!)
+            ? DESIGN_EMPTY - tabHeight
+            : r
       }
   }
   return out
