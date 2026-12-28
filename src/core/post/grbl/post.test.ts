@@ -838,8 +838,8 @@ describe('postGrbl', () => {
       '(Stock X 254 Y 101.6 Z 19.05 mm on the machine)',
       '(Faces: top up, front towards you, right on the right)',
       '(From setup 1: flip about X, then turn 90 deg CCW)',
-      '(Work zero G54 X0 Y0: front-left corner of the top face)',
-      '(That corner sits front left on the machine)',
+      '(Work zero G54 X0 Y0: front left on the machine)',
+      '(That corner is the front-left corner of the top face)',
       '(Z0 on the top face: the stock surface facing up)',
       '(Units: mm)',
     ])

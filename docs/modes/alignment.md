@@ -34,7 +34,7 @@ User's answer (2026-11-23): "automatic zero may be placed whenever you like or n
 - **Negative work coordinates are valid everywhere**: the plan, its checks, the export and Run accept a program that lies partly or wholly in negative X/Y. The only limit is the machine's travel at the live work zero (the soft-limit check, which works in machine coordinates). What must change for that: [§ Negative work coordinates](#negative-work-coordinates).
 - **Command:** `plan.setup.update { zero }` (an arg on the existing tool; `zero: null` resets to the corner). Allowed where `plan.setup.update` is (draft and settled design); a finalized plan keeps its zero, and Run's [zero on a point](#zero-on-a-point-in-run) covers the case without a plan edit.
 - **Toolpaths:** generators stay in the face frame; after the quarter turn (`turnToolpath`) the toolpath is **shifted** by `−zero` (`shiftToolpath`, positions and arc centres; arcs, Z and feeds unchanged). Absent or `[0, 0]` → no shift, byte-identical toolpaths and gCode. The setup's `inputHash` covers the field, so a changed zero regenerates.
-- **Text:** the Plan inspector and the setup-change prompt name the zero: a stock corner by its part faces as today ("back left"), otherwise "X 40 Y 25 mm from the front-left corner of the top" or "on Witness mark 1".
+- **Text:** the Plan inspector and the setup-change prompt name the zero: a stock corner, "X 40 Y 25 mm" from it or "on Witness mark 1". **The corner's name (DF1605):** first where it lies on the machine as the operator sees it, then which corner of the part that is: "front left on the machine (the back-left corner of the bottom face)". The same in the setup row ("G54 front left"), the inspector and its (i), Start run? (**Zero on the stock**), the setup change and the program's header; the part's corner never stands alone, since it is another one after every turn.
 
 ## Alignment points
 
@@ -303,8 +303,8 @@ Nothing new: the probe scene's box already turns about its min corner (`angle`, 
 The setup header ([grbl.md § Setup header (DF58)](../architecture/grbl.md#setup-header-hardening-df58)) names the zero and lists the points, so an operator with any sender can set the zero and check the points by hand (jog to each X/Y and sight). Without a moved zero and without points the header is unchanged (goldens byte-identical).
 
 ```text
-(Corner: back-left corner of the bottom face)
-(That corner sits front left on the machine)
+(Corner: front left on the machine)
+(That corner is the back-left corner of the bottom face)
 (Work zero G54 X0 Y0: X 40 Y 25 mm from that corner)
 (Work zero on Witness mark 1)
 (Align 2 points after zeroing, spindle off:)

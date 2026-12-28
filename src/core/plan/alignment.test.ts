@@ -155,7 +155,7 @@ describe('toolpaths, export and findings with a moved zero (A11)', () => {
     const bottom = setupNamed(s.plan(planId), 'Bottom')
     const top = setupNamed(s.plan(planId), 'Top')
     const plain = expectOk(await exportPlan(s.d.doc, planId, services(), { setupId: top.id }))
-    expect(plain.lines.some((l) => l.startsWith('(Work zero G54 X0 Y0: front-left corner'))).toBe(
+    expect(plain.lines.some((l) => l.startsWith('(Work zero G54 X0 Y0: front left on the'))).toBe(
       true,
     )
     expect(plain.lines.some((l) => l.startsWith('(Align'))).toBe(false)
@@ -170,7 +170,7 @@ describe('toolpaths, export and findings with a moved zero (A11)', () => {
     await s.run('plan.setup.update', { planId, setupId: top.id, zero: { at: ['40', '25'] } })
     const e = expectOk(await exportPlan(s.d.doc, planId, services(), { setupId: top.id }))
     const header = e.lines.slice(0, 16)
-    expect(header).toContain('(Corner: front-left corner of the top face)')
+    expect(header).toContain('(Corner: front left on the machine)')
     expect(header).toContain('(Work zero G54 X0 Y0: X 40 Y 25 mm from that corner)')
     expect(header).toContain('(Align 2 points after zeroing, spindle off:)')
     expect(header).toContain('(Align 1: Top front-left corner at X -40 Y -25)')

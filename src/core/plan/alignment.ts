@@ -7,7 +7,7 @@
  * (slice 1) S1–S7)
  */
 import { holeCentres } from '../design/measure'
-import { DIRECTION_LABEL, faceFrame, localStock, type StockSize } from '../geometry/face'
+import { faceFrame, localStock, type StockSize } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Loop } from '../geometry/2d/model'
 import {
@@ -36,7 +36,6 @@ import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import { portMemo } from '../geometry/2d/traps'
 import type { SetupDTO } from './plan.dto'
-import { setupCorner } from './setup-header'
 import { setupDirection, setupRotation } from './setups'
 import { aidOf, aidPoint, isAid, milledOperations } from './aids'
 import { setupOf } from './plan'
@@ -716,25 +715,3 @@ export const setupAlignmentErrors = (
   alignmentFindings(plan, port).filter(
     (f) => f.severity === 'error' && f.params['setupId'] === setupId,
   )
-
-/**
- * The zero in words for the inspector and prompt (alignment.md § Setup work zero, Text): the
- * corner by its part faces, or the offset from it, or the point it is on. `fmtLen` formats mm in
- * the user's units.
- */
-export function zeroWords(
-  plan: LoadedPlan,
-  setup: SetupDTO,
-  fmtLen: (mm: number) => string = (mm) => `${fmt(mm)} mm`,
-  port?: Region2dPort,
-): string {
-  const corner = setupCorner(setup, stockSize(plan))
-  const face = `${DIRECTION_LABEL[setupDirection(setup)]} face`
-  const a = setupAlignment(plan, setup, port)
-  if (a.zeroPoint !== undefined) {
-    const p = a.points.find((x) => x.id === a.zeroPoint)
-    if (p !== undefined) return `on ${p.name}`
-  }
-  if (a.zero[0] === 0 && a.zero[1] === 0) return `${corner} corner of the ${face}`
-  return `X ${fmtLen(a.zero[0])} Y ${fmtLen(a.zero[1])} from the ${corner} corner of the ${face}`
-}

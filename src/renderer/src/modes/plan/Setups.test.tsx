@@ -132,7 +132,7 @@ describe('Setup panel', () => {
     await act(() => drillingsWithoutFeeds(t.s, t.planId))
     const [bottom, top] = t.setupRows()
     expect(bottom).toHaveTextContent('1. Bottom')
-    expect(bottom).toHaveTextContent('G54 back left · 0°')
+    expect(bottom).toHaveTextContent('G54 front left · 0°')
     // the name already says the face, so the subtitle leaves it out
     expect(bottom).not.toHaveTextContent('Bottom · G54')
     expect(top).toHaveTextContent('2. Top')
@@ -503,10 +503,12 @@ describe('Setup panel', () => {
     expect(within(insp).getByRole('button', { name: 'About Up face' })).toHaveAccessibleDescription(
       'The bottom face points up to the spindle.',
     )
-    expect(within(insp).getByText('G54 back left', { selector: 'dd span' })).toBeVisible()
+    expect(within(insp).getByText('G54 front left', { selector: 'dd span' })).toBeVisible()
     expect(
       within(insp).getAllByRole('button', { name: 'About Work zero' })[0],
-    ).toHaveAccessibleDescription(/^G54 at the back left corner of the bottom/)
+    ).toHaveAccessibleDescription(
+      /^G54 front left on the machine: the back-left corner of the bottom/,
+    )
     // DF893 PR5: the rotation is On the machine (open), the retract height and links in the
     // closed "Links and heights" accordion
     expect(

@@ -178,7 +178,7 @@ describe('plan.export', () => {
     expect(text).toContain(`(Setup 1 of 1: ${plan.setups[0]!.name})`)
     // DF58: the setup instructions (an unrotated top setup)
     expect(text).toContain('(Faces: top up, front towards you, right on the right)')
-    expect(text).toContain('(Work zero G54 X0 Y0: front-left corner of the top face)')
+    expect(text).toContain('(Work zero G54 X0 Y0: front left on the machine)')
     expect(text).toContain('(Z0 on the top face: the stock surface facing up)')
     expect(text).toMatch(/^\(Stock X \d+ Y \d+ Z \d+ mm on the machine\)$/m)
     // DF59: the test part's facing overshoots the stock on every side

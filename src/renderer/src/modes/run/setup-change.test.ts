@@ -55,15 +55,15 @@ describe('the setup-change prompt matches the export header (DF291)', () => {
       expect(line(program, 'Stock ')).toBe(`X ${x} Y ${y} Z ${z} mm on the machine`)
       if (setup.plane === undefined) {
         // an axis setup: the corner of the up face and Z0 on it
-        const corner = line(program, 'Work zero G54 X0 Y0: ')
+        expect(line(program, 'Work zero G54 X0 Y0: ')).toBe('front left on the machine')
+        const corner = line(program, 'That corner is the ')
         expect(corner).toMatch(new RegExp(`^[a-z]+-[a-z]+ corner of the ${header.up} face$`))
-        expect(cards[1]).toContain(`on the ${header.up} face`)
-        expect(cards[1]).toContain(`at its ${corner.replace(` of the ${header.up} face`, '')}`)
-        expect(fact).toContain(`at the ${corner}`)
+        // DF1605: where it lies on the machine first, then which corner of the part it is
+        const spot = `X0 Y0 front left on the machine (the ${corner})`
+        expect(cards[1]).toContain(spot)
+        expect(fact).toContain(spot)
         expect(line(program, 'Z0 on the ')).toMatch(new RegExp(`^${header.up} face`))
         expect(fact).toContain(`Z0 on the ${header.up} face`)
-        expect(line(program, 'That corner sits ')).toBe('front left on the machine')
-        expect(fact).toContain('(front left on the machine)')
         // the side setup is the front face up, its corner the part's bottom left (M7)
         if (setup.direction === '-y') expect(corner).toBe('bottom-left corner of the front face')
         continue

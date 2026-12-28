@@ -235,7 +235,7 @@ test('part frame PF4: the Part corner zero; the program moves by the frame; Run 
     .toBe(true)
   // the zero to set: the part's corner and where it lies from the stock corner
   await expect(change.locator('[data-zero-to-set]')).toHaveText(
-    'X0 Y0 on the front-left corner of Lid: X 20.000 mm, Y 10.000 mm from the back-left corner of the bottom face (front left on the machine) · Z0 on the bottom face',
+    'X0 Y0 on the front-left corner of Lid: X 20.000 mm, Y 10.000 mm from the corner front left on the machine (the back-left corner of the bottom face) · Z0 on the bottom face',
   )
   // DF915: the simulation's zero action names the corner it sets: the part's, never the stock's
   const note = change.getByRole('region', { name: 'Simulation' })

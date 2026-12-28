@@ -1375,6 +1375,12 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect(within(preflight).getByText('Bottom (1 of 2)')).toBeInTheDocument()
+    // DF1605: the zero's place on the machine first, then the part's corner there
+    expect(
+      within(preflight).getByText(
+        'front left on the machine (the back-left corner of the bottom face)',
+      ),
+    ).toBeInTheDocument()
     await within(preflight).findByText('Inside the travel at this work zero.')
     await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
     expect(t.callsOf('run.job.start')).toEqual([{ planId: t.plan().id, setupId: bottom!.id }])
@@ -1411,7 +1417,7 @@ describe('Run mode', () => {
     ).toBeInTheDocument()
     // DF291: the corner and the face as the export's header names them
     expect(cards[1]).toHaveTextContent(
-      /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
+      /^2Set the work zero: X0 Y0 front left on the machine \(the front-left corner of the top face\), Z0 on that face\.$/,
     )
     // DF208: the same tool stays in: Start says it cuts at once
     expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6 · Ø6 mm')
@@ -1429,7 +1435,7 @@ describe('Run mode', () => {
     // the zero to set and the part corner it is (M7)
     expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
     expect(prompt.querySelector('[data-zero-to-set]')).toHaveTextContent(
-      'X0 Y0 at the front-left corner of the top face (front left on the machine) · Z0 on the top face',
+      'X0 Y0 front left on the machine (the front-left corner of the top face) · Z0 on the top face',
     )
     expect(within(prompt).getByText('Stock on the machine')).toBeInTheDocument()
     // DF88: "Zero X Y Z" is gone; the per-axis buttons stay in the prompt

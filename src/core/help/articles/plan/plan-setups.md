@@ -31,7 +31,7 @@ Simulation plays a tilted setup on the stock model: the stock as it lies on the 
 
 ## Work zero
 
-The point the program's X/Y zero (G54) is set on. By default it is the front-left corner of the up face; you can move it anywhere, also outside the stock, so parts of the program may run in negative X/Y. Run's [[set-xy-zero|Set X/Y zero]] is where the operator sets it on the machine. See [[work-coordinates]].
+The point the program's X/Y zero (G54) is set on. By default it is the stock's corner front left on the machine, as you stand in front of it. Which corner of the part lies there changes with the setup: after turning the board front to back it is the back-left corner of the bottom. DFYOM names the place on the machine first and the part's corner after it, in the setup, in Run and in the program's header. You can move the zero anywhere, also outside the stock, so parts of the program may run in negative X/Y. Run's [[set-xy-zero|Set X/Y zero]] is where the operator sets it on the machine. See [[work-coordinates]].
 
 ## Rotation
 

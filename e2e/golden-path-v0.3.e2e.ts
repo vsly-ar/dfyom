@@ -808,7 +808,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     await expect(
       // DF291: the zero fact says what the export's header says (the up face's corner, front left on the machine)
       change.getByText(
-        /^X0 Y0 at the [a-z]+-[a-z]+ corner of the [a-z]+ face \(front left on the machine\) · Z0 on the [a-z]+ face$/,
+        /^X0 Y0 front left on the machine \(the [a-z]+-[a-z]+ corner of the [a-z]+ face\) · Z0 on the [a-z]+ face$/,
       ),
     ).toBeVisible()
     await render(page, 'm7-setup-change')
