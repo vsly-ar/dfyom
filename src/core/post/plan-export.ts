@@ -219,6 +219,8 @@ export interface PlanExportOptions {
   /** DF174: the connected controller's travel box when not `[−travel, 0]` (`connectedTravelBox`). */
   readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
   /** Header `Generator:` text; default `PROGRAM_GENERATOR`. */
+  /** DF1587: `workZero` is the virtual machine's, whose tools are all of one length. */
+  readonly sameZero?: boolean
   readonly generator?: string
   /** Aborts a running regeneration (`op.aborted`). */
   readonly signal?: AbortSignal
@@ -1268,6 +1270,7 @@ async function exportedPlan(
     ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
     ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
     ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
+    ...(opts.sameZero === true ? { sameZero: true } : {}),
     ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
     ...(opts.airPass === undefined ? {} : { airPass: opts.airPass }),
   }
@@ -2491,6 +2494,7 @@ export const planExport = defineCommand({
     const target = isFolderTarget(args.target)
       ? `${args.target}${gcodeFileStem(doc, args.planId, e.setupId)}.nc`
       : args.target
+      ...(services.machine?.target === 'virtual' ? { sameZero: true } : {}),
     // LZ6: never one file that another sender would run the laser's part of with the spindle
     const laser = e.split?.laser
     // DF831: nothing milled: the laser's file alone

@@ -3375,6 +3375,9 @@ export function findingText(
       const num = (k: string) => (typeof p[k] === 'number' ? (p[k] as number) : undefined)
       const len = (k: string) => lengthText(num(k) ?? 0, units)
       const named = str('tool')
+      // DF1587: the virtual machine, whose tools are all of one length
+      if (w.rule === 'laterToolTravel' && named !== undefined && num('stickout') === undefined)
+        return `${named}: on the virtual machine, where every tool is as long as the first, it runs ${len('by')} past the ${p['end'] === 'low' ? 'bottom' : 'top'} of the Z travel. Set the Z zero ${p['end'] === 'low' ? 'higher' : 'lower'}.`
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)

@@ -179,6 +179,8 @@ export interface ExportInput {
    * homing to − spans `[0, travel]`; run envelope.ts `travelBox`). Absent: `[−travel, 0]`.
    */
   readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
+  /** DF1587: a later tool keeps the first one's Z zero (`ToolReach.sameZero`). */
+  readonly sameZero?: boolean
   /**
    * Section resume (hardening M5): the index in `operations` to start at. The operations before
    * it are left out (tools keep their numbers) and the program re-enters safely: spindle off, the
@@ -1296,6 +1298,7 @@ function toolReaches(
 }
 
 const mm2 = (v: number): string => String(Math.round(v * 100) / 100)
+        ...(input.sameZero === true ? { sameZero: true as const } : {}),
 
 /** DF259: the zero's move a soft-limit finding names ("move the X zero 0.65 mm left"). */
 function fitText(axis: string, fit: ZeroFit): string {

@@ -28,6 +28,14 @@ describe('laterToolFindings', () => {
     expect(w[0]!.message).toContain('11 mm past the bottom')
   })
 
+  it('the virtual machine: every tool has the first one’s zero', () => {
+    const alike = TRIAL.map((t) => ({ ...t, sameZero: true as const }))
+    const w = laterToolFindings(alike, RANGE, -38)
+    expect(w.map((f) => [f.params['toolNumber'], f.params['by']])).toEqual([[2, 6]])
+    expect(w[0]!.message).toContain('on the virtual machine')
+    expect(w[0]!.params).not.toHaveProperty('stickout')
+  })
+
   it('says nothing where every tool fits', () => {
     expect(laterToolFindings(TRIAL, RANGE, -25)).toEqual([])
   })

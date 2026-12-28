@@ -16,6 +16,8 @@ export interface ToolReach {
   readonly n: number
   readonly name: string
   readonly stickout?: number
+  /** Its Z zero is the first tool's: the virtual machine knows no tool lengths. */
+  readonly sameZero?: true
   /** The program waits at its tool change, so Z is zeroed again there. */
   readonly waits: boolean
   /** The lowest and highest Z above the setup's Z0 (mm). */
@@ -28,7 +30,7 @@ const mm = (v: number): string => String(Math.round(v * 100) / 100)
 
 /** How much higher than the first tool's a tool's Z zero lies on the same surface (mm). */
 function higher(t: ToolReach, first: ToolReach): number | undefined {
-  if (t === first) return 0
+  if (t === first || t.sameZero === true) return 0
   return t.stickout === undefined || first.stickout === undefined
     ? undefined
     : t.stickout - first.stickout
@@ -83,9 +85,9 @@ export function laterToolFindings(
       axis: 'z',
       tool: t.name,
       toolNumber: t.n,
-      stickout: t.stickout!,
-      firstTool: first.name,
-      firstStickout: first.stickout!,
+      ...(t.sameZero === true
+        ? {}
+        : { stickout: t.stickout!, firstTool: first.name, firstStickout: first.stickout! }),
       ...params,
     },
   })
@@ -118,10 +120,12 @@ export function laterToolFindings(
   return [...worst.values()].map(({ t, low, by }) =>
     finding(
       t,
-      `Tool ${t.n}, ${t.name}: touched off on this stock with the plan's stickout (${mm(t.stickout!)} mm, the first tool's is ${mm(first.stickout!)} mm), it runs ${up(by)} mm past the ${low ? 'bottom' : 'top'} of the Z travel. ` +
-        (low
-          ? 'Let it stick out further, or put a thicker board under the stock.'
-          : 'Let it stick out less, or lower the clearance height.'),
+      t.sameZero === true
+        ? `Tool ${t.n}, ${t.name}: on the virtual machine, where every tool is as long as the first, it runs ${up(by)} mm past the ${low ? 'bottom' : 'top'} of the Z travel. Set the Z zero ${low ? 'higher' : 'lower'}.`
+        : `Tool ${t.n}, ${t.name}: touched off on this stock with the plan's stickout (${mm(t.stickout!)} mm, the first tool's is ${mm(first.stickout!)} mm), it runs ${up(by)} mm past the ${low ? 'bottom' : 'top'} of the Z travel. ` +
+            (low
+              ? 'Let it stick out further, or put a thicker board under the stock.'
+              : 'Let it stick out less, or lower the clearance height.'),
       { end: low ? 'low' : 'high', by, zMin: t.min, zMax: t.max },
     ),
   )

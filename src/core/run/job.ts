@@ -1843,6 +1843,7 @@ async function checkAndStart(
     earlier: cuts,
     workZero: status.workZero,
     ...(box === undefined ? {} : { travelBox: box }),
+    ...(m.target === 'virtual' ? { sameZero: true } : {}),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
     // DF712: a program whose first tool is not known to be in the spindle waits at it (a start at
@@ -2380,6 +2381,7 @@ export const runJobCheck = defineCommand({
       earlier: cuts,
       workZero,
       ...(box === undefined ? {} : { travelBox: box }),
+      ...(m.target === 'virtual' ? { sameZero: true } : {}),
       ...follow.unwrap(),
       ...(args.from === undefined ? {} : { resumeFrom: args.from }),
       // DF712: as the start
