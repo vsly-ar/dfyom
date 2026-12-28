@@ -19,9 +19,8 @@ const FRAME_MS = 300
 /** How long the window is watched while slow before the clicks (ms). */
 const WATCH_MS = 10_000
 /**
- * The first part of the watch that is not judged (ms): the throttle's own start stalls the window
- * once (up to 2.6 s in its first second on a never-shown window; drawn off screen since DF901, one
- * gap of 2.7–3.4 s between 1.5 and 4.2 s), then it catches up within a push or two.
+ * The first part of the watch that is not judged (ms): the throttle's start, and the program's wait
+ * for the spindle (`G4 P3`), in which nothing moves.
  */
 const SETTLE_MS = 5_000
 /** The bound on a push's lag and a click's way to main (ms). */
@@ -177,8 +176,9 @@ interface WindowProbe {
   /** Per status push: when the window took it and how long after main sent it (ms). */
   pushes: { at: number; lag: number }[]
   /**
-   * Per DRO update: how long the oldest push it shows had waited since main sent it (ms), i.e.
-   * how far behind the display was when it caught up.
+   * Per DRO update: how long the oldest push with a new position it shows had waited since main
+   * sent it (ms), i.e. how far behind the display was when it caught up. A machine that stands still
+   * (the spindle's run-up) leaves the DRO as it is: no lag (DF1569, it read as 3 s).
    */
   shown: { at: number; lag: number }[]
   /** Frames drawn since. */
@@ -201,7 +201,11 @@ async function slowWindow(page: Page, cpu: number, ms: number): Promise<void> {
     }
     const g = globalThis as unknown as {
       WebGL2RenderingContext: { prototype: { clear(mask: number): void } }
-      dfyom: { run: { onStatus(l: (s: { e2eSentAt?: number }) => void): () => void } }
+      dfyom: {
+        run: {
+          onStatus(l: (s: { e2eSentAt?: number; mpos?: readonly number[] }) => void): () => void
+        }
+      }
       performance: { now(): number }
       document: { querySelector(s: string): unknown }
       MutationObserver: new (cb: () => void) => Observer
@@ -209,12 +213,15 @@ async function slowWindow(page: Page, cpu: number, ms: number): Promise<void> {
     }
     const probe: WindowProbe = { since: Date.now(), pushes: [], shown: [], frames: 0 }
     g.dfyomWindowProbe = probe
-    // the send time of the oldest push the DRO does not show yet
+    // the send time of the oldest push whose position the DRO does not show yet
     let waiting: number | undefined
+    let position: string | undefined
     g.dfyom.run.onStatus((s) => {
       if (s.e2eSentAt === undefined) return
       probe.pushes.push({ at: Date.now(), lag: Date.now() - s.e2eSentAt })
-      waiting ??= s.e2eSentAt
+      const at = s.mpos?.map((v) => v.toFixed(2)).join(' ')
+      if (position !== undefined && at !== position) waiting ??= s.e2eSentAt
+      position = at
     })
     new g.MutationObserver(() => {
       if (waiting === undefined) return
@@ -411,9 +418,9 @@ for (const job of [
     // asked from main, as `windowClick` asks (no Playwright action, so no trace snapshot)
     const roundTrip = await windowRoundTrip(app, windowId)
     const seen = await windowProbe(app, windowId)
-    // after SETTLE_MS: the throttle's start stalls the window once; a backlog grows instead (DF687:
-    // 38 s). Up to the watch's end: then the harness acts, and with tracing on (CI) its first action
-    // stalled the window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
+    // after SETTLE_MS; a backlog grows (DF687: 38 s). Up to the watch's end: then the harness acts,
+    // and with tracing on (CI) its first action stalled the window about 1 s (the last push or two
+    // ~1 s late, not seen without tracing; DF908)
     const settled = (xs: { at: number; lag: number }[]) =>
       xs
         .filter((x) => x.at - seen.since >= SETTLE_MS && x.at - seen.since <= WATCH_MS)

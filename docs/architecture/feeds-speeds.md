@@ -360,7 +360,7 @@ The finishing feed changes the `F` words of finishing passes in programs whose f
 
 ## Hobby-machine realism
 
-- **Router rpm floor:** trim routers and VFD spindles often cannot go below 8 000–12 000 rpm (`spindle.minSpeed`). Large tools in metal then run too fast (`feeds.rpmBelowMachine`); the UI suggests a smaller tool or fewer flutes.
+- **Router rpm floor:** trim routers and VFD spindles often cannot go below 8 000–12 000 rpm (`spindle.minSpeed`). Large tools in metal then run too fast (`feeds.rpmBelowMachine`); the UI suggests a smaller tool or fewer flutes. An empty field is no limit (`machineLimits`: 0): no clamp and no finding, neither here nor in the plan's `spindleRange` check, so the field's help says that a trim router needs it (DF1600).
 - **Available power drops at low rpm:** VFD spindles are constant-torque below rated speed, so `Pavail = spindle.power × η × min(1, n / spindle.maxSpeed)`, `η = 0.8`. Router nameplate power is input power; `η` covers it.
 - **Rigidity:** hobby frames deflect; keep chip load (thin chips rub) and reduce depth instead – see [presets](#machine-rigidity-presets).
 - `spindle.control: manual`: the suggested rpm is shown as a dial hint; the export already pauses for the user ([library](library.md#machine)).

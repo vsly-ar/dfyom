@@ -29,6 +29,8 @@ import {
   plateLies,
   spotHit,
   spotHolding,
+  spotKeepOut,
+  type KeepOut,
   type SpotHolding,
 } from './workholding/spot-clearance'
 import {
@@ -235,13 +237,7 @@ function heldReferences(
 ): readonly ToolRunZRef[] {
   if (plan.setups.every((s) => (s.workholding ?? []).length === 0)) return found.runs
   return heldMemo(plan, port, () => {
-    const setups = new Map(plan.setups.map((s) => [s.id, s]))
-    const holdings = found.inputs.map((r) => {
-      const setup = r === undefined ? undefined : setups.get(r.setupId)
-      return r === undefined || setup === undefined
-        ? undefined
-        : spotHolding(plan, setup, r.zero, r.op.tool, port)
-    })
+    const holdings = runHoldings(plan, port, found)
     const compute = () => {
       const runs = found.runs.map((run, i) => {
         const [input, holding] = [found.inputs[i], holdings[i]]
@@ -263,6 +259,41 @@ function heldReferences(
       found.held.set(key, runs)
     })
   })
+}
+
+const holdingMemo = portMemo<LoadedPlan, readonly (SpotHolding | undefined)[]>()
+
+/** What the tool of each run of `found` must stay clear of in `plan`. */
+const runHoldings = (plan: LoadedPlan, port: Region2dPort, found: PlanReferences) =>
+  holdingMemo(plan, port, () => {
+    const setups = new Map(plan.setups.map((s) => [s.id, s]))
+    return found.inputs.map((r) => {
+      const setup = r === undefined ? undefined : setups.get(r.setupId)
+      return r === undefined || setup === undefined
+        ? undefined
+        : spotHolding(plan, setup, r.zero, r.op.tool, port)
+    })
+  })
+
+/**
+ * DF1598: where the workholding is in the way of each tool run's touch-off on its reference's level,
+ * by the run's first plan operation; a run with nothing in the way is left out.
+ */
+export function zRefKeepOuts(
+  plan: LoadedPlan,
+  port?: Region2dPort,
+): ReadonlyMap<string, readonly KeepOut[]> {
+  const out = new Map<string, readonly KeepOut[]>()
+  if (port === undefined || plan.setups.every((s) => (s.workholding ?? []).length === 0)) return out
+  const found = references(plan, port)
+  const holdings = runHoldings(plan, port, found)
+  for (const [i, run] of heldReferences(plan, port, found).entries()) {
+    const holding = holdings[i]
+    if (holding === undefined || run.zRef === undefined) continue
+    const keepOut = spotKeepOut(holding, run.zRef.level)
+    if (keepOut.length > 0) out.set(run.planOperationId, keepOut)
+  }
+  return out
 }
 
 /** Whether an item is in the way of a spot of `run`: its reference's or a candidate's. */

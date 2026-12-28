@@ -14,7 +14,13 @@ import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
 import { planSetup, type PlanSetup } from './plan.fixture'
 import { setupTouchOffs } from './touch-off'
-import { clearOfHolding, spotHit, type SpotHolding } from './workholding/spot-clearance'
+import {
+  clearOfHolding,
+  keptOutBy,
+  spotHit,
+  spotKeepOut,
+  type SpotHolding,
+} from './workholding/spot-clearance'
 import { planZReferences, spotSearches } from './z-reference'
 
 const region2d = nodeRegion2d()
@@ -231,6 +237,35 @@ describe('what must stay clear', () => {
   })
   const nut = { nutDiameter: 20, nutLength: 15, bodyDiameter: 60 }
   const IDENTITY = { toWcs: (p: Vec2) => p, fromWcs: (p: Vec2) => p }
+
+  it('is the same asked for every spot at once (DF1598)', () => {
+    const block = {
+      itemId: 'wh2',
+      footprint: {
+        kind: 'polygon' as const,
+        points: [
+          [10, 10],
+          [30, 15],
+          [25, 35],
+          [5, 30],
+        ] as Vec2[],
+      },
+      zMin: -Infinity,
+      zMax: 25,
+    }
+    for (const tool of [{}, { shankDiameter: 8 }, { stickout: 10, holder: nut }])
+      for (const margin of [0, 2])
+        for (const level of [0, -3]) {
+          const h: SpotHolding = { ...holding(tool), margin, zero: [3, -4] }
+          const both = { ...h, prisms: [...h.prisms, block], names: { ...h.names, wh2: 'Block' } }
+          const keepOut = spotKeepOut(both, level)
+          for (let x = -40; x <= 100; x += 1.7)
+            for (let y = -40; y <= 100; y += 1.7)
+              expect(keptOutBy(keepOut, [x, y]) !== undefined, `${x} ${y}`).toBe(
+                spotHit(both, [x, y], level) !== undefined,
+              )
+        }
+  })
 
   it('is the shank, and the nut and body where they hang lower than the item is high', () => {
     // tool 3 + head 4 + margin 2

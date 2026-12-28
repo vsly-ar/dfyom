@@ -15,7 +15,7 @@ import { resolveHolder } from '../../library/holder'
 import type { LoadedPlan } from '../plan'
 import type { SetupDTO } from '../plan.dto'
 import { toolStickout } from '../stickout'
-import { checkWorkholding, type CheckTool } from './check'
+import { checkWorkholding, GAP_TOLERANCE, type CheckTool } from './check'
 import { toolEnvelope } from './envelope'
 import { holderSizes } from './findings'
 import { pointDistance, type Footprint, type Prism } from './obstacles'
@@ -85,6 +85,45 @@ export function spotHit(h: SpotHolding, at: Vec2, level: number): string | undef
   })
   const id = collisions[0]?.itemId
   return id === undefined ? undefined : (h.names[id] ?? id)
+}
+
+/** Where an item is in the way of a touch-off: nearer than `reach` to its footprint (WCS, mm). */
+export interface KeepOut {
+  readonly item: string
+  readonly footprint: Footprint
+  readonly reach: number
+}
+
+/**
+ * DF1598: `spotHit` for every spot on `level` at once, as plain data: what the viewport asks while a
+ * spot is dragged.
+ */
+export function spotKeepOut(h: SpotHolding, level: number): KeepOut[] {
+  // the check never finds a gap under a margin this small
+  if (h.margin <= GAP_TOLERANCE) return []
+  const envelope = toolEnvelope(h.tool, h.tool.stickout, h.tool.holder)
+  return h.prisms.flatMap((p) => {
+    const radii = envelope.filter((e) => level + e.zFrom < p.zMax + h.margin).map((e) => e.radius)
+    if (radii.length === 0) return []
+    return [
+      {
+        item: h.names[p.itemId] ?? p.itemId,
+        footprint: inWcs(p.footprint, h.zero),
+        reach: Math.max(...radii) + h.margin - GAP_TOLERANCE,
+      },
+    ]
+  })
+}
+
+/** The item in the way of a touch-off at `at`, by name (`spotKeepOut`). */
+export const keptOutBy = (keepOut: readonly KeepOut[], at: Vec2): string | undefined =>
+  keepOut.find((k) => pointDistance(k.footprint, at) < k.reach)?.item
+
+function inWcs(f: Footprint, zero: Vec2): Footprint {
+  const at = (p: Vec2): Vec2 => [p[0] - zero[0], p[1] - zero[1]]
+  return f.kind === 'circle'
+    ? { ...f, center: at(f.center) }
+    : { kind: 'polygon', points: f.points.map(at) }
 }
 
 /** Whether a round plate of radius `radius` lies flat at `at`: no item standing above `level` in it. */

@@ -5,6 +5,7 @@
 // is a command over the bridge. One store per bridge.
 // Doc: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.1.md#commands-and-queries-v01,
 // docs/modes/deviation.md#implementation-u4
+import type { KeepOut } from '../../../../core/plan/workholding/spot-clearance'
 import type { ZRefUnusable } from '../../../../core/plan/z-reference'
 import { useEffect } from 'react'
 import { useStore } from 'zustand'
@@ -105,6 +106,8 @@ export interface ZRefOutlineView {
   readonly spotArea: readonly ZRefPolygonView[]
   readonly clearance: number
   readonly grid: number
+  /** DF1598: the workholding in the way of a spot. */
+  readonly keepOut: readonly KeepOut[]
 }
 
 /** A setup's links (DF64, `plan.warning.list` `links`): docs/modes/safe-links.md#agent-api-and-settings. */

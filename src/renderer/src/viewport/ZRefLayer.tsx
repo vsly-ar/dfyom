@@ -4,7 +4,8 @@
 // spot scales in (`--motion-base`; none under reduced motion). When draggable, hovering the spot
 // shows a grab cursor and a chip with its coordinates; a drag hits the surface's plane under the
 // pointer and reports that point (WCS x, y), the caller snaps it and commits on release. Camera
-// controls are off while the spot is held; Escape cancels. Props only.
+// controls are off while the spot is held; Escape cancels. A spot in the way of the workholding is
+// `--danger`, its chip too, as the holder's ghost at a collision (DF1598). Props only.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/z-reference.md#implementation-notes-df69
 import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
@@ -48,6 +49,8 @@ export interface ZRefOverlay {
   readonly clearance: number
   /** The spot's coordinates as the chip shows them ("X 50 mm  Y 30 mm"). */
   readonly caption: string
+  /** DF1598: a workholding item is in the way there: the spot is drawn in `--danger`. */
+  readonly blocked?: boolean
   readonly draggable: boolean
   /** The spot is held (filled). */
   readonly dragging: boolean
@@ -222,6 +225,10 @@ export function ZRefLayer({
   }
 
   const accent = useMemo(() => colour(palette.selected), [palette])
+  const spotColour = useMemo(
+    () => (zRef.blocked === true ? colour(palette.danger) : accent),
+    [zRef.blocked, palette, accent],
+  )
   const lit = hovered || zRef.dragging
   return (
     <group ref={root}>
@@ -271,7 +278,7 @@ export function ZRefLayer({
         >
           <circleGeometry args={[Math.max(r, 1.5), 40]} />
           <meshBasicMaterial
-            color={accent}
+            color={spotColour}
             transparent
             opacity={zRef.dragging ? 0.3 : hovered && zRef.draggable ? 0.14 : 0}
             depthTest={false}
@@ -281,7 +288,7 @@ export function ZRefLayer({
         </mesh>
         <Line
           points={marks.circle}
-          color={accent}
+          color={spotColour}
           lineWidth={lit ? 2.25 : 1.75}
           depthTest={false}
           renderOrder={7}
@@ -289,7 +296,7 @@ export function ZRefLayer({
         />
         <Line
           points={marks.h}
-          color={accent}
+          color={spotColour}
           lineWidth={1.25}
           depthTest={false}
           renderOrder={7}
@@ -297,7 +304,7 @@ export function ZRefLayer({
         />
         <Line
           points={marks.v}
-          color={accent}
+          color={spotColour}
           lineWidth={1.25}
           depthTest={false}
           renderOrder={7}
@@ -312,7 +319,11 @@ export function ZRefLayer({
       >
         <span data-zref-spot="" aria-hidden="true">
           {lit ? (
-            <span className={styles['zSpotChip']} data-dragging={zRef.dragging ? '' : undefined}>
+            <span
+              className={styles['zSpotChip']}
+              data-dragging={zRef.dragging ? '' : undefined}
+              data-blocked={zRef.blocked === true ? '' : undefined}
+            >
               {zRef.caption}
             </span>
           ) : null}

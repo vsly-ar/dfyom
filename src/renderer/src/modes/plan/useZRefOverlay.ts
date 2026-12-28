@@ -1,11 +1,13 @@
 // DF69: the plan scene's Z reference overlay: the shown tool run's reference surface and touch-off
 // spot (`RunScene.zRef`, z-spot.ts picks the run), only in the window's setup. Dragging the spot
 // snaps it to the grid inside the flat patch and commits one `plan.operation.update { zRef }` on
-// release; the dropped spot is held until the plan re-reads it (or another run is shown).
-// Doc: docs/modes/z-reference.md#implementation-notes-df69
+// release; the dropped spot is held until the plan re-reads it (or another run is shown). A spot too
+// close to the workholding is marked, while dragged too (DF1598).
+// Doc: docs/modes/z-reference.md#implementation-notes-df69, #clear-of-the-workholding-df1592
 import { useEffect, useMemo, useState } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { machiningDTO } from '../../../../core/plan/passes/roughing'
+import { keptOutBy } from '../../../../core/plan/workholding/spot-clearance'
 import type { UnitSystem } from '../../../../core/project/document'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
@@ -80,6 +82,7 @@ export function useZRefOverlay({
     }
     const operation = allPlanOperations(plan).some((o) => o.id === selected)
     const dragging = held !== null && held.run === run && held.dragging
+    const blockedBy = keptOutBy(outline.keepOut, at)
     return {
       key: `${run}:${z.surface}`,
       // DF1124: with an operation selected the part marks its surfaces, so the reference shows its
@@ -91,7 +94,9 @@ export function useZRefOverlay({
       caption: planMessages.toolChanges.zSpotCaption(
         lengthSource(at[0], units),
         lengthSource(at[1], units),
+        blockedBy,
       ),
+      blocked: blockedBy !== undefined,
       draggable: allows(plan, 'plan.operation.update'),
       dragging,
       onDrag(phase, point) {

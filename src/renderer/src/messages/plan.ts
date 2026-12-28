@@ -1072,8 +1072,12 @@ export const planMessages = {
     /** DF1132: the raw top of an uneven stock (docs/modes/z-reference.md#an-uneven-stock-df1132). */
     zUneven: (off: string, over: boolean) => `Uneven ${over ? 'over' : 'up to'} ${off}`,
     zRefused: (message: string) => `Not changed: ${message}`,
-    /** The viewport's chip beside the touch-off spot: "X 50 mm  Y 30 mm". */
-    zSpotCaption: (x: string, y: string) => `X ${x}  Y ${y}`,
+    /**
+     * The viewport's chip beside the touch-off spot: "X 50 mm  Y 30 mm"; with the workholding item
+     * it is too close to, "X 50 mm  Y 30 mm · Clamp 1 in the way" (DF1598).
+     */
+    zSpotCaption: (x: string, y: string, blockedBy?: string) =>
+      `X ${x}  Y ${y}${blockedBy === undefined ? '' : ` · ${blockedBy} in the way`}`,
     /** Operation inspector (DF69): the touch-off spot's coordinates. */
     zSpotX: 'Touch-off X',
     zSpotY: 'Touch-off Y',

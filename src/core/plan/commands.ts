@@ -129,6 +129,7 @@ import {
   setupZReferences,
   storedSurfaceId,
   zRefFindings,
+  zRefKeepOuts,
   zeroCutAwayFindings,
   type ZRefCandidate,
   type ZRefOutline,
@@ -229,6 +230,7 @@ import { stickoutReason, workholdingFindings } from './workholding/findings'
 import { setupPosedSize } from './posed-size'
 import { programFindings } from './program-checks'
 import { setupWorkholding } from './workholding/setup'
+import type { KeepOut } from './workholding/spot-clearance'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
 import {
@@ -3634,6 +3636,18 @@ const ZRefRunSchema = z.object({
         .describe('Where the spot may lie: the patch eroded by the clearance radius'),
       clearance: z.number().describe('Room around the spot for the tool or plate, mm'),
       grid: z.number().describe('Spot grid, mm'),
+      keepOut: z
+        .array(
+          z.object({
+            item: z.string(),
+            footprint: z.discriminatedUnion('kind', [
+              z.object({ kind: z.literal('polygon'), points: z.array(ZRefPoint) }),
+              z.object({ kind: z.literal('circle'), center: ZRefPoint, radius: z.number() }),
+            ]),
+            reach: z.number(),
+          }),
+        )
+        .describe('Workholding in the way of a spot nearer than reach to its footprint, WCS mm'),
     })
     .nullable()
     .describe("The reference's outline for the viewport (left out of agents' results)"),
@@ -3670,11 +3684,21 @@ const polygonsDTO = (ps: ZRefOutline['patch']) =>
     holes: p.holes.map((h) => h.map((q): [number, number] => [q[0], q[1]])),
   }))
 
-const outlineDTO = (o: ZRefOutline) => ({
+const pointDTO = (p: readonly [number, number]): [number, number] => [p[0], p[1]]
+
+const outlineDTO = (o: ZRefOutline, keepOut: readonly KeepOut[]) => ({
   patch: polygonsDTO(o.patch),
   spotArea: polygonsDTO(o.spotArea),
   clearance: o.clearance,
   grid: o.grid,
+  keepOut: keepOut.map((k) => ({
+    item: k.item,
+    footprint:
+      k.footprint.kind === 'circle'
+        ? { ...k.footprint, center: pointDTO(k.footprint.center) }
+        : { kind: k.footprint.kind, points: k.footprint.points.map(pointDTO) },
+    reach: k.reach,
+  })),
 })
 
 const SetupLinksSchema = z.object({
@@ -3862,6 +3886,9 @@ export const warningList = defineQuery({
     findings.push(...stockShapeFindings(dto.unwrap()))
     findings.push(...stockChangedFindings(dto.unwrap(), stored, ctx.services.region2d))
     const runs = loaded.isOk() ? planZReferences(loaded.unwrap(), ctx.services.region2d) : []
+    const keepOuts = loaded.isOk()
+      ? zRefKeepOuts(loaded.unwrap(), ctx.services.region2d)
+      : new Map<string, readonly KeepOut[]>()
     const places = new Map(
       loaded.isOk()
         ? loaded
@@ -4075,7 +4102,10 @@ export const warningList = defineQuery({
             eligible: p.eligible,
             patch: polygonsDTO(p.patch),
           })),
-          outline: r.outline === undefined ? null : outlineDTO(r.outline),
+          outline:
+            r.outline === undefined
+              ? null
+              : outlineDTO(r.outline, keepOuts.get(r.planOperationId) ?? []),
         })),
       links,
       alignment: loaded.isOk() ? alignmentView(loaded.unwrap(), ctx.services.region2d) : [],
