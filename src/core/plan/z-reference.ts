@@ -467,6 +467,8 @@ function* computeSteps(
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
   const inputs: (RunInput | undefined)[] = []
+  // DF1607: a run's spot is chosen once its own cuts are known, at the end of its setup
+  let waiting: { readonly from: RunInput; readonly at: number; readonly run: number }[] = []
   const zeros: PlanWarning[] = []
   const faces = new Map<string, SetupFaces>()
   const facings: (FacingCut & {
@@ -569,8 +571,9 @@ function* computeSteps(
             return (g?.direction ?? '+z') === direction && g?.plane?.id === setup.plane
           }),
         }
+        waiting.push({ from, at: out.length, run })
         inputs.push(from)
-        out.push(yield* runReference(from))
+        out.push(PENDING)
       } else if (op.zRef !== undefined) {
         inputs.push(undefined)
         out.push({
@@ -646,6 +649,18 @@ function* computeSteps(
       if (isCut(op)) afterCut = true
     }
     snapshot()
+    // marked already cut: off the stock whatever its place in the order (as `touchOffPlaces`)
+    const lastCut = steps.findLastIndex((o) => isCut(o))
+    for (const { from, at, run } of waiting) {
+      const end = (runs[run + 1]?.start ?? steps.length) - 1
+      const left = surfacesAt[Math.max(end, lastCut) + 1]?.find(
+        (s) => s.id === STOCK_FACE[direction],
+      )?.patch
+      const input = left === undefined ? from : { ...from, left }
+      inputs[at] = input
+      out[at] = yield* runReference(input)
+    }
+    waiting = []
     base += setup.operations.length
     faces.set(setup.id, {
       direction,
@@ -670,6 +685,18 @@ function* computeSteps(
 function heightLeft(patches: FlatPatches, tilt: TiltGeometry): number | undefined {
   const h = patches.highest(tilt.frame)
   return h === undefined || h < 0 ? undefined : Math.min(tilt.top, h)
+}
+
+/** Holds a run's place in the list until its setup's cuts are known (`computeSteps`). */
+const PENDING: ToolRunZRef = {
+  setupId: '',
+  planOperationId: '',
+  run: -1,
+  toolNumber: 0,
+  zRef: undefined,
+  candidates: [],
+  pickable: [],
+  findings: [],
 }
 
 interface RunInput {
@@ -706,6 +733,8 @@ interface RunInput {
   readonly afterCut: boolean
   /** Cut-offs of this direction before the run with no side named kept (DF151). */
   readonly cutOffs: readonly CutOffSoFar[]
+  /** DF1607: what the run itself leaves of the up face; absent: nothing, or not known. */
+  readonly left?: Region
   /** The work zero in the setup frame. */
   readonly zero: Vec2
   /** DF1592: the workholding the spots must be clear of; absent: none counts. */
@@ -863,6 +892,24 @@ export function freeSpot(
     : found
 }
 
+/**
+ * DF1607: the spot on the up face as the run leaves it: a run stopped and started again goes to the
+ * program's spot once more, so its own cuts must not have taken it. `usual` while it stays uncut,
+ * and when what is left has no place as good (room for the plate).
+ * Doc: docs/modes/z-reference.md#the-place-on-the-stock-top-df978
+ */
+function lastingSpot(r: RunInput, s: FlatSurface, usual: SurfaceSpot): SurfaceSpot {
+  const { port, left } = r
+  if (left === undefined || Math.abs(regionArea(s.patch) - regionArea(left)) < 1e-6) return usual
+  if (spotFits(port, left, toolClearance(r.toolRadius), usual.spot.at, r.frame)) return usual
+  const found = freeSpot(port, { patch: left, level: s.level }, r, r.holding)
+  return found === undefined ||
+    found.small !== usual.small ||
+    (found.area === undefined) !== (usual.area === undefined)
+    ? usual
+    : { ...found, ...(usual.area === undefined ? {} : { area: usual.area }) }
+}
+
 /** A spot area less what holds a tool, or a plate `plate` across (0: none), off it. */
 type Trim = (area: Region, plate: number) => Region | undefined
 
@@ -919,7 +966,9 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   for (const s of r.surfaces) {
     yield
     const free = freeSpot(port, s, r, r.holding)
-    const found = free ?? (r.holding === undefined ? undefined : surfaceSpot(port, s.patch, r))
+    const found =
+      (free !== undefined && s.id === top ? lastingSpot(r, s, free) : free) ??
+      (r.holding === undefined ? undefined : surfaceSpot(port, s.patch, r))
     if (found === undefined) continue
     const { spot, small, area } = found
     if (area !== undefined) bridgedArea.set(s.id, area)

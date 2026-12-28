@@ -1590,6 +1590,7 @@ describe('Run mode', () => {
     noPlanErrors(t)
     const [bottom, top] = t.plan().setups
     await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     t.machine.outcome = {
       ok: true,
       value: {
@@ -1610,6 +1611,8 @@ describe('Run mode', () => {
     expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
       'Flat 4 (last tool of setup 1)',
     )
+    // DF1607: until the change, the tool in the spindle, without the next program's number
+    expect(document.querySelector('[data-current-tool]')).toHaveTextContent(/^Current tool Flat 4$/)
     const steps = within(prompt).getByRole('list', { name: 'Steps' })
     expect(within(steps).getAllByRole('listitem').at(-1)).toHaveTextContent(
       /Start setup 2 at tool change 1: Flat 6 first, not the Flat 4 in the spindle\. The run waits at the tool-change height for the change and touch-off\./,

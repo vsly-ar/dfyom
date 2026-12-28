@@ -292,6 +292,20 @@ export function slantLength(
   return qdto('length', source, units)
 }
 
+/**
+ * DF1607: a chamfer mill's flute length follows its diameter and angle while it is still the one
+ * worked out from them (`slantLength`); a length the user typed stays.
+ */
+export function withConeFlutes(before: ToolDraft, after: ToolDraft, units: UnitSystem): ToolDraft {
+  if (before.type !== 'chamferMill' || after.type !== 'chamferMill') return after
+  if (before.angle === undefined || after.angle === undefined) return after
+  if (after.fluteLength.source !== before.fluteLength.source) return after
+  if (before.fluteLength.source !== slantLength(before.diameter, before.angle, units).source)
+    return after
+  const fluteLength = slantLength(after.diameter, after.angle, units)
+  return fluteLength.source === after.fluteLength.source ? after : { ...after, fluteLength }
+}
+
 /** A hobby router with a trim router (dial spindle), lowest rigidity; gCode units follow `units`. */
 export function defaultMachineValues(units: UnitSystem): MachineDraft {
   const [t, tz, f, fz] = units === 'mm' ? ['400', '100', '3000', '1000'] : ['16', '4', '120', '40']

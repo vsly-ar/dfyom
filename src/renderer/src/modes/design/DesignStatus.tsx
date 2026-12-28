@@ -111,7 +111,7 @@ export function DesignStatus(): React.JSX.Element | null {
       >
         <button type="button" className={styles['statusChipButton']}>
           <Icon
-            name={n === 0 && notes > 0 ? 'info' : 'warning'}
+            name={n > 0 ? 'warning' : notes > 0 ? 'info' : 'success'}
             className={styles['statusIcon']}
             data-on={n > 0 || undefined}
           />

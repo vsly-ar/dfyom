@@ -88,7 +88,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
             <Icon name="error" className={styles['statusIcon']} data-error="" />
           ) : (
             <Icon
-              name={hard === 0 && notes > 0 ? 'info' : 'warning'}
+              name={hard > 0 ? 'warning' : notes > 0 ? 'info' : 'success'}
               className={styles['statusIcon']}
               data-on={hard > 0 || undefined}
             />

@@ -59,8 +59,8 @@ const SAME_LEVEL = 1e-3
 /**
  * The places of `setup`'s tool runs, by the steps of its machining order (`machiningSections`):
  * `start` and `end` the run's first and last step, `exported` the spot the program moves to. The
- * spot is one the run itself leaves uncut (a run stopped and started again finds it), the
- * program's own when it is. Undefined for a tilted setup (its Z0 is on the plane, not on the
+ * spot is the program's own while it is uncut (`z-reference.ts` picks one the run leaves uncut
+ * where there is any), `again` one the run itself leaves uncut, for a start inside it. Undefined for a tilted setup (its Z0 is on the plane, not on the
  * stock) and without geometry.
  *
  * `pause` (DF996): what the exported pause before step `start` says of its own spot `at`, as the
@@ -151,16 +151,15 @@ export function touchOffPlaces(
       lasting === undefined &&
       left !== undefined &&
       surfaceSpot(port, left, room) !== undefined
-    // the run cuts the whole face: its spot is there until it starts
-    const first =
-      lasting ??
-      (exported !== undefined && !covered(exported) && uncutAt(now, exported)
-        ? exported
-        : undefined)
+    // DF1607: the program's own spot while it is uncut, so the window and the file name one place
+    // (one the run cuts, chosen by hand or with none better left, is there until it starts)
+    const own =
+      exported !== undefined && !covered(exported) && uncutAt(now, exported) ? exported : undefined
+    const first = own ?? lasting
     const noPlace =
       first === undefined &&
       (held || (holding !== undefined && (exported === undefined || covered(exported))))
-    const fresh = place(first, lasting === undefined ? now : after, now, noPlace)
+    const fresh = place(first, own === undefined ? after : now, now, noPlace)
     const again = place(lasting, after, after, held)
     return JSON.stringify(fresh) === JSON.stringify(again) ? fresh : { ...fresh, again }
   }

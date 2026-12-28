@@ -12,6 +12,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { loadMachiningPlan } from './plan'
 import { planSetup, type PlanSetup } from './plan.fixture'
 import { setupTouchOffs } from './touch-off'
+import { setupZReferences } from './z-reference'
 
 const region2d = nodeRegion2d()
 
@@ -77,6 +78,41 @@ const exported = async (s: PlanSetup, planId: string) =>
   )
 
 describe('the place on the stock top (DF978)', () => {
+  it('DF1607: the file, the plan and Run name one spot per tool change, off the run’s own cuts', async () => {
+    const s = await planSetup({ part: false, services: { region2d } })
+    // the first tool cuts the middle, where the usual spot of an uncut face is
+    for (const x of ['50', '15'])
+      await s.run('design.pocket.add', {
+        partId: s.partId,
+        shape: rect(x, '16', '20'),
+        depth: '3',
+        floorRadius: '0',
+      })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    for (const [i, tool] of [s.tools.flat6, s.tools.flat4].entries())
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: s.plan(planId).setups[0]!.operations[i]!.id,
+        toolLibraryItemId: tool,
+      })
+    const e = await exported(s, planId)
+    const plan = expectOk(loadMachiningPlan(s.plan(planId), 'mm', 'test'))
+    const setup = plan.setups[0]!
+    const refs = [...setupZReferences(plan, setup.id, region2d).values()].map((r) => r.zRef!.at)
+    const places = programToolChanges(e).map((c) => c.place!)
+    expect(places).toHaveLength(2)
+    expect(places.map((p) => p.at)).toEqual(refs)
+    // the pocket at X 50 is 16 mm wide: the spot stays clear of it, also for a second start
+    expect(Math.abs(refs[0]![0] - 50) > 8 || Math.abs(refs[0]![1] - 30) > 10).toBe(true)
+    for (const p of places) {
+      expect(p.uncut).toBe(true)
+      expect(p.again).toBeUndefined()
+    }
+    // the program goes there before its own tool change
+    expect(e.text).toContain(`X${refs[1]![0].toFixed(3).replace(/\.?0+$/, '')} Y`)
+  })
+
   it('a part faced inside its stock: the uncut spot, and the faced surface it is not', async () => {
     const { s, planId } = await partlyFaced()
     const e = await exported(s, planId)

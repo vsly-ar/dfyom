@@ -44,7 +44,7 @@ G0 Z10
 (Chamfer 1)
 (Tool change to T2: spindle off, retract)
 M5
-X50
+X50 Y27
 G53 G0 Z-1
 (Stickout 11 mm)
 (Stop the spindle)

@@ -54,7 +54,7 @@ import { Dro } from './Dro'
 import { QuickSlots, useZeroHover } from './QuickSlots'
 import { OverridesSection, useMachineOverrideLimits } from './OverridesSection'
 import { useRunPlan } from './run-plan'
-import { canResume, planRunInfo } from './plan-info'
+import { canResume, planRunInfo, setupChangeTools } from './plan-info'
 import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
@@ -348,6 +348,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       ? ended.summary
       : undefined
   const workholding = useRunWorkholding()
+  // DF1607: while the setup change waits, what is in the spindle, not what goes in next
+  const changing =
+    workholding !== undefined && setupChange === workholding.setup.id
+      ? setupChangeTools(workholding.plan.dto, workholding.setup.id, status.toolInSpindle)
+      : undefined
+  const waitsForTool = changing?.change === true
   const toolOut = useRun((s) => s.toolOut)
   const laser = status.laser?.name ?? ''
   const goToOptions = useGoToOptions()
@@ -483,6 +489,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             <p className={styles['currentTool']} data-current-tool="">
               {withToolName(m.currentLaser(runMessages.operations.laser(laser)), laser)}
             </p>
+          ) : waitsForTool ? (
+            changing?.inSpindle === undefined ? null : (
+              <p className={styles['currentTool']} data-current-tool="">
+                {withToolName(m.currentLaser(changing.inSpindle.name), changing.inSpindle.name)}
+              </p>
+            )
           ) : (
             <p className={styles['currentTool']} data-current-tool="">
               {withToolName(

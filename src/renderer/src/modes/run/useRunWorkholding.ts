@@ -130,10 +130,13 @@ export function useRunWorkholding(): RunWorkholding | undefined {
           ),
     [base, atX, atY],
   )
-  // RW6: after a setup change to this setup, until G54 changes (outlined, the guard off)
+  // RW6: after a setup change to this setup, until its zero is set (outlined, the guard off)
   const setupChange = useRun((s) => s.setupChange)
   const changeZero = useRun((s) => s.setupChangeZero)
-  const staleZero = base !== undefined && setupChange === base.setup.id ? changeZero : undefined
+  // DF1607: a zero set again at the same place, or said to be right, is this setup's too
+  const zeroOwn = useRun((s) => s.zeroSinceChange.length > 0 || s.zeroKept)
+  const staleZero =
+    base !== undefined && setupChange === base.setup.id && !zeroOwn ? changeZero : undefined
   // DF1558: outlined and unchecked too while the zero's surface is not known
   const levelUnknown = status.zeroLevelUnknown === true
   const trust =

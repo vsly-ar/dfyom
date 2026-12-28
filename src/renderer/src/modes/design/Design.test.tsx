@@ -445,6 +445,21 @@ describe('design mode', () => {
     expect(screen.queryByRole('toolbar', { name: 'Part setup' })).not.toBeInTheDocument()
   })
 
+  it('DF1607: seen from below, a new pocket goes on the bottom, a profile stays on the top', async () => {
+    const { user, part, shell, addFromMenu } = await renderDesign()
+    // nothing to say: a tick, not the warning triangle
+    const chip = await within(status()).findByRole('button', { name: '0 warnings' })
+    expect(chip.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'success')
+    act(() => shell.ui.getState().setSeenFromBelow(true))
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add pocket' }))
+    await waitFor(() => expect(part().operations).toHaveLength(1))
+    expect(part().operations[0]).toMatchObject({ kind: 'pocket', on: 'stock.bottom' })
+    act(() => shell.ui.getState().select('design', null))
+    await addFromMenu('Profile')
+    await waitFor(() => expect(part().operations).toHaveLength(2))
+    expect(part().operations[1]!.on ?? 'stock.top').toBe('stock.top')
+  })
+
   it('adds operations, selects them and edits one parameter as one undo step', async () => {
     const { user, part, bridge } = await renderDesign()
     await user.click(await within(navigator()).findByRole('button', { name: 'Add pocket' }))

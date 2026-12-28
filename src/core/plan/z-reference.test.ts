@@ -130,7 +130,8 @@ describe('default rule (docs/modes/z-reference.md#default-rule)', () => {
     const { s, planId } = await faced({ facing: false })
     const r = refs(s, planId)
     expect(r.map((x) => x.zRef?.surface)).toEqual(['stock.top', 'stock.top'])
-    expect(r[0]!.zRef!.at).toEqual([50, 30])
+    // DF1607: the first run cuts the middle itself, so its spot is not there either
+    expect(r[0]!.zRef!.at).toEqual([21, 21])
     expect(r[1]!.zRef!.at).toEqual([21, 21])
   })
 
