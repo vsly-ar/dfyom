@@ -124,6 +124,14 @@ Compare now checks both since DF1608. Seen 2026-12-28.
 
 The tool-change window covers the place of contact in the view (left open from DF1634).
 
+### DF1649
+
+`startJob` in `src/core/run/host/client.ts` puts back the last run and its record when the host refuses a start, but the last program only for a run without a trace (air pass, laser test). After a refused normal start the program kept is the one that never ran. Found by reading the code in the review of DF1644, not reproduced. Put `lastProgram` back in both cases, with a test.
+
+### DF1650
+
+After a crash `lastRun` has no finished operations and no operation to resume, although the operation record has both. Found by reading the code with DF1644, not reproduced; check first what the user sees of it.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

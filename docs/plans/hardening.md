@@ -393,6 +393,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
+- [DF1649](backlog/run.md#df1649) · S3 · Run · alpha 6 · A start the machine refuses drops the last run's program from the gCode panel
+
+- [DF1650](backlog/run.md#df1650) · S3 · Run · alpha 6 · After a crash the last run lacks what it finished
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
