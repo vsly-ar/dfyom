@@ -31,7 +31,7 @@ import {
   type ApplyHook,
   type QueryDef,
 } from '../commands/define'
-import type { PlanApply } from '../commands/apply'
+import { DroppedSettingsSchema, type DroppedSettings, type PlanApply } from '../commands/apply'
 import { listedAs } from '../commands/json-schema'
 import {
   OPERATION_UPDATE_ARGS,
@@ -173,6 +173,7 @@ import {
 } from './plan.dto'
 import { planPendingApply } from './pending'
 import { mergeDrawing } from './drawing'
+import { droppedSettings } from './dropped'
 import { earlierUnknownFinding, unknownBefore } from './earlier-unknown'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { planMetrics, PlanMetricsSchema } from './metrics'
@@ -289,6 +290,13 @@ import { QuantityArg } from '../quantity/reply'
 const Src = QuantityArg
 const PlanArg = { planId: PlanIdSchema }
 const Empty = z.object({})
+/** DF1545: absent when nothing was dropped. */
+const RebuildResult = z.object({
+  dropped: z
+    .array(DroppedSettingsSchema)
+    .optional()
+    .describe('Settings lost with operations the design no longer has'),
+})
 const nowIso = (ctx: CommandContext) => new Date(ctx.clock.now()).toISOString()
 
 function libraryTools(services: Services): LibraryItem[] {
@@ -414,6 +422,16 @@ function needsDiscard(planId: string, where: string): AppResult<never> {
       where,
     },
   )
+}
+
+/** `{ dropped }` of a rebuild, `{}` when it dropped no setting (dropped.ts). */
+function droppedBy(
+  before: PlanDTO,
+  after: PlanDTO,
+  units: UnitSystem,
+): { dropped?: DroppedSettings[] } {
+  const dropped = droppedSettings(before, after, units)
+  return dropped.length === 0 ? {} : { dropped }
 }
 
 /** Rebuild from the current design (shared by `plan.rebuild`, `→ draft` and `plan.draftFollow`). */
@@ -679,7 +697,7 @@ const planStatusSet = defineCommand({
       .optional()
       .describe('Back to draft rebuilds from design; true discards plan-only edits'),
   }),
-  result: Empty,
+  result: RebuildResult,
   run(draft, args, ctx) {
     const where = 'plan.status.set'
     const found = findPlanDTO(draft as ProjectDoc, args.planId, where)
@@ -690,12 +708,14 @@ const planStatusSet = defineCommand({
     const status = next.unwrap()
     if (status === current.status) return Ok({})
     let plan = plainCopy(current)
+    let dropped: { dropped?: DroppedSettings[] } = {}
     if (status === 'draft') {
       if (hasPlanEdits(plan) && args.discardPlanEdits !== true)
         return needsDiscard(args.planId, where)
       if (hasPlanEdits(plan) || designChanged(plan, draft as ProjectDoc, ctx.services.region2d)) {
         const rebuilt = rebuild(draft, plan, ctx, where)
         if (rebuilt.isErr()) return rebuilt
+        dropped = droppedBy(plan, rebuilt.unwrap(), draft.unitSystem)
         plan = rebuilt.unwrap()
       }
     }
@@ -704,7 +724,7 @@ const planStatusSet = defineCommand({
     else delete plan.statusBeforeArchive
     plan.status = status
     writePlan(draft, plan)
-    return Ok({})
+    return Ok(dropped)
   },
 })
 
@@ -721,17 +741,18 @@ const planRebuild = defineCommand({
     ...PlanArg,
     discardPlanEdits: z.boolean().optional().describe('Required (true) when there are plan edits'),
   }),
-  result: Empty,
+  result: RebuildResult,
   run(draft, args, ctx) {
     const where = 'plan.rebuild'
     const plan = planFor(draft, args.planId, where)
     if (plan.isErr()) return plan
     if (hasPlanEdits(plan.unwrap()) && args.discardPlanEdits !== true)
       return needsDiscard(args.planId, where)
-    const rebuilt = rebuild(draft, plainCopy(plan.unwrap()), ctx, where)
+    const before = plainCopy(plan.unwrap())
+    const rebuilt = rebuild(draft, before, ctx, where)
     if (rebuilt.isErr()) return rebuilt
     writePlan(draft, rebuilt.unwrap())
-    return Ok({})
+    return Ok(droppedBy(before, rebuilt.unwrap(), draft.unitSystem))
   },
 })
 
@@ -2611,12 +2632,14 @@ export const planDraftFollow: ApplyHook = {
       let plan = plainCopy(current)
       let status: PlanApply['status'] | undefined
       const reasons: string[] = []
+      let dropped: { dropped?: DroppedSettings[] } = {}
       // PF6: a change of any part it cuts, or on its shared stock
       const follows =
         [...parts].some((x) => planFollowsPart(plan, draft as ProjectDoc, x)) || plans.has(plan.id)
       if (follows && designChanged(plan, draft as ProjectDoc, ctx.services.region2d)) {
         const rebuilt = rebuild(draft, plan, ctx, where)
         if (rebuilt.isOk()) {
+          dropped = droppedBy(plan, rebuilt.unwrap(), draft.unitSystem)
           plan = rebuilt.unwrap()
           status = 'rebuilt'
         } else reasons.push(`rebuildBlocked: ${rebuilt.unwrapErr().message}`)
@@ -2634,8 +2657,8 @@ export const planDraftFollow: ApplyHook = {
         }
       if (status !== undefined) writePlan(draft, plan)
       if (reasons.length > 0)
-        out.push({ planId: id, status: 'blocked', reason: reasons.join('; ') })
-      else if (status !== undefined) out.push({ planId: id, status })
+        out.push({ planId: id, status: 'blocked', reason: reasons.join('; '), ...dropped })
+      else if (status !== undefined) out.push({ planId: id, status, ...dropped })
     }
     return Ok({ plans: out })
   },

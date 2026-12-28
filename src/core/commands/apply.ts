@@ -350,11 +350,24 @@ export const ToolChangeSchema = z.object({
 })
 export type ToolChange = z.output<typeof ToolChangeSchema>
 
+/** User settings a plan's rebuild dropped with an operation that is gone (DF1545). */
+export const DroppedSettingsSchema = z.object({
+  planOperationId: z.string(),
+  designOperationIds: z.array(z.string()).describe('The operations that are gone'),
+  operation: z.string().nullable().describe('Its name; null: was off, name unknown'),
+  settings: z.array(z.string()).describe('tool, stickout, zRef or <pass>.<setting>'),
+})
+export type DroppedSettings = z.output<typeof DroppedSettingsSchema>
+
 /** What Apply did to one plan. */
 export const PlanApplySchema = z.object({
   planId: z.string(),
   status: z.enum(['rebuilt', 'followed', 'blocked']),
   reason: z.string().optional().describe('Why the plan is blocked'),
+  dropped: z
+    .array(DroppedSettingsSchema)
+    .optional()
+    .describe('Settings lost with operations the design no longer has'),
 })
 export type PlanApply = z.output<typeof PlanApplySchema>
 
