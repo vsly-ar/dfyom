@@ -1,6 +1,6 @@
 // @module-tag heavy
-// Run commands with an in-process machine host (real timers, time scale max): stop and start
-// next (DF226 RO4) and resume a stopped operation (DF226 RO5).
+// Run commands with an in-process machine host (real timers, time scale max): stop, then
+// start at the next operation (DF226 RO4) and resume a stopped operation (DF226 RO5).
 // One file of the commands*.test.ts family (split by topic so they spread over the workers,
 // proposal-test-tiers TT3; harness commands.fixture.ts).
 // Spec: docs/modes/run-v0.1.md#commands-and-queries, #run-job, #testing (Commands)
@@ -15,12 +15,12 @@ import { fs, ui, closeClients, waitFor, setup, unfacedPart } from './commands.fi
 afterEach(closeClients)
 
 describe('run commands', () => {
-  describe('stop and start next (DF226 RO4)', () => {
+  describe('stop, then start at the next operation (DF226 RO4)', () => {
     type T = Awaited<ReturnType<typeof setup>>
     type Job = NonNullable<RunStatus['job']>
     /**
-     * Continues every wait until the job ends or `stopWhen` holds; then Run's "Stop and start
-     * next": `before` (the confirmation's check), `run.job.skip`, `job.abort`, the job's end.
+     * Continues every wait until the job ends or `stopWhen` holds; then `before`
+     * (the next start's check), `job.abort`, the job's end.
      */
     const drive = async (
       t: T,
@@ -50,7 +50,6 @@ describe('run commands', () => {
         const j = t.status().job!
         if (opts.stopWhen?.(j) === true) {
           await opts.before?.(j)
-          expectOk(await t.run('run.job.skip', { jobId }, ui))
           expectOk(await t.run('job.abort', { jobId }))
           await opts.afterAbort?.()
           await result
@@ -83,7 +82,7 @@ describe('run commands', () => {
       expect(first).not.toMatch(/[XY]/)
     }
 
-    it('records the skip, refuses keepTool for another tool and waits at its tool change', async () => {
+    it('records the stop, refuses keepTool for another tool and waits at its tool change', async () => {
       const t = await setup({ part: unfacedPart })
       const setupId = setupOf(t)
       expectOk(await t.open({ prepare: true }))
@@ -98,12 +97,12 @@ describe('run commands', () => {
         stopWhen: (j) => midway(j) && differs(j),
         before: async (j) => {
           // real time first (DF852): at 20× under load the operation could end during the checks
-          // below, and the skip then stopped the next one instead
+          // below, and the stop then hit the next one instead
           await scale(t, 1)
           expect(t.status().job?.operation?.index).toBe(j.operation?.index)
           const { next } = around(t, first.jobId, j)
           target = { id: next!.id!, tool: next!.tool!.n }
-          // the confirmation's check while the run streams: the next operation's re-entry
+          // the check of the next start while the run streams: the next operation's re-entry
           const check = expectOk(
             await t.run(
               'run.job.check',
@@ -124,7 +123,7 @@ describe('run commands', () => {
       const record = t.status().operationRecord!
       const at = record.operations.findIndex((e) => e.status === 'stopped')
       const entry = record.operations[at]!
-      expect(entry).toMatchObject({ stoppedBy: 'skip', jobId: first.jobId })
+      expect(entry).toMatchObject({ stoppedBy: 'user', jobId: first.jobId })
       expect(entry.stopLine).toBeGreaterThanOrEqual(entry.first!)
       expect(entry.stopLine).toBeLessThanOrEqual(entry.last!)
       expect(record.operations[at + 1]).toMatchObject({ id: target!.id, status: 'pending' })
@@ -176,14 +175,14 @@ describe('run commands', () => {
           await scale(t, 1)
           expect(t.status().job?.operation?.index).toBe(j.operation?.index)
           const { next } = around(t, first.jobId, j)
-          // as Run's "Stop and start next" (run-skip.ts, PW7): a pass's row starts at that pass
+          // PW7: a pass's row starts at that pass
           target = { id: next!.passId ?? next!.id!, tool: next!.tool!.n }
         },
       })
       expect(stopped).toBe('stopped')
       await scale(t, 'max')
       expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
-      const entry = t.status().operationRecord!.operations.find((x) => x.stoppedBy === 'skip')
+      const entry = t.status().operationRecord!.operations.find((x) => x.stoppedBy === 'user')
       expect(entry?.tool?.n).toBe(target!.tool)
       const second = await t.job('run.job.start', {
         planId: t.planId,
@@ -262,7 +261,7 @@ describe('run commands', () => {
       expectOk(await t.client.simulateInput('x', false))
     })
 
-    it('a file: the next operation from its line after the lead-in, the skip recorded', async () => {
+    it('a file: the next operation from its line after the lead-in, the stop recorded', async () => {
       const file = '/files/fusion-grbl.nc'
       const text = fs.readFileSync(
         new URL('./__fixtures__/fusion-grbl.nc', import.meta.url),
@@ -281,7 +280,7 @@ describe('run commands', () => {
           around(t, first.jobId, j).next !== undefined,
         before: async (j) => {
           fromLine = around(t, first.jobId, j).next!.first
-          // the confirmation's check while the file runs: the lead-in and the rest
+          // the check of the next start while the file runs: the lead-in and the rest
           const check = expectOk(await t.run('run.job.check', { file, fromLine }, ui)) as {
             findings: unknown[]
             resume: { fromLine: number }
@@ -294,7 +293,7 @@ describe('run commands', () => {
       await scale(t, 'max')
       expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
       expect(t.status().homed).toBe(true)
-      const entry = t.status().operationRecord!.operations.find((x) => x.stoppedBy === 'skip')
+      const entry = t.status().operationRecord!.operations.find((x) => x.stoppedBy === 'user')
       expect(entry?.stopLine).toBeDefined()
       const second = await t.job('run.job.start', { file, fromLine })
       const waits: Job[] = []

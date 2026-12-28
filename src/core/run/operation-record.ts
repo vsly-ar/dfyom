@@ -30,7 +30,10 @@ export const RECORD_STATUSES = [
 ] as const
 export type RecordStatus = (typeof RECORD_STATUSES)[number]
 
-/** Why a running operation stopped. */
+/**
+ * Why a running operation stopped. `skip` is only read: "Stop and start next" wrote it into journals
+ * until it was removed (DF693), and a journal with it still loads.
+ */
 export const STOPPED_BY = ['user', 'skip', 'failure', 'interruption'] as const
 export type StoppedBy = (typeof STOPPED_BY)[number]
 
@@ -378,7 +381,7 @@ export function liveRecord(
 export interface RecordEnd {
   readonly outcome: 'done' | 'stopped' | 'failed'
   /** Who stopped it (not `done`). */
-  readonly by: StoppedBy
+  readonly by: Exclude<StoppedBy, 'skip'>
   /** The executing line at the end (1-based; undefined: never estimated). */
   readonly executing: number | undefined
   /** The lines the controller had acknowledged. */

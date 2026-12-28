@@ -95,7 +95,6 @@ describe.each(['virtual', 'serial'] as const)('an air pass cuts nothing: %s', (t
     const air = await begin(t, AIR)
     expect(await moving(t)).toBe(true)
     expect(traces(t).operationRecord).toEqual(before.operationRecord)
-    expectErrCode(await t.run('run.job.skip', { jobId: air.jobId }, ui), 'run.state')
     expectOk(await t.run('job.abort', { jobId: air.jobId }, ui))
     expectErrCode(await air.result, 'op.aborted')
     await waitFor(() => t.status().job === undefined)

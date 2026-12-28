@@ -1070,13 +1070,6 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ d: 'M2 6h2.5L8 3v10l-3.5-3H2z' }, { d: 'M10.5 6l3.5 4M14 6l-3.5 4', a: true }],
   },
-  // hardening DF226 RO4: "Stop and start next" (docs/modes/run-operations.md#ui-sketch)
-  'skip-forward': {
-    label: 'Stop and start next',
-    group: 'cnc',
-    src: 'redraw',
-    parts: [{ d: 'M3.5 3l7 5-7 5zM12.5 3v10' }],
-  },
   // ── views ───────────────────────────────────────────────────────────────────────────────────
   // AC6: the tool's disc with its engaged arc (the drawing's engagement overlay)
   engagement: {

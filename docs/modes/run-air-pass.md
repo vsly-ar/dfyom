@@ -92,7 +92,7 @@ Below the default lift the start needs `lowLift: true` (the confirm box). A lift
 
 ### Refused
 
-`run.job.start`/`check { airPass }` with `from`, `untilOperationEnd` or `keepTool`: `input.malformed`, rule `airPassWhole`; `airPass.stockTop` for a plan: rule `airPassStockTop`. `run.job.skip` during an air pass: `run.state`, rule `airPass`.
+`run.job.start`/`check { airPass }` with `from`, `untilOperationEnd` or `keepTool`: `input.malformed`, rule `airPassWhole`; `airPass.stockTop` for a plan: rule `airPassStockTop`.
 
 ### UI
 
@@ -101,7 +101,7 @@ Code: [`AirPass.tsx`](../../src/renderer/src/modes/run/AirPass.tsx), the choice 
 - **Cut | Air pass** is shown for every start but a resume. Cut is always preselected, also for a plan that never ran on this machine (APQ7, the user's decision, DF1223).
 - Under it the lift (project unit; empty: the default), the lowest point over the stock, the retracts lowered and the spindle: "Spindle off", or for a hand-switched one the warning chip "Switch the spindle off by hand". A low lift shows "Low lift" with the confirm box that gates the start; another lift asks again. What the cut would be refused for is listed as "The cut does not fit" and does not block.
 - The primary button reads **Start air pass** ("Finalize and start air pass" for a draft on a real machine) and is enabled only by a check of the same kind: a cut's check never lets an air pass start, nor the reverse.
-- While it runs: the chip **Air pass** beside the state badge in every state (moving, held, waiting), "Air pass · Z +n" in the Run section, "Air pass" where a cut reads "Cutting" (operation card, gCode panel), "Passed" where a cut reads "Done", and the tool-change dialog's title and cards say the spindle stays off. "Stop and start next" is hidden. Always the info tone.
+- While it runs: the chip **Air pass** beside the state badge in every state (moving, held, waiting), "Air pass · Z +n" in the Run section, "Air pass" where a cut reads "Cutting" (operation card, gCode panel), "Passed" where a cut reads "Done", and the tool-change dialog's title and cards say the spindle stays off. Always the info tone.
 - The end: **Air pass complete** with **Start the cut** in place of Start run: the pre-flight with Cut chosen, everything checked again. Stopped or failed: "Air pass stopped" / "Air pass failed". "Resume from…" of an earlier cut is hidden in the Run section and the failure dialog until the next run, since it would read as resuming the air pass; that cut's row in the list keeps its own entry.
 - The 3D view shows nothing as cut when it ends; what it draws: [§ UI (AP2)](#ui-ap2).
 - A setup change that waits keeps waiting through an air pass. It starts the next setup's cut directly, as before: no air pass there yet ([hardening](../plans/hardening.md), DF711).

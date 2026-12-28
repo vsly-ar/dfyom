@@ -299,9 +299,9 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
     })
   })
 
-  it('a done job after a skip offers instead of marking when the record holds one', async () => {
+  it('a done job after a stop offers instead of marking when the record holds one', async () => {
     const { p, part, opOf } = await plan()
-    // "Stop and start next" left the facing completed (stopped); the next job ran to the end
+    // a stop left the facing completed (stopped); the next job ran to the end
     const finished = [opOf('pocket1_roughing'), opOf('pocket1')]
     const rec = record(p, {
       [opOf('facing1')]: ['completedStopped', 0.96],

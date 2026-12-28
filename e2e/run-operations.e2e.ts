@@ -8,9 +8,6 @@
 // <dir>/ro2-run-operations-{light,dark}.png. RO3 (the record's part): Stop mid-operation, the
 // list says the operation stopped with its percentage and the line it stopped at; with
 // DFYOM_SHOTS=<dir> to <dir>/ro3-list-after-stop-{light,dark}.png. Windows stay hidden (fixture).
-// RO4: "Stop and start next" in the first operation: the confirmation, the stop, the second
-// operation's start waiting at its tool; the list says the first one stopped with its line; with
-// DFYOM_SHOTS=<dir> to <dir>/ro4-{button,confirm,list-after-skip}-{light,dark}.png.
 // RO5: after a Stop the row's "Resume … from where it stopped…" opens the pre-flight at the stop
 // line's resume point; "Then: Stop after" runs the pocket to its end and the lead-out; the pocket
 // is done, the chamfer skipped; with DFYOM_SHOTS=<dir> to
@@ -515,8 +512,6 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
       { timeout: 120_000 },
     )
     .toBeGreaterThan(20)
-  // "Stop and start next" is off (DF693)
-  await expect(card.getByText('Stop and start next')).toHaveCount(0)
   await machine.getByRole('button', { name: 'Stop' }).click()
   // the stopped row's entry, once no job runs
   const resume = list.getByRole('button', { name: /^Resume Pocket \d+ from where it stopped…$/ })

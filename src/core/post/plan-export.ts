@@ -236,8 +236,8 @@ export interface PlanExportOptions {
    */
   readonly firstToolLoaded?: boolean
   /**
-   * Hardening DF226 RO4: with `resumeFrom`, the operation's tool is still in the spindle (a "Stop
-   * and start next" to an operation of the same tool, `run.job.start { keepTool }`): its tool
+   * Hardening DF226 RO4: with `resumeFrom`, the operation's tool is still in the spindle (a start
+   * at an operation of the stopped one's tool, `run.job.start { keepTool }`): its tool
    * change does not pause (DF69's off-top Z reference still does). The caller checks the tool.
    * Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
    */

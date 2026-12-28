@@ -383,7 +383,6 @@ export const runMessages = {
     outlineTrace: 'About the outline trace',
     backOff: 'About backing off',
     simulateLost: 'About the practice disconnect',
-    skip: 'About skipping an operation',
     probeZ: 'About the touch plate',
     /** DF635: a step card's (i) (its title may be a button's name: "Continue"). */
     step: (n: number) => `About step ${n}`,
@@ -2654,68 +2653,6 @@ export const runMessages = {
     resumeStartTip: (label: string) =>
       `Resume ${label} from its start… (where it stopped is not known)`,
     menu: (label: string) => `${label} actions`,
-  },
-
-  /**
-   * Hardening DF226 RO4: "Stop and start next" (docs/modes/run-operations.md#stop-this-operation-and-start-the-next).
-   */
-  skip: {
-    button: 'Stop and start next',
-    tooltip: (current: string, next: string) => `Stop ${current} and start ${next}`,
-    /** Why the button is disabled (the reason line under it, DF34). */
-    waiting: 'The run waits for you: continue or use Stop.',
-    between: 'No operation is cutting yet: use Stop.',
-    last: 'This is the last operation: use Stop.',
-    inTurns: 'Its passes are cut in turns with the next: use Stop.',
-    unknown: "The next operation can't start from here: use Stop.",
-    /**
-     * Hardening DF228 RL3: the visible reason (labels, not sentences); the sentence above is the
-     * button's description and the reason's (i) (docs/modes/run-layout.md#43-blocking-reasons-and-errors).
-     */
-    short: {
-      waiting: 'Waiting',
-      between: 'Between operations',
-      last: 'Last operation',
-      inTurns: 'Passes cut in turns',
-      unknown: 'Not from here',
-    },
-    title: (current: string, next: string) => `Stop ${current} and start ${next}?`,
-    description: 'What happens, in order:',
-    /** Step 1 by the 90 % rule; the stop line when known. */
-    stops: (current: string, status: string, line: number | undefined) =>
-      `${current} stops at once and is marked ${status}` +
-      (line === undefined ? '.' : ` (line ${line.toLocaleString('en-GB')} is remembered).`),
-    status: {
-      stopped: (share: number) => `stopped at ${Math.floor(share * 100)} %`,
-      completedStopped: (share: number) => `completed (stopped) at ${Math.floor(share * 100)} %`,
-      skipped: 'skipped (nothing of it was cut yet)',
-    },
-    rises:
-      'The spindle stops and the tool rises straight up out of the cut. A small mark may stay where it stops.',
-    /** Another tool: the run always waits (marked up with the tool's name in bold). */
-    toolChange: (tool: string) => `The run waits at the tool change for ${tool}.`,
-    sameTool: (tool: string) => `${tool} stays in the spindle: no tool change.`,
-    /** A file starts at a line: its lead-in always waits at the tool (Q167). */
-    fileTool: (tool: string) => `The run waits at the tool for ${tool}, as every start at a line.`,
-    waitTool: 'Wait at the tool first',
-    waitToolHint: 'To check the bit before it cuts again.',
-    starts: (next: string) =>
-      `The spindle starts, the machine moves to ${next}'s start at the clearance height and cuts.`,
-    startsFile: (next: string, line: number) =>
-      `A lead-in brings the machine to ${next} (line ${line.toLocaleString('en-GB')}), then it cuts.`,
-    check: 'Next operation',
-    confirm: (next: string) => `Stop and start ${next}`,
-    cancel: 'Cancel',
-    close: 'Close',
-    stopping: 'Stopping under control…',
-    starting: (next: string) => `Starting ${next}…`,
-    refused: (message: string) => `Nothing was stopped: ${message}`,
-    noStandstill: (next: string) =>
-      `The machine did not come to a standstill, so nothing was started. Home it, then resume ${next} from Resume from….`,
-    alarm: (next: string) =>
-      `The machine is in alarm, so nothing was started. Clear the alarm, then resume ${next} from Resume from….`,
-    startFailed: (next: string) => `${next} did not start: resume it from Resume from….`,
-    resume: 'Resume from…',
   },
 
   /** DF135 C2: already-cut marks from Run (docs/modes/cut-state.md#marking). */

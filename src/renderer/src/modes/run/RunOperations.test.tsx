@@ -10,7 +10,7 @@
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro5,
 // docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { analyseGcodeFile } from '../../../../core/run/gcode-file-analysis'
 import type { RunOperation } from '../../../../core/run/operations'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
@@ -21,11 +21,6 @@ import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 import { RunOperations, type RunOperationsProps } from './RunOperations'
-import { stopAndStartNextFlag } from './run-skip'
-
-afterEach(() => {
-  stopAndStartNextFlag.on = false
-})
 
 const OPS: RunOperation[] = [
   {
@@ -342,12 +337,11 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     t.emit({ ...closedStatus(), lastRun: { jobId: 'run-1', outcome: 'stopped' } } as RunStatus)
     const row = await screen.findByRole('button', { name: /^Pocket 2 .*Not finished/ })
     expect(row).toHaveAttribute('data-status', 'unfinished')
-    // RL3: the card keeps its box, on the operation the run ended in, without its button
+    // RL3: the card keeps its box, on the operation the run ended in
     const card = screen.getByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Not finished')
     expect(card).toHaveTextContent('Pocket 2')
     expect(card).toHaveAttribute('data-phase', 'rest')
-    expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
     t.store.setState({
       ended: {
         jobId: 'run-1',
@@ -436,7 +430,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         label: o.label,
         status: i === 0 ? ('done' as const) : i === 1 ? ('stopped' as const) : ('pending' as const),
         progress: i === 0 ? 1 : i === 1 ? 0.5 : 0,
-        ...(i === 1 ? { stopLine: 15, stoppedBy: 'skip' as const } : {}),
+        ...(i === 1 ? { stopLine: 15, stoppedBy: 'user' as const } : {}),
       })),
     }
     t.emit({ ...job({ executing: 22, secondsLeft: 600 }), operationRecord } as RunStatus)
@@ -632,34 +626,6 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       lastRun: { jobId: 'run-1', outcome: 'stopped', planId: 'p', setupId: 's' },
     } as RunStatus)
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull())
-  })
-
-  it('RL3: the skip reason is short, its sentence the button’s description', async () => {
-    stopAndStartNextFlag.on = true // off in the app (DF693)
-    const t = await renderOps()
-    t.bridge.setRunProgram(program(true))
-    t.emit(
-      job({
-        executing: 55,
-        operation: {
-          index: 5,
-          id: 'pr',
-          label: 'Profile 1',
-          tool: { n: 2, name: 'Flat 3' },
-          phase: 'running',
-          progress: 0.4,
-          secondsLeft: 100,
-        },
-        secondsLeft: 100,
-      }),
-    )
-    const skip = await screen.findByRole('button', { name: 'Stop and start next' })
-    expect(skip).toBeDisabled()
-    expect(skip).toHaveAccessibleDescription('This is the last operation: use Stop.')
-    const reason = screen.getByText('Last operation')
-    expect(reason).toBeVisible()
-    expect(reason.closest('[data-skip-reason]')).not.toBeNull()
-    expect(screen.getByTestId('skip-reason-info')).toBeInTheDocument()
   })
 
   it('RL3: a loaded file shows its operations before a run, all pending; a row shows its lines', async () => {

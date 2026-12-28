@@ -1,6 +1,6 @@
 // @module-tag heavy
 // Hardening DF691 through the run commands (docs/modes/run-operations.md
-// #starting-past-an-unfinished-operation-hardening-df691): stop and start next, an agent's
+// #starting-past-an-unfinished-operation-hardening-df691): a stop and a start at the next, an agent's
 // `from`, a later start after a finished operation, a start at a line. Pocket 2 (4 deep) lies
 // round Pocket 1 (8 deep), so its trimmed links count on it.
 import { afterEach, describe, expect, it } from 'vitest'
@@ -55,7 +55,7 @@ const checked = async (t: T, args: object) =>
     resume?: { programHash: string }
   }
 
-/** Runs the job to its end, or until `stop` holds (then a skip, as Run's "Stop and start next"). */
+/** Runs the job to its end, or until `stop` holds (then Stop). */
 async function drive(t: T, args: object, stop?: () => boolean) {
   const { jobId, result } = await t.job('run.job.start', { planId: t.planId, ...args })
   let ended = false
@@ -67,7 +67,6 @@ async function drive(t: T, args: object, stop?: () => boolean) {
     lines = t.client.program(jobId)?.lines ?? lines
     if (ended) return { lines, result: await result }
     if (stop?.() === true) {
-      expectOk(await t.run('run.job.skip', { jobId }, ui))
       expectOk(await t.run('job.abort', { jobId }))
       const end = await result
       expect(await waitFor(() => t.status().job === undefined)).toBe(true)
@@ -80,7 +79,7 @@ async function drive(t: T, args: object, stop?: () => boolean) {
 }
 
 describe('starting past an unfinished operation (DF691)', () => {
-  it('stop and start next: no trimmed links over the stopped pocket; no stop line for its lines', async () => {
+  it('stopped, then started at the next: no trimmed links over the stopped pocket; no stop line for its lines', async () => {
     const { t, setupId, first, second } = await nested()
     const whole = (await checked(t, { setupId })).program.lines
     expect(links(whole)).toBeGreaterThan(0)

@@ -3,7 +3,7 @@
 // jobs, status, the machine commands, the setups, the machine client.
 // One file of the commands*.test.ts family (split by topic so they spread over the workers,
 // proposal-test-tiers TT3; harness commands.fixture.ts).
-// The others: commands.recovery.test.ts (stop and start next, resume a stopped operation),
+// The others: commands.recovery.test.ts (stop, start at the next, resume a stopped operation),
 // commands.serial.test.ts (a serial target, settings write), commands.faults.test.ts (M8).
 // Spec: docs/modes/run-v0.1.md#commands-and-queries, #run-job, #testing (Commands)
 import { afterEach, describe, expect, it } from 'vitest'
@@ -472,7 +472,7 @@ describe('run commands', () => {
     expect(again[at]).toEqual(stopped)
   })
 
-  // stop and start next (RO4) and resume (RO5): commands.recovery.test.ts
+  // stop and start at the next (RO4) and resume (RO5): commands.recovery.test.ts
 
   it('an already-cut pocket: Run streams exactly the export, no pocket moves (DF137, TG #454)', async () => {
     const t = await setup({ region2d: true })

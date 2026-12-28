@@ -17,6 +17,7 @@ import {
   type OperationRecord,
   type RecordFrame,
   type RecordJob,
+  OperationRecordSchema,
 } from './operation-record'
 import { fileOperations, type RunOperation } from './operations'
 
@@ -55,11 +56,11 @@ const stopped = (
   r: OperationRecord,
   j: RecordJob,
   executing: number,
-  extra: { atToolChange?: boolean; by?: 'user' | 'skip' } = {},
+  extra: { atToolChange?: boolean } = {},
 ) =>
   endRecord(r, j, {
     outcome: 'stopped',
-    by: extra.by ?? 'user',
+    by: 'user',
     executing,
     acknowledged: executing + 5,
     atToolChange: extra.atToolChange ?? false,
@@ -108,9 +109,21 @@ describe('live and end statuses', () => {
       progress: COMPLETED_ABOVE,
     })
     const finer = Float64Array.from(timeline, (t, i) => (i === 20 ? 19.01 : t))
-    expect(
-      stopped(start, job('j1', OPS, FULL, finer), 21, { by: 'skip' }).operations[1],
-    ).toMatchObject({ status: 'completedStopped', stoppedBy: 'skip' })
+    expect(stopped(start, job('j1', OPS, FULL, finer), 21).operations[1]).toMatchObject({
+      status: 'completedStopped',
+      stoppedBy: 'user',
+    })
+  })
+
+  it('a record a "Stop and start next" was written in still loads (DF693)', () => {
+    const r = stopped(start, job('j1'), 17)
+    const old = {
+      ...r,
+      operations: r.operations.map((o) =>
+        o.stoppedBy === undefined ? o : { ...o, stoppedBy: 'skip' as const },
+      ),
+    }
+    expect(OperationRecordSchema.parse(JSON.parse(JSON.stringify(old)))).toEqual(old)
   })
 
   it('nothing cut (progress 0, or waiting at its tool change) is skipped, no line', () => {

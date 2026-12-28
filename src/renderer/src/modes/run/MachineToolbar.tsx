@@ -42,7 +42,6 @@ import { useSettings, useShell } from '../../shell/ShellContext'
 import { probeSounds, useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
 import { RunStop } from './RunStop'
-import { SkipDialog } from './RunSkip'
 import { SimDialogTag } from './Simulation'
 import styles from './Run.module.css'
 
@@ -247,7 +246,6 @@ export function MachineToolbar(): React.JSX.Element {
       {/* DF227 SM1: the run dialogs carry "Simulated" beside their titles while simulating */}
       <SimDialogTag>
         <RunDialogs />
-        <SkipDialog />
       </SimDialogTag>
     </>
   )

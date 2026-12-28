@@ -38,7 +38,7 @@ A program with a laser stretch asks for the **Laser safety** list at every run; 
 - Air assist and extraction on: only when the machine has an air output
 - The supply line of [the dialog](#the-dialog) stays the dialog's: it is true only at the head change
 
-`run.job.check` says `laser` (name, wavelength, air) when the program has a laser stretch, and the pre-flight and the setup change show the list, in a simulation too. **Start run** waits for the ticks, asked again at every opening. "Stop and start next" has no list: on a real connection it is refused for an operation with the laser. `run.job.start { laserSafety: true }` carries them; on a real connection main and the host each refuse a start without it (`run.state`, rule `laserSafety`). Only the window can start a run there, so an agent or the CLI cannot say it. The virtual machine has no beam and asks nothing of an agent.
+`run.job.check` says `laser` (name, wavelength, air) when the program has a laser stretch, and the pre-flight and the setup change show the list, in a simulation too. **Start run** waits for the ticks, asked again at every opening. `run.job.start { laserSafety: true }` carries them; on a real connection main and the host each refuse a start without it (`run.state`, rule `laserSafety`). Only the window can start a run there, so an agent or the CLI cannot say it. The virtual machine has no beam and asks nothing of an agent.
 
 ## The switch
 

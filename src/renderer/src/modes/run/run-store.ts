@@ -34,7 +34,6 @@ import { NO_ZERO_OWNERS, ownZero, zeroOwnership, type ZeroFor, type ZeroOwners }
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
 import type { SettledStatus } from './settled-status'
-import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
 import type { NeededZero } from '../../../../core/run/zero-level'
@@ -608,34 +607,6 @@ export interface ResumePreviewView {
 }
 
 /**
- * Hardening DF226 RO4: "Stop and start next" (docs/modes/run-operations.md#stop-this-operation-and-start-the-next):
- * the confirmation with `run.job.check` of the next operation, then the sequence (`confirmSkip`):
- * `stopping` (the skip marked, `job.abort`: hold, standstill, reset), `starting` (the next
- * operation's `run.job.start`); `failed` says why nothing started.
- */
-export interface SkipState {
-  readonly target: SkipTarget
-  readonly phase: 'confirm' | 'stopping' | 'starting' | 'failed'
-  /** OQ2: "Wait at the tool first" (same tool only; another tool always waits). */
-  readonly waitTool: boolean
-  readonly check:
-    | { readonly state: 'checking' }
-    | {
-        readonly state: 'done'
-        readonly findings: readonly SoftLimitFinding[]
-        readonly resume?: ResumePreviewView | undefined
-      }
-    | { readonly state: 'failed'; readonly error: AppErrorData }
-  /** `failed`: why nothing started. */
-  readonly failure?: string | undefined
-}
-
-/** How long the skip waits for the stopped job to end (the hold's 5 s, the reset, the banner). */
-export const SKIP_STOP_MS = 15_000
-/** How long it waits after that for the controller's state (Idle, or the alarm). */
-export const SKIP_SETTLE_MS = 5_000
-
-/**
  * DF129 RC3: the pre-flight's "Start at" (docs/modes/run-recovery.md#implementation-rc3): the
  * beginning, a resume point, or a line chosen behind "Choose a line…" (`line` undefined until
  * typed); `snappedFrom`: the line "Start from here…" asked for, snapped back to this point.
@@ -951,13 +922,6 @@ export interface RunState {
   readonly airLowLift: boolean
   /** The last run job followed that is an air pass. */
   readonly airPassJob: string | undefined
-  /** DF226 RO4: "Stop and start next" while its dialog is open. */
-  readonly skip: SkipState | undefined
-  /**
-   * DF226 RO4: the job a skip started and the operation it starts: if that start fails, "Resume
-   * from…" preselects the operation (not the one the last run stopped in).
-   */
-  readonly skipStart: { readonly jobId: string; readonly from: string } | undefined
   /**
    * DF226 RO5: the pre-flight opened by a stopped row's "Resume from where it stopped…", while open
    * (docs/modes/run-operations.md#resume-a-stopped-operation).
@@ -1270,20 +1234,9 @@ export interface RunState {
   setPreflightOpen(open: boolean): void
   /**
    * Opens the pre-flight in resume mode at the operation the last run stopped in (M5), or at
-   * `from` (DF226 RO4: the operation a skip did not start).
+   * `from`.
    */
   openResume(from?: string): void
-  /** DF226 RO4: opens "Stop and start next"'s confirmation and runs its check. */
-  openSkip(target: SkipTarget): Promise<void>
-  /** DF226 RO4: closes the confirmation (not while the sequence runs). */
-  closeSkip(): void
-  setSkipWaitTool(wait: boolean): void
-  /**
-   * DF226 RO4: the sequence: mark the skip, `job.abort` (hold, standstill ≤ 5 s, reset), wait for
-   * an Idle, homed machine, then the next operation's `run.job.start` (every gate again). Nothing
-   * starts when the machine did not come to a standstill, alarmed, or the user pressed Stop.
-   */
-  confirmSkip(): Promise<void>
   setResumeFrom(planOperationId: string): void
   /** DF1222: resume mode at a line of the stopped run's program (`near`). */
   setResumeLine(line: number): void
@@ -1552,13 +1505,9 @@ export interface RunState {
       /** DF226 RO5 "Stop after": end at the end of the line's operation (lead-out). */
       readonly untilOperationEnd?: boolean
     },
-    /**
-     * DF208: another tool is in the spindle: the run waits at its first tool's change.
-     * DF226 RO4 `keepTool`: with `from`, the stopped operation's tool is still in the spindle.
-     */
+    /** DF208: another tool is in the spindle: the run waits at its first tool's change. */
     opts?: {
       readonly toolChangeFirst?: boolean
-      readonly keepTool?: boolean
       /** DF694: the piece it runs on (default: the answer given to the check's question). */
       readonly piece?: Piece
       /** UXR2: the marked operations are cut in this piece (default: the dialog's answer). */
@@ -2051,8 +2000,6 @@ export function createRunStore(
       actionError: undefined,
       dismissedWait: undefined,
       preflightOpen: false,
-      skip: undefined,
-      skipStart: undefined,
       stopResume: undefined,
       stopAfter: false,
       resumeFrom: undefined,
@@ -2377,10 +2324,6 @@ export function createRunStore(
         })
       },
       openResume: (from) => {
-        // DF226 RO4: after a skip whose start failed, the operation it was to start
-        const hint = get().skipStart
-        const ended = get().ended
-        const skipped = hint !== undefined && ended?.jobId === hint.jobId && ended.kind === 'failed'
         set({
           ...NO_PIECE,
           ...NO_AIR_PASS,
@@ -2395,13 +2338,10 @@ export function createRunStore(
           startProgram: undefined,
           // PW7: an operation cut in sections resumes at the section's first pass
           // DF1222: near the stop, unless another start is meant
-          resumeNear: from === undefined && !skipped,
+          resumeNear: from === undefined,
           near: undefined,
           resumeFrom:
-            from ??
-            (skipped
-              ? hint.from
-              : (get().status.lastRun?.passId ?? get().status.lastRun?.planOperationId ?? '')),
+            from ?? get().status.lastRun?.passId ?? get().status.lastRun?.planOperationId ?? '',
         })
       },
       openStopResume(entry) {
@@ -2471,119 +2411,6 @@ export function createRunStore(
         })
       },
       setStopAfter: (stopAfter) => set({ stopAfter }),
-      async openSkip(target) {
-        // DF693: off, whatever asks for it
-        if (!stopAndStartNextFlag.on) return
-        if (get().skip !== undefined && get().skip?.phase !== 'confirm') return
-        set({ skip: { target, phase: 'confirm', waitTool: false, check: { state: 'checking' } } })
-        // the next operation's program at the live G54, while the run still streams
-        const r = await bridge.call(
-          'run.job.check',
-          target.run.kind === 'plan'
-            ? // DF694: the piece the run still cuts
-              {
-                planId: target.run.planId,
-                setupId: target.run.setupId,
-                from: target.next.id,
-                piece: 'same',
-              }
-            : { file: target.run.path, fromLine: target.next.fromLine },
-        )
-        const now = get().skip
-        if (now?.target !== target || now.phase !== 'confirm') return // closed or superseded
-        const check: SkipState['check'] = r.ok
-          ? {
-              state: 'done',
-              findings: (r.value as { findings: SoftLimitFinding[] }).findings,
-              resume: (r.value as { resume?: ResumePreviewView }).resume,
-            }
-          : { state: 'failed', error: r.error }
-        set({ skip: { ...now, check } })
-      },
-      closeSkip: () => {
-        const s = get().skip
-        if (s === undefined || s.phase === 'confirm' || s.phase === 'failed')
-          set({ skip: undefined })
-      },
-      setSkipWaitTool: (waitTool) => {
-        const s = get().skip
-        if (s?.phase === 'confirm') set({ skip: { ...s, waitTool } })
-      },
-      async confirmSkip() {
-        const s = get().skip
-        if (s?.phase !== 'confirm' || s.check.state !== 'done' || s.check.findings.length > 0)
-          return
-        const { target } = s
-        const ms = runMessages.skip
-        const ours = (phase: SkipState['phase']) => {
-          const now = get().skip
-          return now?.target === target && now.phase === phase ? now : undefined
-        }
-        const failed = (failure: string): void => {
-          const now = get().skip
-          if (now?.target === target) set({ skip: { ...now, phase: 'failed', failure } })
-        }
-        set({ skip: { ...s, phase: 'stopping' } })
-        // 1. the stop is a skip (the record says so), 2. the controlled stop: hold, Hold:0, reset
-        const marked = await bridge.call('run.job.skip', { jobId: target.jobId })
-        if (!marked.ok) return failed(ms.refused(marked.error.message))
-        const aborted = await bridge.call('job.abort', { jobId: target.jobId })
-        if (!aborted.ok) return failed(ms.refused(aborted.error.message))
-        // 3. the job ended and the controller reports again: Idle and homed after a standstill
-        const ended = await waitForState(
-          () => get().status.job?.jobId !== target.jobId,
-          SKIP_STOP_MS,
-        )
-        const settled =
-          ended &&
-          (await waitForState(() => {
-            const st = get().status
-            return st.state === 'Idle' || st.state === 'Alarm'
-          }, SKIP_SETTLE_MS))
-        // Stop meanwhile cancelled the skip: nothing starts
-        if (ours('stopping') === undefined) return
-        const st = get().status
-        if (!settled || st.state !== 'Idle' || !st.homed || st.positionUnverified === true)
-          return failed(
-            st.state === 'Alarm' && st.homed
-              ? ms.alarm(target.next.label)
-              : ms.noStandstill(target.next.label),
-          )
-        // 4. the next operation: a new run job, every gate of the start again
-        const now = ours('stopping')
-        if (now === undefined) return
-        set({ skip: { ...now, phase: 'starting' } })
-        let jobId: string | undefined
-        if (target.run.kind === 'plan') {
-          if (get().planId !== target.run.planId) return failed(ms.startFailed(target.next.label))
-          jobId = await get().startRun(target.run.setupId, target.next.id, undefined, {
-            piece: 'same',
-            // UXR2: the piece the stopped run cuts, answered at its start
-            markedCut: true,
-            // DF712: a tool main does not know is waited for, never taken as in
-            ...(target.sameTool &&
-            !now.waitTool &&
-            (st.toolInSpindle === undefined || st.toolInSpindle.tool !== undefined)
-              ? { keepTool: true }
-              : {}),
-          })
-        } else {
-          const resume = now.check.state === 'done' ? now.check.resume : undefined
-          const file = get().file
-          if (resume === undefined || file?.state !== 'ready' || file.path !== target.run.path)
-            return failed(ms.startFailed(target.next.label))
-          jobId = await get().startRun(undefined, undefined, {
-            fromLine: resume.fromLine,
-            programHash: resume.programHash,
-            leadIn: resume.leadIn.length,
-          })
-        }
-        if (jobId === undefined) return failed(ms.startFailed(target.next.label))
-        set({
-          skip: undefined,
-          ...(target.next.id === undefined ? {} : { skipStart: { jobId, from: target.next.id } }),
-        })
-      },
       setResumeFrom: (resumeFrom) =>
         set({
           resumeFrom,
@@ -3255,7 +3082,6 @@ export function createRunStore(
           ...accept,
           ...(surfaceMap === undefined ? {} : { surfaceMap }),
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
-          ...(opts?.keepTool === true ? { keepTool: true } : {}),
           ...(piece === undefined ? {} : { piece }),
           ...markedCut,
           ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
@@ -3481,8 +3307,6 @@ export function createRunStore(
               : /^(Home|Run|Hold|Door)/.test(s.state)
                 ? call('run.machine.reset')
                 : undefined
-        // DF226 RO4: Stop during "Stop and start next" cancels it: nothing starts after the stop
-        if (get().skip !== undefined) set({ skip: undefined })
         await sent
       },
       async continueWait(opts = {}) {

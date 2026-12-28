@@ -9,8 +9,8 @@
 // says it all. RO3: with the run's operation record (`status.operationRecord`) the rows are the
 // record's: every operation of the setup program or file across its jobs, with stopped (the stop
 // line under the label), completed (stopped) and skipped rows; the operations a job does not
-// stream (earlier ones) have no lines to show. RO4: the card carries "Stop and start next"
-// (RunSkip.tsx). RO5: once no job runs, a stopped or completed (stopped) row has "Resume from
+// stream (earlier ones) have no lines to show. RO5: once no job runs, a stopped or
+// completed (stopped) row has "Resume from
 // where it stopped…" (a button beside it and the row's context menu): the pre-flight at its stop
 // line's resume point; without a stop line (an M5 re-entry before any full run) "Resume from its
 // start…" (M5's operation resume).
@@ -57,7 +57,6 @@ import { resumePoints, withoutIdle } from './plan-info'
 import { usePointToolpaths } from './use-point-toolpaths'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
-import { SkipButton } from './RunSkip'
 import styles from './Run.module.css'
 
 const m = runMessages.operations
@@ -1055,8 +1054,6 @@ function OperationCard({
         </div>
         {model.levelRows === true ? <LevelRows levels={now?.levels} /> : null}
       </div>
-      {/* RO4: outside the keyed body, so it does not slide with a new operation */}
-      <SkipButton program={program} />
       <p className={styles['srOnly']} role="status" aria-live="polite">
         {announced}
       </p>

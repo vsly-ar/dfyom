@@ -1159,7 +1159,7 @@ export function startChecks(
   where: string,
   /**
    * DF226 RO4: `run.job.check`'s preview of the next operation while this plan's setup runs
-   * ("Stop and start next"): the busy, Idle and homed gates are left to the start.
+   *: the busy, Idle and homed gates are left to the start.
    */
   preview = false,
   /** Alpha UXR8: a check before "Finalize and start" (`realMachineChecks`). */
@@ -2157,7 +2157,7 @@ export const runJobCheck = defineCommand({
     planId: PlanIdSchema.optional(),
     setupId: PlanRecordIdSchema.optional().describe('Required if several setups'),
     // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
-    // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
+    // setup runs. Undescribed (tools/list budget).
     from: ResumeFromSchema.optional(),
     fromLine: FromLineArg,
     // DF694: as run.job.start's (what the program leaves out decides whether the piece matters)
@@ -2700,7 +2700,7 @@ export function machineReady(
   services: Services,
   where: string,
   /**
-   * DF226 RO4: a check's preview while the file at this path runs ("Stop and start next"): the
+   * DF226 RO4: a check's preview while the file at this path runs: the
    * busy, Idle and homed gates are left to the start.
    */
   previewOf?: string,

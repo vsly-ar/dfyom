@@ -64,7 +64,6 @@ const RUN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
   toolChange: 'the tool-change dialog',
   pause: 'the program pause dialog',
   failure: 'the run failure dialog',
-  skip: 'the Skip dialog; its reasons are the Skip button’s (i) and description',
 }
 /**
  * Keys of panel groups (path prefixes) that render only in a dialog or only as hidden text: an
