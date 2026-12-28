@@ -609,7 +609,7 @@ function expectIntendedMotion(p: MachiningProgram, lines: readonly string[]): vo
       const pauses = !first || (raw.zRef !== undefined && !raw.zRef.top)
       first = false
       if (pauses && raw.zRef !== undefined && from !== undefined) {
-        const to: Vec3 = [raw.zRef.at[0], raw.zRef.at[1], from[2]]
+        const to: Vec3 = [raw.zRef.at![0], raw.zRef.at![1], from[2]]
         want.push({ b: { kind: 'rapid', to, role: 'traverse', op: 0 }, from })
         from = to
       }

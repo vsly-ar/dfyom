@@ -203,6 +203,8 @@ export interface TopPlace {
   readonly faced?: { readonly label: string; readonly lower?: string }
   /** DF1132: an uneven stock's raw top: how far it may be off ("0.5 mm"), or more (`over`). */
   readonly raw?: { readonly off: string; readonly over: boolean }
+  /** DF1592: no place is clear of the workholding. */
+  readonly blocked?: true
 }
 
 /** DF978: "the stock top", "the uncut stock top" beside a faced surface. */
@@ -220,6 +222,7 @@ export const unevenText = ({ off, over }: NonNullable<TopPlace['raw']>): string 
 
 /** What to know of the stock top besides its spot (DF978, DF1132). */
 const topNotes = (top: TopPlace): string[] => [
+  ...(top.blocked === true ? ['no spot clear of the workholding'] : []),
   ...(top.faced === undefined ? [] : [notFaced(top)]),
   ...(top.raw === undefined ? [] : [unevenText(top.raw)]),
 ]
@@ -3293,7 +3296,8 @@ export const runMessages = {
       ].join(' · '),
     touchOffInfo: topInfo,
     /** DF978: the first tool zeroes on another surface: the run waits for it (DF69). */
-    touchOffLater: (surface: string, spot: string) => `${surface} · ${spot} · at tool change 1`,
+    touchOffLater: (surface: string, spot: string | undefined) =>
+      `${surface} · ${spot ?? 'no spot clear of the workholding'} · at tool change 1`,
     stockOnMachine: 'Stock on the machine',
     /** SM-10e: a tilted setup's fixture, tilt and height. */
     fixture: 'Fixture',

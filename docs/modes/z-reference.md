@@ -103,9 +103,26 @@ Tests: `src/core/post/tilted-zero.test.ts` (exported programs replayed on the st
 - **Tiles** ([tiling.md](tiling.md#ownership-and-clipping)): a tile's patches are first cut to the range it owns along its axis, inside its reach, so the spot (and a stored one, checked) lies where that tile cuts and the machine reaches. Found in the IM10 agent run ([research](../research/2026-12-01-im10-import-agent-run.md)): the V-bit's spot of a top tile fell in the stock's far waste, a move 116 mm past the 3020's Y travel. The patches see what each tile **actually cut** (TG #559): a tile's operation lowers the patches and leaves its floor only over its clipped range (clearing: owned range and seam; paths and holes: owned range and lead), and a floor cut by several tiles grows with each. So tile 2's first tool, before its own facing, touches off on the raw top it still has, not on tile 1's facing floor (which until TG #559 counted for the whole face). A tile's stored spot is its own, in its WCS: tile copies follow the surface, not the spot ([tiling.md § Tile copies follow tile 1](tiling.md#tile-copies-follow-tile-1)).
 - **Chosen spot:** `at: [x, y]` in the setup frame; must lie in the eroded patch (`zRef.spotNotFlat` otherwise). Stored with the chosen reference, or alone to move the default surface's spot.
 - **After a cut-off** (hardening DF151, plate dogfood F3): a through Line that cuts the stock in two ([engraved-patterns.md § Cutting the part out](engraved-patterns.md#cutting-the-part-out-along-a-line)) frees its offcut. When a one-sided chamfer names the side kept (SL4 `edgeSide`), every surface of the setup's direction loses the offcut's side (split at the centreline) for the tool runs after the Line, so the default spot lands on the part, never on the loose piece; the rule chain then runs on what is left (on a faced band this is rule 3 with its `chosen` warning). With no side named, the spot is kept and flagged (`cutOff`, below). The Line's slot itself is not cut from the patches (a groove, E1); the clearance radius keeps the spot off the kept half of the slot for tools as wide as the slot's half.
-- **Reachable:** within the machine's travel like every move (sizes in Plan; Run checks it at the live work zero), and with workholding modelled ([workholding.md](workholding.md)), outside every item's keep-out.
+- **Reachable:** within the machine's travel like every move (sizes in Plan; Run checks it at the live work zero), and [clear of the workholding](#clear-of-the-workholding-df1592).
 
 **The search** (`spotInArea`): a coarse lattice, then every grid point round its best points. A step of one grid width changes the distance to the boundary by one grid width at most, so a point that cannot come within a tie of the best is not measured, and the measuring stops at the distance a neighbour allows (DF1463: on a sheet of 20 parts with copies, whose operations had no tool and so were a tool run each, the search was nine tenths of 68 s of findings). The spot is the one measuring every point finds.
+
+### Clear of the workholding (DF1592)
+
+Status: implemented (2026-12-28) · Code: `src/core/plan/workholding/spot-clearance.ts`, `freeSpot` and `heldReferences` in `z-reference.ts`
+
+Until then a spot could lie on a clamp or a screw head: the flat patches know cuts only.
+
+- **The rule is the [collision check](workholding.md#collision-check)'s own**, asked with the tip on the surface at the spot: the tool or its shank, the collet nut and the spindle body at the plan's stickout keep the setup's margin from every item they hang low enough to meet. The touch plate, where the machine names its size, must lie flat beside every item that stands above the surface.
+- **A default spot in the way of nothing stays.** Else the best place of what the items leave is taken by the same search, on the same surface.
+- **No place left on it:** the next surface of the [default rule](#default-rule) with a free place. With none, or on a surface the user chose, the reference stays and has no spot: warning `noFreeSpot`, `zRef.blocked` for agents (`at` is then not to be used), no move in the program, and at its pause `(Touch off Z: the workholding leaves no free place on the stock top)`. Run says "no spot clear of the workholding".
+- **The user's own spot** is never moved: error `spotBlocked` names the item, its `fix` a free place.
+- **Run's place on the stock top** ([below](#the-place-on-the-stock-top-df978)) follows the same rule.
+- **Per setup:** each setup and each tile has its own items and its own spots. Items stand in the setup frame, spots count from the work zero.
+- **Cost:** the flat patches and the usual spots are kept without the workholding ([commands.md](../architecture/commands.md#kept-without-the-workholding)); a moved clamp costs a check per spot (11 ms for three tool runs on a plan of 50 pockets), and a new search only for a tool run with a spot in its way (70 ms with all three; `clamp-move.perf.ts`).
+- **Not covered:** a bed bolt without a position is no obstacle ([bed-hole-pattern.md](bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole)), and dragging a spot in the viewport is not held off the items: the finding says so.
+
+Tests: `touch-off-workholding.test.ts`.
 
 ## Program frame (recommendation: per-tool Z0 at export)
 
@@ -202,6 +219,8 @@ Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOper
 | `cutAway`     | error    | An operation between the surface's cut and this tool run cuts lower over the spot (a pocket in the faced top, a hole) or removes the whole patch  |
 | `notFlat`     | error    | The surface is not eligible: side face, cut by a non-flat tool, fillet, tab top, wrong direction                                                  |
 | `spotNotFlat` | error    | The chosen spot lies outside the flat patch eroded by the clearance radius                                                                        |
+| `spotBlocked` | error    | The chosen spot is too close to a workholding item ([DF1592](#clear-of-the-workholding-df1592))                                                   |
+| `noFreeSpot`  | warning  | The workholding leaves no place on the surface: no spot is named                                                                                  |
 | `missing`     | error    | The chosen surface is gone (its operation removed by a rebuild)                                                                                   |
 | `notLevel`    | error    | The chosen surface or spot does not lie level in the setup: it belongs to another plane or face ([DF1562](#a-tilted-setup-df1562))                |
 | `onPlane`     | info     | A later tool of a tilted setup has no level surface: Z0 is on the plane                                                                           |

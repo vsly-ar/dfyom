@@ -52,7 +52,12 @@ import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
 import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
 import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
-import { setupZReferences, zRefText, type ToolRunZRef } from '../plan/z-reference'
+import {
+  setupZReferences,
+  zRefText,
+  type ToolRunZRef,
+  type ZRefCandidate,
+} from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
 import {
@@ -1131,7 +1136,7 @@ async function exportedPlan(
     if (!startsRun(i) || places === undefined || z?.top !== true) return {}
     let end = i
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
-    const place = places.run(stepOf(i), stepOf(end), z.at)
+    const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)
     return place === undefined ? {} : { place }
   }
   // DF996: the pause names the stock top beside a faced surface
@@ -2245,10 +2250,12 @@ function headerAlignment(
 
 /** The program's view of a tool run's Z reference (DF69); none without one. */
 function programZRef(
-  z: { label: string; level: number; at: readonly [number, number]; top: boolean } | undefined,
+  z: Pick<ZRefCandidate, 'label' | 'level' | 'at' | 'top' | 'blocked'> | undefined,
 ): { zRef?: NonNullable<ExportOperation['zRef']> } {
   if (z === undefined) return {}
-  return { zRef: { label: zRefText(z), level: z.level, at: [z.at[0], z.at[1]], top: z.top } }
+  // DF1592: no spot rather than one on a clamp
+  const spot = z.blocked === true ? {} : { at: [z.at[0], z.at[1]] as const }
+  return { zRef: { label: zRefText(z), level: z.level, ...spot, top: z.top } }
 }
 
 /**

@@ -443,7 +443,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             <>
               <dt>{m.touchOff}</dt>
               <dd data-touch-off="">
-                {m.touchOffLater(touchOff.zRef.label, spotText(touchOff.zRef.at, units))}
+                {m.touchOffLater(
+                  touchOff.zRef.label,
+                  touchOff.zRef.blocked === true ? undefined : spotText(touchOff.zRef.at, units),
+                )}
               </dd>
             </>
           ) : null}

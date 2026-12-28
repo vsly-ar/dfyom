@@ -813,18 +813,23 @@ class Writer {
    */
   private touchOff(number: number, z: ProgramZRef): void {
     if (this.pos[2] === undefined) this.clearance()
-    this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [], 'traverse')
+    if (z.at !== undefined)
+      this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [], 'traverse')
     this.toolChangeLift()
     const at = this.p.toolChangeAt
+    // DF1592: no spot to go to: the surface is named, and that none of it is free
+    const spot = z.at === undefined ? undefined : `X${this.coord(z.at[0])} Y${this.coord(z.at[1])}`
     if (z.top && z.stockTop !== undefined) {
       // DF996: the faced surface beside it is not the one
       const { faced, lower } = z.stockTop
-      const spot = `X${this.coord(z.at[0])} Y${this.coord(z.at[1])}`
-      const here = `Touch off Z here, ${spot}: `
-      const on = `Z0 on the ${stockTopName(z)!}`
-      // a spot metres from the zero: "set" goes, never the surface (DF1552)
-      const fits = here.length + 4 + on.length <= MAX_LINE_BYTES - 2
-      this.comment(`${here}${fits ? 'set ' : ''}${on}`)
+      if (spot === undefined) this.comment(noSpot('the stock top'))
+      else {
+        const here = `Touch off Z here, ${spot}: `
+        const on = `Z0 on the ${stockTopName(z)!}`
+        // a spot metres from the zero: "set" goes, never the surface (DF1552)
+        const fits = here.length + 4 + on.length <= MAX_LINE_BYTES - 2
+        this.comment(`${here}${fits ? 'set ' : ''}${on}`)
+      }
       this.out(
         commentLine(
           fitName(
@@ -839,16 +844,17 @@ class Writer {
     }
     if (z.top) {
       // DF169: away from the spot to change the tool: where to come back to (Run's "Move to …")
-      if (at?.xy !== undefined)
-        this.comment(
-          `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on the stock top`,
-        )
+      if (spot === undefined) this.comment(noSpot('the stock top'))
+      else if (at?.xy !== undefined)
+        this.comment(`Touch off Z here, ${spot}: set Z0 on the stock top`)
       return
     }
     // DF1552: Run and the operator read the depth: a long name is cut, never the number
     this.out(zeroLine(number, z.label, this.depth(-z.level)))
     this.comment(
-      `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on that surface`,
+      spot === undefined
+        ? noSpot('that surface')
+        : `Touch off Z here, ${spot}: set Z0 on that surface`,
     )
   }
 
@@ -1175,6 +1181,9 @@ class Writer {
 /** DF996: the up face on a pause, named while a faced surface lies beside it; else undefined. */
 const stockTopName = ({ stockTop }: ProgramZRef): string | undefined =>
   stockTop === undefined ? undefined : stockTop.uncut === true ? 'uncut stock top' : 'stock top'
+
+/** DF1592: the pause's line for a surface the workholding leaves no spot on. */
+const noSpot = (on: string): string => `Touch off Z: the workholding leaves no free place on ${on}`
 
 /** SF1: the header's line of a program with a `G53` lift. */
 export const HOME_FIRST_TEXT = 'Home the machine first: the stops lift in machine coordinates'

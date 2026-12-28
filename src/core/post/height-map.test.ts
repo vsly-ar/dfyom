@@ -166,7 +166,7 @@ describe('following the map', () => {
   const map = gridMap()
   const heights = expectOk(filledHeights(map))
   const h = mapHeight(map, heights)
-  const anchor = h(SPOT.at[0], SPOT.at[1])!
+  const anchor = h(SPOT.at![0], SPOT.at![1])!
 
   it('splits every move below the clearance, arcs into helical sub-arcs, keeps rapids above it', () => {
     const p = program()
@@ -275,7 +275,7 @@ describe('arcs on the map (DF220 A4)', () => {
   const map = gridMap(4, 3, [20, 20], steep)
   const heights = expectOk(filledHeights(map))
   const h = mapHeight(map, heights)
-  const anchor = h(SPOT.at[0], SPOT.at[1])!
+  const anchor = h(SPOT.at![0], SPOT.at![1])!
 
   /**
    * The oracle: the largest distance in Z from the bilinear surface along the cutting moves of

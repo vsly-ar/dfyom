@@ -62,8 +62,8 @@ export interface ProgramZRef {
   readonly label: string
   /** The surface's Z in the setup frame (mm, ≤ 0). */
   readonly level: number
-  /** Touch-off spot (mm, WCS). */
-  readonly at: readonly [number, number]
+  /** Touch-off spot (mm, WCS); absent: the workholding leaves none on the surface (DF1592). */
+  readonly at?: readonly [number, number]
   /** The setup's up face (Z0 of the setup frame): no instruction lines, no first-tool pause. */
   readonly top: boolean
   /**

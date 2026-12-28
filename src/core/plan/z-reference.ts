@@ -11,7 +11,7 @@ import { floorFinishOf } from './floor-finish'
 import { flooredPlanOperation } from './passes/floor-tool'
 import { DIRECTIONS, localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
-import { keepable, portMemo, trapCount } from '../geometry/2d/traps'
+import { keepable, keepUnlessTrapped, portMemo, trapCount } from '../geometry/2d/traps'
 import { finish, type Stepped } from '../workers/steps'
 import {
   chainBounds,
@@ -24,6 +24,13 @@ import {
 import { translateRegion } from '../geometry/2d/place'
 import { cutOffPieces, type CutOffPiece } from '../geometry/cut-off'
 import { keptSide } from './workholding/held'
+import {
+  clearOfHolding,
+  plateLies,
+  spotHit,
+  spotHolding,
+  type SpotHolding,
+} from './workholding/spot-clearance'
 import {
   bridgedPatch,
   erodedPatch,
@@ -47,7 +54,7 @@ import { frameWcs, setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/w
 import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
-import { keptByContent } from './kept-by-content'
+import { keptAnswers, keptByContent } from './kept-by-content'
 import { keptDifference } from './kept-difference'
 import { planOperationLabel } from './labels'
 import { partGeometry } from './part-geometry'
@@ -100,6 +107,11 @@ export interface ZRefCandidate {
    * spot clear of every cut has room for the plate.
    */
   readonly bridged: boolean
+  /**
+   * DF1592: the workholding leaves no place on the surface for the tool: `at` is where the spot
+   * would be without it, never one to name to the operator or to move to.
+   */
+  readonly blocked?: true
 }
 
 /**
@@ -185,7 +197,7 @@ export interface ZRefOutline {
 const memo = portMemo<LoadedPlan, PlanReferences>()
 const sectionMemo = portMemo<LoadedPlan, PlanReferences>()
 
-/** DF1260: no reference depends on the workholding. */
+/** DF1260: the references without the workholding, whose part of them is `heldReferences`. */
 function references(plan: LoadedPlan, port: Region2dPort): PlanReferences {
   const view = withoutHolding(plan)
   return memo(view, port, () => compute(view, port))
@@ -206,8 +218,82 @@ export function* referenceSteps(plan: LoadedPlan, port: Region2dPort): Stepped<v
   }
 }
 
+/** Runs beside so many arrangements of the workholding are kept per plan without it. */
+const KEPT_HOLDINGS = 16
+
+const heldMemo = portMemo<LoadedPlan, readonly ToolRunZRef[]>()
+
+/**
+ * DF1592: the runs of `found` beside the workholding of `plan`. A run none of whose spots an item
+ * covers is the same record; only the others look for spots again. So a clamp moved on a large plan
+ * costs a distance per spot. Kept by the plan, and by the text of the workholding (undo).
+ */
+function heldReferences(
+  plan: LoadedPlan,
+  port: Region2dPort,
+  found: PlanReferences,
+): readonly ToolRunZRef[] {
+  if (plan.setups.every((s) => (s.workholding ?? []).length === 0)) return found.runs
+  return heldMemo(plan, port, () => {
+    const setups = new Map(plan.setups.map((s) => [s.id, s]))
+    const holdings = found.inputs.map((r) => {
+      const setup = r === undefined ? undefined : setups.get(r.setupId)
+      return r === undefined || setup === undefined
+        ? undefined
+        : spotHolding(plan, setup, r.zero, r.op.tool, port)
+    })
+    const compute = () => {
+      const runs = found.runs.map((run, i) => {
+        const [input, holding] = [found.inputs[i], holdings[i]]
+        if (input === undefined || holding === undefined || !coversSpot(input, run, holding))
+          return run
+        return finish(runReference({ ...input, holding }))
+      })
+      return runs.every((run, i) => run === found.runs[i]) ? found.runs : runs
+    }
+    if (!keptAnswers.on) return compute()
+    const key = JSON.stringify(holdings)
+    const known = found.held.get(key)
+    if (known !== undefined) return known
+    return keepUnlessTrapped(port, compute, (runs) => {
+      for (const oldest of found.held.keys()) {
+        if (found.held.size < KEPT_HOLDINGS) break
+        found.held.delete(oldest)
+      }
+      found.held.set(key, runs)
+    })
+  })
+}
+
+/** Whether an item is in the way of a spot of `run`: its reference's or a candidate's. */
+function coversSpot(input: RunInput, run: ToolRunZRef, h: SpotHolding): boolean {
+  const { zRef } = run
+  return (
+    (zRef !== undefined && spotHit(h, zRef.at, zRef.level) !== undefined) ||
+    run.candidates.some((c) => !spotClear(input, c, h)) ||
+    run.pickable.some((p) => spotHit(h, p.at, p.level) !== undefined)
+  )
+}
+
+/** Whether the default spot `c` stands clear of the workholding, its touch plate too. */
+const spotClear = (
+  { plate, bridge }: TouchOffRoom,
+  c: Pick<ZRefCandidate, 'at' | 'level' | 'small' | 'bridged'>,
+  h: SpotHolding,
+): boolean =>
+  spotHit(h, c.at, c.level) === undefined &&
+  (c.small || plateLies(h, c.at, c.level, plateRadius(c.bridged ? bridge : plate)))
+
+/** What a plate `size` across keeps free round the spot (mm); 0 without one. */
+const plateRadius = (size: number): number => (size > 0 ? size / 2 + SPOT_MARGIN : 0)
+
 interface PlanReferences {
+  /** Without the workholding (`heldReferences`). */
   readonly runs: readonly ToolRunZRef[]
+  /** What each of `runs` was found from; undefined for one that is no run (`inert`). */
+  readonly inputs: readonly (RunInput | undefined)[]
+  /** DF1592: the runs beside a workholding, by its text; the oldest first. */
+  readonly held: Map<string, readonly ToolRunZRef[]>
   /** DF978: the faces of each setup while it is machined. */
   readonly faces: ReadonlyMap<string, SetupFaces>
   /** DF952: the setups whose work zero an earlier setup cut away (`zeroCutAway`). */
@@ -220,7 +306,7 @@ interface PlanReferences {
  */
 export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly ToolRunZRef[] {
   if (port === undefined) return []
-  return references(plan, port).runs
+  return heldReferences(plan, port, references(plan, port))
 }
 
 /**
@@ -338,7 +424,8 @@ function* computeSteps(
   bySection: boolean,
 ): Stepped<PlanReferences> {
   const input = partGeometry(plan, port)
-  if (input === undefined) return { runs: [], zeros: [], faces: new Map() }
+  if (input === undefined)
+    return { runs: [], inputs: [], held: new Map(), zeros: [], faces: new Map() }
   const { operations, stock } = input
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
   // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
@@ -379,6 +466,7 @@ function* computeSteps(
   // DF151: cut-offs so far whose kept side no one-sided chamfer names
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
+  const inputs: (RunInput | undefined)[] = []
   const zeros: PlanWarning[] = []
   const faces = new Map<string, SetupFaces>()
   const facings: (FacingCut & {
@@ -449,39 +537,42 @@ function* computeSteps(
           toolNumber = numbers.get(op.tool) ?? numbers.size + 1
           numbers.set(op.tool, toolNumber)
         }
-        out.push(
-          yield* runReference({
-            plan,
-            port,
-            setupId: setup.id,
-            direction,
-            op,
-            run,
-            toolNumber,
-            toolRadius: tool === undefined ? 0 : tool.diameter.canonical / 2,
-            plate,
-            bridge,
-            grid,
-            wcs,
-            frame,
-            surfaces: inBand(port, level(), band),
-            planeId: setup.plane,
-            below: tilt === undefined ? undefined : heightLeft(patches, tilt),
-            setupName: setup.name,
-            uneven: unevenFace(plan, setup) !== undefined,
-            faceTakenBy,
-            cutBy,
-            asCutFloors,
-            index,
-            byId,
-            afterCut,
-            cutOffs: cutOffs.filter((c) => {
-              const g = byId.get(c.line)
-              return (g?.direction ?? '+z') === direction && g?.plane?.id === setup.plane
-            }),
+        const from: RunInput = {
+          plan,
+          port,
+          setupId: setup.id,
+          direction,
+          op,
+          run,
+          toolNumber,
+          toolRadius: tool === undefined ? 0 : tool.diameter.canonical / 2,
+          plate,
+          bridge,
+          grid,
+          wcs,
+          frame,
+          surfaces: inBand(port, level(), band),
+          planeId: setup.plane,
+          below: tilt === undefined ? undefined : heightLeft(patches, tilt),
+          setupName: setup.name,
+          uneven: unevenFace(plan, setup) !== undefined,
+          faceTakenBy,
+          // as it is now: a later step adds to it
+          cutBy: new Map(cutBy),
+          zero: zero ?? [0, 0],
+          asCutFloors,
+          index,
+          byId,
+          afterCut,
+          cutOffs: cutOffs.filter((c) => {
+            const g = byId.get(c.line)
+            return (g?.direction ?? '+z') === direction && g?.plane?.id === setup.plane
           }),
-        )
-      } else if (op.zRef !== undefined)
+        }
+        inputs.push(from)
+        out.push(yield* runReference(from))
+      } else if (op.zRef !== undefined) {
+        inputs.push(undefined)
         out.push({
           setupId: setup.id,
           planOperationId: op.id,
@@ -503,6 +594,7 @@ function* computeSteps(
             },
           ],
         })
+      }
       const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
       const flatTool = tool?.type === 'flatEndMill'
       for (const id of op.designOperationIds) {
@@ -567,7 +659,7 @@ function* computeSteps(
       facings: facingsAt,
     })
   }
-  return { runs: out, zeros, faces }
+  return { runs: out, inputs, held: new Map(), zeros, faces }
 }
 
 /**
@@ -614,6 +706,10 @@ interface RunInput {
   readonly afterCut: boolean
   /** Cut-offs of this direction before the run with no side named kept (DF151). */
   readonly cutOffs: readonly CutOffSoFar[]
+  /** The work zero in the setup frame. */
+  readonly zero: Vec2
+  /** DF1592: the workholding the spots must be clear of; absent: none counts. */
+  readonly holding?: SpotHolding
 }
 
 /** A through Line that cut the stock in two, neither side named the part (DF151). */
@@ -741,21 +837,59 @@ export function surfaceSpot(
   )
 }
 
+/**
+ * DF1592: `surfaceSpot` clear of the workholding: the same spot when no item is in its way, else the
+ * best one of what the items leave; undefined when they leave none.
+ * Doc: docs/modes/z-reference.md#clear-of-the-workholding-df1592
+ */
+export function freeSpot(
+  port: Region2dPort,
+  { patch, level }: Pick<FlatSurface, 'patch' | 'level'>,
+  room: TouchOffRoom,
+  holding: SpotHolding | undefined,
+): SurfaceSpot | undefined {
+  const usual = surfaceSpot(port, patch, room)
+  if (holding === undefined || usual === undefined) return usual
+  const { spot, small, area } = usual
+  if (spotClear(room, { at: spot.at, level, small, bridged: area !== undefined }, holding))
+    return usual
+  const frame = spotFrame(room.wcs)
+  const found = searchSpot(port, patch, room, frame, (a, plate) =>
+    clearOfHolding(port, a, holding, level, plateRadius(plate), frame),
+  )
+  // the search's regions are as exact as the 2D library's offsets: the check has the last word
+  return found === undefined || spotHit(holding, found.spot.at, level) !== undefined
+    ? undefined
+    : found
+}
+
+/** A spot area less what holds a tool, or a plate `plate` across (0: none), off it. */
+type Trim = (area: Region, plate: number) => Region | undefined
+
+const untrimmed: Trim = (area) => area
+
 function searchSpot(
   port: Region2dPort,
   patch: Region,
   r: TouchOffRoom,
   frame: SpotFrame,
+  trim: Trim = untrimmed,
 ): SurfaceSpot | undefined {
   const bare = toolClearance(r.toolRadius)
   const full = Math.max(bare, r.plate / 2 + SPOT_MARGIN)
-  const clear = touchOffSpot(port, patch, full, r.grid, frame)
+  const spotWith = (clearance: number, plate: number): TouchSpot | undefined => {
+    if (trim === untrimmed) return touchOffSpot(port, patch, clearance, r.grid, frame)
+    const eroded = erodedPatch(port, patch, clearance)
+    const area = eroded === undefined ? undefined : trim(eroded, plate)
+    return area === undefined ? undefined : spotInArea(port, area, clearance, r.grid, frame)
+  }
+  const clear = spotWith(full, r.plate)
   if (clear !== undefined) return { spot: clear, small: false }
   if (r.bridge > 0) {
-    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, frame)
+    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, frame, trim)
     if (b !== undefined) return { spot: b.spot, small: false, area: b.area }
   }
-  const spot = full > bare ? touchOffSpot(port, patch, bare, r.grid, frame) : undefined
+  const spot = full > bare ? spotWith(bare, 0) : undefined
   return spot === undefined ? undefined : { spot, small: true }
 }
 
@@ -780,14 +914,18 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   const patchOf = new Map<string, FlatSurface>()
   // DF670: where a bridged spot may lie, per surface
   const bridgedArea = new Map<string, Region>()
+  // DF1592: the surfaces with a spot, but for the workholding
+  const covered: ZRefCandidate[] = []
   for (const s of r.surfaces) {
     yield
-    const found = surfaceSpot(port, s.patch, r)
+    const free = freeSpot(port, s, r, r.holding)
+    const found = free ?? (r.holding === undefined ? undefined : surfaceSpot(port, s.patch, r))
     if (found === undefined) continue
     const { spot, small, area } = found
     if (area !== undefined) bridgedArea.set(s.id, area)
     patchOf.set(s.id, s)
-    candidates.push({
+    const into = free === undefined ? covered : candidates
+    into.push({
       surface: s.id,
       label: surfaceLabel(plan, s),
       level: s.level,
@@ -796,8 +934,12 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       small,
       top: s.id === top,
       bridged: area !== undefined,
+      ...(free === undefined ? { blocked: true as const } : {}),
     })
   }
+  // nowhere to go: the surface the rules give without the workholding, and no spot on it
+  if (candidates.length === 0) candidates.push(...covered)
+  const all = [...candidates, ...covered.filter((c) => !candidates.includes(c))]
   // whether a WCS point lies in candidate `c`'s spot area
   const fitsCandidate = (c: ZRefCandidate, at: Vec2): boolean => {
     const s = patchOf.get(c.surface)
@@ -849,61 +991,70 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
 
   // the default rule (docs/modes/z-reference.md#default-rule)
   const stored = r.op.zRef
-  const up = candidates.find((c) => c.top)
-  // the latest facing with a floor to touch off on; a region facing's only when asked (DF145)
-  const facingFloor = (region: boolean): ZRefCandidate | undefined => {
-    let facing: ZRefCandidate | undefined
-    // what the last run left comes before every facing of the plan
-    let latest = -1
-    if (!region)
-      facing = candidates.find((c) => {
+  const defaultOf = (pool: readonly ZRefCandidate[]): ZRef | undefined => {
+    const up = pool.find((c) => c.top)
+    // the latest facing with a floor to touch off on; a region facing's only when asked (DF145)
+    const facingFloor = (region: boolean): ZRefCandidate | undefined => {
+      let facing: ZRefCandidate | undefined
+      // what the last run left comes before every facing of the plan
+      let latest = -1
+      if (!region)
+        facing = pool.find((c) => {
+          const owner = patchOf.get(c.surface)?.owner
+          return owner !== undefined && r.asCutFloors.get(owner) === 'facing'
+        })
+      for (const c of pool) {
         const owner = patchOf.get(c.surface)?.owner
-        return owner !== undefined && r.asCutFloors.get(owner) === 'facing'
-      })
-    for (const c of candidates) {
-      const owner = patchOf.get(c.surface)?.owner
-      // the design's operation: PF3's frame facing is a region facing in the workpiece
-      // (`frameFacing`) but a whole-face facing of the part
-      const g = owner === undefined ? undefined : plan.part.operations.find((o) => o.id === owner)
-      const at = owner === undefined ? undefined : r.cutBy.get(owner)
-      // DF280: never a sloped facing's
-      if (
-        g?.kind === 'facing' &&
-        (g.region !== undefined) === region &&
-        g.slope === undefined &&
-        at !== undefined &&
-        at.index > latest
-      ) {
-        latest = at.index
-        facing = c
+        // the design's operation: PF3's frame facing is a region facing in the workpiece
+        // (`frameFacing`) but a whole-face facing of the part
+        const g = owner === undefined ? undefined : plan.part.operations.find((o) => o.id === owner)
+        const at = owner === undefined ? undefined : r.cutBy.get(owner)
+        // DF280: never a sloped facing's
+        if (
+          g?.kind === 'facing' &&
+          (g.region !== undefined) === region &&
+          g.slope === undefined &&
+          at !== undefined &&
+          at.index > latest
+        ) {
+          latest = at.index
+          facing = c
+        }
       }
+      return facing
     }
-    return facing
+    const asDefault = (c: ZRefCandidate | undefined, rule: ZRefRule): ZRef | undefined =>
+      c === undefined ? undefined : { ...c, chosen: false, rule, manual: false }
+    const usual =
+      asDefault(up, 'top') ??
+      asDefault(facingFloor(false), 'facing') ??
+      asDefault([...pool].sort((a, b) => b.area - a.area)[0], 'largest')
+    // DF1132: an uneven raw top gives way to a faced floor the touch plate lies on as well
+    const plateFits = (c: ZRefCandidate | undefined) =>
+      c === undefined || (c.small && up?.small !== true) ? undefined : c
+    const faced =
+      r.uneven && up !== undefined
+        ? asDefault(plateFits(facingFloor(false)) ?? plateFits(facingFloor(true)), 'facing')
+        : undefined
+    // a spot stored without a surface is on the surface it was moved on
+    const spotOnTop =
+      faced !== undefined &&
+      usual !== undefined &&
+      stored !== undefined &&
+      stored.surface === undefined &&
+      (stored.at === undefined
+        ? stored.manual === true
+        : !fitsCandidate(faced, stored.at) &&
+          (stored.manual === true || fitsCandidate(usual, stored.at)))
+    return spotOnTop ? usual : (faced ?? usual)
   }
-  const asDefault = (c: ZRefCandidate | undefined, rule: ZRefRule): ZRef | undefined =>
-    c === undefined ? undefined : { ...c, chosen: false, rule, manual: false }
-  const usual =
-    asDefault(up, 'top') ??
-    asDefault(facingFloor(false), 'facing') ??
-    asDefault([...candidates].sort((a, b) => b.area - a.area)[0], 'largest')
-  // DF1132: an uneven raw top gives way to a faced floor the touch plate lies on as well
-  const plateFits = (c: ZRefCandidate | undefined) =>
-    c === undefined || (c.small && up?.small !== true) ? undefined : c
-  const faced =
-    r.uneven && up !== undefined
-      ? asDefault(plateFits(facingFloor(false)) ?? plateFits(facingFloor(true)), 'facing')
-      : undefined
-  // a spot stored without a surface is on the surface it was moved on
-  const spotOnTop =
-    faced !== undefined &&
-    usual !== undefined &&
-    stored !== undefined &&
-    stored.surface === undefined &&
-    (stored.at === undefined
-      ? stored.manual === true
-      : !fitsCandidate(faced, stored.at) &&
-        (stored.manual === true || fitsCandidate(usual, stored.at)))
-  const byDefault = spotOnTop ? usual : (faced ?? usual)
+  // a spot stored without a surface is judged where it is, also on a covered surface (DF1592)
+  const byDefault = defaultOf(
+    stored !== undefined && stored.surface === undefined ? all : candidates,
+  )
+  // what a finding offers instead: with a spot to go to
+  const free = defaultOf(candidates)
+  const remedy = free?.blocked === true ? undefined : free
 
   let zRef: ZRef | undefined = byDefault
   // DF670: a surface the user confirmed: any upward surface that exists, the spot anywhere on it;
@@ -914,7 +1065,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   let manualArea: Region | undefined
   let unusable: ZRefUnusable | undefined
   if (confirmed !== undefined) {
-    const c = candidates.find((x) => x.surface === confirmed.id)
+    const c = all.find((x) => x.surface === confirmed.id)
     const at: Vec2 = stored?.at ?? c?.at ?? suggestedSpot(port, confirmed.patch, r.grid, frame)
     zRef = {
       surface: confirmed.id,
@@ -942,7 +1093,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       )
     }
   } else if (stored?.surface !== undefined) {
-    const c = candidates.find((x) => x.surface === stored.surface)
+    const c = all.find((x) => x.surface === stored.surface)
     if (c !== undefined) zRef = { ...c, chosen: true, rule: 'chosen', manual: false }
     else {
       zRef = undefined
@@ -958,22 +1109,47 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
           ? `${why.message}: the operations already cut removed it; touch off on a surface that still exists`
           : why.message,
         { surface: stored.surface },
-        byDefault,
+        remedy,
         gone ? 'plan.zRefGone' : undefined,
       )
     }
   }
   if (zRef !== undefined && confirmed === undefined && stored?.at !== undefined) {
     const fits = fitsCandidate(zRef, stored.at)
-    zRef = { ...zRef, at: [stored.at[0], stored.at[1]], chosen: true, rule: 'chosen' }
+    const { blocked: _, ...on } = zRef
+    zRef = { ...on, at: [stored.at[0], stored.at[1]], chosen: true, rule: 'chosen' }
     if (!fits)
       finding(
         'error',
         'spotNotFlat',
         `the touch-off spot X${stored.at[0]} Y${stored.at[1]} is not on a flat part of ${zRefText(zRef)} with room for ${toolName}`,
         { surface: zRef.surface },
-        byDefault,
+        remedy,
       )
+  }
+  // DF1592: the user's own spot stays where it is and says so; a default one has nowhere to go
+  if (zRef !== undefined && r.holding !== undefined) {
+    const item =
+      stored?.at === undefined && zRef.blocked !== true && !zRef.manual
+        ? undefined
+        : spotHit(r.holding, zRef.at, zRef.level)
+    if (stored?.at !== undefined && item !== undefined)
+      finding(
+        'error',
+        'spotBlocked',
+        `${capital(toolName)} cannot touch off at X${zRef.at[0]} Y${zRef.at[1]}: ${item} is in the way (margin ${r.holding.margin} mm)`,
+        { surface: zRef.surface, item },
+        remedy,
+      )
+    else if (zRef.blocked === true || item !== undefined) {
+      zRef = { ...zRef, blocked: true }
+      finding(
+        'warning',
+        'noFreeSpot',
+        `No place on ${zRefText(zRef)} is clear of the workholding for ${toolName} to touch off Z: move an item, or choose another surface`,
+        { surface: zRef.surface },
+      )
+    }
   }
   // DF1562: nothing in a tilted setup is level but what its own plane's cuts left
   const onPlane =
@@ -1015,7 +1191,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     )
   // DF151: after a cut-off with no side named the part, the default spot may be on the offcut
   const cutOff = r.cutOffs.at(-1)
-  if (zRef !== undefined && !zRef.chosen && cutOff !== undefined)
+  if (zRef !== undefined && zRef.blocked !== true && !zRef.chosen && cutOff !== undefined)
     finding(
       'warning',
       'cutOff',
@@ -1023,14 +1199,14 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       { surface: zRef.surface, line: cutOff.line },
     )
   // DF670: the plate lies across cuts at a spot DFYOM found (a confirmed one has its own warning)
-  if (zRef?.bridged === true && manualArea === undefined)
+  if (zRef?.bridged === true && zRef.blocked !== true && manualArea === undefined)
     finding(
       'info',
       'bridged',
       `${capital(toolName)} touches off on ${zRefText(zRef)} with the touch plate across cut holes: check it lies flat on the material around them`,
       { surface: zRef.surface },
     )
-  if (zRef?.small === true && manualArea === undefined)
+  if (zRef?.small === true && zRef.blocked !== true && manualArea === undefined)
     finding(
       'info',
       'small',
@@ -1058,7 +1234,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   const pickable: ZRefPickable[] = !needed
     ? []
     : r.surfaces.map((s) => {
-        const c = candidates.find((x) => x.surface === s.id)
+        const c = all.find((x) => x.surface === s.id)
         return {
           surface: s.id,
           label: surfaceLabel(plan, s),
@@ -1099,13 +1275,15 @@ function bridgedSpot(
   clear: number,
   grid: number,
   frame: SpotFrame,
+  trim: Trim,
 ): { spot: TouchSpot; area: Region } | undefined {
   const filled = bridgedPatch(patch, plate / 2)
   if (filled === undefined) return undefined
   const room = erodedPatch(port, filled, plate / 2 + SPOT_MARGIN)
   const away = erodedPatch(port, patch, clear)
   if (room === undefined || away === undefined) return undefined
-  const area = port.intersect(room, away).mapOr<Region | undefined>(undefined, (x) => x)
+  const both = port.intersect(room, away).mapOr<Region | undefined>(undefined, (x) => x)
+  const area = both === undefined ? undefined : trim(both, plate)
   if (area === undefined || area.pieces.length === 0 || regionArea(area) <= 0) return undefined
   const spot = spotInArea(port, area, clear, grid, frame)
   if (spot === undefined) return undefined

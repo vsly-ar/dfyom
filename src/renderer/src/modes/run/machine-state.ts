@@ -700,6 +700,7 @@ export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
   const { faced, raw } = place
   return {
     uncut: place.uncut === true,
+    ...(place.blocked === true ? { blocked: true as const } : {}),
     ...(faced === undefined
       ? {}
       : {
