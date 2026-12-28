@@ -3674,6 +3674,8 @@ export const FINDING_TITLES: Readonly<
       missing: 'Z reference missing',
       notYetCut: 'Z reference not cut yet',
       spotNotFlat: 'Touch-off spot not flat',
+      spotBlocked: 'Touch-off spot on workholding',
+      noFreeSpot: 'No free touch-off spot',
       none: 'No surface to touch off',
       notLevel: 'Z reference not level',
       onPlane: 'Touch-off on the plane',

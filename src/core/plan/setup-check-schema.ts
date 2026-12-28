@@ -213,7 +213,12 @@ const Floor = z.strictObject({
   wcs: Wcs,
   face: z.strictObject({ at: Vec2Schema, length: z.number(), width: z.number() }),
   range: z
-    .strictObject({ axis: z.union([z.literal(0), z.literal(1)]), from: Bound, to: Bound })
+    .strictObject({
+      axis: z.union([z.literal(0), z.literal(1)]),
+      from: Bound,
+      to: Bound,
+      centre: z.tuple([Bound, Bound]),
+    })
     .exactOptional(),
   margins: z.array(z.strictObject({ side: z.enum(MARGIN_SIDES), at: z.number() })),
   keepOut: z

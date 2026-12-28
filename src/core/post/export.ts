@@ -851,7 +851,7 @@ function walk(
       if (toolChangePauses(b, first, firstToolLoaded)) {
         const outgoing = first ? b.op : lastOp
         // DF69: the rapid to the touch-off spot before the pause
-        if (b.zRef !== undefined)
+        if (b.zRef?.at !== undefined)
           go({
             kind: 'rapid',
             to: [b.zRef.at[0], b.zRef.at[1], p.clearanceZ],
@@ -1184,7 +1184,11 @@ function touchOffSpots(
   let first = true
   for (const b of p.blocks) {
     if (b.kind !== 'toolChange') continue
-    if (b.zRef !== undefined && b.op !== undefined && toolChangePauses(b, first, firstToolLoaded))
+    if (
+      b.zRef?.at !== undefined &&
+      b.op !== undefined &&
+      toolChangePauses(b, first, firstToolLoaded)
+    )
       out.set(b.op - resumeFrom, b.zRef.at)
     first = false
   }

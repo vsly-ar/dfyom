@@ -43,6 +43,8 @@ export interface ZRefCandidateView {
   readonly level: number
   readonly at: readonly [number, number]
   readonly area: number
+  /** DF1592: the workholding covers every spot: `at` is not to be used. */
+  readonly blocked?: true
   readonly small: boolean
   readonly top: boolean
   /** DF670: the touch plate lies across cut holes at the spot. */

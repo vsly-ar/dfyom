@@ -24,6 +24,7 @@ import { cutTargets, toolpathTool } from '../toolpath/inputs'
 import { cutsMaterial } from '../toolpath/material-check'
 import { STOCK_CELL } from '../toolpath/stock-heights'
 import type { Toolpath } from '../toolpath/model'
+import { clipRange } from '../toolpath/tile-clip'
 import type { MarginSide } from '../toolpath/slope-finish'
 import type { MaterialStanding } from '../toolpath/standing-material'
 import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
@@ -246,6 +247,7 @@ function floorTarget(
             // SL11: a slope finish's rows end at the boundary with the round of its tool; the next
             // tile, cut later, runs over it
             to: Math.min((clip.to ?? Infinity) - (finish ? tool.diameter / 2 : 0), clip.reachTo),
+            centre: clipRange(clip, 'clear'),
           },
         }),
     margins: sides.map((side) => ({ side, at: short[side] })),

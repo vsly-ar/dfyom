@@ -12,11 +12,14 @@ import { spotFits } from '../geometry/flat-patch'
 import type { Vec2 } from '../geometry/model'
 import type { RawOff } from '../library/stock'
 import type { ProgramZRef } from '../post/program'
+import { setupZero } from './alignment'
 import { cutTest } from './cut'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { sectionOperations } from './passes/sections'
+import { spotHit, spotHolding } from './workholding/spot-clearance'
 import {
+  freeSpot,
   setupFaces,
   setupZReferences,
   surfaceSpot,
@@ -35,6 +38,8 @@ export interface TouchOffPlace {
   readonly faced?: { readonly label: string; readonly lower?: number }
   /** DF1132: an uneven stock's raw top: how much it may be off (mm). */
   readonly raw?: RawOff
+  /** DF1592: the workholding covers every place a spot could be (then there is no `at`). */
+  readonly blocked?: true
 }
 
 /** The place at a tool run's start, and `again` where a start inside the run needs another. */
@@ -45,7 +50,7 @@ export interface RunPlace extends TouchOffPlace {
 /** `touchOffPlaces`: by step of the setup's machining order. */
 export interface TouchOffPlaces {
   readonly run: (start: number, end: number, exported?: Vec2) => RunPlace | undefined
-  readonly pause: (start: number, at: Vec2) => ProgramZRef['stockTop']
+  readonly pause: (start: number, at: Vec2 | undefined) => ProgramZRef['stockTop']
 }
 
 /** Levels closer than this are one (mm). */
@@ -84,13 +89,21 @@ export function touchOffPlaces(
     const patch = patchAt(k)
     return patch !== undefined && spotFits(port, patch, toolClearance(toolRadius), at, faces.frame)
   }
+  const holdingAt = (start: number) =>
+    spotHolding(
+      plan,
+      setup,
+      setupZero(plan, setup, port) ?? [0, 0],
+      faces.operations[start]?.tool,
+      port,
+    )
   const pause: TouchOffPlaces['pause'] = (start, at) => {
     if (faces.operations[start] === undefined) return undefined
     const now = Math.max(start, lastCut + 1)
     const faced = facedAt(faces, now)
     if (faced === undefined) return undefined
     return {
-      ...(uncut(now, at, radiusOf(start)) ? { uncut: true as const } : {}),
+      ...(at !== undefined && uncut(now, at, radiusOf(start)) ? { uncut: true as const } : {}),
       faced: faced.label,
       ...(faced.lower === undefined ? {} : { lower: faced.lower }),
     }
@@ -99,13 +112,19 @@ export function touchOffPlaces(
     if (faces.operations[start] === undefined) return undefined
     const toolRadius = radiusOf(start)
     const uncutAt = (k: number, at: Vec2) => uncut(k, at, toolRadius)
-    const place = (at: Vec2 | undefined, on: number, k: number): TouchOffPlace => {
+    const place = (
+      at: Vec2 | undefined,
+      on: number,
+      k: number,
+      blocked: boolean,
+    ): TouchOffPlace => {
       const faced = facedAt(faces, k)
       return {
         ...(at === undefined ? {} : { at: [at[0], at[1]] as const }),
         ...(at !== undefined && uncutAt(on, at) ? { uncut: true as const } : {}),
         ...(faced === undefined ? {} : { faced }),
         ...(raw === undefined ? {} : { raw }),
+        ...(blocked ? { blocked: true as const } : {}),
       }
     }
     const after = Math.max(end, lastCut) + 1
@@ -115,19 +134,34 @@ export function touchOffPlaces(
       left !== undefined &&
       before !== undefined &&
       Math.abs(regionArea(before) - regionArea(left)) < 1e-6
+    const holding = holdingAt(start)
+    // DF1592: neither a clamp nor a screw in the way
+    const covered = (at: Vec2) => holding !== undefined && spotHit(holding, at, 0) !== undefined
+    const room = { ...faces, toolRadius }
     const lasting =
-      exported !== undefined && (untouched || uncutAt(after, exported))
+      exported !== undefined && !covered(exported) && (untouched || uncutAt(after, exported))
         ? exported
         : left === undefined
           ? undefined
-          : surfaceSpot(port, left, { ...faces, toolRadius })?.spot.at
+          : freeSpot(port, { patch: left, level: 0 }, room, holding)?.spot.at
     const now = Math.max(start, lastCut + 1)
-    const fresh =
-      lasting === undefined
-        ? // the run cuts the whole face: its spot is there until it starts
-          place(exported !== undefined && uncutAt(now, exported) ? exported : undefined, now, now)
-        : place(lasting, after, now)
-    const again = place(lasting, after, after)
+    // a spot is left, but for the workholding
+    const held =
+      holding !== undefined &&
+      lasting === undefined &&
+      left !== undefined &&
+      surfaceSpot(port, left, room) !== undefined
+    // the run cuts the whole face: its spot is there until it starts
+    const first =
+      lasting ??
+      (exported !== undefined && !covered(exported) && uncutAt(now, exported)
+        ? exported
+        : undefined)
+    const noPlace =
+      first === undefined &&
+      (held || (holding !== undefined && (exported === undefined || covered(exported))))
+    const fresh = place(first, lasting === undefined ? now : after, now, noPlace)
+    const again = place(lasting, after, after, held)
     return JSON.stringify(fresh) === JSON.stringify(again) ? fresh : { ...fresh, again }
   }
   return { run, pause }
@@ -176,7 +210,10 @@ export function setupTouchOffs(
       end = k
     }
     const z = refs.get(op.id)?.zRef
-    const place = z?.top === true && !out.has(op.id) ? places.run(i, end, z.at) : undefined
+    const place =
+      z?.top === true && !out.has(op.id)
+        ? places.run(i, end, z.blocked === true ? undefined : z.at)
+        : undefined
     if (place !== undefined) out.set(op.id, placeNow(place))
     i = end + 1
   }
@@ -190,6 +227,7 @@ export function placeNow(place: RunPlace): TouchOffPlace {
     ...(place.uncut === undefined ? {} : { uncut: place.uncut }),
     ...(place.faced === undefined ? {} : { faced: place.faced }),
     ...(place.raw === undefined ? {} : { raw: place.raw }),
+    ...(place.blocked === undefined ? {} : { blocked: place.blocked }),
   }
 }
 

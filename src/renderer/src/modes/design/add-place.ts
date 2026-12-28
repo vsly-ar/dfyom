@@ -1,7 +1,13 @@
 // DF1191: a new operation or feature starts from the default values, never from the last item's
 // (Duplicate copies), and where it can be seen: the default place, or the nearest one clear of the
 // face's other cuts. Pure. Doc: docs/modes/design.md#where-a-new-item-goes-df1191
-import { BESIDE_GAP_MM, freeCentre, placeOn, type AddPlace } from '../../../../core/design/beside'
+import {
+  BESIDE_GAP_MM,
+  floorSeenAt,
+  freeCentre,
+  placeOn,
+  type AddPlace,
+} from '../../../../core/design/beside'
 import type { AnchorDTO, OperationKind } from '../../../../core/design/part.dto'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import { lineAcross } from './line-geometry'
@@ -24,6 +30,42 @@ export function addPlace(
 ): AddPlace | undefined {
   if (part.loaded === undefined) return undefined
   return placeOn(part.loaded.part, part.loaded.stock, on, [room.length, room.width], port)
+}
+
+/** The kinds of `seenFloor`: what takes one place, and what fills the face around its middle. */
+export type AddKind = 'pocket' | 'drilling' | 'mark' | 'text' | 'fill'
+
+/** The room (mm) a face needs for a new item of `kind` to go there; `fill`: as a text. */
+function leastSize(kind: AddKind, room: AddRoom, units: DesignPart['units']): Mm2 {
+  switch (kind) {
+    case 'pocket':
+      return defaultPocketSize(room, units, SCALES[SCALES.length - 1])
+    case 'drilling':
+      return [HOLE_MM, HOLE_MM]
+    case 'mark':
+      return MARK_MM
+    case 'text':
+    case 'fill':
+      return TEXT_MM
+  }
+}
+
+/**
+ * DF1594: with nothing selected and no free place for a `kind` on the top face, the floor seen in
+ * its middle; undefined: the item goes on the top face.
+ */
+export function seenFloor(
+  part: Pick<DesignPart, 'loaded' | 'units'>,
+  kind: AddKind,
+  room: AddRoom,
+  port: Region2dPort | undefined,
+): string | undefined {
+  const place = addPlace(part, 'stock.top', room, port)
+  if (place === undefined || part.loaded === undefined) return undefined
+  const middle: Mm2 = [room.length / 2, room.width / 2]
+  const size = leastSize(kind, room, part.units)
+  if (freeCentre(place, middle, size, BESIDE_GAP_MM[part.units]) !== undefined) return undefined
+  return floorSeenAt(part.loaded, middle, port)
 }
 
 /** Shares of the default pocket size tried where the whole size has no room. */
@@ -58,7 +100,7 @@ export function placedAddArgs(
       return args(center === undefined ? {} : { center })
     }
     case 'mark': {
-      const center = freeCentre(place, middle, [20, 10], gap)
+      const center = freeCentre(place, middle, MARK_MM, gap)
       return args(center === undefined ? {} : { center })
     }
     case 'profile': {
@@ -82,6 +124,9 @@ export function placedAddArgs(
 /** The default hole's box and the default profile's inset (`addArgs`: 6 mm / 1/4", four slots). */
 const HOLE_MM = 6.35
 const INSET_MM: Readonly<Record<DesignPart['units'], number>> = { mm: 24, inch: 25.4 }
+
+/** The default mark's box. */
+const MARK_MM: Mm2 = [20, 10]
 
 /** A box nothing hides the default text in: "Text" at the default 10 mm height. */
 const TEXT_MM: Mm2 = [30, 12]

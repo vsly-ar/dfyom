@@ -611,6 +611,7 @@ export function applyPlacement(
 interface TouchOffRef {
   readonly at: readonly [number, number]
   readonly top: boolean
+  readonly blocked?: true
 }
 
 /**
@@ -633,7 +634,8 @@ export function touchOffSpots(
     if (op.tool === tool) continue
     tool = op.tool
     const z = zRefs.get(op.id)?.zRef
-    if (z !== undefined && (k > 0 || !z.top)) out.set(op.id, [z.at[0], z.at[1]])
+    if (z !== undefined && z.blocked !== true && (k > 0 || !z.top))
+      out.set(op.id, [z.at[0], z.at[1]])
   }
   return out
 }

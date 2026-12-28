@@ -3558,6 +3558,10 @@ const ZRefCandidateSchema = z.object({
   small: z.boolean().describe('Room for the tool but not the touch plate'),
   top: z.boolean().describe("The setup's up face"),
   bridged: z.boolean().describe('The touch plate lies across cut holes smaller than half of it'),
+  blocked: z
+    .literal(true)
+    .optional()
+    .describe('DF1592: the workholding covers every spot; do not use `at`'),
 })
 const ZRefPoint = z.tuple([z.number(), z.number()])
 const ZRefPolygonSchema = z.object({
@@ -3593,6 +3597,7 @@ const ZRefRunSchema = z.object({
         .object({ off: z.number(), over: z.literal(true).optional() })
         .optional()
         .describe('DF1132: an uneven stock: its raw top may be off this much, mm'),
+      blocked: z.literal(true).optional().describe('DF1592: no place clear of the workholding'),
     })
     .optional()
     .describe('DF978: the place on the stock top, with the faced surface that is not the one'),
@@ -3635,6 +3640,7 @@ const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSch
           ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
           ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
           ...(p.raw === undefined ? {} : { raw: { ...p.raw } }),
+          ...(p.blocked === undefined ? {} : { blocked: p.blocked }),
         },
       }
 
@@ -3647,6 +3653,7 @@ const candidateDTO = (c: ZRefCandidate): z.output<typeof ZRefCandidateSchema> =>
   small: c.small,
   top: c.top,
   bridged: c.bridged,
+  ...(c.blocked === undefined ? {} : { blocked: c.blocked }),
 })
 
 const polygonsDTO = (ps: ZRefOutline['patch']) =>

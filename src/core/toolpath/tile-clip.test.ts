@@ -260,6 +260,31 @@ describe('tile clip', () => {
     expect(at(b)).toEqual([50])
   })
 
+  it('goes to its own rings only, never by way of another tile’s (DF1586)', () => {
+    // bored holes at X 10, 50, 90 and 95: each pass starts with the way over from the one before
+    const ring = (x: number, over: number): Move[] => [
+      { kind: 'rapid', to: [x, 0, over], role: 'traverse' },
+      { kind: 'rapid', to: [x, 0, 1], role: 'approach' },
+      { kind: 'line', to: [x + 1, 0, -2], feed: 100, role: 'ramp' },
+      { kind: 'arc', to: [x + 1, 0, -2], center: [x, 0], cw: false, feed: 100, role: 'cut' },
+      { kind: 'rapid', to: [x + 1, 0, 2], role: 'retract' },
+    ]
+    const passes = [ring(10, 10), ring(50, 2), ring(90, 2), ring(95, 2)].map((moves) => ({
+      kind: 'rough' as const,
+      moves,
+    }))
+    const bored: Toolpath = { ...tp([]), passes, stats: toolpathStats(passes) }
+    const xs = (t: Toolpath) => positions(t).map((p) => p.at[0])
+    const last = clipToolpath(bored, clip(80, undefined), 'point', undefined, 1.5)
+    expect(last.passes).toHaveLength(2)
+    expect(Math.min(...xs(last))).toBe(90)
+    // over the material it does not know at the clearance, then as planned between its own
+    expect(last.passes[0]!.moves[0]).toMatchObject({ to: [90, 0, 10] })
+    expect(last.passes[1]!.moves[0]).toMatchObject({ to: [95, 0, 2] })
+    const first = clipToolpath(bored, clip(undefined, 40), 'point', undefined, 1.5)
+    expect(Math.max(...xs(first))).toBe(11)
+  })
+
   it('touch spots (DF1359): each is made once, whole, with its dwell, by one tile', () => {
     const spot = (x: number, y: number): Move[] => [
       { kind: 'rapid', to: [x, y, 0.5], role: 'traverse' },

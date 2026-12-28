@@ -104,6 +104,9 @@ export function ZRefFields({
           },
         ]
   const unit = defaultUnit('length', units)
+  // DF1592: no place clear of the workholding: none is named
+  const spot = (axis: 0 | 1) =>
+    z === null || z.blocked === true ? undefined : feedQuantity('stepdown', z.at[axis], units)
   return (
     <>
       <Field
@@ -139,7 +142,7 @@ export function ZRefFields({
             stepKind="xy"
             kind="length"
             defaultUnit={unit}
-            value={feedQuantity('stepdown', z.at[0], units)}
+            value={spot(0)}
             readOnly={readOnly}
             messages={moved}
             onCommit={(q) => commit(0, q)}
@@ -150,7 +153,7 @@ export function ZRefFields({
             stepKind="xy"
             kind="length"
             defaultUnit={unit}
-            value={feedQuantity('stepdown', z.at[1], units)}
+            value={spot(1)}
             readOnly={readOnly}
             onCommit={(q) => commit(1, q)}
           />

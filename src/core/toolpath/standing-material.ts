@@ -47,6 +47,11 @@ export interface FloorTarget {
   readonly last: boolean
   /** Where the tool may not go (workholding, grown by its margin): true inside, `grow` mm more. */
   readonly blocked?: (x: number, y: number, grow: number) => boolean
+  /**
+   * DF1586: whether the tool's centre may stand at a point (absent: anywhere): a tile's clearing
+   * stops at its range, so a strip at a wall just inside its boundary is the next tile's.
+   */
+  readonly centre?: (x: number, y: number) => boolean
   /** Whether a point of the region is this program's to cut (the stock, a tile's range, a pass margin). */
   readonly within: (x: number, y: number) => boolean
   /** SL10: on a slope finish, the lines where this floor meets another one in a valley. */
@@ -285,7 +290,12 @@ export function* findingStanding(
     const hit = tips.get(key)
     if (hit !== undefined) return hit
     let tip = -Infinity
-    if (t.blocked?.(X(i), Y(j), p.radius) === true || atWall(i, j)) tip = Infinity
+    if (
+      t.centre?.(X(i), Y(j)) === false ||
+      t.blocked?.(X(i), Y(j), p.radius) === true ||
+      atWall(i, j)
+    )
+      tip = Infinity
     else
       for (const d of disc) {
         const a = i + d.di

@@ -4,7 +4,15 @@ import { describe, expect, it } from 'vitest'
 import type { AddPlace } from '../../../../core/design/beside'
 import { designSetup } from '../../../../core/design/design.fixture'
 import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
-import { addPlace, borderTaken, placedAddArgs, placedLine, textCentre } from './add-place'
+import {
+  addPlace,
+  borderTaken,
+  placedAddArgs,
+  placedLine,
+  seenFloor,
+  textCentre,
+  type AddKind,
+} from './add-place'
 import { addArgs, designPart } from './model'
 
 const ROOM = { length: 100, width: 60, thickness: 20 }
@@ -129,4 +137,43 @@ describe('placedAddArgs (DF1191)', () => {
 const placeOnEmpty = (): AddPlace => ({
   area: { min: [0, 0], max: [100, 60] },
   cuts: [],
+})
+
+// DF1594: a text on a face cut away in the middle lay in the air
+describe('seenFloor (DF1594)', () => {
+  const big = (partId: string, extra: object = {}) => ({
+    partId,
+    shape: { kind: 'rectangle', center: ['50', '30'], length: '90', width: '50' },
+    depth: '4',
+    ...extra,
+  })
+  const seen = (s: Awaited<ReturnType<typeof setup>>, kind: AddKind) =>
+    seenFloor(designPart(s.d.doc, s.partId)!, kind, ROOM, nodeRegion2d())
+
+  it('no room on the top: the floor in the middle, for every kind with a place', async () => {
+    const s = await setup()
+    await s.run('design.pocket.add', big(s.partId))
+    for (const kind of ['pocket', 'drilling', 'mark', 'text', 'fill'] as const)
+      expect(seen(s, kind), kind).toBe('pocket1.floor')
+  })
+
+  it('room beside the pocket: the top', async () => {
+    const s = await setup()
+    const shape = { kind: 'rectangle', center: ['50', '30'], length: '24', width: '20' }
+    await s.run('design.pocket.add', big(s.partId, { shape }))
+    for (const kind of ['pocket', 'drilling', 'mark', 'text', 'fill'] as const)
+      expect(seen(s, kind), kind).toBeUndefined()
+  })
+
+  it('an empty face, and one cut through: the top', async () => {
+    const s = await setup()
+    expect(seen(s, 'fill')).toBeUndefined()
+    await s.run('design.pocket.add', big(s.partId))
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket1',
+      through: true,
+    })
+    expect(seen(s, 'text')).toBeUndefined()
+  })
 })

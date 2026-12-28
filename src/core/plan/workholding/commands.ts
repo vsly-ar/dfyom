@@ -52,6 +52,7 @@ import {
 import { footprintBounds, obstacles } from './obstacles'
 import { setupStock, setupWorkholding } from './setup'
 import { arrangeToeClamps, stickoutForRoom, type EdgeRoom } from './arrange'
+import { freePlace } from './free-place'
 import { wasteTest } from './held'
 import { setupZero } from '../alignment'
 import { nextSnapshotId } from '../build'
@@ -125,7 +126,7 @@ const ALL_PARAMS = [...new Set(Object.values(PARAMS).flat())]
  * shorter ITEMS_LISTED (PF0, proposal-stock-and-part.md#agent-api, llm-api.md#schemas).
  */
 const ITEMS_HELP =
-  'Whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along edge, default middle), width 30, grip 10 (onto stock), reach 50 (past edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] or hole (bed hole label; bed bolt size, top derived), headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches).'
+  'Whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along edge, default middle), width 30, grip 10 (onto stock), reach 50 (past edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] (default a free place) or hole (bed hole label; bed bolt size, top derived), headDiameter 8, top 0. block: center (default beside the stock), length, width, rotation 0, bottom (default table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches).'
 
 const ITEMS_LISTED =
   "Whole list (replaces it), setup frame; each kind's fields, meanings, defaults: dfyom://schema/plan.workholding.set (refusals name them). With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches)."
@@ -537,6 +538,7 @@ export const workholdingSet = defineCommand({
     } else if (args.items !== undefined) {
       const mine = new Map((setup.workholding ?? []).map((i) => [i.id, i]))
       const taken: string[] = []
+      const seeking = new Set<string>()
       items = []
       for (const [n, given] of args.items.entries()) {
         if (given.id !== undefined && !mine.has(given.id)) {
@@ -557,7 +559,18 @@ export const workholdingSet = defineCommand({
           })
           continue
         }
-        const arg: WorkholdingItemArg = { ...given, kind }
+        const own = given.id === undefined ? undefined : mine.get(given.id)
+        // DF1593: a new screw or block without a place goes to a free one
+        const seeks =
+          (kind === 'screw' || kind === 'block') &&
+          given.center === undefined &&
+          given.hole === undefined &&
+          own?.kind !== kind
+        const arg: WorkholdingItemArg = {
+          ...given,
+          kind,
+          ...(seeks ? { center: ['0 mm', '0 mm'] as [string, string] } : {}),
+        }
         if (arg.id !== undefined && items.some((i) => i.id === arg.id)) {
           issues.push({ path: ['items', n, 'id'], rule: 'duplicate', message: 'listed twice' })
           continue
@@ -579,6 +592,7 @@ export const workholdingSet = defineCommand({
         issues.push(...r.issues)
         if (r.item === undefined) continue
         taken.push(r.item.name)
+        if (seeks) seeking.add(id)
         const edited = plainCopy(r.item)
         const placed =
           from === undefined ? undefined : placeDevice(edited, from.device, size, units)
@@ -595,6 +609,8 @@ export const workholdingSet = defineCommand({
         }
         items.push({ ...placed, copyId })
       }
+      if (issues.length === 0 && seeking.size > 0)
+        items = placeNew(items, seeking, loaded.unwrap(), setup, units, ctx.services.region2d)
     }
     let margin: ReturnType<typeof lengthDTO> | undefined
     if (args.margin !== undefined) {
@@ -685,6 +701,36 @@ export const workholdingSet = defineCommand({
     })
   },
 })
+
+/** `items` with those of `seeking` moved to a free place, one after the other (`freePlace`). */
+function placeNew(
+  items: readonly WorkholdingItemDTO[],
+  seeking: ReadonlySet<string>,
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  units: UnitSystem,
+  port: Services['region2d'],
+): WorkholdingItemDTO[] {
+  const { stock, margin } = setupWorkholding(setup, plan)
+  const placed = items.filter((i) => !seeking.has(i.id)).map((i) => resolveItem(i))
+  const at = (v: number) =>
+    lengthDTO(Quantity.parse(projectLength(v, units), fieldContext('length', units)).unwrap())
+  return items.map((i) => {
+    const item = resolveItem(i)
+    if (!seeking.has(i.id) || (item.kind !== 'screw' && item.kind !== 'block')) return i
+    const center = freePlace(item, {
+      plan,
+      setup,
+      stock,
+      margin,
+      others: obstacles(placed, stock),
+      port,
+    })
+    const moved = { ...i, center: [at(center[0]), at(center[1])] } as WorkholdingItemDTO
+    placed.push(resolveItem(moved))
+    return moved
+  })
+}
 
 /** A draft is read as its plain record first: writing it through its proxies takes many times longer. */
 const plainCopy = <T>(v: T): T => JSON.parse(JSON.stringify(baseOf(v))) as T

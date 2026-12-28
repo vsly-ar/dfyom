@@ -15,9 +15,23 @@ import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { textMessages } from '../../messages/text'
 import { addItemLabel, type AddItemId } from './add-items'
-import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
+import {
+  addTarget,
+  faceOf,
+  faceSelectionId,
+  selectedFace,
+  type SelectedFace,
+} from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
-import { addPlace, borderTaken, placedAddArgs, placedLine, textCentre } from './add-place'
+import {
+  addPlace,
+  borderTaken,
+  placedAddArgs,
+  placedLine,
+  seenFloor,
+  textCentre,
+  type AddKind,
+} from './add-place'
 import { ownerFeature } from './feature-view'
 import { roundLength, type DesignPart } from './model'
 import {
@@ -145,8 +159,17 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const evaluation = useDesignEvaluation(part)
   const region2d = useRegion2d()
 
+  // DF1594: with nothing selected and the top face taken, the floor seen in its middle
+  const faceFor = (kind: AddKind): SelectedFace | undefined => {
+    if (face !== undefined) return face
+    const floor = seenFloor(part, kind, stockDims(part), region2d)
+    return floor === undefined ? undefined : faceOf(part, floor)
+  }
+
   const add = async (kind: OperationKind) => {
-    const target = face === undefined ? undefined : addTarget(face, kind, stockDims(part))
+    const onFace =
+      kind === 'pocket' || kind === 'drilling' || kind === 'mark' ? faceFor(kind) : face
+    const target = onFace === undefined ? undefined : addTarget(onFace, kind, stockDims(part))
     const onTop = target === undefined || target.on === STOCK_TOP
     const facingDepth =
       kind === 'facing' && onTop ? facingDepthSuggestion(part, references) : undefined
@@ -172,7 +195,8 @@ export function useAddOperation(part: DesignPart): AddOperation {
   // a hole with the core defaults (simple, 6 mm / 1/4" through) where a new drilling goes; the
   // feature is selected so its inspector is what the user sees next (ui.md § Feature rows).
   const addHole = async () => {
-    const target = face === undefined ? undefined : addTarget(face, 'hole', stockDims(part))
+    const onFace = faceFor('drilling')
+    const target = onFace === undefined ? undefined : addTarget(onFace, 'hole', stockDims(part))
     const room = target?.room ?? stockDims(part)
     const place = addPlace(part, target?.on ?? STOCK_TOP, room, region2d)
     const { center } = placedAddArgs('drilling', room, part.units, undefined, place)
@@ -206,11 +230,12 @@ export function useAddOperation(part: DesignPart): AddOperation {
   // a pattern on the selected face (else the top); selected. DF309: a modest start, the face's
   // middle half and at most PATTERN_ADD_CELLS cells (patterns.md § Add defaults)
   const addPattern = async () => {
+    const onFace = faceFor('fill')
     const room =
-      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
+      onFace === undefined ? stockDims(part) : addTarget(onFace, 'pocket', stockDims(part)).room
     const r = await call('pattern', 'design.pattern.add', {
       partId: part.dto.id,
-      ...(face !== undefined ? { on: face.id } : {}),
+      ...(onFace !== undefined ? { on: onFace.id } : {}),
       ...patternAddArgs([room.length, room.width], part.units),
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
@@ -218,23 +243,25 @@ export function useAddOperation(part: DesignPart): AddOperation {
   // DF350: as a pattern's, a modest start: a quarter of the face's shorter side as the margin
   // (engraved-patterns.md § Add defaults)
   const addEngraving = async () => {
+    const onFace = faceFor('fill')
     const room =
-      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
+      onFace === undefined ? stockDims(part) : addTarget(onFace, 'pocket', stockDims(part)).room
     const r = await call('engraving', 'design.engraving.add', {
       partId: part.dto.id,
-      ...(face !== undefined ? { on: face.id } : {}),
+      ...(onFace !== undefined ? { on: onFace.id } : {}),
       ...engravingAddArgs([room.length, room.width], part.units),
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
   // a text to type over, in the middle of the selected face (docs/modes/text.md#ui)
   const addText = async () => {
+    const onFace = faceFor('text')
     const room =
-      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
-    const at = textCentre(room, part.units, addPlace(part, face?.id ?? STOCK_TOP, room, region2d))
+      onFace === undefined ? stockDims(part) : addTarget(onFace, 'pocket', stockDims(part)).room
+    const at = textCentre(room, part.units, addPlace(part, onFace?.id ?? STOCK_TOP, room, region2d))
     const r = await call('text', 'design.text.set', {
       partId: part.dto.id,
-      ...(face !== undefined ? { on: face.id } : {}),
+      ...(onFace !== undefined ? { on: onFace.id } : {}),
       text: textMessages.text,
       ...(at === undefined ? {} : { center: at.map((v) => roundLength(v, part.units)) }),
     })

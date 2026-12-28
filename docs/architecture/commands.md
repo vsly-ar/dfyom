@@ -302,6 +302,7 @@ Moving a clamp makes another plan record, so nothing kept per record was found a
 - **`withoutHolding(plan)`** ([unheld.ts](../../src/core/plan/unheld.ts)) answers the same object for every plan that differs only in workholding, found by the text of all the rest. Memos by loaded plan take this view as their key **and as their input**: the view has no workholding, so a computation given only the view cannot read a clamp, and its value is never stale. What does read the workholding gets the plan itself.
 - **The view's operations are equal to the plan's, not the same objects:** match them by id.
 - **Only a committed plan makes a view.** A command's plan may find one; a plan spread from a loaded one is its own view.
+- **Touch-off spots are a last step on top** ([DF1592](../modes/z-reference.md#clear-of-the-workholding-df1592)): the references found without the workholding are kept, and only a tool run with an item in the way of a spot looks again.
 - **Clamps matter only where they are.** Uncut regions and necks are kept by the clamps close enough to change them.
 - **Tests:** `unheld.test.ts`; the clamp moves of `kept-answers.test.ts` compare every answer with a fresh one.
 

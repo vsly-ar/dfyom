@@ -82,12 +82,13 @@ import {
   type Point,
   type Operation,
   type Part,
+  type PartFrame,
   type ProfileSkin,
   type Shape,
 } from './operation'
 import { planesFromDTO } from './plane'
 import { carryReferences } from './reference-follow'
-import { frameBox } from './workpiece'
+import { frameBox, partFaceShift } from './workpiece'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { changedNotes, listedNotes, NotesArg, NotesDtoSchema } from './notes'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
@@ -1108,15 +1109,19 @@ export function writeFeatures(
   }
 }
 
+/** A centre in the part's top face frame, and the way from there to the stock's (mm). */
+export interface FaceCentre {
+  readonly stock: Stock
+  readonly center: readonly [number, number]
+  readonly shift: readonly [number, number]
+}
+
 /**
  * design.md: the last top facing's floor, else `stock.top`: a whole-face facing's, or (hardening
  * DF154) a region facing's whose region holds the feature's centre `at` (top face frame, mm). A
  * region's floor is never the default of a feature placed elsewhere (DF145).
  */
-export function defaultOn(
-  ops: readonly Operation[],
-  at?: { readonly stock: Stock; readonly center: readonly [number, number] },
-): string {
+export function defaultOn(ops: readonly Operation[], at?: FaceCentre): string {
   const facing = ops.findLast(
     (o) =>
       o.kind === 'facing' &&
@@ -1129,7 +1134,7 @@ export function defaultOn(
 /** Whether a facing region holds a point of the top face (a general shape: never, decided DF154). */
 function regionHolds(
   region: NonNullable<Extract<Operation, { kind: 'facing' }>['region']>,
-  at: { readonly stock: Stock; readonly center: readonly [number, number] },
+  at: FaceCentre,
 ): boolean {
   const [u, v] = at.center
   if (!Number.isFinite(u) || !Number.isFinite(v)) return false
@@ -1137,15 +1142,17 @@ function regionHolds(
     const w = region.width.canonical
     const L = at.stock.length.canonical
     const W = at.stock.width.canonical
+    // a band lies along the stock's edge, a shape in the part (DF1594)
+    const [x, y] = [u + at.shift[0], v + at.shift[1]]
     switch (region.edge) {
       case 'front':
-        return v < w
+        return y < w
       case 'back':
-        return v > W - w
+        return y > W - w
       case 'left':
-        return u < w
+        return x < w
       case 'right':
-        return u > L - w
+        return x > L - w
     }
   }
   const s = region.shape
@@ -1155,16 +1162,19 @@ function regionHolds(
   return Math.abs(u - cx) < s.length.canonical / 2 && Math.abs(v - cy) < s.width.canonical / 2
 }
 
+const frameOf = (frame: PartFrame | undefined) => (frame === undefined ? {} : { frame })
+
 /** The `at` of `defaultOn` from a parsed centre (undefined when a coordinate did not parse). */
 export function centreAt(
   stock: Stock | undefined,
   center: readonly [Quantity | undefined, Quantity | undefined] | undefined,
-): { stock: Stock; center: [number, number] } | undefined {
+  frame: PartFrame | undefined,
+): FaceCentre | undefined {
   const u = center?.[0]?.canonical
   const v = center?.[1]?.canonical
   return stock === undefined || u === undefined || v === undefined
     ? undefined
-    : { stock, center: [u, v] }
+    : { stock, center: [u, v], shift: partFaceShift({ part: frameOf(frame), stock }, '+z') }
 }
 
 export function findOperation(
@@ -1279,6 +1289,8 @@ interface BuildContext {
   readonly ops: readonly Operation[]
   /** The part's stock (on add: the default `on` under a centre, DF154). */
   readonly stock?: Stock
+  /** The part's frame in it. */
+  readonly frame?: PartFrame
   /** The document's snapshots (DF155: a Line's design cutter for a one-sided chamfer's `on`). */
   readonly snapshots?: ProjectDoc['snapshots']
   /** DF1294: the V-bit a spot follows, `vBitFor`. */
@@ -1399,7 +1411,7 @@ const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: '
   kind: 'drilling',
   params: drillingParams,
   required: ['center'],
-  build: (a, prev, { f, id, name, ops, stock, vBit }) => {
+  build: (a, prev, { f, id, name, ops, stock, frame, vBit }) => {
     const bottom = a.bottom ?? prev?.bottom ?? 'through'
     const spot = bottom === 'spot'
     // a bottom that does not use depth / pointAngle drops them; drillPoint defaults to 118°
@@ -1433,7 +1445,7 @@ const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: '
       name,
       generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
       // DF154: on a region facing's floor when it lies under the hole
-      on: a.on ?? prev?.on ?? defaultOn(ops, centreAt(stock, center)),
+      on: a.on ?? prev?.on ?? defaultOn(ops, centreAt(stock, center, frame)),
       center,
       diameter: spot
         ? spotSize(a, prev?.diameter, f, pointAngle, vBit)
@@ -1586,7 +1598,7 @@ const chamferSpec: KindSpec<typeof chamferParams, Extract<Operation, { kind: 'ch
   required: ['edgeOf'],
   // EB1: agents use edge breaks (design.edgeBreak.*); the plain tools stay callable, unlisted
   unlisted: true,
-  build: (a, prev, { f, id, name, ops, stock, snapshots }) => {
+  build: (a, prev, { f, id, name, ops, stock, frame, snapshots }) => {
     const edgeOf = a.edgeOf ?? prev!.edgeOf
     const index = ops.findIndex((o) => o.id === id)
     const before = index < 0 ? ops : ops.slice(0, index)
@@ -1619,6 +1631,7 @@ const chamferSpec: KindSpec<typeof chamferParams, Extract<Operation, { kind: 'ch
         side: edgeSide,
         before,
         ...(stock === undefined ? {} : { stock }),
+        ...frameOf(frame),
         ...(snapshots === undefined ? {} : { snapshots }),
       }),
       edgeOf,
@@ -1661,6 +1674,7 @@ function chamferOnOf(
     readonly side: Option<'left' | 'right'>
     readonly before: readonly Operation[]
     readonly stock?: Stock
+    readonly frame?: PartFrame
     readonly snapshots?: ProjectDoc['snapshots']
   },
 ): string {
@@ -1686,7 +1700,8 @@ function chamferOnOf(
   return (
     (kept.stock === undefined
       ? undefined
-      : keptSideFloor(edge, side, kept.before, kept.stock, kept.snapshots)) ?? edge.on
+      : keptSideFloor(edge, side, kept.before, { ...kept, stock: kept.stock }, kept.snapshots)) ??
+    edge.on
   )
 }
 
@@ -1701,7 +1716,7 @@ export function keptSideFloor(
   edge: Operation,
   side: 'left' | 'right',
   before: readonly Operation[],
-  stock: Stock,
+  { stock, frame }: { readonly stock: Stock; readonly frame?: PartFrame },
   snapshots?: ProjectDoc['snapshots'],
 ): string | undefined {
   if (edge.kind !== 'line' || edge.on !== STOCK_TOP || edge.paths.length !== 1) return undefined
@@ -1719,12 +1734,13 @@ export function keptSideFloor(
     (a[0]! + b[0]!) / 2 + n[0]! * reach,
     (a[1]! + b[1]!) / 2 + n[1]! * reach,
   ]
+  const shift = partFaceShift({ part: frameOf(frame), stock }, '+z')
   const facing = before.findLast(
     (o) =>
       o.kind === 'facing' &&
       o.on === STOCK_TOP &&
       o.region !== undefined &&
-      regionHolds(o.region, { stock, center }),
+      regionHolds(o.region, { stock, center, shift }),
   )
   return facing === undefined ? undefined : `${facing.id}.floor`
 }
@@ -2013,6 +2029,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
         name: args.name ?? `${label} ${n}`,
         ops,
         stock,
+        ...frameOf(loaded.unwrap().part.frame),
         ...(loaded.unwrap().snapshots === undefined
           ? {}
           : { snapshots: loaded.unwrap().snapshots }),
@@ -2238,6 +2255,7 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
     name: args.name ?? prev.name,
     ops,
     stock,
+    ...frameOf(loaded.part.frame),
     ...(loaded.snapshots === undefined ? {} : { snapshots: loaded.snapshots }),
   })
   // DF1198: Engrave ↔ Cut: an automatic tool is chosen afresh (a flat end mill also fits an

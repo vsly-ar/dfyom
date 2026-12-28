@@ -12,13 +12,18 @@ import { STOCK_CELL } from '../toolpath/stock-heights'
 import { fromWcs, type SetupWcs } from '../toolpath/wcs'
 import { pointDistance, type Footprint } from './workholding/obstacles'
 
-/** A `FloorTarget` whose `blocked` and `within` are still data. */
-export interface FloorData extends Omit<FloorTarget, 'blocked' | 'within'> {
+/** A `FloorTarget` whose `blocked`, `within` and `centre` are still data. */
+export interface FloorData extends Omit<FloorTarget, 'blocked' | 'within' | 'centre'> {
   readonly wcs: SetupWcs
   /** The stock's face (face frame). */
   readonly face: Omit<FaceRect, 'at'> & { readonly at: Vec2 }
-  /** A tile's range along a WCS axis. */
-  readonly range?: { readonly axis: 0 | 1; readonly from: number; readonly to: number }
+  /** A tile's range along a WCS axis, and where the tool's centre goes in it (`clipRange`). */
+  readonly range?: {
+    readonly axis: 0 | 1
+    readonly from: number
+    readonly to: number
+    readonly centre: readonly [number, number]
+  }
   /** What a pass margin leaves out: past these lines (face frame). */
   readonly margins: readonly { readonly side: MarginSide; readonly at: number }[]
   /** The workholding's footprints (setup frame) and what is kept around them. */
@@ -55,6 +60,14 @@ export function floorTargetOf(d: FloorData): FloorTarget {
   }
   return {
     ...floor,
+    ...(range === undefined
+      ? {}
+      : {
+          centre: (x: number, y: number) => {
+            const along = range.axis === 0 ? x : y
+            return along >= range.centre[0] && along <= range.centre[1]
+          },
+        }),
     ...(keepOut === undefined
       ? {}
       : {

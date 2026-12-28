@@ -58,6 +58,8 @@ export function useZRefOverlay({
     const z = zRun?.zRef
     const outline = zRun?.outline
     if (plan === undefined || zRun === undefined || z == null || outline == null) return undefined
+    // DF1592: no place clear of the workholding: no spot to show
+    if (z.blocked === true && held === null) return undefined
     const run = zRun.planOperationId
     const at = held !== null && held.run === run ? held.at : z.at
     // DF1131: the plan as machined: the run may start with a pass's own tool

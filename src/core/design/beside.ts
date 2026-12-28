@@ -6,13 +6,18 @@
  * clear of what the face already has (`placeOn`, `freeCentre`). Pure.
  * Doc: docs/modes/design.md#duplicate-df365, #where-a-new-item-goes-df1191
  */
+import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
+import { pocketRegion } from '../geometry/outline'
 import type { Stock } from '../library/stock'
 import type { UnitSystem } from '../project/document'
 import { faceSizeOf } from './clones/mirror'
+import { disabledState } from './disabled'
 import { toGeometryInput } from './geometry-input'
 import type { Operation, Part } from './operation'
+import type { PartDTO } from './part.dto'
 import { placedOf } from './placed'
+import { SurfaceTable } from './surfaces'
 import { partBoxStock } from './workpiece'
 
 /** The gap between the original and its copy: 5 mm / 0.2″. */
@@ -267,6 +272,51 @@ export function placeOn(
   const pocket = pocketOf(face)
   const area = pocket === undefined ? undefined : boxes.get(pocket.id)
   return { area: area ?? { min: [0, 0], max: [size[0], size[1]] }, cuts }
+}
+
+/**
+ * DF1594: the floor one looks down on at `centre` of the top face (mm, the part's face frame): of
+ * the deepest pocket there that is no feature's own (a text's letters, a pattern's cells) nor
+ * switched off. Undefined where the face or a facing's floor is seen, or nothing (a through cut).
+ * Doc: docs/modes/design.md#where-a-new-item-goes-df1191
+ */
+export function floorSeenAt(
+  l: { readonly part: Part; readonly stock: Stock; readonly dto: PartDTO },
+  centre: readonly [number, number],
+  port?: Region2dPort,
+): string | undefined {
+  const stock = partBoxStock(l.stock, l.part.frame)
+  const { frame: _frame, ...part } = l.part
+  const input = toGeometryInput(part, stock, port)
+  if (input.isErr()) return undefined
+  const off = disabledState(l.dto).operations
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const table = SurfaceTable.build(part.operations, stock, undefined, part.planes)
+  let seen: { id: string; depth: number } | undefined
+  let faced = 0
+  for (const g of input.unwrap().operations) {
+    if (off.has(g.id)) continue
+    if (g.kind === 'facing' && g.region === undefined && g.direction === undefined) {
+      if (seen !== undefined && g.depth >= seen.depth) seen = undefined
+      faced = Math.max(faced, g.depth)
+      continue
+    }
+    if (g.kind !== 'pocket' || g.plane !== undefined) continue
+    if (byId.get(g.id)?.owner.isSome() !== false) continue
+    if (g.direction !== undefined && g.direction !== '+z') continue
+    if (!regionContains(pocketRegion(g).region, [centre[0], centre[1]])) continue
+    if (g.through === true) return undefined
+    if (
+      table
+        .get(`${g.id}.floor`)
+        .map((e) => e.onTarget)
+        .unwrapOr(false) === false
+    )
+      continue
+    const depth = g.depth - g.onZ
+    if (depth > Math.max(faced, seen?.depth ?? 0)) seen = { id: g.id, depth }
+  }
+  return seen === undefined ? undefined : `${seen.id}.floor`
 }
 
 /** The lattice a free place is looked for on has at most this many steps along the area. */
