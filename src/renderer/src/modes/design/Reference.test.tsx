@@ -564,6 +564,78 @@ describe('reference model UI', () => {
     })
   })
 
+  it('DF1627: while a new section or face is read, nothing is made from the answer before', async () => {
+    const { user, bridge, d, importBox } = await renderReference()
+    let held: Promise<void> | undefined
+    const hole = {
+      count: 1,
+      holes: [[10, 5]],
+      size: { diameter: 3, top: 0, depth: 5, bottom: 'flat' },
+      suggest: { command: 'design.drilling.add', args: { on: 'stock.top' } },
+    }
+    bridge.handle('design.reference.find', async (args) => {
+      await held
+      if ((args as { kind: string }).kind === 'holes')
+        return {
+          ok: true,
+          value: { kind: 'holes', groups: [hole], holeCount: 1 },
+          revision: 0,
+        }
+      const q = await d.queryAsync('design.reference.find', args, { kind: 'ui', id: 'test' })
+      return { ok: true, ...q.expect('a section or levels read') }
+    })
+    await importBox()
+    const section = within(inspector()).getByRole('region', { name: 'Section' })
+    await waitFor(() => expect(within(section).getByText('Outline 20 mm × 10 mm')).toBeVisible())
+    await user.click(within(section).getByRole('button', { name: 'Create shape' }))
+    await waitFor(() => expect(within(section).getByText('Shape created')).toBeVisible())
+    await d.dispatch(
+      'design.shape.add',
+      {
+        partId: Object.keys(d.doc.parts)[0]!,
+        name: 'Larger',
+        items: [{ kind: 'offset', shapeId: 'shape1', distance: '2', direction: 'outward' }],
+      },
+      { kind: 'ui', id: 'test' },
+    )
+    const insetFrom = await within(section).findByRole('combobox', { name: 'Inset from' })
+    insetFrom.focus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('option', { name: 'Larger' }))
+    const inset = () => within(section).queryByText(/ inside Larger /)
+    const offset = () => within(section).queryByRole('button', { name: 'Create offset' })
+    await waitFor(() => expect(inset()).toBeVisible())
+    expect(offset()).toBeEnabled()
+
+    // another depth, its answer not there yet: no reading of the depth before, no offset by it
+    let release = () => {}
+    const hold = () => (held = new Promise<void>((r) => (release = r)))
+    void hold()
+    await retype(
+      user,
+      within(section).getByLabelText('Section depth', { selector: 'input' }),
+      '3{Enter}',
+    )
+    expect(inset()).toBeNull()
+    expect(offset()).toBeNull()
+    act(() => release())
+    await waitFor(() => expect(inset()).toBeVisible())
+    expect(offset()).toBeEnabled()
+
+    // another face: the holes of the face before cannot be added
+    const holes = within(inspector()).getByRole('region', { name: 'Holes' })
+    const add = () => within(holes).getByRole('button', { name: /^Add as Drilling/ })
+    expect(add()).toBeEnabled()
+    void hold()
+    const face = within(inspector()).getByRole('combobox', { name: 'Read from' })
+    face.focus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('option', { name: 'Bottom' }))
+    expect(add()).toBeDisabled()
+    act(() => release())
+    await waitFor(() => expect(add()).toBeEnabled())
+  })
+
   it('the fitted loops and the hovered level go to the viewport; closing the panel clears them (DF60)', async () => {
     const { user, bridge, ui, importBox } = await renderReference()
     const square: FittedLoop = {

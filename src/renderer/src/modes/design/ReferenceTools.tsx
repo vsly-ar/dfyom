@@ -670,6 +670,7 @@ export function ReferenceTools({
             setOffsetMade(null)
           }}
           loops={sectionValue?.loops}
+          busy={section.busy}
           units={units}
           onOffset={(shape, inset) => void makeOffset(shape, inset)}
         />
@@ -743,6 +744,7 @@ export function ReferenceTools({
                   faceName={faceName}
                   direction={direction}
                   floor={g.suggest.note === 'belowFace' ? floorAt(g.size.top) : undefined}
+                  busy={holes.busy}
                   onAdd={(on) => void addHoles(g, on)}
                 />
               ))}
@@ -1005,6 +1007,7 @@ function HoleRow({
   faceName,
   direction,
   floor,
+  busy,
   onAdd,
 }: {
   group: FoundHoleGroup
@@ -1013,6 +1016,8 @@ function HoleRow({
   direction: Direction
   /** The floor a `belowFace` Bolt hole goes on (X2-1), if the part has it. */
   floor: { id: string; name: string } | undefined
+  /** The group is of the face or placement before: not to be added (DF1627). */
+  busy: boolean
   onAdd: (on?: string) => void
 }) {
   const text = holeGroupText(g, units)
@@ -1051,7 +1056,7 @@ function HoleRow({
               }
             />
           }
-          disabled={blocked}
+          disabled={blocked || busy}
           {...(reason !== undefined ? { 'aria-describedby': reasonId } : {})}
           aria-label={`${label}: ${text}`}
           onClick={() => onAdd(below ? floor?.id : undefined)}
@@ -1083,6 +1088,7 @@ function InsetFrom({
   value,
   onValueChange,
   loops,
+  busy,
   units,
   onOffset,
 }: {
@@ -1092,6 +1098,8 @@ function InsetFrom({
   value: string | undefined
   onValueChange: (id: string) => void
   loops: readonly FoundLoop[] | undefined
+  /** `loops` are of the section before: no reading and no offset from them (DF1627). */
+  busy: boolean
   units: DesignPart['units']
   onOffset: (shape: ShapeRow, inset: number) => void
 }): React.JSX.Element | null {
@@ -1120,7 +1128,11 @@ function InsetFrom({
           onValueChange={onValueChange}
         />
       </Field>
-      {shape === undefined ? null : measured === undefined ? (
+      {shape === undefined ? null : busy ? (
+        <p className={styles['muted']} role="status">
+          {t.finding}
+        </p>
+      ) : measured === undefined ? (
         <p className={styles['muted']}>{t.noOutline}</p>
       ) : (
         <div className={styles['insetRow']}>
