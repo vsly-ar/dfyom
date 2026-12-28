@@ -52,12 +52,20 @@ export async function timesUnit(run: () => unknown, rounds = 7): Promise<number>
   return ms! / (blockMs! / units)
 }
 
-/** How many times as long `large` takes as `small`. */
+/**
+ * How many times as long `large` takes as `small`. `small` is timed in blocks of about half the
+ * length of `large`, for the reason `timesUnit` gives (DF1583).
+ */
 export async function timesAsLong(
   large: () => unknown,
   small: () => unknown,
-  rounds = 3,
+  rounds = 5,
 ): Promise<number> {
-  const [a, b] = await shortest([large, small], rounds)
-  return a! / b!
+  const [first, one] = await shortest([large, small], 1)
+  const count = Math.max(1, Math.round(first! / one! / 2))
+  const block = async () => {
+    for (let k = 0; k < count; k++) await small()
+  }
+  const [a, b] = await shortest([large, block], rounds)
+  return a! / (b! / count)
 }
