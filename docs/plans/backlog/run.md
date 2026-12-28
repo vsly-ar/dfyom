@@ -116,13 +116,13 @@ After a start at a line in a tilted setup Run still says "below the stock top" (
 
 DF1595 shades the edges of a shallow cut in the normal simulated stock. The coarser stock of the software renderer and the mesh of a tilted stock do not have it. Its cost on a weak GPU is not measured either.
 
-### DF1604
+### DF1621
 
-The dialog says "top face up, as in the picture"; a blank board has no front to see. Only the header of the program says "flip about X". Say and show the turn in the dialog and in the setup in Plan. Found 2026-12-28 in the trial run of a two-sided part.
+It checks jogs with the first tool of the next setup, not with the one in the spindle. Seen 2026-12-28.
 
-### DF1608
+### DF1623
 
-A witness mark 0.87 mm deep is drawn down the whole 18 mm side; Compare now reports marks, tabs and waste as errors (over-cut 0.65 mm, under-cut 18 mm, 34 regions). Found 2026-12-28 in the trial run of a two-sided part.
+Compare now checks both since DF1608. Seen 2026-12-28.
 
 ### X1
 

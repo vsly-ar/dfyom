@@ -196,21 +196,13 @@ A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF
 
 It could open beside the field where there is room (seen in the first trial run, DF1596).
 
-### DF1603
-
-On a 200 x 110 mm stock they stand at X20 Y0 and X180 Y110, the same two places after a turn about X and about Y. Place them so that a wrong turn or half a turn does not match, with a difference that the eye sees. Found 2026-12-28 in the trial run of a two-sided part.
-
-### DF1605
-
-List and inspector say "back left", the picture has it front left on the machine. The dialog and the header of the program name both. Found 2026-12-28 in the trial run of a two-sided part.
-
-### DF1606
-
-When no place is clear of every cut, nothing appears. Give the reason. Found 2026-12-28 in the trial run of a two-sided part.
-
 ### DF1609
 
 The app does not propose larger stock or another place of the part, does not mention that screws 3 mm from a corner can split hardwood, and advises "a second setup" in the second setup. Found 2026-12-28 in the trial run of a two-sided part.
+
+### DF1620
+
+`cutOf` in `flat-patch.ts` returns nothing for a Line, so text, engraving and grooves stay free places for the touch-off. Z0 is then too low by the depth of the groove and the next tool cuts that much too deep. Found 2026-12-28 while DF1607 was built.
 
 ### U6
 

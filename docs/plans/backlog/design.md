@@ -180,6 +180,10 @@ The pieces are made without a facing of an area, and without a mark or surface f
 
 A part without a plan cannot dismiss a wanted difference (needs a place in the file). Recreate does not list operations that the updated model no longer has; the match names the places.
 
+### DF1622
+
+From below it goes on the bottom since DF1607. Seen 2026-12-28.
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

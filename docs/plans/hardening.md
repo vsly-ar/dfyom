@@ -123,6 +123,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1619](backlog/design.md#df1619) · S4 · Design · later · Two gaps in the match with the model
 
+- [DF1622](backlog/design.md#df1622) · S4 · Design · later · A new item from a side view goes on the top face
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -211,13 +213,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1602](backlog/plan.md#df1602) · S4 · Plan · later · The Adjust popover covers the fields below it
 
-- [DF1603](backlog/plan.md#df1603) · S2 · Plan · alpha 6 · Automatic witness marks also match a board turned the wrong way
-
-- [DF1605](backlog/plan.md#df1605) · S3 · Plan · alpha 6 · The zero of a bottom setup is named by a corner that lies elsewhere on the machine
-
-- [DF1606](backlog/plan.md#df1606) · S3 · Plan · alpha 6 · Add registration holes does nothing and says nothing
-
 - [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
+
+- [DF1620](backlog/plan.md#df1620) · S1 · Plan · alpha 6 · A touch-off spot can lie in a groove already cut
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -385,9 +383,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1601](backlog/run.md#df1601) · S4 · Run · later · The edge shading of shallow cuts is missing in two views
 
-- [DF1604](backlog/run.md#df1604) · S2 · Run · alpha 6 · The setup change does not say how to turn the board
+- [DF1621](backlog/run.md#df1621) · S3 · Run · later · The jog guard assumes the next tool during a setup change
 
-- [DF1608](backlog/run.md#df1608) · S3 · Run · alpha 6 · The simulated stock and Compare now alarm on a correct two-sided part
+- [DF1623](backlog/run.md#df1623) · S4 · Run · later · The live Deviation colours ignore the length of a tab and the depth of an aid
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -474,8 +472,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1580](backlog/app.md#df1580) · S4 · App · later · Other one-shot CLI results are still full
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
-
-- [DF1607](backlog/app.md#df1607) · S3 · App · alpha 6 · Small obstacles in work on two sides
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

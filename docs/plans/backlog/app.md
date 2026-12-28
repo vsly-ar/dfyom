@@ -120,10 +120,6 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 Found 2026-12-28 by a trial run of an agent that did not know the app. "What changed?" after an edit was answered with `diff`.
 
-### DF1607
-
-New pocket in Bottom view shows the other side; a new text lands on the top though the work is on the bottom; "Current tool" names the coming tool during a setup change; "Workholding: not checked" stays after zeroing; a warning icon with "0 warnings"; a V-bit keeps its flute length when the angle changes; a touch-off spot read X17 at the last tool change, X13 in the file. Found 2026-12-28 in the trial run of a two-sided part.
-
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals
