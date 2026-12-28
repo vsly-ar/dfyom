@@ -39,6 +39,7 @@ import {
   shownStickout,
   toolRuns,
 } from '../plan/tool-runs'
+import { decimalText } from '../quantity/reply'
 import { QUANTITY_KINDS, UNITS, type QuantityKind } from '../quantity/units'
 import type { CommandOutcome } from '../commands/dispatcher'
 import type { UnitSystem } from '../project/document'
@@ -145,6 +146,11 @@ export class ResultShaper {
     private readonly opts: { readonly fullWarnings?: boolean } = {},
   ) {}
 
+  /** The bound project is in inches. */
+  private get inch(): boolean {
+    return this.session.unitSystem?.() === 'inch'
+  }
+
   /** The call with its value shaped for an agent; errors pass unchanged. */
   shape(call: SessionCallResult, args: unknown, view: View): SessionCallResult {
     if (call.result.isErr()) return call
@@ -156,7 +162,8 @@ export class ResultShaper {
     const outcome = call.result.unwrap()
     let value = outcome.value
     const summary = view.detail === 'summary'
-    if (summary && call.name === 'plan.get') value = this.planSummary(value)
+    if (call.name === 'plan.get')
+      value = summary ? this.planSummary(value) : placementsSentBack(value, this.inch)
     if (summary && call.name === 'plan.operation.list') value = planOperationSummary(value)
     if (call.name === 'plan.toolpath.get')
       value = withoutRestPatch(summary ? toolpathSummary(value) : toolpathRange(value, view))
@@ -408,7 +415,7 @@ export class ResultShaper {
     const design = plan['design'] as Obj
     const taken = isObj(design['taken']) ? design['taken'] : {}
     let planSeconds: number | null = 0
-    const inch = this.session.unitSystem?.() === 'inch'
+    const { inch } = this
     // DF69: a length (mm) in the project's units
     const length = (v: number) =>
       inch ? Math.round((v / 25.4) * 1e4) / 1e4 : Math.round(v * 1e3) / 1e3
@@ -463,7 +470,7 @@ export class ResultShaper {
         )
       const pair = (v: unknown) => (v as number[]).map((n) => length(n))
       return {
-        placement: axes(p, (v) => length(v as number)),
+        placement: placementReply(p, inch),
         ...(r === undefined ? {} : { reach: axes(r, pair) }),
         // BH3: the bed holes the placement matches (bed-hole-pattern.md#agent-api)
         ...(typeof r?.['bedMatch'] === 'string' ? { bedMatch: r['bedMatch'] } : {}),
@@ -1359,6 +1366,37 @@ export function compact(v: unknown, units: UnitSystem = 'mm'): unknown {
   for (const [k, x] of Object.entries(v))
     if (k !== 'stack' || typeof x !== 'string') out[k] = compact(x, units)
   return out
+}
+
+/**
+ * DF1581: a setup's placement (stored in mm) as `plan.setup.update` takes it back: numbers in an mm
+ * project, `{ source, value }` in an inch one, where a bare number says no unit. The source is in
+ * inches when that is exactly the value, else in mm.
+ * Doc: docs/architecture/llm-api.md#values-sent-back
+ */
+function placementReply(p: Obj, inch: boolean): Obj {
+  const reply = (mm: number) => {
+    if (!inch) return mm
+    const inches = Math.round((mm / 25.4) * 1e4) / 1e4
+    const exact = round(inches * 25.4) === round(mm)
+    return {
+      source: exact ? `${decimalText(inches)} in` : `${decimalText(round(mm))} mm`,
+      value: mm,
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(p).map(([axis, v]) => [axis, typeof v === 'number' ? reply(v) : v]),
+  )
+}
+
+/** `plan.get` in full with the placements of its setups as `placementReply` gives them. */
+function placementsSentBack(value: unknown, inch: boolean): unknown {
+  const plan = isObj(value) ? value['plan'] : undefined
+  if (!inch || !isObj(value) || !isObj(plan) || !Array.isArray(plan['setups'])) return value
+  const setups = (plan['setups'] as Obj[]).map((s) =>
+    isObj(s['placement']) ? { ...s, placement: placementReply(s['placement'], inch) } : s,
+  )
+  return { ...value, plan: { ...plan, setups } }
 }
 
 /** PW14: an operation's decorative passes' metrics (`<op>_<type>`), as `decorMetrics`; none: {}. */

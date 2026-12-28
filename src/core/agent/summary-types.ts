@@ -143,7 +143,9 @@ const SetupSummary = z.strictObject({
   alignment: z
     .array(z.strictObject({ id: z.string(), name: z.string(), wcs: Point.nullable() }))
     .optional(),
-  placement: z.strictObject({ x: z.number().optional(), y: z.number().optional() }).optional(),
+  placement: z
+    .strictObject({ x: QuantityReply.optional(), y: QuantityReply.optional() })
+    .optional(),
   reach: z.strictObject({ x: Point.optional(), y: Point.optional() }).optional(),
   bedMatch: z.string().optional(),
   clearanceHeight: QuantityReply,

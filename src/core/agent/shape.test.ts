@@ -586,7 +586,7 @@ describe('plan.get', () => {
       reach: { x: [-25.4, 274.6] },
     })
     expect(setupOf(placed, 'inch')).toMatchObject({
-      placement: { x: 1 },
+      placement: { x: { source: '1 in', value: 25.4 } },
       reach: { x: [-1, 10.811] },
     })
     const plain = setupOf(plan, 'mm')

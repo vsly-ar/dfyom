@@ -395,4 +395,44 @@ describe('values that are not what a read gave', () => {
       }
     expect(await state()).toEqual(before)
   })
+
+  it.each(['mm', 'inch'] as const)(
+    'a setup’s placement in an %s project (DF1581)',
+    async (units) => {
+      const app = await connect(units)
+      const { planId } = await build(app, units)
+      type Setups = { plan: { setups: { id: string; placement?: Obj }[] } }
+      const read = async (detail: 'summary' | 'full') =>
+        ((await app.compact('plan.get', { planId, detail })) as Setups).plan.setups[0]!
+      const stored = async () =>
+        ((await app.full('plan.get', { planId })) as Setups).plan.setups[0]!.placement
+      const setupId = (await read('summary')).id
+      // 22.8 mm is no short number of inches; 1 in is
+      await app.full('plan.setup.update', {
+        planId,
+        setupId,
+        placement: { x: '22.8 mm', y: '1 in' },
+      })
+      const was = await stored()
+      expect(was).toEqual({ x: 22.8, y: 25.4 })
+      for (const detail of ['summary', 'full'] as const) {
+        const { placement } = await read(detail)
+        expect(placement).toEqual(
+          units === 'mm'
+            ? was
+            : { x: { source: '22.8 mm', value: 22.8 }, y: { source: '1 in', value: 25.4 } },
+        )
+        await app.compact('plan.setup.update', { planId, setupId, placement: null })
+        expect(await stored()).toBeUndefined()
+        await app.compact('plan.setup.update', { planId, setupId, placement })
+        expect(await stored()).toEqual(was)
+      }
+      // a bare number is still no guess in inches
+      if (units === 'inch')
+        expectErrCode(
+          await app.raw('plan.setup.update', { planId, setupId, placement: { x: 1 } }),
+          'quantity.unit',
+        )
+    },
+  )
 })
