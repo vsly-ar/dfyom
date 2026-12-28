@@ -1225,10 +1225,13 @@ p.endNote {
 }
 
 /* DF639: Start run?'s Placement row: the drift chips and their (i) (wrapping), then the button
-   right-aligned across both columns (the values' column is narrow beside the long labels) */
+   right-aligned across both columns (the values' column is narrow beside the long labels, and
+   a chip does not wrap: DF1630) */
 .preflightPlacement {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-1) var(--space-2);
 }

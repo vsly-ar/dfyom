@@ -2292,6 +2292,11 @@ export const runMessages = {
     /** DF228 RL4: a placed axis off by more than 0.5 mm, as a chip; `drift` is its (i). */
     driftShort: (axis: 'x' | 'y', by: string, unit: string) =>
       `${axis.toUpperCase()} off by ${by} ${unit}`,
+    /** DF1630: the zero is where the stock was before another zero moved the placement. */
+    asBefore: (axis: 'x' | 'y') => `${axis.toUpperCase()} as before the move`,
+    /** DF1630: the zero is far from where the stock was planned or last cut. */
+    jumpShort: (axis: 'x' | 'y', by: string, unit: string) =>
+      `${axis.toUpperCase()} moved ${by} ${unit}`,
     /** A placed axis off by more than 0.5 mm: what it may mean (the pre-flight still decides). */
     driftHint: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
       `The stock sits ${by} ${unit} further ${axis === 'x' ? (more ? 'right' : 'left') : more ? 'back' : 'to the front'} than planned: ${tiled ? 'tile marks' : 'cuts'} near the ${axis.toUpperCase()} reach may be out of reach.`,
@@ -2315,6 +2320,8 @@ export const runMessages = {
       /** DF639: Start run?'s Placement row's (i). */
       preflight:
         "The setup's planned placement and the stock corner at this work zero disagree. The plan checks the reach and the travel at the placement: use the current zero to check them where the stock is.",
+      /** DF1630: Start run?'s Placement row after a zero far from the last known place. */
+      jump: 'This zero puts the stock this far from where it was planned or last cut. Fine when you moved the stock. Else check the zero: the clamps are drawn with the stock, so neither the simulation nor the jog guard sees one that stayed where it was.',
       /** DF620: the chip after X/Y zero moved the placement. */
       moved: (axes: string) =>
         `Setting ${axes} zero moved the setup's stock placement in the plan to this corner (the stock itself stays where it is); the toolpaths and plan checks were updated, so a cut past the travel shows here before Start.`,

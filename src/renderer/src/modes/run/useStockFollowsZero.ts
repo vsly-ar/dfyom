@@ -18,7 +18,11 @@
 // Doc: docs/modes/stock-placement.md#the-stock-follows-the-zero-df620
 import { useEffect, useRef } from 'react'
 import { PLACE_FROM_ZERO } from '../../../../core/run/place-from-zero'
-import { travelMins } from '../../../../core/run/stock-corner'
+import {
+  lastCutCorner,
+  PLACEMENT_TOLERANCE_MM,
+  travelMins,
+} from '../../../../core/run/stock-corner'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PreloadApi } from '../../../../shared/preload-api'
 import { useReplica, useShell } from '../../shell/ShellContext'
@@ -48,12 +52,15 @@ export async function followZero(
   const st = store.getState().status
   // the machine position is known (homed) and the travel's ends reported
   if (st.connection.state !== 'open' || !st.homed || st.envelope === undefined) return false
+  const travelMin = travelMins(st.envelope)
+  const serial = st.connection.target === 'serial'
+  const last = lastCutCorner(st.operationRecord, plan, setup, serial, travelMin)
   const r = await bridge.call(PLACE_FROM_ZERO, {
     planId: plan.id,
     setupId: setup.id,
     axes: [...zeroed.axes],
     workZero: [...zeroed.workZero],
-    travelMin: travelMins(st.envelope),
+    travelMin,
   })
   if (!r.ok) return false
   const v = r.value as {
@@ -70,7 +77,20 @@ export async function followZero(
     prev.planId === plan.id &&
     prev.setupId === setup.id &&
     samePlacement(prev.after, before)
+  // DF1630: a second move of an axis keeps where the stock was before the first, unless a run cut
+  // at the first's place since: then the stock was there
+  const known = Object.fromEntries(
+    zeroed.axes.flatMap((a) => {
+      const was = before?.[a]
+      const cutThere =
+        was !== undefined && last !== undefined && Math.abs(was - last[a]) <= PLACEMENT_TOLERANCE_MM
+      const first = joins && !cutThere && prev.axes.includes(a) ? prev.known?.[a] : was
+      const at = first ?? last?.[a]
+      return at === undefined ? [] : [[a, at] as const]
+    }),
+  )
   store.getState().setStockMoved({
+    known: joins ? { ...prev.known, ...known } : known,
     planId: plan.id,
     setupId: setup.id,
     axes: joins ? [...new Set([...prev.axes, ...zeroed.axes])].sort() : zeroed.axes,

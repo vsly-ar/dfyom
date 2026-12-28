@@ -1613,6 +1613,8 @@ export interface StockMoved {
   readonly before: { readonly x?: number; readonly y?: number } | undefined
   /** The placement the move left (hardening DF627: a next zero's move joins this chip from it). */
   readonly after: { readonly x?: number; readonly y?: number }
+  /** DF1630: where the stock was on `axes` before it: as planned, else where the last run cut. */
+  readonly known?: { readonly x?: number; readonly y?: number }
 }
 
 /** v0.5 RV4: `run.machine.probe`'s result (docs/modes/run-probing.md#xy-probing-rv4). */

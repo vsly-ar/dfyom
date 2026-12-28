@@ -27,6 +27,8 @@ The navigator's Go to work zero rises to the safe height, then moves over the wo
 
 Once X and Y are zeroed, the Position panel shows where the stock corner sits on the machine against the setup's planned placement. **Save as the setup's placement** stores it in the plan, so Plan checks the cut against where the stock really is.
 
+A zero you set moves the placement along. When it lands 2 mm or more from where the stock was planned or last cut, Start run? says so in its Placement row: "X moved 18.6 mm". Fine when you moved the stock. Else check the zero before you start: the clamps are drawn with the stock, so the simulation does not show one that stayed where it was.
+
 ## Zero at home corner
 
 A work zero still at machine 0 is a warning: set it where the setup puts it on the stock.

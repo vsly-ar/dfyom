@@ -31,6 +31,7 @@ function value(
     setup: s,
     corner,
     drift: placementDrift(corner, s.placement).map((d) => ({ ...d, bolts })),
+    jumps: [],
     editable,
     copy: (s.tile?.index ?? 0) > 0,
   }

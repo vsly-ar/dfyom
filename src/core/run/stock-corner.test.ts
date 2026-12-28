@@ -2,10 +2,14 @@
 // and the travel's min ends (default build, forced origin), and the drift from the plan.
 // Doc: docs/modes/stock-placement.md#how-it-is-set
 import { describe, expect, it } from 'vitest'
+import type { PlanDTO, SetupDTO } from '../plan/plan.dto'
+import type { OperationRecord } from './operation-record'
 import {
   cornerAt,
   followedPlacement,
+  lastCutCorner,
   placementDrift,
+  placementJumps,
   stockCorner,
   travelMins,
   type StockCornerStatus,
@@ -67,5 +71,51 @@ describe('followedPlacement and cornerAt (DF620)', () => {
     const forced = { travel: [300, 200, 80] as const, homingMask: 1, forcedOrigin: true }
     expect(travelMins(forced)).toEqual([0, -200])
     expect(cornerAt([40, -150], [0, 0], travelMins(forced))).toEqual({ x: 40, y: 50 })
+  })
+})
+
+describe('a zero far from where the stock was last known (DF1630)', () => {
+  const record = (over: object = {}): OperationRecord =>
+    ({
+      key: 'plan:p:s:',
+      jobId: 'job-1',
+      operations: [{ status: 'done' }],
+      plan: { planId: 'p', setupId: 's' },
+      workZero: [-200, -150, -20],
+      zeroAt: [10, 0],
+      ...over,
+    }) as unknown as OperationRecord
+  const plan = { id: 'p' } as PlanDTO
+  const setup = { id: 's' } as SetupDTO
+  const last = (r: OperationRecord | undefined, serial = false, s = setup) =>
+    lastCutCorner(r, plan, s, serial, [-300, -300])
+
+  it('reads the corner the last run of the setup cut at', () => {
+    expect(last(record())).toEqual({ x: 90, y: 150 })
+    expect(last(undefined)).toBeUndefined()
+    expect(last(record({ operations: [{ status: 'pending' }] }))).toBeUndefined()
+    expect(last(record({ plan: { planId: 'p', setupId: 'other' } }))).toBeUndefined()
+    // a simulated run says nothing about the real machine
+    expect(last(record(), true)).toBeUndefined()
+    expect(last(record({ real: true }), true)).toEqual({ x: 90, y: 150 })
+    expect(last(record(), false, { id: 's', plane: {} } as SetupDTO)).toBeUndefined()
+  })
+
+  it('names the axes moved by 2 mm or more, until a run cut there', () => {
+    const moved = { axes: ['x'] as const, known: { x: 90 } }
+    const cut = { x: 90, y: 150 }
+    expect(placementJumps({ x: 110, y: 150 }, { x: 110 }, moved, cut)).toEqual([
+      { axis: 'x', by: 20 },
+    ])
+    expect(placementJumps({ x: 91.9, y: 150 }, { x: 91.9 }, moved, cut)).toEqual([])
+    // cut there since: the stock is there
+    expect(placementJumps({ x: 110, y: 150 }, { x: 110 }, moved, { x: 110, y: 150 })).toEqual([])
+    // no placement followed (a finalized plan): against the last run, only where nothing is planned
+    expect(placementJumps({ x: 110, y: 170 }, { y: 150 }, undefined, cut)).toEqual([
+      { axis: 'x', by: 20 },
+    ])
+    expect(placementJumps({ x: 110, y: 170 }, undefined, undefined, undefined)).toEqual([])
+    // off the placement: the drift says it
+    expect(placementJumps({ x: 140, y: 150 }, { x: 110 }, moved, cut)).toEqual([])
   })
 })

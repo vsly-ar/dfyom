@@ -15,9 +15,11 @@
 import type { Region2dPort } from '../geometry/2d/port'
 import { setupZero } from '../plan/alignment'
 import type { LoadedPlan } from '../plan/plan'
-import type { PlacementDTO, SetupDTO } from '../plan/plan.dto'
+import type { PlacementDTO, PlanDTO, SetupDTO } from '../plan/plan.dto'
 import { placementZero } from '../plan/tiling'
 import { travelRange, type TravelFrame } from './grbl/envelope'
+import type { OperationRecord } from './operation-record'
+import { isRunPlan } from './plan-hash'
 
 /** The stock corner from the travel's left (`x`) and front (`y`) ends, mm. */
 export interface StockCorner {
@@ -27,6 +29,11 @@ export interface StockCorner {
 
 /** A difference over this (mm) on a placed axis is worth saying (stock-placement.md § UI sketch). */
 export const PLACEMENT_TOLERANCE_MM = 0.5
+/**
+ * DF1630: a corner this far (mm) from where the stock was last known is said before a start: more
+ * than the same corner touched again, less than an edge touched without the radius of a 6 mm tool.
+ */
+export const PLACEMENT_JUMP_MM = 2
 
 /** What `stockCorner` reads of the run status. */
 export interface StockCornerStatus {
@@ -124,4 +131,57 @@ export function placementDrift(
     if (Math.abs(by) > tolerance) out.push({ axis, by })
   }
   return out
+}
+
+/**
+ * DF1630: the stock corner the last run of `setup` cut at, by the zero it ran with; undefined when
+ * it cut nothing, was of another setup or machine (`serial`), or the setup is tilted (the record
+ * has the zero from the setup frame's corner, not the posed stock's).
+ */
+export function lastCutCorner(
+  record: OperationRecord | undefined,
+  plan: PlanDTO,
+  setup: SetupDTO,
+  serial: boolean,
+  travelMin: readonly [number, number],
+): StockCorner | undefined {
+  if (record?.workZero === undefined || record.zeroAt === undefined) return undefined
+  if (record.plan?.setupId !== setup.id || !isRunPlan(plan, record.plan.planId)) return undefined
+  if ((record.real === true) !== serial || setup.plane !== undefined) return undefined
+  const cut = record.operations.some((e) =>
+    ['done', 'stopped', 'completedStopped'].includes(e.status),
+  )
+  return cut
+    ? cornerAt([record.workZero[0], record.workZero[1]], record.zeroAt, travelMin)
+    : undefined
+}
+
+/** Where the stock was before a zero moved its placement, per axis; absent: not known. */
+export type KnownCorner = Readonly<Partial<Record<'x' | 'y', number>>>
+
+/**
+ * DF1630: the axes on which `corner` is far from where the stock was last known: from the placement
+ * before the zero moved it (`moved`), on an axis the plan does not place from the `last` run. None
+ * once a run cut at `corner` (the stock is there), nor on an axis `placementDrift` tells about.
+ */
+export function placementJumps(
+  corner: StockCorner,
+  placement: PlacementDTO | undefined,
+  moved: { readonly axes: readonly ('x' | 'y')[]; readonly known: KnownCorner } | undefined,
+  last: StockCorner | undefined,
+): PlacementDrift[] {
+  const off = placementDrift(corner, placement).map((d) => d.axis)
+  return (['x', 'y'] as const).flatMap((axis) => {
+    if (off.includes(axis)) return []
+    const known = moved?.axes.includes(axis)
+      ? moved.known[axis]
+      : placement?.[axis] === undefined
+        ? last?.[axis]
+        : undefined
+    if (known === undefined) return []
+    if (last !== undefined && Math.abs(corner[axis] - last[axis]) <= PLACEMENT_TOLERANCE_MM)
+      return []
+    const by = r3(corner[axis] - known)
+    return Math.abs(by) >= PLACEMENT_JUMP_MM ? [{ axis, by }] : []
+  })
 }
