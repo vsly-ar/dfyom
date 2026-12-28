@@ -138,6 +138,12 @@ User wish, 2026-12-28 (TG #1453): a button in the [Go to](../../modes/run-goto.m
 
 Recommendation: reuse the snapping of the Coordinates tool in Run (`useRunCoordinates.ts`). The dialog steps aside while picking; a click fills in X and Y and brings it back, Escape brings it back unchanged. Picking only fills the fields: the machine moves on the dialog's own button and with its checks, never on the click in the view. Write it into run-goto.md first; check which zero the fields count from.
 
+### DF1661
+
+User wish, 2026-12-28 (TG #1459): `Ctrl/Cmd+G` opens the [Go to](../../modes/run-goto.md) dialog while in Run.
+
+`Ctrl/Cmd+G` is already Plan › Generate toolpaths, as a menu accelerator (`src/main/menu.ts`), so the key has to act by mode: Generate toolpaths in Plan, Go to in Run. The key only opens the dialog and never moves the machine; it does nothing where the Go to button is disabled. Show it in the button's tooltip and in [the shortcut list](../../conventions/ui.md#keyboard-shortcuts). Build it together with DF1651 (pick X and Y in the view).
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note
