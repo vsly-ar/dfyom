@@ -482,8 +482,13 @@ describe('exportPlan (the path run mode shares)', () => {
     expect(r.travelFit.map((f) => f.axis)).toEqual(['x', 'y', 'z'])
     for (const f of r.travelFit) {
       expect(f.max).toBeGreaterThan(f.min)
-      expect(f.from).toBeCloseTo(-f.travel - f.min, 2)
-      expect(f.to).toBeCloseTo(-f.max, 2)
+      // DF1587: Z has a window per tool; the program's is where all of them fit
+      for (const own of f.tools ?? [f]) {
+        expect(own.from).toBeCloseTo(-f.travel - own.min, 2)
+        expect(own.to).toBeCloseTo(-own.max, 2)
+      }
+      expect(f.from).toBeGreaterThanOrEqual(f.tools?.[0]?.from ?? f.from)
+      expect(f.to).toBeLessThanOrEqual(f.tools?.[0]?.to ?? f.to)
       expect(f.from).toBeLessThanOrEqual(f.to)
     }
     const services = { workers: createInProcessWorkers(), toolpaths: t.cache }
@@ -494,7 +499,9 @@ describe('exportPlan (the path run mode shares)', () => {
     )
     expect(inside.warnings.some((w) => w.rule === 'softLimit')).toBe(false)
     const past = expectOk(
-      await exportPlan(t.d.doc, t.planId, services, { workZero: zero((f) => f.to + 1) }),
+      await exportPlan(t.d.doc, t.planId, services, {
+        workZero: zero((f) => (f.tools?.[0] ?? f).to + 1),
+      }),
     )
     expect(past.warnings.filter((w) => w.rule === 'softLimit')).toHaveLength(3)
   })

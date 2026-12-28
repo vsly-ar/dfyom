@@ -1159,6 +1159,45 @@ export function SoftLimitsRow({
   )
 }
 
+/**
+ * DF1587: the later tools that leave the Z travel by the plan's stickouts, a warning: each is
+ * touched off after its change, where the zero itself is checked.
+ * Doc: docs/architecture/grbl.md#every-tools-z-travel-df1587
+ */
+export function LaterTools({
+  check,
+  units,
+}: {
+  check: PreflightCheck | undefined
+  units: ProjectDoc['unitSystem']
+}): React.JSX.Element | null {
+  const later = check?.state === 'done' ? (check.laterTools ?? []) : []
+  if (later.length === 0) return null
+  const m = runMessages.preflight
+  return (
+    <ul className={styles['laterTools']} data-preflight-later-tools="">
+      {later.map((w, i) => (
+        <li key={i}>
+          <Icon name="warning" />
+          <LabelInfo
+            as="span"
+            label={runMessages.about(FINDING_TITLES['plan.machine'].rules!['laterToolTravel']!)}
+            info={runTip('workZero', findingText(w, units))}
+          >
+            {m.laterTool(
+              Number(w.params['toolNumber']),
+              String(w.params['tool']),
+              formatLength(Number(w.params['by']), units),
+              runMessages.dro.units[units],
+              w.params['end'] as 'low' | 'high' | 'both',
+            )}
+          </LabelInfo>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** The pre-flight's soft-limit row: checking, inside the travel, the findings, or the failure. */
 export function SoftLimitResult({
   check,
@@ -1184,7 +1223,15 @@ export function SoftLimitResult({
       />
     )
   }
-  if (check.findings.length === 0) return <>{m.softLimitsOk}</>
+  if (check.findings.length === 0) {
+    if ((check.laterTools ?? []).length === 0) return <>{m.softLimitsOk}</>
+    return (
+      <>
+        {m.softLimitsFirstTool}
+        <LaterTools check={check} units={units} />
+      </>
+    )
+  }
   const len = (v: number | string | undefined) => formatLength(Number(v), units)
   return (
     <ul className={styles['findings']}>

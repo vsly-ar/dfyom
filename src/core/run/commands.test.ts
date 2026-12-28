@@ -17,6 +17,8 @@ import { createAppRegistry } from '../commands/registry'
 import { fakeIds } from '../commands/testing'
 import { deg, len, libraryInput, machineValues, num, rpm } from '../library/library.fixture'
 import { createToolpathCache } from '../toolpath/cache'
+import type { PlanWarning } from '../plan/checks'
+import type { TravelFit } from '../post/export'
 import { checkNoRunJob } from './commands'
 import { machineTopZ } from './goto'
 import { outlineTraceMoves, traceZ } from './outline-trace'
@@ -1285,6 +1287,32 @@ describe('run commands', () => {
     }
     const tip = 3 / Math.tan((59 * Math.PI) / 180)
     expect(checked.belowStock).toBeCloseTo(DEFAULT_BREAKTHROUGH.metric + tip, 6)
+  })
+
+  it("run.job.check and the start say that a later tool will not reach, by the plan's stickouts (DF1587)", async () => {
+    const t = await setup()
+    const exported = expectOk(await t.run('plan.export', { planId: t.planId, target: '/x.nc' }))
+    const z = (exported as { travelFit: TravelFit[] }).travelFit[2] as Required<TravelFit>
+    expectOk(await t.open({ prepare: true }))
+    // as high as the first tool may be: too high for the drill, which sticks out 5 mm more
+    const first = z.tools[0]!
+    expect(z.to).toBeCloseTo(first.to - 5, 6)
+    const zero = async (at: number) => {
+      const { mpos } = t.status()
+      expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, mpos[2] - at] }))
+      return expectOk(await t.run('run.job.check', { planId: t.planId })) as {
+        findings: unknown[]
+        warnings?: PlanWarning[]
+      }
+    }
+    const high = await zero(first.to - 2)
+    expect(high.findings).toEqual([])
+    const later = (high.warnings ?? []).filter((w) => w.rule === 'laterToolTravel')
+    expect(later.map((w) => w.params)).toMatchObject([
+      { end: 'high', toolNumber: 2, firstStickout: first.stickout },
+    ])
+    const fits = await zero(z.to - 0.01)
+    expect((fits.warnings ?? []).some((w) => w.rule === 'laterToolTravel')).toBe(false)
   })
 
   it('refuses a start that is not homed, a soft-limit violation and another machine copy', async () => {

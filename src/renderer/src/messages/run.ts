@@ -2928,6 +2928,12 @@ export const runMessages = {
     softLimits: 'Soft limits',
     softLimitsChecking: 'Checking…',
     softLimitsOk: 'Inside the travel at this work zero.',
+    /** DF1587: a later tool that will not reach by the plan's stickouts; its sentence is the (i). */
+    softLimitsFirstTool: 'First tool: inside the travel at this work zero.',
+    laterTool: (n: number, tool: string, by: string, unit: string, end: 'low' | 'high' | 'both') =>
+      end === 'both'
+        ? `Tool ${n} · ${tool}: no stock height fits, ${by} ${unit} missing`
+        : `Tool ${n} · ${tool}: ${by} ${unit} past the Z ${end === 'low' ? 'bottom' : 'top'}`,
     /** DF178, DF1229: a real connection whose machine is not this plan's copy. */
     machineDiffers: (fields: readonly string[]) =>
       `This plan’s machine copy differs from the connected machine (${fields.join(', ')}). The plan’s copy is used, and the controller’s settings are checked against it.`,

@@ -2308,13 +2308,26 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0
 
 /** A `TravelFit` rounded to 0.001 mm for the result. */
 function roundFit(f: TravelFit): TravelFit {
+  const ends = (e: Pick<TravelFit, 'min' | 'max' | 'from' | 'to'>) => ({
+    min: round3(e.min),
+    max: round3(e.max),
+    from: round3(e.from),
+    to: round3(e.to),
+  })
   return {
     axis: f.axis,
-    min: round3(f.min),
-    max: round3(f.max),
+    ...ends(f),
     travel: round3(f.travel),
-    from: round3(f.from),
-    to: round3(f.to),
+    ...(f.tools === undefined
+      ? {}
+      : {
+          tools: f.tools.map((t) => ({
+            n: t.n,
+            name: t.name,
+            ...(t.stickout === undefined ? {} : { stickout: round3(t.stickout) }),
+            ...ends(t),
+          })),
+        }),
   }
 }
 
@@ -2426,11 +2439,25 @@ export const planExport = defineCommand({
           travel: z.number(),
           from: z.number(),
           to: z.number(),
+          // several tools, output only: docs/architecture/grbl.md#every-tools-z-travel-df1587
+          tools: z
+            .array(
+              z.object({
+                n: z.number().int(),
+                name: z.string(),
+                stickout: z.number().optional(),
+                min: z.number(),
+                max: z.number(),
+                from: z.number(),
+                to: z.number(),
+              }),
+            )
+            .optional(),
         }),
       )
       .optional()
       .describe(
-        'Without the check, per axis: program extent (work coords, mm) and the work-zero machine positions [from, to] that stay within soft limits [-travel, 0]; from > to: none fits',
+        "Without the check, per axis: extent of the whole program (work coords, mm) and the work-zero machine positions [from, to] that stay within soft limits [-travel, 0]; from > to: none fits. Z covers every tool: from/to is the first tool's Z zero, the later ones by the plan's stickouts; tools: each with its own Z zero",
       ),
     regenerated: z
       .array(z.string())
