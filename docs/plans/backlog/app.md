@@ -128,6 +128,10 @@ A trim router cannot run below about 10000 rpm (DeWalt 16000), and the calculato
 
 New pocket in Bottom view shows the other side; a new text lands on the top though the work is on the bottom; "Current tool" names the coming tool during a setup change; "Workholding: not checked" stays after zeroing; a warning icon with "0 warnings"; a V-bit keeps its flute length when the angle changes; a touch-off spot read X17 at the last tool change, X13 in the file. Found 2026-12-28 in the trial run of a two-sided part.
 
+### DF1616
+
+The same file imported twice lies on itself without a word; a new project shows no import; the button for "Tabs not built" reads "Use ≤ 0"; the counterbore is missing in the row of the suggestion; Start run says "None open" while Plan shows notes. Found 2026-12-28 in the trial run of parts recreated from a model.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

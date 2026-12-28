@@ -176,6 +176,26 @@ Changing a Clones that another Clones mirrors about is followed only at the next
 
 The pieces are made without a facing of an area, and without a mark or surface finish that lies across the split. Design names each, but the export of the pieces does not stop. Wish from the concept table, 2026-12-27.
 
+### DF1610
+
+A 20 mm tray in 12 mm stock: the import says nothing, Recreate says "Covers 100 %" and leaves out the pocket of the bottom, Plan and export say "No machine warnings". Only the comparison in Design shows it. Found 2026-12-28 in the trial run of parts recreated from a model.
+
+### DF1611
+
+The slot moved 3 mm and the holes grew to 6 mm; the update dialog says "every operation using them follows", which is not true of a reference model. Plan shows green checks and exports the old program. Found 2026-12-28 in the trial run of parts recreated from a model.
+
+### DF1612
+
+All suggestions come checked beside the old operations, so both slots would be cut. Offer to replace the old ones, and leave out what is there already. Found 2026-12-28 in the trial run of parts recreated from a model.
+
+### DF1614
+
+A round groove is described as walls "sloped 26.504 deg"; after Add the list is gone, and no check mentions the missing groove or undercut. Found 2026-12-28 in the trial run of parts recreated from a model.
+
+### DF1615
+
+An inch plate is offered as 4.72 x 0.39 x 3.15 mm without a question; the STL dialog has no Orientation, the STEP dialog has one; Recreate then covers 0 % and does not propose to turn the model or change the unit. Found 2026-12-28 in the trial run of parts recreated from a model.
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood
