@@ -554,6 +554,8 @@ interface PendingCommand {
   readonly jog: boolean
   /** When it was written (wall). */
   sentAt?: number
+  /** MPos as it was written, when a report shows the machine at rest there with nothing else sent. */
+  sentFrom?: Vec3 | undefined
 }
 
 /** DF1660: how often `$G` is asked after a lost jog, and the clock time each may take. */
@@ -778,6 +780,8 @@ export class GrblSender {
   /** DF1660: the check after a jog whose `ok` is missing. */
   private jogCheck: JogCheck | undefined
   /** DF1660: the last bytes both ways, for the log when an `ok` is missing. */
+  /** Status reports received with bytes missing, for the log (DF1660). */
+  private damagedReports = 0
   private readonly wire: { readonly at: number; readonly text: string; readonly poll: boolean }[] =
     []
 
@@ -1462,9 +1466,13 @@ export class GrblSender {
   private book(sent: Sent, line: string): void {
     this.ackMark = this.pollsWritten
     this.idleWithLineSince = undefined
+    if (sent.kind === 'command') {
+      sent.cmd.sentAt = this.timers.now()
+      const atRest = this.inflight.length === 0 && !this.wcoPending && this.idleNow()
+      sent.cmd.sentFrom = atRest ? this.latest?.mpos : undefined
+    }
     this.inflight.push(sent)
     this.used += sent.bytes
-    if (sent.kind === 'command') sent.cmd.sentAt = this.timers.now()
     if (sent.kind === 'command' && isHomingLine(line)) this.showHoming()
     if (sent.kind === 'program' && this.log.isLevelEnabled('trace'))
       this.log.trace({ line: sent.index + 1 }, 'line sent')
@@ -1497,6 +1505,7 @@ export class GrblSender {
         const l = parseLine(raw)
         this.noteWire(`< ${raw}`, l.kind === 'status')
         if (l.kind === 'status') this.reportText = raw
+        else if (raw.includes('|')) this.damagedReports++
         this.onLine(l)
       }
   }
@@ -1776,10 +1785,19 @@ export class GrblSender {
     const oldest = this.inflight[0]
     if (this.run_ !== undefined || oldest?.kind !== 'command') return { bytes: this.used }
     const from = oldest.cmd.sentAt ?? 0
+    const { sentFrom } = oldest.cmd
+    const mpos = this.latest?.mpos
+    // with a second line in flight, the motion may be the other one's
+    const known = sentFrom !== undefined && mpos !== undefined && this.inflight.length === 1
     return {
       line: oldest.cmd.line,
       lines: this.inflight.length,
       bytes: this.used,
+      // moved: the line arrived and its `ok` was lost; still: the line did not arrive whole
+      motion: !known ? 'unknown' : mpos.some((v, i) => v !== sentFrom[i]) ? 'moved' : 'still',
+      sentFrom,
+      mpos,
+      damagedReports: this.damagedReports,
       unfinished: this.rxText.slice(0, 120),
       wire: this.wire
         .map((w) => ({ ...w, ms: Math.round(w.at - from) }))

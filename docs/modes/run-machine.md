@@ -239,7 +239,10 @@ A jog whose `ok` never comes does not end the connection: that jog fails alone (
 - **Never sent again, nor what was asked behind it:** the jog may have moved. Jogs in flight and queued in the sender fail with it; commands that waited in main's queue meanwhile (jogs, a work zero, probes, a run) are dropped, except those that neither move nor use the position (`droppedByLostJog`: spindle, disconnect and the like). For 1 s more the host refuses jogs, so fast clicking does not run on before the message is read.
 - **A jog the controller starts only now** (a late `ok`, or `Jog` in a report during the check) is cancelled with `0x85`: nobody holds the button any more.
 - **What stands:** homed, G54 and a confirmed alignment. A `$J` changes neither offsets nor modes, and the position is the controller's own step count (`MPos`), true whether it moved or not; the next relative jog counts from a report. A controller that restarted is another case: its banner or `Alarm` is handled as ever.
-- **In the log:** "acknowledgement missing" with the line, the bytes in flight, an unfinished received line, and what went both ways around it with its time in ms (`?` and reports only within 1 s). Not in a run, whose lines are the user's.
+- **In the log:** "acknowledgement missing" with the line, the bytes in flight, an unfinished received line, and what went both ways around it with its time in ms (`?` and reports only within 1 s). Not in a run, whose lines are the user's. To tell where the bytes were lost:
+  - `motion`: `moved` (MPos changed after the send: the line arrived, its `ok` was lost), `still` (the line did not arrive whole, or was refused and the `error` was lost) or `unknown` (the machine was not known to be at rest when the line was sent, or a second line was in flight), with MPos at the send (`sentFrom`) and now (`mpos`).
+  - "late answer to a jog" with an `error` after `still`: only the end of the line was lost.
+  - `damagedReports`: status reports received incomplete since connecting. Reports are far more bytes than `ok`s, so a link that loses received bytes at random shows here first.
 
 ### After a hard limit (DF134)
 

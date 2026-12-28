@@ -266,6 +266,45 @@ describe('a jog without an answer', () => {
     expect(entry?.wire?.some((w) => w.endsWith('> 0x3f'))).toBe(true)
     expect(entry?.wire?.some((w) => w.includes('< <Jog|'))).toBe(true)
   })
+
+  it('logs whether the machine moved: the `ok` was lost, or the line never arrived', async () => {
+    const missing = (r: LostRig) => r.logged.find((l) => l.msg === 'acknowledgement missing')
+    const lost = await rig()
+    await lost.wait(1000)
+    lost.dropOk()
+    expectUnconfirmed(await drive(lost.clock, lost.jog()))
+    expect(missing(lost)).toMatchObject({ motion: 'moved', sentFrom: [0, 0, 0], mpos: [1, 0, 0] })
+
+    // nothing of it, or all but its line end: the controller answers that one with `$G`
+    for (const part of [undefined, (l: string) => l.trimEnd()]) {
+      const r = await rig()
+      await r.wait(1000)
+      r.cutLine(part)
+      expectUnconfirmed(await drive(r.clock, r.jog()))
+      expect(missing(r)).toMatchObject({ motion: 'still', mpos: [0, 0, 0] })
+      expect(r.logged.some((l) => l.msg === 'late answer to a jog')).toBe(part !== undefined)
+    }
+  })
+
+  it('logs no guess when the jog before it may have moved the machine', async () => {
+    const r = await rig()
+    await r.wait(1000)
+    expectOk(await drive(r.clock, r.jog()))
+    r.cutLine()
+    expectUnconfirmed(await drive(r.clock, r.jog()))
+    const entry = r.logged.find((l) => l.msg === 'acknowledgement missing')
+    expect(entry).toMatchObject({ motion: 'unknown' })
+  })
+
+  it('logs how many reports came damaged', async () => {
+    const r = await rig()
+    r.link.say('<Idle|MPos:0.0')
+    r.link.say('0,0.000,0.000|FS:0,0>')
+    r.dropOk()
+    expectUnconfirmed(await drive(r.clock, r.jog()))
+    const entry = r.logged.find((l) => l.msg === 'acknowledgement missing')
+    expect(entry).toMatchObject({ damagedReports: 2 })
+  })
 })
 
 describe('what still closes the connection', () => {
