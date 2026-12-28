@@ -125,6 +125,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1622](backlog/design.md#df1622) · S4 · Design · later · A new item from a side view goes on the top face
 
+- [DF1639](backlog/design.md#df1639) · S3 · Design · alpha 6 · A hole on the joint line of a split is not mentioned
+
+- [DF1642](backlog/design.md#df1642) · S4 · Design · later · Small things around slopes and splitting
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -216,6 +220,18 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
 
 - [DF1625](backlog/plan.md#df1625) · S3 · Plan · later · A pattern of 2000 cells takes 36 s to generate
+
+- [DF1635](backlog/plan.md#df1635) · S1 · Plan · alpha 6 · A slope finish without a tool silences the warning and the slope stays in steps
+
+- [DF1636](backlog/plan.md#df1636) · S2 · Plan · alpha 6 · Material left at the deep end of a slope is not reported
+
+- [DF1637](backlog/plan.md#df1637) · S2 · Plan · alpha 6 · Plan does not follow the piece chosen in Design
+
+- [DF1638](backlog/plan.md#df1638) · S3 · Plan · alpha 6 · A part too big for the machine: no way out is named
+
+- [DF1640](backlog/plan.md#df1640) · S2 · Plan · alpha 6 · Holding tabs stand on the joint faces of split pieces
+
+- [DF1641](backlog/plan.md#df1641) · S3 · Plan · alpha 6 · Add slope finish does nothing when the pass is there but off
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -510,6 +526,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
 - [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
+
+- [DF1643](backlog/tests.md#df1643) · S3 · Tests · alpha 6 · Hidden test windows still show native file dialogs
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

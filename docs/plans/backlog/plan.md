@@ -204,6 +204,30 @@ The app does not propose larger stock or another place of the part, and does not
 
 `pattern.perf`: 36 s against a limit of 10 s. It was 66 to 69 s until 2026-12-28, when the links and the point tests stopped looking at every cell (`nearIn` in `box-grid.ts`). The rest is spread: region differences of the rest material check, the material check, the feeds by engagement, copies to the worker.
 
+### DF1635
+
+"Slope left stepped" offers "Add slope finish". With no fitting tool in the library the pass has "No toolpath", but the warning is gone, the toolpaths count as up to date and the export says nothing: stairs up to 2.1 mm too high, 8.05 instead of 10 mm deep. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1636
+
+The last millimetres before the back wall stay 0.9 to 1.9 mm high, about 3 mm wide (more with a ball or a steeper slope). Neither plan nor export says so. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1637
+
+With a piece of a split part open in Design, Plan shows the plan of the whole part; its programs were exported twice by mistake. A plan of a piece is made only in the menu, "New plan for". Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1638
+
+"Past the X travel" names neither tiling nor Split. The export failed with "The tool or the cutting values do not fit this operation", the wrong reason. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1640
+
+A tab stands on the joint line in both pieces, after a hole was moved also on a key and in a socket, where it can hardly be trimmed. "Tabs cut away" is said in Design only. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1641
+
+The button should switch the pass on. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10
