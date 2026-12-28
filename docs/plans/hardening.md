@@ -211,6 +211,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1602](backlog/plan.md#df1602) · S4 · Plan · later · The Adjust popover covers the fields below it
 
+- [DF1603](backlog/plan.md#df1603) · S2 · Plan · alpha 6 · Automatic witness marks also match a board turned the wrong way
+
+- [DF1605](backlog/plan.md#df1605) · S3 · Plan · alpha 6 · The zero of a bottom setup is named by a corner that lies elsewhere on the machine
+
+- [DF1606](backlog/plan.md#df1606) · S3 · Plan · alpha 6 · Add registration holes does nothing and says nothing
+
+- [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -379,6 +387,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1601](backlog/run.md#df1601) · S4 · Run · later · The edge shading of shallow cuts is missing in two views
 
+- [DF1604](backlog/run.md#df1604) · S2 · Run · alpha 6 · The setup change does not say how to turn the board
+
+- [DF1608](backlog/run.md#df1608) · S3 · Run · alpha 6 · The simulated stock and Compare now alarm on a correct two-sided part
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
@@ -466,6 +478,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
 - [DF1600](backlog/app.md#df1600) · S3 · App · alpha 6 · The help of the minimum spindle speed does not say when it matters
+
+- [DF1607](backlog/app.md#df1607) · S3 · App · alpha 6 · Small obstacles in work on two sides
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
