@@ -15,7 +15,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "node node_modules/typescript7/bin/tsc --noEmit -p tsconfig.node.json && node node_modules/typescript7/bin/tsc --noEmit -p tsconfig.web.json && node node_modules/typescript7/bin/tsc --noEmit -p scripts",
+    "typecheck": "node scripts/typecheck.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:t1": "DFYOM_TEST_SKIP_HEAVY=1 vitest run --project core --tagsFilter '!heavy'",

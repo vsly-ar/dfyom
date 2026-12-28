@@ -1142,10 +1142,8 @@ describe('suggestCutting: machine clamps', () => {
 
   // what the field's help says (DF1600): the limit counts only when it is entered
   it('no minimum entered: the speed goes as low as the data asks, without a finding', () => {
-    const { minSpeed: _, ...spindle } = machineValues().spindle
-    const raw = { ...machineValues(), spindle }
     const m = expectOk(
-      parseWith(MachineValuesDtoSchema, raw, 'test').andThen((d) => Machine.fromDTO(d)),
+      parseWith(MachineValuesDtoSchema, machineValues(), 'test').andThen((d) => Machine.fromDTO(d)),
     )
     expect(m.spindle.minSpeed.isNone()).toBe(true)
     const s = suggest({ machine: Some(machineLimits(m)) })
