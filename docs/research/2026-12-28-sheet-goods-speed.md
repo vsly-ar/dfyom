@@ -1,6 +1,6 @@
 # Spindle speed in sheet goods
 
-Status: draft (research note, 2026-12-28) · Task: DF1597 ([open Plan items](../plans/backlog/plan.md)) · Rules: [feeds-speeds.md](../architecture/feeds-speeds.md#feed-clamp-and-chip-load-hardening-df56) (DF56, DF993, DF1589)
+Status: draft (research note, 2026-12-28) · Task: DF1597 ([open items](../plans/hardening.md)) · Rules: [feeds-speeds.md](../architecture/feeds-speeds.md#feed-clamp-and-chip-load-hardening-df56) (DF56, DF993, DF1589)
 
 **Question:** where the machine's feed limit holds, DF56 lowers the spindle speed to keep the chart's slotting chip. A 6 mm two-flute end mill then runs at 7874 rpm (2000 mm/min) or 11,811 rpm (3000 mm/min) on a 24,000 rpm spindle. Is that right for hobby machines?
 
