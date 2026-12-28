@@ -1,7 +1,8 @@
 // The plans of a split part's pieces, in the real app (trial run of 2026-12-28). DF1640: a piece's
 // tabs stand off its joint; a cut through a tab is said in Plan too. DF1637: with a piece open in
 // Design, the whole part's plan says so and goes to the piece's plan. DF1638: a stock longer than
-// the travel leads to the split and to the tiles, and a refused export says so. Windows stay hidden (fixture).
+// the travel leads to the split and to the tiles, and a refused export says so. DF1639: a hole the
+// joint runs through is said in Design. Windows stay hidden (fixture).
 // DFYOM_SPLIT_SHOTS=<dir> writes the review captures.
 // Doc: docs/modes/split-parts.md#tabs-off-the-joints-df1640, #plan-export-and-run-per-piece
 import type { Page } from '@playwright/test'
@@ -163,4 +164,23 @@ test('past the travel: the ways to the split and the tiles, and the export’s r
   })
   await expect(refused.getByText(/do not fit this operation/)).toHaveCount(0)
   await shoot(page, 'df1638-export')
+})
+
+test('a hole across the joint is said in Design @design', async ({ dfyom }) => {
+  const page = await dfyom.app.firstWindow()
+  const { call, partId } = await shelf(page)
+  await call('design.pocket.add', {
+    partId,
+    name: 'Cable hole',
+    shape: { kind: 'circle', center: ['300', '205'], diameter: '60' },
+    depth: '17',
+  })
+  await call('design.split.set', split(partId))
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const card = inspector.getByText('Feature across the joint').first()
+  await expect(card).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await inspector.getByRole('button', { name: 'About Feature across the joint' }).first().click()
+  await expect(page.getByText(/The joint runs through Cable hole/).last()).toBeVisible()
+  await shoot(page, 'df1639-across')
 })

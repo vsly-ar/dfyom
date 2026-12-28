@@ -8,6 +8,7 @@
  */
 import type { Region2dPort } from '../../geometry/2d/port'
 import { keepable, trapCount } from '../../geometry/2d/traps'
+import { regionContains } from '../../geometry/2d/measure'
 import { regionArea } from '../../geometry/2d/model'
 import { isLoopChamfer, isWallChamfer, type DfmWarning } from '../../geometry/model'
 import type { Library } from '../../library/library'
@@ -297,6 +298,11 @@ function geometricDfm(
   })
   // ── featureNear ──────────────────────────────────────────────────────────────────────────
   const rs = removals(loaded, geometry, outline)
+  // DF1639: pockets and profiles a line runs through, each piece gets its share (one finding)
+  const across: { id: string; name: string }[] = []
+  const acrossX = new Set<number>()
+  const acrossY = new Set<number>()
+  const acrossLines = new Set<number>()
   for (const r of rs) {
     if (r.mode === 'all' || r.bounds === undefined) continue
     const b =
@@ -312,6 +318,19 @@ function geometricDfm(
     const nearY: number[] = []
     const nearZ: number[] = []
     const gap = (lo: number, hi: number, c: number) => (c <= lo ? lo - c : c >= hi ? c - hi : 0)
+    const kind = loaded.part.operations.find((op) => op.id === r.id)?.kind
+    if (r.mode === 'in' && (kind === 'pocket' || kind === 'profile')) {
+      const through = (lo: number, hi: number) => (c: number) => c > lo + EPS && c < hi - EPS
+      const xs = nums.xs.filter(through(b.min[0], b.max[0]))
+      const ys = nums.ys.filter(through(b.min[1], b.max[1]))
+      const inside = (p: readonly [number, number]) =>
+        r.region !== undefined && regionContains(r.region, r.dir === '+z' ? p : [p[0], W - p[1]])
+      const lines = shapePaths.filter((sp) => sp.pts.some(inside))
+      if (xs.length + ys.length + lines.length > 0) across.push({ id: r.id, name: r.name })
+      for (const x of xs) acrossX.add(x)
+      for (const y of ys) acrossY.add(y)
+      for (const l of lines) acrossLines.add(l.index)
+    }
     for (const x of nums.xs) {
       const d = gap(b.min[0], b.max[0], x)
       if (d > EPS && d < limit) {
@@ -362,6 +381,21 @@ function geometricDfm(
         ),
       )
   }
+  if (across.length > 0)
+    out.push(
+      splitFinding(
+        id,
+        'acrossJoint',
+        'info',
+        `The joint runs through ${across.map((a) => a.name).join(', ')}: each piece gets its share`,
+        {
+          operationIds: across.map((a) => a.id),
+          nearX: [...acrossX],
+          nearY: [...acrossY],
+          nearLines: [...acrossLines],
+        },
+      ),
+    )
   // ── thinJoint ────────────────────────────────────────────────────────────────────────────
   const fb = regionBounds(layout.footprint.region)
   let top = 0

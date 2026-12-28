@@ -586,6 +586,8 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
       return 'The part has no through outline profile, so the pieces are cut along the part’s edges. Add the outline first.'
     case 'cutsFeature':
       return `${op}: ${CUTS[String(p['reason'])] ?? 'a split cuts it.'}`
+    case 'acrossJoint':
+      return `The joint runs through ${list(((p['operationIds'] as string[] | undefined) ?? []).map((x) => name.item(x)))}: each piece gets its share, so its halves meet only as well as the joint does. Move the split to keep it whole.`
     case 'featureNear': {
       const at = [
         ...((p['nearX'] as number[] | undefined) ?? []).map((x) => `the line at X ${L(x)}`),
@@ -905,6 +907,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   noOutline: 'No through outline',
   cutsFeature: 'Split cuts a feature',
   featureNear: 'Feature near a split',
+  acrossJoint: 'Feature across the joint',
   'thinJoint.fingerWidth': 'Weak fingers',
   'thinJoint.keyNeck': 'Weak key',
   thinJoint: 'Thin glue face',
