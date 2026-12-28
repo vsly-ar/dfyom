@@ -197,6 +197,19 @@ describe('dfm messages', () => {
     ).toBe('1')
     expect(dfmMessages.suggestionSource(w({ parameter: 'shape' }), 'mm')).toBeUndefined()
     expect(dfmMessages.useValue('atLeast', '3.18 mm')).toBe('Use ≥ 3.18 mm')
+    // DF1616: "Use ≤ 0" said nothing
+    const tabs = {
+      code: 'dfm.tabsUnused',
+      severity: 'info',
+      operation: 'op',
+      parameter: 'tabs.count',
+      message: '',
+      params: {},
+      suggestion: { relation: 'atMost', value: 0 },
+    } as const
+    expect(dfmMessages.fixLabel(tabs, dfmMessages.suggestionSource(tabs, 'mm')!)).toBe('No tabs')
+    const one = { ...tabs, suggestion: { relation: 'atLeast', value: 1 } } as const
+    expect(dfmMessages.fixLabel(one, dfmMessages.suggestionSource(one, 'mm')!)).toBe('Use ≥ 1')
     expect(dfmMessages.tier(w({ severity: 'info' }))).toBe('soft')
     expect(lengthSource(25.4, 'inch')).toBe('1"')
   })

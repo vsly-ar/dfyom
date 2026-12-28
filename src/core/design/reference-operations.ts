@@ -116,6 +116,21 @@ export interface HoleGroupIn {
   }
 }
 
+/** DF1616: ", counterbore Ø 10 × 3 mm", ", countersink Ø 10, 90°", or nothing for a plain hole. */
+function mouthText({ mouth, top = 0 }: HoleGroupIn['size']): string {
+  if (mouth === undefined) return ''
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  const size =
+    mouth.type === 'countersink'
+      ? mouth.angle === undefined
+        ? ''
+        : `, ${r2(mouth.angle)}°`
+      : mouth.depth === undefined
+        ? ''
+        : ` × ${r2(mouth.depth - top)} mm`
+  return `, ${mouth.type} Ø ${r2(mouth.diameter)}${size}`
+}
+
 export interface RecognitionInput {
   /** The project's: a suggested length is a bare number only where that means mm. */
   readonly units: 'mm' | 'inch'
@@ -721,7 +736,7 @@ export async function recogniseOperations(
         : { clones: { rows: g.suggest.clones.rows.map((x) => ({ ...x })) } }),
     },
     holes: { at: g.holes, size: g.size },
-    note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
+    note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${mouthText(g.size)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
   })
   const addHoles = (g: HoleGroupIn, on: string | undefined) => {
     rowCuts.push({ row: operations.length, slabs: holeSlabs(g, T) })

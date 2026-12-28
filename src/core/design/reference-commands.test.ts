@@ -158,6 +158,28 @@ describe('design.reference.import', () => {
     expect(await placed({ orientation: '+y' })).toEqual([5, 40, 20])
   })
 
+  it('DF1616: the same file twice at one place is said, until one is moved or removed', async () => {
+    const { s } = await setup()
+    const codes = async () =>
+      (await list(s)).map((r) => (r.warnings as { code: string }[]).map((w) => w.code))
+    const first = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    expect(first.warnings).toEqual([])
+    const second = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    expect(second.warnings).toMatchObject([
+      { code: 'reference.duplicate', params: { other: first.referenceId } },
+    ])
+    expect(await codes()).toEqual([['reference.duplicate'], ['reference.duplicate']])
+    await s.run('design.reference.update', {
+      partId: s.partId,
+      referenceId: second.referenceId,
+      position: { x: '0', y: '0', z: '-5' },
+    })
+    expect(await codes()).toEqual([[], []])
+    // another model at the same place is no duplicate
+    const other = await importRef(s, { path: OPEN, sourceUnit: 'mm' })
+    expect(other.warnings.map((w) => w.code)).not.toContain('reference.duplicate')
+  })
+
   it('an explicit source unit and fit win; no unitGuessed warning then', async () => {
     const { s } = await setup()
     const r = await importRef(s, {

@@ -73,6 +73,24 @@ export function setupErrors(
   return setupFindings(warnings, plan, setupId).filter((w) => w.severity === 'error')
 }
 
+/** The findings about one of the setup's operations, the setup, or the plan as a whole. */
+function ofSetup(warnings: readonly PlanWarning[], plan: PlanDTO, setupId: string): PlanWarning[] {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  const ops = new Set(setup?.operations.map((o) => o.id) ?? [])
+  return warnings.filter((w) =>
+    w.planOperationId !== undefined
+      ? ops.has(w.planOperationId)
+      : w.params['setupId'] === undefined || w.params['setupId'] === setupId,
+  )
+}
+
+/** DF1616: the setup's notes; only counted beside the errors and warnings. */
+export const setupNotes = (
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  setupId: string,
+): PlanWarning[] => ofSetup(warnings, plan, setupId).filter((w) => w.severity === 'info')
+
 /**
  * The setup's errors and warnings, errors first: about one of its operations, about the setup
  * (`params.setupId`), or about the plan as a whole (neither).
@@ -82,15 +100,8 @@ export function setupFindings(
   plan: PlanDTO,
   setupId: string,
 ): PlanWarning[] {
-  const setup = plan.setups.find((s) => s.id === setupId)
-  const ops = new Set(setup?.operations.map((o) => o.id) ?? [])
-  return warnings
+  return ofSetup(warnings, plan, setupId)
     .filter((w) => w.severity !== 'info')
-    .filter((w) =>
-      w.planOperationId !== undefined
-        ? ops.has(w.planOperationId)
-        : w.params['setupId'] === undefined || w.params['setupId'] === setupId,
-    )
     .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
 }
 
@@ -175,14 +186,17 @@ export function PlanChecksRow({
   plan,
   setupId,
   findings,
+  notes: info = [],
 }: {
   plan: PlanDTO
   setupId: string
   findings: readonly PlanWarning[] | undefined
+  /** DF1616: named when there is nothing else, as Plan shows them ("None open" beside them). */
+  notes?: readonly PlanWarning[]
 }): React.JSX.Element {
   const show = useShowInPlan(plan.id)
   // DF803: the cards of the list below, not the findings
-  const { errors, warnings, notes } = planWarningCount(findings ?? [], plan)
+  const { errors, warnings, notes } = planWarningCount([...(findings ?? []), ...info], plan)
   const tone = errors > 0 ? 'error' : warnings > 0 ? 'warning' : 'info'
   return (
     <>
@@ -191,7 +205,7 @@ export function PlanChecksRow({
         <span className={styles['planChecks']}>
           {findings === undefined ? (
             <span className={styles['hint']}>{m.planChecksReading}</span>
-          ) : findings.length === 0 ? (
+          ) : errors + warnings + notes === 0 ? (
             m.planChecksNone
           ) : (
             <span data-tone={tone}>

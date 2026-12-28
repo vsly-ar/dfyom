@@ -65,6 +65,8 @@ describe('design.reference.find { kind: operations }', () => {
       ],
       sharpCount: 0,
     })
+    // DF1616: the row says the mouth too
+    expect(f.operations[1]!.note).toBe('2 × Ø 6, counterbore Ø 10 × 3 mm')
     expect(f.operations[2]!.shape).toMatchObject({
       bounds: [
         [25, 15],

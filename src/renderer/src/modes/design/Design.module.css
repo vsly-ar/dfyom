@@ -3189,3 +3189,8 @@
   margin: 0;
   padding-left: var(--space-4);
 }
+
+/* DF1616: another way in, at the start of a dialog's footer */
+.footerStart {
+  margin-right: auto;
+}

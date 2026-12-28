@@ -75,6 +75,7 @@ export function DesignNavigator({ part }: { part: DesignPart | undefined }): Rea
 /** Without a part: the way to the Stock dialog (it opened by itself for a new project). */
 function NoPart(): React.JSX.Element {
   const open = useUi((st) => st.setDesignDialog)
+  const requestImport = useUi((st) => st.requestImport)
   return (
     <>
       <PanelHeader title={m.navigator.operations} />
@@ -88,6 +89,11 @@ function NoPart(): React.JSX.Element {
             label: m.setup.setUpStock,
             icon: <Icon name="stock" />,
             onClick: () => open('stock'),
+          }}
+          other={{
+            label: importMessages.importShort,
+            icon: <Icon name="import" />,
+            onClick: () => requestImport({}),
           }}
         />
       </div>

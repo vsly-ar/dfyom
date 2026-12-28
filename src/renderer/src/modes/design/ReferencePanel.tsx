@@ -79,6 +79,7 @@ import {
   stockSizeOf,
   unitGuessOf,
 } from './reference-view'
+import { Doubt } from './Doubt'
 import { sizeStockToModel } from './size-stock'
 import {
   useCommand,
@@ -370,12 +371,21 @@ function ReferenceBody({
       .filter((e) => e.path === path)
       .map((e, i) => ({ id: `error-${i}`, severity: 'error', text: e.text }))
 
+  const live = liveWarnings(
+    ref,
+    stock,
+    references.map((r) => r.ref),
+  )
+  const twice = live.some((w) => w.code === 'reference.duplicate')
   const warnings = [
-    ...liveWarnings(ref, stock),
+    ...live.filter((w) => w.code !== 'reference.duplicate'),
     // the import's notes, except the unit guess (shown at the source unit) and the overhang at
     // import (the live one above is current; UX audit 3 H2: it showed twice)
     ...(notes ?? []).filter(
-      (w) => w.code !== 'reference.unitGuessed' && w.code !== 'reference.exceedsStock',
+      (w) =>
+        w.code !== 'reference.unitGuessed' &&
+        w.code !== 'reference.exceedsStock' &&
+        w.code !== 'reference.duplicate',
     ),
   ]
   const margin = box === undefined || stock === undefined ? undefined : placedMargin(box, stock)
@@ -437,6 +447,7 @@ function ReferenceBody({
       </div>
       {status}
       {failure}
+      {twice ? <Doubt doubt={m.twice} disabled={busy || fitting} onFix={onRemove} /> : null}
       <TipCheckbox
         tip={m.tips.seeThrough}
         label={m.panel.seeThrough}

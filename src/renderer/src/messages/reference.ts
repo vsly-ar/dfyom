@@ -25,6 +25,12 @@ export const referenceMessages = {
   replacing: 'Replacing…',
   replaceFailed: 'Replace failed',
   remove: 'Remove reference',
+  /** DF1616: under the file line, not at the panel's end: the two look like one. */
+  twice: {
+    name: 'Imported twice',
+    help: 'The same model lies at the same place already, so you see only one. Remove one of them, or move it.',
+    fix: 'Remove this one',
+  },
   hidden: 'hidden',
   triangles: (n: number) => `${count(n)} triangles`,
   /**
@@ -160,6 +166,7 @@ export const referenceMessages = {
       'reference.manyTriangles': 'Many triangles',
       'reference.featureBelowTool': 'Hole smaller than any tool',
       'reference.noFlatFace': 'No flat face',
+      'reference.duplicate': 'Imported twice',
     } satisfies Record<ReferenceWarning['code'], string>,
     warningTitle: 'Check',
     commandFailed: 'Change not applied',

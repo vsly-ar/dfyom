@@ -58,6 +58,7 @@ import {
   fitAreaPosition,
   fitScale,
   guessUnit,
+  duplicateReference,
   likelierUnit,
   lengthSource,
   placedBox,
@@ -68,6 +69,7 @@ import {
   unionBox,
   type FitArea,
   type Placement,
+  type PlacedReference,
   type ReferenceWarning,
   type StockSize,
   UNIT_MM,
@@ -525,6 +527,22 @@ interface NewReference {
  * Writes one reference record, fitted (`fit`, default centre + top), and returns its id, placed
  * fields and the warnings every import gives (`exceedsStock`).
  */
+const placedReference = (ref: ReferenceDTO, placed: Box): PlacedReference => ({
+  id: ref.id,
+  name: ref.name,
+  sha256: ref.asset.sha256,
+  placed,
+})
+
+/** The part's references that load, with their boxes (`duplicateReference`). */
+const placedOnPart = (doc: ProjectDoc, partId: string, where: string): PlacedReference[] =>
+  Object.values(doc.references)
+    .filter((r) => r.partId === partId)
+    .flatMap((r) => {
+      const p = placementOf(r, where)
+      return p.isErr() ? [] : [placedReference(r, placedBox(r.asset.bounds, p.unwrap()))]
+    })
+
 function addReference(
   draft: Draft<ProjectDoc>,
   partId: string,
@@ -584,7 +602,11 @@ function addReference(
   draft.references[id] = ref
   const fields = placedFields(ref, placement, l)
   const over = exceedsStock(id, fields.placed, stockSize(l))
-  return Ok({ id, fields, warnings: over === undefined ? [] : [over] })
+  const twin = duplicateReference(
+    placedReference(ref, fields.placed),
+    placedOnPart(draft as ProjectDoc, partId, where),
+  )
+  return Ok({ id, fields, warnings: [over, twin].filter((w) => w !== undefined) })
 }
 
 const referenceImport = defineCommand({
@@ -1524,12 +1546,15 @@ const referenceList = defineQuery({
     const loaded = loadPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
     const refs = Object.values(doc.references).filter((r) => r.partId === args.partId)
+    const all = placedOnPart(doc, args.partId, where)
     return collect(
       refs.map((ref) =>
         placementOf(ref, where).map((p) => {
           const { placed, facingDepth } = placedFields(ref, p, loaded.unwrap())
           const w = exceedsStock(ref.id, placed, stockSize(loaded.unwrap()))
-          return { ...ref, placed, facingDepth, warnings: w === undefined ? [] : [w] }
+          const twin = duplicateReference(placedReference(ref, placed), all)
+          const warnings = [w, twin].filter((x) => x !== undefined)
+          return { ...ref, placed, facingDepth, warnings }
         }),
       ),
     ).map((references) => ({ references }))

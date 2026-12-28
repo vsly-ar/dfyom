@@ -330,7 +330,7 @@ export function FeatureInspector({
     const value = dfmMessages.suggestionSource(w, part.units)
     if (field === undefined || value === undefined || !FIXABLE_FIELDS.has(field)) return undefined
     return {
-      label: dfmMessages.useValue(w.suggestion!.relation, value),
+      label: dfmMessages.fixLabel(w, value),
       onApply: () => void update({ [field]: value }),
     }
   }

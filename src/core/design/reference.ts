@@ -376,6 +376,8 @@ export const REFERENCE_WARNING_CODES = [
   'reference.featureBelowTool',
   // v0.6 IM7: "lay flat" found no flat face; the body is left as in the file
   'reference.noFlatFace',
+  // DF1616: the same mesh lies at the same place twice
+  'reference.duplicate',
 ] as const
 
 export const ReferenceWarningSchema = z.object({
@@ -414,6 +416,39 @@ export function exceedsStock(
     referenceId,
     params: { x: o.x, y: o.y, z: o.z },
   }
+}
+
+/** A reference on its part, for `duplicateReference`. */
+export interface PlacedReference {
+  readonly id: string
+  readonly name: string
+  readonly sha256: string
+  readonly placed: Box
+}
+
+/** `reference.duplicate` (DF1616): `ref` lies on another one of the same mesh, so one is hidden. */
+export function duplicateReference(
+  ref: PlacedReference,
+  others: readonly PlacedReference[],
+): ReferenceWarning | undefined {
+  const same = (a: Xyz, b: Xyz) =>
+    (['x', 'y', 'z'] as const).every((k) => Math.abs(a[k] - b[k]) <= EPS)
+  const twin = others.find(
+    (o) =>
+      o.id !== ref.id &&
+      o.sha256 === ref.sha256 &&
+      same(o.placed.min, ref.placed.min) &&
+      same(o.placed.max, ref.placed.max),
+  )
+  return twin === undefined
+    ? undefined
+    : {
+        code: 'reference.duplicate',
+        severity: 'warning',
+        message: `The same model lies at the same place already (${twin.name}); remove one or move it`,
+        referenceId: ref.id,
+        params: { other: twin.id },
+      }
 }
 
 // ── facing depth from the reference (DF4) ─────────────────────────────────────────────────

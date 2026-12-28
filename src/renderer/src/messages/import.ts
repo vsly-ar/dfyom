@@ -114,6 +114,8 @@ export const importMessages = {
   dropHint: 'Drawings become shapes, models a reference.',
   /** The empty operations list's button (File › Import… in the navigator). */
   importButton: 'Import drawing or model…',
+  /** DF1616: beside "Set up stock…" and in the Stock dialog's footer, where width is short. */
+  importShort: 'Import…',
   /** RL10: the empty list's label for the other ways in; `hint` is its (i). */
   hintShort: (shortcut: string) => `${shortcut} or drop a file`,
   hintAbout: 'About importing',

@@ -327,6 +327,20 @@ describe('File › Import… and drops (IM9)', () => {
     ])
   })
 
+  it('DF1616: the Stock dialog of a new project offers the import; the model dialog takes over', async () => {
+    const { bridge, d, user } = await renderWindow({ part: false })
+    const stock = await screen.findByRole('dialog', { name: 'Stock' })
+    bridge.setFileChoice({ import: BOX })
+    await expectNoAxeViolations()
+    await user.click(within(stock).getByRole('button', { name: 'Import…' }))
+    expect(await screen.findByText('20 × 10 × 5 mm · 12 triangles')).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Stock' })).toBeNull()
+    // cancelled: no part stays, the navigator names both ways in
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(Object.keys(d.doc.parts)).toEqual([]))
+    expect(await screen.findByRole('button', { name: 'Import…' })).toBeVisible()
+  })
+
   it('without a part a drawing opens the Stock dialog and goes on once the part is made', async () => {
     const { bridge, user } = await renderWindow({ part: false })
     const stock = screen.queryByRole('dialog', { name: 'Stock' })

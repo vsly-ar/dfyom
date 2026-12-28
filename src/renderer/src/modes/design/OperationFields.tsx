@@ -1490,7 +1490,7 @@ export function ParamField({
           ...(source !== undefined && w.suggestion && w.parameter === path && !readOnly
             ? {
                 fix: {
-                  label: dfmMessages.useValue(w.suggestion.relation, source),
+                  label: dfmMessages.fixLabel(w, source),
                   onApply: () => commit(ctx, path, source),
                 },
               }

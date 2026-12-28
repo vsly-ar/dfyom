@@ -347,6 +347,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'snapMessages.measure.summary': SR_SUMMARY,
   'referenceMessages.tools.belowFace': 'the “No floor yet” chip’s (i) and the button’s description',
   'referenceMessages.tools.viewportHoles': SR_SUMMARY,
+  'referenceMessages.twice.help': 'the “Imported twice” line’s (i)',
   'referenceMessages.compare.legendText': 'the compare legend’s accessible name (role img)',
   'referenceMessages.compare.viewport': SR_SUMMARY,
   'referenceMessages.viewport': SR_SUMMARY,

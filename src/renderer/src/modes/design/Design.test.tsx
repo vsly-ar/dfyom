@@ -251,6 +251,8 @@ describe('design mode', () => {
       w.getByRole('radio', { name: 'Centred' }),
       w.getByRole('button', { name: 'Open library' }),
       w.getByRole('button', { name: 'Save to library' }),
+      // DF1616
+      w.getByRole('button', { name: 'Import…' }),
       w.getByRole('button', { name: 'Cancel' }),
       w.getByRole('button', { name: 'Create part' }),
     ])

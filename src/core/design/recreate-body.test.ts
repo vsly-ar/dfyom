@@ -314,7 +314,7 @@ describe('holes no tool bores (DF1379)', () => {
     expect(await holes([flat6, drill('14')])).toEqual(['1 × Ø 14', '1 × Ø 5'])
     expect(await holes([flat6, { ...flat6, name: 'Flat 10', diameter: '10' }])).toEqual([
       '1 × Ø 14',
-      '1 × Ø 14.4',
+      '1 × Ø 14.4, counterbore Ø 30 × 2 mm',
       '1 × Ø 16',
       '1 × Ø 5',
     ])

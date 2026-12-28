@@ -15,6 +15,8 @@ export interface EmptyStateProps {
   /** One sentence: the title's (i) ("About Design a part first"), hidden text. */
   description: ReactNode
   action?: { label: string; icon: ReactNode; onClick: () => void }
+  /** Another way in, under the primary one. */
+  other?: { label: string; icon: ReactNode; onClick: () => void }
   /** Heading level of the title within the page outline. */
   headingLevel?: 2 | 3 | 4
   /** Layout only; appended to the wrapper's class. */
@@ -26,6 +28,7 @@ export function EmptyState({
   title,
   description,
   action,
+  other,
   headingLevel = 3,
   className,
 }: EmptyStateProps): React.JSX.Element {
@@ -42,6 +45,11 @@ export function EmptyState({
       {action ? (
         <Button variant="primary" icon={action.icon} onClick={action.onClick}>
           {action.label}
+        </Button>
+      ) : null}
+      {other ? (
+        <Button icon={other.icon} onClick={other.onClick}>
+          {other.label}
         </Button>
       ) : null}
     </div>

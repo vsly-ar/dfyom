@@ -985,6 +985,12 @@ export const dfmMessages = {
   /** Fix button: "Use ≥ 3.2 mm" ("Apply" names only project Apply, apply.md#keyboard). */
   useValue: (relation: 'atLeast' | 'atMost', source: string): string =>
     `Use ${relation === 'atLeast' ? '≥' : '≤'} ${source}`,
+  /** The fix button of `w` for its `suggestionSource`: tabs down to 0 are "No tabs" (DF1616). */
+  fixLabel(w: DfmWarning, source: string): string {
+    return w.parameter === 'tabs.count' && source === '0'
+      ? 'No tabs'
+      : dfmMessages.useValue(w.suggestion?.relation ?? 'atLeast', source)
+  },
   /** PFQ5 (stock and part PF5): `notCutFree`'s fix, an outside profile on the part's border. */
   addOutline: 'Add outline',
   /** Alpha UXD-05: `outlineMismatch`'s fix, the outline put on the part's border. */

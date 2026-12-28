@@ -132,7 +132,7 @@ export function warningView(
     ...(apply && source !== undefined && w.suggestion
       ? {
           fix: {
-            label: dfmMessages.useValue(w.suggestion.relation, source),
+            label: dfmMessages.fixLabel(w, source),
             onApply: () => apply(w, source),
           },
         }

@@ -1116,6 +1116,30 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF1616: Start run? counts the notes when there is nothing else', async () => {
+    const t = await renderRun()
+    const note = {
+      code: 'plan.someNote',
+      severity: 'info',
+      message: 'x',
+      params: { setupId: t.plan().setups[0]!.id },
+    }
+    t.bridge.handle('plan.warning.list', () => ({
+      ok: true,
+      value: { warnings: [note] },
+      revision: 1,
+    }))
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const row = screen
+      .getByRole('dialog', { name: 'Start run?' })
+      .querySelector('[data-plan-checks]')!
+    await waitFor(() => expect(row).toHaveTextContent('1 note'))
+    expect(row).not.toHaveTextContent('None open')
+  })
+
   // DF292: docs/modes/run.md#plan-checks-before-a-run-df292
   it('Start run? lists the setup’s open Plan checks; a subject opens Plan on it', async () => {
     const t = await renderRun({ spindleOver: true })
