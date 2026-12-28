@@ -194,6 +194,8 @@ Found 2026-12-28 by a trial run of an agent that used the window for the first t
 
 A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF56): where the feed limit holds, the speed is lowered to keep the slotting chip. Routers usually cut plywood at 16000 to 24000 rpm. A change alters programs, so check it against sources and the real cuts first. Sources and a recommendation (at least half the top speed, chip ≥ 0.04 mm): [research note](../../research/2026-12-28-sheet-goods-speed.md); not decided.
 
+**Decided 2026-12-28: no change yet.** The maker charts disagree (0.079 against 0.127 mm per tooth), stalling is a weak argument on a VFD spindle, and more speed costs tool life. A test cut decides: 6 mm two-flute, plywood, 2000 mm/min, at 7900, 12000 and 16000 rpm. If the faster cut is as clean, take the floor of half the top speed from the report.
+
 ### DF1598
 
 The drag in the viewport is not held off the workholding; the plan then shows the error.

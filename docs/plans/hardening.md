@@ -465,6 +465,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1596](backlog/app.md#df1596) · S3 · App · alpha 6 · Small obstacles in the window for a new user
 
+- [DF1600](backlog/app.md#df1600) · S3 · App · alpha 6 · The help of the minimum spindle speed does not say when it matters
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
