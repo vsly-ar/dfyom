@@ -90,6 +90,19 @@ export function plainJogArgs(request: JogRequest): JogArgs {
 }
 
 /**
+ * DF1634: a Z+ step that would end above the machine top (`machineTopZ`), or the work area's, goes
+ * up to it instead of being refused: up is the way out, and the step only gets shorter, along the
+ * same axis. As asked when `from` leaves no `MIN_JOG_MM` below the top (refused in words, as every
+ * other step past an end). Only where the caller knows that the travel binds (homed, a limit on).
+ */
+export function stepToTop(request: JogRequest, from: Vec3, top: number): JogRequest {
+  if (request.kind !== 'step' || request.axis !== 2 || request.mm <= 0) return request
+  if (from[2] + request.mm <= top) return request
+  const room = Math.floor((top - from[2]) * 1000 + 1e-6) / 1000
+  return room < MIN_JOG_MM ? request : { ...request, mm: room }
+}
+
+/**
  * The machine end of a plain jog from `from` (a hold: at the travel edge, or the work area's
  * bound, RV7), when known.
  */

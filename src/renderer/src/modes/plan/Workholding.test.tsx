@@ -450,6 +450,30 @@ describe('Workholding in the setup inspector', () => {
     expect(await icon('Glue')).toBe('glue')
   })
 
+  it('DF1634: a refused arrangement names operations without their ids', async () => {
+    const t = await renderInspector(async (s, planId) => {
+      const setupId = s.plan(planId).setups[0]!.id
+      await s.run('plan.workholding.set', { planId, setupId, items: [clamp] })
+    })
+    const id = t.s.plan(t.planId).setups[0]!.operations[0]!.id
+    t.bridge.handle('plan.workholding.set', () => ({
+      ok: false,
+      retryable: false,
+      error: {
+        code: 'plan.workholding',
+        message: `Drilling 1, Drilling 2 (${id}): drill diameter must equal the hole diameter`,
+        issues: [],
+        frames: [],
+      },
+    }))
+    await t.user.click(within(t.section()).getByRole('button', { name: 'Arrange automatically' }))
+    expect(
+      await within(t.section()).findByText(
+        'Drilling 1, Drilling 2: drill diameter must equal the hole diameter.',
+      ),
+    ).toBeVisible()
+  })
+
   it('arranges with a text-only button and says what it placed until the next edit (R4, R13, Q131)', async () => {
     const t = await renderInspector(async (s, planId) => {
       const setupId = s.plan(planId).setups[0]!.id

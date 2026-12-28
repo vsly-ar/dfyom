@@ -348,6 +348,11 @@ export function namedPlanMessages<
   })
 }
 
+/** `text` without the " (id)" after its operations' names: the app names them by label (DF1634). */
+export function withoutOperationIds(text: string, ids: readonly string[]): string {
+  return ids.reduce((t, id) => t.replaceAll(` (${id})`, ''), text)
+}
+
 /**
  * A plan message without the "Label (id): " or "Label (id)" head `namedPlanMessages` gave it
  * (the app shows findings at their operation, which names it already).

@@ -24,6 +24,7 @@ import {
   guardedMoves,
   MIN_JOG_MM,
   plainJogArgs,
+  stepToTop,
   type GuardSetup,
   type JogArgs,
   type JogRequest,
@@ -203,6 +204,22 @@ describe('guardedJog: the jog command', () => {
     // toward it and down: deeper, nothing sent
     expect(jog(step(1, 1))).toMatchObject({ kind: 'blocked', contact: { itemId: 'wh9' } })
     expect(jog(step(2, -1))).toMatchObject({ kind: 'blocked', contact: { itemId: 'wh9' } })
+  })
+})
+
+describe('stepToTop: a Z+ step near the top (DF1634)', () => {
+  it('is cut to the room left, never longer than asked, and only upwards on Z', () => {
+    expect(stepToTop(step(2, 50), [0, 0, -31.2], -1)).toEqual(step(2, 30.2))
+    expect(stepToTop(step(2, 30), [0, 0, -31.2], -1)).toEqual(step(2, 30))
+    // rounded down: the end is never above the top
+    expect(stepToTop(step(2, 50), [0, 0, -31.2004], -1)).toEqual(step(2, 30.2))
+    for (const r of [step(2, -50), step(0, 50), step(1, 50), hold(2, 1)])
+      expect(stepToTop(r, [0, 0, -31.2], -1)).toEqual(r)
+  })
+
+  it('at the top, or above it: as asked, for the host to refuse', () => {
+    expect(stepToTop(step(2, 10), [0, 0, -1], -1)).toEqual(step(2, 10))
+    expect(stepToTop(step(2, 10), [0, 0, -0.5], -1)).toEqual(step(2, 10))
   })
 })
 

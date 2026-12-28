@@ -64,6 +64,7 @@ import {
   guardedJog,
   plainJogArgs,
   plainJogEnd,
+  stepToTop,
   type JogArgs,
   type JogRequest,
 } from '../../../../core/run/guarded-jog'
@@ -1835,9 +1836,13 @@ export function createRunStore(
      * is armed (used up here), else through `guardedJog`; undefined when nothing is sent (the
      * notice says why). docs/modes/run-workholding.md#jogs
      */
-    const planJog = (request: JogRequest): PlannedJog | undefined => {
+    const planJog = (asked: JogRequest): PlannedJog | undefined => {
       const s = get()
       const status = s.status
+      // DF1634: up is the way out: a Z+ step past the top goes up to it. The host still checks it.
+      const env = status.envelope
+      const binds = status.homed && (env?.softLimits === true || env?.workArea !== undefined)
+      const request = binds ? stepToTop(asked, queued?.end ?? status.mpos, machineTopZ(env)) : asked
       const travel = status.envelope?.travel
       const workArea = status.envelope?.workArea
       // DF174: where the travel lies (a forced-origin build spans [0, travel] homing to −)

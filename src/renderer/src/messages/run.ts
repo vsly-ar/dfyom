@@ -4061,7 +4061,7 @@ export const runMessages = {
     goTo: {
       title: (what: string) => `${what}?`,
       description: (xy: string, z: string) =>
-        `The bit moves up to Z ${z} first, above the stock, then across to ${xy} (work coordinates).`,
+        `To ${xy}, above the stock at Z ${z} (work coordinates).`,
       up: (z: string) => `Up to Z ${z}`,
       across: (xy: string) => `Across to ${xy}`,
       down: (z: string) => `Down to Z ${z}`,
