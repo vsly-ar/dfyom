@@ -21,7 +21,7 @@ Ids point to the review of 2026-12-25: [use](alpha/use.md) (UXR, UXD, UXP, QL, U
 | DFYSM                                 | A separately installed stable copy with its own branch, frozen just before files break                                                                 |
 | Migrations                            | None until stage 4 is done; connected and proven in stage 6                                                                                            |
 
-Taken on the recommendation, open to objection: the start dialog always asks about operations marked as cut in Design (UXR2); Continue becomes "Z is already right" in the same dialog while Z is unset (UXR4); Z− moves from Shift to an ordinary key (UXR1); a new part's margin follows the outline slot (UXD-10); outlines may still be cloned (B6); a bare number from an agent is millimetres (G2); splitting a framed part is refused until stage 4 (SP1; built there); "Stop and start next" is removed (DF693); the selection follows between modes (QL4).
+Taken on the recommendation, open to objection: the start dialog always asks about operations marked as cut in Design (UXR2); Continue becomes "Z is already right" in the same dialog while Z is unset (UXR4); Z− moves from Shift to an ordinary key (UXR1); a new part's margin follows the outline slot (UXD-10); outlines may still be cloned (B6); a JSON number from an agent is millimetres, and refused where the project is in inches (G2, [rule](../architecture/llm-api.md#values-sent-back)); splitting a framed part is refused until stage 4 (SP1; built there); "Stop and start next" is removed (DF693); the selection follows between modes (QL4).
 
 ## Stage 0 · Groundwork
 

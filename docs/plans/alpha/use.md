@@ -580,6 +580,8 @@ A read gives `depth: 5`; sending it back fails, also in the documented recipe fo
 Direction: accept a number in the unit the output uses. Decide first what it means in an inch project.
 Code: `src/core/agent/primer.ts` (Quantities). Source: 13.
 
+**Built 2026-12-27** ([rule](../../architecture/llm-api.md#values-sent-back)): a returned quantity is accepted as it is, in design, plan and library. In an inch project a plain number for a length or feed is refused with both ways to write it.
+
 ### AI12 · A design without a reference cannot be proven, and one plan proof reports a false error
 
 sev 4 · gate: alpha · effort M · breaks no · tracked no · checked no

@@ -15,12 +15,20 @@ import type { z } from 'zod'
 import type { Issue } from '../../shared/errors/app-error'
 import { issueSummary } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../shared/result'
+import { MAX_SOURCE_LENGTH } from '../quantity/parse'
+import { isQuantityArg, startsWithMark } from '../quantity/reply'
 
 export function parseArgs<S extends z.ZodType>(
   schema: S,
   raw: unknown,
   where: string,
 ): AppResult<z.output<S>> {
+  // the mark of a returned quantity is made by the schema only (quantity/reply.ts): no text from
+  // outside may pass for one, in a quantity or in a name
+  const marked: Issue[] = []
+  markedTexts(raw, [], marked)
+  if (marked.length > 0)
+    return fail('input.malformed', `${where}: ${issueSummary(marked)}`, { issues: marked, where })
   const checked = schema.safeParse(raw)
   if (!checked.success) {
     const issues = explainIssues(schema, raw, checked.error.issues)
@@ -38,6 +46,19 @@ export function parseArgs<S extends z.ZodType>(
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function markedTexts(raw: unknown, path: (string | number)[], out: Issue[]): void {
+  if (typeof raw === 'string') {
+    if (startsWithMark(raw))
+      out.push({
+        path,
+        rule: 'controlCharacter',
+        message: 'must not start with the control character U+0002',
+      })
+  } else if (Array.isArray(raw)) raw.forEach((r, i) => markedTexts(r, [...path, i], out))
+  else if (isRecord(raw))
+    for (const [k, v] of Object.entries(raw)) markedTexts(v, [...path, k], out)
+}
 
 function unknownKeys(
   raw: unknown,
@@ -282,6 +303,13 @@ function explain(schema: z.ZodType, raw: unknown, i: ZodIssue): Issue[] {
       { valid: names },
     )
   }
+  // a quantity's forms are one thing to the caller, not a union to choose from
+  if (got !== undefined && schemas.some(takesQuantity))
+    return as(
+      typeof got === 'string'
+        ? `must be 1 to ${MAX_SOURCE_LENGTH} characters`
+        : `must be text with its unit, e.g. "5 mm", or a value as a read returned it (a number, or { source, value }), not ${shown(got)}`,
+    )
   switch (i.code) {
     case 'invalid_value':
       return options(i.values)
@@ -405,6 +433,13 @@ interface Def {
   readonly catchall?: z.ZodType
 }
 
+/** Is `s` a quantity arg, optional or nullable too? */
+function takesQuantity(s: z.ZodType): boolean {
+  if (isQuantityArg(s)) return true
+  const { innerType } = defOf(s)
+  return innerType !== undefined && takesQuantity(innerType)
+}
+
 const defOf = (s: z.ZodType): Def => (s as unknown as { _zod: { def: Def } })._zod.def
 
 /**
@@ -413,6 +448,8 @@ const defOf = (s: z.ZodType): Def => (s as unknown as { _zod: { def: Def } })._z
  */
 function basesOf(s: z.ZodType, raw: unknown, depth = 0): Def[] {
   if (depth > 20) return []
+  // a quantity is said as text; its other forms are what reads return
+  if (isQuantityArg(s)) return [{ type: 'string' }]
   const d = defOf(s)
   const inner = (x: z.ZodType | undefined) => (x === undefined ? [] : basesOf(x, raw, depth + 1))
   switch (d.type) {

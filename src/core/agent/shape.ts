@@ -192,9 +192,10 @@ export class ResultShaper {
             ),
           }
         : applied
-    const shaped: CommandOutcome = { value: compact(value), revision: outcome.revision }
+    const units = this.session.unitSystem?.() ?? 'mm'
+    const shaped: CommandOutcome = { value: compact(value, units), revision: outcome.revision }
     if (shapedApplied !== undefined)
-      (shaped as { applied?: unknown }).applied = compact(shapedApplied)
+      (shaped as { applied?: unknown }).applied = compact(shapedApplied, units)
     return { ...call, result: Ok(shaped) }
   }
 
@@ -1265,19 +1266,22 @@ const rational = (r: unknown): number | undefined =>
 /**
  * A quantity DTO as an agent needs it: the plain number (canonical unit: mm, deg, mm/min, rpm,
  * W) when its source is that literal, else `{ source, value }` (+ `tolerance: { upper, lower }`).
+ * What it returns is accepted as an arg of the same field (core/quantity/reply.ts).
  */
-function compactQuantity(q: Obj): unknown {
+function compactQuantity(q: Obj, inch: boolean): unknown {
   const value = rational(q['exact'])!
   const source = String(q['source'])
   const tol = q['tolerance']
-  if (!isObj(tol)) {
+  // in an inch project a bare 6 could be mm or in: those say their source (#values-sent-back)
+  const ambiguous = inch && (q['kind'] === 'length' || q['kind'] === 'feedRate')
+  if (!isObj(tol) && !ambiguous) {
     let s = source.trim()
     for (const sp of CANONICAL[q['kind'] as string] ?? [])
       if (s.toLowerCase().endsWith(sp)) {
         s = s.slice(0, s.length - sp.length).trim()
         break
       }
-    if (DECIMAL.test(s) && Number(s) === value) return round(value)
+    if (DECIMAL.test(s) && Number(s) === value && round(value) === value) return value
   }
   return {
     source,
@@ -1307,15 +1311,16 @@ function isQuantity(v: Obj): boolean {
 /**
  * Quantities compacted, floats rounded and string `stack` keys dropped (an error kept as data
  * inside a result; llm-api.md#a1-compact-results), recursively (a copy; the input is not changed).
+ * `units`: the bound project's.
  */
-export function compact(v: unknown): unknown {
+export function compact(v: unknown, units: UnitSystem = 'mm'): unknown {
   if (typeof v === 'number') return round(v)
-  if (Array.isArray(v)) return v.map(compact)
+  if (Array.isArray(v)) return v.map((x) => compact(x, units))
   if (!isObj(v)) return v
-  if (isQuantity(v)) return compactQuantity(v)
+  if (isQuantity(v)) return compactQuantity(v, units === 'inch')
   const out: Obj = {}
   for (const [k, x] of Object.entries(v))
-    if (k !== 'stack' || typeof x !== 'string') out[k] = compact(x)
+    if (k !== 'stack' || typeof x !== 'string') out[k] = compact(x, units)
   return out
 }
 

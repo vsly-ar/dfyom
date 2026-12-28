@@ -9,9 +9,10 @@
 import { z } from 'zod'
 import { collect, Ok, type AppResult } from '../../shared/result'
 import type { UnitSystem } from '../project/document'
-import { MAX_SOURCE_LENGTH, parseLiteral } from '../quantity/parse'
+import { parseLiteral } from '../quantity/parse'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { Quantity } from '../quantity/quantity'
+import { QuantityArg } from '../quantity/reply'
 import type { QuantityKind, UnitId } from '../quantity/units'
 
 /** Bare-number unit of a library field for this unit system (forms and command input). */
@@ -67,7 +68,7 @@ export function valuesInputSchema(s: z.ZodType): z.ZodType {
       ),
       s,
     )
-  if (quantityKindOf(s) !== undefined) return described(z.string().min(1).max(MAX_SOURCE_LENGTH), s)
+  if (quantityKindOf(s) !== undefined) return described(QuantityArg, s)
   if (s instanceof z.ZodObject) {
     const shape = s.shape as Record<string, z.ZodType>
     const mapped = Object.fromEntries(

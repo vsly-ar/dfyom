@@ -281,10 +281,12 @@ import {
   SetupAlignmentSchema,
   SetupZeroArgSchema,
 } from './alignment-commands'
+import { MAX_SOURCE_LENGTH } from '../quantity/parse'
+import { QuantityArg } from '../quantity/reply'
 
 // ── helpers ───────────────────────────────────────────────────────────────────────────────
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 const PlanArg = { planId: PlanIdSchema }
 const Empty = z.object({})
 const nowIso = (ctx: CommandContext) => new Date(ctx.clock.now()).toISOString()
@@ -1412,7 +1414,11 @@ const setupUpdate = defineCommand({
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
     moduleOff: z.boolean().optional().describe('Laser module off while milling'),
-    zeroTool: Src.nullable()
+    zeroTool: z
+      .string()
+      .min(1)
+      .max(MAX_SOURCE_LENGTH)
+      .nullable()
       .optional()
       .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
     zeroStickout: Src.nullable().optional().describe('null = recommended'),

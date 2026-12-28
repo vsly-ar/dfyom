@@ -47,8 +47,9 @@ import {
 } from './plan.dto'
 import { syncPasses } from './passes/persisted'
 import { setupDirection, setupRotation, unknownSetup } from './setups'
+import { QuantityArg } from '../quantity/reply'
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 
 /**
  * Setups after a move, split or merge (`writeSetups`): an aid stays in a setup of its frame (same

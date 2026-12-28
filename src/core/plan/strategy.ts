@@ -42,6 +42,7 @@ import { LASER_PASSES_MAX } from '../library/laser.dto'
 import type { Stock } from '../library/stock'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { UnitSystem } from '../project/document'
+import { MAX_SOURCE_LENGTH } from '../quantity/parse'
 import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { helixPlunges } from '../toolpath/drilling'
@@ -76,6 +77,7 @@ import {
   type FloorPattern,
   type StrategyDTO,
 } from './plan.dto'
+import { QuantityArg, replyText } from '../quantity/reply'
 
 export type StrategyKey = keyof StrategyDTO
 
@@ -307,7 +309,7 @@ const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number
 /** Strategy parameters entered as a feed rate. */
 const FEED_KEYS: ReadonlySet<StrategyKey> = new Set(['speed'])
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
 
 /** `strategy` arg of `plan.operation.update`: values as entered; `null` clears (default). */
@@ -405,7 +407,13 @@ export const StrategyArgSchema = z
     margin: clear(Src).describe(
       'Slope: the tool stops this far short of the marginSides; default 0',
     ),
-    marginSides: clear(Src).describe(
+    marginSides: clear(
+      // a read returns the list
+      z.union([
+        z.string().max(MAX_SOURCE_LENGTH),
+        z.array(z.enum(MARGIN_SIDES)).transform((l) => l.join(',')),
+      ]),
+    ).describe(
       'Slope: sides of the region the margin applies to, comma-separated uMin, uMax, vMin, vMax (face frame: left, right, front, back); default none',
     ),
     seed: clear(Src).describe(
@@ -435,7 +443,9 @@ export const StrategyArgSchema = z
     ramp: clear(Src).describe(
       'Fluting: ramp in/out length at each flute end; default 3 × flute width',
     ),
-    laserPreset: clear(Src).describe("Laser: preset name of the machine's laser"),
+    laserPreset: clear(z.string().min(1).max(MAX_SOURCE_LENGTH)).describe(
+      "Laser: preset name of the machine's laser",
+    ),
     power: clear(Src).describe('Laser: % of full power; default the preset'),
     speed: clear(Src).describe('Laser: feed rate; default the preset'),
     passes: clear(Src).describe('Laser: runs over the work; default the preset, else 1'),
@@ -467,8 +477,12 @@ export function applyStrategyArgs(
   const issues: Issue[] = []
   const next: Record<string, unknown> = { ...current }
   const parsed: AppResult<unknown>[] = []
-  for (const [key, value] of Object.entries(args) as [StrategyKey, unknown][]) {
-    if (value === undefined) continue
+  for (const [key, given] of Object.entries(args) as [StrategyKey, unknown][]) {
+    if (given === undefined) continue
+    // only lengths, angles and feeds are quantities: the others keep a returned number as it is
+    const quantity =
+      ANGLE_KEYS.has(key) || FEED_KEYS.has(key) || (LENGTH_KEYS as readonly string[]).includes(key)
+    const value = typeof given === 'string' && !quantity ? replyText(given) : given
     if (!allowed.includes(key)) {
       issues.push({
         path: ['strategy', key],
@@ -505,11 +519,7 @@ export function applyStrategyArgs(
           params: { min, max },
         })
       else next[key] = n
-    } else if (
-      ANGLE_KEYS.has(key) ||
-      FEED_KEYS.has(key) ||
-      (LENGTH_KEYS as readonly string[]).includes(key)
-    ) {
+    } else if (quantity) {
       const context: ParseContext = FEED_KEYS.has(key)
         ? { kind: 'feedRate', defaultUnit: units === 'mm' ? 'mm/min' : 'in/min' }
         : fieldContext(ANGLE_KEYS.has(key) ? 'angle' : 'length', units)

@@ -173,6 +173,7 @@ import { Machine } from '../library/machine'
 import type { Library } from '../library/library'
 import { slotWidthByTime } from './slot-time'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted, type RoundPrev } from './round'
+import { QuantityArg } from '../quantity/reply'
 
 /** The largest placement scale (as the record schema's, part.dto.ts). */
 const SCALE_MAX = 1000
@@ -180,7 +181,7 @@ const SCALE_MAX = 1000
 // ── arg schemas ───────────────────────────────────────────────────────────────────────────
 
 /** A quantity as entered: literal or formula (the primer explains both once, size budget). */
-export const Src = z.string().min(1).max(256)
+export const Src = QuantityArg
 // PointArg, RotationArg, ShapeArg, AnchorArg, ToleranceArg and StockFaceArg have no description:
 // the primer's operation-args line says it once (llm-api.md#schemas, tools/list budget).
 export const PointArg = z.tuple([Src, Src])

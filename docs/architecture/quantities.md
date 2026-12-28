@@ -181,6 +181,8 @@ export const QuantityDtoSchema = z.object({
 
 Load: `parseWith(QuantityDtoSchema, …)` → `Quantity.fromDTO()`, which checks the invariants (denominator ≠ 0, tolerance rules) and normalizes the rationals. It does **not** re-parse `source`.
 
+Command args take a quantity as text, or as a read returned it ([llm-api.md § Values sent back](llm-api.md#values-sent-back)).
+
 ## Error codes
 
 Added to [`codes.ts`](../../src/shared/errors/codes.ts) with the implementing task ([registry rules](../conventions/error-handling/app-error.md#error-code-registry)). All `warn`, not retryable; `issues` carry `rule` and `params` (`{ offset, expected }`) so the input field can mark the position.

@@ -34,6 +34,7 @@ import {
 import { PartIdSchema } from '../design/part.dto'
 import { unknownSetup } from './setups'
 import { checkAllowed } from './status'
+import { QuantityArg } from '../quantity/reply'
 
 const Xy = z.tuple([z.number(), z.number()])
 
@@ -138,7 +139,7 @@ export function loaded(
   return loadPlanDTO(dto.unwrap(), draft.unitSystem, where)
 }
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 
 /**
  * `plan.setup.update`'s `zero` arg: lengths as entered (project units), stored in mm

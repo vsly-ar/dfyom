@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { ctx, Ok, tryCatch, type AppResult } from '../../shared/result'
 import type { AnyCommand, AnyQueryDef } from './define'
 import type { Registry } from './registry'
+import { isQuantityArg } from '../quantity/reply'
 
 export interface ToolDescriptor {
   readonly name: string
@@ -20,6 +21,41 @@ export interface ToolDescriptor {
 }
 
 type JsonSchema = Record<string, unknown>
+
+/** `format` of a quantity arg in the full input schema; the typed API names it `QuantityInput`. */
+export const QUANTITY_FORMAT = 'quantity'
+
+/**
+ * JSON Schema of a Zod schema. A quantity arg (text, or a value as a read returns it) is one
+ * scalar node, not the union of its forms (llm-api.md#values-sent-back).
+ */
+export function jsonSchemaOf(schema: z.ZodType, io: 'input' | 'output'): JsonSchema {
+  return z.toJSONSchema(schema, {
+    io,
+    override: ({ zodSchema, jsonSchema }) => {
+      if (!isQuantityArg(zodSchema)) return
+      const { description } = jsonSchema
+      for (const k of Object.keys(jsonSchema)) delete (jsonSchema as JsonSchema)[k]
+      Object.assign(jsonSchema, {
+        type: ['string', 'number', 'object'],
+        format: QUANTITY_FORMAT,
+        ...(description === undefined ? {} : { description }),
+      })
+    },
+  }) as JsonSchema
+}
+
+/** `tools/list` shows a quantity arg as text: what an agent writes (the primer says the rest). */
+function withQuantitiesAsText(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withQuantitiesAsText)
+  if (typeof node !== 'object' || node === null) return node
+  const o = node as JsonSchema
+  if (o['format'] === QUANTITY_FORMAT) {
+    const { format: _f, ...rest } = o
+    return { ...rest, type: 'string' }
+  }
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, withQuantitiesAsText(v)]))
+}
 
 /**
  * A `listedArgs` sketch of an arg another tool lists in full: an object, or an array of objects,
@@ -38,7 +74,7 @@ function withListedArgs(full: JsonSchema, def: AnyCommand | AnyQueryDef): JsonSc
   const props = { ...(full['properties'] as Record<string, unknown>) }
   for (const [k, sketch] of Object.entries(listed)) {
     if (!(k in props)) throw new Error(`listedArgs.${k} of ${def.name} is not an arg`)
-    const { $schema: _s, ...schema } = z.toJSONSchema(sketch, { io: 'input' }) as JsonSchema
+    const { $schema: _s, ...schema } = jsonSchemaOf(sketch, 'input')
     props[k] = schema
   }
   return { ...full, properties: props }
@@ -48,13 +84,13 @@ function withListedArgs(full: JsonSchema, def: AnyCommand | AnyQueryDef): JsonSc
 export function toolDescriptor(def: AnyCommand | AnyQueryDef): AppResult<ToolDescriptor> {
   return tryCatch(
     () => {
-      const inputSchema = z.toJSONSchema(def.args, { io: 'input' }) as JsonSchema
+      const inputSchema = jsonSchemaOf(def.args, 'input')
       return {
         name: def.name,
         description: def.summary,
         inputSchema,
-        listedInputSchema: withListedArgs(inputSchema, def),
-        outputSchema: z.toJSONSchema(def.result, { io: 'output' }) as JsonSchema,
+        listedInputSchema: withQuantitiesAsText(withListedArgs(inputSchema, def)) as JsonSchema,
+        outputSchema: jsonSchemaOf(def.result, 'output'),
       }
     },
     'internal.unexpected',

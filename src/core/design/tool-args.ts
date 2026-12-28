@@ -16,9 +16,10 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { fieldContext } from './operation'
 import { checkGeneralizedTool, type DesignTool } from './tool'
+import { QuantityArg } from '../quantity/reply'
 
 // a quantity string as every other quantity arg (max 256 is not listed: llm-api.md § A8)
-const Len = z.string().min(1).max(256)
+const Len = QuantityArg
 
 export const ToolArg = z.discriminatedUnion('kind', [
   z.object({

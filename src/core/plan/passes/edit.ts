@@ -36,10 +36,12 @@ import {
 } from './persisted'
 import type { PlanDTO } from '../plan.dto'
 import { joinTarget, orderIssue, splitsMore } from './share'
+import { QuantityArg } from '../../quantity/reply'
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 const Values = z
-  .record(z.string(), Src.nullable())
+  // `marginSides` comes back from a read as a list
+  .record(z.string(), z.union([Src, z.array(z.string()).transform((l) => l.join(','))]).nullable())
   .describe('Per pass type keys (plan_pass_types); null resets to default')
 
 /** The feeds inputs of a cutting pass, as `plan.operation.update` took them before PW4. */

@@ -12,6 +12,7 @@ import { functionSearch, SEARCH_TYPES_BUDGET_CHARS, type SearchHits } from './ap
 import { nearestFunctions, unknownName } from './nearest'
 import { guideTopicsFor } from './primer'
 import type { AgentTool, JsonObject } from './tools'
+import { QUANTITY_FORMAT } from '../commands/json-schema'
 
 export type ApiDetail = 'names' | 'summaries' | 'types'
 
@@ -148,6 +149,7 @@ export function schemaToTs(node: unknown, e: Emit, indent = ''): string {
     return ref.startsWith('#/$defs/') ? `${e.defPrefix}${name}` : 'unknown'
   }
   if (e.compactQuantities && isQuantitySchema(node)) return 'Quantity'
+  if (node['format'] === QUANTITY_FORMAT) return 'QuantityInput'
   if ('const' in node) return literal(node['const'])
   if (Array.isArray(node['enum'])) return (node['enum'] as unknown[]).map(literal).join(' | ')
   for (const k of ['oneOf', 'anyOf'] as const) {
@@ -296,6 +298,9 @@ const PREAMBLE = `// The dfyom API of code mode (generated; docs/architecture/ll
 
 /** A quantity in a result: the number (mm, deg, mm/min, rpm, W) when entered as one, else its source and value. */
 type Quantity = number | { source: string; value: number; tolerance?: { upper: number; lower: number } }
+
+/** A quantity in an arg: text with its unit ("6 mm", "1/4\\"", "30°") or a formula; also a Quantity as a result gave it. A length or feed of an inch project is never a bare number. */
+type QuantityInput = string | Quantity
 
 /** A summarized read: a summary unless called with detail: "full" (then the full record). */
 type Summarized<Full> = Full | Record<string, unknown>

@@ -6,6 +6,7 @@
  */
 import { freeze } from 'immer'
 import { summarizeArgs } from '../../shared/boundary'
+import { plainArgs } from '../quantity/reply'
 import type { AppError, AppErrorData } from '../../shared/errors/app-error'
 import { parseArgs } from './args'
 import {
@@ -901,7 +902,7 @@ class ProjectDispatcher implements Dispatcher {
     const event = this.emit(source, {
       type: 'command',
       name: def.name,
-      args: summarizeArgs(args),
+      args: summarizeArgs(plainArgs(args)),
       outcome: toWire(Ok(value)),
       patches: ran.patches,
       ...(gesture === undefined ? {} : { gesture }),
@@ -909,7 +910,7 @@ class ProjectDispatcher implements Dispatcher {
     const entry: HistoryEntry = {
       seq: event.seq,
       command: def.name,
-      args,
+      args: plainArgs(args),
       source,
       title,
       patches: ran.patches,
@@ -1139,7 +1140,7 @@ class ProjectDispatcher implements Dispatcher {
     this.emit(source, {
       type: 'command',
       name,
-      args: summarizeArgs(args),
+      args: summarizeArgs(plainArgs(args)),
       outcome: toDataWire(result.map((o) => o.value)),
     })
     return result

@@ -12,6 +12,7 @@ import { NAME_MAX, quantityDto } from '../library/item'
 import { ImportSourceSchema, type ImportSource } from './import-source.dto'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { TEXT_ALIGNS, TEXT_MAX, TextFontSchema, type TextFont, type TextLayout } from '../text/font'
+import { QuantityArg } from '../quantity/reply'
 
 /** `shape1`, `shape2`, …: immutable (design.md § Implementation). */
 export const SHAPE_ID_PATTERN = /^shape[1-9][0-9]{0,5}$/
@@ -632,7 +633,7 @@ export interface ShapeDTO {
  * Quantity as entered, as for operation parameters (commands.ts `Src`); formulas over stock faces
  * only (the primer says so once, llm-api.md#schemas).
  */
-export const ShapeSrcSchema = z.string().min(1).max(256)
+export const ShapeSrcSchema = QuantityArg
 
 /** An item as command args: quantities as entered, defaults may be left out. */
 export const ShapeItemArgSchema = itemSchema(() => ShapeSrcSchema, 'args').describe(

@@ -14,6 +14,7 @@ import {
   len,
   libraryInput,
   machineValues,
+  rpm,
   stockValues,
 } from './library.fixture'
 import { createMemoryLibraryStorage } from './memory-storage'
@@ -207,9 +208,10 @@ describe('library commands', () => {
       'quantity.unit',
     )
     expect(unit.issues.map((i) => i.path.join('.'))).toEqual(['values.presets.0.feedRate'])
+    // a stored quantity of another kind (values-sent-back.test.ts has those that fit)
     expectErrCode(
-      await d.dispatch('library.tool.add', { values: { ...values, diameter: len('6') } }, agent),
-      'input.malformed',
+      await d.dispatch('library.tool.add', { values: { ...values, diameter: rpm('6') } }, agent),
+      'quantity.unit',
     )
     expect(expectOk(await storage.list('tool'))).toEqual([])
   })

@@ -9,6 +9,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import { parseLiteral, type ParseContext } from '../quantity/parse'
 import { Quantity } from '../quantity/quantity'
+import { fromReply, isReply } from '../quantity/reply'
 import { Tolerance } from '../quantity/tolerance'
 import { referencesIn } from './ast'
 import { evaluate, type ReferenceResolver } from './evaluate'
@@ -24,6 +25,8 @@ export function quantityFromSource(
   context: ParseContext,
   resolver: ReferenceResolver,
 ): AppResult<Quantity> {
+  if (isReply(source))
+    return fromReply(source, context, (s, c) => quantityFromSource(s, c, resolver))
   const literal = parseLiteral(source, context)
   if (literal.isOk()) return Quantity.parse(source, context)
   const expr = parseExpression(source, context)

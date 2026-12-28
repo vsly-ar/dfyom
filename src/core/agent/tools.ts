@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import type { AnyCommand, AnyQueryDef } from '../commands/define'
-import { toolDescriptor, type ToolDescriptor } from '../commands/json-schema'
+import { QUANTITY_FORMAT, toolDescriptor, type ToolDescriptor } from '../commands/json-schema'
 import type { Registry } from '../commands/registry'
 import { OPERATION_ID_PATTERN, RECORD_ID_PATTERN } from '../design/part.dto'
 import { OPERATION_OR_PASS_PATTERN } from '../plan/plan.dto'
@@ -819,6 +819,8 @@ export function compactSchema(schema: JsonObject): JsonObject {
     return `#/$defs/${def.name}`
   }
   const rewrite = (node: JsonObject): JsonObject => {
+    // named by itself in the typed API (`QuantityInput`)
+    if (node['format'] === QUANTITY_FORMAT) return node
     const full = JSON.stringify(node)
     if (sharingPays(full.length, counts.get(`=${full}`) ?? 0))
       return { $ref: share(`~${full}`, node) }

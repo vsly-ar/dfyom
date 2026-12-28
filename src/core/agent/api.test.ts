@@ -53,12 +53,12 @@ describe('generated API', () => {
     expect(api.byName('plan.toolpath.get')!.types).toMatch(/from\?: number[\s\S]*count\?: number/)
   })
 
-  it('types quantities in results as Quantity (compact results), never in args', () => {
+  it('types quantities in results as Quantity (compact results), in args as QuantityInput', () => {
     const plan = api.byName('design.part.get')!.types
     expect(plan).toContain('Quantity')
-    expect(
-      api.byName('design.pocket.add')!.types.split('type DesignPocketAddResult')[0],
-    ).not.toContain('Quantity')
+    const args = api.byName('design.pocket.add')!.types.split('type DesignPocketAddResult')[0]!
+    expect(args).toContain('depth: QuantityInput')
+    expect(args).not.toMatch(/\bQuantity\b/)
   })
 
   it('pascal names are unique and schemas convert by keyword', () => {

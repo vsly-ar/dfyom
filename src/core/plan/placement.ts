@@ -25,6 +25,7 @@ import { cutExtent, placementZero, tileWindow } from './tiling'
 import { bedPatternMm, bedPitch } from '../library/bed'
 import { wholePitchPlacement } from './placement-pick'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
+import { QuantityArg } from '../quantity/reply'
 
 export const PLACEMENT_AXES = ['x', 'y'] as const
 export type PlacementAxis = (typeof PLACEMENT_AXES)[number]
@@ -528,7 +529,7 @@ export function toolpathSpanFindings(
   return out
 }
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 
 /**
  * `plan.setup.update`'s `placement` arg: lengths as entered (project units), stored in mm;

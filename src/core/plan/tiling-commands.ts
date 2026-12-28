@@ -25,9 +25,10 @@ import {
 } from './tiling'
 import { clearOfCuts } from './pin-holes'
 import { TILE_AIDS, TILE_AXES, TILING, type TileAxis } from './tiling.dto'
+import { QuantityArg } from '../quantity/reply'
 
 // as every quantity arg: max 256 (≥ 120 is not listed, llm-api.md § size budget)
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 
 /** The `tiling` arg (≈ 0.4 K of tools/list, docs/modes/tiling.md#agent-api). */
 export const TilingArgSchema = z

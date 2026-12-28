@@ -12,6 +12,7 @@ import { MAX_SOURCE_LENGTH, parseLiteral, type ParseContext } from './parse'
 import type { QuantityDTO } from './quantity.dto'
 import { Rational } from './rational'
 import { Tolerance } from './tolerance'
+import { fromReply, isReply } from './reply'
 import { UNITS, type QuantityKind, type UnitId } from './units'
 
 export type { ParseContext } from './parse'
@@ -74,6 +75,7 @@ export class Quantity {
    * Errors: `quantity.syntax`, `quantity.unit`, `model.invariant` (tolerance rules, default unit).
    */
   static parse(source: string, context: ParseContext): AppResult<Quantity> {
+    if (isReply(source)) return fromReply(source, context, (s, c) => Quantity.parse(s, c))
     const parsed = parseLiteral(source, context)
     if (parsed.isErr()) return parsed.mapErr(ctx('Quantity.parse', { kind: context.kind }))
     const { exact, tolerance } = parsed.unwrap()

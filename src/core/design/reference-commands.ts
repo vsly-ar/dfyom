@@ -161,10 +161,11 @@ import { profileOutlines, shapeOutline } from '../geometry/outline'
 import { PLANE_HINGES } from '../geometry/plane'
 import { flattenRegion } from '../geometry/prism'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
+import { QuantityArg } from '../quantity/reply'
 
 // ── args ──────────────────────────────────────────────────────────────────────────────────
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 const Xyz = z.object({ x: Src.optional(), y: Src.optional(), z: Src.optional() })
 const ReferenceIdSchema = z.string()
 const RefArg = { partId: PartIdSchema, referenceId: ReferenceIdSchema }

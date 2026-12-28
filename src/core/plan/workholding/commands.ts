@@ -73,8 +73,9 @@ import {
   placeDevice,
   pruneWorkholdingCopies,
 } from './devices'
+import { QuantityArg } from '../../quantity/reply'
 
-const Src = z.string().min(1).max(256)
+const Src = QuantityArg
 
 /** One item as the command takes it: the kind and its parameters (others are refused). */
 export const WorkholdingItemArgSchema = z.object({
