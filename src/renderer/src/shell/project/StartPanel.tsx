@@ -3,7 +3,8 @@
 // (DF114: click opens, a file that is gone is greyed with "Remove from list"), the projects with
 // unsaved changes from an earlier session (restore or discard, persistence.md#crash-recovery; asked
 // again while the panel is open, QL1), and
-// "Go to Run": the machine needs no project (DF80, docs/modes/run.md#run-without-a-project-df80).
+// "Go to Run": the machine needs no project (DF80, docs/modes/run.md#run-without-a-project-df80);
+// below it the Library window's Machines and Tools, which a new user fills first (DF1596).
 // DF229 HL7: the explanations are help tips behind (i)s with More ›; names and paths that do not
 // fit reveal themselves in the shared Tooltip (TruncatedText), never a native title.
 // Doc: docs/conventions/ui.md#project-files
@@ -34,7 +35,7 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
 export function StartPanel(): React.JSX.Element {
   const shell = useShell()
-  const { files } = shell
+  const { files, bridge } = shell
   const recoverable = useStore(files, (s) => s.recoverable)
   const recent = useStore(files, (s) => s.recent)
   const recentAt = useStore(files, (s) => s.recentAt)
@@ -140,6 +141,28 @@ export function StartPanel(): React.JSX.Element {
         <Button size="sm" icon={<Icon name="arrow-right" />} onClick={() => setMode('run')}>
           {m.start.machineAction}
         </Button>
+      </section>
+      <section className={styles['machine']} aria-labelledby="start-library">
+        <h3 id="start-library" className={styles['subtitle']}>
+          {m.start.libraryTitle}
+          <HeadingInfo label={m.start.libraryTitle} tip={m.start.tips.library} />
+        </h3>
+        <div className={styles['libraryActions']}>
+          <Button
+            size="sm"
+            icon={<Icon name="machine" />}
+            onClick={() => void bridge.library.open({ kind: 'machine' })}
+          >
+            {m.start.machines}
+          </Button>
+          <Button
+            size="sm"
+            icon={<Icon name="flat-end-mill" />}
+            onClick={() => void bridge.library.open({ kind: 'tool' })}
+          >
+            {m.start.tools}
+          </Button>
+        </div>
       </section>
       {discard !== undefined ? (
         <ConfirmDialog

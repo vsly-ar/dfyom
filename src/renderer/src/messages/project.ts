@@ -48,6 +48,11 @@ export const projectMessages = {
         why: 'Run mode needs a plan only to cut one.',
         more: { article: 'run-mode' },
       },
+      library: {
+        what: 'Your machines and tools, shared by all projects.',
+        why: 'A plan needs a machine and takes its tools from here.',
+        more: { article: 'library-machine' },
+      },
     } satisfies Record<string, HelpTip>,
     new: 'New project',
     open: 'Open project',
@@ -75,6 +80,10 @@ export const projectMessages = {
     /** DF80: Run mode needs no project. */
     machineTitle: 'Machine',
     machineAction: 'Go to Run',
+    /** DF1596: the way to the Library window from the first screen. */
+    libraryTitle: 'Library',
+    machines: 'Machines',
+    tools: 'Tools',
   },
   newDialog: {
     title: 'New project',

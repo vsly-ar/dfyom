@@ -72,7 +72,12 @@ describe('Run mode', () => {
         .getAllByRole('listitem')
         .map((li) => li.dataset['done']),
     ).toEqual([undefined, undefined, undefined])
+    // DF1596: a step to do looks unlike a done one before it is read
+    const tone = (label: string) =>
+      within(ready).getByText(label).closest('[data-tone]')?.getAttribute('data-tone')
+    expect(['Connected', 'Homed', 'Work zero'].map(tone)).toEqual(['todo', 'todo', 'todo'])
     await connectAndHome(t)
+    expect(['Connected', 'Homed', 'Work zero'].map(tone)).toEqual(['success', 'success', 'todo'])
     expect(h.getByText('Homed')).toBeVisible()
     expect(
       within(inspector.getByRole('list', { name: 'Ready to run' }))

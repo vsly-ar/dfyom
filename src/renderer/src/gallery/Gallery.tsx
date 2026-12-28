@@ -218,6 +218,7 @@ function Specimens({ title }: { title: string }): React.JSX.Element {
           <StatusChip tone="warning">Stale: tool changed</StatusChip>
           <StatusChip tone="danger">Evaluation failed</StatusChip>
           <StatusChip>3 operations</StatusChip>
+          <StatusChip tone="todo">Homed</StatusChip>
         </div>
       </Row>
       <Row label="Machine state · shape and label each; Running circles its edge">

@@ -8,7 +8,7 @@ A project is one `.dfyom` file that holds your parts, their stock and the plans 
 
 ## Starting
 
-Without a project, the navigator shows **New project** and **Open project**. New project asks for a name and the [[unit-system|unit system]]; the project stays untitled until you save it, and Save then asks where its file goes. **Go to Run** reaches the machine without any project: you can connect, home and jog.
+Without a project, the navigator shows **New project** and **Open project**. New project asks for a name and the [[unit-system|unit system]]; the project stays untitled until you save it, and Save then asks where its file goes. **Go to Run** reaches the machine without any project: you can connect, home and jog. **Machines** and **Tools** open the Library window, where you enter yours.
 
 ## Recent projects
 

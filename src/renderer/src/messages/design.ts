@@ -2001,6 +2001,7 @@ export const designMessages = {
       description: 'Add an operation or a feature to cut the stock.',
       addHole: 'Add bolt hole',
       /** DF98: every Add item is offered here too (add-items.ts). */
+      addFillet: 'Add fillet',
       addPattern: 'Add pattern',
       addEngraving: 'Add engraved pattern',
       addText: 'Add text',

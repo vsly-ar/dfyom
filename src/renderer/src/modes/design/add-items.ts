@@ -74,11 +74,9 @@ export const ADD_EXCEPTIONS: Readonly<
   Record<AddSurface, Readonly<Partial<Record<AddItemId, string>>>>
 > = {
   menu: {},
-  // DF185: a layer joint runs along the cut-out profile, which an empty part does not have
+  // DF1596: Chamfer and Fillet are here too: the block's own edges are targets (EB3b)
   empty: {
-    // EB2: a chamfer breaks edges of earlier operations
-    chamfer: 'breaks edges of operations, which an empty part does not have',
-    fillet: 'rounds edges of operations, which an empty part does not have',
+    // DF185: it runs along the cut-out profile
     joint: 'needs a cut-out profile, which an empty part does not have',
   },
   // DF185: its face follows the outline (ridge) or is the opposite one (groove), not a selection
@@ -113,7 +111,12 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
       : surface === 'empty'
         ? m.navigator.empty.addPattern
         : m.face.addPattern
-  if (id === 'fillet') return surface === 'face' ? m.face.addFillet : f.fillet
+  if (id === 'fillet')
+    return surface === 'menu'
+      ? f.fillet
+      : surface === 'empty'
+        ? m.navigator.empty.addFillet
+        : m.face.addFillet
   if (id === 'joint') return f.addJoint
   if (id === 'plane')
     return surface === 'menu'
