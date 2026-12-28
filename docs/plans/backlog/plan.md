@@ -162,10 +162,6 @@ It could use `src/renderer/src/state/held-toolpaths.ts` (DF1502).
 
 They still need entered values or a preset (`feeds.noData`); drills got data with UXP1 (2026-12-27).
 
-### DF1545
-
-The second half of DIR2 ([review](../alpha.md)): when a rebuild of the plan drops settings of an operation that is gone, nobody is told which. Ids are no longer used twice (C1), so a new operation does not take them over. 2026-12-27.
-
 ### DF1546
 
 Rest of DF1501 (2026-12-27): 1.08 s, before 1.50 s. Later selections take 0.35 to 0.40 s, of which the 3D view about 125 ms and the part's colours about 50 ms.
@@ -189,6 +185,10 @@ Left from DF1532 (2026-12-27): V-blocks or a vise, and turning it for a second s
 ### DF1568
 
 Left from DF1532 (2026-12-27): Split and Export look available, icons and the L × W × T column show a block, Fit to stock uses the box, Metrics can show a negative leftover, no warning for a cut on the slope of the bar.
+
+### DF1578
+
+Agents and the CLI get them as `dropped` (DF1545). The windows show nothing yet.
 
 ### U6
 

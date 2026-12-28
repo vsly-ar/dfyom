@@ -193,8 +193,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1540](backlog/plan.md#df1540) · S4 · Plan · later · HSS end mills have no feeds data
 
-- [DF1545](backlog/plan.md#df1545) · S3 · Plan · alpha 4 · Say which plan settings a rebuild dropped
-
 - [DF1546](backlog/plan.md#df1546) · S3 · Plan · later · The first selection of a drilling after opening takes 1.1 s at 41 copies
 
 - [DF1550](backlog/plan.md#df1550) · S4 · Plan · later · Editing a note during Optimize ends the search
@@ -206,6 +204,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1567](backlog/plan.md#df1567) · S3 · Plan · later · Holding and turning a round bar
 
 - [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
+
+- [DF1578](backlog/plan.md#df1578) · S3 · Plan · alpha 5 · The app does not show which settings a rebuild dropped
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -459,11 +459,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1561](backlog/app.md#df1561) · S4 · App · later · More unit tests reach the 15 s limit on a busy machine
 
-- [DF1563](backlog/app.md#df1563) · S3 · App · alpha 5 · A tool without its material is accepted silently
+- [DF1579](backlog/app.md#df1579) · S4 · App · later · Warning codes are not one shared list
 
-- [DF1564](backlog/app.md#df1564) · S3 · App · alpha 5 · Library updates refuse the values that get and list return
+- [DF1580](backlog/app.md#df1580) · S4 · App · later · Other one-shot CLI results are still full
 
-- [DF1565](backlog/app.md#df1565) · S4 · App · later · Function search: "fixture" finds nothing useful
+- [DF1581](backlog/app.md#df1581) · S3 · App · alpha 5 · A setup's placement cannot be sent back in an inch project
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

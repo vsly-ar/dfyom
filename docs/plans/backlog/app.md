@@ -108,17 +108,17 @@ Left from DF1533 (2026-12-27): a note shows only once its item is selected.
 
 `enclosure-exit`, `mesh-distance`, `flat-patch`, `face-neighbours` and `heatsink` under heavy load (2026-12-27), as DF1541. `air-pass-file` "any file: refused…" failed once and passed on the next run; that one is looked at with DF1557.
 
-### DF1563
+### DF1579
 
-Found by the agent walk-through (2026-12-27): `library.tool.add` without `toolMaterial` succeeds, and the plan has no spindle speed later. The later error says what to set; the add should warn.
+Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
-### DF1564
+### DF1580
 
-Found by the agent walk-through (2026-12-27); extends AI1 ([use.md](../alpha/use.md)): numbers come back where text with a unit is wanted.
+`dfyom <name>` answers the summarized reads as MCP does since DF1564's batch; the other results are full there and compact with `--connect`.
 
-### DF1565
+### DF1581
 
-Left from AI2 (2026-12-27): also, "clamp the stock" ranks `library.workholding.add` above `plan.workholding.set`.
+A read returns plain mm numbers, which the argument refuses in inches. Return `{ source, value }` or accept them with their unit.
 
 ### U9
 
