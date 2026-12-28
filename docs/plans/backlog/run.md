@@ -116,6 +116,10 @@ Slot floors on a plane are not offered as Z0. The air pass of a plan with a tilt
 
 After a start at a line in a tilted setup Run still says "below the stock top" (the lead-in has no tilt header). A touch-off spot stored without a surface shows only "No flat surface".
 
+### DF1587
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. `travelFit` of an export and `run.job.check` found nothing where a later tool ran out of Z travel; the run stopped at the tool change ("6.11 mm past the bottom of the Z travel"). Say it before the start.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

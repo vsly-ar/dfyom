@@ -121,6 +121,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1556](backlog/design.md#df1556) · S4 · Design · later · Carry a facing of an area over to the pieces of a split
 
+- [DF1584](backlog/design.md#df1584) · S1 · Design · alpha 6 · A text without a position lands on the centre of the stock, not of the part
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -204,6 +206,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1567](backlog/plan.md#df1567) · S3 · Plan · later · Holding and turning a round bar
 
 - [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
+
+- [DF1585](backlog/plan.md#df1585) · S2 · Plan · alpha 6 · An engraving on a pocket floor is planned before the pocket
+
+- [DF1586](backlog/plan.md#df1586) · S2 · Plan · alpha 6 · Tiles: a tile's program travels to a hole of another tile
+
+- [DF1588](backlog/plan.md#df1588) · S2 · Plan · alpha 6 · Cutting below the stock is not said at export when no base is declared
+
+- [DF1589](backlog/plan.md#df1589) · S3 · Plan · alpha 6 · The rubbing advice for plywood names a very low speed
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -371,6 +381,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1582](backlog/run.md#df1582) · S4 · Run · later · Two places on a tilted plane still name the surface poorly
 
+- [DF1587](backlog/run.md#df1587) · S2 · Run · alpha 6 · The travel check before a run counts the first tool only
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
@@ -454,6 +466,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1579](backlog/app.md#df1579) · S4 · App · later · Warning codes are not one shared list
 
 - [DF1580](backlog/app.md#df1580) · S4 · App · later · Other one-shot CLI results are still full
+
+- [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
+
+- [DF1591](backlog/app.md#df1591) · S3 · App · alpha 6 · Small obstacles for agents
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

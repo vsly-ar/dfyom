@@ -186,6 +186,22 @@ Left from DF1532 (2026-12-27): V-blocks or a vise, and turning it for a second s
 
 Left from DF1532 (2026-12-27): Split and Export look available, icons and the L × W × T column show a block, Fit to stock uses the box, Metrics can show a negative leftover, no warning for a cut on the slope of the bar.
 
+### DF1585
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. `onDependencies` (`src/core/plan/order.ts`) leaves out engravings, so the default order may cut one before the pocket it lies in, and "by tool" does it again. The export is blocked; its message says "regenerate, or check the setups before it", which does not help.
+
+### DF1586
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. Six lids 120 × 80 on a sheet 400 × 300, machine 300 × 180, turned 90° with tiles along Y: the third tile starts with a rapid to Y −155.8 near a hole of the first one, then goes to its own hole; its export is refused ("spans Y 258.5 mm"). The second tile has a smaller stray rapid. Files: scratch folder of the trial, `E*.js`.
+
+### DF1588
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. Through holes end 0.5 mm below the stock. Without a declared base neither the plan checks nor the export nor the program say so; only `run.job.check` does (`belowStock`).
+
+### DF1589
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. `feeds.rubbing` recommends at most 2820 rpm for a 6 mm cutter in plywood on a 24000 rpm spindle. Check the rule against the chip load tables.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

@@ -116,6 +116,14 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 `dfyom <name>` answers the summarized reads as MCP does since DF1564's batch; the other results are full there and compact with `--connect`.
 
+### DF1590
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. "What changed?" after an edit was answered with `diff`.
+
+### DF1591
+
+Found 2026-12-28 by a trial run of an agent that did not know the app. `dfyom api` without a name prints 718,000 characters. `--new` has no unit option. `history.undo` inside a script undoes the whole script. A repeated pass in `passOrder` is refused without its name. A pocket's `tool` as read is refused by `design.pocket.update`. The notice that nothing cuts the part free returns with every edit.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals
