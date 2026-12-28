@@ -485,7 +485,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {/* DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the
               laser while the tool is out for it */}
-          {workholding?.tool === undefined ? null : toolOut ? (
+          {workholding?.tool === undefined || !isConnected(status) ? null : toolOut ? (
             <p className={styles['currentTool']} data-current-tool="">
               {withToolName(m.currentLaser(runMessages.operations.laser(laser)), laser)}
             </p>

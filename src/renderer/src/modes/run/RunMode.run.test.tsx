@@ -3,6 +3,8 @@
 // the fake bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of
 // the RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
+import { closedStatus } from '../../../../core/run/service'
+import { spindleToolKey } from '../../../../core/run/spindle-tool'
 import { laterToolFindings } from '../../../../core/post/later-tools'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -1695,6 +1697,33 @@ describe('Run mode', () => {
       setupId: top!.id,
       toolChangeFirst: true,
     })
+  })
+
+  // DF1631: docs/modes/run-workholding.md#trust-what-the-guard-knows
+  it('after a lost connection the current tool is the one last confirmed, no line without one', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const line = () => document.querySelector('[data-current-tool]')
+    const first = line()!.textContent
+    const other = t
+      .plan()
+      .snapshots.find((s) => s.kind === 'tool' && !first.includes(String(s.values['name'])))!
+    const name = String(other.values['name'])
+    const { connection } = t.machine.status
+    t.machine.push({ connection: closedStatus().connection })
+    await waitFor(() => expect(line()).toBeNull())
+    t.machine.push({
+      connection,
+      toolInSpindle: { tool: { key: spindleToolKey(other, [23]), name } },
+    })
+    await waitFor(() => expect(line()).toHaveTextContent(`Current tool ${name} · stickout 23 mm`))
+    // the jog steps take its diameter (the guard's tool)
+    expect(
+      within(t.nav()).getByRole('radio', {
+        name: name === 'Flat 4' ? '1/2 D, 2 mm' : '1/2 D, 3 mm',
+      }),
+    ).toBeInTheDocument()
   })
 
   // DF712: docs/modes/run.md#the-tool-in-the-spindle-hardening-df712
