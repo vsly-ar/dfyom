@@ -3357,6 +3357,11 @@ export function findingText(
             : ` At an end of that line, ${end}, it cuts up to ${mm('endHeight')} deep.`
         return `The slope finish cuts up to ${mm('height')} deep into the fin where two floors meet, over ${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}: ${more}${deeper} ${fix}`
       }
+      // DF1636: the round a slope finish's tool leaves at the walls
+      if (w.rule === 'wallFoot') {
+        const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
+        return `About ${mm('height')} stands above the slope within ${mm('width')} of its walls, the most at X ${mm('x')} Y ${mm('y')}: the tool does not reach the foot of a wall. A smaller tool in the slope finish leaves less.`
+      }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -3533,6 +3538,8 @@ export const FINDING_TITLES: Readonly<
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',
+      // DF1636
+      wallFoot: 'Slope not cut to its walls',
       valleyCut: 'Deep cut where slopes meet',
       nothingCut: 'Pass cuts nothing',
       cutsAir: 'Cuts only air',

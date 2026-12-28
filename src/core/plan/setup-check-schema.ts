@@ -454,7 +454,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
     standing: z.array(
       z.strictObject({
         index: z.number(),
-        kind: z.enum(['clearing', 'floor', 'noCut', 'valley']),
+        kind: z.enum(['clearing', 'floor', 'noCut', 'valley', 'foot']),
         blocks: z.boolean(),
         height: z.number(),
         at: Vec3Schema,
@@ -463,6 +463,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         area: z.number(),
         box: z.tuple([Vec2Schema, Vec2Schema]).readonly(),
         patches: z.array(z.tuple([Vec2Schema, Vec2Schema]).readonly()),
+        width: z.number().exactOptional(),
       }),
     ),
     air: z.array(z.number()).exactOptional(),

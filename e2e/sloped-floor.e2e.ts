@@ -539,4 +539,9 @@ test('DF1635: a slope finish without a tool is said in Plan and at the export @p
   await shoot(page, 'turn-on')
   await on.click()
   await expect(inspector.getByText('Slope left stepped')).toHaveCount(0)
+  // DF1636: what the ball leaves beside the walls is a note
+  const again = await call<{ jobId: string }>('plan.toolpath.generate', { planId })
+  await call('job.wait', { jobId: again.jobId })
+  await expect(inspector.getByText('Slope not cut to its walls')).toBeVisible({ timeout: 90_000 })
+  await shoot(page, 'wall-foot')
 })

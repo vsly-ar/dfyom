@@ -62,6 +62,12 @@ describe('plan finding texts', () => {
     )
     expect(text('nothingCut')).toMatch(/^The pass has no cutting moves, but up to 5\.70 mm stands/)
     expect(text('floorStanding')).toMatch(/ in Bottom, where the tool reaches\.$/)
+    // DF1636
+    expect(
+      findingText(finding({ rule: 'wallFoot', params: { ...params, width: 2.5 } }), 'mm', names),
+    ).toBe(
+      'About 5.70 mm stands above the slope within 2.50 mm of its walls, the most at X 66.30 mm Y 0.80 mm: the tool does not reach the foot of a wall. A smaller tool in the slope finish leaves less.',
+    )
     expect(findingTitle(finding({ rule: 'materialStanding', params }))).toBe(
       'Material left standing',
     )

@@ -75,9 +75,10 @@ export interface MaterialStanding {
   /**
    * `clearing`: more than one stepdown above what a clearing leaves (an error); `floor`: above the
    * designed floor after the last pass; `noCut`: the pass cuts nothing though material stands;
+   * DF1636 `foot`: a slope finish's tool leaves its round beside a wall, a note with its size;
    * SL10 `valley`: a slope finish cuts this deep into the fin between two floors.
    */
-  readonly kind: 'clearing' | 'floor' | 'noCut' | 'valley'
+  readonly kind: 'clearing' | 'floor' | 'noCut' | 'valley' | 'foot'
   /** Whether it stops the program (a tool meets far more than planned, or a large area). */
   readonly blocks: boolean
   /** The most material above the designed floor (mm) and where (WCS; z the material's top). */
@@ -92,6 +93,8 @@ export interface MaterialStanding {
   readonly box: readonly [Vec2, Vec2]
   /** DF1407: the box of every standing patch large enough to be told of, the largest one's too. */
   readonly patches: readonly (readonly [Vec2, Vec2])[]
+  /** `foot`: how far from the wall it stands (mm). */
+  readonly width?: number
 }
 
 /** The cells of `f` whose centre lies in the rings (1). */
@@ -318,13 +321,19 @@ export function* findingStanding(
   const reach = (i: number, j: number, z: number): boolean =>
     disc.some((d) => tipAt(i + d.di, j + d.dj) + d.s <= z)
 
-  const patch = function* (over: number): Stepped<Omit<Standing, 'kind' | 'blocks'> | undefined> {
+  /** The material above `over` where the tool can go, or (DF1636) at the walls, where it cannot. */
+  const patch = function* (
+    over: number,
+    foot = false,
+  ): Stepped<Omit<Standing, 'kind' | 'blocks'> | undefined> {
     const left = new Set<number>()
     for (const [index, k] of high.entries()) {
       if (index % CELLS_PER_STEP === 0) yield
       const i = k % nx
       const j = (k - i) / nx
-      if (f.top[k]! > floor(i, j) + t.leave + over && reach(i, j, f.top[k]! - over)) left.add(k)
+      if (!(f.top[k]! > floor(i, j) + t.leave + over)) continue
+      if (foot && beside?.(X(i), Y(j)) !== true) continue
+      if (reach(i, j, f.top[k]! - over) !== foot) left.add(k)
     }
     let best: number[] = []
     const large: number[][] = []
@@ -364,7 +373,16 @@ export function* findingStanding(
     const excess = height - t.leave - over + slack
     const box = boxOf(best)
     const patches = large.length === 0 ? [box] : large.map(boxOf)
-    return { height, at, excess, area: best.length * c * c, box, patches }
+    const area = best.length * c * c
+    if (!foot) return { height, at, excess, area, box, patches }
+    // how far from the wall, in cells
+    let width = c
+    const far = best.map((k): Vec2 => [X(k % nx), Y((k - (k % nx)) / nx)])
+    for (; width < R; width += c) {
+      const by = nearEdge(t.rings, width)
+      if (far.every(([x, y]) => by(x, y))) break
+    }
+    return { height, at, excess, area, box, patches, width: Math.min(width, R) }
   }
 
   const step = t.step > 0 ? yield* patch(t.step + slack) : undefined
@@ -379,7 +397,11 @@ export function* findingStanding(
   if (blocks) return { kind: 'clearing', blocks: true, ...step }
   if (!t.last) return undefined
   const rest = yield* patch(t.scallop + slack)
-  return rest === undefined || rest.area < STANDING_AREA
+  if (rest !== undefined && rest.area >= STANDING_AREA)
+    return { kind: 'floor', blocks: false, ...rest }
+  if (beside === undefined) return undefined
+  const foot = yield* patch(t.scallop + slack, true)
+  return foot === undefined || foot.area < STANDING_AREA
     ? undefined
-    : { kind: 'floor', blocks: false, ...rest }
+    : { kind: 'foot', blocks: false, ...foot }
 }

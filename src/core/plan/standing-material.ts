@@ -266,6 +266,7 @@ const RULES = {
   noCut: 'nothingCut',
   floor: 'floorStanding',
   valley: 'valleyCut',
+  foot: 'wallFoot',
 } as const
 
 /** The rule of what stands, the same in Plan's findings and the export's issues. */
@@ -283,6 +284,7 @@ export const standingParams = (s: MaterialStanding): Record<string, number> => (
   area: Math.round(s.area),
   sizeX: mm(s.box[1][0] - s.box[0][0]),
   sizeY: mm(s.box[1][1] - s.box[0][1]),
+  ...(s.width === undefined ? {} : { width: mm(s.width) }),
   ...(s.end === undefined
     ? {}
     : { endHeight: mm(s.end.height), endX: mm(s.end.at[0]), endY: mm(s.end.at[1]) }),
@@ -311,6 +313,8 @@ export function standingMessage(
     return `the ${pass} cuts up to ${p['height']} mm deep into the fin where two floors meet${where}: ${p['excess']} mm more than one stepdown${s.end === undefined ? '' : `; at an end of the line, ${tail}, up to ${p['endHeight']} mm`}`
   if (s.kind === 'clearing')
     return `the ${pass} leaves material up to ${left}: ${p['excess']} mm more than one stepdown`
+  if (s.kind === 'foot')
+    return `beside the walls the ${pass} leaves about ${p['height']} mm above the floor within ${p['width']} mm of them${setup === undefined ? '' : ` in ${setup}`}, the most at X ${p['x']} Y ${p['y']}: its tool does not reach the foot of a wall`
   return `the ${pass} leaves material up to ${left}, within the tool's reach`
 }
 
@@ -327,7 +331,7 @@ export function standingFinding(
 ): PlanWarning {
   return {
     code: 'plan.check',
-    severity: s.blocks ? 'error' : 'warning',
+    severity: s.blocks ? 'error' : s.kind === 'foot' ? 'info' : 'warning',
     message: standingMessage(input, s, setup),
     planOperationId: input.planOperationId,
     field: standingField(input),
