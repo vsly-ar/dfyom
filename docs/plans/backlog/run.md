@@ -132,6 +132,12 @@ The tool-change window covers the place of contact in the view (left open from D
 
 After a crash `lastRun` has no finished operations and no operation to resume, although the operation record has both. Found by reading the code with DF1644, not reproduced; check first what the user sees of it.
 
+### DF1651
+
+User wish, 2026-12-28 (TG #1453): a button in the [Go to](../../modes/run-goto.md) dialog that picks the target in the 3D view the way the Coordinates tool does, with its snapping to points of interest. X and Y only: Z stays as typed.
+
+Recommendation: reuse the snapping of the Coordinates tool in Run (`useRunCoordinates.ts`). The dialog steps aside while picking; a click fills in X and Y and brings it back, Escape brings it back unchanged. Picking only fills the fields: the machine moves on the dialog's own button and with its checks, never on the click in the view. Write it into run-goto.md first; check which zero the fields count from.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note
