@@ -212,10 +212,6 @@ When no place is clear of every cut, nothing appears. Give the reason. Found 202
 
 The app does not propose larger stock or another place of the part, does not mention that screws 3 mm from a corner can split hardwood, and advises "a second setup" in the second setup. Found 2026-12-28 in the trial run of a two-sided part.
 
-### DF1613
-
-6 mm hole with 6 and 3 mm end mills: "Doesn't fit: doesn't fit the 6 mm hole" for both, "does not suit helical boring" in Plan. Say the range that fits, once. Found 2026-12-28 in the trial run of parts recreated from a model.
-
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

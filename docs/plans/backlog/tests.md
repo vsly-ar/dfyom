@@ -36,6 +36,10 @@ The pre-commit hook leaves out tests tagged `heavy` without naming those that co
 
 run-slow-frames (DF690) can fail when other work runs. Time a fixed piece of work first and scale the slowdown, or skip the judgement on a busy computer. Its 5 s limit can probably drop to about 3 s after a look at the numbers of CI.
 
+### DF1618
+
+Seen once 2026-12-28 at a commit under load: one failure in T1, the same tree then passed twice; the name was not kept. Note the name when it happens again.
+
 ### 1.3
 
 [llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)

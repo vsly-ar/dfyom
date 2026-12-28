@@ -121,15 +121,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1556](backlog/design.md#df1556) · S4 · Design · later · Carry a facing of an area over to the pieces of a split
 
-- [DF1610](backlog/design.md#df1610) · S2 · Design · alpha 6 · A model thicker than the stock is recreated and exported without a warning
-
-- [DF1611](backlog/design.md#df1611) · S2 · Design · alpha 6 · After a changed model file the old part exports as up to date
-
-- [DF1612](backlog/design.md#df1612) · S2 · Design · alpha 6 · Recreate after a change adds a second set of operations
-
-- [DF1614](backlog/design.md#df1614) · S3 · Design · alpha 6 · What Recreate leaves out is hard to understand and then gone
-
-- [DF1615](backlog/design.md#df1615) · S3 · Design · alpha 6 · No hint at a wrong unit or orientation of an STL
+- [DF1619](backlog/design.md#df1619) · S4 · Design · later · Two gaps in the match with the model
 
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
@@ -226,8 +218,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1606](backlog/plan.md#df1606) · S3 · Plan · alpha 6 · Add registration holes does nothing and says nothing
 
 - [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
-
-- [DF1613](backlog/plan.md#df1613) · S3 · Plan · alpha 6 · The reason why no end mill makes a hole is unclear
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -487,8 +477,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1607](backlog/app.md#df1607) · S3 · App · alpha 6 · Small obstacles in work on two sides
 
-- [DF1616](backlog/app.md#df1616) · S4 · App · alpha 6 · Small obstacles around imported models
-
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -514,6 +502,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
 - [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
+
+- [DF1618](backlog/tests.md#df1618) · S3 · Tests · later · A quick tier test fails now and then
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 
