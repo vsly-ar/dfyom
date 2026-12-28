@@ -448,6 +448,23 @@ describe('plan finding texts', () => {
   })
 })
 
+describe('past the travel (DF1638)', () => {
+  const w = (params: PlanWarning['params'], message = 'stock length exceeds the X travel') =>
+    findingText(
+      { code: 'plan.machine', severity: 'warning', rule: 'travel', message, params },
+      'mm',
+    )
+  it('gives both lengths and the ways out; Z has none of them', () => {
+    expect(w({ axis: 'x', size: 610, travel: 400 })).toMatch(
+      /^The stock is 610.* along X, the travel 400.*\. Split the part in Design, or cut the setup in tiles\.$/,
+    )
+    expect(w({ axis: 'y', size: 606, travel: 400, excess: 206 }, 'profile 1 spans too much')).toBe(
+      'Profile 1 spans too much. Split the part in Design, or cut the setup in tiles.',
+    )
+    expect(w({ axis: 'z', size: 90, travel: 80 })).toBe('Stock length exceeds the X travel.')
+  })
+})
+
 describe('plan status texts', () => {
   it('leaves the face out of a setup subtitle when the name already says it', () => {
     expect(planMessages.setup.rowMeta('top', 'front left', 0, 'Top')).toBe('G54 front left · 0°')

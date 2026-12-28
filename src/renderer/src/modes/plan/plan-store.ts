@@ -407,7 +407,7 @@ export interface PlanState {
   readonly findingsRequest: string | undefined
   /**
    * A plan finding with a field was chosen (the plan's checks list, S5): the plan operation's
-   * inspector reveals that field (its tab, accordion or More row) and focuses it, once.
+   * inspector (DF1638: or the setup's, by its id) reveals that field and focuses it, once.
    */
   readonly fieldRequest: { readonly planOperationId: string; readonly field: string } | undefined
   /**

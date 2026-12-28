@@ -3465,6 +3465,8 @@ export function findingText(
       // DF1587: the virtual machine, whose tools are all of one length
       if (w.rule === 'laterToolTravel' && named !== undefined && num('stickout') === undefined)
         return `${named}: on the virtual machine, where every tool is as long as the first, it runs ${len('by')} past the ${p['end'] === 'low' ? 'bottom' : 'top'} of the Z travel. Set the Z zero ${p['end'] === 'low' ? 'higher' : 'lower'}.`
+      if (w.rule === 'travel' && (p['axis'] === 'x' || p['axis'] === 'y'))
+        return pastTravel(w, units)
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)
@@ -3493,6 +3495,22 @@ export function findingText(
     default:
       return sentence(message)
   }
+}
+
+/**
+ * DF1638: longer than the X or Y travel, with the ways out. The stock by its own lengths, a
+ * toolpath by the core's sentence.
+ */
+export function pastTravel(
+  w: { readonly message: string; readonly params?: Readonly<Record<string, unknown>> | undefined },
+  units: UnitSystem,
+): string {
+  const { axis, size, travel, excess } = w.params ?? {}
+  const what =
+    excess === undefined && typeof size === 'number' && typeof travel === 'number'
+      ? `The stock is ${lengthText(size, units)} along ${String(axis).toUpperCase()}, the travel ${lengthText(travel, units)}.`
+      : sentence(w.message)
+  return `${what} Split the part in Design, or cut the setup in tiles.`
 }
 
 /**

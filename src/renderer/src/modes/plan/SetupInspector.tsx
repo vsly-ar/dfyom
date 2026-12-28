@@ -15,7 +15,7 @@
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.2.md#setups-from-face-directions,
 // docs/modes/safe-links.md#agent-api-and-settings, docs/modes/alignment.md#plan-ui,
 // docs/modes/stock-placement.md#ui-sketch
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fieldContext } from '../../../../core/design/operation'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -84,6 +84,7 @@ import { turnFromPrevious } from '../../../../core/plan/setup-header'
 import { setupTurnMessages } from '../../messages/setup-turn'
 import { placementBed } from './bed-pick'
 import { usePlanCommand, usePlanState, usePlanStore, type BedPickMemory } from './plan-store'
+import { revealPlanField } from './field-slot'
 import styles from './Plan.module.css'
 import { NameField } from '../design/NameField'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
@@ -242,6 +243,14 @@ export function SetupInspector({
             topic: 'links',
           }
 
+  // DF1638: a finding leads to a group of the setup (its tiles)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const fieldRequest = usePlanState((s) => s.fieldRequest)
+  useEffect(() => {
+    if (fieldRequest?.planOperationId !== setup.id) return
+    if (revealPlanField(rootRef.current, fieldRequest.field)) planStore.getState().fieldShown()
+  }, [fieldRequest, setup.id, planStore, warnings])
+
   const update = async (args: object, gesture?: string) => {
     const r = await call(
       'plan.setup.update',
@@ -257,7 +266,7 @@ export function SetupInspector({
       .map((i, n) => ({ id: `${key}-${n}`, severity: 'error', text: sentence(i.message) }))
 
   return (
-    <div className={styles['inspector']}>
+    <div className={styles['inspector']} ref={rootRef}>
       <PanelHeader title={m.inspector} meta={m.position(index + 1, plan.setups.length)} />
       <div className={styles['fields']}>
         {/* S5 (inspector-layout.md § Per-inspector target layout): Setup, Work zero, Links and

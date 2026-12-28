@@ -22,7 +22,7 @@ import {
 } from '../../ui'
 import { NameField } from '../design/NameField'
 import { blankText, stockText } from '../../messages/shape'
-import { useShowInDesign, withShow } from '../design-plan-link'
+import { useShowInDesign, useTravelWays, withShow } from '../design-plan-link'
 import { DeviationPanel } from './DeviationPanel'
 import { PlanMetricsGroup } from './Metrics'
 import { allPlanOperations, editable, pieceBlank, planStockSize, snapshotName } from './model'
@@ -67,6 +67,7 @@ export function PlanSummary({
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const ops = allPlanOperations(plan)
   const inDesign = useShowInDesign(doc, plan)
+  const ways = useTravelWays(doc, plan)
   const machine = snapshotName(plan, plan.machine)
   const stock = planStockSize(doc, plan)
   return (
@@ -142,6 +143,7 @@ export function PlanSummary({
               operations: data?.operations,
               link: (v, id) => withShow(v, 'design', inDesign(ops.find((o) => o.id === id))),
               apply,
+              ways,
             })}
             empty={m.warnings.none}
             dismissal={dismissal}

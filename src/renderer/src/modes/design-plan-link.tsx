@@ -11,14 +11,16 @@ import {
   planOperationsByDesign,
   type DesignItem,
 } from '../../../core/plan/design-link'
+import { splitRefusal } from '../../../core/design/split/refusals'
+import type { PlanWarning } from '../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../core/plan/plan.dto'
 import { plansPart } from '../../../core/plan/plan-parts'
 import type { ProjectDoc } from '../../../core/project/document'
 import { modeLinkMessages as m } from '../messages/mode-link'
 import { useReplica, useShell } from '../shell/ShellContext'
-import { Icon, IconButton, type MenuItem, type WarningView } from '../ui'
+import { Icon, IconButton, type MenuItem, type MoreFix, type WarningView } from '../ui'
 import { designPart, type DesignPart } from './design/model'
-import { chosenPlan, pickerPlans } from './plan/model'
+import { chosenPlan, editable, loadedPlanOf, pickerPlans } from './plan/model'
 import { usePlanState, usePlanStore } from './plan/plan-store'
 
 /** What a way to the other mode does; undefined: the other mode has no such item. */
@@ -163,6 +165,68 @@ export function useShowInPlan(part: DesignPart | undefined): (id: string) => Sho
       }
     }
     return undefined
+  }
+}
+
+/**
+ * DF1638: the ways out of a stock or a toolpath longer than the X or Y travel: Design at the part
+ * (its Split group), and the setup with its Tiling group. None to Design where the part cannot be
+ * split, is a piece already or the plan holds several parts; none to a setup that is tiled.
+ */
+export function useTravelWays(
+  doc: Pick<ProjectDoc, 'parts' | 'unitSystem'>,
+  plan: PlanDTO | undefined,
+): (w: PlanWarning) => readonly MoreFix[] {
+  const { ui } = useShell()
+  const store = usePlanStore()
+  return (w) => {
+    const { axis } = w.params
+    if (plan === undefined || w.code !== 'plan.machine' || w.rule !== 'travel') return []
+    if (axis !== 'x' && axis !== 'y') return []
+    const { partId, parts } = plan.design
+    const part = Object.hasOwn(doc.parts, partId) ? doc.parts[partId] : undefined
+    const loaded = loadedPlanOf(doc, plan)
+    const splits =
+      part !== undefined &&
+      parts === undefined &&
+      part.derivedFrom === undefined &&
+      loaded !== undefined &&
+      splitRefusal({ dto: part, part: loaded.part, stock: loaded.stock }) === undefined
+    const setup =
+      plan.setups.find(
+        (s) => s.id === w.params['setupId'] || s.operations.some((o) => o.id === w.planOperationId),
+      ) ?? (plan.setups.length === 1 ? plan.setups[0] : undefined)
+    return [
+      ...(splits
+        ? [
+            {
+              label: m.splitInDesign,
+              link: { icon: 'split' as const },
+              onApply: () => {
+                const u = ui.getState()
+                u.setDesignPart(partId)
+                u.select('design', null)
+                u.setMode('design')
+                u.showInspector()
+              },
+            },
+          ]
+        : []),
+      ...(setup === undefined || setup.tile !== undefined || !editable(plan)
+        ? []
+        : [
+            {
+              label: m.tileSetup,
+              link: { icon: 'setups' as const },
+              onApply: () => {
+                const u = ui.getState()
+                u.select('plan', setup.id)
+                store.getState().revealField(setup.id, 'tiling')
+                u.showInspector()
+              },
+            },
+          ]),
+    ]
   }
 }
 

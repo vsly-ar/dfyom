@@ -10,7 +10,13 @@ import { openInSetup } from '../../../../core/post/open-in-setup'
 import { isUncut, uncutPlaces } from '../../../../core/plan/uncut-places'
 import { unfoldVBitPairs } from '../../../../core/plan/vbit-angle'
 import type { UnitSystem } from '../../../../core/project/document'
-import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
+import {
+  findingTitle,
+  pastTravel,
+  planMessages,
+  sentence,
+  zHeadroomNote,
+} from '../../messages/plan'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
 import {
@@ -77,6 +83,21 @@ function ReplaceExports(): React.JSX.Element | null {
   )
 }
 
+/**
+ * Why an export was refused, where the code's own sentence does not say it: a pass missing in a
+ * tile (DF1374), and a plan check (DF1638: the check's own words, not "the tool or the cutting
+ * values"), with the ways out of a program longer than the travel.
+ */
+function refusalText(error: AppErrorData, units: UnitSystem): string | undefined {
+  const issue = error.issues[0]
+  if (issue?.rule === 'tileGap') return sentence(error.message)
+  if (error.code !== 'plan.check') return undefined
+  const axis = issue?.params?.['axis']
+  return issue?.rule === 'travel' && (axis === 'x' || axis === 'y')
+    ? pastTravel(issue, units)
+    : sentence(error.message)
+}
+
 function ExportOutcome(): React.JSX.Element | null {
   const store = usePlanStore()
   const { bridge } = useShell()
@@ -126,14 +147,7 @@ function ExportOutcome(): React.JSX.Element | null {
             units={units}
           />
         ) : (
-          /* DF1374: a pass missing in a tile: which one, and what to do (the code's own sentence is
-            about a refused tiling) */
-          <ErrorMessage
-            error={exported.error}
-            {...(exported.error.issues[0]?.rule === 'tileGap'
-              ? { message: sentence(exported.error.message) }
-              : {})}
-          />
+          <ErrorMessage error={exported.error} message={refusalText(exported.error, units)} />
         )}
       </Dialog>
     )

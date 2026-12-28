@@ -744,6 +744,35 @@ describe('Plan mode', () => {
     expect(refused).not.toHaveTextContent('cannot be tiled like this')
     await t.user.keyboard('{Escape}')
 
+    // DF1638: a plan check gives its own reason, past the travel with the ways out
+    const refuse = (rule: string, message: string, params: Record<string, unknown>) =>
+      t.bridge.handle('plan.export', () => ({
+        ok: false,
+        error: {
+          code: 'plan.check',
+          message,
+          issues: [{ path: ['machine'], rule, message, params }],
+          frames: [],
+        },
+        retryable: false,
+      }))
+    for (const [rule, params, said] of [
+      [
+        'travel',
+        { axis: 'x', excess: 206 },
+        'Too long. Split the part in Design, or cut the setup in tiles.',
+      ],
+      ['flute', {}, 'Too long.'],
+    ] as const) {
+      refuse(rule, 'too long', params)
+      await t.user.click(exportButton)
+      const check = await screen.findByRole('dialog')
+      expect(within(check).getByText(said)).toBeVisible()
+      expect(check).not.toHaveTextContent('do not fit this operation')
+      await t.user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+
     // an overcut: its place, and Continue anyway writes the same file
     const op = t.s.d.doc.plans[t.planId()]!.setups[0]!.operations[0]!.id
     const params = { setupId: 's', into: 0.3, depth: 5, width: 0.3, area: 9, x: 12, y: 8, z: -5 }

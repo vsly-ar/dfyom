@@ -359,6 +359,7 @@ As built (3.3b):
 - The match is by id (`core/plan/design-link.ts`), through the part the operation belongs to, so a plan of several parts opens the right part. An operation owned by a feature opens the feature; a Clones copy opens its source.
 - Show in Plan takes the plan that Plan shows, else the first other plan that cuts the item. A plan operation of several design operations opens the first, or the copy chosen in its list.
 - Without a match (removed in Design, not in any plan, switched off, an alignment aid) there is no control.
+- **Past the travel (DF1638):** the card of a stock or toolpath longer than the X or Y travel (`plan.machine` `travel`) links to its two ways out: **Split in Design** (the part's [Split](#split-part-split-parts-4a) group; not for a piece, a plan of several parts or a part that [cannot be split](../modes/split-parts.md#what-cannot-be-split-yet)) and **Tile the setup** (the setup's [Tiling](../modes/tiling.md#ui) group; not when it is tiled or the plan is read-only). Both only lead there. Its text names both, and so does a refused export, which gives the check's own reason instead of the code's general sentence. `useTravelWays` in `src/renderer/src/modes/design-plan-link.tsx`.
 
 ### The selection goes along (QL4)
 

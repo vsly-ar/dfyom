@@ -1,6 +1,7 @@
 // The plans of a split part's pieces, in the real app (trial run of 2026-12-28). DF1640: a piece's
 // tabs stand off its joint; a cut through a tab is said in Plan too. DF1637: with a piece open in
-// Design, the whole part's plan says so and goes to the piece's plan. Windows stay hidden (fixture).
+// Design, the whole part's plan says so and goes to the piece's plan. DF1638: a stock longer than
+// the travel leads to the split and to the tiles, and a refused export says so. Windows stay hidden (fixture).
 // DFYOM_SPLIT_SHOTS=<dir> writes the review captures.
 // Doc: docs/modes/split-parts.md#tabs-off-the-joints-df1640, #plan-export-and-run-per-piece
 import type { Page } from '@playwright/test'
@@ -123,4 +124,43 @@ test('the plan says which part it is for and goes to the piece’s own @design @
   await nav.getByRole('button', { name: 'Plan it' }).click()
   await expect(picker).toHaveText(/Plan 2 · Shelf · 1/)
   await expect(nav.getByText(/^In Design/)).toHaveCount(0)
+})
+
+test('past the travel: the ways to the split and the tiles, and the export’s reason @plan @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  const { call, partId, machine } = await shelf(page)
+  await call('plan.create', { partId, machineLibraryItemId: machine })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await mode(page, 'Plan').click()
+  await expect(inspector.getByText('Past the X travel')).toBeVisible()
+  await shoot(page, 'df1638-ways')
+
+  await inspector.getByRole('button', { name: 'Tile the setup' }).click()
+  await expect(inspector.getByText('X 610 mm, travel 400 mm')).toBeVisible()
+  await expect(inspector.getByText('X 610 mm, travel 400 mm')).toBeInViewport()
+  await shoot(page, 'df1638-tiling')
+
+  await page.keyboard.press('Escape')
+  await inspector.getByRole('button', { name: 'Split in Design' }).click()
+  await expect(mode(page, 'Design')).toBeChecked()
+  await expect(inspector.getByRole('button', { name: 'Split part…' })).toBeVisible()
+  await shoot(page, 'df1638-split')
+
+  await mode(page, 'Plan').click()
+  await dfyom.app.evaluate(({ dialog }, f) => {
+    dialog.showSaveDialog = (() =>
+      Promise.resolve({ canceled: false, filePath: f })) as typeof dialog.showSaveDialog
+  }, `${dfyom.dataDir}/shelf.nc`)
+  await page.getByRole('button', { name: 'Export gCode…' }).click()
+  const refused = page.getByRole('dialog')
+  await expect(
+    refused.getByText(/more than the 400 mm travel\. Split the part in Design/),
+  ).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(refused.getByText(/do not fit this operation/)).toHaveCount(0)
+  await shoot(page, 'df1638-export')
 })
