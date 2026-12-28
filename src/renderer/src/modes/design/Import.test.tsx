@@ -735,6 +735,63 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(importCalls(bridge).at(-1)).toMatchObject({ update: { referenceId: 'ref-1' } })
   })
 
+  it('DF1612: what the part has already is unchecked, a changed one takes its operation’s place', async () => {
+    const { bridge, user } = await renderWindow()
+    const [outline, pocket, chamfer] = FOUND.operations
+    const on = (name: string, more: object) => ({
+      existing: { operationId: name.toLowerCase().replace(' ', ''), name, ...more },
+    })
+    bridge.handle('design.reference.find', () => ({
+      ok: true,
+      value: {
+        ...FOUND,
+        operations: [
+          { ...outline, ...on('Profile 1', { status: 'same' }) },
+          {
+            ...pocket,
+            ...on('Pocket 1', { status: 'changed', replace: 'update', on: pocket!.face }),
+          },
+          { ...chamfer, ...on('Chamfer 1', { status: 'changed' }) },
+        ],
+      },
+      revision: 2,
+    }))
+    bridge.handle('design.shape.import', () => ({
+      ok: true,
+      value: { shapeIds: ['sh1'], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
+      revision: 3,
+    }))
+    bridge.handle('design.pocket.update', () => ({ ok: true, value: {}, revision: 4 }))
+    bridge.handle('design.reference.import', () => ({
+      ok: true,
+      value: {
+        referenceId: 'ref-1',
+        sourceUnit: 'mm',
+        bodies: [{ ...BODIES[0], referenceId: 'ref-1' }],
+        warnings: [],
+      },
+      revision: 2,
+    }))
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await user.click(await screen.findByRole('button', { name: 'Import and recreate…' }))
+    const list = await screen.findByRole('dialog', { name: /^Recreate operations/ })
+    const [one, two, three] = within(list).getAllByRole('checkbox')
+    expect(one).not.toBeChecked()
+    expect(one).toBeDisabled()
+    expect(within(list).getByText(/Same as Profile 1/)).toBeVisible()
+    expect(two).toBeChecked()
+    expect(within(list).getByText(/Replaces Pocket 1/)).toBeVisible()
+    // its edge is on the part, but other operations build on it: by hand
+    expect(three).not.toBeChecked()
+    expect(within(list).getByText(/Differs from Chamfer 1/)).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(list).getByRole('button', { name: 'Replace 1 operation' }))
+    expect(await within(list).findByText('1 operation replaced')).toBeVisible()
+    expect(bridge.calls.filter((c) => c.name === 'design.pocket.update')).toHaveLength(1)
+    expect(bridge.calls.filter((c) => c.name.endsWith('.add'))).toEqual([])
+  })
+
   // DF591: Close takes the preview off the part (the gesture is cancelled, not kept)
   it('Recreate operations… Close cancels the preview; a refused row shows the error and no Add', async () => {
     const { bridge, user } = await renderWindow()

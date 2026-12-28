@@ -173,7 +173,7 @@ function slopeBottom(g: OperationGeometry, slope: SlopeFloor, stock: StockGeomet
 }
 
 /** The face-frame depth range `[bottom, top]` (w, ≤ 0) the cut removes. */
-function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [number, number] {
+export function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [number, number] {
   const through = -localStock(g.direction ?? '+z', stock).thickness
   switch (g.kind) {
     case 'facing':

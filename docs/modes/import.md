@@ -255,6 +255,16 @@ The other half of the check (UXD-01, FT9; `src/core/design/reference-overcut.ts`
 - **Cost** (in the geometry worker, on a loaded machine): 0.8 to 1.0 s of the 4 to 5 s that recognition takes on the largest reference in the tests (77 112 triangles; 1.5 s of 14 s under heavier load), 1.1 s of 4 s on the part above, under 0.05 s on simple parts. The intersections with the whole mesh take it, not the shapes.
 - **Measured** on 176 STEP bodies: what the rows left checked cut out of the model is nothing on all but eight; there it is slivers under the 0.1 mm³ limit, up to 0.4 mm deep, and on one lid 5 mm³ within 0.1 mm of a wall.
 
+### Operations the part has already (DF1612)
+
+Recreating again, after [Update from file](#change-detection-and-update) or on a part with operations of its own, must not cut a place twice. Each row of `find { kind: 'operations' }` therefore says what the part has of it (`existing`, `src/core/design/reference-existing.ts`; absent: new):
+
+- **`same`:** an operation of the same family on the same face, whose outline has the same bounds (0.05 mm per side) and area, and whose floor lies as deep. A hole row is the same when every hole of it is there: bore, depth, counterbore or countersink. How the user made it does not matter (drawn, imported, Clones or single ones). The dialog leaves it unchecked and locked ("Same as Pocket 1"). Bounds and area can agree where a small detail inside moved; the [match with the model](reference-model.md#match-with-the-model) names that place.
+- **`changed`:** the nearest operation of that family whose outline shares at least 30 % of the place, or whose holes lie within a diameter. The dialog checks it as "Replaces Pocket 1". `replace` says how: **`update`** sends `design.<kind>.update` to the operation (and `design.clones.update` to its Clones), so its id, name, tool and settings stay; its old shape goes when nothing else uses it. **`remake`**, for another kind of operation or another arrangement of holes, removes the old ones (`remove`) and adds the row under the old name.
+- **Without `replace`:** other operations build on it, or a feature makes it. The row starts unchecked and locked ("Differs from Pocket 1") and the user changes it by hand.
+- A row that needs row n (`$op:n`) may be sent without it when row n is on the part.
+- An operation the model no longer has is not listed: the match with the model names what it cuts too much.
+
 ### Holes no tool bores (DF1379)
 
 A hole group is a hole only if the library can make it: a drill of its size, or an end mill wider than its radius (a wider hole keeps a core in the middle). The limit is the library's largest flat end mill, or the 6 mm starter tool where the library has none. A wider one is suggested as a round pocket, a pocket for its counterbore, or a `profile inside` through. A too wide one with a countersink or a cone bottom stays a hole, since a pocket makes no cone; its note says that no tool in the library bores it.

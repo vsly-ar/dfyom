@@ -13,7 +13,7 @@
 // A row that would cut into the model itself (`overcut`) starts unchecked, with the volume it would
 // take (UXD-01).
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { starterTools } from '../../../../core/library/starter-tools'
 import { fieldWords } from '../../../../core/design/issue-text'
@@ -76,7 +76,7 @@ export function consistent(
   while (changed) {
     changed = false
     for (const i of [...out])
-      if (rowNeeds(rows[i]!).some((n) => !out.has(n))) {
+      if (waitsFor(rows, i, out).length > 0) {
         out.delete(i)
         changed = true
       }
@@ -84,9 +84,28 @@ export function consistent(
   return out
 }
 
-/** The rows checked at the start: all but those that would cut into the model (UXD-01). */
+/** A changed operation others build on: the user changes it by hand (DF1612). */
+const byHand = (o: RecognisedOperation) =>
+  o.existing?.status === 'changed' && o.existing.replace === undefined
+
+/**
+ * The rows checked at the start: all but those that would cut into the model (UXD-01) and those
+ * the part has already (DF1612).
+ */
 const suggested = (rows: readonly RecognisedOperation[]): Set<number> =>
-  new Set([...rows.keys()].filter((i) => rows[i]!.overcut === undefined))
+  new Set(
+    [...rows.keys()].filter(
+      (i) =>
+        rows[i]!.overcut === undefined && rows[i]!.existing?.status !== 'same' && !byHand(rows[i]!),
+    ),
+  )
+
+/** The rows a row waits for: those it builds on that are neither chosen nor on the part. */
+const waitsFor = (
+  rows: readonly RecognisedOperation[],
+  i: number,
+  chosen: ReadonlySet<number>,
+): number[] => rowNeeds(rows[i]!).filter((n) => !chosen.has(n) && rows[n]?.existing === undefined)
 
 /** The preview's state as the dialog shows it. */
 export type PreviewState =
@@ -231,7 +250,9 @@ export function RecreateOperationsDialog({
   const [checked, setChecked] = useState<ReadonlySet<number>>(() =>
     initial === undefined ? new Set() : suggested(initial.operations),
   )
-  const [added, setAdded] = useState<{ readonly n: number } | 'adding' | undefined>(undefined)
+  const [added, setAdded] = useState<
+    { readonly n: number; readonly replaced: number } | 'adding' | undefined
+  >(undefined)
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const setCompare = useUi((s) => s.setReferenceCompare)
@@ -261,6 +282,23 @@ export function RecreateOperationsDialog({
 
   const rows = read.kind === 'ready' ? read.found.operations : []
   const chosen = consistent(rows, checked)
+  const old = [...chosen].flatMap((i) => rows[i]!.existing ?? [])
+  const replaced = old.length
+  // what a chosen row changes in place counts as its own: its findings are the suggestions'
+  const ownKey = ((doc === undefined ? undefined : designPart(doc, partId))?.dto.operations ?? [])
+    .filter((o) =>
+      old.some(
+        (e) =>
+          e.operationId === o.id ||
+          (o.featureId !== undefined && [e.featureId, e.clonesId].includes(o.featureId)),
+      ),
+    )
+    .map((o) => o.id)
+    .join(',')
+  const others = useMemo(() => {
+    const own = new Set(ownKey.split(','))
+    return new Set([...before].filter((id) => !own.has(id)))
+  }, [before, ownKey])
   const cutsInto = rows.some((o) => o.overcut !== undefined)
   const chosenKey = keyOf(chosen)
   const preview = useRecreatePreview(rows, partId)
@@ -282,7 +320,7 @@ export function RecreateOperationsDialog({
     if (n === undefined) return setAdded(undefined)
     // DF546: Compare shows what is left; the new operations' findings stay in view
     setCompare({ partId, referenceId, threshold: COMPARE_THRESHOLD_MM })
-    setAdded({ n })
+    setAdded({ n, replaced })
   }
   const toggle = (i: number, on: boolean) =>
     setChecked((s) => {
@@ -323,7 +361,7 @@ export function RecreateOperationsDialog({
                 disabled={added === 'adding' || chosen.size === 0 || failed}
                 onClick={() => void add()}
               >
-                {added === 'adding' ? t.adding : t.add(chosen.size)}
+                {added === 'adding' ? t.adding : t.add(chosen.size, replaced)}
               </Button>
             ) : null}
           </>
@@ -331,7 +369,13 @@ export function RecreateOperationsDialog({
       }
     >
       {done ? (
-        <Added n={added.n} partId={partId} before={before} units={doc?.unitSystem ?? 'mm'} />
+        <Added
+          n={added.n}
+          replaced={added.replaced}
+          partId={partId}
+          before={others}
+          units={doc?.unitSystem ?? 'mm'}
+        />
       ) : read.kind === 'reading' ? (
         <p className={styles['note']} role="status">
           {t.reading}
@@ -367,7 +411,8 @@ export function RecreateOperationsDialog({
                 </thead>
                 <tbody>
                   {rows.map((o, i) => {
-                    const missing = rowNeeds(o).filter((n) => !chosen.has(n))
+                    const missing = waitsFor(rows, i, chosen)
+                    const existing = o.existing
                     const label = `${i + 1} · ${t.roles[o.role] ?? o.role}`
                     return (
                       <tr key={i}>
@@ -376,7 +421,13 @@ export function RecreateOperationsDialog({
                             id={`recreate-row-${i}`}
                             label={label}
                             checked={chosen.has(i)}
-                            disabled={added !== undefined || kept || missing.length > 0}
+                            disabled={
+                              added !== undefined ||
+                              kept ||
+                              missing.length > 0 ||
+                              existing?.status === 'same' ||
+                              byHand(o)
+                            }
                             onCheckedChange={(c) => toggle(i, c === true)}
                           />
                           {missing.length > 0 ? (
@@ -384,6 +435,23 @@ export function RecreateOperationsDialog({
                           ) : o.note !== undefined ? (
                             <span className={styles['source']}> · {o.note}</span>
                           ) : null}
+                          {existing === undefined ? null : (
+                            <LabelInfo
+                              as="p"
+                              className={styles['source']}
+                              label={t.existing.label}
+                              info={designTip(
+                                'import',
+                                byHand(o) ? t.existing.byHandHint : t.existing.hint,
+                              )}
+                            >
+                              {existing.status === 'same'
+                                ? t.existing.same(existing.name)
+                                : byHand(o)
+                                  ? t.existing.byHand(existing.name)
+                                  : t.existing.changed(existing.name)}
+                            </LabelInfo>
+                          )}
                         </td>
                         <td>{t.faces[o.face] ?? o.face}</td>
                         <td className={styles['number']}>
@@ -481,7 +549,7 @@ export function RecreateOperationsDialog({
             </p>
           ) : null}
           {p.kind === 'shown' && p.key === chosenKey ? (
-            <Findings partId={partId} before={before} hint={d.previewHint} />
+            <Findings partId={partId} before={others} hint={d.previewHint} />
           ) : null}
           {failed ? <ErrorMessage error={p.error} message={refusedText(rows, p)} /> : null}
           {kept ? (
@@ -590,11 +658,13 @@ function Findings({
  */
 function Added({
   n,
+  replaced,
   partId,
   before,
   units,
 }: {
   n: number
+  replaced: number
   partId: string
   before: ReadonlySet<string>
   units: 'mm' | 'inch'
@@ -619,7 +689,7 @@ function Added({
   return (
     <>
       <p className={styles['note']} role="status">
-        {d.added(n)}
+        {d.added(n, replaced)}
       </p>
       <Findings partId={partId} before={before} hint={d.findingsHint} fixable />
       {tools !== undefined && tools.length === 0 ? (

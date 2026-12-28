@@ -140,6 +140,7 @@ import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource, ReferenceReadOptions } from './import-source.dto'
+import { existingOperations } from './reference-existing'
 import { lengthText, recogniseOperations, type RecognisedOperation } from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
@@ -1781,6 +1782,25 @@ const RecognisedSchema = z.object({
     .optional()
     .describe('It would cut this much (mm³) out of the model: leave it out or change it'),
   note: z.string().optional(),
+  existing: z
+    .object({
+      status: z.enum(['same', 'changed']),
+      operationId: z.string(),
+      name: z.string(),
+      replace: z
+        .enum(['update', 'remake'])
+        .optional()
+        .describe('none on a changed one: other operations build on it'),
+      on: z.string().optional(),
+      shapeId: z.string().optional(),
+      featureId: z.string().optional(),
+      clonesId: z.string().optional(),
+      remove: z
+        .array(z.object({ kind: z.enum(['operation', 'feature']), id: z.string() }))
+        .optional(),
+    })
+    .optional()
+    .describe('On the part already: same = do not add; changed = design.<kind>.update it'),
 })
 const FindingSchema = z.object({
   kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
@@ -2152,6 +2172,7 @@ const referenceFind = defineAsyncQuery({
       const r = await recognise(ctx, view, ref, p.unwrap(), l, args, where)
       if (r.isErr()) return r
       const { operations, findings, coverage } = r.unwrap()
+      const existing = existingOperations(operations, l, ctx.services.region2d)
       const over = exceedsStock(ref.id, placedBox(ref.asset.bounds, p.unwrap()), stockSize(l))
       const more = await rowsOutside(ctx, view, ref, p.unwrap(), l, args, operations, where)
       if (more.isErr()) return more
@@ -2160,7 +2181,10 @@ const referenceFind = defineAsyncQuery({
         kind: 'operations' as const,
         ...head,
         opposite: view.opposite,
-        operations: [...operations] as z.output<typeof RecognisedSchema>[],
+        operations: operations.map(({ cut: _cut, holes: _holes, ...o }, i) => ({
+          ...o,
+          ...(existing[i] === undefined ? {} : { existing: existing[i] }),
+        })) as z.output<typeof RecognisedSchema>[],
         findings: [...findings] as z.output<typeof FindingSchema>[],
         // of the whole model: what lies outside the stock is not covered either
         coverage:

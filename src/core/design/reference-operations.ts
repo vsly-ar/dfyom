@@ -15,6 +15,7 @@
  * The finders run through `RecognitionIO`, so this file has no worker or document access.
  * Doc: docs/modes/import.md#recognition-from-a-model-to-operations
  */
+import type { ExistingOperation } from './reference-existing'
 import { Err, Ok, type AsyncAppResult } from '../../shared/result'
 import { closestOnChains, elementPointAt } from '../geometry/2d/measure'
 import {
@@ -194,6 +195,14 @@ export interface RecognisedOperation {
    */
   readonly overcut?: { readonly volume: number; readonly bounds: Bounds }
   readonly note?: string
+  /**
+   * What `existingOperations` compares, never in an answer: the cutter's outline where it is not
+   * `shape` (a slope, an open step), and the holes of a hole row.
+   */
+  readonly cut?: { readonly bounds: Bounds; readonly area: number }
+  readonly holes?: { readonly at: readonly P2[]; readonly size: HoleGroupIn['size'] }
+  /** DF1612: what the part has of it already. */
+  readonly existing?: ExistingOperation
 }
 
 export type FindingKind = 'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised'
@@ -703,6 +712,7 @@ export async function recogniseOperations(
         ? {}
         : { clones: { rows: g.suggest.clones.rows.map((x) => ({ ...x })) } }),
     },
+    holes: { at: g.holes, size: g.size },
     note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
   })
   const addHoles = (g: HoleGroupIn, on: string | undefined) => {
@@ -882,6 +892,7 @@ export async function recogniseOperations(
       depth: p.depth,
       ...(p.onRow === undefined ? {} : { onRow: p.onRow }),
       shape: shapeOf(shape),
+      ...(loop === undefined ? { cut: cutterOf(side, shape) } : {}),
       suggest: {
         command: 'design.pocket.add',
         args: { shape: named, anchor, ...p.args },
@@ -889,6 +900,14 @@ export async function recogniseOperations(
       },
       ...(p.note === undefined ? {} : { note: p.note }),
     })
+  }
+  /** The outline a cutter follows, in its own face frame (an open void's runs past the body). */
+  const cutterOf = (side: 'face' | 'opposite', region: Region) => {
+    const bounds = toBounds(boundsOfRegion(region))
+    return {
+      bounds: side === 'face' ? bounds : mirrored(bounds, input.toOpposite),
+      area: regionArea(region),
+    }
   }
   /** A pocket to `floor` below its face: from the floor it starts on when a row makes one. */
   const pocketOn = (side: 'face' | 'opposite', node: VoidNode, floor: number, on?: string) => {
@@ -968,6 +987,10 @@ export async function recogniseOperations(
         bounds: rb(toBounds(s.bounds)),
         area: r3(regionArea(s.region)),
         ...slopeCorners(rg, seen, s),
+      },
+      cut: {
+        bounds: toBounds(boundsOfRegion(cutter.shape)),
+        area: regionArea(cutter.shape),
       },
       suggest: {
         command: 'design.pocket.add',

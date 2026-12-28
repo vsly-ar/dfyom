@@ -248,10 +248,26 @@ export const importMessages = {
     outsideHint:
       'The model sticks out of the stock, so these places cannot be cut and have no suggestion. Size the stock to the model in the Reference panel, or move or turn the model.',
     leftOut: 'Left out',
+    /** DF1612: a suggestion the part has an operation for. */
+    existing: {
+      label: 'On the part already',
+      same: (name: string) => `Same as ${name}`,
+      changed: (name: string) => `Replaces ${name}`,
+      byHand: (name: string) => `Differs from ${name}`,
+      hint: 'The part has an operation at this place. The same one is not added again. A changed one is replaced: its name stays, and its tool and settings too where the kind of operation is the same.',
+      byHandHint:
+        'The part has an operation at this place that others build on, or that a feature makes. Change it by hand to what the row says.',
+    },
     coverageLabel: 'Coverage',
     coverageHint:
       'The share of the material the model removes that the suggestions cut, all rows counted. What lies outside the stock is not cut.',
-    add: (n: number) => (n === 1 ? 'Add 1 operation' : `Add ${n} operations`),
+    /** DF1612: `replaced` of the `n` take the place of an operation of the part. */
+    add: (n: number, replaced = 0) =>
+      replaced === 0
+        ? `Add ${plural(n, 'operation', 'operations')}`
+        : replaced === n
+          ? `Replace ${plural(n, 'operation', 'operations')}`
+          : `Add ${n - replaced}, replace ${replaced}`,
     adding: 'Adding…',
     /** DF591: the preview on the part. */
     previewing: 'Previewing…',
