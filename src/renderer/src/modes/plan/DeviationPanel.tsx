@@ -219,7 +219,8 @@ function DeviationResult({
     const op = id === undefined ? undefined : ops.find((o) => o.id === id)
     return op === undefined ? undefined : planOperationName(plan, op)
   }
-  const n = result.regions.length + (result.more ?? 0)
+  // DF1608: tabs and alignment aids are listed, but they are as planned
+  const n = result.regions.length + (result.more ?? 0) - (result.planned ?? 0)
   const s = result.stats
   const stats: [string, string][] = [
     [m.stat.mean, L(s.mean)],

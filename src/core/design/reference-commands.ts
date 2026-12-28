@@ -117,8 +117,10 @@ import {
   cutHoles,
   PLAN_REGIONS_MAX,
   type CutKeepOut,
+  plannedTabs,
   type CutOwner,
 } from './reference-compare-plan'
+import { plannedAids } from '../plan/aids'
 import { planOperationInputs } from '../plan/inputs'
 import { awaitMachinedDoc } from '../plan/left-out'
 import { designOperations, loadPlan } from '../plan/plan'
@@ -2458,7 +2460,9 @@ const PlanCompareResultSchema = z.object({
       maxDev: z.number(),
       sign: z.enum(['undercut', 'overcut']),
       depthRange: V2.describe('Depths below the face, mm'),
-      cause: z.enum(['toolRadius', 'workholding', 'holeMouth', 'drillPoint', 'tab']).optional(),
+      cause: z
+        .enum(['toolRadius', 'workholding', 'holeMouth', 'drillPoint', 'tab', 'aid'])
+        .optional(),
       operationId: z.string().optional().describe('Plan operation'),
       sizeAdjustment: z
         .number()
@@ -2468,6 +2472,11 @@ const PlanCompareResultSchema = z.object({
   ),
   more: z.number().int().optional(),
   unexplained: z.number().int().describe('Regions over 0.5 mm without a cause'),
+  planned: z
+    .number()
+    .int()
+    .optional()
+    .describe('Regions with cause tab or aid, listed last or in `more`: not in the stats'),
   planId: z.string(),
 })
 
@@ -2708,13 +2717,7 @@ async function comparePlan(
     owners.push({
       operationId: input.planOperationId,
       toolRadius: input.tool.diameter.canonical / 2,
-      tabs: input.operations.some(
-        (o) =>
-          o.kind === 'profile' &&
-          // an onion skin holds the offcut as tabs do
-          (o.skin !== undefined ||
-            o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0),
-      ),
+      tabs: plannedTabs(input.operations),
       // DF854: the reference is nominal; a region names the adjusted walls (fits.md)
       ...(input.sizeAdjustment === undefined
         ? {}
@@ -2826,22 +2829,11 @@ async function compareSimulation(
   ]
   const maps = simulationCompareMaps(map, design, directions.length > 0 ? directions : ['+z'])
   // the map's tool byte names a plan tool (plan-wide, by first use): its radius and its tabs
-  const tabbed = new Set<string>()
-  for (const op of plan.operations)
-    if (
-      op.tool !== undefined &&
-      designOperations(plan, op).some(
-        (o) =>
-          o.kind === 'profile' &&
-          // an onion skin holds the offcut as tabs do
-          (o.skin !== undefined ||
-            o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0),
-      )
-    )
-      tabbed.add(op.tool)
   const owners: CutOwner[] = map.tools.map((id) => ({
     toolRadius: (plan.tools.get(id)?.diameter.canonical ?? 0) / 2,
-    tabs: tabbed.has(id),
+    tabs: plannedTabs(
+      plan.operations.flatMap((op) => (op.tool === id ? designOperations(plan, op) : [])),
+    ),
   }))
   return Ok({
     ...comparePlanMaps({
@@ -2850,6 +2842,7 @@ async function compareSimulation(
       reference: maps.reference,
       cut: maps.cut,
       owners,
+      aids: plannedAids(plan, ctx.services.region2d),
       through: false,
       limit: Math.min(args.limit ?? PLAN_REGIONS_MAX, PLAN_REGIONS_MAX),
     }),

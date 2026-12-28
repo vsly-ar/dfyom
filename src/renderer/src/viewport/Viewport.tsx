@@ -52,6 +52,8 @@ import {
 import { paletteFrom, PALETTE_TOKENS, type SurfaceState } from './colours'
 import {
   cameraDirection,
+  fromAbove,
+  seenFromBelow,
   CUBE_REGIONS,
   CUBE_TOKENS,
   cubeColours,
@@ -326,6 +328,8 @@ export interface ViewportProps {
    */
   coordinates?: boolean
   onCoordinatesChange?: (on: boolean) => void
+  /** DF1607: whether the view shows the part's bottom rather than its top (told on a change). */
+  onSeenFromBelow?: ((below: boolean) => void) | undefined
   /**
    * Run (DF617): what the controller says of the work zero: Z0's level below the setup's stock top
    * (DF69) and the work offset `MPos − WPos` while connected (null: unknown), for the machine
@@ -476,6 +480,7 @@ export function Viewport({
   measurable,
   coordinates: coordinatesProp,
   onCoordinatesChange,
+  onSeenFromBelow,
   machine = null,
   snap = true,
   seeThrough = false,
@@ -681,13 +686,18 @@ export function Viewport({
     (p: ViewPreset) => goTo(posedView(PRESET_REGION[p], p === 'iso' ? null : sidePose)),
     [goTo, sidePose],
   )
-  const fit = useCallback(() => {
-    const c = controls.current
-    if (!c) return
-    const pos = c.getPosition(new Vector3(), true)
-    const tgt = c.getTarget(new Vector3(), true)
-    lookFrom(normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z]))
-  }, [lookFrom])
+  const fitFrom = useCallback(
+    (turn: (d: Vec3) => Vec3) => {
+      const c = controls.current
+      if (!c) return
+      const pos = c.getPosition(new Vector3(), true)
+      const tgt = c.getTarget(new Vector3(), true)
+      lookFrom(turn(normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z])))
+    },
+    [lookFrom],
+  )
+  const fit = useCallback(() => fitFrom((d) => d), [fitFrom])
+  const designPose = run === null
   const poseKey = pose === null ? '' : JSON.stringify(pose)
   const posed = useRef(poseKey)
   const simFramed = useRef<string | undefined>(undefined)
@@ -738,8 +748,10 @@ export function Viewport({
   useEffect(() => {
     if (posed.current === poseKey || bounds === undefined || !controls.current) return
     posed.current = poseKey
-    fit()
-  }, [poseKey, bounds, fit])
+    // DF1607: in Design the selected side was turned up to be seen: never from below it
+    if (designPose) fitFrom(fromAbove)
+    else fit()
+  }, [poseKey, bounds, fit, fitFrom, designPose])
   // the zoom buttons, + / − and Cmd/Ctrl + plus / minus (DF335): a dolly step to the target
   const zoomStep = useCallback(
     (direction: 1 | -1) => {
@@ -822,10 +834,16 @@ export function Viewport({
   const onFramed = useCallback(() => {
     firstFit.current = true
   }, [])
+  const belowRef = useRef(false)
   const onCamera = useCallback(
     (axes: CameraAxes) => {
       axesRef.current = axes
       checkFacing()
+      const below = seenFromBelow(axes.back, sidePose)
+      if (below !== belowRef.current) {
+        belowRef.current = below
+        onSeenFromBelow?.(below)
+      }
       // the camera's distance and target for e2e checks (DF335), written without a render each
       // frame: now (`data-camera-distance`, `-target`) and where it is heading (`-end`, the
       // controls' end pose), and `data-camera-framed` once the first fit stands. A check waits
@@ -852,7 +870,7 @@ export function Viewport({
       const region = regionAlong(axes, sidePose) ?? null
       setAlong((prev) => (prev === region || sameRegion(prev, region) ? prev : region))
     },
-    [setup, sidePose, checkFacing],
+    [setup, sidePose, checkFacing, onSeenFromBelow],
   )
   const [cubeHover, setCubeHover] = useState<CubeRegion | null>(null)
   const onCubeHover = useCallback(

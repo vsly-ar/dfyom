@@ -143,6 +143,8 @@ function resultOf(planId: string, ops: readonly string[]): DeviationResultView {
     ],
     more: 2,
     unexplained: 1,
+    // DF1608: listed, not counted
+    planned: 1,
     planId,
   }
 }
@@ -154,6 +156,7 @@ const within0 = (planId: string): DeviationResultView => ({
   regions: [],
   unexplained: 0,
   more: 0,
+  planned: 0,
 })
 
 async function renderPlan(opts: { reference?: boolean } = {}) {
@@ -257,7 +260,7 @@ describe('deviation panel (U4)', () => {
     scrolled.mockClear()
     await waitFor(() =>
       expect(panel.getByRole('status')).toHaveTextContent(
-        '5 regions over 0.1 mm · 1 without a known cause',
+        '4 regions over 0.1 mm · 1 without a known cause',
       ),
     )
     // R7: summary, then the regions, then the statistics in a closed accordion

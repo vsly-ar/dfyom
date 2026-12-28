@@ -8,9 +8,10 @@ import type { OperationKind } from '../../../../core/design/part.dto'
 import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { frameRectOf } from '../../../../core/design/shared-stock'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
+import { STOCK_FACE } from '../../../../core/geometry/face'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
-import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
+import { useRegion2d, useSettings, useShell, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { textMessages } from '../../messages/text'
@@ -159,16 +160,25 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const evaluation = useDesignEvaluation(part)
   const region2d = useRegion2d()
 
+  const { ui } = useShell()
+  // DF1607: with nothing selected and the view from below, the bottom: the face one sees
+  const seenBottom = (): SelectedFace | undefined =>
+    ui.getState().seenFromBelow ? faceOf(part, STOCK_FACE['-z']) : undefined
   // DF1594: with nothing selected and the top face taken, the floor seen in its middle
   const faceFor = (kind: AddKind): SelectedFace | undefined => {
     if (face !== undefined) return face
+    const bottom = seenBottom()
+    if (bottom !== undefined) return bottom
     const floor = seenFloor(part, kind, stockDims(part), region2d)
     return floor === undefined ? undefined : faceOf(part, floor)
   }
 
   const add = async (kind: OperationKind) => {
     const onFace =
-      kind === 'pocket' || kind === 'drilling' || kind === 'mark' ? faceFor(kind) : face
+      kind === 'pocket' || kind === 'drilling' || kind === 'mark'
+        ? faceFor(kind)
+        : // a cut-out goes through: from the top, as ever
+          (face ?? (kind === 'profile' ? undefined : seenBottom()))
     const target = onFace === undefined ? undefined : addTarget(onFace, kind, stockDims(part))
     const onTop = target === undefined || target.on === STOCK_TOP
     const facingDepth =

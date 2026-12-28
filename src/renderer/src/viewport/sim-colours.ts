@@ -8,7 +8,9 @@ import {
   designColumns,
   designTexture,
   DESIGN_BAND,
+  DESIGN_EMPTY,
   DESIGN_OUTSIDE,
+  type PlannedOff,
 } from '../../../core/design/reference-compare-sim'
 import { COMPARE_THRESHOLD_MM } from '../../../core/design/reference-compare'
 import type { SimTilesHeader } from '../../../core/run/sim/tiles'
@@ -61,13 +63,22 @@ export function deviationColour(
 }
 
 /** What a design texture value says about its cell. */
-export function designCell(v: number): 'outside' | 'band' | 'compared' {
+export function designCell(v: number): 'outside' | 'band' | 'empty' | 'compared' {
   return v <= (DESIGN_BAND + DESIGN_OUTSIDE) / 2
     ? 'band'
     : v <= DESIGN_OUTSIDE / 2
       ? 'outside'
-      : 'compared'
+      : v <= DESIGN_EMPTY / 2
+        ? 'empty'
+        : 'compared'
 }
+
+/**
+ * DF1608: the deviation drawn in a column off the part with `standing` mm of material in it:
+ * nothing for a tab of the height planned (`v`: the design texture), else all that stands.
+ */
+export const emptyDeviation = (v: number, standing: number, threshold: number): number =>
+  standing <= DESIGN_EMPTY - v + threshold ? 0 : standing
 
 /** The tool colours in turn, from the palette. */
 export function toolColours(palette: Palette): Rgb[] {
@@ -93,14 +104,16 @@ export const toolToken = (index: number): string =>
   `--vp-cut-tool-${((index - 1) % SIM_TOOL_COLOURS) + 1}`
 
 /**
- * The design texture (RG per cell: the design's top and under, or `DESIGN_OUTSIDE` /
- * `DESIGN_BAND`) for the simulated stock's grid, from the plan's part mesh (part frame).
+ * The design texture (RG per cell: the design's top and under, or a sentinel: `designTexture`) for
+ * the simulated stock's grid, from the plan's part mesh (part frame); `planned`: its tabs and
+ * alignment aids.
  */
 export function simDesignTexture(
   mesh: { readonly positions: ArrayLike<number>; readonly indices: ArrayLike<number> },
   header: Pick<SimTilesHeader, 'stock' | 'cell' | 'nu' | 'nv'>,
+  planned?: PlannedOff,
 ): Float32Array | undefined {
   const d = designColumns(mesh.positions, mesh.indices, header.stock, header.cell)
   if (d.nu !== header.nu || d.nv !== header.nv) return undefined
-  return designTexture(d, SIM_DEVIATION_THRESHOLD)
+  return designTexture(d, SIM_DEVIATION_THRESHOLD, planned)
 }

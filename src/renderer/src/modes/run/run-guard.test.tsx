@@ -682,6 +682,32 @@ describe('setup change and alignment pointer moves (DF133 RW6)', () => {
     expect(t.run().getState().setupChangeZero).toBeUndefined()
   })
 
+  it('DF1607: a work zero set at the very same place ends the outline too, as does "already right"', async () => {
+    const t = await renderGuard()
+    await clamp(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const line = () => document.querySelector('[data-workholding-trust]')
+    const setupId = t.run().getState().guardSetup!.key.split(':')[1]!
+    const change = () =>
+      act(() =>
+        t.run().setState({
+          setupChange: setupId,
+          setupChangeZero: [...G54],
+          zeroSinceChange: [],
+          zeroKept: false,
+        }),
+      )
+    change()
+    await waitFor(() => expect(line()).toHaveAttribute('data-workholding-trust', 'zeroStale'))
+    // the same G54 again: no change to see in the status
+    act(() => t.run().getState().markZeroed(['x', 'y', 'z']))
+    await waitFor(() => expect(line()).toHaveAttribute('data-workholding-trust', 'trusted'))
+    change()
+    await waitFor(() => expect(line()).toHaveAttribute('data-workholding-trust', 'zeroStale'))
+    act(() => t.run().getState().setZeroKept(true))
+    await waitFor(() => expect(line()).toHaveAttribute('data-workholding-trust', 'trusted'))
+  })
+
   it('the alignment pointer’s jogs go through the guard: a pass below a clamp’s top is not sent', async () => {
     const t = await renderGuard()
     const c = await clamp(t)

@@ -42,11 +42,13 @@ describe('Run: the Part corner zero (PF4)', () => {
     expect(header.zeroPart).toEqual({ part: dto.design.part.name, corner: 'back right' })
     const words = setupChangeWords(header, dto.setups[0], 'mm')
     expect(m.zeroFact(words.zero)).toBe(
-      `X0 Y0 on the back-right corner of ${dto.design.part.name}: X 70.000 mm, Y 48.000 mm from the front-left corner of the top face (front left on the machine) · Z0 on the top face`,
+      `X0 Y0 on the back-right corner of ${dto.design.part.name}: X 70.000 mm, Y 48.000 mm from the corner front left on the machine (the front-left corner of the top face) · Z0 on the top face`,
     )
     const card = m.cards(1, 'top', words.zero)[1]!
     expect(card.bold).toBe(`Set the work zero on the back-right corner of ${dto.design.part.name}`)
-    expect(card.rest).toContain('touch off the front-left corner of the top face')
+    expect(card.rest).toContain(
+      'touch off the corner front left on the machine (the front-left corner of the top face)',
+    )
     renderUi(
       <SetupPicture
         orientation={placed.orientation}
@@ -71,7 +73,7 @@ describe('Run: the Part corner zero (PF4)', () => {
     const header = setupInstructions(dto, setupId, 'mm')!.header
     expect(header.zeroPart).toBeUndefined()
     expect(m.zeroFact(setupChangeWords(header, dto.setups[0], 'mm').zero)).toBe(
-      'X0 Y0 at the front-left corner of the top face (front left on the machine) · Z0 on the top face',
+      'X0 Y0 front left on the machine (the front-left corner of the top face) · Z0 on the top face',
     )
     renderUi(<SetupPicture orientation={placed.orientation} zero={placed.zero} />)
     expect(screen.getByRole('img').querySelector('[data-part-frame]')).toBeNull()

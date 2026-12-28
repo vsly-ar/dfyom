@@ -153,19 +153,20 @@ export function AlignmentFields({
   const [holesAt, setHolesAt] = useState<'axis' | 'corners'>('axis')
   const [inset, setInset] = useState<string | undefined>(undefined)
   const flipNext = next !== undefined && flips(setup, next)
+  // DF1606: a refused helper says why beside its button (no field shows an issue on `place`)
+  const [aidError, setAidError] = useState<AppErrorData | undefined>(undefined)
   const placeAids = async (place: 'marks' | 'holes') => {
     if (next === undefined) return
-    done(
-      await call('plan.aid.set', {
-        planId: plan.id,
-        setupId: setup.id,
-        place,
-        forSetupId: next.id,
-        ...(place === 'marks' && edges !== 'auto' ? { edges } : {}),
-        ...(place === 'holes' && flipNext ? { holesAt } : {}),
-        ...(inset === undefined ? {} : { inset }),
-      }),
-    )
+    const r = await call('plan.aid.set', {
+      planId: plan.id,
+      setupId: setup.id,
+      place,
+      forSetupId: next.id,
+      ...(place === 'marks' && edges !== 'auto' ? { edges } : {}),
+      ...(place === 'holes' && flipNext ? { holesAt } : {}),
+      ...(inset === undefined ? {} : { inset }),
+    })
+    setAidError(r.ok ? undefined : r.error)
   }
   const move = (i: number, by: -1 | 1) => {
     const list = [...points]
@@ -557,6 +558,17 @@ export function AlignmentFields({
               </Button>
             </div>
           )}
+          {aidError ? (
+            <ErrorMessage
+              error={aidError}
+              message={sentence(aidError.message)}
+              title={
+                aidError.issues.some((i) => i.rule === 'noClearSpot')
+                  ? m.aidNoClearSpot
+                  : planMessages.inspector.commandFailed
+              }
+            />
+          ) : null}
         </InspectorGroup>
       )}
     </>

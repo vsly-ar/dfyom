@@ -12,6 +12,12 @@ The up face is the stock face that looks at the spindle. A plan makes one setup 
 
 With a setup or one of its operations selected, the 3D view shows the stock as it sits on the machine for that setup: bottom up, on its side or turned, with its toolpaths and work zero on top. The chip at the bottom right names it ("Setup 2 · Bottom up"). A top setup that is not turned is shown as in Design.
 
+## Turning the stock
+
+**Turn the stock** says how the stock goes from the setup before to this one, as you stand at the front of the machine: over (front edge to the back, or left edge to the right), tipped onto a side, or round on the table. The pictures show the stock as it lies before each step, with the edge that goes over in colour. The setup change in Run shows the same.
+
+The program's header names it from setup 1: "flip about X" is over with the front edge to the back, "flip about Y" with the left edge to the right.
+
 ## Tilted setups
 
 A [[face-target#planes|plane]]'s operations get a setup of their own, named after the plane: the stock sits tilted so the plane looks at the spindle, Z0 on the plane. With the setup or one of its operations selected, the scene shows the stock as it lies on the machine: tilted on its **fixture**, the plane level. The setup row and the plane read the face first: "Front · 20° · Top edge".
@@ -25,7 +31,7 @@ Simulation plays a tilted setup on the stock model: the stock as it lies on the 
 
 ## Work zero
 
-The point the program's X/Y zero (G54) is set on. By default it is the front-left corner of the up face; you can move it anywhere, also outside the stock, so parts of the program may run in negative X/Y. Run's [[set-xy-zero|Set X/Y zero]] is where the operator sets it on the machine. See [[work-coordinates]].
+The point the program's X/Y zero (G54) is set on. By default it is the stock's corner front left on the machine, as you stand in front of it. Which corner of the part lies there changes with the setup: after turning the board front to back it is the back-left corner of the bottom. DFYOM names the place on the machine first and the part's corner after it, in the setup, in Run and in the program's header. You can move the zero anywhere, also outside the stock, so parts of the program may run in negative X/Y. Run's [[set-xy-zero|Set X/Y zero]] is where the operator sets it on the machine. See [[work-coordinates]].
 
 ## Rotation
 

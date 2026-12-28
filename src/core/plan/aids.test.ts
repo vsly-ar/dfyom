@@ -9,8 +9,9 @@ import { createToolpathCache } from '../toolpath/cache'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { Toolpath } from '../toolpath/model'
 import { generateRequest } from '../toolpath/request'
-import { markDepth } from './aids'
+import { markDepth, plannedAids } from './aids'
 import { planOperationInputs } from './inputs'
+import { loadPlan } from './plan'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 import { planSetup, roomForHoles, type PlanSetup } from './plan.fixture'
 import { flatOperation } from './passes/persisted'
@@ -247,6 +248,33 @@ describe('alignment aids (S13–S19)', () => {
       passes: [{ feeds: { presetName: 'Alu chamfer' } }],
     })
     expect(chip(ids[0]!)).toBe(true)
+  })
+
+  it('DF1608: the compare knows the marks and holes in the waste, not one on the part', async () => {
+    const { s, planId } = await twoSided({ room: true })
+    const [first, second] = s.plan(planId).setups
+    const known = () => plannedAids(expectOk(loadPlan(s.d.doc, planId, 'test')))
+    expect(known()).toEqual([])
+    const place = (what: string) =>
+      aidSet(s, { planId, setupId: first!.id, place: what, forSetupId: second!.id })
+    const marks = await place('marks')
+    expect(marks.planOperationIds.length).toBeGreaterThan(0)
+    // cut from the bottom, 1 mm across at the face: 0.5 mm deep with 90 degrees
+    const made = known()
+    expect(made).toHaveLength(marks.planOperationIds.length)
+    for (const a of made) {
+      expect(a.direction).toBe('-z')
+      expect(a.depth).toBeCloseTo(a.r, 6)
+    }
+    // a hole goes through: from both faces
+    const holes = await place('holes')
+    const through = known().filter((a) => a.depth === Infinity)
+    expect(through).toHaveLength(2 * holes.planOperationIds.length)
+    expect(new Set(through.map((a) => a.direction))).toEqual(new Set(['+z', '-z']))
+    // one on the part is a defect there
+    const n = known().length
+    await aidSet(s, { planId, setupId: first!.id, aid: { kind: 'witnessMark', at: ['60', '40'] } })
+    expect(known()).toHaveLength(n)
   })
 
   it('a mark without a pointed V-bit is an error finding', async () => {

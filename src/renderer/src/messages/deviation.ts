@@ -4,7 +4,8 @@
 // Doc: docs/conventions/ui.md#deviation-panel, docs/modes/deviation.md#implementation-u4,
 // docs/conventions/ui.md#internationalization
 
-export type DeviationCause = 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab'
+export type DeviationCause =
+  'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab' | 'aid'
 export type DeviationSign = 'overcut' | 'undercut'
 
 export const deviationMessages = {
@@ -60,6 +61,7 @@ export const deviationMessages = {
     holeMouth: 'hole mouth',
     drillPoint: 'drill point',
     tab: 'tab',
+    aid: 'alignment aid',
   } as Record<DeviationCause, string>,
   // "No known cause": none of the known causes applies; the operation name before it is who cut
   // the region, not its cause (design review R5).

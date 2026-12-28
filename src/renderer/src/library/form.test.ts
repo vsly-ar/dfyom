@@ -29,6 +29,7 @@ import {
   displayQuantity,
   draftIssues,
   followDraft,
+  withConeFlutes,
   followState,
   issuesAt,
   patchPreset,
@@ -223,6 +224,17 @@ describe('library forms', () => {
       ).not.toHaveProperty('angle')
     },
   )
+
+  it('DF1607: a chamfer mill’s flute length follows its angle and diameter until it is typed', () => {
+    const d = defaultToolValues('mm', 'chamfer')
+    const at = (patch: object, from = d) => withConeFlutes(from, { ...from, ...patch }, 'mm')
+    const sharp = at({ angle: qdto('angle', '60', 'mm') })
+    expect(sharp.fluteLength.source).toBe('12')
+    expect(at({ diameter: qdto('length', '6', 'mm') }, sharp).fluteLength.source).toBe('6')
+    const own = at({ fluteLength: qdto('length', '20', 'mm') })
+    expect(own.fluteLength.source).toBe('20')
+    expect(at({ angle: qdto('angle', '60', 'mm') }, own).fluteLength.source).toBe('20')
+  })
 
   it('needs all three acceleration axes or none', () => {
     const m = defaultMachineValues('mm')

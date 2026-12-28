@@ -34,7 +34,7 @@ User's answer (2026-11-23): "automatic zero may be placed whenever you like or n
 - **Negative work coordinates are valid everywhere**: the plan, its checks, the export and Run accept a program that lies partly or wholly in negative X/Y. The only limit is the machine's travel at the live work zero (the soft-limit check, which works in machine coordinates). What must change for that: [§ Negative work coordinates](#negative-work-coordinates).
 - **Command:** `plan.setup.update { zero }` (an arg on the existing tool; `zero: null` resets to the corner). Allowed where `plan.setup.update` is (draft and settled design); a finalized plan keeps its zero, and Run's [zero on a point](#zero-on-a-point-in-run) covers the case without a plan edit.
 - **Toolpaths:** generators stay in the face frame; after the quarter turn (`turnToolpath`) the toolpath is **shifted** by `−zero` (`shiftToolpath`, positions and arc centres; arcs, Z and feeds unchanged). Absent or `[0, 0]` → no shift, byte-identical toolpaths and gCode. The setup's `inputHash` covers the field, so a changed zero regenerates.
-- **Text:** the Plan inspector and the setup-change prompt name the zero: a stock corner by its part faces as today ("back left"), otherwise "X 40 Y 25 mm from the front-left corner of the top" or "on Witness mark 1".
+- **Text:** the Plan inspector and the setup-change prompt name the zero: a stock corner, "X 40 Y 25 mm" from it or "on Witness mark 1". **The corner's name (DF1605):** first where it lies on the machine as the operator sees it, then which corner of the part that is: "front left on the machine (the back-left corner of the bottom face)". The same in the setup row ("G54 front left"), the inspector and its (i), Start run? (**Zero on the stock**), the setup change and the program's header; the part's corner never stands alone, since it is another one after every turn.
 
 ## Alignment points
 
@@ -67,6 +67,23 @@ Findings in `plan.warning.list`, derived per call (`plan.alignment`, error unles
 
 Errors block the setup's export and `run.job.start` like every error finding (only the setup's own, [plan-v0.2.md § E2](plan-v0.2.md#implementation-task-e2)).
 
+## How to turn the stock (DF1604)
+
+A blank board shows no front, so "top face up" does not say how to turn it. One function says it: `setupTurn` (`src/core/plan/setup-header.ts`) works out the turn from the frames of two setups: the side that comes up, the way it goes over, then a turn about the spindle axis. The [program's header](../architecture/grbl.md#setup-header-hardening-df58) puts it in CNC terms from setup 1 ("flip about X"); the app in plain words from the setup before, where the stock lies now, as seen from the front of the machine.
+
+| Header                | In the app                           |
+| --------------------- | ------------------------------------ |
+| flip about X          | Turn it over: front edge to the back |
+| flip about Y          | Turn it over: left edge to the right |
+| tip its front side up | Tip it back: front side up           |
+| tip its back side up  | Tip it forward: back side up         |
+| tip its right side up | Tip it left: right side up           |
+| tip its left side up  | Tip it right: left side up           |
+| turn 90 deg CCW       | a quarter turn counter-clockwise     |
+
+- **Where:** the first card of the [setup change](run.md#tool-and-setup-change-dialogs-df206), and **Turn the stock** in the setup's inspector in Plan. A tile's copy has none: it is pushed.
+- **Picture** (`TurnPicture`): one small drawing for each step, the stock as it lies before the step, the edge that goes over in colour and an arrow the way it goes, from the same viewpoint as the setup picture.
+
 ## Alignment aids
 
 An aid is a plan operation cut only so a later setup can align: `{ id, source: 'aid', aid: AidParams, designOperationIds: [], tool?, strategy… }`. It is not part of the design, so a rebuild keeps it ([§ Amendment to plan-v0.2.md](#amendment-to-plan-v02md-proposed-alignment-phase-1)). Default names "Witness mark 1", "Registration hole 2"; drawn in their own colour (an `--aid` token, [ui.md](../conventions/ui.md)) in the scene and the operation list.
@@ -80,17 +97,29 @@ An aid is a plan operation cut only so a later setup can align: `{ id, source: '
 - **Laser witness marks (DF234 LZ4):** a `witnessMark` with `head: 'laser'` is drawn by the machine's laser head instead of a V-bit: [below](#laser-witness-marks).
 - **Waste only:** an aid whose footprint (mark Ø, hole Ø) touches the part's removal-free volume is the warning `plan.aid`, rule `inPart` ("Registration hole 2 cuts the part"); a line across an edge the design chamfers anyway is allowed.
 - **Into the supporting material** (proposal A6): a registration hole needs a sacrificial `base` in its setup ([workholding.md](workholding.md#model)): a fixture plate → the existing error `plan.workholding.breakthrough`; no base item → warning `plan.aid`, rule `noBase` ("Add a spoilboard to Top: Registration hole 1 goes 10 mm into the table", params `{ setupId, depth, setup, aid }`). Until workholding (v0.4 follow-up W1) is merged, `noBase` is the only check.
-- **Placement helpers** (UI and agents, proposal A4): "Add witness marks" places two line marks across the edges the two setups share, in the waste, as far apart as possible; "Add registration holes" places two holes in the waste: for a later setup that flips the stock, on the **flip axis**, one near each end (S25, Q106); otherwise near opposite corners (S17). Three or an asymmetric pair would make a wrong flip impossible (not built). Each also adds the matching alignment points to the next setup.
+- **Placement helpers** (UI and agents, proposal A4): "Add witness marks" places two line marks across the edges the two setups share, in the waste, as far apart as possible, placed so that a [wrong turn shows](#marks-that-show-a-wrong-turn-df1603); "Add registration holes" places two holes in the waste: for a later setup that flips the stock, on the **flip axis**, one near each end (S25, Q106); otherwise near opposite corners (S17). Each also adds the matching alignment points to the next setup.
 - **Registration holes keep clear of every cut** (DF812): [below](#holes-clear-of-the-cuts-df812).
 - **Tool and feeds** (DF222): a new aid (`plan.aid.set` add or `place`, the UI's fields and "Add witness marks" / "Add registration holes") gets its tool by the plan's tool resolution (a pointed V-bit for a mark, a drill or end mill for a hole; none in the library: no tool and the error `pointedVBit`) and is created in **auto mode** (`auto: true`), as tiling's overlap aids are ([tiling.md § Overlap aids](tiling.md#overlap-aids-t4), DF192): its feeds come from the calculator at the aid's own cut, not from the tool's preset (a V-bit's is set for its usual chamfers and runs a thick chip on a Ø 1 mm spot). Without calculator data for the tool the preset applies; choosing a preset or entering feeds works as on any operation.
 - **Order:** an aid runs in a setup **before** every setup whose points reference it (else `notYetCut` on the point). Inside its setup the default order puts registration holes right after facing (before the part is cut free) and witness marks last ([V-bit sequencing](#v-bit-sequencing)).
+
+### Marks that show a wrong turn (DF1603)
+
+A blank board has no front. Two marks at X20 Y0 and X180 Y110 of a 200 x 110 mm stock lie the same after half a turn, so they confirm a board put down the wrong way round. Code: `src/core/plan/wrong-turn.ts`.
+
+- **Wrong turn:** every rotation of the stock's block that fills the same outline (sides within 10 mm of each other count as equal): three for a plain board, also quarter turns for a square one, 23 for a cube. The points are compared in the view of the setup that aligns on them.
+- **Rule:** in each wrong turn at least one point lies 10 mm or more (`TURN_SHIFT`) from every mark.
+- **Witness marks:** the first pair, from the ends of the edges inward, that is in the waste and meets the rule; the other pair of edges when the longer one has none (not with `edges`). The 200 x 110 board gets X20 at the front and X170 at the back.
+- **Where it is impossible:** an up face with no side of about 26 mm or more, a waste too short for it, or an up face narrower than 10 mm when the other face up counts too. The pair that differs most is placed and the note below says so.
+- **Registration holes:** the second hole lies 10 mm further in where the waste has room. Two dowels never block a wrong turn: two holes on the flip axis always drop onto them again, with the board shifted along the axis by the difference, which its edge shows. The board that was not turned over at all fits them too; the side that is cut shows that. Holes in a narrow waste strip stay symmetric, with the note.
+- **Tiling** needs none of it: the stock is pushed along, never lifted.
+- **Note** `plan.alignment`, rule `fitsWrongTurn` (info): the points of a setup, one of them an aid at least, also fit a wrong turn. It is quiet, because the parts are right when the board is turned as [shown](#how-to-turn-the-stock-df1604). Existing plans keep their marks.
 
 ### Holes clear of the cuts (DF812)
 
 A dowel stands in a registration hole while a later setup is cut. With the default order (Bottom drills the holes, Top cuts the outline last) an outline slot that crosses the hole runs the cutter into a steel dowel. Code: `src/core/plan/pin-holes.ts`.
 
 - **Cut area:** what each operation's cutter sweeps at the stock's face: a profile's slot on its waste side (centred for `on` and open paths), a pocket's or facing's region, a hole's disc, a Line's groove at its deepest, a chamfer's bevel with the cone's reach on the air side. Positions go through the part frame, so a flipped or turned setup compares in the right place. A tile cuts only its own stretch ([tiling.md](tiling.md)).
-- **Placement** (`place: 'holes'`): the hole keeps `AID.holeCutClearance` (1 mm) to every cut area of every setup. A cut from a side or a tilted setup counts as the shadow of its box (more than it cuts). A facing of the whole up or down face is left out: no place avoids it. At the corners a smaller wall (down to 0.5 mm) is tried when the usual one has no clear spot. No clear place: the command refuses with `plan.aid`, rule `noClearSpot`, and adds nothing.
+- **Placement** (`place: 'holes'`): the hole keeps `AID.holeCutClearance` (1 mm) to every cut area of every setup. A cut from a side or a tilted setup counts as the shadow of its box (more than it cuts). A facing of the whole up or down face is left out: no place avoids it. At the corners a smaller wall (down to 0.5 mm) is tried when the usual one has no clear spot. No clear place: the command refuses with `plan.aid`, rule `noClearSpot`, and adds nothing. The setup inspector says so under the two buttons (DF1606): "No clear place for the holes", the command's sentence with the hole's Ø and the ways out behind its (i); it goes with the next attempt that works.
 - **Findings** (`plan.aid`; a hole placed by hand, or a later cut that reaches it), for setups along the hole's axis:
 
 | Rule               | On               | When                                                                                                                                                                                                  |
@@ -274,8 +303,8 @@ Nothing new: the probe scene's box already turns about its min corner (`angle`, 
 The setup header ([grbl.md § Setup header (DF58)](../architecture/grbl.md#setup-header-hardening-df58)) names the zero and lists the points, so an operator with any sender can set the zero and check the points by hand (jog to each X/Y and sight). Without a moved zero and without points the header is unchanged (goldens byte-identical).
 
 ```text
-(Corner: back-left corner of the bottom face)
-(That corner sits front left on the machine)
+(Corner: front left on the machine)
+(That corner is the back-left corner of the bottom face)
 (Work zero G54 X0 Y0: X 40 Y 25 mm from that corner)
 (Work zero on Witness mark 1)
 (Align 2 points after zeroing, spindle off:)
@@ -385,7 +414,7 @@ Decisions made while building (S13–S24):
 - **S14 – Evaluation.** A registration hole is evaluated as a synthetic through drilling of its Ø (breakthrough = `spoilboardDepth`), so tool resolution, feeds, the drilling generator, every check and the export treat it like any drilling. A witness mark is evaluated as kind `chamfer` with a fixed plunge strategy and its own `mark` generator (a spot: plunge to `d` and up; a line: one cut at `d`), so the chamfer tool rules and feeds apply; `d = markDiameter / (2·tan(α/2))`. Aids are **not** subtracted from the plan part (the in-process stock): they are cut in the waste and too small to matter to later operations.
 - **S15 – Sources.** `{ aid: planOperationId }`: a spot mark at its spot, a line mark where it crosses the edge, a hole at its centre (seen through from the flipped side like any through hole, S2). `notYetCut` and `missingSource` apply as for operation sources.
 - **S16 – Findings.** `plan.aid` rules `inPart` (warning: the footprint, a capsule of the mark or hole radius, within the stock and touching the part's outline in the setup frame), `noBase` (warning, params `{ setupId, depth, setup, aid }`) and `pointedVBit` (error); `markLast` (info `plan.alignment`; "Move to end" moves the operation to the end of the setup with `plan.operation.move`). Every other check (feeds, reach, workholding moves and breakthrough, tool length) runs on aids unchanged, and aids appear in the export in machining order with their name as the label.
-- **S17 – Placement helpers** (`place: 'marks' | 'holes'` on `plan.aid.set`). Marks: two line marks across the front and back edges (left and right when the up face is wider than long), from opposite ends (from 10 % of the edge inward, the first spot clear of the part), 4 mm inside to 2 mm past the edge. Holes: near the front-left and back-right corners, inset Ø/2 + 3 mm and moved along the diagonal until they clear the part. Superseded for flips by S25 (holes on the flip axis); the corners stay for a later setup that does not flip the stock. Since DF812 the holes also [keep clear of every cut](#holes-clear-of-the-cuts-df812).
+- **S17 – Placement helpers** (`place: 'marks' | 'holes'` on `plan.aid.set`). Marks: two line marks across the front and back edges (left and right when the up face is wider than long), from opposite ends (from 10 % of the edge inward, the first pair clear of the part that [shows a wrong turn](#marks-that-show-a-wrong-turn-df1603)), 4 mm inside to 2 mm past the edge. Holes: near the front-left and back-right corners, inset Ø/2 + 3 mm and moved along the diagonal until they clear the part. Superseded for flips by S25 (holes on the flip axis); the corners stay for a later setup that does not flip the stock. Since DF812 the holes also [keep clear of every cut](#holes-clear-of-the-cuts-df812).
 - **S18 – Insertion order.** Holes go after the setup's last facing (before the part is cut free), marks at the end; the aids of one call keep their order. With `forSetupId` (a later setup) their points are appended to that setup's list (at most 16, `ALIGNMENT_POINTS_MAX`).
 - **S19 – Order refusals.** Moves, splits and merges (`writeSetups`) refuse with `plan.aid` rule `otherFrame` an aid that would land in a setup of another rotation (its coordinates are in its setup's frame), and with `plan.alignment` rule `notYetCut` any edit that newly makes a point's aid cut in or after the point's setup. Across directions the existing `plan.setup` refusal comes first.
 - **S20 – Rebuild.** A rebuild keeps aids in their setups with their points; a setup left with only aids is kept with them (follow-up, 2026-11-24: it was removed with them without asking; see S28).

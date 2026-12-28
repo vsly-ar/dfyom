@@ -465,12 +465,16 @@ class Writer {
       if (h.overreach !== undefined) this.reachComments(h.overreach, h.workholding === undefined)
       return
     }
-    if (h.zero === undefined && h.zeroOn === undefined && h.zeroPart === undefined)
-      this.comment(`Work zero G54 X0 Y0: ${corner} corner of the ${h.up} face`)
-    else this.comment(`Corner: ${corner} corner of the ${h.up} face`)
-    // tiling (DF184): docs/modes/tiling.md#run-t5
+    // tiling (DF184): docs/modes/tiling.md#run-t5; the zero of a later tile is on the mark
     const t = h.tile
-    if (t === undefined || t.index === 0) this.comment('That corner sits front left on the machine')
+    const placed = t === undefined || t.index === 0
+    const name = `${corner} corner of the ${h.up} face`
+    const atCorner = h.zero === undefined && h.zeroOn === undefined && h.zeroPart === undefined
+    // DF1605: where it is on the machine first: the part's corner is another one when turned
+    this.comment(
+      `${atCorner ? 'Work zero G54 X0 Y0' : 'Corner'}: ${placed ? 'front left on the machine' : name}`,
+    )
+    if (placed) this.comment(`That corner is the ${name}`)
     if (t !== undefined && t.index === 0) this.comment(`Tile 1 of ${t.count}`)
     if (t !== undefined && t.index > 0) {
       const dir = t.axis === 'x' ? 'to the left, -X,' : 'towards you, -Y,'

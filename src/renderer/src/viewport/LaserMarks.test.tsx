@@ -58,7 +58,7 @@ it('Plan and Run draw what the beam burns, from the work zero', async () => {
   act(() => shell.ui.getState().select('plan', setupId))
   const handles = () => probe.plan?.aids?.handles ?? []
   await waitFor(() => expect(handles()).toHaveLength(3))
-  // the golden program burns X10 Y0..4 and X90 Y56..60 with the zero in the corner
+  // the golden program burns X10 Y0..4 and X80 Y56..60 with the zero in the corner
   const strokes = [
     [
       [
@@ -68,8 +68,8 @@ it('Plan and Run draw what the beam burns, from the work zero', async () => {
     ],
     [
       [
-        [70, 46],
-        [70, 50],
+        [60, 46],
+        [60, 50],
       ],
     ],
   ]

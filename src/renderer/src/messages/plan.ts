@@ -488,9 +488,12 @@ export const planMessages = {
         : zero.part !== undefined
           ? `G54 on the part's ${zero.part} corner${zero.offset === undefined ? '' : `, X ${zero.offset[0]}, Y ${zero.offset[1]} from the stock's front-left corner on the machine`}.`
           : zero.offset !== undefined
-            ? `G54 at X ${zero.offset[0]}, Y ${zero.offset[1]} from the ${zero.corner} corner of the ${face} (front left on the machine).`
-            : `G54 at the ${zero.corner} corner of the ${face}; on the machine, the front-left corner of the top.`,
-    /** A setup row's work zero: "front left", "X 40 mm Y 25 mm", "on Hole 1". */
+            ? `G54 at X ${zero.offset[0]}, Y ${zero.offset[1]} from the corner front left on the machine, the ${zero.corner.replace(' ', '-')} corner of the ${face}.`
+            : `G54 front left on the machine: the ${zero.corner.replace(' ', '-')} corner of the ${face}.`,
+    /**
+     * A setup row's work zero: "front left", "X 40 mm Y 25 mm", "on Hole 1". DF1605: the corner as
+     * it lies on the machine, never by the part's faces alone.
+     */
     rowZero: (zero: {
       readonly corner: string
       readonly offset?: readonly [string, string]
@@ -503,7 +506,7 @@ export const planMessages = {
           ? `part ${zero.part}`
           : zero.offset !== undefined
             ? `X ${zero.offset[0]} Y ${zero.offset[1]}`
-            : zero.corner,
+            : 'front left',
     /** The face is left out when the setup's name already says it ("Top" over "G54 front left · 0°"). */
     rowMeta: (face: string, corner: string | undefined, rotation: number, name?: string) =>
       [
@@ -618,6 +621,8 @@ export const planMessages = {
       `Registration holes go on the flip axis to ${next} (the dashed line), for dowels in the spoilboard: the turned-over stock drops onto the same dowels.`,
     aidMarks: 'Add witness marks',
     aidHoles: 'Add registration holes',
+    /** DF1606: the helper refused (`noClearSpot`); the command's sentence is its (i). */
+    aidNoClearSpot: 'No clear place for the holes',
     // DF83: the helpers' choices
     aidEdges: 'Marks across',
     aidEdgeChoices: {
@@ -3759,6 +3764,7 @@ export const FINDING_TITLES: Readonly<
       notYetCut: 'Point not cut yet',
       notReachable: 'Point hidden from above',
       sideMark: 'Point on a side',
+      fitsWrongTurn: 'Points also fit a wrong turn',
       outsideTravel: 'Points past the travel',
       zeroCutAway: 'Work zero cut away',
       markLast: 'Witness marks not last',

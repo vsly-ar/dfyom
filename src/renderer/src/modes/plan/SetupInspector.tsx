@@ -79,6 +79,9 @@ import { StickoutField } from './StickoutField'
 import { AlignmentFields } from './AlignmentFields'
 import { useStockCorner } from '../run/useStockCorner'
 import { Placement } from './Placement'
+import { TurnPicture } from './TurnPicture'
+import { turnFromPrevious } from '../../../../core/plan/setup-header'
+import { setupTurnMessages } from '../../messages/setup-turn'
 import { placementBed } from './bed-pick'
 import { usePlanCommand, usePlanState, usePlanStore, type BedPickMemory } from './plan-store'
 import styles from './Plan.module.css'
@@ -132,6 +135,7 @@ export function SetupInspector({
   const direction = directionOfSetup(setup)
   const face = DIRECTION_LABEL[direction]
   const stock = planStockSize(doc, plan)
+  const turned = stock === undefined ? undefined : turnFromPrevious(plan.setups, setup.id, stock)
   // SM-10e: a tilted setup's plane (the plan's design copy)
   const tiltPlane =
     setup.plane === undefined
@@ -281,6 +285,24 @@ export function SetupInspector({
                 topic: 'upFace',
               }}
             />
+            {/* DF1604: how the stock is turned from the setup before */}
+            {turned === undefined ? null : (
+              <>
+                <FactRow
+                  label={setupTurnMessages.label}
+                  fact={{
+                    value: setupTurnMessages.words(turned.turn),
+                    hint: setupTurnMessages.hint(turned.from),
+                    topic: 'turnStock',
+                  }}
+                />
+                {turned.steps.length === 0 ? null : (
+                  <dd className={styles['factWide']}>
+                    <TurnPicture steps={turned.steps} turn={turned.turn} />
+                  </dd>
+                )}
+              </>
+            )}
             {stock !== undefined ? (
               <FactRow
                 label={m.workOffset}

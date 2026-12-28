@@ -2,8 +2,8 @@
 (Setup 1 of 1: Top)
 (Stock X 100 Y 100 Z 10 mm on the machine)
 (Faces: top up, front towards you, right on the right)
-(Work zero G54 X0 Y0: front-left corner of the top face)
-(That corner sits front left on the machine)
+(Work zero G54 X0 Y0: front left on the machine)
+(That corner is the front-left corner of the top face)
 (Z0 on the top face: the stock surface facing up)
 (Tool reaches past stock: left 8.4, right 8.4 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
@@ -44,7 +44,7 @@ G0 Z10
 (Chamfer 1)
 (Tool change to T2: spindle off, retract)
 M5
-X50
+X50 Y27
 G53 G0 Z-1
 (Stickout 11 mm)
 (Stop the spindle)

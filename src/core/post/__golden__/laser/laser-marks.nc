@@ -19,7 +19,7 @@ G1 Y-2 F300 S600
 G0 Z25 S0
 (Witness mark 2)
 (Laser 60% S600, 300 mm/min, 1 pass)
-X135 Y54
+X125 Y54
 Z14.5
 G1 Y58 S600
 G0 Z25 S0

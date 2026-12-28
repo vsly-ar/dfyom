@@ -354,6 +354,9 @@ export interface UiState {
    */
   readonly measuring: boolean
   setMeasuring(on: boolean): void
+  /** DF1607: the 3D view looks at the part from below: Add puts new items on the bottom. */
+  readonly seenFromBelow: boolean
+  setSeenFromBelow(on: boolean): void
   /**
    * Hardening DF616: the coordinate tool is on (the main toolbar's Coordinates and `C`, every mode
    * and the Shape Editor's own; per window). On turns the measure tool off.
@@ -702,6 +705,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     importRequest: null,
     requestImport: (r) => set({ importRequest: r === null ? null : { ...r, at: ++importSeq } }),
     measuring: false,
+    seenFromBelow: false,
+    setSeenFromBelow: (seenFromBelow) => set({ seenFromBelow }),
     setMeasuring: (measuring) => set(measuring ? { measuring, coordinates: false } : { measuring }),
     coordinates: false,
     setCoordinates: (coordinates) =>

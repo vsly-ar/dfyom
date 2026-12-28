@@ -258,6 +258,7 @@ describe('registration holes clear of the cuts (DF812)', () => {
         'plan.aid',
       )
       expect(e.issues?.[0]?.rule).toBe('noClearSpot')
+      expect(e.message).toMatch(/two Ø[\d.]+ mm registration holes clear of the part/)
     }
     expect(s.plan(planId)).toBe(before)
   })

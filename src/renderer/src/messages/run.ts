@@ -4,6 +4,8 @@ import { formatNumber } from '../../../core/post/grbl/format'
 import type { UnitSystem } from '../../../core/project/document'
 import type { MoveRole } from '../../../core/toolpath/model'
 import type { HelpTip } from '../ui/info/help-tip'
+import type { SetupTurn } from '../../../core/plan/setup-header'
+import { setupTurnMessages } from './setup-turn'
 
 /**
  * DF229 HL4: the help articles Run's (i)s open with More ›, by topic (src/core/help/articles;
@@ -287,11 +289,18 @@ export interface SetupZero {
   readonly tilt?: { readonly below?: string; readonly end?: 'left' | 'front' }
 }
 
-/** PF4: "X 10 mm, Y 8 mm from the front-left corner of the top face" (none at that corner). */
-const partOffset = (z: SetupZero): string =>
+/**
+ * DF1605: the stock's corner under the zero, where it lies on the machine first: "front left on the
+ * machine (the back-left corner of the bottom face)". The same words in every place that names it.
+ */
+const stockCorner = (z: SetupZero): string =>
+  `front left on the machine (the ${z.corner.replace(' ', '-')} corner of the ${z.up} face)`
+
+/** `stockCorner`, or how far the zero is from it (PF4, DF78). */
+const zeroSpot = (z: SetupZero): string =>
   z.offset === undefined
-    ? `on the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-    : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+    ? stockCorner(z)
+    : `X ${z.offset[0]}, Y ${z.offset[1]} from the corner ${stockCorner(z)}`
 
 /** DF291: a tilted setup's first step: the fixture, its angle and the hinge edge's place. */
 export interface SetupTiltStep {
@@ -2846,6 +2855,8 @@ export const runMessages = {
     virtualTarget: (scale: string) => `Simulation at ${scale}`,
     serialTarget: (path: string, baud: number) => `Serial port ${path} at ${baud} baud`,
     workZero: 'Work zero (G54, machine coordinates)',
+    /** DF1605: the corner or point of the setup it is ("front left on the machine (…)"). */
+    zeroWhere: 'Zero on the stock',
     tools: 'Tools in order',
     /** DF712: the first tool is not known to be in the spindle. */
     waitsForTool: 'Waits for the first tool',
@@ -3248,7 +3259,7 @@ export const runMessages = {
       up: string,
       front: string,
       right: string,
-      zero = 'the front-left corner of the up face',
+      zero = 'front left on the machine',
       tilt?: string,
     ) =>
       `The stock on the machine${tilt === undefined ? '' : ` on the ${tilt}`}: ${up} face up, ${front} face towards you, ${right} face on the right. The work zero is ${zero}.`,
@@ -3257,28 +3268,26 @@ export const runMessages = {
       z.point !== undefined
         ? `on ${z.point}`
         : z.part !== undefined
-          ? `the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}, ${partOffset(z)}`
+          ? `the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}, ${zeroSpot(z)}`
           : z.tilt !== undefined
             ? z.offset === undefined && z.tilt.end !== undefined
               ? `the ${z.tilt.end} end of the hinge edge`
               : 'the front-left corner of the stock seen from above'
-            : z.offset === undefined
-              ? `the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-              : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`,
+            : zeroSpot(z),
     faces: { up: 'Up', front: 'Front', right: 'Right' },
     workZero: 'Work zero',
     /** The zero to set (M7, docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7). */
     zeroToSet: 'Zero to set',
     /**
-     * DF291: the zero to set as the export's header says it: an axis setup's corner of its up face
-     * (front left on the machine) and Z0 on that face; a tilted setup's corner seen from above
+     * DF291: the zero to set as the export's header says it: an axis setup's corner front left on
+     * the machine (DF1605) and Z0 on that face; a tilted setup's corner seen from above
      * (the hinge edge's end when it is one) and Z0 on the plane.
      */
     zeroFact: (z: SetupZero) =>
       z.point !== undefined
         ? `X0 Y0 on ${z.point} · Z0 on the ${z.up} face`
         : z.part !== undefined
-          ? `X0 Y0 on the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}: ${partOffset(z)} (front left on the machine) · Z0 on the ${z.up} face`
+          ? `X0 Y0 on the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}: ${zeroSpot(z)} · Z0 on the ${z.up} face`
           : z.tilt !== undefined
             ? `${
                 z.offset !== undefined
@@ -3287,11 +3296,7 @@ export const runMessages = {
                     ? `X0 Y0 at the ${z.tilt.end} end of the hinge edge`
                     : 'X0 Y0 at the front-left corner seen from above'
               } · Z0 on the plane${z.tilt.below === undefined ? '' : `, ${z.tilt.below} below the highest point`}`
-            : `${
-                z.offset !== undefined
-                  ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-                  : `X0 Y0 at the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-              } (front left on the machine) · Z0 on the ${z.up} face`,
+            : `X0 Y0 ${zeroSpot(z)} · Z0 on the ${z.up} face`,
     /** DF978: where the setup's first tool touches off Z. */
     touchOff: 'Touch off Z',
     touchOffValue: (top: TopPlace, spot: string | undefined) =>
@@ -3327,6 +3332,7 @@ export const runMessages = {
       z: SetupZero,
       push?: string,
       tilt?: SetupTiltStep,
+      turned?: { readonly from: number; readonly turn: SetupTurn },
     ): StepCard[] => [
       push !== undefined
         ? { bold: push, rest: ' Jog Z+ clear first.' }
@@ -3336,12 +3342,18 @@ export const runMessages = {
                 tilt.fixture === 'wedge'
                   ? `Lay the stock on the ${tilt.angle} wedge`
                   : `Set the ${tilt.fixture === 'sineVise' ? 'sine vise' : 'angle plate'} to ${tilt.angle}`,
-              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Jog Z+ clear first.`,
+              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Jog Z+ clear first.${turned === undefined ? '' : ` From setup ${turned.from}: ${setupTurnMessages.inside(turned.turn)}.`}`,
             }
-          : {
-              bold: `Setup ${n} cuts the ${up} face`,
-              rest: `: ${up} face up, as in the picture, clamped. Jog Z+ clear before you turn or re-clamp it.`,
-            },
+          : turned !== undefined && (turned.turn.up ?? turned.turn.turn) !== undefined
+            ? {
+                // DF1604: a blank board shows no front: the turn itself, from the setup before
+                bold: setupTurnMessages.words(turned.turn),
+                rest: ` (from setup ${turned.from}). ${up.charAt(0).toUpperCase()}${up.slice(1)} face up, clamped. Jog Z+ clear first.`,
+              }
+            : {
+                bold: `Setup ${n} cuts the ${up} face`,
+                rest: `: ${turned === undefined ? `${up} face up, as in the picture, clamped` : `the stock stays as it lies, ${up} face up, clamped`}. Jog Z+ clear before you turn or re-clamp it.`,
+              },
       z.point !== undefined
         ? {
             bold: `Set the work zero on ${z.point}`,
@@ -3350,7 +3362,7 @@ export const runMessages = {
         : z.part !== undefined
           ? {
               bold: `Set the work zero on the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}`,
-              rest: `: touch off the ${z.corner.replace(' ', '-')} corner of the ${z.up} face (front left on the machine)${z.offset === undefined ? '' : `, then X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from it`} (Set X/Y zero does both), Z0 on its surface.`,
+              rest: `: touch off the corner ${stockCorner(z)}${z.offset === undefined ? '' : `, then X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from it`} (Set X/Y zero does both), Z0 on its surface.`,
             }
           : z.tilt !== undefined
             ? {
@@ -3365,11 +3377,7 @@ export const runMessages = {
               }
             : {
                 bold: 'Set the work zero',
-                rest: ` on the ${z.up} face: X0 Y0 ${
-                  z.offset !== undefined
-                    ? `at X ${z.offset[0]}, Y ${z.offset[1]} from its ${z.corner.replace(' ', '-')} corner`
-                    : `at its ${z.corner.replace(' ', '-')} corner`
-                } (front left on the machine), Z0 on its surface.`,
+                rest: `: X0 Y0 ${zeroSpot(z)}, Z0 on that face.`,
               },
     ],
     /**

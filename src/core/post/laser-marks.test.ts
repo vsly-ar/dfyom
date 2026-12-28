@@ -99,7 +99,7 @@ describe('laser marks in a program (DF234 LZ4)', () => {
     expect(seen).toHaveLength(6)
     expect(seen.slice(0, 2)).toEqual([
       [[10, 4], [10, 0], 600, 300, 14.5],
-      [[90, 56], [90, 60], 600, 300, 14.5],
+      [[80, 56], [80, 60], 600, 300, 14.5],
     ])
     expect(seen.slice(2)).toEqual(expect.arrayContaining([...cross(14.5, false)]))
     expect(new Set(seen.slice(2).map((x) => x[4]))).toEqual(new Set([14.5, 14.4]))

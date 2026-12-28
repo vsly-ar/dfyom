@@ -48,6 +48,7 @@ import {
 import { syncPasses } from './passes/persisted'
 import { setupDirection, setupRotation, unknownSetup } from './setups'
 import { QuantityArg } from '../quantity/reply'
+import { lengthText } from './workholding/items'
 
 const Src = QuantityArg
 
@@ -429,7 +430,11 @@ export const planAidSet = defineCommand({
       if (args.aid.markDiameter !== undefined)
         return malformed('aid', 'conflict', 'give markDiameter or markDepth, not both')
     }
-    const options: PlaceOptions = { edges: args.edges, inset }
+    const options: PlaceOptions = {
+      edges: args.edges,
+      inset,
+      later: plan.setups.find((s) => s.id === args.forSetupId),
+    }
     if (args.planOperationId !== undefined) {
       // update or remove
       if (args.place !== undefined || args.setupId !== undefined || args.forSetupId !== undefined)
@@ -523,11 +528,12 @@ export const planAidSet = defineCommand({
           ...options,
           clearOfCuts: clearOfCuts(plan, setupDto, port),
         })
+        const shown = units === 'inch' ? 'in' : 'mm'
         // DF812: no hole rather than one in a cut
         if (spots === undefined)
           return fail(
             'plan.aid',
-            `no place ${flip === undefined ? 'near the corners' : 'on the flip axis'} keeps two registration holes clear of the part and the cuts: use larger stock or smaller holes, or place them by hand`,
+            `no place ${flip === undefined ? 'near the corners' : 'on the flip axis'} keeps two Ø${lengthText(d.unwrap(), shown)} ${shown} registration holes clear of the part and the cuts: use larger stock or smaller holes, or place them by hand`,
             {
               where,
               issues: [{ path: ['place'], rule: 'noClearSpot', message: 'no clear place' }],

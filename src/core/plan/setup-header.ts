@@ -210,8 +210,26 @@ export function planSetupHeader(
   }
 }
 
+/** The side, as it lay on the machine before, that comes up. */
+export type SetupTurnUp = 'bottom' | 'front' | 'back' | 'left' | 'right'
+
+/**
+ * How the operator turns the stock from one setup's orientation to another's, seen from the
+ * front of the machine (front = towards the operator): first the side that comes `up`, over the
+ * edge `over` (the edge or side it leaves goes there), then a turn about the spindle axis
+ * (degrees, CCW seen from above). Empty: the stock stays as it lies. The one source of the
+ * header's words (`setupMotion`), Run's setup-change prompt and the setup in Plan.
+ * Doc: docs/modes/alignment.md#how-to-turn-the-stock-df1604
+ */
+export interface SetupTurn {
+  readonly up?: SetupTurnUp
+  /** The way the top of the stock goes: over to the back, the front, the left or the right. */
+  readonly over?: 'back' | 'front' | 'left' | 'right'
+  readonly turn?: 90 | 180 | 270
+}
+
 /** Tips that bring a setup-1 machine side up (old machine direction → T, a rotation). */
-const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: string }[] = [
+const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly up?: SetupTurnUp }[] = [
   {
     from: [0, 0, 1],
     t: [
@@ -219,7 +237,6 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, 1, 0],
       [0, 0, 1],
     ],
-    text: '',
   },
   {
     from: [0, 0, -1],
@@ -228,7 +245,7 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, -1, 0],
       [0, 0, -1],
     ],
-    text: 'flip about X',
+    up: 'bottom',
   },
   {
     from: [0, -1, 0],
@@ -237,7 +254,7 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, 0, 1],
       [0, -1, 0],
     ],
-    text: 'tip its front side up',
+    up: 'front',
   },
   {
     from: [0, 1, 0],
@@ -246,7 +263,7 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, 0, -1],
       [0, 1, 0],
     ],
-    text: 'tip its back side up',
+    up: 'back',
   },
   {
     from: [1, 0, 0],
@@ -255,7 +272,7 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, 1, 0],
       [1, 0, 0],
     ],
-    text: 'tip its right side up',
+    up: 'right',
   },
   {
     from: [-1, 0, 0],
@@ -264,7 +281,7 @@ const TIPS: readonly { readonly from: Vec3; readonly t: Mat; readonly text: stri
       [0, 1, 0],
       [-1, 0, 0],
     ],
-    text: 'tip its left side up',
+    up: 'left',
   },
 ]
 
@@ -274,16 +291,20 @@ const TURN: Readonly<Record<number, string>> = {
   270: 'turn 90 deg CW',
 }
 
-/**
- * How to move the stock from `first`'s orientation on the machine to `setup`'s: a flip or tip
- * (sides as they sat in `first`: front = towards the operator), then a turn about the spindle
- * axis (CCW seen from above). "same orientation" when nothing changes.
- */
-export function setupMotion(
+const TIP_OVER = {
+  bottom: 'back',
+  front: 'back',
+  back: 'front',
+  left: 'right',
+  right: 'left',
+} as const
+
+/** `SetupTurn` from `first`'s orientation on the machine to `setup`'s, from their frames. */
+export function setupTurn(
   first: Pick<SetupDTO, 'direction' | 'rotation'>,
   setup: Pick<SetupDTO, 'direction' | 'rotation'>,
   stock: StockSize,
-): string {
+): SetupTurn {
   // R maps a part direction's machine coordinates in `first` to those in `setup`
   const r = mulT(machineAxes(setup, stock), machineAxes(first, stock))
   // the `first` machine direction that is up now: Rᵀ·ez
@@ -292,10 +313,74 @@ export function setupMotion(
   // the remaining turn about Z: R·Tᵀ
   const z = mulT(r, tip.t)
   const deg = ((Math.round((Math.atan2(z[1][0], z[0][0]) * 180) / Math.PI) % 360) + 360) % 360
-  if (tip.text === 'flip about X' && deg === 180) return 'flip about Y'
-  const turn = TURN[deg]
-  if (tip.text === '') return turn ?? 'same orientation'
-  return turn === undefined ? tip.text : `${tip.text}, then ${turn}`
+  // over front to back and half round is over left to right
+  if (tip.up === 'bottom' && deg === 180) return { up: 'bottom', over: 'right' }
+  return {
+    ...(tip.up === undefined ? {} : { up: tip.up, over: TIP_OVER[tip.up] }),
+    ...(deg === 0 ? {} : { turn: deg as 90 | 180 | 270 }),
+  }
+}
+
+/**
+ * `setupTurn` in the header's words: a flip or tip (sides as they sat in `first`: front = towards
+ * the operator), then a turn about the spindle axis (CCW seen from above). "same orientation"
+ * when nothing changes.
+ */
+export function setupMotion(
+  first: Pick<SetupDTO, 'direction' | 'rotation'>,
+  setup: Pick<SetupDTO, 'direction' | 'rotation'>,
+  stock: StockSize,
+): string {
+  const t = setupTurn(first, setup, stock)
+  const tip =
+    t.up === undefined
+      ? undefined
+      : t.up === 'bottom'
+        ? `flip about ${t.over === 'back' ? 'X' : 'Y'}`
+        : `tip its ${t.up} side up`
+  const turn = t.turn === undefined ? undefined : TURN[t.turn]
+  if (tip === undefined) return turn ?? 'same orientation'
+  return turn === undefined ? tip : `${tip}, then ${turn}`
+}
+
+/** One step of a turn as a picture shows it: the stock before it (machine X, Y, Z) and the move. */
+export interface SetupTurnStep {
+  readonly size: Vec3
+  readonly turn: SetupTurn
+}
+
+/**
+ * How the stock is turned from the setup before `setupId` (it lies as that one left it): the
+ * setup's number (1-based), the turn, and a picture's steps (the side that comes up, then the turn
+ * about the spindle axis). Undefined for the first setup and for a tile's copy (it is pushed).
+ */
+export function turnFromPrevious(
+  setups: readonly Pick<SetupDTO, 'id' | 'direction' | 'rotation' | 'tile'>[],
+  setupId: string,
+  stock: StockSize,
+):
+  | { readonly from: number; readonly turn: SetupTurn; readonly steps: readonly SetupTurnStep[] }
+  | undefined {
+  const i = setups.findIndex((s) => s.id === setupId)
+  const [before, setup] = [setups[i - 1], setups[i]]
+  if (before === undefined || setup === undefined || (setup.tile?.index ?? 0) > 0) return undefined
+  const turn = setupTurn(before, setup, stock)
+  const size = setupOrientation(setupDirection(before), setupRotation(before), stock).size
+  const [x, y, z] = size
+  const steps: SetupTurnStep[] = []
+  const { turn: about, ...tip } = turn
+  if (tip.up !== undefined) steps.push({ size: [x, y, z], turn: tip })
+  if (about !== undefined)
+    steps.push({
+      size:
+        tip.up === undefined || tip.up === 'bottom'
+          ? [x, y, z]
+          : tip.up === 'front' || tip.up === 'back'
+            ? [x, z, y]
+            : [z, y, x],
+      turn: { turn: about },
+    })
+  return { from: i, turn, steps }
 }
 
 /**

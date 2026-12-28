@@ -35,6 +35,7 @@ export function ShellViewport({
   // hardening DF616: the coordinate tool, in every mode
   const coordinates = useUi((s) => s.coordinates)
   const setCoordinates = useUi((s) => s.setCoordinates)
+  const setSeenFromBelow = useUi((s) => s.setSeenFromBelow)
   // a maximised dock covers the 3D view: its frame loop pauses (the camera is kept)
   const covered = useUi((s) => s.viewCovered)
   return (
@@ -48,6 +49,7 @@ export function ShellViewport({
         measurable={mode !== 'run'}
         coordinates={coordinates}
         onCoordinatesChange={setCoordinates}
+        onSeenFromBelow={setSeenFromBelow}
         insetRight={insetRight}
         paused={covered}
         className={styles['viewportCanvas']}

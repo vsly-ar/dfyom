@@ -2,10 +2,15 @@
 // deviation colours (over-cut, on size, material left), the design texture's sentinels, and the
 // Tool colours per plan-wide tool index, in turn. Doc: docs/modes/run-simulation.md#implementation-sm7
 import { describe, expect, it } from 'vitest'
-import { DESIGN_BAND, DESIGN_OUTSIDE } from '../../../core/design/reference-compare-sim'
+import {
+  DESIGN_BAND,
+  DESIGN_EMPTY,
+  DESIGN_OUTSIDE,
+} from '../../../core/design/reference-compare-sim'
 import { paletteFrom } from './colours'
 import {
   designCell,
+  emptyDeviation,
   deviationColour,
   simDesignTexture,
   SIM_DEVIATION_THRESHOLD,
@@ -47,8 +52,17 @@ describe('the simulated stock colours (DF227 SM7)', () => {
   it('reads the design texture sentinels', () => {
     expect(designCell(DESIGN_OUTSIDE)).toBe('outside')
     expect(designCell(DESIGN_BAND)).toBe('band')
+    expect(designCell(DESIGN_EMPTY - 2)).toBe('empty')
     expect(designCell(0)).toBe('compared')
     expect(designCell(-12)).toBe('compared')
+  })
+
+  it('DF1608: a tab as high as planned is no deviation, a wall left standing is one', () => {
+    expect(emptyDeviation(DESIGN_EMPTY - 2, 2, 0.1)).toBe(0)
+    expect(emptyDeviation(DESIGN_EMPTY - 2, 18, 0.1)).toBe(18)
+    // no tabs planned
+    expect(emptyDeviation(DESIGN_EMPTY, 2, 0.1)).toBe(2)
+    expect(emptyDeviation(DESIGN_EMPTY, 0, 0.1)).toBe(0)
   })
 
   it('colours each plan-wide tool index in turn; raw keeps the Material look', () => {

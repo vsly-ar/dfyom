@@ -139,6 +139,20 @@ export function setupView(frame: Placement): CubeView {
 export const POLE_TILT = 1e-3
 
 /**
+ * DF1607: whether a camera with `back` (from the scene to the camera, unit) sees the part's bottom,
+ * by more than a glance along its side; `pose`: how the part lies turned (DF1200). Never while it
+ * lies on its side: then the side turned up is the one looked at.
+ */
+export const seenFromBelow = (back: Vec3, pose: Placement | null = null): boolean =>
+  pose === null
+    ? back[2] < -0.25
+    : Math.abs(pose.n[2]) > 0.5 &&
+      pose.u[2] * back[0] + pose.v[2] * back[1] + pose.n[2] * back[2] < -0.25
+
+/** DF1607: the direction mirrored to above the horizon, for a side just turned up. */
+export const fromAbove = (d: Vec3): Vec3 => [d[0], d[1], Math.abs(d[2])]
+
+/**
  * Where the camera goes (unit, target → camera) for a view: its direction, except along the
  * camera's up axis (top and bottom), where it tilts by `POLE_TILT` so the screen up comes out as
  * the view's `up` (the tilt is away from `up` above, towards it below).

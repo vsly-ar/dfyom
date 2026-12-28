@@ -132,7 +132,7 @@ describe('Setup panel', () => {
     await act(() => drillingsWithoutFeeds(t.s, t.planId))
     const [bottom, top] = t.setupRows()
     expect(bottom).toHaveTextContent('1. Bottom')
-    expect(bottom).toHaveTextContent('G54 back left · 0°')
+    expect(bottom).toHaveTextContent('G54 front left · 0°')
     // the name already says the face, so the subtitle leaves it out
     expect(bottom).not.toHaveTextContent('Bottom · G54')
     expect(top).toHaveTextContent('2. Top')
@@ -503,10 +503,12 @@ describe('Setup panel', () => {
     expect(within(insp).getByRole('button', { name: 'About Up face' })).toHaveAccessibleDescription(
       'The bottom face points up to the spindle.',
     )
-    expect(within(insp).getByText('G54 back left', { selector: 'dd span' })).toBeVisible()
+    expect(within(insp).getByText('G54 front left', { selector: 'dd span' })).toBeVisible()
     expect(
       within(insp).getAllByRole('button', { name: 'About Work zero' })[0],
-    ).toHaveAccessibleDescription(/^G54 at the back left corner of the bottom/)
+    ).toHaveAccessibleDescription(
+      /^G54 front left on the machine: the back-left corner of the bottom/,
+    )
     // DF893 PR5: the rotation is On the machine (open), the retract height and links in the
     // closed "Links and heights" accordion
     expect(
@@ -1105,6 +1107,33 @@ describe('Registration holes on the flip axis', () => {
     await waitFor(() =>
       expect(probe.scene?.flipAxes?.[0]?.from).toEqual([before.from[0] - 10, before.from[1]]),
     )
+  })
+})
+
+// DF1606: docs/modes/alignment.md#holes-clear-of-the-cuts-df812
+describe('Registration holes without a clear place', () => {
+  it('says why under the buttons, until an attempt works', async () => {
+    const t = await renderSetups(async (s, planId) => {
+      // the outline fills the stock: no waste for a hole
+      await s.run('design.profile.update', {
+        partId: s.partId,
+        operationId: s.part().operations.find((o) => o.kind === 'profile')!.id,
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '96', width: '56' },
+      })
+      await s.run('project.apply', {})
+      await s.run('plan.rebuild', { planId })
+    })
+    await t.user.click(t.setupRows()[0]!)
+    const insp = t.inspector()
+    const aids = await within(insp).findByRole('region', { name: 'Alignment aids' })
+    await openInspectorGroup(t.user, insp, 'Alignment aids')
+    await t.user.click(within(insp).getByRole('button', { name: 'Add registration holes' }))
+    const alert = await within(aids).findByRole('alert')
+    expect(alert).toHaveTextContent('No clear place for the holes')
+    expect(alert).toHaveTextContent(/keeps two Ø[\d.]+ mm registration holes clear/)
+    await expectNoAxeViolations()
+    await t.user.click(within(insp).getByRole('button', { name: 'Add witness marks' }))
+    await waitFor(() => expect(within(aids).queryByRole('alert')).toBeNull())
   })
 })
 

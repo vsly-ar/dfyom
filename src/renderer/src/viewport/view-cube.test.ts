@@ -15,6 +15,8 @@ import { VIEW_PRESETS } from './camera'
 import type { Vec3 } from './mesh'
 import {
   cameraDirection,
+  fromAbove,
+  seenFromBelow,
   CHAMFER,
   CUBE_BOX_PX,
   CUBE_MARGIN_PX,
@@ -105,6 +107,21 @@ describe('view cube regions (ui-view-cube.md C2)', () => {
 })
 
 describe('region → view', () => {
+  it('DF1607: the bottom and its edges are seen from below, a side is not', () => {
+    const below = CUBE_REGIONS.filter((r) => seenFromBelow(cameraDirection(regionView(r))))
+    expect(below).toHaveLength(9)
+    expect(below.every((r) => r[2] < 0)).toBe(true)
+    // the part turned over (DF1200): from above one sees its bottom
+    const over = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, -1, 0], n: [0, 0, -1] } as const
+    expect(seenFromBelow([0, 0, 1], over)).toBe(true)
+    expect(seenFromBelow([0, 0, -1], over)).toBe(false)
+    // lying on its side, right side up: that side is looked at, though some of the bottom shows
+    const side = { origin: [0, 0, 0], u: [0, 1, 0], v: [0, 0, 1], n: [1, 0, 0] } as const
+    const s = 1 / Math.sqrt(3)
+    expect([s, -s].some((y) => seenFromBelow([s, y, s], side))).toBe(false)
+    expect(fromAbove([0.6, 0, -0.8])).toEqual([0.6, 0, 0.8])
+  })
+
   it('a face looks straight at it, an edge from 45°, a corner isometrically', () => {
     expectVec(regionView([0, -1, 0]).direction, [0, -1, 0])
     expectVec(regionView([0, -1, 1]).direction, [0, -Math.SQRT1_2, Math.SQRT1_2])

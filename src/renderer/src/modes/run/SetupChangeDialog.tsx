@@ -39,7 +39,9 @@ import { sortHoleLabels } from '../../../../core/run/run-bed-bolts'
 import { formatHeight, planMessages } from '../../messages/plan'
 import { quantityOf } from '../design/model'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
-import { planPartName } from '../plan/model'
+import { planPartName, planStockSize } from '../plan/model'
+import { iso, TurnPicture } from '../plan/TurnPicture'
+import { turnFromPrevious } from '../../../../core/plan/setup-header'
 import { runMessages, runTip, topPlaceText, type SetupZero } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
@@ -231,6 +233,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       i.kind === 'screw' && i.hole !== undefined ? [i.hole] : [],
     ),
   )
+  // DF1604: how the stock is turned from the setup before (none for a pushed tile)
+  const stockSize = planStockSize(doc, plan)
+  const turned =
+    stockSize === undefined ? undefined : turnFromPrevious(plan.setups, info.setup.id, stockSize)
   const push =
     tile === undefined || tile.index === 0
       ? undefined
@@ -520,7 +526,17 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         </dl>
         <StepCards
           label={runMessages.toolChange.steps}
-          cards={[...m.cards(n, up, zero, push, tiltStep), scratchCard, startCard]}
+          cards={[
+            ...m
+              .cards(n, up, zero, push, tiltStep, turned)
+              .map((c, i) =>
+                i === 0 && turned !== undefined && turned.steps.length > 0
+                  ? { ...c, extra: <TurnPicture steps={turned.steps} turn={turned.turn} /> }
+                  : c,
+              ),
+            scratchCard,
+            startCard,
+          ]}
           note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           last={
             <>
@@ -659,12 +675,6 @@ function PosedBox({ posed, at }: { posed: PosedStock; at: (p: P3) => string }): 
     </>
   )
 }
-
-/** Isometric view from front-right-top (machine +X, −Y, +Z): SVG x right, y down. */
-const iso = ([x, y, z]: P3): [number, number] => [
-  (x + y) / Math.SQRT2,
-  (x - y - 2 * z) / Math.sqrt(6),
-]
 
 const W = 240
 const H = 150

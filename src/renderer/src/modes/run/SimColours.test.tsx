@@ -66,6 +66,8 @@ const RESULT = {
   },
   regions: [{}, {}],
   more: 1,
+  // DF1608: one of them a tab, as planned
+  planned: 1,
   unexplained: 0,
 }
 
@@ -157,7 +159,7 @@ describe('Run: the Simulation tab colours (DF227 SM7)', () => {
     expect(list).toHaveTextContent('Worst over-cut0.25 mm')
     expect(list).toHaveTextContent('Worst under-cut1 mm')
     expect(list).toHaveTextContent('Area over threshold1 234 mm²')
-    expect(list).toHaveTextContent('Regions3')
+    expect(list).toHaveTextContent('Regions2')
     expect(within(section).queryByText('Outdated')).toBeNull()
     await expectNoAxeViolations(t.container)
     // the stock changes: the numbers stay, marked outdated

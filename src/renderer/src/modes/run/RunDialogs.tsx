@@ -62,6 +62,7 @@ import {
   pointAt,
   manualSpindle,
   planRunInfo,
+  setupInstructions,
   resumeChanges,
   resumePoints,
   withoutIdle,
@@ -69,6 +70,7 @@ import {
   setupLargestToolDiameter,
   runSetup,
 } from './plan-info'
+import { setupChangeWords } from './setup-change'
 import { usePointToolpaths } from './use-point-toolpaths'
 import {
   useRun,
@@ -308,6 +310,20 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const stored = planId === undefined ? undefined : doc.plans[planId]
   const plan = useRunPlan(stored)
   const info = plan ? planRunInfo(plan, setupId) : undefined
+  // DF1605: which corner that zero is, as the setup change, Plan and the program's header say it
+  const setupHeader = useMemo(
+    () =>
+      open && plan !== undefined
+        ? setupInstructions(plan, setupId, doc.unitSystem)?.header
+        : undefined,
+    [open, plan, setupId, doc.unitSystem],
+  )
+  const zeroWhere =
+    setupHeader === undefined
+      ? undefined
+      : runMessages.setupChange.pictureZero(
+          setupChangeWords(setupHeader, undefined, doc.unitSystem).zero,
+        )
   // RV11: a followed bed map has no setup (run-surface.md#uses); ticking one unticks the other
   const followKind = useRun((s) =>
     s.followSurface === undefined ? '' : 'setupId' in s.followSurface ? 'map' : 'bed',
@@ -863,6 +879,12 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           {status.workZero.map((v) => formatLength(v, units)).join(' · ')}{' '}
           {runMessages.dro.units[units]}
         </dd>
+        {zeroWhere === undefined ? null : (
+          <>
+            <dt>{m.zeroWhere}</dt>
+            <dd data-zero-where="">{zeroWhere}</dd>
+          </>
+        )}
         {firstPlace?.raw === undefined ? null : (
           <TouchOffFact
             top={topPlace(firstPlace, units)}

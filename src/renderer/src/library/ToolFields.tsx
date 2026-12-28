@@ -18,6 +18,7 @@ import { Field, FieldInput, InspectorGroup, Select, type StepKind } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import {
   followDraft,
+  withConeFlutes,
   stickoutPlaceholders,
   taperedNotes,
   type QDto,
@@ -183,7 +184,8 @@ export function ToolFields({
   const fieldMessages = (f: string) => [...messages(f), ...(notes[f as keyof typeof notes] ?? [])]
   // recommended presets follow every change of the tool (library.md#recommended-presets)
   const commit = (draft: ToolDraft) => onChange(followDraft(draft, units))
-  const set = (patch: Partial<ToolDraft>) => commit({ ...values, ...patch })
+  const set = (patch: Partial<ToolDraft>) =>
+    commit(withConeFlutes(values, { ...values, ...patch }, units))
   const onFocusField = full
     ? (f: string | undefined) =>
         setFocused(f !== undefined && DIMENSIONS.has(f) ? (f as ToolDimension) : undefined)
