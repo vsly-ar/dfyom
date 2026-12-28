@@ -3,17 +3,18 @@
 // the same as computed at once; and only for exactly their inputs.
 // Spec: docs/architecture/workers.md#the-checks-of-new-toolpaths-ke5
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fail, type AppResult } from '../../shared/result'
+import { fail, Ok, type AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import type { WorkerPort } from '../commands/jobs'
+import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { chamfer, pocket, rect } from '../design/edge-break.fixture'
+import { loadManifold } from '../geometry/manifold'
 import { deg, len } from '../library/library.fixture'
 import { mill, vbitOnly, widened } from './chamfer-recut.fixture'
 import { keptAnswers } from './kept-by-content'
 import { laserHead } from './laser-marks.fixture'
 import { planOf, rim, step, ui, type Features } from './left-out.fixture'
 import { flat6 } from './plan.fixture'
-import { clamps, queryPlan } from './plan-queries.fixture'
+import { clamps, machineInput, port, queryPlan } from './plan-queries.fixture'
 import { roughTrialSteps } from './rough-suggestion'
 import type { SetupCheckResult } from './setup-check'
 import { tiltedPlan } from './tilted.fixture'
@@ -94,6 +95,31 @@ describe('the findings after Generate, from the lane', () => {
     const { ran, rules } = asked(ask)
     expect(ran).toBe(0)
     expect(rules.length).toBeGreaterThan(0)
+  }, 120_000)
+
+  it('a tiled setup: its floors with the range of the tool’s centre (DF1586)', async () => {
+    const workers = createInProcessWorkers({ region2d: () => Ok(port), solids: loadManifold })
+    const p = await queryPlan(SMALL, workers)
+    const small = (await p.run('library.machine.add', {
+      values: machineInput({ travel: { x: '130', y: '800', z: '150' } }),
+    })) as { id: string }
+    await p.run('plan.machine.set', { planId: p.planId, machineLibraryItemId: small.id })
+    await p.run('plan.setup.update', {
+      planId: p.planId,
+      setupId: p.setupId,
+      tiling: { axis: 'x', overlap: '40 mm', aids: 'holes' },
+    })
+    await p.run('project.apply', {})
+    expect(p.d.doc.plans[p.planId]!.setups.length).toBeGreaterThan(1)
+    const answers: AppResult<SetupCheckResult>[] = []
+    onCheck(workers, async (real) => {
+      const r = (await real()) as AppResult<SetupCheckResult>
+      answers.push(r)
+      return r
+    })
+    await p.generate()
+    expect(answers).toHaveLength(p.d.doc.plans[p.planId]!.setups.length)
+    for (const r of answers) expectOk(r)
   }, 120_000)
 
   it('several setups, one of them after a setup that failed (DF1317, DF1335)', async () => {
