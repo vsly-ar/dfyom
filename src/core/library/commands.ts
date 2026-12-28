@@ -107,6 +107,39 @@ const ITEM_RESULTS = {
 }
 
 /**
+ * DF1563: what an accepted tool will lack later, said when it is saved (output only, never stored).
+ * Doc: docs/architecture/library.md#warnings-when-a-tool-is-saved
+ */
+const ToolWarningsSchema = z
+  .array(
+    z.object({ code: z.literal('noToolMaterial'), path: z.array(z.string()), message: z.string() }),
+  )
+  .optional()
+  .describe('What this tool will lack in a plan; the tool is saved')
+
+/**
+ * The calculator has no data for a tool of unknown material (`cuttingContext` in
+ * feeds-speeds/suggest.ts): a drill counts as HSS there, and a brush has its own rules.
+ */
+function toolWarnings(values: ItemValues): z.output<typeof ToolWarningsSchema> {
+  if (values.kind !== 'tool' || values.type === 'drill' || values.type === 'brush') return undefined
+  const material = values.toolMaterial.unwrapOr('other')
+  if (material !== 'other') return undefined
+  const is = values.toolMaterial.isSome() ? 'is other' : 'is not set'
+  const presets =
+    values.presets.length === 0
+      ? 'and the tool has no presets'
+      : "so a plan has them only from the tool's presets"
+  return [
+    {
+      code: 'noToolMaterial',
+      path: ['toolMaterial'],
+      message: `toolMaterial ${is}: the calculator has no spindle speed or feeds for this tool, ${presets}. A plan operation without them cannot be exported. Set toolMaterial to carbide or hss (library.tool.update), or enter the values in the plan.`,
+    },
+  ]
+}
+
+/**
  * DF198 BH1: `library.machine.get` adds the bed's derived holes (output only, so no tools/list
  * cost; docs/modes/bed-hole-pattern.md#agent-api).
  */
@@ -235,6 +268,13 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       return valuesFromDTO(dto).mapErr((e) => e.prefixIssues('values'))
     })
   const itemResult: z.ZodType<LibraryItemApiDTO> = ITEM_RESULTS[kind]
+  const savedResult: z.ZodType<LibraryItemApiDTO> =
+    kind === 'tool' ? ITEM_RESULTS.tool.extend({ warnings: ToolWarningsSchema }) : itemResult
+  const saved = (item: LibraryItem): LibraryItemApiDTO => {
+    const warnings = toolWarnings(item.values)
+    const dto = itemToApi(item.toDTO())
+    return warnings === undefined ? dto : ({ ...dto, warnings } as unknown as LibraryItemApiDTO)
+  }
   const toValuesDTO = (v: object) =>
     // a tool's `maxStickout` is stored as `stickout` (DF945)
     kind === 'tool'
@@ -265,7 +305,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
             (addArgs.omit({ parentId: true, fromSnapshot: true }) as typeof addArgs)
           : (addArgs.omit({ parentId: true }) as typeof addArgs),
     ...(kind === 'machine' ? { listedArgs: { values: listedMachineValues(values) } } : {}),
-    result: itemResult,
+    result: savedResult,
     async run(doc, args, ctx) {
       const where = `library.${kind}.add`
       const lib = libraryOf(ctx.services, where)
@@ -301,7 +341,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
         updatedAt: now(ctx.clock.now()),
         parentId: args.parentId,
       })
-      return item.map((i) => itemToApi(i.toDTO())).mapErr((e) => e.withContext(where))
+      return item.map(saved).mapErr((e) => e.withContext(where))
     },
   })
 
@@ -320,7 +360,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
     }),
     // listed in full on library.<kind>.add only (tools/list budget, llm-api.md#schemas)
     listedArgs: { values: listedAs('object', `library.${kind}.add values (all of them)`) },
-    result: itemResult,
+    result: savedResult,
     async run(_doc, args, ctx) {
       const where = `library.${kind}.update`
       const builtIn = refuseBuiltin(kind, args.id, where)
@@ -340,7 +380,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       const item = await lib
         .unwrap()
         .update(args.id, args.revision, values.unwrap(), now(ctx.clock.now()))
-      return item.map((i) => itemToApi(i.toDTO()))
+      return item.map(saved)
     },
   })
 

@@ -133,6 +133,10 @@ Types and field names follow ISO 13399 symbols as used by the Fusion tool librar
 
 v0.1 has the first four types above; v0.4 adds `chamferMill` (task C1, amendment from [design-v0.4.md](../modes/design-v0.4.md#chamfer-mill-tool-type); the field set is additive, no `schemaVersion` change). For a chamfer mill `diameter` is DC (the largest cutting diameter) and `fluteLength` (LCF) the height of its cutting edge. A chamfer mill fits no facing, pocket, drilling or profile ([fit](../modes/design-v0.2.md#fit-when-a-tool-can-make-the-operation)). Hardening DF124 T1 adds `taperedBallEndMill` ([tapered-ball-nose.md](../modes/tapered-ball-nose.md#implementation-t1)): `diameter` is DC, the cone's large end (usually the shank Ø), `tipDiameter` the ball Ø, `taperAngle` the angle per side; it is not in the generalized tool's type list (`GENERALIZED_TOOL_TYPES`). Later: holder (gauge length, collision shape), tool number (machine tool table), fly cutter, face mill, tap.
 
+### Warnings when a tool is saved
+
+`library.tool.add` and `library.tool.update` return the saved item, with `warnings` when it will lack something later (DF1563): `noToolMaterial` for a tool without `toolMaterial` (or with `other`). The calculator has no data for it, so a plan has a spindle speed and feeds only from the tool's presets or entered by hand. A drill counts as HSS and gets none; nor does a brush, which has [its own rules](#brush). The tool is saved all the same, the warning is not stored, and `.get`/`.list` do not have it.
+
 ### Brush
 
 An end brush (wire or nylon bristles in a ferrule on a shank), DF1360. `diameter` is the brush's, `fluteLength` the **free bristle length** (ferrule to tips). It has no `fluteCount` (rule `notAllowed`; every other type needs one) and no `presets`: chip load means nothing here. Its own optional fields:

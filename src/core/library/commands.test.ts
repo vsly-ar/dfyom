@@ -93,12 +93,13 @@ describe('library commands', () => {
 
   it('add stores revision 1 with a generated id; get and list return it', async () => {
     const { d } = await setup()
-    const added = await add(d, 'tool', libraryInput(flatEndMillValues()))
+    const values = { ...flatEndMillValues(), toolMaterial: 'carbide' }
+    const added = await add(d, 'tool', libraryInput(values))
     expect(added).toEqual({
       id: 'tool-1',
       revision: 1,
       updatedAt: '2026-11-17T10:00:00.000Z',
-      ...flatEndMillValues(),
+      ...values,
     })
     const got = expectOk(d.query('library.tool.get', { id: 'tool-1' }, agent)).value
     expect(got).toEqual(added)
@@ -149,6 +150,36 @@ describe('library commands', () => {
       diameter: len('6'),
       presets: [{ feedRate: { defaultUnit: 'mm/min' } }],
     })
+  })
+
+  it('says what a tool without a material lacks later, and saves it (DF1563)', async () => {
+    const { d } = await setup()
+    const { toolMaterial: _m, ...bare } = libraryInput(flatEndMillValues())
+    type Saved = { id: string; warnings?: { code: string; path: string[]; message: string }[] }
+    const save = async (values: object) => (await add(d, 'tool', values)) as unknown as Saved
+    const added = await save({ ...bare, presets: [] })
+    expect(added.warnings).toMatchObject([{ code: 'noToolMaterial', path: ['toolMaterial'] }])
+    expect(added.warnings![0]!.message).toMatch(/spindle speed.*no presets.*carbide or hss/)
+    expect((await save(bare)).warnings![0]!.message).toContain("from the tool's presets")
+    expect((await save({ ...bare, toolMaterial: 'other' })).warnings).toHaveLength(1)
+    expect(await save({ ...bare, toolMaterial: 'carbide' })).not.toHaveProperty('warnings')
+    // the calculator takes a drill as HSS
+    const drill = { ...bare, type: 'drill', pointAngle: '118', presets: [] }
+    expect(await save(drill)).not.toHaveProperty('warnings')
+    // an update says it too; it is not stored
+    const update = async (revision: number, toolMaterial?: string) =>
+      expectOk(
+        await d.dispatch(
+          'library.tool.update',
+          { id: added.id, revision, values: { ...bare, ...(toolMaterial && { toolMaterial }) } },
+          agent,
+        ),
+      ).value
+    expect(await update(1)).toHaveProperty('warnings')
+    expect(await update(2, 'hss')).not.toHaveProperty('warnings')
+    await update(3)
+    const got = expectOk(d.query('library.tool.get', { id: added.id }, agent)).value
+    expect(got).not.toHaveProperty('warnings')
   })
 
   it('adds and updates a chamfer mill (v0.4 C1): angle and tip as strings; invariants apply', async () => {
@@ -380,7 +411,7 @@ describe('library commands', () => {
 
   it('a tool’s `maxStickout` is stored as `stickout`; the old name is refused (DF945)', async () => {
     const { d, library } = await setup()
-    const base = libraryInput(flatEndMillValues())
+    const base = { ...libraryInput(flatEndMillValues()), toolMaterial: 'hss' }
     const added = await add(d, 'tool', {
       ...base,
       maxStickout: '31',
