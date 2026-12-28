@@ -1396,7 +1396,7 @@ describe('Run mode', () => {
     t.machine.push({ state: 'Idle', ...t.machine.job('done') })
     const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     expect(within(prompt).getByRole('img', { name: /top face up/ })).toBeInTheDocument()
-    // DF207: the setup's state to check, not a flip; the cards in the right column
+    // DF1604: how the stock is turned from setup 1, with its picture; the cards in the right column
     expect(prompt).toHaveAccessibleDescription(
       'Setup 1 is done. Setup 2 cuts the top face: check the stock, set the work zero, then start.',
     )
@@ -1404,8 +1404,11 @@ describe('Run mode', () => {
       'listitem',
     )
     expect(cards[0]).toHaveTextContent(
-      /^1Setup 2 cuts the top face: top face up, as in the picture, clamped/,
+      /^1Turn it over: front edge to the back \(from setup 1\)\. Top face up, clamped\./,
     )
+    expect(
+      within(cards[0]!).getByRole('img', { name: 'Picture: Turn it over: front edge to the back' }),
+    ).toBeInTheDocument()
     // DF291: the corner and the face as the export's header names them
     expect(cards[1]).toHaveTextContent(
       /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,

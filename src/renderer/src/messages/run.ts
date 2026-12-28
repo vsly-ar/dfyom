@@ -4,6 +4,8 @@ import { formatNumber } from '../../../core/post/grbl/format'
 import type { UnitSystem } from '../../../core/project/document'
 import type { MoveRole } from '../../../core/toolpath/model'
 import type { HelpTip } from '../ui/info/help-tip'
+import type { SetupTurn } from '../../../core/plan/setup-header'
+import { setupTurnMessages } from './setup-turn'
 
 /**
  * DF229 HL4: the help articles Run's (i)s open with More ›, by topic (src/core/help/articles;
@@ -3327,6 +3329,7 @@ export const runMessages = {
       z: SetupZero,
       push?: string,
       tilt?: SetupTiltStep,
+      turned?: { readonly from: number; readonly turn: SetupTurn },
     ): StepCard[] => [
       push !== undefined
         ? { bold: push, rest: ' Jog Z+ clear first.' }
@@ -3336,12 +3339,18 @@ export const runMessages = {
                 tilt.fixture === 'wedge'
                   ? `Lay the stock on the ${tilt.angle} wedge`
                   : `Set the ${tilt.fixture === 'sineVise' ? 'sine vise' : 'angle plate'} to ${tilt.angle}`,
-              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Jog Z+ clear first.`,
+              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Jog Z+ clear first.${turned === undefined ? '' : ` From setup ${turned.from}: ${setupTurnMessages.inside(turned.turn)}.`}`,
             }
-          : {
-              bold: `Setup ${n} cuts the ${up} face`,
-              rest: `: ${up} face up, as in the picture, clamped. Jog Z+ clear before you turn or re-clamp it.`,
-            },
+          : turned !== undefined && (turned.turn.up ?? turned.turn.turn) !== undefined
+            ? {
+                // DF1604: a blank board shows no front: the turn itself, from the setup before
+                bold: setupTurnMessages.words(turned.turn),
+                rest: ` (from setup ${turned.from}). ${up.charAt(0).toUpperCase()}${up.slice(1)} face up, clamped. Jog Z+ clear first.`,
+              }
+            : {
+                bold: `Setup ${n} cuts the ${up} face`,
+                rest: `: ${turned === undefined ? `${up} face up, as in the picture, clamped` : `the stock stays as it lies, ${up} face up, clamped`}. Jog Z+ clear before you turn or re-clamp it.`,
+              },
       z.point !== undefined
         ? {
             bold: `Set the work zero on ${z.point}`,

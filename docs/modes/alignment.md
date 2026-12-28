@@ -67,6 +67,23 @@ Findings in `plan.warning.list`, derived per call (`plan.alignment`, error unles
 
 Errors block the setup's export and `run.job.start` like every error finding (only the setup's own, [plan-v0.2.md § E2](plan-v0.2.md#implementation-task-e2)).
 
+## How to turn the stock (DF1604)
+
+A blank board shows no front, so "top face up" does not say how to turn it. One function says it: `setupTurn` (`src/core/plan/setup-header.ts`) works out the turn from the frames of two setups: the side that comes up, the way it goes over, then a turn about the spindle axis. The [program's header](../architecture/grbl.md#setup-header-hardening-df58) puts it in CNC terms from setup 1 ("flip about X"); the app in plain words from the setup before, where the stock lies now, as seen from the front of the machine.
+
+| Header                | In the app                           |
+| --------------------- | ------------------------------------ |
+| flip about X          | Turn it over: front edge to the back |
+| flip about Y          | Turn it over: left edge to the right |
+| tip its front side up | Tip it back: front side up           |
+| tip its back side up  | Tip it forward: back side up         |
+| tip its right side up | Tip it left: right side up           |
+| tip its left side up  | Tip it right: left side up           |
+| turn 90 deg CCW       | a quarter turn counter-clockwise     |
+
+- **Where:** the first card of the [setup change](run.md#tool-and-setup-change-dialogs-df206), and **Turn the stock** in the setup's inspector in Plan. A tile's copy has none: it is pushed.
+- **Picture** (`TurnPicture`): one small drawing for each step, the stock as it lies before the step, the edge that goes over in colour and an arrow the way it goes, from the same viewpoint as the setup picture.
+
 ## Alignment aids
 
 An aid is a plan operation cut only so a later setup can align: `{ id, source: 'aid', aid: AidParams, designOperationIds: [], tool?, strategy… }`. It is not part of the design, so a rebuild keeps it ([§ Amendment to plan-v0.2.md](#amendment-to-plan-v02md-proposed-alignment-phase-1)). Default names "Witness mark 1", "Registration hole 2"; drawn in their own colour (an `--aid` token, [ui.md](../conventions/ui.md)) in the scene and the operation list.
@@ -95,7 +112,7 @@ A blank board has no front. Two marks at X20 Y0 and X180 Y110 of a 200 x 110 mm 
 - **Where it is impossible:** an up face with no side of about 26 mm or more, a waste too short for it, or an up face narrower than 10 mm when the other face up counts too. The pair that differs most is placed and the note below says so.
 - **Registration holes:** the second hole lies 10 mm further in where the waste has room. Two dowels never block a wrong turn: two holes on the flip axis always drop onto them again, with the board shifted along the axis by the difference, which its edge shows. The board that was not turned over at all fits them too; the side that is cut shows that. Holes in a narrow waste strip stay symmetric, with the note.
 - **Tiling** needs none of it: the stock is pushed along, never lifted.
-- **Note** `plan.alignment`, rule `fitsWrongTurn` (info): the points of a setup, one of them an aid at least, also fit a wrong turn. It is quiet, because the parts are right when the board is turned as the program's header says. Existing plans keep their marks.
+- **Note** `plan.alignment`, rule `fitsWrongTurn` (info): the points of a setup, one of them an aid at least, also fit a wrong turn. It is quiet, because the parts are right when the board is turned as [shown](#how-to-turn-the-stock-df1604). Existing plans keep their marks.
 
 ### Holes clear of the cuts (DF812)
 
