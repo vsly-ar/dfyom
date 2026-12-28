@@ -8,7 +8,7 @@
 // Doc: docs/architecture/apply.md#ui, docs/conventions/ui.md#app-shell,
 // docs/modes/design-v0.2.md#implementation-task-f5
 import type { ActionEvent } from '../../../core/commands/action-log'
-import type { ToolChange } from '../../../core/commands/apply'
+import type { DroppedSettings, ToolChange } from '../../../core/commands/apply'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import type { PreloadApi } from '../../../shared/preload-api'
 import type { Replica } from './replica'
@@ -70,6 +70,16 @@ export interface PendingState {
    * `libraryFits`, `libraryRemoved`; X2 F6), for Design's toast; `seq` counts them.
    */
   readonly rechosen: { readonly seq: number; readonly changes: readonly ToolChangeView[] } | null
+  /**
+   * DF1578: per plan the settings the rebuilds since the project was bound dropped (any source),
+   * until dismissed; `seq` counts the rebuilds that dropped some, for Design's toast.
+   * Doc: docs/modes/plan-v0.1.md#settings-a-rebuild-drops
+   */
+  readonly dropped: {
+    readonly seq: number
+    readonly last: readonly DroppedSettings[]
+    readonly plans: Readonly<Record<string, readonly DroppedSettings[]>>
+  }
 }
 
 /** Tool-change reasons that come from the library, not from an edit of the operation (X2 F6). */
@@ -86,6 +96,8 @@ export interface PendingStore {
   apply(): Promise<void>
   /** Re-reads the pending changes (a library edit changes them without a project event). */
   refresh(): void
+  /** The user has seen what a rebuild of the plan dropped. */
+  dismissDropped(planId: string): void
   /** Starts following the replica; returns the stop function. */
   start(): () => void
 }
@@ -106,6 +118,7 @@ const EMPTY: PendingState = {
   reading: false,
   toolChanges: new Map(),
   rechosen: null,
+  dropped: { seq: 0, last: [], plans: {} },
 }
 
 /** Another source's `project.apply` that applied something (not a window's own). */
@@ -121,6 +134,22 @@ function toolChangesOf(e: ActionEvent): readonly ToolChange[] {
   if (e.type !== 'command' || e.name !== 'project.apply' || !e.outcome.ok) return []
   const changes = (e.outcome.value as { toolChanges?: unknown } | undefined)?.toolChanges
   return Array.isArray(changes) ? (changes as ToolChange[]) : []
+}
+
+/** What a successful command's rebuild dropped, per plan: Apply, Rebuild plan, back to draft. */
+function droppedOf(e: ActionEvent): readonly (readonly [string, readonly DroppedSettings[]])[] {
+  if (e.type !== 'command' || !e.outcome.ok) return []
+  type Dropped = { readonly planId?: string; readonly dropped?: readonly DroppedSettings[] }
+  const value = e.outcome.value as (Dropped & { readonly plans?: readonly Dropped[] }) | undefined
+  const plans =
+    e.name === 'project.apply'
+      ? (value?.plans ?? [])
+      : e.name === 'plan.rebuild' || e.name === 'plan.status.set'
+        ? [{ ...value, planId: (e.args as Dropped).planId }]
+        : []
+  return plans.flatMap(({ planId, dropped = [] }) =>
+    planId === undefined || dropped.length === 0 ? [] : [[planId, dropped] as const],
+  )
 }
 
 export function createPending(
@@ -203,6 +232,10 @@ export function createPending(
       read()
     },
     refresh: read,
+    dismissDropped(planId) {
+      const { [planId]: _seen, ...plans } = state.dropped.plans
+      set({ dropped: { ...state.dropped, plans } })
+    },
     start() {
       const follow = () => {
         const s = replica.getState()
@@ -237,6 +270,20 @@ export function createPending(
               ? { rechosen: { seq: (state.rechosen?.seq ?? 0) + 1, changes: library } }
               : {}),
           })
+        }
+        const lost = droppedOf(e)
+        if (lost.length > 0) {
+          const plans = { ...state.dropped.plans }
+          // the same operation again: its later settings
+          for (const [id, items] of lost)
+            plans[id] = [
+              ...(plans[id] ?? []).filter(
+                (o) => !items.some((x) => x.planOperationId === o.planOperationId),
+              ),
+              ...items,
+            ]
+          const last = lost.flatMap(([, items]) => items)
+          set({ dropped: { seq: state.dropped.seq + 1, last, plans } })
         }
         const by = appliedByOther(e)
         if (by !== null) {

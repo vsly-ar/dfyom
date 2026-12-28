@@ -19,7 +19,7 @@ import { starterTools } from '../../../../core/library/starter-tools'
 import { gcodeFileStem } from '../../../../core/post/file-name'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
-import { planMessages, sentence } from '../../messages/plan'
+import { droppedSettingLabel, planMessages, sentence } from '../../messages/plan'
 import { planTip, type PlanTopic } from '../../messages/plan-help'
 import { TipRow } from './TipRow'
 import { EXPORT_KEY_SHORTCUTS, GENERATE_KEY_SHORTCUTS } from '../../shell/shortcuts'
@@ -246,6 +246,7 @@ function PlanView({
           send={send}
           onRebuild={() => (edits > 0 ? setDiscard('rebuild') : void send('plan.rebuild', {}))}
         />
+        <DroppedNotice plan={plan} />
         <StarterTools
           plan={plan}
           units={doc.unitSystem}
@@ -498,6 +499,43 @@ function StaleNotices({
           </span>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * DF1578: what rebuilds dropped with operations the design no longer has, until dismissed; not
+ * those an undo brought back. Doc: docs/modes/plan-v0.1.md#settings-a-rebuild-drops
+ */
+function DroppedNotice({ plan }: { plan: PlanDTO }): React.JSX.Element | null {
+  const { dropped } = usePending()
+  const { pending } = useShell()
+  const back = new Set([
+    ...plan.setups.flatMap((s) => s.operations.map((o) => o.id)),
+    ...(plan.parked ?? []).map((p) => p.operation.id),
+  ])
+  const lost = (dropped.plans[plan.id] ?? []).filter((d) => !back.has(d.planOperationId))
+  if (lost.length === 0) return null
+  return (
+    <div className={styles['banner']} role="status" data-dropped="">
+      <LabelInfo
+        as="span"
+        label={m.about(m.stale.dropped)}
+        info={planTip('stale', m.stale.droppedHint)}
+      >
+        {m.stale.dropped}
+      </LabelInfo>
+      <ul className={styles['dropped']}>
+        {lost.map((d) => (
+          <li key={d.planOperationId}>
+            <strong>{d.operation ?? m.stale.droppedUnnamed}</strong>
+            <span>{d.settings.map(droppedSettingLabel).join(' · ')}</span>
+          </li>
+        ))}
+      </ul>
+      <Button size="sm" onClick={() => pending.dismissDropped(plan.id)}>
+        {m.stale.dismiss}
+      </Button>
     </div>
   )
 }

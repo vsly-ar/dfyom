@@ -115,6 +115,22 @@ function useRechosenToast(part: DesignPart, show: (message: string) => void): vo
   }, [rechosen, part, show])
 }
 
+/** DF1578: an Apply dropped settings a plan had on removed operations; Plan lists them. */
+function useDroppedToast(show: (message: string, opts: { edit: true }) => void): void {
+  const { dropped } = usePending()
+  const shown = useRef(dropped.seq)
+  useEffect(() => {
+    if (dropped.seq === shown.current) return
+    shown.current = dropped.seq
+    if (dropped.seq === 0) return
+    const [first] = dropped.last
+    // its Undo goes through the Apply to the removal
+    show(designMessages.tool.dropped(first?.operation ?? undefined, dropped.last.length), {
+      edit: true,
+    })
+  }, [dropped, show])
+}
+
 /**
  * Clear cut marks (DF135 Q199, cut-state.md#a-new-blank-q199): one `design.part.update
  * { alreadyCut: [] }` (one undo step) with the undo toast; disabled with the reason while the part
@@ -251,6 +267,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   const refusal = useUi((st) => st.removedToastRefusal)
   const setRemovedToast = useUi((st) => st.setRemovedToast)
   useRechosenToast(part, setRemovedToast)
+  useDroppedToast(setRemovedToast)
   const ops = part.dto.operations
   const ids = ops.map((o) => o.id)
   const failedAt =

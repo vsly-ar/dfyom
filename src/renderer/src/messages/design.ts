@@ -2479,6 +2479,11 @@ export const designMessages = {
         : n === 1
           ? 'Tool of 1 operation changed'
           : `Tools of ${n} operations changed`,
+    /** DF1578: the toast after an Apply dropped a plan's settings with removed operations. */
+    dropped: (operation: string | undefined, n: number) =>
+      n === 1
+        ? `Plan settings of ${operation ?? '1 operation'} dropped`
+        : `Plan settings of ${n} operations dropped`,
     /** The lock's reason (visible under the field and its tooltip; RL10: no sentence). */
     lockNoTool: 'No tool yet · Apply or pick one',
     use: (label: string) => `Use ${label}`,

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { testStock } from '../../../../core/design/design.fixture'
 import {
   drillingsWithoutFeeds,
+  cutPassArgs,
   flatPassArgs,
   planSetup,
   type PlanSetup,
@@ -849,6 +850,45 @@ describe('Plan mode', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Rebuild plan' }))
     await waitFor(() => expect(within(t.nav()).queryByText('Design changed')).toBeNull())
     expect(t.callsOf('plan.rebuild')).toEqual([{ planId: t.planId() }])
+  })
+
+  it('DF1578: a rebuild names the settings it dropped, until dismissed or undone', async () => {
+    const t = await renderPlan({
+      setup: async (s) => {
+        const planId = Object.keys(s.d.doc.plans)[0]!
+        const op = s
+          .plan(planId)
+          .setups.flatMap((x) => x.operations)
+          .find((o) => o.designOperationIds[0] === 'pocket1')!
+        await s.run('plan.operation.update', {
+          ...{ planId, planOperationId: op.id, stickout: '25' },
+          ...cutPassArgs({ overrides: { feedRate: '500' } }),
+        })
+        await s.toStatus(planId, 'settledDesign')
+        await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket1' })
+      },
+    })
+    const nav = within(t.nav())
+    await nav.findByText('Design changed')
+    expect(nav.queryByText('Settings dropped')).toBeNull()
+    const rebuild = async () => t.user.click(nav.getByRole('button', { name: 'Rebuild plan' }))
+    await rebuild()
+    await nav.findByText('Settings dropped')
+    expect(t.nav().querySelector('[data-dropped] li')).toHaveTextContent(
+      'Pocket 1Stickout · Clearing: Feed rate',
+    )
+    await expectNoAxeViolations(t.nav())
+    await act(() => t.s.run('history.undo', {}))
+    await waitFor(() => expect(nav.queryByText('Settings dropped')).toBeNull())
+    await rebuild()
+    await nav.findByText('Settings dropped')
+    await t.user.click(nav.getByRole('button', { name: 'Dismiss' }))
+    expect(nav.queryByText('Settings dropped')).toBeNull()
+    // in Design a toast says it
+    await act(() => t.s.run('history.undo', {}))
+    await t.user.click(screen.getByRole('radio', { name: 'Design' }))
+    await act(() => t.s.run('plan.rebuild', { planId: t.planId() }))
+    expect(await screen.findByText('Plan settings of Pocket 1 dropped')).toBeInTheDocument()
   })
 
   it('DF697: a settled plan names a changed stock with both sizes; Rebuild takes it', async () => {

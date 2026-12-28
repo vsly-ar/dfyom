@@ -442,6 +442,23 @@
   line-height: var(--lh-sm);
 }
 
+/* DF1578: per operation its name, the settings under it */
+.dropped {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dropped li {
+  display: grid;
+}
+
+.dropped span {
+  color: var(--text-muted);
+}
+
 /* "Edit in library" beside "New tool…" / "New machine…" (ui-library-window.md L2) */
 .libraryActions {
   display: flex;

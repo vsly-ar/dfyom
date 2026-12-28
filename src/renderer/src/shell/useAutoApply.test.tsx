@@ -19,6 +19,7 @@ const pending = (patch: Partial<PendingState> = {}): PendingState => ({
   version: 1,
   toolChanges: new Map(),
   rechosen: null,
+  dropped: { seq: 0, last: [], plans: {} },
   ...patch,
 })
 

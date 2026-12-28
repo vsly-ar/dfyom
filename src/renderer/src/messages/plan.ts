@@ -140,6 +140,12 @@ export const planMessages = {
     partRemovedHint: 'The part of this plan was removed from the design.',
     rebuild: 'Rebuild plan',
     /** DF310: an empty tool library: its label, its (i) and the one action. */
+    /** DF1578: what a rebuild dropped with operations the design no longer has. */
+    dropped: 'Settings dropped',
+    droppedHint:
+      'The rebuild removed these operations, because the design no longer has them, together with what was set on them in this plan. Undo as far as the removal brings both back.',
+    droppedUnnamed: 'Removed operation',
+    dismiss: 'Dismiss',
     noTools: 'No tools',
     noToolsHint:
       'The tool library is empty, so no operation has a tool. Add starter tools: a 6 mm and a 3 mm flat end mill, a 6 mm drill and a 90° V-bit (inch projects: ¼″, ⅛″, ¼″, ½″). The plan then picks its tools from them.',
@@ -4073,4 +4079,24 @@ export function sentence(text: string): string {
 export function factLabel(text: string): string {
   const t = text.trim().replace(/(^|[^.])\.$/, '$1')
   return t.length === 0 ? t : t[0]!.toUpperCase() + t.slice(1)
+}
+
+/**
+ * DF1578: a dropped setting as the inspector names it: `tool`, `stickout`, `zRef` or
+ * `<pass>.<setting>` ("clear.feeds.feedRate": "Clearing: Feed rate").
+ */
+export function droppedSettingLabel(setting: string): string {
+  const own: Record<string, string> = {
+    tool: 'Tool',
+    stickout: 'Stickout',
+    zRef: planMessages.toolChanges.zFrom,
+    enabled: 'Off',
+  }
+  const { feeds, strategy } = planMessages.inspector
+  const { passTypes } = planMessages.workbench
+  const [pass = '', ...rest] = setting.split('.')
+  if (rest.length === 0) return own[pass] ?? pass
+  const key = rest.at(-1) ?? ''
+  const names: Record<string, string> = { ...strategy.labels, ...feeds, ...own }
+  return `${(passTypes as Record<string, string>)[pass] ?? pass}: ${names[key] ?? key}`
 }
