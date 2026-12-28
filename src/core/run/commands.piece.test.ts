@@ -440,12 +440,16 @@ describe('the same piece or a new one', () => {
     await connect(t, 'virtual')
     await start(t, {}, second)
     const old = t.status().operationRecord
-    const last = t.status().lastRun
+    const last = t.status().lastRun!
+    const program = t.client.program(last.jobId)
+    expect(program).toBeDefined()
     // the host refuses the start: another work zero than the one it was checked with
     moved = true
     expectErrCode(await start(t, { from: second, piece: 'new' }), 'run.state')
     expect(t.status().operationRecord).toEqual(old)
     expect(t.status().lastRun).toEqual(last)
+    // DF1649: with its program, for the gCode panel
+    expect(t.client.program(last.jobId)).toBe(program)
   })
 
   it('the next setup counts on the one before it', async () => {

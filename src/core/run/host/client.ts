@@ -2562,8 +2562,8 @@ export class MachineClient implements MachineService {
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }
-      // the last program too, unless another job's came since
-      if (untraced && this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
+      // the last program too (DF1649: of any run), unless another job's came since
+      if (this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
       this.takeEdits()
       return Err(r.unwrapErr())
     }
