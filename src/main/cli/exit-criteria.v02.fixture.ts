@@ -328,11 +328,15 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
   // no errors, and no machine or feeds warnings (the presets keep the chip load in range); the
   // later faces have no alignment points yet (DF78 info `none`); the flow sets no workholding:
   // one info finding per setup says so (workholding.md#findings), and the outline's slot leaves no
-  // frame for its tabs: the part comes loose (UXP3)
+  // frame for its tabs: the part comes loose (UXP3). The part is simpler than its STL in places and
+  // has holes and a bottom pocket of its own: one warning says so (DF1610)
   const infos = ['plan.alignment', 'plan.workholding.none']
   expect(
     findings.warnings.filter((f) => !infos.includes(f.code)).map((f) => [f.code, f.severity]),
-  ).toEqual([['plan.workholding.partLoose', 'warning']])
+  ).toEqual([
+    ['plan.workholding.partLoose', 'warning'],
+    ['plan.modelDiffers', 'warning'],
+  ])
   expect(
     findings.warnings.filter((f) => f.code === 'plan.alignment').map((f) => [f.severity, f.rule]),
   ).toEqual([

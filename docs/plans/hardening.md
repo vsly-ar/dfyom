@@ -215,7 +215,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
 
-- [DF1620](backlog/plan.md#df1620) · S1 · Plan · alpha 6 · A touch-off spot can lie in a groove already cut
+- [DF1624](backlog/plan.md#df1624) · S3 · Plan · later · Findings after an edit take three times their limit in the speed test
+
+- [DF1625](backlog/plan.md#df1625) · S3 · Plan · later · A pattern of 2000 cells takes over a minute to generate
+
+- [DF1626](backlog/plan.md#df1626) · S3 · Plan · alpha 6 · The check for a cut-away zero edge accepts slivers
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 

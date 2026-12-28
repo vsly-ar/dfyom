@@ -97,9 +97,11 @@ const SIZES: [number, number, number][] = [
 ]
 
 describe('witness marks show a wrong turn (DF1603)', () => {
-  it('no orientation but the right one fits, for each flip, rotation and stock', () => {
-    for (const [length, width, thickness] of SIZES)
-      for (const [a, b] of FLIPS)
+  // one test per flip: together they come near the time limit on a busy computer
+  it.each(FLIPS)(
+    'no orientation but the right one fits: %s to %s, each rotation and stock',
+    (a, b) => {
+      for (const [length, width, thickness] of SIZES)
         for (const ra of ROTATIONS)
           for (const rb of ROTATIONS) {
             const stock = { length, width, thickness }
@@ -118,7 +120,8 @@ describe('witness marks show a wrong turn (DF1603)', () => {
               `${length} x ${width} x ${thickness}, ${a}${ra} to ${b}${rb}: ${JSON.stringify(at)}`,
             ).toBeGreaterThanOrEqual(9.99)
           }
-  })
+    },
+  )
 
   it('the tray: X20 at the front, X170 at the back, no longer X180', () => {
     const plan = bare({ length: 200, width: 110, thickness: 18 })

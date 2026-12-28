@@ -348,9 +348,19 @@ const opsFor = (s: PlanSetup, planId: string, design: RegExp): string[] =>
     .filter((o) => o.designOperationIds.some((id) => design.test(id)))
     .map((o) => o.id)
 
+/** 4 to 6 s each alone: in the full run, not in the quick tier. */
+const SLOW = [
+  'a sloped pocket',
+  'a sloped pocket in a faced top',
+  'an adaptive roughing slot, widened',
+]
+
 describe('beside other cuts', () => {
+  it('knows its slow cases', () => {
+    expect(Object.keys(others)).toEqual(expect.arrayContaining(SLOW))
+  })
   for (const [name, { design, plan }] of Object.entries(others))
-    it(name, async () => {
+    it(name, { tags: SLOW.includes(name) ? ['heavy'] : [] }, async () => {
       const j = await job(async (s) => {
         await design(s)
         await top(s, 'design.drilling.add', { center: ['93', '53'], diameter: '6' })

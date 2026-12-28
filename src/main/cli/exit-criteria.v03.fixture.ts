@@ -481,6 +481,8 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     ['dfm.noFittingTool', pocket.operationId],
     ['dfm.slotLeavesStock', profile.operationId],
     ['dfm.setups', holes[0]!.operationId],
+    // the notch, the groove and the holes are not in the STL (DF1610)
+    ['dfm.modelDiffers', 'stock'],
   ])
 
   // ── Criterion: plan derives two setups (bottom, top) ─────────────────────────────────────
@@ -539,6 +541,7 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
   ).toEqual([
     ['warning', 'cornerRadius', pocket.operationId],
     ['warning', 'partLoose', undefined],
+    ['warning', 'differs', undefined],
   ])
   // DF78: the second setup has no alignment points yet (info)
   expect(findings.warnings.filter((f) => f.code === 'plan.alignment').map((f) => f.rule)).toEqual([

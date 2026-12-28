@@ -200,9 +200,17 @@ It could open beside the field where there is room (seen in the first trial run,
 
 The app does not propose larger stock or another place of the part, does not mention that screws 3 mm from a corner can split hardwood, and advises "a second setup" in the second setup. Found 2026-12-28 in the trial run of a two-sided part.
 
-### DF1620
+### DF1624
 
-`cutOf` in `flat-patch.ts` returns nothing for a Line, so text, engraving and grooves stay free places for the touch-off. Z0 is then too low by the depth of the groove and the next tool cuts that much too deep. Found 2026-12-28 while DF1607 was built.
+`plan-queries.perf`: about 635 ms against 220, already so at 51815aad7; the speed tests are not part of the full run. Find the change that did it.
+
+### DF1625
+
+`pattern.perf`: 66 to 69 s against a limit of 10 s, before DF1620 too.
+
+### DF1626
+
+`gone` in `zero-cut-away.ts` offsets by a negative amount, which grows the region instead of shrinking it, so "at least 1 mm wide" never works (since DF952).
 
 ### U6
 
