@@ -47,66 +47,74 @@ export function labelWidth(
   return Math.ceil(Math.min(column, Math.max(MIN_LABEL, wide)))
 }
 
-/** A ref for the container of a field list whose label column fits its labels. */
-export function useFieldLabelWidth(): (el: HTMLElement | null) => void {
+/**
+ * A ref for the container of a field list whose label column fits its labels. `min`: the narrowest
+ * column (px) of a roomier form (the Library window's editor); else the default.
+ */
+export function useFieldLabelWidth(min?: number): (el: HTMLElement | null) => void {
   const cleanup = useRef<(() => void) | undefined>(undefined)
-  return useCallback((el: HTMLElement | null) => {
-    cleanup.current?.()
-    cleanup.current = undefined
-    if (el === null || typeof ResizeObserver === 'undefined') return
-    let frame = 0
-    const measure = () => {
-      frame = 0
-      const rows = [...el.querySelectorAll<HTMLElement>('[data-layout="row"]')].flatMap((field) => {
-        const label = field.querySelector<HTMLElement>(':scope > label')
-        const text = label?.querySelector<HTMLElement>('[data-label-text]')
-        // a field laid out label-above (the narrow-container rule) spans the row: not counted
-        if (!label || !text || label.offsetWidth >= field.clientWidth - 1) return []
-        // the clipping element is the text's own (TruncatedText's span), else the text box
-        const clip = (text.firstElementChild as HTMLElement | null) ?? text
-        // DF896: a segmented control keeps its options' width (it does not shrink): its column
-        // must hold it, so a long label clips instead of pushing the options out of the pane
-        // (its options' extent from its start: the root is their offset parent, 2 px padding);
-        // U9: a ToggleSet's toggles alike (the slope margin's four sides)
-        const options = field.querySelectorAll<HTMLElement>(
-          ':scope > div > * > [role="radio"], :scope > div > [data-toggle-set] > button',
-        )
-        const last = options[options.length - 1]
-        return [
-          {
-            field: field.clientWidth,
-            label: label.offsetWidth,
-            text: clip.offsetWidth,
-            textNatural: clip.scrollWidth,
-            input: last === undefined ? undefined : last.offsetLeft + last.offsetWidth + 2,
+  return useCallback(
+    (el: HTMLElement | null) => {
+      cleanup.current?.()
+      cleanup.current = undefined
+      if (el === null || typeof ResizeObserver === 'undefined') return
+      let frame = 0
+      const measure = () => {
+        frame = 0
+        const rows = [...el.querySelectorAll<HTMLElement>('[data-layout="row"]')].flatMap(
+          (field) => {
+            const label = field.querySelector<HTMLElement>(':scope > label')
+            const text = label?.querySelector<HTMLElement>('[data-label-text]')
+            // a field laid out label-above (the narrow-container rule) spans the row: not counted
+            if (!label || !text || label.offsetWidth >= field.clientWidth - 1) return []
+            // the clipping element is the text's own (TruncatedText's span), else the text box
+            const clip = (text.firstElementChild as HTMLElement | null) ?? text
+            // DF896: a segmented control keeps its options' width (it does not shrink): its column
+            // must hold it, so a long label clips instead of pushing the options out of the pane
+            // (its options' extent from its start: the root is their offset parent, 2 px padding);
+            // U9: a ToggleSet's toggles alike (the slope margin's four sides)
+            const options = field.querySelectorAll<HTMLElement>(
+              ':scope > div > * > [role="radio"], :scope > div > [data-toggle-set] > button',
+            )
+            const last = options[options.length - 1]
+            return [
+              {
+                field: field.clientWidth,
+                label: label.offsetWidth,
+                text: clip.offsetWidth,
+                textNatural: clip.scrollWidth,
+                input: last === undefined ? undefined : last.offsetLeft + last.offsetWidth + 2,
+              },
+            ]
           },
-        ]
-      })
-      const root = parseFloat(getComputedStyle(el.ownerDocument.documentElement).fontSize) || 16
-      const w = `${labelWidth(rows, LABEL_WIDTH_REM * root)}px`
-      if (el.style.getPropertyValue('--field-label-width') === w) return
-      el.style.setProperty('--field-label-width', w)
-      // the new column changes what the labels measure (fonts, the (i) after a clipped text):
-      // measure again until it holds, a few times at most
-      if (++settle < 4) schedule()
-    }
-    let settle = 0
-    const schedule = () => {
-      if (frame === 0) frame = requestAnimationFrame(measure)
-    }
-    const changed = () => {
-      settle = 0
+        )
+        const root = parseFloat(getComputedStyle(el.ownerDocument.documentElement).fontSize) || 16
+        const w = `${labelWidth(rows, min ?? LABEL_WIDTH_REM * root)}px`
+        if (el.style.getPropertyValue('--field-label-width') === w) return
+        el.style.setProperty('--field-label-width', w)
+        // the new column changes what the labels measure (fonts, the (i) after a clipped text):
+        // measure again until it holds, a few times at most
+        if (++settle < 4) schedule()
+      }
+      let settle = 0
+      const schedule = () => {
+        if (frame === 0) frame = requestAnimationFrame(measure)
+      }
+      const changed = () => {
+        settle = 0
+        schedule()
+      }
+      const resize = new ResizeObserver(changed)
+      resize.observe(el)
+      const mutation = new MutationObserver(changed)
+      mutation.observe(el, { childList: true, subtree: true, characterData: true })
       schedule()
-    }
-    const resize = new ResizeObserver(changed)
-    resize.observe(el)
-    const mutation = new MutationObserver(changed)
-    mutation.observe(el, { childList: true, subtree: true, characterData: true })
-    schedule()
-    cleanup.current = () => {
-      resize.disconnect()
-      mutation.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }, [])
+      cleanup.current = () => {
+        resize.disconnect()
+        mutation.disconnect()
+        cancelAnimationFrame(frame)
+      }
+    },
+    [min],
+  )
 }

@@ -1215,6 +1215,17 @@ describe('Library window', () => {
     expect(
       within(editor()).getByLabelText('PWM min', { selector: 'input' }),
     ).toHaveAccessibleDescription(/only when your speed controller uses another range/)
+    // DF1596: each setting stands at one field: $31 at the entered PWM min, $30 at the max speed
+    const codes = [...editor().querySelectorAll('code[data-text]')]
+      .map((c) => [
+        c.closest('label')?.querySelector('[data-label-text]')?.textContent,
+        c.getAttribute('data-text'),
+      ])
+      .filter(([, code]) => code === '$30' || code === '$31')
+    expect(codes).toEqual([
+      ['Max spindle speed', '$30'],
+      ['PWM min', '$31'],
+    ])
     await expectNoAxeViolations()
     await user.click(within(grid).getByRole('row', { name: /Dial router/ }))
     await waitFor(() =>
