@@ -239,6 +239,24 @@ describe('Library window', () => {
     expect(get('tool', flat6)).toMatchObject({ maxPlungeRate: { source: '150' } })
   })
 
+  it("a tool without a material is saved again and again: the reply's warnings are no value (DF1563)", async () => {
+    const { user, row, editor, get, flat6 } = await renderLibrary()
+    expect(get('tool', flat6)).not.toHaveProperty('toolMaterial')
+    await user.click(row(/Flat 6/))
+    for (const [i, feed] of ['500', '400', '300'].entries()) {
+      const max = within(editor()).getByLabelText('Max feed', { selector: 'input' })
+      await user.clear(max)
+      await user.type(max, `${feed}{Enter}`)
+      await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+      await waitFor(() =>
+        expect(get('tool', flat6)).toMatchObject({
+          revision: i + 2,
+          maxFeedRate: { source: feed },
+        }),
+      )
+    }
+  })
+
   it('an invalid typed value is unsaved: Revert enabled, Save refused, Revert restores (DF354)', async () => {
     const { user, row, editor, get, flat6 } = await renderLibrary()
     await user.click(row(/Flat 6/))

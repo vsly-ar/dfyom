@@ -205,8 +205,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
 
-- [DF1578](backlog/plan.md#df1578) · S3 · Plan · alpha 5 · The app does not show which settings a rebuild dropped
-
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -335,8 +333,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF232](backlog/run.md#df232) · S3 · Run · blocked, waits on the linear scale · Axis calibration with a linear scale
 
-- [DF693](backlog/run.md#df693) · S? · Run · alpha 4 · "Stop and start next" is off and hidden: its code is to be removed
-
 - [DF711](backlog/run.md#df711) · S? · Run · any · No air pass is offered for the second setup at a setup change
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
@@ -361,15 +357,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1517](backlog/run.md#df1517) · S2 · Run · later · A held jog goes on when the app's main process dies
 
-- [DF1551](backlog/run.md#df1551) · S4 · Run · alpha 5 · Start run? calls the stop line the start of a pass
-
 - [DF1566](backlog/run.md#df1566) · S3 · Run · later · Zero and probing on a round bar
 
 - [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
-
-- [DF1572](backlog/run.md#df1572) · S2 · Run · alpha 5 · Pre-flight does not show that Z0 is on the wrong surface
-
-- [DF1573](backlog/run.md#df1573) · S3 · Run · alpha 5 · Reasons at a Z zero or Z reference that cannot be used are unclear
 
 - [DF1574](backlog/run.md#df1574) · S4 · Run · later · A long serial port path runs past its column in Pre-flight
 
@@ -378,6 +368,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1576](backlog/run.md#df1576) · S4 · Run · later · Heights and floors on a tilted plane could be used better
 
 - [DF1577](backlog/run.md#df1577) · S4 · Run · later · The plan scene builds its placement again at every frame
+
+- [DF1582](backlog/run.md#df1582) · S4 · Run · later · Two places on a tilted plane still name the surface poorly
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -463,8 +455,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1580](backlog/app.md#df1580) · S4 · App · later · Other one-shot CLI results are still full
 
-- [DF1581](backlog/app.md#df1581) · S3 · App · alpha 5 · A setup's placement cannot be sent back in an inch project
-
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -488,6 +478,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1498](backlog/tests.md#df1498) · S3 · Tests · later · No app test for a zero of another setup after a reconnect or a gCode file
 
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
+
+- [DF1583](backlog/tests.md#df1583) · S3 · Tests · later · A speed test refuses sound commits on a busy machine
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

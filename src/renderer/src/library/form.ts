@@ -110,7 +110,7 @@ export type ItemApiValues = Exclude<ItemValuesDTO, { kind: 'tool' }> | ToolApiVa
 export function itemValues(item: LibraryItemApiDTO): ItemApiValues {
   // a stock variant's parentId is library bookkeeping, not a value (DF13); a workholding
   // listing's `builtIn` and `isDefault` flags are output only (WL1); a machine's controller `$$`
-  // snapshot too (DF231), and its settings backups (DF233)
+  // snapshot too (DF231), and its settings backups (DF233); a saved tool's `warnings` (DF1563)
   const {
     id: _id,
     revision: _revision,
@@ -120,12 +120,14 @@ export function itemValues(item: LibraryItemApiDTO): ItemApiValues {
     isDefault: _isDefault,
     controllerSettings: _controller,
     controllerSettingsBackups: _backups,
+    warnings: _warnings,
     ...values
   } = item as LibraryItemApiDTO & {
     builtIn?: true
     isDefault?: true
     controllerSettings?: unknown
     controllerSettingsBackups?: unknown
+    warnings?: unknown
   }
   return values as ItemApiValues
 }

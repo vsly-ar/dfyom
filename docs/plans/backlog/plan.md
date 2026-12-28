@@ -186,10 +186,6 @@ Left from DF1532 (2026-12-27): V-blocks or a vise, and turning it for a second s
 
 Left from DF1532 (2026-12-27): Split and Export look available, icons and the L × W × T column show a block, Fit to stock uses the box, Metrics can show a negative leftover, no warning for a cut on the slope of the bar.
 
-### DF1578
-
-Agents and the CLI get them as `dropped` (DF1545). The windows show nothing yet.
-
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

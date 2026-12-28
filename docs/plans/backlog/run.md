@@ -30,10 +30,6 @@ Axis calibration with a linear scale: on hold until the scale arrives ([proposal
 
 Before: [log](../archive/log-2026-12.md#df232-part).
 
-### DF693
-
-"Stop and start next" (DF226 RO4) is off and hidden since 2026-12-13 (user: "not that useful in practice"): bring it back or remove the code ([design](../../modes/run-operations.md#stop-this-operation-and-start-the-next))
-
 ### DF711
 
 Found with the [air pass](../../modes/run-air-pass.md): a setup change starts the next setup's cut directly, so no air pass is offered for the second setup there (Cancel, then Start run? on the setup offers it)
@@ -92,10 +88,6 @@ Found with DF1514 (2026-12-27). The machine host dies with the main process (mea
 
 Direction: send a hold as short queued jogs instead of one long one.
 
-### DF1551
-
-After "Start at line 76 where it stopped" the note reads "From the start of pass 2 of Pocket 1 (line 76), where it stopped", though the pass starts at line 74. Only the text is wrong: the start line is the chosen one. Seen 2026-12-27 in `run-recovery-launch.e2e.ts`; `StopNote` in `src/renderer/src/modes/run/StartAt.tsx`.
-
 ### DF1566
 
 Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch plate, probing and work zero need their own way. Until then no program for a bar is exported.
@@ -103,14 +95,6 @@ Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch pla
 ### DF1569
 
 Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them. Again 2026-12-27 in a full run (1,002 ms against the limit of 1,000), then 3 of 3 passed alone.
-
-### DF1572
-
-The start is refused only after Start is pressed (rules `zeroLevelOther`, `zeroLevelUnknown`). Show both surfaces and Set Z zero in Pre-flight. After such a refusal the inspector still says "started" and "Run failed", although nothing moved.
-
-### DF1573
-
-The tool row says "No flat surface" when the chosen reference is not level: name the surface and "not level". The hint "Change these lines in the CAM post" does not suit a surface depth in a file that cannot be read. In a tilted setup "below the stock top" of a floor means below the plane.
 
 ### DF1574
 
@@ -127,6 +111,10 @@ Slot floors on a plane are not offered as Z0. The air pass of a plan with a tilt
 ### DF1577
 
 `usePlanScene` makes new placement and frame objects at each playback frame. Measure the cost first.
+
+### DF1582
+
+After a start at a line in a tilted setup Run still says "below the stock top" (the lead-in has no tilt header). A touch-off spot stored without a surface shows only "No flat surface".
 
 ### X1
 

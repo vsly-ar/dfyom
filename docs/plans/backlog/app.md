@@ -116,10 +116,6 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 `dfyom <name>` answers the summarized reads as MCP does since DF1564's batch; the other results are full there and compact with `--connect`.
 
-### DF1581
-
-A read returns plain mm numbers, which the argument refuses in inches. Return `{ source, value }` or accept them with their unit.
-
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals
