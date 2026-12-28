@@ -225,6 +225,58 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
     expect(feeds.warnings).toEqual([...rough.warnings, ...walls.warnings])
   })
 
+  describe('DF1589: a light finishing pass in sheet goods', () => {
+    const at = (max: number, materialClass: 'sheetGood' | 'hardwood', n?: string) =>
+      byId(
+        resolvePassFeeds(
+          input({
+            tool: tool({ ...flat6(), presets: [] }),
+            materialClass,
+            machine: Some({ ...router, minSpeed: 0, maxSpeed: 24000, maxFeedXY: max }),
+            ...(n === undefined
+              ? {}
+              : {
+                  overrides: {
+                    spindleSpeed: expectOk(
+                      Quantity.parse(n, { kind: 'spindleSpeed', defaultUnit: 'rpm' }),
+                    ),
+                  },
+                  locked: ['spindleSpeed'] as const,
+                }),
+          }),
+          shapesOf(pocket(0.2)),
+        ).passes,
+        'walls',
+      )
+
+    it("the app's own defaults in plywood do not rub at a 2000 or 3000 mm/min feed limit", () => {
+      for (const max of [2000, 3000]) {
+        const walls = at(max, 'sheetGood')
+        expect(walls.finish.unwrap().clamped).toBe(true)
+        // under half the chart's 0.127 mm, a slotting value
+        expect(walls.finish.unwrap().fz).toBeCloseTo(0.05, 3)
+        expect(walls.warnings).toEqual([])
+      }
+    })
+
+    it('really thin chips still do, with a fix that keeps the spindle its torque', () => {
+      const [w] = at(2000, 'sheetGood', '24000').warnings.filter((x) => x.rule === 'finishRubbing')
+      expect(w!.params).toMatchObject({ minimum: 0.03 })
+      expect(w!.params['chipLoad']).toBeLessThan(0.03)
+      // 11,960 rpm would do, under half of 24,000: not offered
+      expect(w!.params['spindleSpeedForMinimum']).toBeUndefined()
+      const at3000 = at(3000, 'sheetGood', '24000').warnings.find((x) => x.rule === 'finishRubbing')
+      expect(at3000!.params['spindleSpeedForMinimum']).toBeGreaterThanOrEqual(12000)
+    })
+
+    it('solid wood keeps its limit, but no advice for a speed without torque', () => {
+      const [w] = at(3000, 'hardwood').warnings.filter((x) => x.rule === 'finishRubbing')
+      expect(w!.params['minimum']).toBeCloseTo(0.0762, 6)
+      expect(w!.params['spindleSpeedForMinimum']).toBeUndefined()
+      expect(w!.message).toContain('A finishing allowance of at least')
+    })
+  })
+
   it("DF877 wording: the tool's max feed, not the machine's limit, stops the finishing feed", () => {
     // the user's extra-long 1/4" at its 500 mm/min cap on the 3020 (3000 mm/min X/Y)
     const t = tool({

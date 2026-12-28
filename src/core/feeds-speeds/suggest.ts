@@ -2094,6 +2094,20 @@ export function cuttingAt(
   })
 }
 
+/**
+ * The finishing pass warns below this share of the data minimum (DF74): a light finishing cut
+ * between it and the minimum is left alone, the research case (0.055 of 0.127 mm) is below it.
+ * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
+ */
+const FINISH_RUBBING_FRACTION = 0.5
+
+/**
+ * DF1589: the least finishing chip in sheet goods (mm/tooth). The charts' minimum there (0.127 mm
+ * for a 1/4" tool) is a slotting value; a router's light finishing pass cuts well far below it.
+ * Doc: docs/architecture/feeds-speeds.md#finishing-in-sheet-goods-hardening-df1589
+ */
+export const SHEET_FINISH_CHIP = 0.03
+
 /** The finishing pass's feed and chip at the values used (DF74). */
 export interface FinishingFeed {
   /** Radial engagement: the finishing allowance (mm, at most D). */
@@ -2106,8 +2120,10 @@ export interface FinishingFeed {
   readonly fz: number
   /** The machine's feed limit held `feedRate` below the chip-load-keeping feed. */
   readonly clamped: boolean
-  /** The data range's minimum chip load (mm/tooth). */
+  /** A real chip (mm/tooth): the data range's minimum; in sheet goods `rubsBelow` (DF1589). */
   readonly minimum: number
+  /** The finishing pass rubs below this chip (mm/tooth). */
+  readonly rubsBelow: number
   /** DF1010: the least chip a held feed may leave in metal (`CheckModel.torqueChip`). */
   readonly torqueChip?: number
 }
@@ -2150,13 +2166,17 @@ export function finishingAt(
       : keeping
   const max = input.machine.mapOr(Infinity, (m) => m.maxFeedXY)
   const feedRate = Math.min(wanted, max)
+  const sheet = c.row.materialClass === 'sheetGood'
+  const half = FINISH_RUBBING_FRACTION * c.range.min
+  const rubsBelow = sheet ? Math.min(SHEET_FINISH_CHIP, half) : half
   return Some({
     allowance: Math.min(allowance, D),
     feedRate,
     chipThinning: kf,
     fz: feedRate / (values.n * z * kf),
     clamped: wanted > max * (1 + EPS),
-    minimum: c.range.min,
+    minimum: sheet ? rubsBelow : c.range.min,
+    rubsBelow,
     ...(c.torqueChip !== undefined && { torqueChip: c.torqueChip }),
   })
 }
