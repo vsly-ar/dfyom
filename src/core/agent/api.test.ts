@@ -49,7 +49,10 @@ describe('generated API', () => {
     expect(api.byName('design.part.get')!.types).not.toContain('expectedRevision')
     // summarized reads: detail, and the toolpath's move range
     expect(api.byName('plan.get')!.types).toContain('detail?: "summary" | "full"')
-    expect(api.byName('plan.get')!.types).toContain('Promise<Summarized<PlanGetResult>>')
+    expect(api.byName('plan.get')!.types).toContain(
+      '"plan.get"(args: PlanGetArgs & { detail: "full" }): Promise<PlanGetResult>\n  "plan.get"(args: PlanGetArgs): Promise<PlanGetSummary>',
+    )
+    expect(api.byName('plan.warning.list')!.types).toContain('Promise<Summarized<')
     expect(api.byName('plan.toolpath.get')!.types).toMatch(/from\?: number[\s\S]*count\?: number/)
   })
 

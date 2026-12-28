@@ -190,6 +190,41 @@ describe('dfyom CLI', () => {
     expect(await get()).toBe('Kept')
   })
 
+  it('a one-shot read answers as in batch, over MCP and in scripts: a summary, full on request (G7)', async () => {
+    const copy = join(t.dir, 'reads.dfyom')
+    writeFileSync(copy, readFileSync(file))
+    const made = await cli(
+      ['batch', '--project', copy],
+      [
+        { name: 'design.drilling.add', args: { partId, center: ['10', '10'], diameter: '5' } },
+        {
+          name: 'design.clones.add',
+          args: {
+            partId,
+            source: { operationIds: ['drill1'] },
+            rows: [{ kind: 'offset', count: 3, du: '10', dv: '0' }],
+          },
+        },
+      ]
+        .map((l) => `${JSON.stringify(l)}\n`)
+        .join(''),
+    )
+    expect(made.code, made.stdout + made.stderr).toBe(0)
+    const name = 'design.operation.list'
+    const read = (more: object) =>
+      ok([name, JSON.stringify({ partId, ...more }), '--project', copy]) as Promise<object>
+    const batch = await cli(
+      ['batch', '--project', copy],
+      `${JSON.stringify({ name, args: { partId } })}\n`,
+    )
+    const line = JSON.parse(batch.stdout.split('\n')[0]!) as { value: object }
+    const summary = await read({})
+    expect(summary).toEqual(line.value)
+    expect(summary).toHaveProperty('detail')
+    expect(await read({ detail: 'full' })).not.toHaveProperty('detail')
+    expect((await cli([name, '{"detail":"some"}', '--project', copy])).code).toBe(2)
+  })
+
   it('the save at the end refuses a file that changed on disk; --replace-changed replaces it (EX4)', async () => {
     const before = readFileSync(file)
     const theirs = Buffer.concat([before, Buffer.from('another program was here')])

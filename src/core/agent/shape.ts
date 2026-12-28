@@ -1,8 +1,9 @@
 /**
  * Result shaping for agents at the MCP and `dfyom batch` boundary: summaries of the large reads
- * (`plan.get`, `plan.toolpath.get`, `plan.warning.list`, `design.operation.list`,
- * `design.clones.preview`), DFM warnings as changes, tools by name, compact quantities and
- * numbers. The command layer, the GUI's IPC and one-shot CLI calls keep the full results.
+ * (`plan.get`, `plan.operation.list`, `plan.toolpath.get`, `plan.warning.list`,
+ * `design.operation.list`, `design.clones.preview`), DFM warnings as changes, tools by name,
+ * compact quantities and numbers. One-shot CLI calls shape the reads that take `detail`
+ * (`DETAIL_DEFAULT`) and keep every other result full, as the command layer and the GUI's IPC do.
  * Doc: docs/architecture/llm-api.md#result-size,
  * #amendment-hardening-df38-df39-df41-x2-agent-friction
  */
@@ -54,6 +55,7 @@ export const MAX_MOVE_COUNT = 5000
 /** Tools that take the reserved `detail` arg, with their default. */
 export const DETAIL_DEFAULT: ReadonlyMap<string, 'summary' | 'full'> = new Map([
   ['plan.get', 'summary'],
+  ['plan.operation.list', 'summary'],
   ['plan.toolpath.get', 'summary'],
   ['design.shape.get', 'full'],
   ['plan.warning.list', 'summary'],
@@ -155,6 +157,7 @@ export class ResultShaper {
     let value = outcome.value
     const summary = view.detail === 'summary'
     if (summary && call.name === 'plan.get') value = this.planSummary(value)
+    if (summary && call.name === 'plan.operation.list') value = planOperationSummary(value)
     if (call.name === 'plan.toolpath.get')
       value = withoutRestPatch(summary ? toolpathSummary(value) : toolpathRange(value, view))
     if (summary && call.name === 'design.shape.get') value = shapeSummary(value)
@@ -761,6 +764,40 @@ export class ResultShaper {
       detail: FULL_HINT,
     }
   }
+}
+
+/**
+ * `plan.operation.list` summary (AI14, G7): what is cut by which passes with which tool, preset,
+ * feeds and strategy. Left to `detail: "full"`: where each value comes from, locks, recommended
+ * values, the other feeds levels and why. Type: `PlanOperationListSummarySchema`.
+ */
+function planOperationSummary(value: unknown): unknown {
+  const list = isObj(value) ? value['operations'] : undefined
+  if (!Array.isArray(list)) return value
+  const operations = list.map((o: unknown) => {
+    if (!isObj(o)) return o
+    const feeds = isObj(o['feeds']) ? (o['feeds'] as Record<string, unknown>) : {}
+    const fields = Object.entries(feeds).map(([k, f]) => [k, isObj(f) ? f : undefined] as const)
+    const entered = fields.flatMap(([k, f]) => (f?.['source'] === 'override' ? [k] : []))
+    return {
+      id: o['id'],
+      kind: o['kind'],
+      designOperationIds: o['designOperationIds'],
+      passes: o['passes'],
+      tool: isObj(o['tool']) ? o['tool']['name'] : null,
+      presetName: o['presetName'],
+      auto: o['auto'],
+      stickout: o['stickout'],
+      stickoutSource: o['stickoutSource'],
+      feeds: Object.fromEntries(fields.map(([k, f]) => [k, f?.['value'] ?? null])),
+      ...(entered.length > 0 ? { entered } : {}),
+      strategy: o['strategy'],
+      ...(typeof o['throughDepth'] === 'number' ? { throughDepth: o['throughDepth'] } : {}),
+      ...(typeof o['rework'] === 'number' ? { rework: o['rework'] } : {}),
+      ...(o['laserFill'] === undefined ? {} : { laserFill: o['laserFill'] }),
+    }
+  })
+  return { operations, detail: FULL_HINT }
 }
 
 type Side = 'xMin' | 'xMax' | 'yMin' | 'yMax'

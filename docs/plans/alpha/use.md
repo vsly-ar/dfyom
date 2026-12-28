@@ -659,6 +659,8 @@ sev 4 · gate: breaking-window · effort S · breaks yes (reply shape) · tracke
 Direction: a summary for both, the same default everywhere, true types, one shared list of warning codes.
 Source: 13.
 
+**Built 2026-12-27** ([how](../../architecture/llm-api.md#result-size)), without the shared list of warning codes.
+
 ### AI names A–K · Names an agent trips over
 
 sev 4 · gate: breaking-window · effort M · breaks yes · tracked no · checked no

@@ -12,7 +12,8 @@ import { functionSearch, SEARCH_TYPES_BUDGET_CHARS, type SearchHits } from './ap
 import { nearestFunctions, unknownName } from './nearest'
 import { guideTopicsFor } from './primer'
 import type { AgentTool, JsonObject } from './tools'
-import { QUANTITY_FORMAT } from '../commands/json-schema'
+import { jsonSchemaOf, QUANTITY_FORMAT } from '../commands/json-schema'
+import { SUMMARY_SCHEMAS } from './summary-types'
 
 export type ApiDetail = 'names' | 'summaries' | 'types'
 
@@ -280,14 +281,30 @@ export function functionTypes(t: AgentTool): ApiFunction {
   const hasArgs = union || Object.keys(props).length > 0
   const required = union || (Array.isArray(args['required']) && args['required'].length > 0)
   const argsParam = hasArgs ? `args${required ? '' : '?'}: ${typeName}Args` : 'args?: {}'
-  const result = SUMMARIZED.has(t.name) ? `Summarized<${typeName}Result>` : `${typeName}Result`
+  // a summary with a type of its own has an overload; others are typed loosely
+  const summary = SUMMARY_SCHEMAS.get(t.name)
+  const result =
+    summary !== undefined
+      ? `${typeName}Summary`
+      : SUMMARIZED.has(t.name)
+        ? `Summarized<${typeName}Result>`
+        : `${typeName}Result`
+  const fn = JSON.stringify(t.name)
+  // first: TypeScript takes the first overload that fits
+  const full =
+    summary === undefined
+      ? ''
+      : `${fn}(args: ${typeName}Args & { detail: "full" }): Promise<${typeName}Result>\n  `
   const call = `dfyom.${t.name}`
   const lines = [
     `// ${call}`,
     ...(hasArgs ? [aliases(`${typeName}Args`, args, false)] : []),
+    ...(summary === undefined
+      ? []
+      : [aliases(`${typeName}Summary`, jsonSchemaOf(summary, 'output'), true)]),
     aliases(`${typeName}Result`, t.outputSchema, true),
     `interface DfyomFunctions {`,
-    `${doc([kindLine(t), `Call: await ${call}(${hasArgs ? '{ … }' : ''})`], '  ')}  ${JSON.stringify(t.name)}(${argsParam}): Promise<${result}>`,
+    `${doc([kindLine(t), `Call: await ${call}(${hasArgs ? '{ … }' : ''})`], '  ')}  ${full}${fn}(${argsParam}): Promise<${result}>`,
     `}`,
   ]
   return { name: t.name, call, summary: t.description, typeName, types: `${lines.join('\n')}\n` }

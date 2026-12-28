@@ -18,7 +18,7 @@ import { helpLibrary } from '../../core/help/bundled'
 import { isToolsMode, scriptToolResult, type ToolsMode } from '../../core/agent/code-tools'
 import { agentError, errorText } from '../../core/agent/results'
 import { SESSION_TOOLS, type AgentSession } from '../../core/agent/session'
-import { ResultShaper, splitDetail } from '../../core/agent/shape'
+import { DETAIL_DEFAULT, ResultShaper, splitDetail } from '../../core/agent/shape'
 import { MAX_SCRIPT_SECONDS, ScriptRunner } from '../../core/agent/script'
 import {
   agentToolNames,
@@ -618,9 +618,21 @@ async function oneShot(c: Ctx, name: string, rest: readonly string[]): Promise<n
   const key = await openProject(c, s)
   if (key.isErr()) result = key
   else {
-    const call = await s.call(name, args.unwrap())
-    result = call.result.map((o: CommandOutcome) => o.value)
-    if (call.result.isOk() && call.kind === 'job')
+    // a read that takes `detail` answers as over MCP and in scripts (AI14, G7); other results
+    // stay full (llm-api.md#result-size)
+    const split = splitDetail(name, args.unwrap())
+    const call = split.isErr()
+      ? undefined
+      : DETAIL_DEFAULT.has(name)
+        ? new ResultShaper(s, { fullWarnings: true }).shape(
+            await s.call(name, split.unwrap().args),
+            split.unwrap().args,
+            split.unwrap().view,
+          )
+        : await s.call(name, args.unwrap())
+    result =
+      call === undefined ? Err(split.unwrapErr()) : call.result.map((o: CommandOutcome) => o.value)
+    if (call !== undefined && call.result.isOk() && call.kind === 'job')
       result = await waitJob(s, (call.result.unwrap().value as { jobId: string }).jobId)
     const projectKey = key.unwrap()
     if (projectKey !== undefined) {
