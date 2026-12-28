@@ -125,9 +125,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1622](backlog/design.md#df1622) · S4 · Design · later · A new item from a side view goes on the top face
 
-- [DF1639](backlog/design.md#df1639) · S3 · Design · alpha 6 · A hole on the joint line of a split is not mentioned
-
 - [DF1642](backlog/design.md#df1642) · S4 · Design · later · Small things around slopes and splitting
+
+- [DF1648](backlog/design.md#df1648) · S4 · Design · later · Tab positions of a split part are dropped on its pieces
 
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
@@ -221,17 +221,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1625](backlog/plan.md#df1625) · S3 · Plan · later · A pattern of 2000 cells takes 36 s to generate
 
-- [DF1635](backlog/plan.md#df1635) · S1 · Plan · alpha 6 · A slope finish without a tool silences the warning and the slope stays in steps
-
-- [DF1636](backlog/plan.md#df1636) · S2 · Plan · alpha 6 · Material left at the deep end of a slope is not reported
-
-- [DF1637](backlog/plan.md#df1637) · S2 · Plan · alpha 6 · Plan does not follow the piece chosen in Design
-
-- [DF1638](backlog/plan.md#df1638) · S3 · Plan · alpha 6 · A part too big for the machine: no way out is named
-
-- [DF1640](backlog/plan.md#df1640) · S2 · Plan · alpha 6 · Holding tabs stand on the joint faces of split pieces
-
-- [DF1641](backlog/plan.md#df1641) · S3 · Plan · alpha 6 · Add slope finish does nothing when the pass is there but off
+- [DF1646](backlog/plan.md#df1646) · S4 · Plan · later · A grouped "Past the travel" card has no ways out
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -401,19 +391,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1623](backlog/run.md#df1623) · S4 · Run · later · The live Deviation colours ignore the length of a tab and the depth of an aid
 
-- [DF1628](backlog/run.md#df1628) · S1 · Run · alpha 6 · A run's first tool takes the Z zero of another tool with one click
+- [DF1644](backlog/run.md#df1644) · S2 · Run · alpha 6 · A resume stopped at its first tool forgets the earlier run
 
-- [DF1629](backlog/run.md#df1629) · S1 · Run · alpha 6 · Resume after a design change leaves the changed pocket as it was cut
-
-- [DF1630](backlog/run.md#df1630) · S2 · Run · alpha 6 · A wrong X zero is taken over silently, the right one is then warned about
-
-- [DF1631](backlog/run.md#df1631) · S2 · Run · alpha 6 · After a lost connection the tool shown is the wrong one
-
-- [DF1632](backlog/run.md#df1632) · S3 · Run · alpha 6 · Nothing says that a simulated run is not kept
-
-- [DF1633](backlog/run.md#df1633) · S3 · Run · alpha 6 · The touch-off check is silent at the first tool, and up to 5 mm
-
-- [DF1634](backlog/run.md#df1634) · S4 · Run · later · Small things in Run
+- [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
@@ -501,6 +481,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
+- [DF1647](backlog/app.md#df1647) · S3 · App · alpha 6 · A failed check may still name the wrong reason outside the export
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -526,8 +508,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
 - [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
-
-- [DF1643](backlog/tests.md#df1643) · S3 · Tests · alpha 6 · Hidden test windows still show native file dialogs
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

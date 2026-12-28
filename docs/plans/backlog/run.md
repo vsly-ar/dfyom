@@ -120,33 +120,13 @@ DF1595 shades the edges of a shallow cut in the normal simulated stock. The coar
 
 Compare now checks both since DF1608. Seen 2026-12-28.
 
-### DF1628
+### DF1644
 
-A new run starts with a drill while Z was set with the end mill that is still in: the wait says "Z set before the start" and "Z is already right" goes on without a question. The drill went 11.4 mm through the bottom. The app knows which tool the zero was set with. Found 2026-12-28 in the trial run of an interrupted job.
+A resume that is stopped at its first tool wait puts the operations of the run before back to "pending" and loses its stop line, so the next Resume cannot start there. Cause: `startRecord` in `src/core/run/operation-record.ts`; older than the walk fixes. Seen in the app (follow-up of DF1629).
 
-### DF1629
+### DF1645
 
-Stopped in the outline, the finished pocket made 2 mm deeper: Run still ticks it as done, Resume starts at the outline, and starts without the tick "Everything before this start is cut". The note names operations not known to be finished, not that one of them changed. The part ended 2 mm short. Found 2026-12-28 in the trial run of an interrupted job.
-
-### DF1630
-
-X zero set 20 mm off moves the placement in the plan with a small "Placement moved"; Start run? shows nothing. The right zero set after it gives "X off by 18.593 mm". The drawn clamps move with the zero, so the simulation shows no collision. Found 2026-12-28 in the trial run of an interrupted job.
-
-### DF1631
-
-Run and the label in the view show the drill and its stickout while the end mill is in the spindle; the clamp guard may reckon with it. Found 2026-12-28 in the trial run of an interrupted job.
-
-### DF1632
-
-By design no journal is written in a simulation (run-recovery.md), so after a restart nothing is left of the run. Neither the app nor its help says so. Found 2026-12-28 in the trial run of an interrupted job.
-
-### DF1633
-
-At the tool wait of a start or resume a zero 9 mm off was taken without a note; at a tool change the note comes from 5 mm (DF1217). Found 2026-12-28 in the trial run of an interrupted job.
-
-### DF1634
-
-Jog Z+ by 50 near the top does nothing instead of going up to the limit; the tool-change window covers the place of contact in the view; "Go to the last position?" says the bit goes up first, its steps are across, then down; an error shows a raw id ("planOp-538499d5…"). Found 2026-12-28 in the trial run of an interrupted job.
+The tool-change window covers the place of contact in the view (left open from DF1634).
 
 ### X1
 

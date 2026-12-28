@@ -184,13 +184,13 @@ A part without a plan cannot dismiss a wanted difference (needs a place in the f
 
 From below it goes on the bottom since DF1607. Seen 2026-12-28.
 
-### DF1639
-
-2 mm beside the line there is a good warning (thin wall at the joint); a hole centred on the line or cut by it gives none. The programs were right. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
-
 ### DF1642
 
-Split part starts with a cut through the thickness; its preview shows straight edges with Puzzle; "Split to fit" only says there is no library stock; keys move away from a hole without a word; the finger joint gave no fingers on a 300 mm line (perhaps the pin holes 16 mm away); a pocket wholly in air has no message; nothing says where on a slope the depth is measured; an export of 5.5 h of V-bit slope took 70 s without progress or cancel. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+The split preview shows straight edges with Puzzle; "Split to fit" only says there is no library stock; keys move away from a hole without a word; the finger joint gave no fingers on a 300 mm line (perhaps the pin holes 16 mm away); a pocket wholly in air has no message; nothing says where on a slope the depth is measured; an export of 5.5 h of V-bit slope took 70 s without progress or cancel. Found 2026-12-28 in the trial run of a sloped part and a split shelf.
+
+### DF1648
+
+The split drops the tab positions set by hand on the source part. Should they carry over where they still fit?
 
 ### U8
 

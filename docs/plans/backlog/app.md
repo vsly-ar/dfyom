@@ -120,6 +120,10 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 Found 2026-12-28 by a trial run of an agent that did not know the app. "What changed?" after an edit was answered with `diff`.
 
+### DF1647
+
+The general sentence of `plan.check` ("The tool or the cutting values do not fit this operation") is shown for any refusal without its own words. DF1638 fixed the export dialog; other places, such as generating toolpaths, are not checked.
+
 ### U9
 
 Design review in one batch for S3 findings and U1–U8 visuals

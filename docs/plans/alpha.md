@@ -44,7 +44,7 @@ No file changes; all of it goes into DFYSM. The first item comes first because i
 - **1e Warnings that must be heard:** dismissals end when the facts change (SF3); part or offcut loose after the last cut (UXP3); margin follows the outline slot (UXD-10, SP2, FT10); outline that does not match the part (UXD-05); the Stock dialog keeps a wrong value (UXD-06); homing note in exported programs (SF1): **built 2026-12-26**, not cut.
 - **1f Recreate:** no suggestion that cuts into the model is ticked (UXD-01, FT9): **built 2026-12-26** ([how](../modes/import.md#cuts-into-the-model)).
 
-**Done when:** each item has a test that failed before the fix; exported programs of a fixed set of projects are replayed against the design; a second agent repeats the walks for Run, slopes and splitting.
+**Done when:** each item has a test that failed before the fix; exported programs of a fixed set of projects are replayed against the design; a second agent repeats the walks for Run, slopes and splitting (walked 2026-12-28 on the simulation; its findings DF1628 to DF1643 are fixed, except the small ones in DF1642).
 
 **Closing check 2026-12-26:** no exported program of 13 projects and 25 slope variants cut into its part or went through stock in rapid. What it found besides is fixed (DF1482 to DF1487, 2026-12-26). Nothing of the stage is tried on a real machine.
 
