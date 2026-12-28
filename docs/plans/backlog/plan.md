@@ -186,10 +186,6 @@ Left from DF1532 (2026-12-27): V-blocks or a vise, and turning it for a second s
 
 Left from DF1532 (2026-12-27): Split and Export look available, icons and the L × W × T column show a block, Fit to stock uses the box, Metrics can show a negative leftover, no warning for a cut on the slope of the bar.
 
-### DF1595
-
-Found 2026-12-28 by a trial run of an agent that used the window for the first time. "TOOLS" 0.5 mm deep is only faint lines from above and at an angle.
-
 ### DF1597
 
 A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF56): where the feed limit holds, the speed is lowered to keep the slotting chip. Routers usually cut plywood at 16000 to 24000 rpm. A change alters programs, so check it against sources and the real cuts first. Sources and a recommendation (at least half the top speed, chip ≥ 0.04 mm): [research note](../../research/2026-12-28-sheet-goods-speed.md); not decided.
@@ -199,6 +195,10 @@ A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF
 ### DF1598
 
 The drag in the viewport is not held off the workholding; the plan then shows the error.
+
+### DF1602
+
+It could open beside the field where there is room (seen in the first trial run, DF1596).
 
 ### U6
 

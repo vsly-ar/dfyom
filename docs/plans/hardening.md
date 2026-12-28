@@ -205,11 +205,11 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
 
-- [DF1595](backlog/plan.md#df1595) · S3 · Plan · alpha 6 · The simulated stock hardly shows an engraving
-
 - [DF1597](backlog/plan.md#df1597) · S3 · Plan · alpha 6 · The default speed in plywood is far below the range of a router
 
 - [DF1598](backlog/plan.md#df1598) · S4 · Plan · later · A touch-off spot dragged onto a clamp is only refused afterwards
+
+- [DF1602](backlog/plan.md#df1602) · S4 · Plan · later · The Adjust popover covers the fields below it
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -377,6 +377,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1582](backlog/run.md#df1582) · S4 · Run · later · Two places on a tilted plane still name the surface poorly
 
+- [DF1601](backlog/run.md#df1601) · S4 · Run · later · The edge shading of shallow cuts is missing in two views
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
@@ -462,8 +464,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1580](backlog/app.md#df1580) · S4 · App · later · Other one-shot CLI results are still full
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
-
-- [DF1596](backlog/app.md#df1596) · S3 · App · alpha 6 · Small obstacles in the window for a new user
 
 - [DF1600](backlog/app.md#df1600) · S3 · App · alpha 6 · The help of the minimum spindle speed does not say when it matters
 

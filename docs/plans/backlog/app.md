@@ -120,10 +120,6 @@ Rest of AI14 ([use.md](../alpha/use.md)): each command names its codes itself.
 
 Found 2026-12-28 by a trial run of an agent that did not know the app. "What changed?" after an edit was answered with `diff`.
 
-### DF1596
-
-Found 2026-12-28 by a trial run of an agent that used the window for the first time. Nothing on the first screen leads to the machine and the tools; the library icon has no label. Chamfer is only under "+". "Tool not in the library" (4 mm drill) shows although the end mill bores the hole. Two machine fields are labelled $30 and two $31, long labels are cut off. "Connected / Homed / Work zero" look done before they are. The export dialog says 3 open warnings, the status bar 2. The V-bit stickout was 12 mm in Run and 13 mm in the next program. The first click after leaving a field may only close its tooltip (a guess).
-
 ### DF1600
 
 A trim router cannot run below about 10000 rpm (DeWalt 16000), and the calculator respects that only with the field filled. The machine window should say so at the field, with typical values.
