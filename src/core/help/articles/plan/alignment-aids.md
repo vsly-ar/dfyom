@@ -10,7 +10,7 @@ Aids are cut in one setup and referenced as [[plan-setups#alignment-points|align
 
 ## Witness marks
 
-A [[witness-mark]] is a shallow V-bit cut: a spot (one plunge) or a short line, by default across an edge so a flipped setup sees the notch on the side face. **Add witness marks** places two in the waste, as far apart as it can. They need a pointed V-bit and are cut last in their setup, so the V-bit is still in for the next setup's alignment.
+A [[witness-mark]] is a shallow V-bit cut: a spot (one plunge) or a short line, by default across an edge so a flipped setup sees the notch on the side face. **Add witness marks** places two in the waste, as far apart as it can, not quite opposite each other: on a board put down the wrong way round at least one is clearly off (10 mm or more). They need a pointed V-bit and are cut last in their setup, so the V-bit is still in for the next setup's alignment.
 
 Typical: mark Ø 1 mm; line 6 mm, 2 mm past the edge.
 
@@ -32,6 +32,8 @@ Typical: cross 2 mm; line 6 mm, ending at the stock's edge.
 A [[registration-hole]] goes through the stock and into the spoilboard, so dowels can locate the stock again after a flip. **Add registration holes** places two in the waste: on the flip axis, one near each end, when the next setup flips the stock; otherwise near opposite corners. Both stay 1 mm clear of every cut of the plan, the outline's slot included; with no such place nothing is added: use larger stock or smaller holes.
 
 A dowel in a cut breaks the tool. Place a hole by hand and DFYOM checks it: a cut into a standing dowel is an error, and the setup does not run. A dowel under a facing must stay below it; the finding gives its highest top.
+
+Two dowels also take a board turned half round, only shifted along the flip axis where the waste has room for unequal holes. Check the turn before you clamp.
 
 They are cut right after facing, before the part is cut free, and need a [[spoilboard]] in the setup's workholding.
 

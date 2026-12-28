@@ -3727,6 +3727,7 @@ export const FINDING_TITLES: Readonly<
       notYetCut: 'Point not cut yet',
       notReachable: 'Point hidden from above',
       sideMark: 'Point on a side',
+      fitsWrongTurn: 'Points also fit a wrong turn',
       outsideTravel: 'Points past the travel',
       zeroCutAway: 'Work zero cut away',
       markLast: 'Witness marks not last',

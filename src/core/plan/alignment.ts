@@ -40,6 +40,7 @@ import { setupCorner } from './setup-header'
 import { setupDirection, setupRotation } from './setups'
 import { aidOf, aidPoint, isAid, milledOperations } from './aids'
 import { setupOf } from './plan'
+import { axisOf, TURN_SHIFT, wrongTurnShift } from './wrong-turn'
 
 /** Within this (mm) a point is on the up face or on the stock outline. */
 const ON_EPS = 1e-6
@@ -536,6 +537,41 @@ export const setupZero = (plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort
 const fmt = (mm: number): string => String(Math.round(mm * 100) / 100 || 0)
 
 /**
+ * DF1603: whether the aids `setup` aligns on (all its points together) also match the stock
+ * turned the wrong way (`wrong-turn.ts`), with the last aid for the finding's operation; undefined
+ * when they tell, when it has no aid, for the tiles (the stock is pushed, never lifted) and while
+ * the stock stays as the setup before had it.
+ */
+function fitsWrongTurn(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  index: number,
+  a: SetupAlignment,
+): { planOperationId: string; shift: number } | undefined {
+  const previous = plan.setups[index - 1]
+  if (previous === undefined || setup.tile !== undefined) return undefined
+  if (
+    setupDirection(previous) === setupDirection(setup) &&
+    setupRotation(previous) === setupRotation(setup)
+  )
+    return undefined
+  const points = a.points.filter((p) => p.frame !== undefined && p.reachable && !p.notYetCut)
+  const aid = points.flatMap((p) => ('aid' in p.source ? [p.source.aid] : [])).at(-1)
+  if (aid === undefined) return undefined
+  const stock = stockSize(plan)
+  const frame = setupFrame(setupDirection(setup), setupRotation(setup), stock)
+  const shift = wrongTurnShift(
+    points.map((p) => applyPlacement(frame, p.frame!)),
+    stock,
+    axisOf(setupDirection(setup)),
+    points.every((p) => p.kind === 'hole'),
+  )
+  return shift >= TURN_SHIFT - 0.01
+    ? undefined
+    : { planOperationId: aid, shift: Math.round(shift * 100) / 100 }
+}
+
+/**
  * The `plan.alignment` findings of every setup (docs/modes/alignment.md#validity-already-cut-and-reachable):
  * errors `notYetCut`, `missingSource`, `notReachable`; warning `outsideTravel` (S6); info `none`
  * (S7). Always with `params.setupId`, per point `params.alignmentPointId`.
@@ -594,6 +630,15 @@ export function alignmentFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
           params: { ...params, axis: p.oneAxis },
         })
     }
+    const wrongTurn = fitsWrongTurn(plan, setup, i, a)
+    if (wrongTurn !== undefined)
+      out.push({
+        ...base,
+        severity: 'info',
+        rule: 'fitsWrongTurn',
+        message: `The alignment points of ${setup.name} also fit the stock put down the wrong way round: move one of them ${TURN_SHIFT} mm or more along its edge`,
+        params: { setupId: setup.id, ...wrongTurn },
+      })
     const machine = plan.machine.isSome() ? plan.machine.unwrap() : undefined
     const placed = a.points.flatMap((p) => (p.wcs === undefined ? [] : [p.wcs]))
     if (machine !== undefined && placed.length > 0) {

@@ -95,8 +95,8 @@ describe('laser marks in the plan (DF234 LZ4)', () => {
     ])
     expect(b!.strokes).toEqual([
       [
-        [90, 56],
-        [90, 60],
+        [80, 56],
+        [80, 60],
       ],
     ])
     const r = (await p.s.run('plan.aid.set', {
@@ -298,7 +298,7 @@ describe('laser mark checks (DF234 LZ4)', () => {
   })
 
   it('outsideReach: the spindle beside the marks leaves the travel of a placed stock', async () => {
-    // the beam is 45 mm left of the spindle: marks at X 10 and 90 put the spindle at 55 and 135
+    // the beam is 45 mm left of the spindle: marks at X 10 and 80 put the spindle at 55 and 125
     const p = await laserPlan({
       machine: { travel: { x: len('120'), y: len('100'), z: len('100') } },
     })

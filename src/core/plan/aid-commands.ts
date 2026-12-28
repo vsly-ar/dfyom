@@ -429,7 +429,11 @@ export const planAidSet = defineCommand({
       if (args.aid.markDiameter !== undefined)
         return malformed('aid', 'conflict', 'give markDiameter or markDepth, not both')
     }
-    const options: PlaceOptions = { edges: args.edges, inset }
+    const options: PlaceOptions = {
+      edges: args.edges,
+      inset,
+      later: plan.setups.find((s) => s.id === args.forSetupId),
+    }
     if (args.planOperationId !== undefined) {
       // update or remove
       if (args.place !== undefined || args.setupId !== undefined || args.forSetupId !== undefined)

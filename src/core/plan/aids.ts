@@ -28,6 +28,7 @@ import { partGeometry } from './part-geometry'
 import type { LoadedPlan } from './plan'
 import type { LengthDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
+import { axisOf, TURN_SHIFT, wrongTurnShift } from './wrong-turn'
 
 /** Whether a plan operation is an alignment aid. */
 export const isAid = (op: Pick<PlanOperationDTO, 'source'>): boolean => op.source === 'aid'
@@ -756,7 +757,10 @@ function faceEdges(L: number, W: number): FaceEdge[] {
   ]
 }
 
-const T_STEPS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.05, 0.35, 0.4, 0.45]
+/** Where along its edge a mark is tried, as a share of the edge: near its end first. */
+const T_STEPS = [
+  0.1, 0.15, 0.2, 0.25, 0.3, 0.05, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9,
+]
 
 /** The placement helpers' choices (DF83): which edges, holes on the flip axis or at corners. */
 export interface PlaceOptions {
@@ -769,12 +773,35 @@ export interface PlaceOptions {
   readonly inset?: number | undefined
   /** Holes: whether one of radius `r` at `p` keeps clear of every cut (DF812, `pin-holes.ts`). */
   readonly clearOfCuts?: ((p: Vec2, r: number) => boolean) | undefined
+  /** The later setup that aligns on the aids: its up face is the view a wrong turn shows in. */
+  readonly later?: SetupDTO | undefined
+}
+
+/**
+ * DF1603: how far a wrong turn moves the points at `spots` (setup frame) from every mark, as the
+ * later setup sees them (`wrong-turn.ts`; without one, seen on this setup's own face).
+ */
+function turnShiftOf(
+  setup: SetupDTO,
+  stock: StockSize,
+  spots: readonly Vec2[],
+  later: SetupDTO | undefined,
+  sameFaceUp = false,
+): number {
+  return wrongTurnShift(
+    spots.map((p) => setupToPart(setup, stock, [p[0], p[1], 0])),
+    stock,
+    axisOf(setupDirection(later ?? setup)),
+    sameFaceUp,
+  )
 }
 
 /**
  * Two line marks across opposite edges of the up face of `setup`, each `inset` (4 mm) inside and
- * 2 mm past the edge, from opposite ends (as far apart as possible), at the first spot whose
- * groove stays out of the part (S18). The longer pair of edges unless `edges` names one (DF83).
+ * 2 mm past the edge, from opposite ends (as far apart as possible), where the groove stays out
+ * of the part (S18) and no wrong turn of the stock matches (DF1603: `TURN_SHIFT` at one mark or
+ * more). The longer pair of edges unless `edges` names one (DF83) or only the other pair can do
+ * it. When nothing can, the clear pair that shows a wrong turn best.
  */
 export function suggestMarks(
   plan: LoadedPlan,
@@ -784,28 +811,52 @@ export function suggestMarks(
   options: PlaceOptions = {},
 ): { from: Vec2; to: Vec2 }[] {
   const inside = options.inset ?? AID.lineInside
-  const size = setupXY(setup, stockSizeOf(plan))
+  const stock = stockSizeOf(plan)
+  const size = setupXY(setup, stock)
   const [L, W] = size
   const outline = partOutline(plan, setup, port)
   const edges = faceEdges(L, W)
-  const line = (e: FaceEdge, t: number) => {
-    const p = e.at(t)
-    return {
-      from: [p[0] + e.inward[0] * inside, p[1] + e.inward[1] * inside] as Vec2,
-      to: [p[0] - e.inward[0] * AID.linePast, p[1] - e.inward[1] * AID.linePast] as Vec2,
-    }
-  }
-  const pick = (e: FaceEdge) => {
-    for (const t of T_STEPS) {
-      const l = line(e, t)
-      if (!touchesPart({ a: l.from, b: l.to, r: markD / 2 }, outline, size)) return l
-    }
-    return line(e, T_STEPS[0]!)
-  }
+  const candidates = (e: FaceEdge) =>
+    T_STEPS.map((t) => {
+      const at = e.at(t)
+      const from: Vec2 = [at[0] + e.inward[0] * inside, at[1] + e.inward[1] * inside]
+      const to: Vec2 = [at[0] - e.inward[0] * AID.linePast, at[1] - e.inward[1] * AID.linePast]
+      const clear = !touchesPart({ a: from, b: to, r: markD / 2 }, outline, size)
+      return { at, from, to, clear }
+    })
   // the longer pair of edges keeps the marks further apart
   const frontBack = options.edges === undefined ? L >= W : options.edges === 'frontBack'
-  const [a, b] = frontBack ? [edges[0]!, edges[1]!] : [edges[2]!, edges[3]!]
-  return [pick(a), pick(b)].map((l) => ({ from: round2(l.from), to: round2(l.to) }))
+  const pairs = [edges.slice(0, 2), edges.slice(2, 4)] as [FaceEdge, FaceEdge][]
+  if (!frontBack) pairs.reverse()
+  // rounded: equal spots must not be told apart by the last bit
+  const miss = (spots: readonly Vec2[], sameFaceUp: boolean) => {
+    const shift = turnShiftOf(setup, stock, spots, options.later, sameFaceUp)
+    return Math.round((TURN_SHIFT - Math.min(shift, TURN_SHIFT)) * 1000)
+  }
+  type Mark = ReturnType<typeof candidates>[number]
+  let best: { marks: [Mark, Mark]; key: readonly number[] } | undefined
+  for (const [n, [a, b]] of (options.edges === undefined ? pairs : pairs.slice(0, 1)).entries()) {
+    const [as, bs] = [candidates(a), candidates(b)]
+    for (const [i, p] of as.entries())
+      for (const [k, q] of bs.entries()) {
+        const inPart = Number(!p.clear) + Number(!q.clear)
+        if (best !== undefined && inPart > best.key[0]!) continue
+        // a pair that shows every turn is only beaten by one of the same edges nearer the ends
+        if (best?.key.slice(0, 3).every((v) => v === 0) === true)
+          if (n > best.key[3]! || i + k > best.key[4]!) continue
+        // on a face under 10 mm wide the turn that puts the other face up cannot be told by place
+        // (the marks lie on the wrong face then); the ones that keep the face up still can
+        const key = [inPart, miss([p.at, q.at], false), miss([p.at, q.at], true), n, i + k, i]
+        if (best === undefined || before(key, best.key)) best = { marks: [p, q], key }
+      }
+  }
+  return best!.marks.map((l) => ({ from: round2(l.from), to: round2(l.to) }))
+}
+
+/** Whether `a` sorts before `b`, entry by entry. */
+function before(a: readonly number[], b: readonly number[]): boolean {
+  const i = a.findIndex((v, k) => v !== b[k])
+  return i >= 0 && a[i]! < b[i]!
 }
 
 /**
@@ -818,7 +869,8 @@ export function suggestMarks(
  * then with a smaller wall. DF83: `options.inset` replaces the 3 mm wall. Clear means out of the
  * part (without an outline the stock is the part, which cannot be avoided) and of every cut
  * (DF812, docs/modes/alignment.md#holes-clear-of-the-cuts-df812); undefined when a hole has no
- * clear place.
+ * clear place. DF1603: where the waste allows, one hole lies further in than the other, so that
+ * the stock turned half round does not lie the same.
  */
 export function suggestHoles(
   plan: LoadedPlan,
@@ -828,7 +880,8 @@ export function suggestHoles(
   axis?: Pick<FlipAxis, 'from' | 'to'>,
   options: PlaceOptions = {},
 ): Vec2[] | undefined {
-  const size = setupXY(setup, stockSizeOf(plan))
+  const stock = stockSizeOf(plan)
+  const size = setupXY(setup, stock)
   const [L, W] = size
   const outline = partOutline(plan, setup, port)
   const r = diameter / 2
@@ -836,25 +889,38 @@ export function suggestHoles(
   const clear = (p: Vec2) =>
     (outline === undefined || !touchesPart({ a: p, b: p, r }, outline, size)) &&
     options.clearOfCuts?.(p, r) !== false
-  const cornerHole = (corner: Vec2, dir: Vec2): Vec2 | undefined => {
+  // each hole's places, the preferred one first
+  const cornerHole = (corner: Vec2, dir: Vec2): Vec2[] => {
     const at = (s: number): Vec2 => [corner[0] + dir[0] * s, corner[1] + dir[1] * s]
     const inside = (p: Vec2) => p[0] >= r && p[0] <= L - r && p[1] >= r && p[1] <= W - r
+    const places: Vec2[] = []
     for (let k = 0; k < 20; k++) {
       const p = at(r + wallMm + k * 2)
       if (!inside(p)) break
-      if (clear(p)) return p
+      if (clear(p)) places.push(p)
+      else if (places.length > 0) break
     }
+    if (places.length > 0) return places
     for (let wall = wallMm - 0.5; wall >= MIN_HOLE_WALL - 1e-9; wall -= 0.5) {
       const p = at(r + wall)
-      if (inside(p) && clear(p)) return p
+      if (inside(p) && clear(p)) return [p]
     }
-    return undefined
+    return []
   }
-  const spots =
+  const [first, second] =
     axis !== undefined
       ? axisHoles(axis, r, size, clear, wallMm)
       : [cornerHole([0, 0], [1, 1]), cornerHole([L, W], [-1, -1])]
-  return spots.every((p) => p !== undefined) ? spots.map(round2) : undefined
+  if (first === undefined || second === undefined) return undefined
+  const [p1, q1] = [first[0], second[0]]
+  if (p1 === undefined || q1 === undefined) return undefined
+  // DF1603: the second hole further in, else the first; no place that shows a turn: as before
+  const shows = (p: Vec2, q: Vec2) =>
+    Math.hypot(p[0] - q[0], p[1] - q[1]) >= diameter + wallMm &&
+    turnShiftOf(setup, stock, [p, q], options.later, axis !== undefined) >= TURN_SHIFT - 1e-6
+  const q2 = second.find((q) => shows(p1, q))
+  const p2 = q2 === undefined ? first.find((p) => shows(p, q1)) : p1
+  return [p2 ?? p1, q2 ?? q1].map(round2)
 }
 
 /** The thinnest wall the hole helper leaves to the stock's edge (mm). */
@@ -863,21 +929,21 @@ const MIN_HOLE_WALL = 0.5
 /** Grid along the axis the hole helper tries (mm). */
 const AXIS_STEP = 0.25
 
-/** Two holes on the flip axis, one from each end (S25; `suggestHoles`). */
+/** The places of two holes on the flip axis, one from each end (S25; `suggestHoles`). */
 function axisHoles(
   axis: Pick<FlipAxis, 'from' | 'to'>,
   r: number,
   size: [number, number],
   isClear: (p: Vec2) => boolean,
   insetMm: number,
-): (Vec2 | undefined)[] {
+): Vec2[][] {
   const [L, W] = size
   const wall = (p: Vec2) => Math.min(p[0], L - p[0], p[1], W - p[1])
   const clear = (p: Vec2) => wall(p) >= r + MIN_HOLE_WALL - 1e-9 && isClear(p)
   const [a, b] = [axis.from, axis.to]
   const len = Math.hypot(b[0] - a[0], b[1] - a[1])
   const dir: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
-  const fromEnd = (start: Vec2, d: Vec2): Vec2 | undefined => {
+  const fromEnd = (start: Vec2, d: Vec2): Vec2[] => {
     const at = (s: number): Vec2 => [start[0] + d[0] * s, start[1] + d[1] * s]
     const max = len / 2
     // the first run of clear spots from the end (the waste before the part)
@@ -895,8 +961,11 @@ function axisHoles(
         if (wall(at(s)) >= r + insetMm - 1e-9) return s
       return undefined
     }
-    if (lo === undefined || hi === undefined) return undefined
-    return at(inset(lo, hi) ?? (lo + hi) / 2)
+    if (lo === undefined || hi === undefined) return []
+    const s0 = inset(lo, hi) ?? (lo + hi) / 2
+    const places: Vec2[] = []
+    for (let s = s0; s <= hi + 1e-9; s += 1) places.push(at(s))
+    return places
   }
   return [fromEnd(a, dir), fromEnd(b, [-dir[0], -dir[1]])]
 }
