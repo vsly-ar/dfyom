@@ -38,6 +38,8 @@ import {
 } from './commands'
 import { mapFeatureIssues, settleFeatures } from './feature-sync'
 import { dropRemovedTargets, followEdgeBreaks } from './edge-break-follow'
+import type { Region2dPort } from '../geometry/2d/port'
+import { floorSeenAt } from './beside'
 import {
   featureBlock,
   featureSpan,
@@ -54,7 +56,7 @@ import { FeatureDtoSchema, FeatureIdSchema, type FeatureDTO } from './feature.dt
 import { nextIdNumber } from './last-ids'
 import type { LoadedPart } from './load'
 import { partBoxStock } from './workpiece'
-import { operationToDTO, shapesOf, type Operation } from './operation'
+import { operationToDTO, shapesOf, type Operation, type PartFrame } from './operation'
 import { planesFromDTO } from './plane'
 import { OperationIdSchema, PartIdSchema, type OperationDTO, type PartDTO } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
@@ -361,6 +363,8 @@ export interface FeatureBuildContext {
   readonly stock?: Stock
   /** The block the part fills (`partBoxStock`): what a default position is measured on (DF1584). */
   readonly box?: Stock
+  /** The part's frame in the stock. */
+  readonly frame?: PartFrame
   /** What the kind's `prepare` gave (text: the font it read). */
   readonly prepared?: unknown
 }
@@ -415,7 +419,13 @@ export interface FeatureCommandSpec<
     prev: F | undefined,
     ops: readonly Operation[],
     stock: Stock,
+    frame?: PartFrame,
   ): string | undefined
+  /**
+   * DF1594: without `on` the feature lies on what is seen at its centre (absent: the part's
+   * middle): a pocket's floor where the face is cut away.
+   */
+  readonly onSeen?: true
   /**
    * The name `add` gives without a `name` arg (DF240: Clones from their source); undefined = the
    * kind's "<label> <n>".
@@ -514,12 +524,14 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         name,
         on:
           args.on ??
-          spec.defaultOn?.(args, undefined, ops, l.stock) ??
+          spec.defaultOn?.(args, undefined, ops, l.stock, l.part.frame) ??
+          (spec.onSeen === true ? seenAt(args, l, f, ctx.services.region2d) : undefined) ??
           defaultOn(ops, featureCentre(args, l, f)),
         before: ops,
         features: l.features,
         stock: l.stock,
         box: partBoxStock(l.stock, l.part.frame),
+        ...(l.part.frame === undefined ? {} : { frame: l.part.frame }),
         prepared,
       })
       const parsed = f.done()
@@ -580,11 +592,15 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         f,
         id: prev.id,
         name: args.name ?? prev.name,
-        on: args.on ?? spec.defaultOn?.(args, prev, l.part.operations, l.stock) ?? prev.on,
+        on:
+          args.on ??
+          spec.defaultOn?.(args, prev, l.part.operations, l.stock, l.part.frame) ??
+          prev.on,
         before: l.part.operations.slice(0, start),
         features: l.features,
         stock: l.stock,
         box: partBoxStock(l.stock, l.part.frame),
+        ...(l.part.frame === undefined ? {} : { frame: l.part.frame }),
         prepared,
       })
       const parsed = f.done()
@@ -858,6 +874,21 @@ const featureList = defineQuery({
 export const FEATURE_COMMANDS: readonly AnyCommand[] = [featureRemove, featureMove]
 export const FEATURE_QUERIES: readonly QueryDef[] = [featureList]
 
+/** DF1594: the floor under a new feature's centre, or under the middle of the part's face. */
+function seenAt(
+  args: object,
+  l: LoadedPart,
+  f: Fields,
+  port: Region2dPort | undefined,
+): string | undefined {
+  const box = partBoxStock(l.stock, l.part.frame)
+  const centre = featureCentre(args, l, f)?.center ?? [
+    box.length.canonical / 2,
+    box.width.canonical / 2,
+  ]
+  return centre.every(Number.isFinite) ? floorSeenAt(l, centre, port) : undefined
+}
+
 /**
  * DF154: a feature's centre (`center` arg, top face frame) for its default `on`, parsed on a
  * scratch Fields so its errors come once, from the feature's own build.
@@ -867,8 +898,12 @@ function featureCentre(args: object, l: LoadedPart, f: Fields): ReturnType<typeo
   if (!Array.isArray(c) || c.length !== 2 || !c.every((x) => typeof x === 'string'))
     return undefined
   const scratch = f.scratch()
-  return centreAt(l.stock, [
-    scratch.q('center.0', 'length', c[0] as string),
-    scratch.q('center.1', 'length', c[1] as string),
-  ])
+  return centreAt(
+    l.stock,
+    [
+      scratch.q('center.0', 'length', c[0] as string),
+      scratch.q('center.1', 'length', c[1] as string),
+    ],
+    l.part.frame,
+  )
 }

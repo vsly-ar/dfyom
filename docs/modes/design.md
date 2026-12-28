@@ -285,9 +285,10 @@ Status: implemented (user, 2026-12-22). Add starts every operation and feature f
 
 - **Place:** the default place when it is free, else the nearest place on the face where the item stays inside and 5 mm (0.2 in) clear of the face's other cuts (`placeOn`, `freeCentre` in `src/core/design/beside.ts`; facings and outside profiles, which cover the face, are ignored). On a pocket's floor the place is inside that pocket. An outline that cannot be placed yet counts with its centre.
 - **No room:** a pocket is tried at a half and a quarter of its default size, no side under 8 mm (1/2"), so its default corner radius stays and [Round](hole-slots-and-round-corners.md#apply-rule) does not come on; if nothing fits, the default place.
+- **A face cut away in the middle (DF1594):** with nothing selected and no free place on the top face, a pocket, hole, mark or text goes on the floor one sees in the face's middle, as if that floor were selected (`seenFloor`). A pattern or an engraving, which fills the face around its middle, does so where a text would find no place. The floor is the deepest pocket's there that is not switched off nor a feature's own (letters, cells); a deeper facing or a through cut leaves the default `on` (`floorSeenAt`).
 - **Profile:** a second one of the same size starts further in; the part's border is offered once. **Line:** beside the lines already across the face. **Text, mark:** as a pocket, at their own size.
 - **Patterns, engravings, facings** fill the face by a margin and have no place; edge breaks, joints and planes follow what they are on.
-- UI only: agents pass their own values (`add-place.ts`, `useAddOperation.ts`). Test: `add-place.test.ts`.
+- UI only, but for a text: without `on` the core gives it the floor seen at its centre ([text.md](text.md#parameters)). Agents pass their own values (`add-place.ts`, `useAddOperation.ts`). Test: `add-place.test.ts`.
 
 ## Disabling operations and features (DF106)
 

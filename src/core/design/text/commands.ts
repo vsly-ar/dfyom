@@ -243,6 +243,7 @@ const spec: FeatureCommandSpec<typeof params, Text> = {
   ...textSpec,
   params,
   required: ['text'],
+  onSeen: true,
   folded: {
     summary: 'Add (no featureId) or update a text, engraved or pocketed.',
     // the tools/list budget: types only where a wrong guess is likely; the primer says the rest

@@ -5,6 +5,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { toGeometryInput } from './geometry-input'
+import { keptSideFloor } from './commands'
 import { loadPart } from './load'
 
 const region2d = nodeRegion2d()
@@ -283,5 +284,41 @@ describe('a default position on a framed part (DF1584)', () => {
     await pocket(s, ['30', '20'])
     await s.run('design.text.set', { partId: s.partId, on: 'pocket1.floor', text: 'A' })
     expect(textCentre(s)).toEqual(['30 mm', '20 mm'])
+  })
+
+  // DF1594: a band lies along the stock's edge, a centre is measured in the part
+  it('a hole is on a band facing where the band is, not where the part coordinate says', async () => {
+    const s = await framed()
+    await s.run('design.facing.add', {
+      partId: s.partId,
+      depth: '1',
+      region: { band: { edge: 'front', width: '8' } },
+    })
+    const hole = async (center: [string, string]) => {
+      const { operationId } = (await s.run('design.drilling.add', {
+        partId: s.partId,
+        center,
+        diameter: '1',
+        bottom: 'flat',
+        depth: '2',
+      })) as { operationId: string }
+      return s.op(operationId).on
+    }
+    expect(await hole(['30', '5'])).toBe('stock.top')
+    expect(await hole(['30', '2'])).toBe('facing1.floor')
+    const line = async (v: string) => {
+      const { operationId } = (await s.run('design.line.add', {
+        partId: s.partId,
+        paths: [{ segment: { start: ['5', v], end: ['50', v] } }],
+      })) as { operationId: string }
+      const l = loadPart(s.d.doc, s.partId, 'test').unwrap()
+      const edge = l.part.operations.find((o) => o.id === operationId)!
+      return keptSideFloor(edge, 'left', l.part.operations, {
+        stock: l.stock,
+        frame: l.part.frame!,
+      })
+    }
+    expect(await line('4')).toBeUndefined()
+    expect(await line('-3')).toBe('facing1.floor')
   })
 })

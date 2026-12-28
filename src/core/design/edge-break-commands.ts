@@ -57,6 +57,7 @@ import {
   type Chamfer,
   type EdgeSide,
   type Operation,
+  type PartFrame,
 } from './operation'
 import { EdgeRunAtSchema, SurfaceIdSchema } from './part.dto'
 import { chamferFaces, edgeBreakFaces } from './validate'
@@ -194,6 +195,7 @@ function withFaces(
   on: string,
   ops: readonly Operation[],
   stock: Stock | undefined,
+  frame: PartFrame | undefined,
 ): readonly EdgeBreakTarget[] {
   return targets.map((t) => {
     const edge = ops.find((o) => o.id === t.edgeOf)
@@ -202,7 +204,7 @@ function withFaces(
     if (t.on.isSome()) return t.on.unwrap() === on && !far ? { ...t, on: None } : t
     if (isStockEdgeId(t.edgeOf)) return t.edgeOf === on ? t : { ...t, on: Some(t.edgeOf) }
     if (edge === undefined || chamferFaces(edge, ops).includes(on)) return t
-    const face = stock === undefined ? edge.on : edgeFace(t, ops, stock)
+    const face = stock === undefined ? edge.on : edgeFace(t, ops, stock, frame)
     return face === undefined || face === on ? t : { ...t, on: Some(face) }
   })
 }
@@ -215,6 +217,7 @@ function edgeFace(
   t: TargetArg | EdgeBreakTarget | undefined,
   ops: readonly Operation[],
   stock: Parameters<NonNullable<FeatureCommandSpec<typeof params, EdgeBreak>['defaultOn']>>[3],
+  frame: PartFrame | undefined,
 ): string | undefined {
   if (t === undefined) return undefined
   // EB3b: a stock face's outline lies on that face
@@ -223,7 +226,10 @@ function edgeFace(
   if (edge === undefined) return undefined
   const side = 'n' in t ? t.edgeSide : sideOf(t.edgeSide)
   if (side.isNone()) return edge.on
-  return keptSideFloor(edge, side.unwrap(), ops, stock) ?? edge.on
+  return (
+    keptSideFloor(edge, side.unwrap(), ops, frame === undefined ? { stock } : { stock, frame }) ??
+    edge.on
+  )
 }
 
 /** The name of what already breaks an edge: its feature's, else the chamfer's. */
@@ -534,15 +540,15 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   ),
   // the target item is listed once, on the add (tools/list budget)
   updateParams: { targets: listedAs('array', 'design.edgeBreak.add targets') },
-  defaultOn(args, prev, ops, stock) {
+  defaultOn(args, prev, ops, stock, frame) {
     const targets = args['targets'] as readonly TargetArg[] | undefined
     // an update keeps its face, unless an empty edge break gets its first edges
     if (prev !== undefined && prev.targets.length > 0) return undefined
-    return edgeFace(targets?.[0], ops, stock)
+    return edgeFace(targets?.[0], ops, stock, frame)
   },
   defaultName: (args, { features }) => (args.form === 'fillet' ? filletName(features) : undefined),
   /** Fields not given keep their previous value (add: the chamfer's defaults). */
-  build(a: Args, prev, { f, id, name: given, on, features, before, stock }): EdgeBreak {
+  build(a: Args, prev, { f, id, name: given, on, features, before, stock, frame }): EdgeBreak {
     const form = a.form ?? prev?.form ?? 'chamfer'
     const name =
       prev !== undefined && given === prev.name && prev.form !== form
@@ -585,6 +591,7 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
         on,
         before,
         stock,
+        frame,
       ),
     }
   },
