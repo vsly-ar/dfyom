@@ -5,6 +5,7 @@
 (Work zero G54 X0 Y0: front-left corner of the top face)
 (That corner sits front left on the machine)
 (Z0 on the top face for tool 1, later tools: see each tool change)
+(Cuts go 2.303 mm below the stock: spoilboard under it)
 (Tool reaches past stock: left 7.5, right 7.5, front 1, back 1 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)

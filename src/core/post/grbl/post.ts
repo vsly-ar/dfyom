@@ -341,7 +341,7 @@ class Writer {
     if (p.setup === undefined) this.comment(`Setup: ${p.setupName}`)
     else {
       // (a laser file has no tool that reaches anywhere)
-      const { overreach: _, ...laser } = p.setup
+      const { overreach: _, belowStock: _below, ...laser } = p.setup
       this.setupComments(p.laserFile === undefined ? p.setup : laser)
     }
     this.comment(`Units: ${p.units === 'in' ? 'inch' : 'mm'}`)
@@ -487,6 +487,11 @@ class Writer {
     else if (refs.some((z) => z !== undefined && !z.top))
       this.comment(`Z0 on the ${h.up} face for tool 1, later tools: see each tool change`)
     else this.comment(`Z0 on the ${h.up} face: the stock surface facing up`)
+    // DF1588: a fact, not a finding: normal over a spoilboard
+    if (h.belowStock !== undefined)
+      this.comment(
+        `Cuts go ${this.coord(h.belowStock)} ${this.p.units} below the stock: spoilboard under it`,
+      )
     if (h.overreach !== undefined)
       this.reachComments(h.overreach, h.workholding === undefined && h.trusted !== true)
     if (h.workholding !== undefined) this.workholdingComments(h.workholding)

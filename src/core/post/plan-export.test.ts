@@ -77,6 +77,7 @@ type Result = Omit<PlanExport, 'program' | 'lines' | 'text'> & {
   softLimitNote?: string
   homingNote?: string
   travelFit: TravelFit[]
+  belowStock?: number
   planWarnings?: OpenWarnings
 }
 
@@ -464,6 +465,31 @@ describe('exportPlan (the path run mode shares)', () => {
     expect(off.text).toBe(without.text)
     expect(off.regenerated).toEqual([])
     expect(without.lines.length).toBeGreaterThan(0)
+  })
+
+  it('says how far the cuts go below the stock, unless a base is declared (DF1588)', async () => {
+    const t = await setup()
+    const r = expectOk(await t.exportCmd()) as Result
+    // the through hole's breakthrough and its tip
+    expect(r.belowStock).toBeGreaterThan(1)
+    const line = `(Cuts go ${r.belowStock} mm below the stock: spoilboard under it)`
+    expect(t.written.at(-1)!.text.split('\n')).toContain(line)
+    // a fact, no finding
+    expect(JSON.stringify(r.warnings)).not.toContain('below the stock')
+    expectOk(
+      await t.d.dispatch(
+        'plan.workholding.set',
+        {
+          planId: t.planId,
+          setupId: r.setupId,
+          items: [{ kind: 'base', type: 'spoilboard', sacrificial: true }],
+        },
+        ui,
+      ),
+    )
+    const held = expectOk(await t.exportCmd({ confirm: true })) as Result
+    expect(held.belowStock).toBeUndefined()
+    expect(t.written.at(-1)!.text).not.toContain('below the stock')
   })
 
   it('waits at the first tool too when another tool is in the spindle (DF208)', async () => {

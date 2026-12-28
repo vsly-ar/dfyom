@@ -629,7 +629,17 @@ export function toMachiningProgram(
     name: input.name,
     ...(input.piece === undefined ? {} : { piece: input.piece }),
     setupName: input.setup.name,
-    ...(input.setup.header === undefined ? {} : { setup: input.setup.header }),
+    ...(input.setup.header === undefined
+      ? {}
+      : {
+          setup: {
+            ...input.setup.header,
+            // DF1588: what lies under the stock is cut; an air pass cuts nothing
+            ...(input.setup.header.base === true || input.airPass !== undefined
+              ? {}
+              : belowStock(input)),
+          },
+        }),
     units,
     spindleControl: machine.spindle.control,
     clearanceZ,
@@ -1288,6 +1298,7 @@ function toolReaches(
         n: b.number,
         name: b.tool.name,
         ...(own?.stickout === undefined ? {} : { stickout: own.stickout }),
+        ...(input.sameZero === true ? { sameZero: true as const } : {}),
         waits: toolChangePauses(b, out.length === 0, firstToolLoaded),
         min: p.clearanceZ,
         max: p.clearanceZ,
@@ -1298,7 +1309,6 @@ function toolReaches(
 }
 
 const mm2 = (v: number): string => String(Math.round(v * 100) / 100)
-        ...(input.sameZero === true ? { sameZero: true as const } : {}),
 
 /** DF259: the zero's move a soft-limit finding names ("move the X zero 0.65 mm left"). */
 function fitText(axis: string, fit: ZeroFit): string {

@@ -633,7 +633,7 @@ export function touchesPart(
 }
 
 /** Whether the setup has a sacrificial base (spoilboard) in its workholding. */
-const hasBase = (setup: SetupDTO): boolean =>
+export const hasBase = (setup: SetupDTO): boolean =>
   (setup.workholding ?? []).some((w) => w.kind === 'base')
 
 /**

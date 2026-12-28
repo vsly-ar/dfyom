@@ -290,6 +290,10 @@ export interface SetupHeader {
    * replaces the clearance in the DF59 note; absent = clamps below the clearance height.
    */
   readonly clamp?: { readonly height: number; readonly margin: number }
+  /** The setup's workholding has a base (spoilboard) under the stock. */
+  readonly base?: true
+  /** DF1588: how far the cuts go below the stock's bottom (mm); set by the export, without `base`. */
+  readonly belowStock?: number
   /**
    * DF1157: a trusted setup: rapids go down beside the stock; its line replaces the clamp note.
    * Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
