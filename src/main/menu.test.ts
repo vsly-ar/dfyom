@@ -133,6 +133,37 @@ describe('menu actions', () => {
     expect(redo('linux').accelerator).toBe('Ctrl+Y')
   })
 
+  // DF1661: in Run Ctrl/Cmd+G opens Go to: the window must know it was the key
+  it('Plan → Generate toolpaths tells the window when it was the key, not when the item was chosen', () => {
+    const send = vi.fn()
+    const target = { isDestroyed: () => false, webContents: { send } } as never
+    for (const [platform, mod] of [
+      ['darwin', { metaKey: true }],
+      ['linux', { ctrlKey: true }],
+      ['win32', { ctrlKey: true }],
+    ] as const) {
+      const generate = (
+        menuTemplate(platform, false, {
+          noWindow: vi.fn(),
+          openLibrary: vi.fn(),
+          target: () => target,
+        }).find((m) => m.label === 'Plan')?.submenu as {
+          label?: string
+          accelerator?: string
+          click?: (item: unknown, win: unknown, e: object) => void
+        }[]
+      ).find((i) => i.label === 'Generate toolpaths')!
+      expect(generate.accelerator).toBe('CmdOrCtrl+G')
+      generate.click?.(null, null, { triggeredByAccelerator: true, ...mod })
+      expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'plan.generate', true)
+      // a click, and Return on the highlighted item
+      generate.click?.(null, null, { triggeredByAccelerator: false })
+      expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'plan.generate')
+      generate.click?.(null, null, { triggeredByAccelerator: true })
+      expect(send).toHaveBeenLastCalledWith('dfyom:menu.action', 'plan.generate')
+    }
+  })
+
   it('Help → Connect an agent… sends help.connectAgent and brings its window to the front (A4)', () => {
     const send = vi.fn()
     const focus = vi.fn()

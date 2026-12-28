@@ -3,7 +3,8 @@
 // keyup (jog cancel) – and Escape stops a jog. Active only while connected, without a run job or
 // at a run's tool-change wait (DF612: the tool-change dialog's jog pad), with the jog gate open and
 // the Go to dialog closed (DF128); never while typing or in a dialog without a jog pad
-// (`jog-keys.ts`). DF128 GT2: `G` opens the Go to dialog (`useGoToHotkey`).
+// (`jog-keys.ts`). DF128 GT2: `G` opens the Go to dialog (`useGoToHotkey`;
+// Ctrl/Cmd+G: `goToFromKey` in `shell/app-hotkeys.ts`, DF1661).
 // Listens on the window in the capture phase, so a focused control cannot swallow a key.
 // Doc: docs/conventions/ui.md#jog-hotkeys
 import { useEffect, useRef, useState } from 'react'
@@ -13,8 +14,8 @@ import { jogKeyOf, jogTargetAllowed, type JogKeySet } from './jog-keys'
 import { useJogKeySet } from './useJogKeySet'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { useJogControls, type JogControls } from './JogPad'
-import { isEditableTarget } from '../../shell/shortcuts'
-import { activeJob, goToOpenGate, isConnected, runGates, type GoToOptions } from './machine-state'
+import { goToMayOpen } from '../../shell/app-hotkeys'
+import { activeJob, isConnected, runGates, type GoToOptions } from './machine-state'
 import type { RunStatus } from '../../../../core/run/service'
 import type { SettledStatus } from './settled-status'
 import { useRun, useRunStore } from './run-store'
@@ -36,10 +37,7 @@ export function goToKeyOpens(
   options: GoToOptions = {},
 ): boolean {
   if (e.key.toLowerCase() !== 'g' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false
-  if (e.repeat || open || isEditableTarget(e.target)) return false
-  if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null)
-    return false
-  return goToOpenGate(status, options) === null
+  return !e.repeat && goToMayOpen(e.target, status, open, options)
 }
 
 /**

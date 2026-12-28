@@ -129,7 +129,7 @@ export function jogShortcuts(style: JogKeySet): [string, string][] {
     style === 'off'
       ? [['–', m.what.jogOff]]
       : jogKeyLabels(style).map(([dir, key]) => [key, m.what.jog(dir)])
-  return [...keys, ['Esc', m.what.stopJog], ['G', m.what.goTo]]
+  return [...keys, ['Esc', m.what.stopJog], [`G  ${shortcutLabel('G')}`, m.what.goTo]]
 }
 
 /**

@@ -33,7 +33,8 @@ import {
   type KeyLike,
 } from '../../../shared/hotkeys'
 import { shellMessages } from '../messages/shell'
-import { stopGate } from '../modes/run/machine-state'
+import type { RunStatus } from '../../../core/run/service'
+import { goToOpenGate, stopGate, type GoToOptions } from '../modes/run/machine-state'
 import { customStepActions, jogFeedActions } from '../modes/run/jog-pad-actions'
 import type { RunStore } from '../modes/run/run-store'
 import { MODAL_ATTR } from '../ui/ApplyButton/ApplyScope'
@@ -50,6 +51,9 @@ const m = shellMessages.hotkeys
 
 /** Marks the button a hotkey presses (`data-hotkey="probeZ"`). */
 export const HOTKEY_ATTR = 'data-hotkey'
+
+/** DF1661: marks the "Go to…" button of the tool and setup change dialogs. */
+export const GO_TO_ATTR = 'data-go-to'
 
 /** The chosen chord of every action (Settings › Hotkeys over the defaults). */
 export function useHotkeyChords(): Readonly<Record<HotkeyId, Chord>> {
@@ -304,6 +308,41 @@ function dialogAction(ctx: HotkeyContext, id: HotkeyId, top: HTMLElement): void 
   // opened by itself a moment ago: the key was meant for the window below
   if (!dialogArmed(top)) return notify(ctx, id, m.justOpened)
   press(ctx, id, button)
+}
+
+/** What `G` and Ctrl/Cmd+G (DF1661, `goToFromKey`) wait for, whichever key it was. */
+export function goToMayOpen(
+  target: EventTarget | null,
+  status: RunStatus,
+  open: boolean,
+  options: GoToOptions = {},
+): boolean {
+  if (open || isEditableTarget(target)) return false
+  if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null)
+    return false
+  return goToOpenGate(status, options) === null
+}
+
+/**
+ * DF1661: Ctrl/Cmd+G in Run, wherever the focus is but in a field: opens the Go to dialog where its
+ * button would, and never more: an open one stays as it is. Behind a modal dialog it presses that
+ * dialog's own "Go to…". In Plan the key is Generate toolpaths (`useAppCommands`).
+ * Doc: docs/modes/run-goto.md#keyboard
+ */
+export function goToFromKey(
+  ctx: Pick<HotkeyContext, 'run' | 'settings'>,
+  target: EventTarget | null,
+): void {
+  const run = ctx.run.getState()
+  const top = topModal()
+  if (top !== undefined) {
+    const button = top.querySelector<HTMLButtonElement>(`button[${GO_TO_ATTR}]`)
+    if (button === null || button.disabled || isEditableTarget(target) || !dialogArmed(top)) return
+    return button.click()
+  }
+  const storedZero = ctx.settings.getState().settings.storedWorkZeroUnhomed
+  if (goToMayOpen(target, run.status, run.goTo !== undefined, { storedZero }))
+    run.openGoTo({ frame: 'work', axis: 'x' })
 }
 
 /** Frames to wait for a button after showing its panel (the inspector, the jog overlay). */

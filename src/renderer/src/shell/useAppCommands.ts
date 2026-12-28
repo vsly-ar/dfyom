@@ -20,6 +20,7 @@ import { startFromFile } from './project/start-from-file'
 import { IS_MAC, isEditableTarget } from './shortcuts'
 import {
   appHotkeyKeydown,
+  goToFromKey,
   heldBlur,
   heldKeydown,
   heldKeyup,
@@ -178,6 +179,12 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         runKeyTakes(SHIFT_REDO_KEY, { ui, settings })
       )
         return
+      // DF1661: Ctrl/Cmd+G is Go to in Run; the menu item itself does nothing there. Nor does the key
+      // pressed in the Library window, which main hands on to this one
+      if (action === 'plan.generate' && byKey === true && ui.getState().mode === 'run') {
+        if (document.hasFocus() && !isKeyEcho(action)) goToFromKey(hotkeys, document.activeElement)
+        return
+      }
       if (!isKeyEcho(action)) run(action)
     })
     // Files from Finder, launch arguments or a second launch (ui.md#project-files, U5) take File →
@@ -240,6 +247,11 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         if (action === undefined) return
         e.preventDefault()
         noteKeyAction(action)
+        // DF1661: Go to in Run, Generate toolpaths in Plan
+        if (action === 'plan.generate' && ui.getState().mode === 'run') {
+          if (!e.repeat) goToFromKey(hotkeys, e.target)
+          return
+        }
         run(action)
         return
       }

@@ -24,6 +24,8 @@ export const APPLY_KEY_SHORTCUTS = IS_MAC ? 'Meta+Enter' : 'Control+Enter'
 /** QoL DF368: `aria-keyshortcuts` of Generate toolpaths, Export gCode…, Duplicate and Add…. */
 const MOD = IS_MAC ? 'Meta' : 'Control'
 export const GENERATE_KEY_SHORTCUTS = `${MOD}+G`
+/** DF1661: the same key opens Go to in Run (docs/modes/run-goto.md#keyboard). */
+export const GO_TO_KEY_SHORTCUTS = GENERATE_KEY_SHORTCUTS
 export const EXPORT_KEY_SHORTCUTS = `${MOD}+E`
 export const DUPLICATE_KEY_SHORTCUTS = `${MOD}+D`
 export const ADD_KEY_SHORTCUTS = `${MOD}+Shift+A`

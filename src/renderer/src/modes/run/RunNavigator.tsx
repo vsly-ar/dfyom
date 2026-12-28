@@ -55,6 +55,7 @@ import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from '.
 import { WorkOffsetNotice } from './WorkOffsetNotice'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
 import { useHotkey, useHotkeyMarks } from '../../shell/app-hotkeys'
+import { shortcutLabel } from '../../shell/shortcuts'
 import { planLabel } from '../plan/model'
 import { useLibraryItems } from '../plan/usePlan'
 import {
@@ -204,7 +205,7 @@ function JogMenu({
       items={[
         {
           label: g.open,
-          shortcut: 'G',
+          shortcut: shortcutLabel('G'),
           description: g.openHint,
           disabledReason: gate ?? undefined,
           onSelect: () => {

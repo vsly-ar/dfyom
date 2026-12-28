@@ -238,7 +238,19 @@ export function menuTemplate(
       // QoL DF368: the plan → export loop (docs/conventions/ui.md#keyboard-shortcuts)
       label: 'Plan',
       submenu: [
-        item('Generate toolpaths', 'plan.generate', 'CmdOrCtrl+G'),
+        // DF1661: the window is told when it was the key: in Run that key opens Go to, while the item
+        // itself generates in Plan only. (Return in the menu: as for Redo above.)
+        {
+          label: 'Generate toolpaths',
+          accelerator: 'CmdOrCtrl+G',
+          click: (_item, _win, e) =>
+            sendMenuAction(
+              'plan.generate',
+              noWindow,
+              hooks.target,
+              e?.triggeredByAccelerator === true && (mac ? e.metaKey : e.ctrlKey) === true,
+            ),
+        },
         item('Export gCode…', 'plan.export', 'CmdOrCtrl+E'),
       ],
     },

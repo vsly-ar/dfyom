@@ -1,6 +1,6 @@
 // App hotkeys (hardening DF677) in the real app: the jog overlay over Design on the virtual
 // machine (Ctrl/Cmd+J opens it with the focus, D jogs X+, Ctrl/Cmd+J closes it; Stop's key in
-// Design), and Settings › Hotkeys (record a key, a refusal, Reset all). Windows stay hidden
+// Design), Ctrl/Cmd+G in Run and in Plan (DF1661), and Settings › Hotkeys (record a key, a refusal, Reset all). Windows stay hidden
 // (fixture). With DFYOM_HK_SHOTS=<dir> each test writes one capture (light): hk-overlay.png,
 // hk-settings.png.
 // Docs: docs/conventions/ui.md#app-hotkeys-df677, #jog-overlay-df677, docs/plans/proposal-hotkeys.md
@@ -157,6 +157,115 @@ test('the jog overlay (DF677): Ctrl/Cmd+J over Design, D jogs X+, Ctrl/Cmd+J clo
   await shot(page, 'hk-overlay')
   await page.keyboard.press(`${MOD}+j`)
   await expect(overlay).toHaveCount(0)
+})
+
+// docs/modes/run-goto.md#keyboard
+test('Ctrl/Cmd+G (DF1661): Go to in Run, Generate toolpaths in Plan @run', async ({ dfyom }) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const add = async (name: string, args: object): Promise<Record<string, string>> => {
+    const r = await call(page, name, args)
+    expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+    return (r as unknown as { value: Record<string, string> }).value
+  }
+  const stock = await add('library.stock.add', {
+    values: {
+      name: 'Block',
+      shape: 'block',
+      length: '100',
+      width: '60',
+      thickness: '20',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+  await add('library.tool.add', {
+    values: {
+      name: 'Flat 6',
+      type: 'flatEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '50',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [
+        {
+          name: 'Alu',
+          materialClass: 'aluminum',
+          spindleSpeed: '18000',
+          feedRate: '600',
+          plungeRate: '150',
+          stepdown: '0.5',
+          stepover: '2.4',
+        },
+      ],
+    },
+  })
+  const machine = await add('library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '600', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      homingCorner: 'backRight',
+      pullOff: '1',
+      softLimits: true,
+    },
+  })
+  await add('project.create', { name: 'Keys', unitSystem: 'mm' })
+  const { partId } = await add('design.part.add', { name: 'Keys', stockLibraryItemId: stock['id'] })
+  await add('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '30',
+      width: '20',
+      cornerRadius: '4',
+    },
+    depth: '1',
+  })
+  await add('project.apply', {})
+  await add('plan.create', { partId, machineLibraryItemId: machine['id'] })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const goTo = page.getByRole('dialog', { name: 'Go to' })
+  const upToDate = navigator.getByText('All toolpaths up to date')
+
+  // Run: nothing before the position is known; then the dialog, once, and nothing moves
+  await page.keyboard.press(`${MOD}+3`)
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await page.keyboard.press(`${MOD}+g`)
+  await expect(goTo).toHaveCount(0)
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible()
+  const x = page.getByRole('cell', { name: 'Machine position X', includeHidden: true })
+  await expect(x).toHaveText('-1.000')
+  await page.keyboard.press(`${MOD}+g`)
+  await expect(goTo).toBeVisible()
+  const field = goTo.getByRole('textbox', { name: 'X', exact: true })
+  await expect(field).toBeFocused()
+  await field.fill('-20')
+  await page.keyboard.press(`${MOD}+g`)
+  await expect(goTo).toHaveCount(1)
+  await expect(field).toHaveValue('-20')
+  await expect(x).toHaveText('-1.000')
+  await goTo.getByRole('button', { name: 'Cancel' }).click()
+  await expect(goTo).toHaveCount(0)
+
+  // Plan: the toolpaths, as before
+  await page.keyboard.press(`${MOD}+2`)
+  await expect(navigator.getByRole('button', { name: 'Generate toolpaths' })).toBeEnabled()
+  await expect(upToDate).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+g`)
+  await expect(upToDate).toBeVisible({ timeout: 30_000 })
+  await expect(goTo).toHaveCount(0)
 })
 
 test('Settings › Hotkeys (DF677): record a key, a refused key, Reset all @shell', async ({

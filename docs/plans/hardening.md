@@ -399,8 +399,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
 
-- [DF1661](backlog/run.md#df1661) · S3 · Run · alpha 6 · A hotkey opens Go to in Run: Ctrl/Cmd+G
-
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

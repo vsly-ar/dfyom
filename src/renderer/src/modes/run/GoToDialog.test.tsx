@@ -633,7 +633,8 @@ describe('Go to (DF128 GT2)', () => {
     await t.user.keyboard('g')
     expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull()
     custom.blur()
-    await t.user.keyboard('{Meta>}g{/Meta}{Control>}g{/Control}')
+    // Ctrl/Cmd+G: DF1661, run-hotkeys.test.tsx
+    await t.user.keyboard('{Meta>}g{/Meta}{Alt>}g{/Alt}')
     expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull()
     await t.user.keyboard('g')
     expect(within(dialog()).getByRole('radio', { name: 'Work (G54)' })).toBeChecked()

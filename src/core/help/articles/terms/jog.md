@@ -22,4 +22,4 @@ While the setup has workholding, jogs stop short of clamps and bolts. **Jog past
 
 ## Go to
 
-`G` or a value in the [[dro|Position]] table opens [[go-to|Go to]]: a move to typed coordinates in work (G54) or machine (G53) coordinates.
+`G`, `Ctrl/Cmd+G` or a value in the [[dro|Position]] table opens [[go-to|Go to]]: a move to typed coordinates in work (G54) or machine (G53) coordinates.
