@@ -690,6 +690,51 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh5' }, center: ['5 mm', '6 mm'] })
     expect(sent[4]!.args).toMatchObject({ edgeOf: 'op-design.profile.add' })
   })
+  it('DF1611: updating a reference model says its operations stay, and goes on to Recreate', async () => {
+    const { bridge, d, user } = await renderWindow()
+    const partId = Object.keys(d.doc.parts)[0]!
+    await act(async () => {
+      const added = await d.dispatch(
+        'design.pocket.add',
+        { partId, shape: { kind: 'circle', diameter: '10', center: ['20', '20'] }, depth: '3' },
+        { kind: 'ui', id: 'test' },
+      )
+      added.unwrap()
+    })
+    bridge.handle('design.source.list', () => ({
+      ok: true,
+      value: {
+        sources: [
+          {
+            path: BOX,
+            name: 'box.stl',
+            format: 'stl',
+            state: 'changed',
+            shapes: [],
+            references: [{ partId, referenceId: 'ref-1', name: 'box' }],
+          },
+        ],
+      },
+      revision: 1,
+    }))
+    bridge.handle('design.reference.import', () => ({ ok: true, value: {}, revision: 2 }))
+    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const more = await screen.findByRole('button', { name: 'Actions for box.stl' })
+    act(() => more.focus())
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('menuitem', { name: 'Update…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Update from box.stl' })
+    expect(dialog).not.toHaveAccessibleDescription(/every operation using them follows/)
+    expect(within(dialog).getByText(/Operations made from the model do not follow/)).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Update and recreate…' }))
+    expect(await screen.findByRole('dialog', { name: /^Recreate operations/ })).toBeVisible()
+    expect(importCalls(bridge).at(-1)).toMatchObject({ update: { referenceId: 'ref-1' } })
+  })
+
   // DF591: Close takes the preview off the part (the gesture is cancelled, not kept)
   it('Recreate operations… Close cancels the preview; a refused row shows the error and no Add', async () => {
     const { bridge, user } = await renderWindow()

@@ -771,6 +771,14 @@ export const shapeMessages = {
     dialogTitle: (file: string) => `Update from ${file}`,
     dialogDescription:
       'The changes the file brings. Shapes keep their ids, so every operation using them follows.',
+    /** DF1611: a reference model is only compared with, nothing is linked to it. */
+    modelDialogDescription:
+      'The changes the file brings. Operations using a shape of the file follow it; those made from a reference model keep their size and place.',
+    keepLabel: 'Operations made from the model',
+    keep: 'Operations made from the model do not follow',
+    keepHint:
+      'Operations recreated from a model are ordinary operations. "Update and recreate…" reads the new model and offers the changed ones as a replacement; "Update" leaves them, and the part then warns where it differs from the model.',
+    applyAndRecreate: 'Update and recreate…',
     columns: { shape: 'Shape', change: 'Change', size: 'Size' },
     changes: {
       same: 'Unchanged',

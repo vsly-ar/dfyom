@@ -16,6 +16,7 @@ import {
   ErrorMessage,
   Icon,
   IconButton,
+  LabelInfo,
   Menu,
   PanelHeader,
   StatusChip,
@@ -23,8 +24,10 @@ import {
   type StatusTone,
 } from '../../ui'
 import styles from './Design.module.css'
+import { designTip } from '../../messages/design-help'
 import type { DesignPart } from './model'
-import { useCommand } from './useDesign'
+import { RecreateOperationsDialog } from './RecreateOperationsDialog'
+import { useCommand, useDesignReferences } from './useDesign'
 
 const t = shapeMessages.imports
 /** How often a focused window asks again (no watchers: import.md § Change detection). */
@@ -76,7 +79,10 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
   const { bridge } = useShell()
   const call = useCommand()
   const rows = useSources(part)
+  const references = useDesignReferences(part)
   const [update, setUpdate] = useState<UpdateState>({ kind: 'closed' })
+  // DF1611: the reference whose operations are recreated after its update
+  const [recreate, setRecreate] = useState<{ referenceId: string; name: string } | undefined>()
   const setRemovedToast = useUi((st) => st.setRemovedToast)
   const partId = part.dto.id
 
@@ -95,12 +101,13 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
     if (!r.ok) return setUpdate({ kind: 'failed', row, error: r.error })
     setUpdate({ kind: 'preview', row, path, diff: (r.value as { diff: SourceDiff }).diff })
   }
-  const apply = async (row: SourceRow, path: string) => {
+  const apply = async (row: SourceRow, path: string, then: 'close' | 'recreate') => {
     if (shapeIds(row).length > 0) {
       const r = await call('design.shape.import', shapeArgs(row, path, false))
       if (!r.ok) return setUpdate({ kind: 'failed', row, error: r.error })
     }
-    for (const ref of row.references.filter((x) => x.partId === partId)) {
+    const refs = row.references.filter((x) => x.partId === partId)
+    for (const ref of refs) {
       const r = await call('design.reference.import', {
         partId,
         path,
@@ -109,6 +116,12 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
       if (!r.ok) return setUpdate({ kind: 'failed', row, error: r.error })
     }
     setUpdate({ kind: 'closed' })
+    const first = refs[0]
+    if (then === 'recreate' && first !== undefined)
+      setRecreate({
+        referenceId: first.referenceId,
+        name: references.find((r) => r.ref.id === first.referenceId)?.ref.name ?? row.name,
+      })
   }
   const locate = async (row: SourceRow) => {
     const drawing = row.format === 'svg' || row.format === 'dxf'
@@ -185,10 +198,20 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
         <UpdateDialog
           state={update}
           units={part.units}
+          references={update.row.references.filter((r) => r.partId === partId).length}
+          operations={part.dto.operations.length}
           onCancel={() => setUpdate({ kind: 'closed' })}
-          onApply={() => {
-            if (update.kind === 'preview') void apply(update.row, update.path)
+          onApply={(then) => {
+            if (update.kind === 'preview') void apply(update.row, update.path, then)
           }}
+        />
+      )}
+      {recreate === undefined ? null : (
+        <RecreateOperationsDialog
+          partId={partId}
+          referenceId={recreate.referenceId}
+          name={recreate.name}
+          onClose={() => setRecreate(undefined)}
         />
       )}
     </section>
@@ -198,11 +221,14 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
 function UpdateDialog(props: {
   state: Exclude<UpdateState, { kind: 'closed' }>
   units: UnitSystem
+  /** This part's references and operations: a reference's operations do not follow it (DF1611). */
+  references: number
+  operations: number
   onCancel: () => void
-  onApply: () => void
+  onApply: (then: 'close' | 'recreate') => void
 }): React.JSX.Element {
   const { state, units } = props
-  const refs = state.row.references.length
+  const refs = props.references
   const diff = state.kind === 'preview' ? state.diff : undefined
   const nothing =
     diff !== undefined && diff.added.length === 0 && diff.shapes.every((s) => s.change === 'same')
@@ -213,15 +239,30 @@ function UpdateDialog(props: {
         if (!o) props.onCancel()
       }}
       title={t.dialogTitle(state.row.name)}
-      description={t.dialogDescription}
+      description={refs === 0 ? t.dialogDescription : t.modelDialogDescription}
       size="lg"
       footer={
         <>
           <Button onClick={props.onCancel}>{t.cancel}</Button>
           {state.kind === 'preview' ? (
-            <Button variant="primary" icon={<Icon name="refresh" />} onClick={props.onApply}>
-              {t.apply}
-            </Button>
+            <>
+              <Button
+                variant={refs > 0 ? 'default' : 'primary'}
+                icon={<Icon name="refresh" />}
+                onClick={() => props.onApply('close')}
+              >
+                {t.apply}
+              </Button>
+              {refs > 0 ? (
+                <Button
+                  variant="primary"
+                  icon={<Icon name="refresh" />}
+                  onClick={() => props.onApply('recreate')}
+                >
+                  {t.applyAndRecreate}
+                </Button>
+              ) : null}
+            </>
           ) : null}
         </>
       }
@@ -262,6 +303,16 @@ function UpdateDialog(props: {
           ) : null}
           {nothing ? <p className={styles['note']}>{t.nothing}</p> : null}
           {refs > 0 ? <p className={styles['note']}>{t.references(refs)}</p> : null}
+          {refs > 0 && props.operations > 0 ? (
+            <LabelInfo
+              as="p"
+              className={styles['note']}
+              label={t.keepLabel}
+              info={designTip('import', t.keepHint)}
+            >
+              <Icon name="warning" /> {t.keep}
+            </LabelInfo>
+          ) : null}
         </>
       )}
     </Dialog>
