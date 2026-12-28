@@ -72,6 +72,7 @@ Tile k **owns** `[b_(k−1), b_k]` along the axis (−∞ for the first, +∞ fo
 | **spots** | [touch spots](surface-finish.md#touch-spots)                              | As **point**, spot by spot within the one pass: plunge and dwell whole, to one tile; over spots left out the tool goes at the clearance height                                |
 
 - Clipping works on the **tool centre**. Rapids leaving the range are dropped; the tool leaves a cut at the range edge straight up to the clearance height, moves over at clearance and re-enters ([Re-entry](#re-entry-ramp-and-retrace)).
+- **Point work goes straight to its own holes** (DF1586): the way from hole to hole belongs to the hole it leads to, and is made as planned only between two of the same tile. A tile's first hole had been entered by way of the last one of another tile, past the machine's travel. Test: `plan/tiling-lids.test.ts`.
 - An operation with nothing in a tile has an **empty toolpath** there: it is left out of that tile's program (no tool change for it) and listed as "nothing to cut in Tile 2".
 - Aids are never clipped: they belong to the tile that cuts them.
 - The in-process stock, material bands and through depths are per design operation as today: each tile's copy cuts the same depths over its own region.

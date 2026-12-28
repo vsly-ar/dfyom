@@ -451,6 +451,10 @@ class Out {
   standing(s: Vec3): number {
     return this.past?.under(s) ?? -Infinity
   }
+  /** Whether the tool stands at `p`. */
+  isAt(p: Vec3): boolean {
+    return this.pos !== undefined && same(this.pos, p)
+  }
   /** Up to clearance, over, and down by rapid to `to` (in air): retract, traverse, approach. */
   link(to: Vec3): void {
     const c = this.clearance
@@ -711,8 +715,20 @@ function clipPoints(tp: Toolpath, clip: TileClip, out: Out, R: number): void {
         cuts.length === 0 ? undefined : cuts.reduce((s, m) => s + endOf(m)[axis], 0) / cuts.length
       const [lo, hi] = passSpan(start, pass.moves, axis)
       if (c !== undefined && ownsWork(clip, c, lo - R, hi + R)) {
-        if (start !== undefined) out.link(start)
-        for (const m of pass.moves) out.push(m)
+        // DF1586: the way over from the ring before is made as planned only from there; after one
+        // of another tile the tool goes straight to this ring's own start
+        const at = (k: number) => (k === 0 ? start : endOf(pass.moves[k - 1]!))
+        const first = pass.moves.findIndex((m) => m.kind !== 'rapid')
+        const from = start !== undefined && out.isAt(start) ? 0 : first
+        const begin = at(from)
+        if (begin !== undefined) out.link(begin)
+        let end = pass.moves.length
+        for (; end > first; end--) {
+          // nor is the way on to the next ring its own
+          const [m, before] = [pass.moves[end - 1]!, at(end - 1)!]
+          if (m.kind !== 'rapid' || (m.to[0] === before[0] && m.to[1] === before[1])) break
+        }
+        for (const m of pass.moves.slice(from, end)) out.push(m)
       }
     }
     for (const m of pass.moves) orig = endOf(m)
