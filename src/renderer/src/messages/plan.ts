@@ -79,6 +79,10 @@ export const planMessages = {
       what: 'Draft follows every design change; Settled design allows plan-only edits; Finalized and In use are read-only.',
       more: PLAN_ARTICLES.status,
     },
+    inDesign: {
+      what: 'Design shows another part than this plan cuts. The plan stays as it is; the button goes to that part’s own plan.',
+      more: PLAN_ARTICLES.plan,
+    },
     machine: {
       what: 'The machine this plan is for: its travel and limits check the plan, and gCode is written for it.',
       unset: 'No checks of travel and feed limits, no export',
@@ -114,6 +118,12 @@ export const planMessages = {
     together: (parts: readonly string[]) => parts.join(' + '),
     /** "Plan 1 · Enclosure 1": a plan with its part, while the project has several. */
     withPart: (plan: string, part: string) => `${plan} · ${part}`,
+    /** DF1637: a split part next to its pieces ("Shelf (whole)" beside "Shelf · 1"). */
+    whole: (part: string) => `${part} (whole)`,
+    /** DF1637: Design shows a part this plan does not cut. */
+    inDesign: (part: string) => `In Design: ${part}`,
+    openPart: 'Open its plan',
+    createPart: 'Plan it',
     duplicate: 'Duplicate plan',
     remove: 'Remove plan…',
     removeTitle: (name: string) => `Remove “${name}”?`,

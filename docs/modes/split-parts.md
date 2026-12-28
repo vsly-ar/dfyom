@@ -238,6 +238,10 @@ Pieces need no tool of their own: `derivedFrom` and the offset are in the part's
 
 A piece is a part, so its plan, setups, workholding, export header and Run are today's. Additions: the export header and the Run setup picture name the piece ("Enclosure 1 · 3 of 8"); the plan summary lists the piece's blank; Run has no alignment step for splits (Q68: the joint aligns the pieces at glue-up), but a piece's own flip setup uses phase 1 as any part does. The split shares one need with [tiling (T3)](../plans/proposal-multi-setup-alignment.md#4-phase-3--tiling): clipping an operation to a region. Build it once, here or there, whichever comes first.
 
+### Which part a plan is for (DF1637)
+
+Plan never changes the plan it shows because Design shows another part: a plan is chosen, not followed. While the part open in Design (a piece, or any other part) is not cut by the plan shown, a row under the plan picker says "In Design: Shelf · 1" with one button: **Open its plan** (the newest one that is not archived) or, without one, **Plan it**. A split part's own plan is named "Shelf (whole)" in the Plan and Run pickers, so it is not taken for a piece's. Code: `DesignPartRow` in `src/renderer/src/modes/plan/PlanNavigator.tsx`.
+
 ## Persistence
 
 `split` on the part and `derivedFrom`/`offset` on a piece are new optional fields: older files load unchanged, so no `schemaVersion` bump ([persistence.md § Schema version](../architecture/persistence.md#schema-version-pre-alpha)). Piece parts are ordinary `parts/<id>.json` records.

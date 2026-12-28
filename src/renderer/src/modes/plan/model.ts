@@ -22,6 +22,7 @@ import {
   partIndexOf,
   partOfOperation,
   planPartIds,
+  plansPart,
 } from '../../../../core/plan/plan-parts'
 import { partFromDTO } from '../../../../core/design/operation'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
@@ -92,10 +93,13 @@ export function planLabel(doc: ProjectDoc, plan: PlanDTO): string {
 /** The plan's part name while the project has several parts (split parts S0), else undefined. */
 export function planPartName(doc: ProjectDoc, plan: PlanDTO): string | undefined {
   if (Object.keys(doc.parts).length < 2) return undefined
-  // PF6: a plan of several parts names them all
+  // PF6: a plan of several parts names them all; DF1637: a split part's own plan says "whole"
+  const split = (id: string) => Object.values(doc.parts).some((p) => p.derivedFrom?.partId === id)
   const name = (id: string) =>
     Object.hasOwn(doc.parts, id)
-      ? doc.parts[id]!.name
+      ? split(id)
+        ? m.picker.whole(doc.parts[id]!.name)
+        : doc.parts[id]!.name
       : (plan.design.parts?.find((p) => p.id === id)?.taken.name ?? plan.design.part.name)
   return planPartIds(plan).map(name).join(', ')
 }
@@ -105,6 +109,10 @@ export function chosenPlan(doc: ProjectDoc, planId: string | undefined): PlanDTO
   const plans = pickerPlans(doc)
   return plans.find((p) => p.id === planId) ?? plans[0]
 }
+
+/** DF1637: the newest plan in use that cuts part `partId`; undefined: it has none. */
+export const planOfPart = (doc: ProjectDoc, partId: string): PlanDTO | undefined =>
+  Object.values(doc.plans).findLast((p) => p.status !== 'archived' && plansPart(p, partId))
 
 /** Whether a plan command is allowed in the plan's status (plan-v0.1.md#plan-status). */
 export const allows = (plan: PlanDTO, command: string): boolean =>

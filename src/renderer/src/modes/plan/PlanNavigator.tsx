@@ -39,6 +39,8 @@ import {
   Switch,
   TruncatedText,
 } from '../../ui'
+import { plansPart } from '../../../../core/plan/plan-parts'
+import { useDesignPartOf } from '../design/useDesign'
 import { ExportDialog } from './ExportDialog'
 import { stockText } from '../../messages/shape'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
@@ -55,6 +57,7 @@ import {
   pickerPlans,
   planEditCount,
   planLabel,
+  planOfPart,
   setupExportBlocked,
   snapshotName,
   statusChoices,
@@ -209,6 +212,7 @@ function PlanView({
             />
           )}
         </TipRow>
+        <DesignPartRow doc={doc} plan={plan} choose={choose} onCreate={onCreate} />
         <TipRow tip={m.navTips.status} label={m.statusLabel}>
           {(describedBy) => (
             <Select<PlanStatus | 'unarchive'>
@@ -356,6 +360,48 @@ function StarterTools({
 }
 
 // ── stale ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * DF1637: Design shows a part (a split part's piece) this plan does not cut: its name and the way
+ * to its own plan. The plan shown never changes by itself.
+ * Doc: docs/modes/split-parts.md#plan-export-and-run-per-piece
+ */
+function DesignPartRow({
+  doc,
+  plan,
+  choose,
+  onCreate,
+}: {
+  doc: ProjectDoc
+  plan: PlanDTO
+  choose: (planId: string) => void
+  onCreate: (partId: string, parts?: 'all' | string[]) => Promise<void>
+}): React.JSX.Element | null {
+  const part = useDesignPartOf(doc)?.dto
+  if (part === undefined || plansPart(plan, part.id)) return null
+  const own = planOfPart(doc, part.id)
+  const make = createItems(Object.values(doc.parts)).findLast((c) => c.partId === part.id)
+  return (
+    <div className={styles['designPart']}>
+      <LabelInfo as="span" label={m.about(m.picker.inDesign(part.name))} info={m.navTips.inDesign}>
+        {m.picker.inDesign(part.name)}
+      </LabelInfo>
+      {own !== undefined ? (
+        <Button size="sm" onClick={() => choose(own.id)}>
+          {m.picker.openPart}
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          icon={<Icon name="add" />}
+          onClick={() => void onCreate(part.id, make?.parts)}
+        >
+          {m.picker.createPart}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 function StaleNotices({
   plan,

@@ -5,7 +5,7 @@
 // Part field, New plan per part, plan names with their part), with axe on each state. The
 // viewport canvas is stubbed. Doc: docs/modes/split-parts.md#prerequisite-several-parts-per-project,
 // docs/conventions/ui.md#part-menu-split-parts-s0
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { uiSource } from '../../../../core/commands/testing'
@@ -270,6 +270,27 @@ describe('plans pick their part (split parts S0)', () => {
         'Plan 2 · Lid',
       ),
     )
+  })
+
+  it('DF1637: names the part Design shows when the plan is of another, one click from its plan', async () => {
+    const t = await renderParts({ mode: 'plan', plan: 'bracket' })
+    const picker = () => within(t.nav()).getByRole('combobox', { name: 'Plan' })
+    await within(t.nav()).findByRole('combobox', { name: 'Plan' })
+    expect(within(t.nav()).queryByText(/^In Design/)).toBeNull()
+    act(() => t.shell.ui.getState().setDesignPart(t.lid!))
+    expect(await within(t.nav()).findByText('In Design: Lid')).toBeVisible()
+    // the plan the user has open stays
+    expect(picker()).toHaveTextContent('Plan 1 · Bracket')
+    await expectNoAxeViolations()
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Plan it' }))
+    await waitFor(() => expect(picker()).toHaveTextContent('Plan 2 · Lid'))
+    expect(t.callsOf('plan.create').at(-1)).toMatchObject({ partId: t.lid })
+    expect(within(t.nav()).queryByText(/^In Design/)).toBeNull()
+    // back to Bracket: its plan is there, so the button opens it
+    act(() => t.shell.ui.getState().setDesignPart(t.s.partId))
+    await t.user.click(await within(t.nav()).findByRole('button', { name: 'Open its plan' }))
+    await waitFor(() => expect(picker()).toHaveTextContent('Plan 1 · Bracket'))
+    expect(Object.keys(t.s.d.doc.plans)).toHaveLength(2)
   })
 
   it('PF6: a shared stock plans its parts together or one alone', async () => {

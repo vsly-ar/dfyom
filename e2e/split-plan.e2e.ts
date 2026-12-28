@@ -1,5 +1,6 @@
 // The plans of a split part's pieces, in the real app (trial run of 2026-12-28). DF1640: a piece's
-// tabs stand off its joint; a cut through a tab is said in Plan too. Windows stay hidden (fixture).
+// tabs stand off its joint; a cut through a tab is said in Plan too. DF1637: with a piece open in
+// Design, the whole part's plan says so and goes to the piece's plan. Windows stay hidden (fixture).
 // DFYOM_SPLIT_SHOTS=<dir> writes the review captures.
 // Doc: docs/modes/split-parts.md#tabs-off-the-joints-df1640, #plan-export-and-run-per-piece
 import type { Page } from '@playwright/test'
@@ -98,4 +99,28 @@ test('a piece’s tabs keep off the joint; a cut through a tab is said in Plan @
   await inspector.getByRole('button', { name: 'About Tabs cut away' }).click()
   await expect(page.getByText(/Pocket 2 cuts into \d of 6 tabs/).last()).toBeVisible()
   await shoot(page, 'df1640-cut-away')
+})
+
+test('the plan says which part it is for and goes to the piece’s own @design @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  const { call, partId, machine } = await shelf(page)
+  await call('plan.create', { partId, machineLibraryItemId: machine })
+  await call('design.split.set', split(partId))
+  const nav = page.getByRole('navigation', { name: 'Navigator' })
+  await nav.getByRole('button', { name: /^Parts/ }).click()
+  await page
+    .getByRole('menu', { name: /^Parts/ })
+    .getByText('Shelf · 1')
+    .click()
+  await mode(page, 'Plan').click()
+  const picker = nav.getByRole('combobox', { name: 'Plan', exact: true })
+  await expect(picker).toHaveText(/Plan 1 · Shelf \(whole\)/)
+  await expect(nav.getByText('In Design: Shelf · 1')).toBeVisible()
+  await shoot(page, 'df1637-in-design')
+  await nav.getByRole('button', { name: 'Plan it' }).click()
+  await expect(picker).toHaveText(/Plan 2 · Shelf · 1/)
+  await expect(nav.getByText(/^In Design/)).toHaveCount(0)
 })
