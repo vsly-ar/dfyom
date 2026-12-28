@@ -23,6 +23,7 @@ import {
   type Option,
 } from '../../shared/result'
 import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
+import { setElsewhere } from '../commands/args'
 import { listedAs } from '../commands/json-schema'
 import type { ListedArgs } from '../commands/define'
 import type { PendingChange } from '../commands/apply'
@@ -2120,12 +2121,19 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       : `Change a ${lower} operation; dependent formulas follow.`,
     title: () => `Update ${lower}`,
     machine: false,
-    args: z.object({
-      ...OpArg,
-      name: NameArg.optional(),
-      ...(lean ? {} : { generalTolerance: ToleranceArg.optional() }),
-      ...optionalParams,
-    }),
+    // an operation as read has its tool
+    args: setElsewhere(
+      z.object({
+        ...OpArg,
+        name: NameArg.optional(),
+        ...(lean ? {} : { generalTolerance: ToleranceArg.optional() }),
+        ...optionalParams,
+      }),
+      {
+        tool: 'design.operation.tool.set',
+        toolLocked: 'design.operation.tool.lock or .unlock',
+      },
+    ),
     ...(spec.updateListed === undefined ? {} : { listedArgs: spec.updateListed }),
     ...(spec.unlisted === true ? { listed: false as const } : {}),
     result: z.object({ warnings: Warnings, placed: PlacedSchema.optional(), ...ROUND_RESULT }),

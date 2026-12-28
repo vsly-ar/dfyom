@@ -44,6 +44,20 @@ export function parseArgs<S extends z.ZodType>(
   return fail('input.malformed', `${where}: ${first.message}${more}`, { issues, where })
 }
 
+const SET_ELSEWHERE = new WeakMap<z.ZodType, Readonly<Record<string, string>>>()
+
+/**
+ * Args `keys` that a read of the same thing gives but this command does not take, each with the
+ * command that sets it: the refusal of the unknown argument names it (DF1591).
+ */
+export function setElsewhere<S extends z.ZodType>(
+  schema: S,
+  keys: Readonly<Record<string, string>>,
+): S {
+  SET_ELSEWHERE.set(schema, keys)
+  return schema
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -90,6 +104,14 @@ export function unknownKeyIssue(
   path: readonly (string | number)[],
 ): Issue {
   const key = String(path[path.length - 1])
+  const elsewhere = path.length === 1 ? SET_ELSEWHERE.get(schema) : undefined
+  if (elsewhere !== undefined && Object.hasOwn(elsewhere, key))
+    return {
+      path: [...path],
+      rule: 'unrecognized_keys',
+      message: `unknown argument "${key}"; ${elsewhere[key]!} sets it`,
+      params: { key, setBy: elsewhere[key]! },
+    }
   const valid = validKeys(schema, raw, path.slice(0, -1))
   const suggestion = closest(key, valid)
   return {

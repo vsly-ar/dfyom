@@ -1141,6 +1141,30 @@ describe('evaluate jobs and tool names (llm-api.md, DF41 F5, F8)', () => {
     )
   })
 
+  it('a script has the note that nothing cuts the part free once (DF1591)', () => {
+    const shaper = new ResultShaper(fakeSession(), { fullWarnings: true })
+    const note = warn('dfm.notCutFree', 'part')
+    const other = warn('dfm.minWallThickness', 'pocket1')
+    const edit = (warnings: unknown[], partId = 'P') =>
+      valueOf(
+        shaper.shape(
+          call('design.pocket.add', { operationId: 'pocket1', warnings }),
+          { partId },
+          SUMMARY,
+        ),
+      )['warnings']
+    expect(edit([note, other])).toEqual([note, other])
+    // the other warnings stay complete
+    expect(edit([note, other])).toEqual([other])
+    expect(edit([note], 'Q')).toEqual([note])
+    // cut free and not again: said again
+    expect(edit([other])).toEqual([other])
+    expect(edit([note])).toEqual([note])
+    // each script anew
+    shaper.startScript()
+    expect(edit([note])).toEqual([note])
+  })
+
   it('names specific tools by their snapshot, in the value and in applied', () => {
     const snapshots: Record<string, unknown> = {
       's-1': { id: 's-1', values: { name: 'Flat 3', diameter: q('3 mm', '3') } },

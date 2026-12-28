@@ -134,12 +134,14 @@ export function splitDetail(
 export class ResultShaper {
   private key: string | undefined
   private seen = new Map<string, Map<string, string>>()
+  /** Parts whose `dfm.notCutFree` note a script has had (DF1591). */
+  private readonly noted = new Set<string>()
   /** Running `design.part.evaluate` jobs → their part, to shape the outcome's warnings. */
   private evaluations = new Map<string, string>()
 
   /**
    * `fullWarnings`: DFM warnings stay complete lists, never changes (code-mode scripts, where they
-   * cost no tokens: llm-api.md#scripts).
+   * cost no tokens: llm-api.md#scripts), but for `notedOnce`.
    */
   constructor(
     private readonly session: ShaperSession,
@@ -151,12 +153,18 @@ export class ResultShaper {
     return this.session.unitSystem?.() === 'inch'
   }
 
+  /** Each script has the notes given once again (`notedOnce`). */
+  startScript(): void {
+    this.noted.clear()
+  }
+
   /** The call with its value shaped for an agent; errors pass unchanged. */
   shape(call: SessionCallResult, args: unknown, view: View): SessionCallResult {
     if (call.result.isErr()) return call
     if (this.session.boundKey !== this.key) {
       this.key = this.session.boundKey
       this.seen.clear()
+      this.noted.clear()
       this.evaluations.clear()
     }
     const outcome = call.result.unwrap()
@@ -178,13 +186,14 @@ export class ResultShaper {
     const partId = isObj(args) && typeof args['partId'] === 'string' ? args['partId'] : undefined
     if (call.name === 'design.warning.list' && partId !== undefined && isObj(value))
       this.remember(partId, value['warnings'])
-    else if (
-      this.opts.fullWarnings !== true &&
-      partId !== undefined &&
-      isObj(value) &&
-      this.carriesDfmWarnings(call.name)
-    )
-      value = { ...value, warnings: this.delta(partId, value['warnings']) }
+    else if (partId !== undefined && isObj(value) && this.carriesDfmWarnings(call.name))
+      value = {
+        ...value,
+        warnings:
+          this.opts.fullWarnings === true
+            ? this.notedOnce(partId, value['warnings'])
+            : this.delta(partId, value['warnings']),
+      }
     if (call.name === 'design.part.evaluate' && partId !== undefined && isObj(value))
       if (typeof value['jobId'] === 'string') this.evaluations.set(value['jobId'], partId)
     if ((call.name === 'job.wait' || call.name === 'job.get') && this.opts.fullWarnings !== true)
@@ -302,6 +311,19 @@ export class ResultShaper {
   private carriesDfmWarnings(name: string): boolean {
     const schema = this.session.resultSchema(name) as { shape?: Obj } | undefined
     return schema?.shape?.['warnings'] === Warnings
+  }
+
+  /**
+   * A script's complete warnings, but the note that nothing cuts the part free once per part
+   * until it is cut free: true of every part until its outline is added (DF1591).
+   */
+  private notedOnce(partId: string, warnings: unknown): unknown {
+    if (!Array.isArray(warnings)) return warnings
+    const isNote = (w: unknown) => isObj(w) && w['code'] === 'dfm.notCutFree'
+    if (!warnings.some(isNote)) this.noted.delete(partId)
+    else if (this.noted.has(partId)) return warnings.filter((w) => !isNote(w))
+    else this.noted.add(partId)
+    return warnings
   }
 
   private remember(partId: string, warnings: unknown): void {

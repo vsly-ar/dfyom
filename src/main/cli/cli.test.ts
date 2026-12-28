@@ -85,8 +85,13 @@ describe('dfyom CLI', () => {
     })
   })
 
-  it('api prints the code-mode index.d.ts; api <name> one function (llm-api.md#the-generated-api)', async () => {
-    const index = await cli(['api'])
+  it('api lists the functions, api <name> gives one, api all the index.d.ts (DF1591; llm-api.md#the-generated-api)', async () => {
+    const list = await cli(['api'])
+    expect(list.code, list.stderr).toBe(0)
+    expect(list.stdout).toMatch(/^One function with its types: dfyom api <name>\. All of them/)
+    expect(list.stdout).toMatch(/^design\.pocket\.add +\S/m)
+    expect(list.stdout.length).toBeLessThan(60_000)
+    const index = await cli(['api', 'all'])
     expect(index.code, index.stderr).toBe(0)
     expect(index.stdout).toContain('declare const dfyom: {')
     const one = await cli(['api', 'design.pocket.add'])
@@ -94,6 +99,27 @@ describe('dfyom CLI', () => {
     const unknown = await cli(['api', 'nope.x'])
     expect(unknown.code).toBe(2)
     expect(unknown.stderr).toBe('command.unknown: nope.x is no function; see dfyom tools\n')
+  })
+
+  it('--new takes the units of the project (DF1591)', async () => {
+    // a bare number is in the project's units: 2 in does not go into a 1 in board, 2 mm does
+    const script = `const { partId } = await dfyom.design.part.add({ name: 'Lid', stock: {
+  name: 'Ply', shape: 'block', length: '8 in', width: '5 in', thickness: '1 in',
+  material: { name: 'Birch', class: 'sheetGood' } } })
+const shape = { kind: 'rectangle', center: ['4 in', '2.5 in'], length: '2 in', width: '2 in' }
+return dfyom.design.pocket.add({ partId, shape, depth: '2' }).then(() => 'fits', (e) => e.code)`
+    const run = async (...units: string[]) => {
+      const r = await cli(['exec', '-', '--new', 'Lid', ...units], script)
+      expect(r.code, r.stderr).toBe(0)
+      return (JSON.parse(r.stdout) as { value: unknown }).value
+    }
+    expect(await run()).toBe('fits')
+    expect(await run('--units', 'inch')).not.toBe('fits')
+    const other = await cli(['exec', '-', '--new', 'Lid', '--units', 'cm'], script)
+    expect(other.code).toBe(2)
+    expect(other.stderr).toContain('--units is mm or inch, not cm')
+    const alone = await cli(['exec', '-', '--units', 'inch'], script)
+    expect(alone.stderr).toContain('--units goes with --new')
   })
 
   it('--version prints the version alone (DU11)', async () => {
