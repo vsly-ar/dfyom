@@ -2782,6 +2782,8 @@ export const runMessages = {
     refusals: (n: number) => (n === 1 ? '1 line cannot run' : `${n} lines cannot run`),
     /** DF228: the refusals' (i). */
     refusalsFixHint: 'Change these lines in the CAM post, then open the file again.',
+    /** DF1573: a DFYOM file whose surface depth cannot be read. */
+    exportAgainHint: 'Export the program from its project again, then open the new file.',
     issue: (line: number, message: string) => `Line ${line}: ${message}`,
     more: (n: number) => `and ${n} more`,
     runOf: (name: string) => `File ${name}`,

@@ -716,4 +716,4 @@ export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
 
 /** A tool change's surface without its level ("Facing 1 floor, 0.50 below …" → "Facing 1 floor"). */
 export const surfaceName = (surface: string): string =>
-  surface.replace(/, [\d.]+ below the stock top$/, '')
+  surface.replace(/, [\d.]+ below the (?:stock top|plane)$/, '')

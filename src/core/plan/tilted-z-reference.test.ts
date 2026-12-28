@@ -160,7 +160,14 @@ describe('Z references beside user planes (DF1562)', () => {
         findings: [{ severity: 'error', rule: 'notLevel' }],
       })
       expect(ref().onPlane).toBeUndefined()
+      // DF1573: which surface, and that it is not level
+      if ('at' in zRef) continue
+      const label =
+        zRef.surface === 'stock.top' ? 'Top face' : expect.stringMatching(/^Pocket \d floor$/)
+      expect(ref().unusable, JSON.stringify(zRef)).toEqual({ label, rule: 'notLevel' })
     }
+    await choose(null)
+    expect(ref().unusable).toBeUndefined()
   })
 
   it('a sloped floor parallel to the plane is no Z0 either', async () => {

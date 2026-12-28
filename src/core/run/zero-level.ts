@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { ZeroAnyway, ZeroOther } from './host/protocol'
-import { toolChangeOnLine, zeroLevelAt, type SenderProgram } from './grbl/sender'
+import { isTiltLine, toolChangeOnLine, zeroLevelAt, type SenderProgram } from './grbl/sender'
 import { markerOf } from './recovery'
 import { SpindleMachineSchema, type SpindleMachine } from './spindle-tool'
 
@@ -197,7 +197,7 @@ export function startZero(
 /** The surface at `level` the tool change on `line` asks for. */
 export function neededZero(lines: readonly string[], line: number, level: number): NeededZero {
   const named = toolChangeOnLine(lines, line)?.surface
-  const plane = lines.slice(0, line).some((l) => l.startsWith('(Tilt: '))
+  const plane = lines.slice(0, line).some(isTiltLine)
   return { level, surface: named ?? (level === 0 && plane ? 'the plane' : below(level)) }
 }
 

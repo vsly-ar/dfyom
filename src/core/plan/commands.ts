@@ -3577,6 +3577,13 @@ const ZRefRunSchema = z.object({
     .object({ below: z.number().optional() })
     .optional()
     .describe('DF1562: Z0 on the tilted setup’s plane, mm below the highest point left'),
+  // DF1573, output only: the chosen surface and why it cannot be used
+  unusable: z
+    .object({
+      label: z.string(),
+      rule: z.enum(['notLevel', 'missing', 'notFlat', 'notYetCut', 'cutAway']),
+    })
+    .optional(),
   place: z
     .object({
       at: ZRefPoint.optional(),
@@ -4040,6 +4047,7 @@ export const warningList = defineQuery({
                   manual: r.zRef.manual,
                 },
           ...(r.onPlane === undefined ? {} : { onPlane: { ...r.onPlane } }),
+          ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
           ...placeDTO(places.get(r.setupId)?.get(r.planOperationId)),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({

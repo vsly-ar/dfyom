@@ -119,6 +119,13 @@ function FileCard({ file, idle }: { file: RunFileView; idle: boolean }): React.J
   )
 }
 
+/** What puts the refused lines right: a surface depth that cannot be read is no work of a CAM post. */
+const fixHint = (refusals: readonly FileIssue[]): string => {
+  const depth = refusals.filter((r) => r.rule === 'zeroLevel').length
+  if (depth === 0) return m.refusalsFixHint
+  return depth === refusals.length ? m.exportAgainHint : `${m.exportAgainHint} ${m.refusalsFixHint}`
+}
+
 /** Lines, units, tool changes, extent, warnings and refusals of a prepared file. */
 export function FileFacts({
   prepared,
@@ -169,7 +176,7 @@ export function FileFacts({
           <div>
             <LabelInfo
               label={runMessages.about(m.refusals(prepared.refusalCount))}
-              info={runTip('file', m.refusalsFixHint)}
+              info={runTip('file', fixHint(prepared.refusals))}
               className={styles['why']}
             >
               {m.refusals(prepared.refusalCount)}

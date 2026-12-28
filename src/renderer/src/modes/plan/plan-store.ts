@@ -5,6 +5,7 @@
 // is a command over the bridge. One store per bridge.
 // Doc: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.1.md#commands-and-queries-v01,
 // docs/modes/deviation.md#implementation-u4
+import type { ZRefUnusable } from '../../../../core/plan/z-reference'
 import { useEffect } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -78,6 +79,8 @@ export interface ZRefRunView {
     | null
   /** DF1562: Z0 is on the tilted setup's plane, `below` the stock's highest point (mm). */
   readonly onPlane?: { readonly below?: number }
+  /** DF1573: the chosen surface, when it cannot be used. */
+  readonly unusable?: ZRefUnusable
   /** DF978: where the run touches off on the stock top. */
   readonly place?: TouchOffPlace
   readonly candidates: readonly ZRefCandidateView[]

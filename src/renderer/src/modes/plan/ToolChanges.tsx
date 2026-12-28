@@ -276,7 +276,14 @@ export function ZRefButton({
   const call = usePlanCommand()
   const [picking, setPicking] = useState(false)
   const z = run.zRef
-  const value = z !== null ? zValue(z, units) : run.onPlane === undefined ? m.zNone : m.zOnPlane
+  const value =
+    z !== null
+      ? zValue(z, units)
+      : run.unusable !== undefined
+        ? m.zUnusable(run.unusable.label, run.unusable.rule)
+        : run.onPlane === undefined
+          ? m.zNone
+          : m.zOnPlane
   const chosen = z?.chosen === true
   // DF670: the surfaces to pick and confirm when none qualifies
   const pickable = run.pickable ?? []

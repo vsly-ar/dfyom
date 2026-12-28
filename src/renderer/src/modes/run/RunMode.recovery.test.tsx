@@ -282,6 +282,23 @@ describe('an external gCode file without a project (DF93)', () => {
     await expectNoAxeViolations(t.container)
   })
 
+  it('DF1573: a surface depth that cannot be read asks for a new export, not for the CAM post', async () => {
+    const t = await renderNoProject()
+    const cut = '(Z0 for tool 1: A floor with a name that took the whole line, 3.00 bel)'
+    const file = (...lines: string[]) =>
+      ['G21 G90', ...lines, '(DFYOM TOOL CHANGE 1: Flat 6)', 'M0', 'G0 X1', ''].join('\n')
+    t.bridge.setRunFile('/cam/a.nc', file(cut))
+    act(() => t.bridge.emitShowRunFile('/cam/a.nc'))
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    await inspector.findByText('1 line cannot run')
+    await t.user.click(inspector.getByRole('button', { name: 'About 1 line cannot run' }))
+    expect(
+      (await screen.findAllByText(/^Export the program from its project again/)).length,
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText(/CAM post/)).toBeNull()
+  })
+
   it('an air pass of a file: its stock top, the start, and Start the cut after it (AP2)', async () => {
     const t = await renderNoProject()
     t.machine.fileLines = prepareGcodeFile(FUSION).lines

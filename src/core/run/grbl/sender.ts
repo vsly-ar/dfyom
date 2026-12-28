@@ -260,6 +260,21 @@ function programPerUnit(lines: readonly string[], i: number): number {
   return 1
 }
 
+/** The header line of a program for a tilted setup (GrblPost). */
+export const isTiltLine = (line: string): boolean => line.startsWith('(Tilt: ')
+
+/**
+ * The surface as Run says it. A tilted setup's floors lie at their depth below its plane (DF1573);
+ * the program's line keeps its one wording, which every version reads the depth from.
+ */
+function zeroWords(zero: ZeroLine, lines: readonly string[], i: number): string {
+  const { surface, below } = zero
+  const stock = 'the stock top'
+  if (below === undefined || !surface.endsWith(` below ${stock}`)) return surface
+  const tilted = lines.slice(0, i).some(isTiltLine)
+  return tilted ? `${surface.slice(0, -stock.length)}the plane` : surface
+}
+
 /** The tool change at the marker line `i`, with the Z reference lines before it (DF69). */
 function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): ToolChangeInfo {
   let zero: ZeroLine | undefined
@@ -280,7 +295,7 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
     if (onMarker === undefined) stickout = parseStickoutLine(line) ?? stickout
     lift = LIFT_LINE.exec(line.trim())?.[1] ?? lift
   }
-  const surface = zero?.surface
+  const surface = zero === undefined ? undefined : zeroWords(zero, lines, i)
   const k =
     surface === undefined && spot === undefined && lift === undefined ? 1 : programPerUnit(lines, i)
   // DF169: a spot without a surface: the stock top, the tool changed away from it (G53 X Y)

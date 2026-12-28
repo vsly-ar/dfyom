@@ -294,6 +294,20 @@ describe('Tool changes (DF66)', () => {
     await waitFor(() => expect(t.plan().setups[1]!.operations[1]!.zRef).toBeUndefined())
   })
 
+  it('DF1573: a chosen surface that cannot be used is named with its reason', async () => {
+    const t = await renderTop(undefined, {
+      zRefs: true,
+      plan: async (s, planId) => {
+        const planOperationId = s.plan(planId).setups[1]!.operations[1]!.id
+        await s.run('plan.operation.update', {
+          ...{ planId, planOperationId },
+          zRef: { surface: 'stock.top' },
+        })
+      },
+    })
+    await waitFor(() => expect(t.runs()[1]).toHaveTextContent('Z fromTop face · cut away'))
+  })
+
   it('DF979: a pass’s own tool is a run with its change; it follows its operation', async () => {
     const t = await renderTop(undefined, {
       zRefs: true,

@@ -132,6 +132,12 @@ export interface ZRef extends ZRefCandidate {
   readonly manual: boolean
 }
 
+/** Why a chosen surface is no Z reference of the run (DF1573): its name and the finding's rule. */
+export interface ZRefUnusable {
+  readonly label: string
+  readonly rule: 'notLevel' | 'missing' | 'notFlat' | 'notYetCut' | 'cutAway'
+}
+
 export interface ToolRunZRef {
   readonly setupId: string
   /** The run's first plan operation (where a choice is stored). */
@@ -147,6 +153,8 @@ export interface ToolRunZRef {
    * highest point the stock has left (mm; absent: not known).
    */
   readonly onPlane?: { readonly below?: number } | undefined
+  /** DF1573: the chosen surface cannot be used (its finding says why); then there is no `zRef`. */
+  readonly unusable?: ZRefUnusable | undefined
   /** Every eligible surface, the up face first, then in machining order. */
   readonly candidates: readonly ZRefCandidate[]
   readonly findings: readonly PlanWarning[]
@@ -904,6 +912,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   const confirmed =
     confirmedId === undefined ? undefined : r.surfaces.find((s) => s.id === confirmedId)
   let manualArea: Region | undefined
+  let unusable: ZRefUnusable | undefined
   if (confirmed !== undefined) {
     const c = candidates.find((x) => x.surface === confirmed.id)
     const at: Vec2 = stored?.at ?? c?.at ?? suggestedSpot(port, confirmed.patch, r.grid, frame)
@@ -938,6 +947,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     else {
       zRef = undefined
       const why = unavailable(r, stored.surface)
+      unusable = { label: why.label, rule: why.rule }
       // DF135: the surface was there when the plan was cut but cut operations removed it
       // (`plan.zRefGone`, docs/modes/cut-state.md#setups-and-work-zero)
       const gone = why.rule === 'cutAway' && r.afterCut
@@ -1066,6 +1076,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     run: r.run,
     toolNumber: r.toolNumber,
     zRef,
+    ...(unusable === undefined ? {} : { unusable }),
     ...(onPlane === undefined ? {} : { onPlane }),
     candidates,
     findings,
@@ -1126,18 +1137,24 @@ const planeName = (r: RunInput, id = r.planeId): string =>
  * Why a stored surface is not eligible for the run: `notLevel` (DF1562), `missing`, `notFlat`,
  * `notYetCut`, `cutAway`.
  */
-function unavailable(r: RunInput, surface: string): { rule: string; message: string } {
+function unavailable(
+  r: RunInput,
+  surface: string,
+): { rule: ZRefUnusable['rule']; label: string; message: string } {
   const stockFace = Object.entries(STOCK_FACE).find(([, id]) => id === surface)
   if (stockFace !== undefined) {
+    const label = `${capital(DIRECTION_LABEL[stockFace[0] as Direction])} face`
     if (r.planeId !== undefined)
       return {
         rule: 'notLevel',
+        label,
         message: `the ${DIRECTION_LABEL[stockFace[0] as Direction]} face is not level in this setup, which is tilted to the plane ${planeName(r)}: Z0 would be off by its slope`,
       }
     if (stockFace[0] !== r.direction)
-      return { rule: 'notFlat', message: `${surface} does not face up in this setup` }
+      return { rule: 'notFlat', label, message: `${surface} does not face up in this setup` }
     return {
       rule: 'cutAway',
+      label,
       message: `${surface} is cut away before this tool starts (no flat patch left for a touch-off spot)`,
     }
   }
@@ -1146,17 +1163,22 @@ function unavailable(r: RunInput, surface: string): { rule: string; message: str
   if (owner !== undefined && isAsCutId(owner)) {
     const label = surfaceLabel(r.plan, { owner, direction: r.direction })
     return r.asCutFloors.has(owner)
-      ? { rule: 'cutAway', message: `${label} is cut away before this tool starts` }
-      : { rule: 'missing', message: `${label} is not there, or its height is not known` }
+      ? { rule: 'cutAway', label, message: `${label} is cut away before this tool starts` }
+      : { rule: 'missing', label, message: `${label} is not there, or its height is not known` }
   }
   const g = owner === undefined ? undefined : r.byId.get(owner)
   if (owner === undefined || g === undefined)
-    return { rule: 'missing', message: `the Z reference surface ${surface} no longer exists` }
+    return {
+      rule: 'missing',
+      label: surface,
+      message: `the Z reference surface ${surface} no longer exists`,
+    }
   const label = `${planOperationLabel(r.plan.dto.design.part, [owner])} floor`
   // DF1562: a floor is level only in the setup of its own plane
   if (g.plane?.id !== r.planeId)
     return {
       rule: 'notLevel',
+      label,
       message: `${label} is not level in this setup${
         g.plane === undefined
           ? `, which is tilted to the plane ${planeName(r)}`
@@ -1168,16 +1190,23 @@ function unavailable(r: RunInput, surface: string): { rule: string; message: str
     ((g.kind === 'facing' || g.kind === 'pocket') && g.slope === undefined) ||
     (g.kind === 'profile' && g.depth !== undefined)
   if (!kindOk || (g.direction ?? '+z') !== r.direction)
-    return { rule: 'notFlat', message: `${label} is not a flat surface facing up in this setup` }
+    return {
+      rule: 'notFlat',
+      label,
+      message: `${label} is not a flat surface facing up in this setup`,
+    }
   const cut = r.cutBy.get(owner)
   if (cut === undefined)
     return {
       rule: 'notYetCut',
+      label,
       message: `${label} is cut after this tool starts: it does not exist yet`,
     }
-  if (!cut.flat) return { rule: 'notFlat', message: `${label} is not cut flat (no flat end mill)` }
+  if (!cut.flat)
+    return { rule: 'notFlat', label, message: `${label} is not cut flat (no flat end mill)` }
   return {
     rule: 'cutAway',
+    label,
     message: `${label} is cut away before this tool starts (no flat patch left for a touch-off spot)`,
   }
 }

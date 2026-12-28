@@ -490,6 +490,11 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
       level: 0,
       surface: 'the plane',
     })
+    // DF1573: a floor of a tilted setup lies below its plane
+    expect(on('(Tilt: Bevel, 15 deg about the front edge)', floor, marker)).toEqual({
+      level: FLOOR,
+      surface: 'Pocket 1 floor, 3.00 below the plane',
+    })
     const same = on(floor, marker)
     expect(same).toEqual({ level: FLOOR, surface: FLOOR_NAME })
     // the same surface, a higher one (nothing gets deeper), a lower one

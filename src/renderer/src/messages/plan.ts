@@ -1,5 +1,6 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
+import type { ZRefUnusable } from '../../../core/plan/z-reference'
 import { areaText, edgeBreakUncut, shareText } from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
@@ -1044,6 +1045,11 @@ export const planMessages = {
     /** "Facing 1 floor · −0.5 mm" */
     zValue: (label: string, level: string) => `${label} · ${level}`,
     zNone: 'No flat surface',
+    /** DF1573: a chosen surface that cannot be used: "Top face · not level". */
+    zUnusable: (label: string, rule: ZRefUnusable['rule']) =>
+      rule === 'missing'
+        ? 'Chosen surface missing'
+        : `${label} · ${{ notLevel: 'not level', notFlat: 'not flat', notYetCut: 'not cut yet', cutAway: 'cut away' }[rule]}`,
     /** DF1562: a tilted setup without a level surface. */
     zOnPlane: 'The plane',
     zButton: (tool: string, value: string, chosen: boolean) =>
