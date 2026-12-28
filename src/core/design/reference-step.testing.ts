@@ -15,7 +15,7 @@ import { assetPathOf, type AssetFormat, type AssetRef } from '../project/assets'
 import type { Services } from '../commands/context'
 import type { ProjectSession } from '../project/storage'
 import { designSetup, type DesignSetup } from './design.fixture'
-import { testKernel } from './reference-compare.testing'
+import { evaluationsOf, modelMatchOf, testKernel } from './reference-compare.testing'
 
 export const region2d = nodeRegion2d()
 
@@ -36,6 +36,8 @@ export async function stepSetup(
     extra?: Record<string, Uint8Array>
     units?: 'mm' | 'inch'
     services?: Partial<Services>
+    /** With evaluations and the match with the model, as in the app. */
+    match?: true
   } = {},
 ): Promise<StepSetup> {
   const sources: Record<string, Uint8Array> = { ...opts.extra }
@@ -65,10 +67,21 @@ export async function stepSetup(
     region2d: () => Ok(region2d),
     solids: async () => Ok(await testKernel()),
   })
-  const s = await designSetup({
+  const s: DesignSetup = await designSetup({
     ...(opts.stock === undefined ? {} : { stock: opts.stock }),
     ...(opts.units === undefined ? {} : { units: opts.units }),
-    services: { project: session, workers, region2d, ...opts.services },
+    services: {
+      project: session,
+      workers,
+      region2d,
+      ...(opts.match === true
+        ? {
+            evaluations: evaluationsOf(await testKernel(), () => s),
+            modelMatch: modelMatchOf(workers),
+          }
+        : {}),
+      ...opts.services,
+    },
   })
   return Object.assign(s, { work })
 }

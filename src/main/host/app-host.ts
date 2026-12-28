@@ -70,6 +70,7 @@ import {
   stockInProcessTask,
   planMetricsTask,
   planOvercutTask,
+  referenceCompare,
   type CompareViewOutput,
   type SectionOutput,
   type StlMesh,
@@ -88,6 +89,7 @@ import {
   planMetricsWait,
   type PlanMetrics,
 } from '../../core/plan/metrics'
+import { createModelMatchService } from '../../core/design/model-match'
 import { createOvercutService } from '../../core/plan/overcut-service'
 import { ghostMatrix } from '../../core/design/reference'
 import type { ReferenceDTO } from '../../core/design/reference.dto'
@@ -704,6 +706,9 @@ class Host implements AppHost {
       ),
       overcut: createOvercutService((input, signal) =>
         this.o.workers.run(planOvercutTask, input, { signal, progress: () => undefined }),
+      ),
+      modelMatch: createModelMatchService((input, signal) =>
+        this.o.workers.run(referenceCompare, input, { signal, progress: () => undefined }),
       ),
       library: this.library,
       ...(this.o.experimental === undefined ? {} : { experimental: this.o.experimental }),

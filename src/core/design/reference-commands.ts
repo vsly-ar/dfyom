@@ -8,11 +8,19 @@
  * redo restores it without touching the file again. A reference never changes the part.
  */
 import { isBar } from '../geometry/stock-shape'
-import { stockGeometry } from '../library/stock'
+import { Stock, stockGeometry } from '../library/stock'
 import type { StockValuesDTO } from '../library/stock.dto'
 import type { Draft } from 'immer'
 import { z } from 'zod'
-import { collect, Err, fail, None, Ok, type AppResult } from '../../shared/result'
+import {
+  collect,
+  Err,
+  fail,
+  None,
+  Ok,
+  type AppResult,
+  type AsyncAppResult,
+} from '../../shared/result'
 import {
   defineAsyncQuery,
   defineCommand,
@@ -126,13 +134,13 @@ import {
   isCornerFillet,
   operationDirections,
   type CompareRaw,
-  type WasteLoops,
 } from './reference-compare'
+import { wasteLoops } from './waste-loops'
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource, ReferenceReadOptions } from './import-source.dto'
-import { lengthText, recogniseOperations } from './reference-operations'
+import { lengthText, recogniseOperations, type RecognisedOperation } from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
 import {
@@ -153,13 +161,9 @@ import {
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import { DIRECTIONS, faceFrame, STOCK_FACE, toPartFrame, type Direction } from '../geometry/face'
-import type { Region } from '../geometry/2d/model'
-import type { Region2dPort } from '../geometry/2d/port'
-import type { OperationGeometry, Vec3 } from '../geometry/model'
-import { profileOutlines, shapeOutline } from '../geometry/outline'
+import { DIRECTIONS, STOCK_FACE, type Direction } from '../geometry/face'
+import type { Vec3 } from '../geometry/model'
 import { PLANE_HINGES } from '../geometry/plane'
-import { flattenRegion } from '../geometry/prism'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { QuantityArg } from '../quantity/reply'
 
@@ -1852,6 +1856,73 @@ async function recognise(
   )
 }
 
+/** A row's place, whatever depth the stock gives it: its face, its role and where it lies. */
+const rowPlace = (o: RecognisedOperation): string =>
+  JSON.stringify([
+    o.role,
+    o.face,
+    o.shape?.bounds.map((p) => p.map((v) => Math.round(v * 10))) ?? [
+      o.suggest.args['center'],
+      o.suggest.also?.map((a) => a['center']),
+      o.suggest.clones?.rows,
+    ],
+  ])
+
+/**
+ * DF1610: what a model higher than its stock loses: `rows` are the ones for the stock as it is, the
+ * same model read in a stock that holds it has the others too. Only seen from the top or the
+ * bottom; X and Y cut no row away. Undefined when the model lies between the stock's faces.
+ */
+async function rowsOutside(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  ref: ReferenceDTO,
+  placement: Placement,
+  l: LoadedPart,
+  args: Parameters<typeof recognise>[5],
+  rows: readonly RecognisedOperation[],
+  where: string,
+): AsyncAppResult<{ leftOut: RecognisedOperation[]; removedVolume: number } | undefined> {
+  const { min, max } = placedBox(ref.asset.bounds, placement)
+  const thickness = l.stock.thickness.canonical
+  const above = Math.max(0, max.z)
+  const below = Math.max(0, -thickness - min.z)
+  if (above + below <= 1e-3 || isBar(stockGeometry(l.stock)) || !/^[+-]z$/.test(view.direction))
+    return Ok(undefined)
+  const higher = thickness + above + below
+  const made = Quantity.parse(`${r3(higher)} mm`, fieldContext('length', 'mm')).andThen((t) =>
+    Stock.create({ ...l.stock, thickness: t }),
+  )
+  if (made.isErr()) return made
+  const whole: LoadedPart = { ...l, stock: made.unwrap() }
+  const lowered: Placement = {
+    ...placement,
+    position: { ...placement.position, z: placement.position.z - above },
+  }
+  const all = await recognise(
+    ctx,
+    referenceView(
+      ref,
+      lowered,
+      stockSize(whole),
+      view.direction,
+      undefined,
+      partFaceShift(whole, view.direction),
+    ),
+    ref,
+    lowered,
+    whole,
+    args,
+    where,
+  )
+  if (all.isErr()) return all
+  const had = new Set(rows.map(rowPlace))
+  return Ok({
+    leftOut: all.unwrap().operations.filter((o) => !had.has(rowPlace(o))),
+    removedVolume: all.unwrap().coverage.removedVolume,
+  })
+}
+
 /** The loops a `loops` arg keeps. */
 export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' | 'holes' = 'all') {
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
@@ -1988,6 +2059,15 @@ const referenceFind = defineAsyncQuery({
         'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $plane = the planeId of suggest.plane (design.plane.set, once per equal plane), $op:n = row n’s operation id',
       ),
     findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
+    outside: z
+      .object({
+        by: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+        leftOut: z.array(
+          RecognisedSchema.pick({ role: true, face: true, depth: true }).describe('No row cuts it'),
+        ),
+      })
+      .optional()
+      .describe('The model sticks out of the stock, mm: size the stock or move the model'),
     coverage: z
       .object({
         removedVolume: z.number(),
@@ -2072,13 +2152,37 @@ const referenceFind = defineAsyncQuery({
       const r = await recognise(ctx, view, ref, p.unwrap(), l, args, where)
       if (r.isErr()) return r
       const { operations, findings, coverage } = r.unwrap()
+      const over = exceedsStock(ref.id, placedBox(ref.asset.bounds, p.unwrap()), stockSize(l))
+      const more = await rowsOutside(ctx, view, ref, p.unwrap(), l, args, operations, where)
+      if (more.isErr()) return more
+      const outside = more.unwrap()
       return Ok({
         kind: 'operations' as const,
         ...head,
         opposite: view.opposite,
         operations: [...operations] as z.output<typeof RecognisedSchema>[],
         findings: [...findings] as z.output<typeof FindingSchema>[],
-        coverage,
+        // of the whole model: what lies outside the stock is not covered either
+        coverage:
+          outside === undefined || outside.removedVolume <= coverage.removedVolume
+            ? coverage
+            : { ...coverage, removedVolume: outside.removedVolume },
+        ...(over === undefined
+          ? {}
+          : {
+              outside: {
+                by: {
+                  x: r3(Number(over.params['x'])),
+                  y: r3(Number(over.params['y'])),
+                  z: r3(Number(over.params['z'])),
+                },
+                leftOut: (outside?.leftOut ?? []).map((o) => ({
+                  role: o.role,
+                  face: o.face,
+                  ...(o.depth === undefined ? {} : { depth: o.depth }),
+                })),
+              },
+            }),
       })
     }
     if (args.kind === 'holes') {
@@ -2592,58 +2696,6 @@ async function compareSimulation(
     source: 'simulation' as const,
     planId,
   })
-}
-
-/** Between a profile's wall and where its slot's waste starts in a compare (mm). */
-const WALL_CLEAR = 1e-3
-
-/**
- * The outlines the through profiles of the top and bottom faces cut (DF90, DF1384), with the far
- * side of their slots, in the part frame's XY. With or without tabs: a part cut free tells the
- * frame of its neighbour from it too (each tabbed part used to be waste to the others). A profile
- * whose slot cannot be offset is left out: what it frees is then compared, not hidden.
- */
-function wasteLoops(
-  ops: readonly OperationGeometry[],
-  stock: StockSize,
-  region2d: Region2dPort | undefined,
-): WasteLoops {
-  const loops: WasteLoops['loops'][number][] = []
-  for (const op of ops) {
-    if (op.kind !== 'profile' || op.side === 'on' || op.roughing === true) continue
-    if (op.skin === undefined && op.depth !== undefined) continue
-    const direction = op.direction ?? '+z'
-    if ((direction !== '+z' && direction !== '-z') || op.plane !== undefined) continue
-    const outside = op.side === 'outside'
-    const frame = faceFrame(direction, stock)
-    // seen from below the loop runs the other way round
-    const place = (r: Region): [number, number][][] =>
-      flattenRegion(r, outside ? 'grow' : 'shrink').map(({ points }) => {
-        const q = points.map((p) => {
-          const [x, y] = toPartFrame(frame, [p[0], p[1], 0])
-          return [x, y] as [number, number]
-        })
-        return direction === '-z' ? q.reverse() : q
-      })
-    const zs = [op.onZ ?? 0, -stock.thickness].map((w) => toPartFrame(frame, [0, 0, w])[2])
-    for (const view of profileOutlines(op)) {
-      const outline = shapeOutline(view.shape)
-      const outer = outline.kind === 'region' ? outline.region.pieces[0]?.outer : undefined
-      if (outer === undefined) continue
-      const wall: Region = { pieces: [{ outer, holes: [] }] }
-      // a hair off the wall: a hole that opens on it keeps its mouth on the part's own surface
-      const near = region2d?.offset(wall, outside ? -WALL_CLEAR : WALL_CLEAR)
-      const far = region2d?.offset(wall, outside ? -op.slotWidth : op.slotWidth)
-      if (near === undefined || near.isErr() || far === undefined || far.isErr()) continue
-      loops.push({
-        wall: place(near.unwrap()),
-        far: place(far.unwrap()),
-        outside,
-        slot: [Math.min(...zs), Math.max(...zs)],
-      })
-    }
-  }
-  return { loops }
 }
 
 /** What a compare did not look at, for its reader (DF1384); undefined when nothing. */

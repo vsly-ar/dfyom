@@ -126,6 +126,7 @@ import {
   partEvaluate,
   warningsWithEvaluation,
 } from './evaluation'
+import { currentModelMatch, designModelFindings } from './model-match'
 import { misplacedWarnings } from './clones/misplaced'
 import { partsOnWorkpiece } from './shared-stock'
 import { DfmWarningSchema, libraryTools, partWarnings } from './warnings'
@@ -3499,6 +3500,14 @@ const warningList = defineQuery({
         ),
       )
       .describe('In design order; geometry ones only when done'),
+    dismissed: z
+      .array(DfmWarningSchema)
+      .optional()
+      .describe('Differences from the model that a plan of the part has dismissed'),
+    modelMatch: z
+      .literal('pending')
+      .optional()
+      .describe('Not compared with the reference model yet: design.part.evaluate does'),
     construction: ConstructionSchema,
     evaluation: EvaluationStatusSchema,
     error: EvaluationErrorSchema.optional(),
@@ -3530,8 +3539,13 @@ const warningList = defineQuery({
     )
       .map((warnings) => {
         const r = warningsWithEvaluation(doc, args.partId, warnings, state)
+        // only what is known: `design.part.evaluate` measures
+        const match = currentModelMatch(doc, args.partId, ctx.services, false)
+        const models = designModelFindings(doc, args.partId, match)
         return {
           ...r,
+          ...(models.dismissed.length === 0 ? {} : { dismissed: models.dismissed }),
+          ...(match.state === 'pending' ? { modelMatch: 'pending' as const } : {}),
           warnings: [
             ...r.warnings.map((w) =>
               TOOL_RULES.has(w.code) && again.has(w.operation)
@@ -3540,6 +3554,7 @@ const warningList = defineQuery({
             ),
             // split findings (split parts 4a) after the part's own
             ...(dto.split === undefined ? [] : splitWarnings(doc, loaded.unwrap(), ctx.services)),
+            ...models.active,
           ],
         }
       })

@@ -12,7 +12,7 @@
 // sentence visible (`StockChangedCheck`); the setup change too.
 // Hardening DF622: the findings are read again after a toolpath job too (the toolpath checks).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
-import { overcutPending, OVERCUT_REREAD_MS } from '../plan/plan-store'
+import { comparePending, OVERCUT_REREAD_MS } from '../plan/plan-store'
 import { useEffect, useState } from 'react'
 import type { ZRefRunView } from '../plan/plan-store'
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -138,7 +138,7 @@ export function usePlanCheck(
       const v = r.ok
         ? (r.value as { warnings: PlanWarning[]; zRefs?: ZRefRunView[] })
         : { warnings: [] }
-      if (overcutPending(v.warnings))
+      if (comparePending(v.warnings))
         timer = setTimeout(() => setAgain((n) => n + 1), OVERCUT_REREAD_MS)
       setRead({ key, warnings: v.warnings, zRefs: v.zRefs ?? [] })
     })

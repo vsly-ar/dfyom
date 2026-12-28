@@ -146,6 +146,23 @@ export const edgeBreakUncut = (
           EDGE_STALE[reason] ??
           'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
 
+/**
+ * How a part differs from its model, in Design and in Plan.
+ * Doc: docs/modes/reference-model.md#match-with-the-model
+ */
+export function modelDiffersText(
+  p: Readonly<Record<string, unknown>>,
+  L: (mm: unknown) => string,
+): string {
+  const [missing, extra] = [num(p['missing']), num(p['extra'])]
+  const places = missing + extra
+  const what = [
+    ...(extra > 0 ? [`material is left at ${extra}`] : []),
+    ...(missing > 0 ? [`too much is cut away at ${missing}`] : []),
+  ].join(', ')
+  return `The part differs from ${String(p['reference'])} in ${places} ${places === 1 ? 'place' : 'places'}, by up to ${L(p['by'])}: ${what}. Compare in the Reference panel of Design shows ${places === 1 ? 'it' : 'them'}. Dismiss this if you want the difference.`
+}
+
 type Render = (
   p: DfmWarning['params'],
   L: (mm: unknown) => string,
@@ -191,6 +208,8 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     const by = ids.length > 0 ? list(ids.map((id) => name.item(id))) : 'a later operation'
     return `It starts from or refers to ${surface}, which ${by} ${ids.length > 1 ? 'cut' : 'cuts'} away. Its level still holds, so the cut is measured from a surface the part no longer has. Check the depth or start from another surface.`
   },
+  // docs/modes/reference-model.md#match-with-the-model
+  'dfm.modelDiffers': (p, L) => modelDiffersText(p, L),
   'dfm.facingDeep': (p, L) =>
     `A facing depth of ${L(p['depth'])} removes a lot of material. Check the stock thickness.`,
   'dfm.pocketNoToolFits': (p, L) =>
@@ -771,6 +790,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.loosePiece': 'Piece comes loose',
   'dfm.retainedRemoved': 'Tabs cut away',
   'dfm.surfaceCutAway': 'Starts from a cut-away surface',
+  'dfm.modelDiffers': 'Differs from the model',
   'dfm.facingDeep': 'Deep facing',
   'dfm.pocketNoToolFits': 'No tool fits',
   'dfm.pocketDeepNarrow': 'Deep, narrow pocket',
@@ -967,6 +987,8 @@ export const dfmMessages = {
   none: 'No warnings',
   checksPending: 'Geometry checks pending',
   dismiss: 'Dismiss',
+  restore: 'Restore',
+  compareModel: 'Compare',
   dismissed: (n: number) => `${n} dismissed`,
   /** DF182: one row for a finding repeated on every position of a clone group. */
   group: {

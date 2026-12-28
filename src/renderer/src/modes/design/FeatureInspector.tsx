@@ -51,6 +51,7 @@ import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign
 import { DesignNote } from '../../notes/Note'
 import { CutField } from './CutField'
 import { borderProfileArgs, matchedOutline } from './useAddOperation'
+import { COMPARE_THRESHOLD_MM } from './reference-compare-state'
 import { useOpenShape } from './useOpenShape'
 
 const m = designMessages
@@ -82,6 +83,7 @@ export function useFixIn(part: DesignPart | undefined): FixIn {
   const call = useCommand()
   const openShape = useOpenShape()
   const showInspector = useUi((st) => st.showInspector)
+  const setCompare = useUi((st) => st.setReferenceCompare)
   const [, select] = useDesignSelection()
   return (w) => {
     // DF1405: the order of a shape's items is changed in the Shape Editor
@@ -90,6 +92,17 @@ export function useFixIn(part: DesignPart | undefined): FixIn {
       return {
         label: m.inspector.picker.editShape,
         onApply: () => openShape(part.dto.id, shapeId),
+      }
+    const model = w.params['referenceId']
+    if (part !== undefined && w.code === 'dfm.modelDiffers' && typeof model === 'string')
+      return {
+        label: dfmMessages.compareModel,
+        onApply: () =>
+          setCompare({
+            partId: part.dto.id,
+            referenceId: model,
+            threshold: COMPARE_THRESHOLD_MM,
+          }),
       }
     if (part !== undefined && w.code === SPLIT_CODE && w.params['rule'] === 'splitFramed')
       return {

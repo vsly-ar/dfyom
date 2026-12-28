@@ -95,4 +95,22 @@ describe('Design warnings (UXD-15)', () => {
     const ids = designWarningViews([corner(1), corner(1, 2)], part).map((v) => v.id)
     expect(new Set(ids).size).toBe(2)
   })
+
+  it('DF1610: a difference from the model names the model; a plan of the part keeps a dismissal', () => {
+    const differs = {
+      code: 'dfm.modelDiffers',
+      severity: 'warning',
+      message: 'differs from the model',
+      operation: 'stock',
+      params: { reference: 'tray', referenceId: 'ref-1', missing: 1, extra: 0, by: 8, scope: 'a' },
+    } as unknown as DfmWarning
+    const with_ = (plans: object) => ({ ...part, doc: { plans } }) as unknown as DesignPart
+    const [alone] = designWarningViews([differs], with_({}))
+    expect(alone).toMatchObject({ title: 'Differs from the model', subject: 'tray' })
+    // nowhere to keep it before the part has a plan
+    expect(alone!.dismissKey).toBeUndefined()
+    const plan = { id: 'plan1', status: 'draft', design: { partId: 'part1' } }
+    const [planned] = designWarningViews([differs], with_({ plan1: plan }))
+    expect(planned!.dismissKey).toMatch(/modelDiffers/)
+  })
 })

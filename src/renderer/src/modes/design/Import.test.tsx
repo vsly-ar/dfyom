@@ -219,6 +219,15 @@ describe('File › Import… and drops (IM9)', () => {
     await user.clear(within(dialog).getByLabelText('Stock thickness'))
     await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
     expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 38 × 28 × 6 mm')
+    // DF1610: a stock thinner than the model says so
+    await user.clear(within(dialog).getByLabelText('Stock thickness'))
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '3')
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Stock 38 × 28 × 3 mm · Sticks out Z 2 mm',
+    )
+    await user.clear(within(dialog).getByLabelText('Stock thickness'))
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
+    expect(within(dialog).getByRole('status')).not.toHaveTextContent('Sticks out')
     await expectNoAxeViolations()
     await user.click(within(dialog).getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -560,7 +569,15 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
             revision: 2,
           }
     })
-    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    const outside = {
+      by: { x: 0, y: 0, z: 8 },
+      leftOut: [{ role: 'pocket', face: 'stock.bottom', depth: 3 }],
+    }
+    bridge.handle('design.reference.find', () => ({
+      ok: true,
+      value: { ...FOUND, outside },
+      revision: 2,
+    }))
     bridge.handle('design.shape.import', () => ({
       ok: true,
       value: { shapeIds: [`sh${++n}`], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
@@ -622,6 +639,10 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
     expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
     expect(within(findings).queryByRole('checkbox')).not.toBeInTheDocument()
+    // DF1610: what the stock is too small for
+    const lost = within(list).getByRole('region', { name: 'Outside the stock' })
+    expect(within(lost).getByText('Sticks out Z 8 mm')).toBeVisible()
+    expect(within(lost).getByText('Left out').closest('li')).toHaveTextContent(/Pocket · Bottom/)
     // DF591: the checked rows are on the part before Add, with their findings
     await waitFor(() => expect(adds()).toHaveLength(5))
     const preview = within(list).getByRole('region', { name: 'Findings' })

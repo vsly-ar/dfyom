@@ -31,7 +31,7 @@ import {
 import type { Solid, SolidKernel, SolidPort } from '../geometry/solid-port'
 import { arcRadius, regionLoops } from '../geometry/2d/model'
 import { volumesInBoxes } from './mesh-boxes'
-import { MeshBvh } from './mesh-distance'
+import { closestOnTriangle, MeshBvh } from './mesh-distance'
 
 /** Default threshold: pieces whose `maxDev` is under it are noise (facet chords, rounding), mm. */
 export const COMPARE_THRESHOLD_MM = 0.1
@@ -74,6 +74,8 @@ export interface ComparePiece {
   readonly surfaces: readonly { readonly index: number; readonly area: number }[]
   /** Its area on the part's surfaces (mm²). */
   readonly partArea: number
+  /** Only the flats of the model's mesh against the part's curve (`isFacet`). */
+  readonly facet?: true | undefined
 }
 
 export interface CompareRaw {
@@ -99,6 +101,8 @@ export interface CompareRaw {
   readonly otherParts?: { readonly count: number; readonly volume: number } | undefined
   /** Why the height maps were used (an open mesh, or the library's refusal). */
   readonly fallback?: string | undefined
+  /** `sharedSurface`: absent when the model has no surface that could tell. */
+  readonly shared?: number | undefined
 }
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()])
@@ -121,6 +125,7 @@ export const CompareRawSchema: z.ZodType<CompareRaw> = z.object({
       bounds: z.tuple([vec3, vec3]),
       surfaces: z.array(z.object({ index: z.number().int(), area: z.number() })),
       partArea: z.number(),
+      facet: z.literal(true).optional(),
     }),
   ),
   more: z.number().int().optional(),
@@ -128,6 +133,7 @@ export const CompareRawSchema: z.ZodType<CompareRaw> = z.object({
   offcuts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
   otherParts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
   fallback: z.string().optional(),
+  shared: z.number().optional(),
 })
 
 // ── welding ───────────────────────────────────────────────────────────────────────────────
@@ -2070,6 +2076,8 @@ export interface BooleanOptions {
   readonly onMissing?: ((soup: Float32Array) => void) | undefined
   /** The outlines of the through profiles: what tells waste and other parts from this one. */
   readonly waste?: WasteLoops | undefined
+  /** Compares only this height range (part frame Z): a board not quite the model's thickness. */
+  readonly heights?: readonly [number, number] | undefined
 }
 
 type Rings = readonly (readonly (readonly [number, number])[])[]
@@ -2430,6 +2438,49 @@ function sheetOf(
   return mine.map((m) => ({ mine: m, beyond, slots, others, ids }))
 }
 
+/** The height range `heights` over both meshes and a bit more. */
+function slabOf(
+  part: IndexedMesh,
+  { placed }: PreparedReference,
+  heights: readonly [number, number],
+): Box {
+  const box = emptyBox()
+  for (const p of [part.positions, placed])
+    for (let v = 0; v < p.length; v += 3)
+      for (let c = 0; c < 2; c++) {
+        box[0][c] = Math.min(box[0][c]!, p[v + c]! - 1)
+        box[1][c] = Math.max(box[1][c]!, p[v + c]! + 1)
+      }
+  box[0][2] = heights[0]
+  box[1][2] = heights[1]
+  return box
+}
+
+/** A board so much thicker or thinner than the model is the same board (mm). */
+const BOARD_GIVE = 1
+
+/**
+ * The heights the match looks at: a real board is a little thicker or thinner than the model, and
+ * that layer above or below is no difference. Undefined without one.
+ */
+export function boardHeights(
+  { placed }: PreparedReference,
+  stock: StockSize,
+): [number, number] | undefined {
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 2; i < placed.length; i += 3) {
+    lo = Math.min(lo, placed[i]!)
+    hi = Math.max(hi, placed[i]!)
+  }
+  const near = (a: number, b: number) => Math.abs(a - b) > 1e-3 && Math.abs(a - b) <= BOARD_GIVE
+  const top = near(hi, 0)
+  const bottom = near(lo, -stock.thickness)
+  if (!top && !bottom) return undefined
+  const far = 1 + Math.max(Math.abs(lo), Math.abs(hi), stock.thickness)
+  return [bottom ? Math.max(lo, -stock.thickness) : -far, top ? Math.min(hi, 0) : far]
+}
+
 /**
  * The boolean method: Err (`geometry.evaluation`) when the solid library refuses a mesh (the
  * caller falls back to the height maps). `reference` is the prepared, closed reference.
@@ -2454,11 +2505,21 @@ export function compareBoolean(
         )
     const kept = options.keepAs === undefined ? make() : s.kept(options.keepAs, make)
     if (kept.isErr()) return Err(kept.unwrapErr())
-    const ref = kept.unwrap().solid
     const refId = kept.unwrap().originalId
     const partId = s.reserveOriginalId()
     if (partId.isErr()) return Err(partId.unwrapErr())
-    const whole = s.fromMesh(welded, partId.unwrap())
+    const slab =
+      options.heights === undefined
+        ? undefined
+        : s
+            .reserveOriginalId()
+            .andThen((id) => s.fromMesh(boxMesh(slabOf(welded, reference, options.heights!)), id))
+    if (slab?.isErr() === true) return Err(slab.unwrapErr())
+    const within = (x: Solid) => (slab === undefined ? Ok(x) : s.intersect(x, slab.unwrap()))
+    const inHeights = within(kept.unwrap().solid)
+    if (inHeights.isErr()) return Err(inHeights.unwrapErr())
+    const ref = inHeights.unwrap()
+    const whole = s.fromMesh(welded, partId.unwrap()).andThen(within)
     if (whole.isErr()) return Err(whole.unwrapErr())
     const step = steps.step({ done: 1, total: 3, label: 'Comparing with the reference' })
     if (step.isErr()) return Err(step.unwrapErr())
@@ -2595,6 +2656,162 @@ export function compareBoolean(
       ...(otherParts.count > 0 ? { otherParts } : {}),
     })
   })
+}
+
+/** Points of the model's surface looked at by `sharedSurface`. */
+const SHARED_SAMPLES = 3000
+
+/**
+ * The share (0 to 1) of the model's surface that lies on the part's, within `threshold`, over the
+ * surface that can tell: inside the stock, and not on the model's top and bottom planes, which lie
+ * on the stock's faces whatever the part is. Undefined without any.
+ * Doc: docs/modes/reference-model.md#which-model-counts
+ */
+export function sharedSurface(
+  placed: Float64Array,
+  bvh: MeshBvh,
+  stock: StockSize,
+  threshold: number,
+): number | undefined {
+  const n = placed.length / 9
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 2; i < placed.length; i += 3) {
+    lo = Math.min(lo, placed[i]!)
+    hi = Math.max(hi, placed[i]!)
+  }
+  const box: Box = [
+    [threshold, threshold, Math.max(lo, -stock.thickness) + threshold],
+    [stock.length - threshold, stock.width - threshold, Math.min(hi, 0) - threshold],
+  ]
+  const area = new Float64Array(n)
+  let whole = 0
+  for (let t = 0; t < n; t++) {
+    const at = (k: number, c: number) => placed[9 * t + 3 * k + c]!
+    const [x1, y1, z1] = [0, 1, 2].map((c) => at(1, c) - at(0, c)) as [number, number, number]
+    const [x2, y2, z2] = [0, 1, 2].map((c) => at(2, c) - at(0, c)) as [number, number, number]
+    whole += Math.hypot(y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2) / 2
+    area[t] = whole
+  }
+  if (!(whole > 0)) return undefined
+  let looked = 0
+  let on = 0
+  let t = 0
+  for (let k = 0; k < SHARED_SAMPLES; k++) {
+    const want = ((k + 0.5) / SHARED_SAMPLES) * whole
+    while (t < n - 1 && area[t]! < want) t++
+    // evenly spread over the triangle, the same at every run (a low-discrepancy sequence)
+    let a = (k * 0.7548776662466927) % 1
+    let b = (k * 0.5698402909980532) % 1
+    if (a + b > 1) [a, b] = [1 - a, 1 - b]
+    const at = [0, 1, 2].map((c) => {
+      const o = placed[9 * t + c]!
+      return o + a * (placed[9 * t + 3 + c]! - o) + b * (placed[9 * t + 6 + c]! - o)
+    }) as unknown as Vec3
+    if (at.some((v, c) => v < box[0][c]! || v > box[1][c]!)) continue
+    looked++
+    if (bvh.within(at[0], at[1], at[2], threshold) >= 0) on++
+  }
+  return looked === 0 ? undefined : on / looked
+}
+
+/** Flats deeper than this are no meshing of a curve but a shape of the model (mm). */
+const FACET_MAX = 1
+/** Faces turned less than this are the same wall (cos of 40°). */
+const SAME_WALL = 0.766
+/** How far a flat's corners may lie past its piece, of the piece's size. */
+const SHORT_OF = 0.15
+/** Triangles beside a piece looked at in both meshes: a coarse curve has few. */
+const FACET_TRIANGLES = 4000
+
+/** A mesh's triangles that meet a box: nine coordinates each, and their unit normals. */
+function trianglesIn(
+  p: ArrayLike<number>,
+  ix: ArrayLike<number>,
+  [min, max]: readonly [Vec3, Vec3],
+  by: number,
+): { corners: Float64Array; normals: Vec3[] } {
+  const corners: number[] = []
+  const normals: Vec3[] = []
+  for (let t = 0; t < ix.length; t += 3) {
+    const v = [ix[t]!, ix[t + 1]!, ix[t + 2]!]
+    if (
+      [0, 1, 2].some(
+        (c) =>
+          v.every((i) => p[3 * i + c]! < min[c]! - by) ||
+          v.every((i) => p[3 * i + c]! > max[c]! + by),
+      )
+    )
+      continue
+    const q = v.flatMap((i) => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!])
+    const [ux, uy, uz] = [q[3]! - q[0]!, q[4]! - q[1]!, q[5]! - q[2]!]
+    const [wx, wy, wz] = [q[6]! - q[0]!, q[7]! - q[1]!, q[8]! - q[2]!]
+    const n: Vec3 = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx]
+    const l = Math.hypot(...n)
+    if (!(l > 0)) continue
+    corners.push(...q)
+    normals.push([n[0] / l, n[1] / l, n[2] / l])
+  }
+  return { corners: Float64Array.from(corners), normals }
+}
+
+/**
+ * Whether a piece is only the flats of the model's mesh against the part's curve: every corner of
+ * the model's faces beside it lies on a face of the part turned the same way, so the curve through
+ * them is the part's. A real difference moves them, or lies on a face without corners.
+ */
+function isFacet(
+  piece: ComparePiece,
+  model: IndexedMesh,
+  part: CompareMesh,
+  near: number,
+): boolean {
+  if (piece.maxDev > FACET_MAX) return false
+  const [min, max] = piece.bounds
+  // the piece ends short of the flat's own corners, where it is thinner than the part's flattening
+  const by = near + SHORT_OF * Math.max(...[0, 1, 2].map((c) => max[c]! - min[c]!))
+  const a = trianglesIn(model.positions, model.triangles, piece.bounds, by)
+  const b = trianglesIn(part.positions, part.indices, piece.bounds, by + near)
+  if (a.normals.length > FACET_TRIANGLES || b.normals.length > FACET_TRIANGLES) return false
+  const q = new Float64Array(3)
+  let corners = 0
+  for (const [t, n] of a.normals.entries())
+    for (let k = 0; k < 3; k++) {
+      const [x, y, z] = a.corners.subarray(9 * t + 3 * k) as unknown as Vec3
+      const inside = [x, y, z].every((v, c) => v >= min[c]! - by && v <= max[c]! + by)
+      if (!inside) continue
+      corners++
+      const on = b.normals.some((m, u) => {
+        if (m[0] * n[0] + m[1] * n[1] + m[2] * n[2] < SAME_WALL) return false
+        closestOnTriangle(b.corners, u, x, y, z, q)
+        return Math.hypot(q[0]! - x, q[1]! - y, q[2]! - z) <= near
+      })
+      if (!on) return false
+    }
+  return corners > 0
+}
+
+/**
+ * `raw` with what the match check needs: how much of the model's surface the part has, and which
+ * pieces are only the flats of a coarse mesh.
+ * Doc: docs/modes/reference-model.md#match-with-the-model
+ */
+export function withMatch(
+  raw: CompareRaw,
+  reference: PreparedReference,
+  part: CompareMesh,
+  stock: StockSize,
+  threshold: number,
+): CompareRaw {
+  const bvh = new MeshBvh(part.positions, part.indices)
+  const shared = sharedSurface(reference.placed, bvh, stock, threshold)
+  return {
+    ...raw,
+    pieces: raw.pieces.map((p) =>
+      isFacet(p, reference.mesh, part, threshold) ? { ...p, facet: true } : p,
+    ),
+    ...(shared === undefined ? {} : { shared }),
+  }
 }
 
 // ── height maps ───────────────────────────────────────────────────────────────────────────

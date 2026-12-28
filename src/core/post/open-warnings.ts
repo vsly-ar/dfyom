@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 import type { QueryContext } from '../commands/context'
+import { awaitPlanModels } from '../design/model-match'
 import type { PlanWarning } from '../plan/checks'
 import { warningList } from '../plan/commands'
 import { checkOnLane } from '../plan/lane-check'
@@ -42,6 +43,7 @@ export async function openWarningsAfter(
     await checkOnLane(machined, planId, toolpaths, job, () => undefined)
     await warmFindings(machined, planId, toolpaths, ctx.services.region2d, signal)
   }
+  await awaitPlanModels(doc, planId, ctx.services, new AbortController().signal)
   return openWarnings(doc, planId, exported.setupId, ctx, exported.warnings)
 }
 

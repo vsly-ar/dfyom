@@ -242,7 +242,7 @@ export function referenceView(
   }
 }
 
-function assetPath(
+export function assetPath(
   ctx: Pick<QueryContext, 'services'>,
   ref: ReferenceDTO,
   where: string,

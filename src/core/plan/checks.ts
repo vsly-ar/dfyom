@@ -128,6 +128,8 @@ export const PLAN_WARNING_CODES = [
   'plan.links.collision',
   // docs/architecture/stock-model.md#overcut-check
   'plan.overcut',
+  // the part is no longer its model: docs/modes/reference-model.md#match-with-the-model
+  'plan.modelDiffers',
   // DF225 T1: docs/modes/safe-links.md#material-check-df224
   'plan.travel',
   'plan.travel.engagement',

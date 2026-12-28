@@ -177,6 +177,10 @@ export const importMessages = {
         .filter((a) => over[a] > 1e-3)
         .map((a) => `${a.toUpperCase()} ${mm(over[a])}`)
         .join(', ')} mm`,
+    /** DF1610: under the read-out's (i). */
+    outside: 'Outside the stock',
+    outsideHint:
+      'What sticks out of the stock cannot be cut: a pocket or a hole that lies there is left out. Use a larger or thicker stock, or turn the model.',
     thickness: 'Stock thickness',
     import: 'Import',
     /** UX audit 3 M9: the primary, Recreate operations… follows. */
@@ -239,9 +243,14 @@ export const importMessages = {
       const share = (100 * recognised) / removed
       return `Covers ${share < 99.95 ? Math.min(99, Math.round(share)) : 100} %`
     },
+    /** DF1610: the model is higher or larger than the stock. */
+    outside: 'Outside the stock',
+    outsideHint:
+      'The model sticks out of the stock, so these places cannot be cut and have no suggestion. Size the stock to the model in the Reference panel, or move or turn the model.',
+    leftOut: 'Left out',
     coverageLabel: 'Coverage',
     coverageHint:
-      'The share of the material the model removes that the suggestions cut, all rows counted.',
+      'The share of the material the model removes that the suggestions cut, all rows counted. What lies outside the stock is not cut.',
     add: (n: number) => (n === 1 ? 'Add 1 operation' : `Add ${n} operations`),
     adding: 'Adding…',
     /** DF591: the preview on the part. */

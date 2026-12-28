@@ -16,7 +16,7 @@ Settled with the user when this doc was accepted (D17, D18, 2026-11-22: the refe
 
 ## Rule: reference only
 
-A reference model **never** changes the part, the toolpaths or any check. It is not an input to geometry evaluation, DFM, plans, toolpaths, export or run. Plans do not copy it into their design snapshot. Removing it changes nothing but the picture. This keeps design result-first ([principles.md](../principles.md)): the part is what the operations remove, not what a mesh suggests.
+A reference model **never** changes the part or the toolpaths. It is not an input to geometry evaluation, plans, toolpaths, export or run, and it blocks nothing. Plans do not copy it into their design snapshot. Removing it changes nothing but the picture and one warning: that the part is no longer the model it was made from ([Match with the model](#match-with-the-model), DF1610, DF1611). This keeps design result-first ([principles.md](../principles.md)): the part is what the operations remove, not what a mesh suggests.
 
 ## Scope (v0.2)
 
@@ -113,6 +113,58 @@ The user's case ([hardening.md](../plans/hardening.md) intake DF4): the referenc
 - **Mesh or box:** the extreme point comes from the reference's triangles in the part frame (`meshBounds` in `mesh-section.ts`, with the ghost's matrix) when the window has the mesh, else from the [placed bounding box](#placement-math-task-r2) – identical for 90° rotations; for free angles the box is the shallower (safe) value. Headless callers have only the box.
 - **Design UI:** a facing's Depth field offers the suggestion as its recommended value in its adjust panel (opened on focus since DF9: "Recommended 0.48 mm, down to … · Use 0.48 mm", [ui.md § Quantity input](../conventions/ui.md#quantity-and-expression-input)); "Use" is enabled while it differs from the stored depth, for the facing's `on` face; Add → Facing uses it as the new facing's depth instead of the 0.5 mm / 1/64″ default. Hidden references count too (visibility is view state); their box is used until the mesh is read.
 - **Agents:** `design.reference.list` returns `facingDepth` per reference: the suggestion by stock face id (`{ "stock.top": "0.48 mm" }`, project units, from the placed box), only the faces that have one. `design.facing.add` keeps its default; the agent passes the depth ([llm-api.md](../architecture/llm-api.md#implementation-task-310)).
+
+## Match with the model
+
+Status: implemented 2026-12-28 (hardening DF1610, DF1611) · Code: [`model-match.ts`](../../src/core/design/model-match.ts) · Method: [Compare](reference-tools.md#3-compare)
+
+A part made from a model must say so on the way to the program when it is no longer that model: the model file changed and the operations did not follow, or a part of the model lies outside the stock and was left out. A program of the old shape is correct in every other check. So Design compares the part with its model by itself, and one warning says the result: **Differs from the model**, "in 3 places, by up to 2.50 mm". It never blocks an export or a run.
+
+### Which model counts
+
+The file does not store what a part was made from, so the shapes themselves tell. A model counts when the part has operations and either
+
+- **they are nearly the same body:** what they have in common is at least 75 % of both together, or
+- **the part has the model's faces:** at least a third of the model's surface lies on the part's, and they have at least half of the smaller one's volume in common. The model's top and bottom planes and what lies on the stock's sides or outside it do not count, as they match any block.
+
+Any other model is a guide (the object a holder is made for, a neighbour part), and nothing is said about it. Of two models over each other (two versions of a file) the nearest one counts.
+
+### Which differences count
+
+The regions of [Compare](reference-tools.md#3-compare) over 0.1 mm, without
+
+- tabs, onion skins, the frame, offcuts and other parts of the sheet (Compare leaves them out already)
+- what a **plan** leaves or changes: the design is compared, not the program
+- corners the design rounds, and corner reliefs
+- what only operations that Recreate never makes cut away: lines, marks, engraving, text, patterns, joints, edge breaks, surface finishes
+- the layer of a board up to 1 mm thicker or thinner than the model
+- the flats of a coarse mesh against the part's curve: every corner of the mesh there lies on the part's wall
+- in an open mesh (height maps, cells of 0.5 mm): anything under 0.5 mm deep or 2 mm wide
+
+Everything else counts, also a change made on purpose: nothing in the file tells it from a mistake. That is what dismissing is for.
+
+### When it is made
+
+A compare costs 0.1 s for a small part and about 2 s for 77,000 triangles ([measured](reference-tools.md#3-compare)), on the worker's geometry lane. The answer is kept by exactly its inputs (the part's evaluation, the model's file and placement), so it is made once per change (`Services.modelMatch`):
+
+| Where                             | What it does                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Design window                     | Compares 1.5 s after the last edit; the next edit stops it. Not for a model of over 200,000 triangles, where it would hold up the next evaluation: then only the plan compares |
+| `design.warning.list`             | Reads what is known (`modelMatch: 'pending'` when nothing is), never starts it                                                                                                 |
+| `design.part.evaluate`            | Compares, so an agent's evaluation says it                                                                                                                                     |
+| `plan.toolpath.generate`          | Compares before it calls the toolpaths ready                                                                                                                                   |
+| `plan.warning.list`               | Starts it and says "Comparing with the model…" until the answer is in                                                                                                          |
+| `plan.export`, the start of a run | Wait for it, so it counts among the open warnings                                                                                                                              |
+
+### Where it shows
+
+`dfm.modelDiffers` in Design's warnings, with **Compare** as the way to see the places, and `plan.modelDiffers` in Plan's checks, so it counts in both status bars, in the export dialog and before a run.
+
+### Dismissing a wanted difference
+
+**Dismiss** in Design or Plan is for good: it holds for the places it was given for. A place is a region's position and size to 1 mm, from the model's own corner. A new place, or one that grew, brings the warning back.
+
+The plan keeps it (`plan.dismissed`, as every finding's). Dismissing in Design writes it to all plans of the part in one step, and a new plan of the part starts with it. A part without a plan has nowhere to keep it, so there Design shows the warning without Dismiss.
 
 ## Storage
 

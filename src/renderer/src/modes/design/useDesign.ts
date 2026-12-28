@@ -46,6 +46,10 @@ export interface DesignWarnings {
   /** Whether the geometry warnings are in (`done`); pending and failed have parameter ones only. */
   readonly evaluation: EvaluationStatus
   readonly error?: AppErrorData
+  /** Differences from the model that a plan of the part has dismissed. */
+  readonly dismissed?: readonly DfmWarning[]
+  /** The part is not compared with its model yet (`useModelMatch` does). */
+  readonly modelMatch?: 'pending'
 }
 
 const NO_WARNINGS: DesignWarnings = { warnings: [], evaluation: 'pending' }
@@ -55,6 +59,8 @@ interface WarningsStore {
   get(): DesignWarnings
   subscribe(l: () => void): () => void
   want(tag: string, partId: string): void
+  /** Reads the last one wanted again. */
+  reread(): void
 }
 
 const stores = new WeakMap<object, WarningsStore>()
@@ -64,6 +70,7 @@ function warningsStore(bridge: Pick<PreloadApi, 'call'>): WarningsStore {
   if (hit !== undefined) return hit
   let value: DesignWarnings = NO_WARNINGS
   let current: string | undefined
+  let part = ''
   const listeners = new Set<() => void>()
   const store: WarningsStore = {
     get: () => value,
@@ -74,7 +81,12 @@ function warningsStore(bridge: Pick<PreloadApi, 'call'>): WarningsStore {
     want(tag, partId) {
       if (tag === current) return
       current = tag
-      void bridge.call('design.warning.list', { partId }).then((r) => {
+      part = partId
+      store.reread()
+    },
+    reread() {
+      const tag = current
+      void bridge.call('design.warning.list', { partId: part }).then((r) => {
         if (current !== tag || !r.ok) return
         value = r.value as DesignWarnings
         for (const l of [...listeners]) l()
@@ -104,6 +116,51 @@ export function useDesignWarnings(part: DesignPart | undefined): DesignWarnings 
     if (tag !== undefined && part !== undefined) store.want(tag, part.dto.id)
   }, [store, tag, part])
   return part === undefined ? NO_WARNINGS : value
+}
+
+/** A quiet spell after the last edit before the part is compared with its model (ms). */
+export const MODEL_MATCH_QUIET_MS = 1500
+/** Above this the compare takes long enough to hold up editing: only Plan makes it then. */
+export const MODEL_MATCH_TRIANGLES = 200_000
+
+/**
+ * Compares the part with its reference model once it is left alone (`design.part.evaluate` does),
+ * and reads the warnings again; the next edit stops it. Once per window (the status bar).
+ * Doc: docs/modes/reference-model.md#when-it-is-made
+ */
+export function useModelMatch(part: DesignPart | undefined, warnings: DesignWarnings): void {
+  const { bridge } = useShell()
+  const evaluation = usePartEvaluation(part?.dto.id)
+  const partId = part?.dto.id
+  const small =
+    part !== undefined &&
+    partReferences(part.doc, part.dto.id).every((r) => r.asset.triangles <= MODEL_MATCH_TRIANGLES)
+  const due =
+    small && warnings.modelMatch === 'pending' && evaluation?.status === 'done'
+      ? evaluation.inputHash
+      : undefined
+  useEffect(() => {
+    if (due === undefined || partId === undefined) return
+    let live = true
+    let job: string | undefined
+    const timer = setTimeout(() => {
+      void (async () => {
+        const started = await bridge.call('design.part.evaluate', { partId })
+        if (!started.ok) return
+        const { jobId } = started.value as { jobId: string }
+        if (!live) return void bridge.call('job.abort', { jobId })
+        job = jobId
+        await bridge.call('job.wait', { jobId, timeoutSeconds: 300 })
+        job = undefined
+        if (live) warningsStore(bridge).reread()
+      })()
+    }, MODEL_MATCH_QUIET_MS)
+    return () => {
+      live = false
+      clearTimeout(timer)
+      if (job !== undefined) void bridge.call('job.abort', { jobId: job })
+    }
+  }, [bridge, due, partId])
 }
 
 /** The part's evaluation (status, last good mesh). */

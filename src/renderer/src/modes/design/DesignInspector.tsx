@@ -67,6 +67,7 @@ import { selectedFace } from './face-selection'
 import { NameField } from './NameField'
 import {
   designWarningViews,
+  useDesignDismissal,
   useSuggestedFixes,
   warningLabels,
   warningView,
@@ -324,6 +325,7 @@ function PartInspector({
   const apply = useSuggestedFixes(part)
   const fixIn = useFixIn(part)
   const inPlan = useShowInPlan(part)
+  const dismissal = useDesignDismissal(part, warnings.dismissed)
   return (
     <div className={styles['inspector']}>
       <PanelHeader
@@ -407,6 +409,7 @@ function PartInspector({
               fixIn,
               link: (v, w) => withShow(v, 'plan', inPlan(w.operation)),
             })}
+            dismissal={dismissal}
             empty={dfmMessages.none}
             {...(warnings.evaluation === 'pending' ? { note: dfmMessages.checksPending } : {})}
           />

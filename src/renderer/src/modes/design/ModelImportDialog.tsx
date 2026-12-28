@@ -27,6 +27,7 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
 import { useCancelGesture } from '../../shell/hooks'
 import { useUi } from '../../shell/ShellContext'
+import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
 import {
   Button,
@@ -37,6 +38,7 @@ import {
   FieldInput,
   Icon,
   Info,
+  LabelInfo,
   Select,
 } from '../../ui'
 import styles from './ImportReportDialog.module.css'
@@ -514,11 +516,15 @@ function OptionsStep({
     sizing && (into === 'part' || options.bodies.length === 1)
       ? modelStock(extent, margin, thickness, preview.margin)
       : undefined
-  // Keep: whether the model fits this part's stock, centred (UX audit 3 H2)
-  const kept =
-    into === 'part' && stock === 'keep' && extent !== undefined && preview.stock !== undefined
-      ? centredFit(extent, preview.stock)
+  // whether the model fits its stock, centred: this part's (UX audit 3 H2), or the one sized to it
+  // with a thickness or a margin of the user's own (DF1610)
+  const on = sizing
+    ? modelStock(extent, margin, thickness, preview.margin)
+    : into === 'part'
+      ? preview.stock
       : undefined
+  const fit = extent === undefined || on === undefined ? undefined : centredFit(extent, on)
+  const out = fit !== undefined && !fit.fits
   return (
     <Dialog
       {...common}
@@ -665,13 +671,22 @@ function OptionsStep({
             </Field>
           </>
         ) : null}
-        {sized === undefined && kept === undefined ? null : (
+        {sized === undefined && fit === undefined ? null : (
           <p className={styles['source']} role="status" data-testid="model-stock-readout">
-            {sized !== undefined
-              ? t.sizedStock(sized)
-              : kept!.fits
-                ? t.fits(Math.max(0, kept!.margin))
-                : t.sticksOut(kept!.over)}
+            {sized !== undefined ? t.sizedStock(sized) : null}
+            {sized !== undefined && out ? ' · ' : null}
+            {out ? (
+              <LabelInfo
+                as="span"
+                className={styles['cutsInto']}
+                label={t.outside}
+                info={designTip('import', t.outsideHint)}
+              >
+                <Icon name="warning" /> {t.sticksOut(fit.over)}
+              </LabelInfo>
+            ) : sizing ? null : (
+              t.fits(Math.max(0, fit!.margin))
+            )}
           </p>
         )}
       </div>

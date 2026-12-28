@@ -28,6 +28,7 @@ import { planGeometryInput, unknownPlan } from '../plan/plan'
 import { hashJson } from '../plan/snapshot'
 import type { ProjectDoc } from '../project/document'
 import { geometryEvaluate } from '../workers/tasks'
+import { awaitModelMatch, designModelFindings } from './model-match'
 import { misplacedWarnings } from './clones/misplaced'
 import { failedAt } from './failed-at'
 import { loadEnabledPart, partGeometryInput, unknownPart } from './load'
@@ -822,6 +823,10 @@ export const partEvaluate = defineCommand({
       ...parameter.unwrap(),
       ...misplacedWarnings(doc, args.partId, ctx.services.region2d),
     ]
-    return Ok(warningsWithEvaluation(doc, args.partId, own, state.unwrap()))
+    // docs/modes/reference-model.md#match-with-the-model
+    const match = await awaitModelMatch(doc, args.partId, ctx.services, ctx.signal, state.unwrap())
+    const r = warningsWithEvaluation(doc, args.partId, own, state.unwrap())
+    const models = designModelFindings(doc, args.partId, match).active
+    return Ok({ ...r, warnings: [...r.warnings, ...models] })
   },
 })

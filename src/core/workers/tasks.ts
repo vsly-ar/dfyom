@@ -29,6 +29,8 @@ import { meshHoles, MeshHolesSchema, type HoleOptions, type MeshHoles } from '..
 import {
   compareBoolean,
   compareHeightmap,
+  withMatch,
+  boardHeights,
   WasteLoopsSchema,
   type WasteLoops,
   CompareRawSchema,
@@ -611,6 +613,8 @@ export interface CompareInput {
   readonly directions: readonly Direction[]
   /** The offcut sides of the through profiles with tabs: a frame held by tabs is not extra (DF90). */
   readonly waste?: WasteLoops | undefined
+  /** Also what the match check needs: `CompareRaw.shared` and the pieces' `facet`. */
+  readonly match?: true | undefined
 }
 
 /**
@@ -629,6 +633,7 @@ export const referenceCompare: WorkerTask<CompareInput, CompareRaw> = {
     stock: StockBoxSchema,
     directions: z.array(z.enum(DIRECTIONS)),
     waste: WasteLoopsSchema.optional(),
+    match: z.literal(true).optional(),
   }),
   output: CompareRawSchema,
   timeoutMs: 120_000,
@@ -638,8 +643,14 @@ export const referenceCompare: WorkerTask<CompareInput, CompareRaw> = {
     const { key, reference } = prepared.unwrap()
     const placed = reference.placed
     const opts = { threshold: input.threshold, stock: input.stock, directions: input.directions }
+    const finished = (r: AppResult<CompareRaw>) =>
+      input.match === true
+        ? r.map((raw) => withMatch(raw, reference, input.part, input.stock, input.threshold))
+        : r
     if (!reference.closed)
-      return compareHeightmap(placed, input.part, opts, ctl.steps, 'the reference mesh is open')
+      return finished(
+        compareHeightmap(placed, input.part, opts, ctl.steps, 'the reference mesh is open'),
+      )
     const kernel = await ctl.solids()
     if (kernel.isErr()) return Err(kernel.unwrapErr())
     const solids = kernel.unwrap()
@@ -649,17 +660,20 @@ export const referenceCompare: WorkerTask<CompareInput, CompareRaw> = {
     const r = compareBoolean(solids, reference, input.part, input.threshold, ctl.steps, {
       keepAs: key,
       waste: input.waste,
+      ...(input.match === true ? { heights: boardHeights(reference, input.stock) } : {}),
       onMissing: (soup) => {
         keptMissing = { key: missingKey, soup }
       },
     })
-    if (r.isOk() || r.unwrapErr().code !== 'geometry.evaluation') return r
-    return compareHeightmap(
-      placed,
-      input.part,
-      opts,
-      ctl.steps,
-      `the solid library refused the meshes (${r.unwrapErr().message})`,
+    if (r.isOk() || r.unwrapErr().code !== 'geometry.evaluation') return finished(r)
+    return finished(
+      compareHeightmap(
+        placed,
+        input.part,
+        opts,
+        ctl.steps,
+        `the solid library refused the meshes (${r.unwrapErr().message})`,
+      ),
     )
   },
 }

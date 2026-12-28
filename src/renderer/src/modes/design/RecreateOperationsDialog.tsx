@@ -50,6 +50,11 @@ const t = importMessages.recreate
 export interface Recognised {
   readonly operations: readonly RecognisedOperation[]
   readonly findings: readonly Finding[]
+  /** DF1610: the model sticks out of the stock by this much, mm; the rows it lost by that. */
+  readonly outside?: {
+    readonly by: { readonly x: number; readonly y: number; readonly z: number }
+    readonly leftOut: readonly Pick<RecognisedOperation, 'role' | 'face' | 'depth'>[]
+  }
   readonly coverage?: { readonly removedVolume: number; readonly recognisedVolume: number }
 }
 
@@ -423,6 +428,32 @@ export function RecreateOperationsDialog({
               </LabelInfo>
             ) : null}
           </section>
+          {read.found.outside === undefined ? null : (
+            <section aria-label={t.outside} className={styles['layers']}>
+              <h3 className={styles['heading']}>
+                <LabelInfo as="span" label={t.outside} info={designTip('import', t.outsideHint)}>
+                  {t.outside}
+                </LabelInfo>
+              </h3>
+              <ul className={styles['findings']}>
+                <li>
+                  <Icon name="warning" />
+                  <strong>{importMessages.model.sticksOut(read.found.outside.by)}</strong>
+                </li>
+                {read.found.outside.leftOut.map((o, i) => (
+                  <li key={i}>
+                    <Icon name="warning" />
+                    <span>
+                      <strong>{t.leftOut}</strong>
+                      {' · '}
+                      {t.roles[o.role] ?? o.role} · {t.faces[o.face] ?? o.face} ·{' '}
+                      {o.depth === undefined ? t.through : t.depth(o.depth)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {read.found.findings.length > 0 ? (
             <section aria-label={t.findings} className={styles['layers']}>
               <h3 className={styles['heading']}>

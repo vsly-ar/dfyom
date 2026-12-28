@@ -16,6 +16,7 @@ interface Found {
   operations: RecognisedOperation[]
   findings: Finding[]
   coverage: { removedVolume: number; recognisedVolume: number }
+  outside?: { by: object; leftOut: object[] }
 }
 
 const find = async (s: DesignSetup, partId: string, referenceId: string) =>
@@ -142,6 +143,39 @@ describe('design.reference.find { kind: operations }', () => {
     expect(ev.volume).toBeGreaterThan(103_863.5 - 60)
     expect(ev.volume).toBeLessThan(103_863.5 + 400)
     expect(f.operations[3]!.suggest.args['on']).toBe('$op:0.floor')
+  })
+
+  it('DF1610: a stock the model does not fit is said, with the operations it loses', async () => {
+    const stock = (length: string, thickness: string) => ({
+      stock: {
+        name: 'Board',
+        shape: 'block' as const,
+        length,
+        width: '60',
+        thickness,
+        material: { name: 'Oak', class: 'hardwood' as const },
+      },
+    })
+    const thin = await stepSetup(stock('100', '12'))
+    const r = await importStep(thin, 'tray')
+    const f = await find(thin, thin.partId, r.referenceId)
+    expect(f.outside).toMatchObject({
+      by: { x: 0, y: 0, z: 8 },
+      leftOut: [{ role: 'pocket', face: 'stock.bottom', depth: 3 }],
+    })
+    // the model's own waste, not what is left of it in this stock
+    expect(f.coverage.removedVolume).toBeGreaterThan(f.coverage.recognisedVolume * 1.05)
+
+    const short = await stepSetup(stock('90', '20'))
+    const q = await importStep(short, 'tray')
+    expect((await find(short, short.partId, q.referenceId)).outside).toEqual({
+      by: { x: 10, y: 0, z: 0 },
+      leftOut: [],
+    })
+
+    const whole = await stepSetup()
+    const w = await importStep(whole, 'tray')
+    expect((await find(whole, whole.partId, w.referenceId)).outside).toBeUndefined()
   })
 
   it('tray in an inch project: every length is written in mm (DF1382); rebuilt to its volume', async () => {

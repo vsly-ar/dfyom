@@ -1,7 +1,7 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
 import type { ZRefUnusable } from '../../../core/plan/z-reference'
-import { areaText, edgeBreakUncut, shareText } from './dfm'
+import { areaText, edgeBreakUncut, modelDiffersText, shareText } from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
@@ -3150,6 +3150,12 @@ export function findingText(
         return sentence(message)
       return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
     }
+    // docs/modes/reference-model.md#match-with-the-model
+    case 'plan.modelDiffers':
+      if (w.rule === 'pending') return 'The part is still being compared with its model.'
+      if (w.rule === 'failed')
+        return 'The part could not be compared with its model: a difference would not be seen. Look at both in Design.'
+      return modelDiffersText(p, (v) => (typeof v === 'number' ? lengthText(v, units) : '–'))
     // FR5 (features.md § Outlines side by side)
     case 'plan.overcut': {
       if (w.rule === 'pending') return 'The program is still being compared with the design.'
@@ -3642,6 +3648,10 @@ export const FINDING_TITLES: Readonly<
       oldSplit: 'Holes in the wrong place',
       misplacedCopies: 'Copies in the wrong place',
     },
+  },
+  'plan.modelDiffers': {
+    default: 'Differs from the model',
+    rules: { pending: 'Comparing with the model…', failed: 'Not compared with the model' },
   },
   // FR5
   'plan.neighbourSlot': {
