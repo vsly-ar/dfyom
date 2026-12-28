@@ -8,6 +8,7 @@ import { takeTiles, type SimTiles, type SimTilesHeader } from '../../../core/run
 import { toolProfile } from '../../../core/toolpath/tool-profile'
 import { endMill } from '../../../core/toolpath/testing/fixtures'
 import {
+  creaseShade,
   applySimTiles,
   isSoftwareRenderer,
   patchGeometry,
@@ -82,6 +83,27 @@ describe('simulated stock surface data (DF227 SM4)', () => {
     const e = applySimTiles(d, other.take(true))
     expect(e).not.toBe(d)
     expect(e.header.id).toBe(2)
+  })
+
+  it('shades the edges of a shallow cut, not slopes or scallops (DF1595)', () => {
+    const cell = 0.25
+    /** The darkest cell of a profile along X. */
+    const darkest = (z: (x: number) => number, at = 0) =>
+      Math.min(
+        ...Array.from({ length: 41 }, (_, i) => {
+          const x = (i - 20) * cell + at
+          return creaseShade(z(x), [z(x - cell), z(x + cell), z(x), z(x)])
+        }),
+      )
+    // a 60° V-bit 0.5 mm deep, wherever the cells lie on it
+    const groove = (x: number) => Math.min(0, -0.5 + Math.abs(x) / Math.tan(Math.PI / 6))
+    for (const at of [0, 0.06, 0.125]) expect(darkest(groove, at)).toBeLessThan(0.6)
+    // a step of 0.3 mm
+    expect(darkest((x) => (x < 0 ? 0 : -0.3))).toBeLessThan(0.5)
+    // flat, an even 45° slope, 0.02 mm scallops of a finish pass
+    expect(darkest(() => -7)).toBe(1)
+    expect(darkest((x) => x)).toBeCloseTo(1)
+    expect(darkest((x) => 0.02 * Math.abs(Math.sin(x * 6)))).toBeCloseTo(1)
   })
 
   it('a software renderer draws a coarser patch, within its vertex budget (DF444)', () => {

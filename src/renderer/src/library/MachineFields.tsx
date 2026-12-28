@@ -30,6 +30,7 @@ import {
   Tabs,
   type FieldIconName,
   type FieldMessage,
+  type HelpTip,
   type StepKind,
 } from '../ui'
 import { lengthSource } from '../messages/dfm'
@@ -45,11 +46,31 @@ import styles from './LibraryForm.module.css'
 
 const m = libraryMessages.machine
 /** DF229 HL2: every field's help tip, by field path. */
-const tips = m.tips
+const tips: Readonly<Record<string, HelpTip | undefined>> = m.tips
+
+/**
+ * DF1596: `$30` and `$31` belong to one field each: the usable spindle speed, or the PWM limit
+ * once one is entered (library.md, `spindle.controllerMaxSpeed`). The other names no setting.
+ */
+function tipOf(field: string, spindle: MachineDraft['spindle']): HelpTip | undefined {
+  const tip = tips[field]
+  const pwm = { max: spindle.controllerMaxSpeed, min: spindle.controllerMinSpeed }
+  const other =
+    field === 'spindle.maxSpeed'
+      ? pwm.max !== undefined
+      : field === 'spindle.minSpeed'
+        ? pwm.min !== undefined
+        : field === 'spindle.controllerMaxSpeed'
+          ? pwm.max === undefined
+          : field === 'spindle.controllerMinSpeed' && pwm.min === undefined
+  if (tip === undefined || !other) return tip
+  const { grbl: _, ...rest } = tip
+  return rest
+}
 
 /** The `$N` chip of a field that mirrors a GRBL setting (its tip's first setting). */
-function codeOf(field: string): number | undefined {
-  const g = tips[field]?.grbl
+function codeOf(tip: HelpTip | undefined): number | undefined {
+  const g = tip?.grbl
   return typeof g === 'number' ? g : g?.[0]
 }
 
@@ -200,8 +221,8 @@ export function MachineFields({
       units={units}
       icon={icon}
       messages={messages}
-      info={tips[field]}
-      code={codeOf(field)}
+      info={tipOf(field, values.spindle)}
+      code={codeOf(tipOf(field, values.spindle))}
       optional={opts.optional ?? false}
       placeholder={opts.placeholder}
       onChange={onValue}

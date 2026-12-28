@@ -43,6 +43,8 @@ import { afterPointerRelease, pointerPressed, trackPointer } from './pointerRele
 
 /** A keyboard-focus tip stays this long unless typing starts first (DF105 rule 5). */
 export const INFO_FOCUS_MS = 4000
+/** The pointer's way (px) that closes a keyboard-focus tip: more than a bump of the desk. */
+const INFO_MOVE_PX = 6
 
 /**
  * The id of an element saying why the fields inside are read-only ("Part of Hole 1: change it in
@@ -333,6 +335,19 @@ export function Field({
     if (!infoFocus) return
     const t = setTimeout(() => setInfoFocus(false), INFO_FOCUS_MS)
     return () => clearTimeout(t)
+  }, [infoFocus])
+  // DF1596: it covers the fields above; a hand on the mouse is on its way to one, and the first
+  // click there would only close the tip. Also from on the tip: after a click and Tab the pointer
+  // lies under the tip of the next field. Its More link is reached by hovering the (i).
+  useEffect(() => {
+    if (!infoFocus) return
+    let from: { x: number; y: number } | undefined
+    const onMove = (e: PointerEvent) => {
+      from ??= { x: e.clientX, y: e.clientY }
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= INFO_MOVE_PX) setInfoFocus(false)
+    }
+    window.addEventListener('pointermove', onMove, true)
+    return () => window.removeEventListener('pointermove', onMove, true)
   }, [infoFocus])
   const focusHandlers =
     // a full-width field's (i) is its group's (DF181, DF896): no tip of its own on focus

@@ -162,6 +162,14 @@ describe('Run mode without a project (DF80)', () => {
     expect(await within(t.nav()).findByRole('combobox', { name: 'Machine' })).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
   })
+
+  it('the start panel opens the library’s machines and tools (DF1596)', async () => {
+    const t = await renderNoProject('design')
+    const library = within(within(t.nav()).getByRole('region', { name: 'Library' }))
+    await t.user.click(library.getByRole('button', { name: 'Machines' }))
+    await t.user.click(library.getByRole('button', { name: 'Tools' }))
+    expect(t.bridge.libraryOpens).toEqual([{ kind: 'machine' }, { kind: 'tool' }])
+  })
 })
 
 const FUSION = [

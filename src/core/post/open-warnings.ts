@@ -11,6 +11,7 @@ import { checkOnLane } from '../plan/lane-check'
 import { machinedDoc } from '../plan/left-out'
 import { warmFindings } from '../plan/warm-findings'
 import type { ProjectDoc } from '../project/document'
+import { openInSetup } from './open-in-setup'
 import type { PlanExport } from './plan-export'
 
 export const OpenWarningsSchema = z
@@ -22,9 +23,6 @@ export const OpenWarningsSchema = z
     "The plan's open warnings for this setup that `warnings` does not list: plan.warning.list has them",
   )
 export type OpenWarnings = z.infer<typeof OpenWarningsSchema>
-
-const keyOf = (w: PlanWarning) =>
-  JSON.stringify([w.code, w.rule, w.planOperationId ?? w.params['setupId'] ?? null])
 
 /**
  * `openWarnings` after an export: toolpaths it generated itself (`regenerated`) have no checks yet,
@@ -60,17 +58,11 @@ export function openWarnings(
 ): OpenWarnings | undefined {
   const list = warningList.run(doc, { planId }, ctx)
   if (list.isErr()) return undefined
-  const setups = doc.plans[planId]?.setups ?? []
-  const elsewhere = new Set(
-    setups.filter((s) => s.id !== setupId).flatMap((s) => s.operations.map((o) => o.id)),
-  )
-  const known = new Set(said.map(keyOf))
-  const open = (list.unwrap().warnings as readonly PlanWarning[]).filter(
-    (w) =>
-      w.severity !== 'info' &&
-      !known.has(keyOf(w)) &&
-      !elsewhere.has(w.planOperationId ?? '') &&
-      (w.params['setupId'] ?? setupId) === setupId,
+  const open = openInSetup(
+    list.unwrap().warnings as readonly PlanWarning[],
+    doc.plans[planId]?.setups ?? [],
+    setupId,
+    said,
   )
   const rules: Record<string, number> = {}
   for (const w of open) {

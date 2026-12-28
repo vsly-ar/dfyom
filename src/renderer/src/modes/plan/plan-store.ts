@@ -219,6 +219,7 @@ export interface PlanExportResult {
   readonly warnings: readonly PlanWarning[]
   /** SF5: the plan's open warnings that `warnings` does not list. */
   readonly planWarnings?: { readonly count: number }
+  readonly setupId?: string
   readonly softLimitChecked: boolean
   readonly regenerated: readonly string[]
   /** DF64: present when links run low (minimum retraction): the air-pass advice. */

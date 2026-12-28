@@ -6,6 +6,7 @@
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import { openInSetup } from '../../../../core/post/open-in-setup'
 import { isUncut, uncutPlaces } from '../../../../core/plan/uncut-places'
 import { unfoldVBitPairs } from '../../../../core/plan/vbit-angle'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -26,8 +27,8 @@ import {
   type WarningView,
 } from '../../ui'
 import { planTip } from '../../messages/plan-help'
-import { planWarningLabels, planWarningViews } from './plan-warnings'
-import { usePlanState, usePlanStore, type PlanExportResult } from './plan-store'
+import { planWarningCount, planWarningLabels, planWarningViews } from './plan-warnings'
+import { usePlanData, usePlanState, usePlanStore, type PlanExportResult } from './plan-store'
 import styles from './Plan.module.css'
 
 const m = planMessages.export
@@ -87,6 +88,8 @@ function ExportOutcome(): React.JSX.Element | null {
   const doc = replica.status === 'open' ? replica.doc : undefined
   const plan = planId === undefined ? undefined : doc?.plans[planId]
   const units = doc?.unitSystem ?? 'mm'
+  const list = usePlanData(plan?.id)?.warnings
+  const openCount = (r: PlanExportResult) => openWarningCount(r, plan, list, units)
   if (exported === undefined) return null
   const close = (
     <DialogClose>
@@ -424,8 +427,24 @@ function LaserFile({
   )
 }
 
-/** SF5, UXP17: what the plan still says beside the program's own warnings. */
-const openCount = (r: PlanExportResult): number => r.planWarnings?.count ?? 0
+/**
+ * SF5, UXP17: the plan's open warnings beside the program's own, counted as the status bar and the plan's
+ * list do: one cause on several operations is one card (DF803, DF1596). The export's own count is
+ * of findings; it stands while the plan's list is not read yet.
+ */
+export function openWarningCount(
+  r: Pick<PlanExportResult, 'planWarnings' | 'setupId' | 'warnings'>,
+  plan: PlanDTO | undefined,
+  list: readonly PlanWarning[] | undefined,
+  units: UnitSystem,
+): number {
+  const found = r.planWarnings?.count ?? 0
+  if (found === 0 || plan === undefined || list === undefined || r.setupId === undefined)
+    return found
+  const open = openInSetup(list, plan.setups, r.setupId, r.warnings)
+  const cards = planWarningCount(open, plan, units)
+  return cards.errors + cards.warnings || found
+}
 
 /** The file's name without its folder. */
 function fileName(path: string): string {

@@ -234,6 +234,24 @@ describe('DFM with the operation tool', () => {
     ).toHaveLength(1)
   })
 
+  it('dfm.toolNotInLibrary: not for a hole a library end mill bores (DF1596)', () => {
+    const four = own({ type: 'drill', diameter: 4 })
+    const codes = (lib: DfmTool[], tool = four, op = drill({ diameter: 4 })) =>
+      find(checks([op], { [op.id]: tool }, lib), 'dfm.toolNotInLibrary').length
+    expect(codes([flat(3, 40)])).toBe(0)
+    // too thin to leave no core, too short, a drill point, a tool the user locked: still said
+    expect(codes([flat(2, 40)])).toBe(1)
+    expect(codes([flat(3, 5)])).toBe(1)
+    expect(codes([flat(3, 40)], { ...four, locked: true })).toBe(1)
+    expect(
+      codes(
+        [flat(3, 40)],
+        four,
+        drill({ diameter: 4, bottom: { kind: 'drillPoint', depth: 5, pointAngle: 118 } }),
+      ),
+    ).toBe(1)
+  })
+
   it('dfm.reach uses the operation tool: a specific tool its own reach, a generalized one the matching library tools', () => {
     const deep = pocket({ depth: 25, shape: rect(40, 25, 5) })
     const library = [flat(6, 40), flat(10, 15)]

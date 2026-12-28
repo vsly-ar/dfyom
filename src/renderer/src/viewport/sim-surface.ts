@@ -167,6 +167,28 @@ export function tileOrigins(header: Pick<SimTilesHeader, 'nu' | 'nv'>): Float32A
   return out
 }
 
+/** DF1595: a bend of the up face below this (mm, over one cell) draws no edge: scallops, slopes. */
+export const SIM_CREASE_FROM = 0.05
+/** The bend from which an edge is drawn at full strength (mm). */
+export const SIM_CREASE_FULL = 0.25
+/** The brightness of a full edge (1 = unshaded). */
+export const SIM_CREASE_SHADE = 0.42
+
+/**
+ * DF1595: how bright an edge leaves a cell of the up face, `z` beside its four neighbours: the
+ * bend (second difference), so an even slope stays unshaded and a groove a cell or two wide or a
+ * low step reads as a line. The vertex shader's `simCrease` is this, with the same constants.
+ */
+export function creaseShade(
+  z: number,
+  [left, right, down, up]: readonly [number, number, number, number],
+): number {
+  const bend = Math.max(Math.abs(left + right - 2 * z), Math.abs(down + up - 2 * z))
+  const t = (bend - SIM_CREASE_FROM) / (SIM_CREASE_FULL - SIM_CREASE_FROM)
+  const u = Math.min(1, Math.max(0, t))
+  return 1 - (1 - SIM_CREASE_SHADE) * u * u * (3 - 2 * u)
+}
+
 /**
  * The four side walls: per border cell a vertex at the bottom and one at the top (position =
  * cell i, j and 0 = bottom / 1 = top), with the side's outward normal, faces outward.

@@ -168,7 +168,8 @@ function PowerLostOption({ onPowerLost }: { onPowerLost: () => void }): React.JS
 }
 
 /**
- * DF228 RL4: before a run, "Connected · Homed · Work zero" as chips, each ticked when done, in
+ * DF228 RL4: before a run, "Connected · Homed · Work zero" as chips, each an outline with a dashed
+ * ring until it is done, then filled and ticked (DF1596), in
  * place of "No run yet. Connect, home, set the work zero, then start the run." (Start run's
  * description now) (docs/modes/run-layout.md#42-run-inventory).
  */
@@ -187,7 +188,7 @@ export function Readiness({
   const zero = useZeroAtStockCorner()
   const offStock = workZero && zero.offStock
   const chip = (done: boolean, label: string) => (
-    <StatusChip tone={done ? 'success' : 'neutral'}>
+    <StatusChip tone={done ? 'success' : 'todo'}>
       {label}
       <span className={styles['srOnly']}>{done ? `: ${r.done}` : `: ${r.todo}`}</span>
     </StatusChip>

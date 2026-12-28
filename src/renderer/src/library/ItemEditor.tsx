@@ -23,6 +23,7 @@ import {
   StatusChip,
   Tooltip,
   revealInInspector,
+  useFieldLabelWidth,
   type FieldMessage,
 } from '../ui'
 import { useStore } from 'zustand'
@@ -70,6 +71,8 @@ export function ItemEditor({
   const s = useStore(store)
   const ref = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(false)
+  // DF1596: a label longer than the 200 px column widens it where the inputs have the room
+  const fitLabels = useFieldLabelWidth(200)
   const d = s.draft
   const units = s.units()
   const dirty = s.isDirty()
@@ -253,7 +256,7 @@ export function ItemEditor({
       >
         {/* DF354: remounted when the item is shown again (Revert drops typed text) */}
         <InvalidFieldContext.Provider value={s.setFieldInvalid}>
-          <div className={styles['formBody']} key={s.formKey}>
+          <div className={styles['formBody']} key={s.formKey} ref={fitLabels}>
             {d.values.kind === 'tool' ? (
               <ToolFields
                 {...form}

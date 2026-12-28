@@ -4,11 +4,16 @@ import { Icon, type IconName } from '../icons/Icon'
 import type { ReactNode } from 'react'
 import styles from './StatusChip.module.css'
 
-/** `laser`: work the laser head does (DF234 LZ7), its icon in `--laser`. */
-export type StatusTone = 'neutral' | 'info' | 'success' | 'busy' | 'warning' | 'danger' | 'laser'
+/**
+ * `laser`: work the laser head does (DF234 LZ7), its icon in `--laser`. `todo`: a step not done
+ * yet (DF1596), an outline with the dashed ring, so it does not look like a reached state.
+ */
+export type StatusTone =
+  'neutral' | 'todo' | 'info' | 'success' | 'busy' | 'warning' | 'danger' | 'laser'
 
 const ICONS: Record<StatusTone, IconName | null> = {
   neutral: null,
+  todo: 'not-started',
   info: 'info',
   success: 'check',
   busy: 'busy',

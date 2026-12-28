@@ -47,7 +47,10 @@ describe('Add items (DF98)', () => {
       for (const why of Object.values(ADD_EXCEPTIONS[s])) expect(why, s).toMatch(/\S/)
     }
     // Pattern was missing from the empty list and the face; a layer joint is in the menu only
-    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([15, 12, 14])
+    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([15, 14, 14])
+    // DF1596: the edges of the block itself can be broken
+    const empty = addItemsFor('empty').map((i) => i.id)
+    expect(empty).toEqual(expect.arrayContaining(['chamfer', 'fillet']))
   })
 
   it('labels each item once per surface', () => {

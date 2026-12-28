@@ -9,7 +9,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { foldVBitPairs } from '../../../../core/plan/vbit-angle'
 import { groupRows, WarningList } from '../../ui'
-import { exportWarningViews } from './ExportDialog'
+import { exportWarningViews, openWarningCount } from './ExportDialog'
 import { findingText, findingTitle } from '../../messages/plan'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { surfaceMapCovers } from '../run/PlanChecks'
@@ -18,6 +18,7 @@ import type { PlanOperationView } from './model'
 import { fieldLabel } from './operation-fields'
 import {
   findingSubject,
+  planWarningCount,
   planWarningLabels,
   planWarningView,
   planWarningViews,
@@ -79,6 +80,31 @@ const feedView = (id: string, value: number, recommended: number | null) =>
       },
     },
   }) as unknown as PlanOperationView
+
+describe('the export dialog’s open warnings (DF1596)', () => {
+  const loose: PlanWarning = {
+    code: 'plan.zRefGone',
+    severity: 'warning',
+    rule: 'zRefGone',
+    planOperationId: 'op4',
+    message: 'The part is released early.',
+    params: {},
+  }
+  const list = [rubs('op1', 'feedRate', 0.05), rubs('op2', 'feedRate', 0.05), loose]
+  const r = { setupId: 's1', warnings: [], planWarnings: { count: 3 } }
+
+  it('counts the cards of the plan’s list, as the status bar does', () => {
+    expect(openWarningCount(r, plan, list, 'mm')).toBe(2)
+    expect(planWarningCount(list, plan).warnings).toBe(2)
+    // what the program said itself is above the line already
+    expect(openWarningCount({ ...r, warnings: [loose] }, plan, list, 'mm')).toBe(1)
+  })
+
+  it('keeps the export’s own count until the list is read', () => {
+    expect(openWarningCount(r, plan, undefined, 'mm')).toBe(3)
+    expect(openWarningCount({ ...r, planWarnings: { count: 0 } }, plan, list, 'mm')).toBe(0)
+  })
+})
 
 describe('plan findings of one cause (DF300)', () => {
   it('one card per cause, naming its operations; one fix sends every operation’s edit', async () => {

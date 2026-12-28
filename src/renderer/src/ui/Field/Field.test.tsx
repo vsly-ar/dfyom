@@ -1,5 +1,5 @@
 import { Icon } from '../icons/Icon'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -370,6 +370,22 @@ describe('Field: (i) info tip and provenance tag', () => {
     expect(input).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(INFO)
     await user.keyboard('4')
+    await waitFor(() => expect(tip()).toBeNull())
+  })
+
+  it('DF1596: a mouse on its way to a field the keyboard-focus tip covers closes the tip', async () => {
+    const { user } = setup()
+    await user.click(screen.getByRole('textbox', { name: 'Before' }))
+    await user.tab()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(INFO)
+    const move = (at: Element, x: number) =>
+      fireEvent(at, new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: 10 }))
+    // after a click and Tab the pointer lies on the tip; a bump of the desk keeps it
+    const on = document.querySelector('[data-radix-popper-content-wrapper]')!
+    move(on, 10)
+    move(on, 12)
+    expect(tip()).not.toBeNull()
+    move(on, 30)
     await waitFor(() => expect(tip()).toBeNull())
   })
 

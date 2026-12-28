@@ -12,7 +12,7 @@
 // in the fragment shader from the stock-frame position, noise functions as cnc-code's), Sobel
 // normals, reflections of a neutral room (`RoomEnvironment`), and, added here, a cavity term in
 // the vertex shader (the material around a point of the up face shades it) so depth reads at a
-// glance. SM7: the colour modes (`sim-colours.ts`): Deviation from the design (a second RG32F
+// glance; since DF1595 its edges too (`creaseShade`), so a shallow engraving reads. SM7: the colour modes (`sim-colours.ts`): Deviation from the design (a second RG32F
 // texture of the design's top and under per cell, or its sentinels, compared per vertex with the
 // heights: neutral within the threshold, over-cut and material left ramps, the Material look
 // outside the part) and Tool (an R8 texture of the map's plan-wide tool byte, uploaded with the
@@ -54,6 +54,9 @@ import { simLook, simLookKey, type SimMaterialRef } from './sim-looks'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {
   isSoftwareRenderer,
+  SIM_CREASE_FROM,
+  SIM_CREASE_FULL,
+  SIM_CREASE_SHADE,
   patchGeometry,
   patchStride,
   simStockMatrix,
@@ -173,6 +176,12 @@ float simCavity(ivec2 c, float z) {
   }
   return occ / 8.0;
 }
+// DF1595: sim-surface.ts creaseShade
+float simCrease(float z, float l, float r, float d, float u) {
+  float bend = max(abs(l + r - 2.0 * z), abs(d + u - 2.0 * z));
+  return mix(1.0, ${SIM_CREASE_SHADE.toFixed(3)},
+    smoothstep(${SIM_CREASE_FROM.toFixed(3)}, ${SIM_CREASE_FULL.toFixed(3)}, bend));
+}
 #endif
 `
 
@@ -233,6 +242,8 @@ const VERTEX_MAIN = /* glsl */ `
   // depth at a glance: shaded by the material around, and a little by depth below the up face
   float simDepth = simGrid.w - simPos.z;
   vSimAo = (1.0 - 0.55 * simCavity(simC, simPos.z)) * (1.0 - 0.18 * smoothstep(0.0, 12.0, simDepth));
+  // a cut too shallow or narrow for that reads by its edges (the darker of the two, not both)
+  vSimAo = min(vSimAo, simCrease(simPos.z, zL, zR, zD, zU));
 #endif
 #endif
 #ifndef SIM_WALL
@@ -469,7 +480,7 @@ function simMaterial(
         '#include <metalnessmap_fragment>\nmetalnessFactor = simMetal;',
       )
   }
-  m.customProgramCacheKey = () => `dfyom-sim-stock-sm7-${variant}${plain ? '-plain' : ''}`
+  m.customProgramCacheKey = () => `dfyom-sim-stock-df1595-${variant}${plain ? '-plain' : ''}`
   return m
 }
 
