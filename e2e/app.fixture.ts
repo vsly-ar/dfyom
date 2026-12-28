@@ -471,8 +471,9 @@ export interface IdleActivity {
  * Counts the viewport's WebGL frames and the run-status pushes in `page` over `ms` of wall time
  * (P7, idle cost: an idle window draws nothing and hears nothing; the viewport renders on demand,
  * the machine host posts a status only when it changed). The one wait on time in the suite: idling
- * is what it checks. Counting starts after two animation frames, so a render the state the test
- * waited on already scheduled is drawn first, not counted as idle work.
+ * is what it checks. Counting starts once nothing was drawn for 250 ms: under load the last render
+ * of the state the test waited on came up to 60 ms after its event. A window that never rests that
+ * long is counted after 3 s all the same, so what keeps drawing is still found.
  * Doc: docs/research/2026-11-23-idle-cost.md
  */
 export async function idleActivity(page: Page, ms = 2000): Promise<IdleActivity> {
@@ -484,9 +485,8 @@ export async function idleActivity(page: Page, ms = 2000): Promise<IdleActivity>
       setTimeout(fn: () => void, ms: number): void
       requestAnimationFrame(fn: () => void): number
     }
+    const pause = (ms: number) => new Promise<void>((r) => g.setTimeout(r, ms))
     const frame = () => new Promise<void>((r) => g.requestAnimationFrame(() => r()))
-    await frame()
-    await frame()
     const proto = g.WebGL2RenderingContext.prototype
     const clear = proto.clear
     let frames = 0
@@ -495,8 +495,14 @@ export async function idleActivity(page: Page, ms = 2000): Promise<IdleActivity>
       frames++
       clear.call(this, mask)
     }
+    for (let i = 0, before = -1; i < 12 && before !== frames; i++) {
+      before = frames
+      await pause(250)
+      await frame()
+    }
+    frames = 0
     const off = g.dfyom.run.onStatus(() => statusPushes++)
-    await new Promise<void>((r) => g.setTimeout(r, wait))
+    await pause(wait)
     off()
     proto.clear = clear
     return { frames, statusPushes }
