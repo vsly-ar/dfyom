@@ -2552,6 +2552,9 @@ export const runMessages = {
     notStarted: 'Run did not start',
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
+    /** DF1632: nothing of a simulated run is written to disk. */
+    stoppedHintSimulated:
+      'The machine kept its position: resume from where it stopped, or start again. A simulated run is not saved: it is gone once DFYOM closes. A run on a real machine is offered again.',
     /** DF1232: how a cut without a plan or a file ended; a stopped run may still wait beside it. */
     smallCut: {
       name: { quickCut: 'Quick cut', calibration: 'Calibration cut' },

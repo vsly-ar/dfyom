@@ -18,7 +18,15 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import { expectNoAxeViolations } from '../../test/render'
 import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/quick-cuts'
 import type { CallReply } from '../../../../shared/preload-api'
-import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
+import {
+  connectAndHome,
+  infoText,
+  machineGroup,
+  ok,
+  renderRun,
+  tabTo,
+  TWO_PASSES,
+} from './run-mode.fixture'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
 
 /**
@@ -1005,6 +1013,26 @@ describe('Run mode', () => {
     // a program that does not say it: no figure
     at({})
     await waitFor(() => expect(dialog.querySelector('[data-tool-stickout]')).toBeNull())
+  })
+
+  it.each([
+    ['virtual', /A simulated run is not saved/],
+    ['serial', /start again\.$/],
+  ] as const)('DF1632: a stopped run on %s says whether it is saved', async (target, says) => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    if (target === 'serial') t.machine.push({ connection: { state: 'open', target, timeScale: 1 } })
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: { code: 'op.aborted', message: 'x', issues: [], frames: [] },
+    }
+    const { job: _job, ...idle } = t.machine.status
+    t.machine.status = idle
+    t.machine.push({ state: 'Idle' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    expect(await screen.findByText('Run stopped')).toBeVisible()
+    expect(infoText(screen.getByTestId('end-info'))).toMatch(says)
   })
 
   it('a failed run opens a blocking dialog with what happened and what to do next', async () => {
