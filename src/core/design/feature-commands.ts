@@ -359,6 +359,8 @@ export interface FeatureBuildContext {
   readonly features: readonly LoadedFeature[]
   /** The part's stock (DF669: an edge break's target faces). */
   readonly stock?: Stock
+  /** The block the part fills (`partBoxStock`): what a default position is measured on (DF1584). */
+  readonly box?: Stock
   /** What the kind's `prepare` gave (text: the font it read). */
   readonly prepared?: unknown
 }
@@ -517,6 +519,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         before: ops,
         features: l.features,
         stock: l.stock,
+        box: partBoxStock(l.stock, l.part.frame),
         prepared,
       })
       const parsed = f.done()
@@ -581,6 +584,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         before: l.part.operations.slice(0, start),
         features: l.features,
         stock: l.stock,
+        box: partBoxStock(l.stock, l.part.frame),
         prepared,
       })
       const parsed = f.done()

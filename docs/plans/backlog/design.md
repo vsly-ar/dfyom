@@ -176,9 +176,9 @@ Changing a Clones that another Clones mirrors about is followed only at the next
 
 The pieces are made without a facing of an area, and without a mark or surface finish that lies across the split. Design names each, but the export of the pieces does not stop. Wish from the concept table, 2026-12-27.
 
-### DF1584
+### DF1594
 
-Found 2026-12-28 by a trial run of an agent that did not know the app. `design.text.set` without `center` takes half the stock face as part coordinates: [100, 70] instead of [60, 40] for a part 120 × 80 in stock 200 × 140. No finding says so while the text still lies on the part.
+Found 2026-12-28 by a trial run of an agent that used the window for the first time. With nothing selected the text goes on the stock top in the middle, where a pocket has already removed the surface; it cuts air and no finding says so.
 
 ### U8
 

@@ -121,7 +121,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1556](backlog/design.md#df1556) · S4 · Design · later · Carry a facing of an area over to the pieces of a split
 
-- [DF1584](backlog/design.md#df1584) · S1 · Design · alpha 6 · A text without a position lands on the centre of the stock, not of the part
+- [DF1594](backlog/design.md#df1594) · S3 · Design · alpha 6 · A new text on a face that is cut away there shows nothing
 
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
@@ -207,13 +207,17 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1568](backlog/plan.md#df1568) · S4 · Plan · later · Round bar: what the interface still treats as a box
 
-- [DF1585](backlog/plan.md#df1585) · S2 · Plan · alpha 6 · An engraving on a pocket floor is planned before the pocket
-
 - [DF1586](backlog/plan.md#df1586) · S2 · Plan · alpha 6 · Tiles: a tile's program travels to a hole of another tile
 
 - [DF1588](backlog/plan.md#df1588) · S2 · Plan · alpha 6 · Cutting below the stock is not said at export when no base is declared
 
 - [DF1589](backlog/plan.md#df1589) · S3 · Plan · alpha 6 · The rubbing advice for plywood names a very low speed
+
+- [DF1592](backlog/plan.md#df1592) · S1 · Plan · alpha 6 · The touch-off spot may lie on a clamp or a screw head
+
+- [DF1593](backlog/plan.md#df1593) · S2 · Plan · alpha 6 · A new screw stands in the air and silences "No workholding"
+
+- [DF1595](backlog/plan.md#df1595) · S3 · Plan · alpha 6 · The simulated stock hardly shows an engraving
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -471,6 +475,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1591](backlog/app.md#df1591) · S3 · App · alpha 6 · Small obstacles for agents
 
+- [DF1596](backlog/app.md#df1596) · S3 · App · alpha 6 · Small obstacles in the window for a new user
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -494,8 +500,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1498](backlog/tests.md#df1498) · S3 · Tests · later · No app test for a zero of another setup after a reconnect or a gCode file
 
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
-
-- [DF1583](backlog/tests.md#df1583) · S3 · Tests · later · A speed test refuses sound commits on a busy machine
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

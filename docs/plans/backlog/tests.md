@@ -32,10 +32,6 @@ DF1484: the ownership rule has unit tests for another plan and a restart; a reco
 
 The pre-commit hook leaves out tests tagged `heavy` without naming those that cover the changed files, so a29da7666 went in with 4 failing tests in `recreate-body.test.ts` (fixed in 600da47c3). Name them in the hook's output, with the command that runs them.
 
-### DF1583
-
-"The check for standing material grows with the pattern" (`src/core/speed.test.ts`) compares two times and failed twice in the commit hook on 2026-12-27 while other work ran; alone it gives 8.6 to 12.8 with and without the changes. Measure the best of several runs, or count steps instead of time.
-
 ### 1.3
 
 [llm-api.md](../../architecture/llm-api.md) amendment for A1–A6 and snap/measure queries; [testing.md](../../conventions/testing.md) real-machine row (manual checklist, opt-in)

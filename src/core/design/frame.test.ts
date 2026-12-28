@@ -263,3 +263,25 @@ describe('part frame PF1', () => {
     expect(s.d.doc.parts[partId]!.frame?.size.map((q) => q.source)).toEqual(['50', '30'])
   })
 })
+
+describe('a default position on a framed part (DF1584)', () => {
+  const textCentre = (s: DesignSetup) =>
+    (
+      s.part().features!.find((f) => f.id === 'text1') as unknown as {
+        center: { source: string }[]
+      }
+    ).center.map((q) => q.source)
+
+  it("a text without a center lies in the middle of the part's face, not of the stock's", async () => {
+    const s = await framed()
+    await s.run('design.text.set', { partId: s.partId, text: 'A' })
+    expect(textCentre(s)).toEqual(['30 mm', '20 mm'])
+  })
+
+  it('and on a pocket floor', async () => {
+    const s = await framed()
+    await pocket(s, ['30', '20'])
+    await s.run('design.text.set', { partId: s.partId, on: 'pocket1.floor', text: 'A' })
+    expect(textCentre(s)).toEqual(['30 mm', '20 mm'])
+  })
+})

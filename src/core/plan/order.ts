@@ -133,6 +133,7 @@ export function onDependencies(op: Operation): string[] {
     op.kind !== 'pocket' &&
     op.kind !== 'drilling' &&
     op.kind !== 'chamfer' &&
+    op.kind !== 'line' &&
     op.kind !== 'surfaceFinish'
   )
     return []

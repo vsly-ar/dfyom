@@ -27,7 +27,7 @@ Text on any face target: signs, box lids, labels, serial numbers. A **single-lin
 | `depth`                                  | Length                                                                                                                       | 0.5 mm engrave, 1.5 mm pocket                                               |
 | `tool`                                   | The design tool field (D16); engrave: V-bit, tapered ball, ball or flat end mill; pocket: end mill                           | automatic, as the owned operation's ([tool for letters](#tool-for-letters)) |
 
-The default `center` is stored as two lengths (the middle of the face when the text is added), as a new pocket's.
+The default `center` is stored as two lengths (the middle of the part's face when the text is added, not of a larger stock's), as a new pocket's.
 
 The stored text is cleaned: line breaks become `\n`, tabs become spaces, control and zero-width characters are dropped, and letters with accents are composed (Unicode NFC), so one look has one record.
 

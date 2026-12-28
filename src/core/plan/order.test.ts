@@ -2,9 +2,10 @@
 // run; the through profile that frees a piece after the operations inside it; rebuild placement
 // by tool; `plan.loosePiece` for a user's order. Spec: docs/modes/plan-v0.4.md#machining-order-v2
 import { describe, expect, it } from 'vitest'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { PlanWarning } from './checks'
 import { partFromDTO } from '../design/operation'
-import { defaultOrder } from './order'
+import { defaultOrder, operationDependencies } from './order'
 import type { PlanDTO } from './plan.dto'
 import { designIds, opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
@@ -80,6 +81,28 @@ describe('default order: fewest tool runs', () => {
     expect(designIds(s.plan(planId))).toEqual(['drill2', 'pocket1', 'drill1'])
     expect(runs(s.plan(planId))).toHaveLength(1)
     expect(warnings(s, planId).filter((w) => w.code === 'plan.order')).toEqual([])
+  })
+
+  it('an engraving on a pocket floor follows its pocket (DF1585)', async () => {
+    const s = await planSetup({ part: false, services: { region2d: nodeRegion2d() } })
+    await hole(s, '80', '30', '3')
+    await pocket(s, rect('30', '30', '40', '30', '4'))
+    await s.run('design.text.set', {
+      partId: s.partId,
+      on: 'pocket1.floor',
+      text: 'A',
+      center: ['30', '30'],
+      cut: 'engrave',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create()
+    const order = designIds(s.plan(planId))
+    expect(order.indexOf('text1_line')).toBeGreaterThan(order.indexOf('pocket1'))
+    const setup = s.plan(planId).setups[0]!
+    const part = partFromDTO(s.plan(planId).design.part).unwrap()
+    const line = setup.operations.find((o) => o.designOperationIds.includes('text1_line'))!
+    const floor = setup.operations.find((o) => o.designOperationIds.includes('pocket1'))!
+    expect([...operationDependencies(setup.operations, part).get(line.id)!]).toEqual([floor.id])
   })
 
   it('is deterministic: the same design gives the same order', async () => {

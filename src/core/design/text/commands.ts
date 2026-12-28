@@ -288,7 +288,7 @@ const spec: FeatureCommandSpec<typeof params, Text> = {
           mirror: prev.mirror,
         }).center
       const { max } =
-        c.stock === undefined ? { max: [0, 0] as const } : faceRect(c.on, c.before, c.stock)
+        c.box === undefined ? { max: [0, 0] as const } : faceRect(c.on, c.before, c.box)
       return [middle(max[0], f), middle(max[1], f)]
     }
     return {
