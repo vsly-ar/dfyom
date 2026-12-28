@@ -510,6 +510,8 @@ export interface TabsGone {
   readonly count: number
   /** The clearings that leave so little (operation ids). */
   readonly by: readonly string[]
+  /** DF1640: they cut down into the tabs from the profile's own side. */
+  readonly sameSide?: true
 }
 
 /**
@@ -536,7 +538,11 @@ export function tabsGone(
     const from = OPPOSITE[direction]
     const clears = clearsOf(ops, from, direction, op, stock, port, before, undefined, asCut)
     const deep = clears.filter((c) => extent - c.bottom <= thickness + EPSILON)
-    if (deep.length === 0) continue
+    if (deep.length === 0) {
+      const own = tabsCutFromAbove(ops, op, stock, port, through, lifts, before, asCut)
+      if (own !== undefined) out.set(op.id, own)
+      continue
+    }
     const rest = clears.filter((c) => !deep.includes(c))
     // the deepest level each tab is cleared to, by tab (`ProfileTabs.lifts`' order)
     const roots = port === undefined ? [] : tabRoots(op, stock, port)
@@ -569,6 +575,64 @@ export function tabsGone(
     })
   }
   return out
+}
+
+/**
+ * DF1640: the tabs that cuts of the profile's own side reach down into: a pocket, a slot, a hole or
+ * an opening that crosses the outline deeper than a tab's top.
+ */
+function tabsCutFromAbove(
+  ops: readonly OperationGeometry[],
+  op: Profile,
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  through: ReadonlyMap<string, number>,
+  lifts: ReadonlyMap<string, TabLift>,
+  before: RunsBefore,
+  asCut?: ReadonlySet<string>,
+): TabsGone | undefined {
+  if (port === undefined) return undefined
+  const { thickness } = op.tabs
+  const direction = op.direction ?? '+z'
+  const bottom = through.get(op.id) ?? localStock(direction, stock).thickness
+  const holes = new Set([
+    ...(asCut ?? []),
+    ...ops.flatMap((o) => (o.kind === 'drilling' && o.bottom.kind !== 'through' ? [o.id] : [])),
+  ])
+  const clears = [
+    ...clearsOf(ops, direction, direction, op, stock, port, before, before, holes),
+    ...ops.flatMap((o): RegionLayer[] =>
+      o.kind === 'drilling' &&
+      o.bottom.kind === 'through' &&
+      (o.direction ?? '+z') === direction &&
+      before(o, op)
+        ? [{ id: o.id, top: 0, bottom, region: lazy(() => holeRegion(o, stock, port)) }]
+        : [],
+    ),
+  ]
+  const lift = lifts.get(op.id)
+  // each tab stands from the through depth (less its lift) up by its thickness
+  const base = (i: number) => bottom - (lift?.tabs?.[i] ?? lift?.lift ?? 0)
+  const lowest = Math.max(0, ...clears.map((c) => c.bottom))
+  if (lowest <= bottom - thickness - (lift?.lift ?? 0) + EPSILON) return undefined
+  const roots = tabRoots(op, stock, port)
+  const depth = (layers: readonly RegionLayer[], r: Region) => stackTouchedDepth(layers, r, port)
+  const all = roots.flatMap((r, i) =>
+    r === undefined ? [] : [{ r, i, left: Math.max(0, base(i) - depth(clears, r)) }],
+  )
+  const gone = all.filter(({ left }) => left < thickness - EPSILON)
+  if (gone.length === 0) return undefined
+  const left = Math.min(...gone.map((g) => g.left))
+  return {
+    left: left < MIN_THROUGH ? 0 : left,
+    holds: left < MIN_THROUGH ? 0 : left,
+    tabs: gone.length,
+    count: all.length,
+    by: clears
+      .filter((c) => gone.some(({ r, i }) => depth([{ ...c, top: 0 }], r) > base(i) - thickness))
+      .map((c) => c.id),
+    sameSide: true,
+  }
 }
 
 /**

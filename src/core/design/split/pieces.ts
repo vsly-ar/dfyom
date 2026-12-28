@@ -93,6 +93,7 @@ export type SplitRule =
   | 'dowelNear'
   | 'dowelFit'
   | 'keyFit'
+  | 'tabsOnJoint'
   | 'splitFramed'
   | 'splitSlope'
   | 'splitBar'

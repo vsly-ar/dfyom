@@ -30,6 +30,7 @@ import { lapLength } from './laps'
 import { DOWEL_WALL_MIN } from '../dowel'
 import { planPieces, splitFinding, type PiecesResult } from './pieces'
 import { splitRefusal } from './refusals'
+import { tabsOfPiece } from './tabs'
 import { isOldFramed, oldSplitIssue, splitSource } from './source'
 
 /** A glue face narrower than this is thin (split-parts.md § DFM; butt joints have no joint tool). */
@@ -870,9 +871,38 @@ export function splitWarnings(
       ? []
       : [splitFinding(split.id, refused.rule, 'warning', refused.message)]),
     ...planned.findings,
+    ...jointTabs(doc, loaded, split, planned, port),
     ...(g === undefined
       ? []
       : [...g.findings, ...stockDfm(doc, loaded.dto.id, split, planned, g, services.library)]),
+  ]
+}
+
+/** `tabsOnJoint` (DF1640): the pieces' tabs with no place off a joint, one finding for all. */
+function jointTabs(
+  doc: ProjectDoc,
+  loaded: LoadedPart,
+  split: SplitDTO,
+  planned: PiecesResult,
+  port: Region2dPort,
+): DfmWarning[] {
+  if (split.lines.length === 0) return []
+  const on = Object.values(doc.parts).flatMap((p) => {
+    if (p.derivedFrom?.partId !== loaded.dto.id) return []
+    const t = tabsOfPiece(doc, p, planned.layout.footprint.region, port)
+    return t === undefined || t.onJoint === 0 ? [] : [{ n: p.derivedFrom.index, t }]
+  })
+  if (on.length === 0) return []
+  const count = on.reduce((a, { t }) => a + t.onJoint, 0)
+  const pieces = on.map(({ n }) => n).sort((a, b) => a - b)
+  return [
+    splitFinding(
+      split.id,
+      'tabsOnJoint',
+      'info',
+      `${count} ${count === 1 ? 'tab stands' : 'tabs stand'} on a joint of ${pieces.length === 1 ? 'piece' : 'pieces'} ${pieces.join(', ')}: no other place holds. Trim ${count === 1 ? 'it' : 'them'} flush, or the pieces do not close.`,
+      { count, pieces },
+    ),
   ]
 }
 

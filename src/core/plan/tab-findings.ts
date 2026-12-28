@@ -91,8 +91,9 @@ export function skinThickFindings(
 }
 
 /**
- * `plan.tabsGone` (DF971, warning): another setup leaves no more than the tabs' thickness at a tab, so
- * it is thinner than set or cut off. Not when the setup that lets it go holds the pieces on a
+ * `plan.tabsGone` (DF971, warning): another setup leaves no more than the tabs' thickness at a tab, or
+ * a cut from the profile's own side reaches down into it (DF1640), so it is thinner than set or cut
+ * off. Not when the setup that lets it go holds the pieces on a
  * surface (tape, vacuum, glue), as `plan.cutoutBeforeSetup`.
  * Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
  */
@@ -107,7 +108,9 @@ export function tabsGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
       if (g === undefined || (d?.kind !== 'profile' && d?.kind !== 'line')) return []
       if (d.tabs === undefined) return []
       if (g.setups.every((i) => holdsOnSurface(plan.setups[i]!))) return []
-      const { left, holds, tabs, count } = g
+      const { left, holds, tabs, count, sameSide } = g
+      const cause =
+        sameSide === true ? `${g.by.join(', ')} cuts into the tabs and` : 'another setup'
       const thickness = d.tabs.thickness.canonical
       return [
         {
@@ -116,10 +119,18 @@ export function tabsGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
           planOperationId: op.id,
           rule: 'tabsGone',
           message:
-            `${id}: another setup leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at ${tabs} of ` +
+            `${id}: ${cause} leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at ${tabs} of ` +
             `${count} tabs, no room for their ${mm(thickness)}: ` +
             (holds === 0 ? 'they are cut off' : `they hold with ${mm(holds)}`),
-          params: { operation: id, left, holds, tabs, count, thickness },
+          params: {
+            operation: id,
+            left,
+            holds,
+            tabs,
+            count,
+            thickness,
+            ...(sameSide === true ? { by: g.by.join(',') } : {}),
+          },
         },
       ]
     }),

@@ -3103,6 +3103,10 @@ export function findingText(
         typeof thickness !== 'number'
       )
         return sentence(message)
+      // DF1640: cuts from the profile's own side
+      const by = str('by')?.split(',')
+      if (by !== undefined)
+        return `${by.map((id) => names.design(id)).join(', ')} cut${by.length === 1 ? 's' : ''} into ${tabs} of ${count} tabs: ${holds === 0 ? 'cut off' : `${lengthText(holds, units)} left of ${lengthText(thickness, units)}`}. Move the cut or the tabs.`
       return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at ${tabs} of ${count} tabs, no room for their ${lengthText(thickness, units)}: ${holds === 0 ? 'they are cut off' : `they hold with ${lengthText(holds, units)}`}. Cut less from the other side${left === 0 ? '' : ' or make the tabs thinner'}.`
     }
     // DF136 H2 (Q208): thin webs or pins finished in deep levels

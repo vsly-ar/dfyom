@@ -653,6 +653,11 @@ function splitText(p: DfmWarning['params'], L: (mm: unknown) => string, name: Df
       return num(p['wall']) <= 0
         ? `Dowel hole ${num(p['hole'])} breaks into a feature or out of the glue face at level ${num(p['level']) + 1}. Place the dowels again or move the hole.`
         : `Dowel hole ${num(p['hole'])} leaves ${L(p['wall'])} of wall, less than ${L(p['limit'])}, to an edge or a feature. Move the hole.`
+    case 'tabsOnJoint': {
+      const pieces = (p['pieces'] as number[] | undefined) ?? []
+      const one = p['count'] === 1
+      return `${num(p['count'])} ${one ? 'tab stands' : 'tabs stand'} on a joint of ${pieces.length === 1 ? 'piece' : 'pieces'} ${list(pieces.map(String))}: no other place holds. Trim ${one ? 'it' : 'them'} flush, or the pieces do not close.`
+    }
     case 'sliver':
       return `${piece} is a sliver: ${L(p['narrow'])} at its narrowest, ${Math.round(num(p['share']) * 1000) / 10} % of the part. Move or remove a split.`
     case 'thinFrame':
@@ -910,6 +915,7 @@ export const SPLIT_TITLES: Readonly<Record<string, string>> = {
   'dowelFit.depth': 'Dowels cut shallower',
   dowelFit: 'Too few dowels',
   dowelNear: 'Dowel near an edge',
+  tabsOnJoint: 'Tabs on a joint',
   sliver: 'Sliver piece',
   thinFrame: 'Thin frame round the pieces',
   splitFramed: 'Pieces in the wrong place',

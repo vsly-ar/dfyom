@@ -171,6 +171,10 @@ Generated operations (owned by the split, ids `<splitId>_<role>`): `outline` (a 
 - **Dogbones:** a router leaves the tool radius in every inside corner seen from the top. The joint generator rounds the male side's outside corners to the tool radius plus the clearance where the shape allows (puzzle, dovetail), else cuts a dogbone (along the bisector) or a T-bone (along one wall, default for finger joints where a bisector would show) sized from the joint's [tool field](design-v0.2.md#operation-tool). DFM warns when no library tool is small enough for the joint's corners.
 - **Dowels reuse phase 1** (SP-E, Q112): the dowel size list, the fit (dowel + 0.2 mm) and the drilling or helical-bore toolpaths of the [registration hole](alignment.md#alignment-aids), but as design operations owned by the split, because they are part of the finished part. Horizontal dowels in a vertical glue face (a line) need a side setup, which a hobby machine rarely can hold, so lines get keys, levels get dowels. A dowel hole is also a valid [alignment point](alignment.md#alignment-points) for the piece's own flip setup.
 
+### Tabs off the joints (DF1640)
+
+A tab leaves a stub to trim. On the joint line it keeps the pieces apart, on a key or in a socket it can hardly be reached. The tabs of a piece's generated outline that would stand on a joint therefore move to the nearest place on the part's own outline that [holds](design.md#profile-with-tabs); the piece's outline then carries their `tabs.positions`, made again with the piece. A tab with no such place stays, and `tabsOnJoint` says so. The tabs' positions on the source are not taken over (a piece's outline is another loop), only their count, width and thickness. Code: `src/core/design/split/tabs.ts`.
+
 ## DFM near a split
 
 Warnings `design.split` with rules (never blocking, as all DFM):
@@ -189,6 +193,7 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in                                                                                                                   | 4b    |
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut                                                                                                                | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear                                                                                                                 | 4b-2  |
+| `tabsOnJoint`   | Info: [tabs of pieces with no place off a joint](#tabs-off-the-joints-df1640); one finding, with the pieces                                                                                                                  | 4a    |
 | `splitFramed`   | An [old split of a framed part](#old-splits-of-a-framed-part): outline and holes of its pieces do not meet; action Remake pieces at the same cuts                                                                            | SP1   |
 | `splitSlope`    | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned                                                                                                                             | SL4   |
 
