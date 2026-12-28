@@ -17,6 +17,8 @@ export interface ChamferSteps {
   readonly planOperationId: string
   /** The library's tool a slope finish gets. */
   readonly tool?: string
+  /** DF1641: the slope finish is there already, switched off or (`on`) without a tool. */
+  readonly pass?: 'on' | 'off'
   /** Without one: the widest ball that fits the floor (mm); absent = any. */
   readonly widest?: number
 }
@@ -40,12 +42,20 @@ export function chamferSteps(
     const op = plan.operations.find((o) => o.designOperationIds.includes(id))
     if (op === undefined || cutTest(plan.dto.design.part)(op)) continue
     if (settingsOf(plan.dto, op).slopeLeave !== undefined) continue
-    const tool = slopeTool(tilt.angle, tilt.widest, library)
+    const target = op.tileOf ?? op.id
+    const pass = plan.dto.setups
+      .flatMap((s) => s.passes)
+      .find((p) => p.type === 'slope' && p.targets.some((t) => t.op === target))
+    // a pass that is off may have its tool already
+    const tool =
+      plan.dto.snapshots.find((x) => x.id === pass?.tool)?.values.name ??
+      slopeTool(tilt.angle, tilt.widest, library)?.values.name
     const widest = tilt.widest * WIDEST_FALLBACK
     return {
       planOperationId: op.id,
+      ...(pass === undefined ? {} : { pass: pass.enabled ? 'on' : 'off' }),
       ...(tool !== undefined
-        ? { tool: tool.values.name }
+        ? { tool }
         : Number.isFinite(widest)
           ? { widest: Math.floor(widest * 10 + 1e-6) / 10 }
           : {}),
@@ -58,6 +68,7 @@ export function chamferSteps(
 export const stepsParams = (s: ChamferSteps): Record<string, string | number> => ({
   stepsOf: s.planOperationId,
   ...(s.tool === undefined ? {} : { stepsTool: s.tool }),
+  ...(s.pass === undefined ? {} : { stepsPass: s.pass }),
   ...(s.widest === undefined ? {} : { stepsWidest: s.widest }),
 })
 

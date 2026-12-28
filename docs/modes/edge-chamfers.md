@@ -347,7 +347,7 @@ Hardening [DF1169](../plans/archive/log-2026-12.md#df1169). The refusal stays: t
 - **When.** The chamfer's edge lies on a sloped floor whose operation has no slope pass (`chamferSteps` in `plan/chamfer-steps.ts`, from the edge's face, [edges in the plan](#edges-in-the-plan)).
 - **The library has a tool for the slope** ([tool rules](sloped-floor.md#tool-rules-slopetool)): the finding offers **Add slope finish** on the slope's operation, the same edit as `slopeSteps`. One undo step.
 - **It has none:** the finding asks for a ball end mill, with the largest Ø that fits a pocket's floor. It has no button, since a pass without a tool cannot be exported either. The button appears once the library has the tool.
-- **Finding params:** `stepsOf` (the slope's plan operation), `stepsTool` (the tool's name) or `stepsWidest` (mm). The export's refusal says the same in words.
+- **Finding params:** `stepsOf` (the slope's plan operation), `stepsTool` (the tool's name) or `stepsWidest` (mm), and `stepsPass` (`on`, `off`) where a slope finish is there already: the fix switches it on (DF1641). The export's refusal says the same in words.
 - **Where it is not enough.** Of 188 compared chamfers, 51 were refused for the steps with no slope tool in the library. A slope finish with a Ø6 ball cleared 47, among them all 18 that 0.6.66 exported. Four 2 mm bevels cut with a Ø6 V-bit on slopes of 20° to 40° stay refused after it (`cutIntoMaterial` without `stepsOf`); the same edges export with a 0.5 mm bevel.
 - **Tests.** `plan/chamfer-steps.test.ts`: the finding, the fix, and a clean export after it.
 

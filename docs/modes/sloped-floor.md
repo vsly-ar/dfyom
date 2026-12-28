@@ -92,7 +92,7 @@ A slope pass that has no tool cuts nothing, so it is none: `slopeSteps` stays, a
 
 - **`tool`**: the library tool that fits. The check offers the fix: **Add slope finish**, or **Choose its tool** where the pass is there already.
 - **`match`, `widest`**: nothing fits. The check names what to add, a V-bit of the matching angle or a ball no wider than the floor allows, and offers no fix, since the pass would be empty.
-- **`pass`**: a slope finish is there, `on` without a tool or `off`.
+- **`pass`**: a slope finish is there, `on` without a tool or `off`. For one that is off the fix is **Turn on slope finish** (DF1641): the button had sent an edit without `enabled`, which changed nothing.
 
 ### Tool on the plane (no gouge by construction)
 

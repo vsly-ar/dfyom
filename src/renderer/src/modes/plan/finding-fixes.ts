@@ -283,10 +283,10 @@ export function findingFix(
       return typeof tool !== 'string'
         ? undefined
         : {
-            label: f.slope,
+            label: slopeLabel(p['stepsPass']),
             kind: 'slope',
             tip: tool,
-            edits: [{ planOperationId: slope, passes: [{ type: 'slope' }] }],
+            edits: [{ planOperationId: slope, passes: [{ type: 'slope', enabled: true }] }],
           }
     // DF891 PM2: the least margin that clears it, on the sides the core found
     const margin = p['fixMargin']
@@ -348,12 +348,18 @@ export function findingFix(
     return p['match'] !== undefined
       ? undefined
       : {
-          label: p['pass'] === 'on' ? f.slopeTool : f.slope,
+          label: slopeLabel(p['pass']),
           kind: 'slope',
           ...(typeof p['tool'] === 'string' ? { tip: p['tool'] } : {}),
-          edits: [{ planOperationId: id, passes: [{ type: 'slope' }] }],
+          edits: [{ planOperationId: id, passes: [{ type: 'slope', enabled: true }] }],
         }
   return undefined
+}
+
+/** DF1641: the slope finish is added, or the one there switched on or given its tool. */
+function slopeLabel(pass: unknown): string {
+  const f = planMessages.warnings.fixes
+  return pass === 'on' ? f.slopeTool : pass === 'off' ? f.slopeOn : f.slope
 }
 
 /**

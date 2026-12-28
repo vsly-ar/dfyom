@@ -516,4 +516,27 @@ test('DF1635: a slope finish without a tool is said in Plan and at the export @p
   await expect(dialog.getByText(/open warnings? in the plan/)).toBeVisible({ timeout: 60_000 })
   await shoot(page, 'no-tool-export')
   await dialog.getByRole('button', { name: 'Close' }).click()
+  // DF1641: with a ball in the library, the pass switched off is switched on by the finding
+  await call('library.tool.add', {
+    values: {
+      name: 'Ball 6',
+      type: 'ballEndMill',
+      diameter: '6',
+      fluteLength: '25',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [],
+    },
+  })
+  await call('plan.operation.update', {
+    planId,
+    planOperationId,
+    passes: [{ type: 'slope', enabled: false }],
+  })
+  const on = inspector.getByRole('button', { name: 'Turn on slope finish' })
+  await expect(on).toBeVisible()
+  await shoot(page, 'turn-on')
+  await on.click()
+  await expect(inspector.getByText('Slope left stepped')).toHaveCount(0)
 })

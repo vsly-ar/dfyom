@@ -2696,6 +2696,8 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** DF1635: the slope finish is there without a tool, and one fits. */
       slopeTool: 'Choose its tool',
+      /** DF1641: the slope finish is there, switched off. */
+      slopeOn: 'Turn on slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
       /** DF1159: a slope's quicker pair, entered on its clearing pass. */

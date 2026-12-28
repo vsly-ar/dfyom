@@ -47,10 +47,23 @@ describe('a chamfer beside a slope left in steps (DF1169)', () => {
     // the edit the fix button sends (finding-fixes.ts)
     await p.run('plan.operation.update', {
       planOperationId: sloped.id,
-      passes: [{ type: 'slope' }],
+      passes: [{ type: 'slope', enabled: true }],
     })
     await p.evaluate()
     await p.generate()
+    expect(finding()).toBeUndefined()
+    // DF1641: switched off, the finding says the pass is there; the same edit switches it on
+    const slope = async (enabled: boolean) => {
+      await p.run('plan.operation.update', {
+        planOperationId: sloped.id,
+        passes: [{ type: 'slope', enabled }],
+      })
+      await p.evaluate()
+      await p.generate()
+    }
+    await slope(false)
+    expect(finding()?.params).toMatchObject({ stepsPass: 'off', stepsTool: 'Ball 6' })
+    await slope(true)
     expect(finding()).toBeUndefined()
     expect((await p.export()).length).toBeGreaterThan(0)
   }, 180_000)

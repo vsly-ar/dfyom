@@ -237,7 +237,7 @@ export function slopeStepsTools(
             : 'switch its slope pass on'
     return {
       ...f,
-      ...(pass === undefined ? {} : { field: 'passes.slope.tool' }),
+      ...(pass?.enabled === true ? { field: 'passes.slope.tool' } : {}),
       message: `the slope keeps the clearing’s steps${pass?.enabled === true ? ' (its slope pass has no tool and cuts nothing)' : ''}: ${does}`,
       params: {
         ...f.params,
