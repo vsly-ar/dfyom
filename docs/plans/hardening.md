@@ -391,8 +391,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1623](backlog/run.md#df1623) · S4 · Run · later · The live Deviation colours ignore the length of a tab and the depth of an aid
 
-- [DF1644](backlog/run.md#df1644) · S2 · Run · alpha 6 · A resume stopped at its first tool forgets the earlier run
-
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing

@@ -60,6 +60,19 @@ async function runIntoLongCut(t: Awaited<ReturnType<typeof setup>>) {
   return { jobId, result }
 }
 
+/** From a tool wait on until it cuts, at time scale 1: only then is the last run this one (DF1644). */
+async function cutFromWait(t: Awaited<ReturnType<typeof setup>>) {
+  expectOk(await t.run('run.timeScale.set', { scale: 1 }))
+  const waits = () => /toolChange|programPause/.test(t.status().job?.phase ?? '')
+  const cuts = () => t.status().state === 'Run' && t.status().feed > 0
+  for (;;) {
+    expect(await waitFor(() => cuts() || waits())).toBe(true)
+    if (cuts()) return
+    expectOk(await t.run('run.job.continue', { zIsRight: true }))
+    await waitFor(() => !waits())
+  }
+}
+
 describe('run commands', () => {
   it('fail with run.notConnected without a connection or a machine port', async () => {
     const t = await setup()
@@ -2110,6 +2123,7 @@ describe('run commands', () => {
     expect(programs.length).toBe(2)
     expect(program.some((l) => /F137\b/.test(l))).toBe(true)
     expect(programs[0]!.some((l) => /F137\b/.test(l))).toBe(false)
+    await cutFromWait(t)
     expectOk(await t.run('job.abort', { jobId: resumed.jobId }))
     expectErrCode(await resumed.result, 'op.aborted')
     expect(await waitFor(() => t.status().lastRun?.jobId === resumed.jobId)).toBe(true)
@@ -2165,6 +2179,7 @@ describe('run commands', () => {
     const resumed = await t.job('run.job.start', { planId: copy, from: stoppedIn, piece: 'same' })
     expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
     expect(t.status().job?.planOperationId).toBe(stoppedIn)
+    await cutFromWait(t)
     expectOk(await t.run('job.abort', { jobId: resumed.jobId }))
     expectErrCode(await resumed.result, 'op.aborted')
     expect(await waitFor(() => t.status().lastRun?.jobId === resumed.jobId)).toBe(true)

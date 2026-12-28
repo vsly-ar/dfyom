@@ -78,21 +78,29 @@ export function finishedOperations(
  */
 export function carriedFinished(
   before: LastRun | undefined,
-  next: {
-    readonly planId: string
-    readonly setupId: string
-    readonly planHash?: string
-    /** As the run's `LastRun.real` will be (the test seam `virtualCutMarks` included). */
-    readonly real: boolean
-  },
+  next: NextRun,
   streamed: readonly OperationStart[],
 ): string[] {
-  if (before?.finished === undefined || before.planId !== next.planId) return []
-  if (before.setupId !== next.setupId || before.planHash !== next.planHash) return []
-  if ((before.real === true) !== next.real) return []
+  if (before?.finished === undefined || !ofSameProgram(before, next)) return []
   const ids = new Set(streamed.map((o) => o.planOperationId))
   return before.finished.filter((id) => !ids.has(id))
 }
+
+/** The run that `carriedFinished` asks for. */
+export interface NextRun {
+  readonly planId: string
+  readonly setupId: string
+  readonly planHash?: string
+  /** As the run's `LastRun.real` will be (the test seam `virtualCutMarks` included). */
+  readonly real: boolean
+}
+
+/** Whether `before` ran the plan, setup and program of `next`, on the same kind of machine. */
+export const ofSameProgram = (before: LastRun, next: NextRun): boolean =>
+  before.planId === next.planId &&
+  before.setupId === next.setupId &&
+  before.planHash === next.planHash &&
+  (before.real === true) === next.real
 
 /**
  * The top-level units of the plan's design copy that `finished` plan operations cut in full, in

@@ -42,6 +42,20 @@ The user's flow spans several run jobs: the first run, a skip (a stop, then a ne
 - **Kept in** `RunStatus.operationRecord` (memory; RO3: not `lastRun.operations`, which is DF85's order, and the record lives during a run too while `lastRun` is cleared at each start) and the [run journal](run-recovery.md#what-dfyom-keeps) as a new optional field `operations` (the journal's own `format: 1` reads it as optional; no project `schemaVersion` is touched, pre-alpha rules hold). Where else it could live: [OQ7](#questions-for-the-user).
 - The virtual machine keeps the record in memory (for practising) and writes no journal, as today.
 
+### A run that cut nothing (DF1644)
+
+Status: **built** (2026-12-28). A resume stopped at its first tool wait put the operations of the run before back to pending and lost its stop line, so the next Resume could not start there.
+
+- **Rule:** the last run stands until the next one cuts. A job counts as cutting once the controller has got its first line with a feed move or a canned cycle (`firstCutLine`; a move before any motion word counts too, as it runs in the mode the last program left). Before it are the header and the first tool's wait. The controller buffers lines ahead, so a stop in the spin-up or the rapids after the wait may already count as cutting. A job that ran to its end always counts. What the last run cut stays cut, so a report that came too late makes the record claim less than was cut, never more.
+- **Stopped or failed before that:** the last run is back as it was: its record, last run, program and run journal with the program beside it, over a restart of the app too. Any start counts, at the same operation, another one, or **from the beginning**: that one means to cut everything again, but it has not, and the piece still is what the last run left. A start that counts on the record asks which piece it runs on anyway ([DF694](#the-same-piece-or-a-new-one-hardening-df694)).
+- **Connection lost, or a crash, at the wait:** the recovery panel is of the new job, as after any interruption, and suggests its wait again. The operation record is still the last run's (its entries of the last job now under the new job's id), and the new job's journal holds it until it cuts. After a lost connection the last run also keeps what was finished and the operation to resume.
+- **The machine had lost power in the last run** ([RC5](run-recovery.md#implementation-rc5)), and the next one is interrupted before it cuts: the record goes on without its stop lines. Where the tool really was is not known, and the new job's interruption no longer says so.
+- **While it runs** the list shows the job's own operations as pending, as before.
+- **A new piece** starts its own record at once and does not bring the old one back: a Resume in the middle of uncut stock would cut too deep.
+- **Not carried** into the interrupted job's journal: a record of the other kind of connection.
+- **An air pass, a laser test** and a small cut beside a stopped one keep no record, so they change nothing here.
+- **Tests:** `commands.uncut-run.test.ts` (virtual, serial, over a restart and a crash), `operation-record.test.ts`, `launch.test.ts`.
+
 ### Operation status
 
 | Status                  | When                                                                                                                                                                                                              | Shown as                                                       |
@@ -217,7 +231,7 @@ Status: **built** (2026-12-28). Found in a trial run: stopped in the outline, th
 - **Start run** from the beginning cuts everything again, so it says nothing. Nor does an air pass, or a new piece.
 - **Refused for another reason** (what follows would cut too deep): the message says which operations changed.
 - **Not compared:** a record of before DF1121, one the operator vouched for, and any record once the plan has its work zero elsewhere on the stock: toolpaths count from it. Then "not known to be finished" stays, as before.
-- **Tests:** `commands.edited-cut.test.ts` (virtual, serial), `RunPiece.test.tsx`, `RunOperations.test.tsx`.
+- **Tests:** `commands.edited-cut.test.ts` (virtual, serial, a start at an operation and at a line), `RunPiece.test.tsx`, `RunOperations.test.tsx`.
 
 ### Start anyway (hardening DF1186)
 

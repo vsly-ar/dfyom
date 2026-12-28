@@ -13,6 +13,8 @@ import {
   liveRecord,
   recordKey,
   sameStatuses,
+  firstCutLine,
+  standingRecord,
   startRecord,
   type OperationRecord,
   type RecordFrame,
@@ -315,5 +317,51 @@ describe('interruptedRecord and sameStatuses', () => {
     const fresh = startRecord(first, KEY, 'j2', re, { kind: 'reentry' }, 'h', serial)
     expect(fresh.operations.every((e) => e.jobId === 'j2')).toBe(true)
     expect(fresh.programHash).toBeUndefined()
+  })
+})
+
+describe('firstCutLine (DF1644)', () => {
+  it('the first feed move or canned cycle; moves without one, and words in comments, cut nothing', () => {
+    expect(firstCutLine(['(G1 first)', 'G90 G17 G21', 'M0', 'G0 X1', 'Z5', 'G1Z-1 F100'])).toBe(6)
+    expect(firstCutLine(['G53 G0 Z-1', 'G03 X1 Y1 I1'])).toBe(2)
+    expect(firstCutLine(['G17 G21', 'G81 X1 Z-2 R1'])).toBe(2)
+    expect(firstCutLine(['G0 X1', 'N20 G 1.0 X2'])).toBe(2)
+    expect(firstCutLine(['G10 L20', 'G28.1', 'G38.2 Z-5 F50', 'G0 X1 ; G1'])).toBeUndefined()
+  })
+  it('a move before any motion word, which runs as the last program left it', () => {
+    expect(firstCutLine(['G90 G21', 'X1 F300', 'G0 X1'])).toBe(2)
+    expect(firstCutLine(['G10 L20 P1 X0', 'G28 Z0', 'G0 Z5', 'X1', 'Y1', 'G1 Z-1'])).toBe(6)
+  })
+})
+
+describe('standingRecord (DF1644)', () => {
+  const entry = (jobId: string) => ({ index: 0, label: 'Pocket 1', progress: 1, jobId })
+  const before = {
+    key: 'k',
+    jobId: 'b',
+    operations: [
+      { ...entry('a'), status: 'done' as const },
+      { ...entry('b'), index: 1, status: 'stopped' as const },
+    ],
+  }
+  it('of the same program: the job’s own, with the entries of the record’s job', () => {
+    const r = standingRecord(before, { jobId: 'c', key: 'k', real: false })!
+    expect([r.jobId, ...r.operations.map((e) => e.jobId)]).toEqual(['c', 'a', 'c'])
+    expect(r.operations.map((e) => e.status)).toEqual(['done', 'stopped'])
+  })
+  it('after a power loss without the stop lines: where it stopped is not known', () => {
+    const [done, stop] = before.operations
+    const at = { ...before, operations: [done!, { ...stop!, stopLine: 9, stopAcknowledged: 12 }] }
+    const job = { jobId: 'c', real: false }
+    expect(standingRecord(at, { ...job, key: 'k' })!.operations[1]).toMatchObject({ stopLine: 9 })
+    expect(standingRecord(at, { ...job, key: 'k' }, true)).toEqual(
+      standingRecord(before, { ...job, key: 'k' }),
+    )
+    expect(standingRecord(at, { ...job, key: 'x' }, true)).toEqual(before)
+  })
+  it('of another program as it is; none of the other kind of connection', () => {
+    expect(standingRecord(before, { jobId: 'c', key: 'x', real: false })).toBe(before)
+    expect(standingRecord(before, { jobId: 'c', key: 'k', real: true })).toBeUndefined()
+    expect(standingRecord(undefined, { jobId: 'c', key: 'k', real: true })).toBeUndefined()
   })
 })

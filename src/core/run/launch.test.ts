@@ -244,6 +244,11 @@ describe('launchRecord (DF129 RC6)', () => {
     expect(
       of({ state: 'stopped', operations: { ...operations, operations: sections } }).lastRun,
     ).toMatchObject({ planOperationId: 'op1', passId: 'b' })
+    // DF1644: it cut nothing and kept the record of a run of another program: not what it finished
+    const other = of({ state: 'stopped', operations: { ...operations, jobId: 'job-q' } })
+    expect(other.lastRun).not.toHaveProperty('finished')
+    expect(other.lastRun).not.toHaveProperty('planOperationId')
+    expect(other.operations?.jobId).toBe('job-q')
     // a file's: only what it cut
     const { plan: _p, ...job } = planJournal().job
     const file = of({ state: 'stopped', operations, job: { ...job, kind: 'file' } })

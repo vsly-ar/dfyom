@@ -6,8 +6,19 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { closeClients, setup, ui, waitFor } from './commands.fixture'
-import { connect, finish, begin, kept, part, run, waits, zRight } from './commands.run.fixture'
+import {
+  check,
+  connect,
+  finish,
+  begin,
+  kept,
+  part,
+  run,
+  waits,
+  zRight,
+} from './commands.run.fixture'
 import type { T } from './commands.run.fixture'
+import type { ResumePoint } from './recovery'
 
 afterEach(closeClients)
 
@@ -99,6 +110,26 @@ describe('an operation changed after it was cut (DF1629)', () => {
     expect(await warned(t, { ...at, piece: 'cut' })).toEqual([])
     expectOk(await finish(t, await begin(t, { ...at, piece: 'cut' })))
     expect(await changed(t)).toEqual([])
+  })
+
+  it('a start at a line past it waits for the word too, one before it does not', async () => {
+    const t = await apart()
+    await connect(t, 'virtual', true)
+    const [first, second] = ops(t)
+    await stopIn(t, second!)
+    await deepen(t, 'pocket1', '5')
+    const v = expectOk(await check(t, { program: true, piece: 'same' })) as {
+      program: { points: ResumePoint[] }
+    }
+    const lines = v.program.points.filter((p) => p.kind === 'operation').map((p) => p.line)
+    const at = { fromLine: lines.at(-1), piece: 'same' }
+    expect(await warned(t, at)).toEqual([first])
+    const refused = await begin(t, at)
+    const e = expectErrCode((await refused.result) as never, 'run.state')
+    expect(e.issues[0]).toMatchObject({ path: ['piece'], rule: 'cutEdited' })
+    expect(await warned(t, { fromLine: lines[0], piece: 'same' })).toEqual([])
+    expect(await warned(t, { ...at, piece: 'cut' })).toEqual([])
+    expectOk(await finish(t, await begin(t, { ...at, piece: 'cut' })))
   })
 
   it('names only what changed, and nothing once it is as it was cut', async () => {
