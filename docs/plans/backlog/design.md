@@ -176,10 +176,6 @@ Changing a Clones that another Clones mirrors about is followed only at the next
 
 The pieces are made without a facing of an area, and without a mark or surface finish that lies across the split. Design names each, but the export of the pieces does not stop. Wish from the concept table, 2026-12-27.
 
-### DF1594
-
-Found 2026-12-28 by a trial run of an agent that used the window for the first time. With nothing selected the text goes on the stock top in the middle, where a pocket has already removed the surface; it cuts air and no finding says so.
-
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood

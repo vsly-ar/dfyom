@@ -44,6 +44,7 @@ import {
   positionComment,
   UNKNOWN_OPERATION,
 } from '../plan/labels'
+import { hasBase } from '../plan/aids'
 import { setupHeader, setupTiltLines } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
 import { placementZero } from '../plan/tiling'
@@ -223,6 +224,8 @@ export interface PlanExportOptions {
   readonly workZero?: Vec3
   /** DF174: the connected controller's travel box when not `[−travel, 0]` (`connectedTravelBox`). */
   readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
+  /** DF1587: `workZero` is the virtual machine's, whose tools are all of one length. */
+  readonly sameZero?: boolean
   /** Header `Generator:` text; default `PROGRAM_GENERATOR`. */
   readonly generator?: string
   /** Aborts a running regeneration (`op.aborted`). */
@@ -1272,6 +1275,7 @@ async function exportedPlan(
     machine: plan.machine,
     ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
     ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
+    ...(opts.sameZero === true ? { sameZero: true } : {}),
     ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
     ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
     ...(opts.airPass === undefined ? {} : { airPass: opts.airPass }),
@@ -1690,6 +1694,7 @@ function programHeader(
               })),
           },
     ),
+    ...(hasBase(setup) ? { base: true as const } : {}),
     ...clampLine(facts.settings),
     ...setupTiltLines(plan, setup, facts.tilt, facts.onPlane),
     // DF832: only where there is a module to take off
@@ -2315,13 +2320,26 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0
 
 /** A `TravelFit` rounded to 0.001 mm for the result. */
 function roundFit(f: TravelFit): TravelFit {
+  const ends = (e: Pick<TravelFit, 'min' | 'max' | 'from' | 'to'>) => ({
+    min: round3(e.min),
+    max: round3(e.max),
+    from: round3(e.from),
+    to: round3(e.to),
+  })
   return {
     axis: f.axis,
-    min: round3(f.min),
-    max: round3(f.max),
+    ...ends(f),
     travel: round3(f.travel),
-    from: round3(f.from),
-    to: round3(f.to),
+    ...(f.tools === undefined
+      ? {}
+      : {
+          tools: f.tools.map((t) => ({
+            n: t.n,
+            name: t.name,
+            ...(t.stickout === undefined ? {} : { stickout: round3(t.stickout) }),
+            ...ends(t),
+          })),
+        }),
   }
 }
 
@@ -2433,12 +2451,30 @@ export const planExport = defineCommand({
           travel: z.number(),
           from: z.number(),
           to: z.number(),
+          // several tools, output only: docs/architecture/grbl.md#every-tools-z-travel-df1587
+          tools: z
+            .array(
+              z.object({
+                n: z.number().int(),
+                name: z.string(),
+                stickout: z.number().optional(),
+                min: z.number(),
+                max: z.number(),
+                from: z.number(),
+                to: z.number(),
+              }),
+            )
+            .optional(),
         }),
       )
       .optional()
       .describe(
-        'Without the check, per axis: program extent (work coords, mm) and the work-zero machine positions [from, to] that stay within soft limits [-travel, 0]; from > to: none fits',
+        "Without the check, per axis: extent of the whole program (work coords, mm) and the work-zero machine positions [from, to] that stay within soft limits [-travel, 0]; from > to: none fits. Z covers every tool: from/to is the first tool's Z zero, the later ones by the plan's stickouts; tools: each with its own Z zero",
       ),
+    belowStock: z
+      .number()
+      .optional()
+      .describe('mm the cuts go below the stock, with no base declared: it needs a spoilboard'),
     regenerated: z
       .array(z.string())
       .describe('Plan operations whose toolpath was missing or stale and was generated'),
@@ -2465,6 +2501,7 @@ export const planExport = defineCommand({
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
       ...(workZero === undefined ? {} : { workZero }),
       ...(box === undefined ? {} : { travelBox: box }),
+      ...(services.machine?.target === 'virtual' ? { sameZero: true } : {}),
     })
     if (exported.isErr()) return exported
     const e = exported.unwrap()
@@ -2522,6 +2559,9 @@ export const planExport = defineCommand({
         ? {}
         : { softLimitNote: SOFT_LIMIT_NOTE, travelFit: e.travelFit.map(roundFit) }),
       ...(e.rimGap === undefined ? {} : { edgeRapidsNote: EDGE_RAPIDS_NOTES[e.rimGap] }),
+      ...(e.program.setup?.belowStock === undefined
+        ? {}
+        : { belowStock: round3(e.program.setup.belowStock) }),
       regenerated: [...e.regenerated],
       ...(e.lowLinks > 0 ? { linksNote: LINKS_NOTE } : {}),
       ...([...out.lines, ...(laser?.lines ?? [])].some(usesMachineCoordinates)

@@ -354,6 +354,16 @@ describe('plan.setup.update { passOrder }', () => {
       )
     expect((await fail(ids.slice(1))).issues[0]!.rule).toBe('missingPass')
     expect((await fail([...ids, 'nope'])).issues[0]!.rule).toBe('unknownPass')
+    // DF1591: the message names the pass
+    const twice = await fail([...ids, ids[0]!])
+    expect(twice.issues.map((i) => i.rule)).toEqual(['duplicate'])
+    expect(twice.message).toMatch(
+      /^passOrder names each pass of the setup once: \S.* is listed twice$/,
+    )
+    expect(twice.message).toContain(`(${ids[0]!})`)
+    expect((await fail([...ids.slice(1), 'nope'])).message).toMatch(
+      /nope is not a pass of this setup \(\+ 1 more\)$/,
+    )
     // PW7: passes may be apart (sections.test.ts), but walls never before its cut
     const pocket = setup0.passes.find((p) => p.type === 'walls')!
     const rough = pocket.id.replace('.walls', '.clear')

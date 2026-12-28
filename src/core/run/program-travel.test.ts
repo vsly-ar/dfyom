@@ -3,6 +3,7 @@
 // Doc: docs/modes/run.md#the-travel-after-a-tool-change-df1216
 import { describe, expect, it } from 'vitest'
 import {
+  fileSoftLimits,
   hasToolWait,
   surveyTravel,
   zeroMisses,
@@ -104,5 +105,27 @@ describe('zeroMisses (DF1216)', () => {
     expect(hasToolWait(PROGRAM)).toBe(true)
     // the tool that is in already: a marker without its M0
     expect(hasToolWait(['(DFYOM TOOL CHANGE 1: bit)', 'G0 Z5'])).toBe(false)
+  })
+})
+
+describe('fileSoftLimits', () => {
+  it('DF1587: refuses a later tool that needs more than the whole Z travel, at any zero', () => {
+    const file = (deep: string) => [
+      'G21 G90',
+      'G0 Z5',
+      'G1 Z-1 F300',
+      'G0 Z5',
+      ...CHANGE(2),
+      'G0 Z5',
+      `G1 Z${deep} F300`,
+      'G0 Z5',
+    ]
+    const where = { ...at(-40), mpos: [-100, -100, -30] as const }
+    expect(fileSoftLimits(file('-76'), where)).toMatchObject([
+      { rule: 'softLimit', params: { axis: 'z', span: 81 } },
+    ])
+    expect(fileSoftLimits(file('-76'), where)[0]!.params).not.toHaveProperty('shift')
+    // deeper than this zero allows, but its own zero may be another: checked at the change
+    expect(fileSoftLimits(file('-60'), where)).toEqual([])
   })
 })

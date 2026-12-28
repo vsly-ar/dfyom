@@ -40,6 +40,7 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from './program'
+import { laterToolFindings, zeroWindow, type ToolReach } from './later-tools'
 import { liftProgram, type AirPassOptions, type AirPassSummary } from './air-pass'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 import { pushAll } from '../../shared/long-arrays'
@@ -178,6 +179,8 @@ export interface ExportInput {
    * homing to − spans `[0, travel]`; run envelope.ts `travelBox`). Absent: `[−travel, 0]`.
    */
   readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
+  /** DF1587: a later tool keeps the first one's Z zero (`ToolReach.sameZero`). */
+  readonly sameZero?: boolean
   /**
    * Section resume (hardening M5): the index in `operations` to start at. The operations before
    * it are left out (tools keep their numbers) and the program re-enters safely: spindle off, the
@@ -203,7 +206,7 @@ export interface ExportInput {
 export interface AirPassExport extends AirPassSummary {
   /** The original program's lines (the cut), for checks on its text. */
   readonly cutLines: readonly string[]
-  /** Findings of the original that depend on the height (`softLimit`, `toolChangeLow`). */
+  /** Findings of the original that depend on the height (`atHeight`). */
   readonly cut: readonly PlanWarning[]
   /**
    * Per tool change that waits: its marker's line (1-based) and the highest Z (mm, above the zero
@@ -240,6 +243,8 @@ export interface ProgramExport {
    * check before a homed connection gives the actual work zero.
    */
   readonly travelFit: readonly TravelFit[]
+  /** DF1587: what each tool run reaches along Z, for the check of a start at a line. */
+  readonly toolReach: readonly ToolReach[]
   /**
    * Alpha SF8: how far the cuts go below the stock's bottom (mm); absent when none does, or where
    * the bottom is no plane of the program (a tilted setup, no stock thickness).
@@ -279,6 +284,22 @@ export interface TravelFit {
   readonly max: number
   readonly travel: number
   /** The work zero's machine position must lie in [from, to]; `from > to`: no position fits. */
+  readonly from: number
+  readonly to: number
+  /**
+   * Z of a program with several tools (DF1587): each tool's own extent, and the machine positions
+   * of its own Z zero. `from`, `to` above are then the first tool's zero at which all of them fit.
+   */
+  readonly tools?: ToolTravelFit[]
+}
+
+/** One tool of `TravelFit.tools`; `stickout` as in the plan. */
+export interface ToolTravelFit {
+  readonly n: number
+  readonly name: string
+  readonly stickout?: number
+  readonly min: number
+  readonly max: number
   readonly from: number
   readonly to: number
 }
@@ -344,6 +365,7 @@ export function* exportingProgram(
   }
   const posted = postGrblMapped(program, opts)
   yield
+  const toolReach = toolReaches(input, program, loaded)
   return posted.map(({ lines, block, role }) => ({
     program,
     ...(air === undefined ? {} : { airPass: { ...air, waits: airPassWaits(lines, block, tops) } }),
@@ -361,7 +383,8 @@ export function* exportingProgram(
     stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
     warnings,
     ...belowStock(input),
-    travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
+    travelFit: travelFit(programExtent(program, loaded), machine, toolReach),
+    toolReach,
   }))
 }
 
@@ -378,7 +401,8 @@ function belowStock(input: ExportInput): { belowStock?: number } {
 }
 
 /** Findings that depend on how high the program runs at the work zero (`blocksRun` of a run). */
-const atHeight = (w: PlanWarning): boolean => w.rule === 'softLimit' || w.rule === 'toolChangeLow'
+const atHeight = (w: PlanWarning): boolean =>
+  w.rule === 'softLimit' || w.rule === 'toolChangeLow' || w.rule === 'laterToolTravel'
 
 /** The stretches of an air pass whose tool change waits, by their marker's line. */
 function airPassWaits(
@@ -605,7 +629,17 @@ export function toMachiningProgram(
     name: input.name,
     ...(input.piece === undefined ? {} : { piece: input.piece }),
     setupName: input.setup.name,
-    ...(input.setup.header === undefined ? {} : { setup: input.setup.header }),
+    ...(input.setup.header === undefined
+      ? {}
+      : {
+          setup: {
+            ...input.setup.header,
+            // DF1588: what lies under the stock is cut; an air pass cuts nothing
+            ...(input.setup.header.base === true || input.airPass !== undefined
+              ? {}
+              : belowStock(input)),
+          },
+        }),
     units,
     spindleControl: machine.spindle.control,
     clearanceZ,
@@ -1124,6 +1158,14 @@ export function machineChecks(
       })
     }
   })
+  // DF1587: the later tools' Z, which the first one's zero says only with the stickouts
+  out.push(
+    ...laterToolFindings(
+      toolReaches(input, p, firstToolLoaded),
+      [input.travelBox?.min[2] ?? -machine.travel.z.canonical, input.travelBox?.max[2] ?? 0],
+      input.workZero?.[2],
+    ),
+  )
   // DF198 SP3: the toolpaths, and the touch-off spots the program rapids to, against the reach
   // of a placed stock, without a connection
   const placed = input.setup.placement
@@ -1234,6 +1276,42 @@ function programExtent(
   return { lo, hi, zLo, zHi }
 }
 
+/** DF1587: every tool run of the program with its Z extent; none for one without tool changes. */
+function toolReaches(
+  input: ExportInput,
+  p: MachiningProgram,
+  firstToolLoaded: boolean,
+): ToolReach[] {
+  const out: { -readonly [K in keyof ToolReach]: ToolReach[K] }[] = []
+  const add = (z: number) => {
+    const t = out.at(-1)
+    if (t === undefined || Number.isNaN(z)) return
+    t.min = Math.min(t.min, z)
+    t.max = Math.max(t.max, z)
+  }
+  walk(
+    p,
+    firstToolLoaded,
+    (_from, b) => add(b.to[2]),
+    (b) => {
+      if (b.kind !== 'toolChange') return
+      const own = b.op === undefined ? undefined : input.operations[b.op]
+      out.push({
+        op: b.op ?? -1,
+        ...(own === undefined ? {} : { planOperationId: own.toolpath.planOperationId }),
+        n: b.number,
+        name: b.tool.name,
+        ...(own?.stickout === undefined ? {} : { stickout: own.stickout }),
+        ...(input.sameZero === true ? { sameZero: true as const } : {}),
+        waits: toolChangePauses(b, out.length === 0, firstToolLoaded),
+        min: p.clearanceZ,
+        max: p.clearanceZ,
+      })
+    },
+  )
+  return out
+}
+
 const mm2 = (v: number): string => String(Math.round(v * 100) / 100)
 
 /** DF259: the zero's move a soft-limit finding names ("move the X zero 0.65 mm left"). */
@@ -1288,11 +1366,13 @@ function spanHint(
 /**
  * Per axis the window of work-zero machine positions that keep the program inside the soft
  * limits [−travel, 0] (DF90): zero + min ≥ −travel and zero + max ≤ 0. Z uses the extent of the
- * first Z zero, the program's whole Z extent when that is unknown.
+ * first Z zero, the program's whole Z extent when that is unknown; with several tools the window
+ * keeps all of them inside, by the plan's stickouts (DF1587).
  */
 function travelFit(
   e: { lo: number[]; hi: number[]; zLo: number; zHi: number },
   machine: Machine,
+  tools: readonly ToolReach[],
 ): TravelFit[] {
   const out: TravelFit[] = []
   AXES.forEach((axis, k) => {
@@ -1301,7 +1381,32 @@ function travelFit(
     const max = zKnown ? e.zHi : e.hi[k]!
     if (!Number.isFinite(max - min)) return
     const travel = machine.travel[axis].canonical
-    out.push({ axis, min, max, travel, from: -travel - min, to: -max })
+    const own = (t: { min: number; max: number }) => ({ from: -travel - t.min, to: -t.max })
+    if (k < 2 || tools.length < 2) {
+      out.push({ axis, min, max, travel, ...own({ min, max }) })
+      return
+    }
+    // a tool that comes back is one entry
+    const each = new Map<number, ToolReach>()
+    for (const t of tools) {
+      const had = each.get(t.n) ?? t
+      each.set(t.n, { ...had, min: Math.min(had.min, t.min), max: Math.max(had.max, t.max) })
+    }
+    out.push({
+      axis,
+      min: e.lo[k]!,
+      max: e.hi[k]!,
+      travel,
+      ...zeroWindow(tools, [-travel, 0]),
+      tools: [...each.values()].map((t) => ({
+        n: t.n,
+        name: t.name,
+        ...(t.stickout === undefined ? {} : { stickout: t.stickout }),
+        min: t.min,
+        max: t.max,
+        ...own(t),
+      })),
+    })
   })
   return out
 }

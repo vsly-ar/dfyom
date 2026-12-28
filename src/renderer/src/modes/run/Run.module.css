@@ -1255,6 +1255,26 @@ p.endNote {
   padding-left: 1.25rem;
 }
 
+.laterTools {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.laterTools > li {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.laterTools > li > svg {
+  flex: none;
+  align-self: center;
+  color: var(--warning);
+}
+
 .steps {
   display: grid;
   gap: var(--space-1);

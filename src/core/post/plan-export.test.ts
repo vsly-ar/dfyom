@@ -77,6 +77,7 @@ type Result = Omit<PlanExport, 'program' | 'lines' | 'text'> & {
   softLimitNote?: string
   homingNote?: string
   travelFit: TravelFit[]
+  belowStock?: number
   planWarnings?: OpenWarnings
 }
 
@@ -466,6 +467,31 @@ describe('exportPlan (the path run mode shares)', () => {
     expect(without.lines.length).toBeGreaterThan(0)
   })
 
+  it('says how far the cuts go below the stock, unless a base is declared (DF1588)', async () => {
+    const t = await setup()
+    const r = expectOk(await t.exportCmd()) as Result
+    // the through hole's breakthrough and its tip
+    expect(r.belowStock).toBeGreaterThan(1)
+    const line = `(Cuts go ${r.belowStock} mm below the stock: spoilboard under it)`
+    expect(t.written.at(-1)!.text.split('\n')).toContain(line)
+    // a fact, no finding
+    expect(JSON.stringify(r.warnings)).not.toContain('below the stock')
+    expectOk(
+      await t.d.dispatch(
+        'plan.workholding.set',
+        {
+          planId: t.planId,
+          setupId: r.setupId,
+          items: [{ kind: 'base', type: 'spoilboard', sacrificial: true }],
+        },
+        ui,
+      ),
+    )
+    const held = expectOk(await t.exportCmd({ confirm: true })) as Result
+    expect(held.belowStock).toBeUndefined()
+    expect(t.written.at(-1)!.text).not.toContain('below the stock')
+  })
+
   it('waits at the first tool too when another tool is in the spindle (DF208)', async () => {
     const t = await setup()
     const services = { workers: createInProcessWorkers(), toolpaths: t.cache }
@@ -482,8 +508,13 @@ describe('exportPlan (the path run mode shares)', () => {
     expect(r.travelFit.map((f) => f.axis)).toEqual(['x', 'y', 'z'])
     for (const f of r.travelFit) {
       expect(f.max).toBeGreaterThan(f.min)
-      expect(f.from).toBeCloseTo(-f.travel - f.min, 2)
-      expect(f.to).toBeCloseTo(-f.max, 2)
+      // DF1587: Z has a window per tool; the program's is where all of them fit
+      for (const own of f.tools ?? [f]) {
+        expect(own.from).toBeCloseTo(-f.travel - own.min, 2)
+        expect(own.to).toBeCloseTo(-own.max, 2)
+      }
+      expect(f.from).toBeGreaterThanOrEqual(f.tools?.[0]?.from ?? f.from)
+      expect(f.to).toBeLessThanOrEqual(f.tools?.[0]?.to ?? f.to)
       expect(f.from).toBeLessThanOrEqual(f.to)
     }
     const services = { workers: createInProcessWorkers(), toolpaths: t.cache }
@@ -494,7 +525,9 @@ describe('exportPlan (the path run mode shares)', () => {
     )
     expect(inside.warnings.some((w) => w.rule === 'softLimit')).toBe(false)
     const past = expectOk(
-      await exportPlan(t.d.doc, t.planId, services, { workZero: zero((f) => f.to + 1) }),
+      await exportPlan(t.d.doc, t.planId, services, {
+        workZero: zero((f) => (f.tools?.[0] ?? f).to + 1),
+      }),
     )
     expect(past.warnings.filter((w) => w.rule === 'softLimit')).toHaveLength(3)
   })

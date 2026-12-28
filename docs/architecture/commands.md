@@ -192,6 +192,7 @@ A script run by `execute` ([llm-api.md § Code mode](llm-api.md#amendment-code-m
 - **Merging over automatic applies:** each agent edit is auto-applied, and the Apply joins the edit's entry (DF153, [apply.md](apply.md#agents-mcp-and-cli)) and marks it. A gesture step may merge into a top entry with an apply marker **when that marker came from an automatic Apply joined into the entry** (`History.topAutoApplied`); the merged entry keeps the marker until the step's own Apply moves it, so the baseline stays the document after the last Apply and pending changes are computed as before. An explicit `project.apply` (after `apply: false` edits) or the UI's Apply still ends a gesture. UI gestures never auto-apply, so their rule is unchanged.
 - **The entry** keeps the first step's command, args and title ("Undo Add pocket") and its `gesture`; a merged automatic Apply keeps the entry's gesture too.
 - **Ends of the group:** as for gestures, any commit, undo or redo by another source (or by the same source outside the script) in between ends the merge; the script's next edit starts a new entry. A script then takes more than one undo; `history.list` shows it.
+- **Undo inside a script** takes back everything the script changed so far, not its last call: the steps are one entry already. `history.undo`'s summary says so (hardening DF1591); it is a script's own rollback, so it is not refused.
 - **No rollback:** a script that throws leaves its committed steps in the entry; the agent undoes them with one `history_undo`.
 
 ## Action log

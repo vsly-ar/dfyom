@@ -3375,10 +3375,23 @@ export function findingText(
       const num = (k: string) => (typeof p[k] === 'number' ? (p[k] as number) : undefined)
       const len = (k: string) => lengthText(num(k) ?? 0, units)
       const named = str('tool')
+      // DF1587: the virtual machine, whose tools are all of one length
+      if (w.rule === 'laterToolTravel' && named !== undefined && num('stickout') === undefined)
+        return `${named}: on the virtual machine, where every tool is as long as the first, it runs ${len('by')} past the ${p['end'] === 'low' ? 'bottom' : 'top'} of the Z travel. Set the Z zero ${p['end'] === 'low' ? 'higher' : 'lower'}.`
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)
         return `${head}: the clearance height ${len('clearanceHeight')} needs ${len('needed')} above the stock top, but with Z homed the tool tip is only ${len('available')} above it. Retracts and tool changes would hit the Z+ limit: lower the clearance height${num('recommendedStickout') === undefined ? ' or use a shorter tool' : ` or use the recommended stickout, ${len('recommendedStickout')}`}${num('spoilboardThickness') === undefined ? ', and enter the spoilboard thickness (checked as 0)' : ''}.`
+      // DF1587: an estimate from the plan's stickouts, since that tool is touched off later
+      if (w.rule === 'laterToolTravel') {
+        const by = len('by')
+        const than = `the first tool, ${str('firstTool') ?? ''}, has ${len('firstStickout')}`
+        if (p['end'] === 'both')
+          return `${head} needs the stock ${by} higher than the longest tool allows, so no height of the stock suits every tool. Let it stick out further, or the longer tool less.`
+        return p['end'] === 'low'
+          ? `${head} (${than}): touched off on the same stock, it runs ${by} past the bottom of the Z travel. Let it stick out further, or put a thicker board under the stock.`
+          : `${head} (${than}): touched off on the same stock, it runs ${by} past the top of the Z travel. Let it stick out less, or lower the clearance height.`
+      }
       if (w.rule === 'zReach' && num('zMin') !== undefined && num('lowest') !== undefined) {
         // DF150: once per setup; when every tool is short the profile is the likely error
         const n = num('toolsShort') ?? 1
@@ -3599,6 +3612,7 @@ export const FINDING_TITLES: Readonly<
       softLimit: 'Past the soft limits',
       workAreaClip: 'Stock past the work area',
       toolChangeLow: 'Tool change position low',
+      laterToolTravel: 'Later tool past the Z travel',
       zHeadroom: 'No Z headroom for the clearance',
       zReach: 'Depth below the Z travel',
       zHeadroomUnknown: 'Z headroom not checked',

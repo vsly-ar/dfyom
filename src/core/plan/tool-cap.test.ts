@@ -317,10 +317,10 @@ describe('tool max feed (DF860)', () => {
         )
       })
 
-      it('wood keeps its speed fix, below half the top speed too', () => {
+      it('wood is offered no speed below half the top speed either (DF1589)', () => {
         const machine = Some({ ...NOVA, minSpeed: 500 })
         const [w] = rub(run({ tool: one('2'), machine, materialClass: 'hardwood' }))
-        expect(w!.params['spindleSpeedForMinimum']).toBeLessThan(14_650)
+        expect(w!.params['spindleSpeedForMinimum']).toBeUndefined()
         expect(w!.params['finishSpindleSpeed']).toBeUndefined()
       })
     })

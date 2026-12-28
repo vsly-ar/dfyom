@@ -186,29 +186,17 @@ Left from DF1532 (2026-12-27): V-blocks or a vise, and turning it for a second s
 
 Left from DF1532 (2026-12-27): Split and Export look available, icons and the L × W × T column show a block, Fit to stock uses the box, Metrics can show a negative leftover, no warning for a cut on the slope of the bar.
 
-### DF1586
-
-Found 2026-12-28 by a trial run of an agent that did not know the app. Six lids 120 × 80 on a sheet 400 × 300, machine 300 × 180, turned 90° with tiles along Y: the third tile starts with a rapid to Y −155.8 near a hole of the first one, then goes to its own hole; its export is refused ("spans Y 258.5 mm"). The second tile has a smaller stray rapid. Files: scratch folder of the trial, `E*.js`.
-
-### DF1588
-
-Found 2026-12-28 by a trial run of an agent that did not know the app. Through holes end 0.5 mm below the stock. Without a declared base neither the plan checks nor the export nor the program say so; only `run.job.check` does (`belowStock`).
-
-### DF1589
-
-Found 2026-12-28 by a trial run of an agent that did not know the app. `feeds.rubbing` recommends at most 2820 rpm for a 6 mm cutter in plywood on a 24000 rpm spindle. Check the rule against the chip load tables.
-
-### DF1592
-
-Found 2026-12-28 by a trial run of an agent that used the window for the first time. With a screw (head 8 mm) at X7 Y8 the program moves to X8 Y8 for the tool change and asks for Z zero there, on "the stock top". `setupFaces` does not subtract the workholding from the free surface. Run's jog guard stops the tool 2 mm above; another sender gets no word of it.
-
-### DF1593
-
-Found 2026-12-28 by a trial run of an agent that used the window for the first time. It is added at X−10 Y55, beside the stock. Place it on free stock, or say that it holds nothing.
-
 ### DF1595
 
 Found 2026-12-28 by a trial run of an agent that used the window for the first time. "TOOLS" 0.5 mm deep is only faint lines from above and at an angle.
+
+### DF1597
+
+A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF56): where the feed limit holds, the speed is lowered to keep the slotting chip. Routers usually cut plywood at 16000 to 24000 rpm. A change alters programs, so check it against sources and the real cuts first.
+
+### DF1598
+
+The drag in the viewport is not held off the workholding; the plan then shows the error.
 
 ### U6
 

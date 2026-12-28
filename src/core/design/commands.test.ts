@@ -288,6 +288,13 @@ describe('operations: add with defaults, update, undo/redo', () => {
       floorRadius: { source: '2' },
       depth: { source: '3' },
     })
+    // DF1591: an operation as read has its tool, which another command sets
+    const read = await s.fail(
+      'design.pocket.update',
+      { partId: s.partId, operationId: 'pocket2', tool: { kind: 'general' } },
+      'input.malformed',
+    )
+    expect(read.message).toContain('unknown argument "tool"; design.operation.tool.set sets it')
     // facing1 comes after pocket1, so pocket1 cannot start from its floor
     const later = await s.fail(
       'design.pocket.update',

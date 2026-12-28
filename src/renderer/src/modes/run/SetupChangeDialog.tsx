@@ -74,7 +74,7 @@ import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
 import { MarkedCutCheck, useMarkedCut } from './CutMarks'
 import { PieceChoice } from './PieceChoice'
-import { SoftLimitResult } from './RunDialogs'
+import { LaterTools, SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
 import { TouchOffFact } from './TouchOffFact'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
@@ -582,6 +582,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               <OvercutCheck answer={overcut} plan={plan} units={units} />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
+              <LaterTools check={checked} units={units} />
               {startGate === null && askedGate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
                   {startGate ?? askedGate}

@@ -129,10 +129,22 @@ function reachAt(
   return lo <= hi ? [lo, hi] : undefined
 }
 
+/** The longest stretch along the work Z that is longer than `room` by itself. */
+function tooLong(stretches: readonly TravelStretch[], room: number): Span | undefined {
+  let out: Span | undefined
+  for (const { reach } of stretches) {
+    const z = reach[2].work
+    if (z !== undefined && z.max - z.min > (out === undefined ? room + EPS : out.max - out.min))
+      out = z
+  }
+  return out
+}
+
 /**
  * The soft-limit check of a prepared program (docs/modes/run.md#run-an-external-g-code-file-df93)
  * at `workZero` from the machine position `mpos`; X and Y over the whole program, Z until the
- * first tool change that waits (Z zero is set again there), G53 targets always; each axis must stay
+ * first tool change that waits (Z zero is set again there; a later tool that needs more than the
+ * whole travel fits at no zero and is refused too, DF1587), G53 targets always; each axis must stay
  * in `[−travel, 0]`. Findings in the plan's `softLimit` shape, machine coordinates (mm). With a
  * work area (v0.5 RV7, docs/modes/run.md#work-area-rv7) an axis inside the travel but outside
  * the area's bound is a `workArea` finding (`params.areaMin`, `areaMax`). Hardening DF174: the
@@ -150,6 +162,8 @@ export function fileSoftLimits(lines: readonly string[], at: TravelAt): PlanWarn
     const [lowest, highest] = travelRange(at, k)
     // DF259: the run's one soft-limit rule (envelope.ts zeroFit), with the zero's move
     const fit = zeroFit([lowest, highest], 0, from, to)
+    // DF1587: no zero that a later tool can be given at its change helps it
+    const long = k === 2 ? tooLong(stretches, highest - lowest) : undefined
     if (fit.shift !== 0)
       out.push({
         code: 'plan.machine',
@@ -166,6 +180,23 @@ export function fileSoftLimits(lines: readonly string[], at: TravelAt): PlanWarn
           rangeMax: highest,
           span: fit.span,
           ...(fit.shift === undefined ? {} : { shift: fit.shift }),
+        },
+      })
+    else if (long !== undefined)
+      out.push({
+        code: 'plan.machine',
+        severity: 'warning',
+        field: 'machine',
+        rule: 'softLimit',
+        message: 'a later tool needs more than the Z travel: no Z zero fits it',
+        params: {
+          axis,
+          min: long.min + at.workZero[2],
+          max: long.max + at.workZero[2],
+          travel,
+          rangeMin: lowest,
+          rangeMax: highest,
+          span: long.max - long.min,
         },
       })
     else if (at.workArea !== undefined) {

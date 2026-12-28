@@ -28,6 +28,7 @@ import {
   type AgentTool,
 } from '../../core/agent/tools'
 import type { CommandOutcome } from '../../core/commands/dispatcher'
+import { UnitSystemSchema } from '../../core/project/document'
 import type { OpenProjectInfo } from '../../core/project/lifecycle'
 import {
   createAppScopeRegistry,
@@ -65,6 +66,7 @@ const VALUE_OPTIONS = new Set([
   '--project',
   '--new',
   '--save-as',
+  '--units',
   '--expected-revision',
   '--areas',
   '--tools',
@@ -93,14 +95,16 @@ interface Parsed {
 }
 
 export const USAGE = `Usage:
-  ${APP_ID} <name> [<json> | @file.json | -] [--project <file> | --new <name> [--save-as <file>]]
-        [--no-save] [--json] [--expected-revision <n>] [--confirm] [--connect [<instance>] [--no-wait]]
-  ${APP_ID} batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
-  ${APP_ID} exec <file.js | -> [--project <file> | --new <name> [--save-as <file>]] [--no-save]
+  ${APP_ID} <name> [<json> | @file.json | -]
+        [--project <file> | --new <name> [--units mm|inch] [--save-as <file>]] [--no-save]
+        [--json] [--expected-revision <n>] [--confirm] [--connect [<instance>] [--no-wait]]
+  ${APP_ID} batch [--project <file> | --new <name> [--units mm|inch] [--save-as <file>]] [--no-save]
+  ${APP_ID} exec <file.js | ->
+        [--project <file> | --new <name> [--units mm|inch] [--save-as <file>]] [--no-save]
         [--read] [--timeout <seconds>] [--save-failed] [--json]
   ${APP_ID} mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   ${APP_ID} tools [--json] [<name>]
-  ${APP_ID} api [<name>]
+  ${APP_ID} api [<name> | all]
   ${APP_ID} primer [<topic> | all]
   ${APP_ID} help [<id>]
   ${APP_ID} --version
@@ -248,18 +252,28 @@ function toolsCommand(c: Ctx, rest: readonly string[]): number {
 
 // --- api ----------------------------------------------------------------------------------
 
-/** `dfyom api [<name>]`: the code-mode API's `index.d.ts`, or one function's file. */
+/**
+ * `dfyom api`: the functions with their summaries; `api <name>`: one function's types;
+ * `api all`: the code-mode API's whole `index.d.ts` (DF1591: 700,000 characters).
+ */
 function apiCommand(c: Ctx, rest: readonly string[]): number {
   const tools = allTools()
   if (tools.isErr()) {
     c.printError(tools.unwrapErr())
     return EXIT.internal
   }
-  const api = buildApi(tools.unwrap())
   const name = rest[0]
-  const text = name === undefined ? api.index : api.byName(name)?.types
+  if (name === undefined) {
+    c.io.stdout.write(
+      `One function with its types: ${APP_ID} api <name>. All of them: ${APP_ID} api all.\n\n`,
+    )
+    for (const t of tools.unwrap()) c.io.stdout.write(`${t.name.padEnd(30)} ${t.description}\n`)
+    return EXIT.ok
+  }
+  const api = buildApi(tools.unwrap())
+  const text = name === 'all' ? api.index : api.byName(name)?.types
   if (text === undefined) {
-    c.printError(unknownFunction(tools.unwrap(), name ?? ''))
+    c.printError(unknownFunction(tools.unwrap(), name))
     return EXIT.input
   }
   c.io.stdout.write(text)
@@ -442,16 +456,24 @@ const logArgs = (p: Parsed): string[] => {
 
 const cliSource = () => ({ kind: 'cli' as const, id: `cli-${process.pid}` })
 
-/** The project of the run: `--project <file>` opens, `--new <name>` creates (both bind). */
+/**
+ * The project of the run: `--project <file>` opens, `--new <name>` creates (both bind), in the
+ * units of `--units` (default mm).
+ */
 async function openProject(c: Ctx, s: AgentSession): Promise<AppResult<string | undefined>> {
   const file = str(c.p, '--project')
   const name = str(c.p, '--new')
+  const units = str(c.p, '--units')
   if (file !== undefined && name !== undefined) return usage('use --project or --new, not both')
+  if (units !== undefined && name === undefined)
+    return usage('--units goes with --new: a project keeps its units')
+  if (units !== undefined && !UnitSystemSchema.safeParse(units).success)
+    return usage(`--units is mm or inch, not ${units}`)
   if (file === undefined && name === undefined) return Ok(undefined)
   const r =
     file !== undefined
       ? await s.call('project.open', { file })
-      : await s.call('project.create', { name, unitSystem: 'mm' })
+      : await s.call('project.create', { name, unitSystem: units ?? 'mm' })
   return r.result.map((o) => (o.value as { key: string }).key)
 }
 

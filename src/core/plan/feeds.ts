@@ -1994,23 +1994,15 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
   )
 }
 
-/**
- * The finishing pass warns below this share of the data minimum (DF74): a light finishing cut
- * between it and the minimum is left alone, the research case (0.055 of 0.127 mm) is below it.
- * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
- */
-export const FINISH_RUBBING_FRACTION = 0.5
-
 /** DF74: the feed limit makes the finishing pass rub. */
-const finishRubs = (f: FinishingFeed): boolean =>
-  f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9)
+const finishRubs = (f: FinishingFeed): boolean => f.clamped && f.fz < f.rubsBelow * (1 - 1e-9)
 
 /** A number for a message: at most `digits` decimals, trailing zeros dropped. */
 const num = (v: number, digits: number): string => String(Number(v.toFixed(digits)))
 
 /**
  * `feeds.rubbing` rule `finishRubbing` (DF74): the machine's feed limit holds the finishing feed
- * below the one that keeps the chip load, and the finishing chip falls below the data minimum.
+ * below the one that keeps the chip load, and the finishing chip falls below `f.rubsBelow`.
  * The message names the fixes that work at the values used: a larger allowance, a lower locked
  * spindle speed (metal, DF1010: the finishing pass's own, `finishSpeed`), fewer flutes at this
  * speed. `maxFeed` is the limit, `f.feedRate` the feed that runs. Without any (DF571) it is a note
@@ -2049,7 +2041,11 @@ function finishRubbing(
       params['finishSpindleSpeed'] = own
       fixes.push(`a spindle speed of ${own} rpm for the finishing pass`)
     })
-  } else if (nMin >= machine.mapOr(0, (m) => m.minSpeed) && nMin > 0) {
+  } else if (
+    // DF1589: a router spindle has no torque far below its top speed
+    nMin >= machine.mapOr(0, (m) => Math.max(m.minSpeed, m.maxSpeed * TORQUE_SPEED_SHARE)) &&
+    nMin > 0
+  ) {
     params['spindleSpeedForMinimum'] = nMin
     fixes.push(`a spindle speed of at most ${nMin} rpm`)
   }
@@ -2112,7 +2108,7 @@ function finishSpeed(
   if (machine.isNone()) return None
   const { minSpeed, maxSpeed } = machine.unwrap()
   // the chip the finding itself accepts
-  const least = Math.max(torqueChip, FINISH_RUBBING_FRACTION * f.minimum)
+  const least = Math.max(torqueChip, f.rubsBelow)
   const own = Math.floor(torqueSpeed({ n0: n, maxSpeed, vf, z, k: f.chipThinning, least }))
   const floor = Math.floor(maxSpeed * TORQUE_SPEED_SHARE)
   return own >= floor && own >= minSpeed && own < n ? Some(own) : None

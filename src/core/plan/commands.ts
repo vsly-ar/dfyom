@@ -1183,29 +1183,6 @@ function applyPassOrder(
     const missing = ids.filter((id) => !order.includes(id))
     const unknown = order.filter((id) => !ids.includes(id))
     const twice = order.filter((id, i) => order.indexOf(id) !== i)
-    if (missing.length + unknown.length + twice.length > 0)
-      return fail('input.malformed', 'passOrder names each pass of the setup once', {
-        issues: [
-          ...unknown.map((id) => ({
-            path: ['passOrder', order.indexOf(id)],
-            rule: 'unknownPass',
-            message: `${id} is not a pass of this setup`,
-          })),
-          ...twice.map((id) => ({
-            path: ['passOrder', order.lastIndexOf(id)],
-            rule: 'duplicate',
-            message: `${id} is listed twice`,
-          })),
-          ...missing.map((id) => ({
-            path: ['passOrder'],
-            rule: 'missingPass',
-            message: `${id} is missing`,
-            params: { passId: id },
-          })),
-        ],
-        where,
-      })
-    const list = order.map((id) => setup.passes.find((p) => p.id === id)!)
     const depLabel = (id: string): string => {
       const op = setup.operations.find((o) => o.id === id)
       return op === undefined ? id : planOpLabel(plan.dto.design.part, op)
@@ -1221,6 +1198,37 @@ function applyPassOrder(
       const variant = passVariant(plan.dto.design.part, op?.designOperationIds ?? [])
       return own > 1 ? `${depLabel(id)} · ${passName(p.type, kind, variant)}` : depLabel(id)
     }
+    if (missing.length + unknown.length + twice.length > 0) {
+      const named = (id: string) => `${passLabel(setup.passes.find((p) => p.id === id)!)} (${id})`
+      const issues = [
+        ...unknown.map((id) => ({
+          path: ['passOrder', order.indexOf(id)],
+          rule: 'unknownPass',
+          message: `${id} is not a pass of this setup`,
+        })),
+        ...[...new Set(twice)]
+          .filter((id) => ids.includes(id))
+          .map((id) => ({
+            path: ['passOrder', order.lastIndexOf(id)],
+            rule: 'duplicate',
+            message: `${named(id)} is listed twice`,
+          })),
+        ...missing.map((id) => ({
+          path: ['passOrder'],
+          rule: 'missingPass',
+          message: `${named(id)} is missing`,
+          params: { passId: id },
+        })),
+      ]
+      // DF1591: the message alone says which pass
+      const more = issues.length > 1 ? ` (+ ${issues.length - 1} more)` : ''
+      return fail(
+        'input.malformed',
+        `passOrder names each pass of the setup once: ${issues[0]!.message}${more}`,
+        { issues, where },
+      )
+    }
+    const list = order.map((id) => setup.passes.find((p) => p.id === id)!)
     // docs/modes/onion-skin.md#plan: nothing is cut after the skin passes
     const early = list.findIndex(
       (p, i) => p.type === 'skin' && list.slice(i + 1).some((q) => q.type !== 'skin'),

@@ -395,6 +395,37 @@ describe('exportProgram', () => {
       expect(rules(high.warnings)).toContain('softLimit z')
     })
 
+    it("DF1587: the later tools' Z by their stickouts, in the findings and the work-zero window", () => {
+      const m = testMachine({ travel: { x: len('800'), y: len('800'), z: len('45') } })
+      const sunk = (id: string, tool: string, z: number) =>
+        toolpath(id, tool, 12000, [
+          { kind: 'rapid', to: [0, 0, 10], role: 'traverse' },
+          { kind: 'line', to: [0, 0, z], feed: 300, role: 'plunge' },
+          { kind: 'rapid', to: [0, 0, 10], role: 'retract' },
+        ])
+      const input = exportInput(
+        [
+          { ...operation(sunk('a', 'em6', -5), endMill(6)), stickout: 24 },
+          { ...operation(sunk('b', 'em3', -13), endMill(3)), stickout: 19 },
+        ],
+        m,
+      )
+      const at = (z: number) =>
+        expectOk(exportProgram({ ...input, workZero: [-400, -400, z] }, OPTS)).warnings.filter(
+          (w) => w.params['axis'] === 'z',
+        )
+      expect(at(-38)).toMatchObject([
+        { rule: 'laterToolTravel', planOperationId: 'b', params: { end: 'low', by: 11 } },
+      ])
+      expect(at(-27)).toEqual([])
+      const fit = expectOk(exportProgram(input, OPTS)).travelFit[2]!
+      expect(fit).toMatchObject({ min: -13, max: 10, from: -27, to: -10 })
+      expect(fit.tools).toMatchObject([
+        { n: 1, stickout: 24, min: -5, from: -40, to: -10 },
+        { n: 2, stickout: 19, min: -13, from: -32, to: -10 },
+      ])
+    })
+
     it('arc bulges count for the extent', () => {
       const m = testMachine({ travel: { x: len('800'), y: len('800'), z: len('100') } })
       const e = expectOk(

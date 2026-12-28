@@ -3,6 +3,7 @@
 // the fake bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of
 // the RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
+import { laterToolFindings } from '../../../../core/post/later-tools'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RecordEntry } from '../../../../core/run/operation-record'
@@ -277,6 +278,27 @@ describe('Run mode', () => {
     expect(clamps()).not.toBeNull()
     await holding([base, { kind: 'surface', type: 'tape' }])
     await waitFor(() => expect(clamps()).toBeNull())
+  })
+
+  it('pre-flight: a later tool past the Z travel is a warning in the soft limits; Start stays on (DF1587)', async () => {
+    const t = await renderRun()
+    t.machine.laterTools = laterToolFindings(
+      [
+        { op: 0, n: 1, name: '6 mm 2F', stickout: 24, waits: false, min: -5, max: 10 },
+        { op: 1, n: 2, name: '3 mm 2F', stickout: 19, waits: true, min: -13, max: 10 },
+      ],
+      [-45, 0],
+      -38,
+    )
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(
+      await within(preflight).findByText('Tool 2 · 3 mm 2F: 11.000 mm past the Z bottom'),
+    ).toBeVisible()
+    expect(within(preflight).getByText(/^First tool: inside the travel/)).toBeVisible()
+    expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeEnabled()
+    await expectNoAxeViolations()
   })
 
   // alpha UXR8: the check's distances mean nothing while no zero is set

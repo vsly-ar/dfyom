@@ -8,6 +8,7 @@ import { expect } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { cutPassNewPiece } from '../../../../core/plan/passes/cut-pass'
+import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { ZeroMoved } from '../../../../core/run/zero-moved'
@@ -90,6 +91,8 @@ export interface Machine {
   zeroNeeded?: NeededZero
   /** Alpha SF8: how far the cuts go below the stock (mm). */
   belowStock?: number
+  /** DF1587: later tools past the Z travel, `run.job.check`'s warnings. */
+  laterTools?: readonly PlanWarning[]
   /** DF1234: how far the work zero moved since the stop, on a start that goes on (not a new piece). */
   zeroMoved?: ZeroMoved
   /** DF1121: an operation before the start that an earlier version of the app cut by another path. */
@@ -258,6 +261,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
       ...(m.zeroNeeded === undefined ? {} : { zeroNeeded: m.zeroNeeded }),
       ...(m.belowStock === undefined ? {} : { belowStock: m.belowStock }),
+      ...(m.laterTools === undefined ? {} : { warnings: m.laterTools }),
       ...(m.zeroMoved === undefined || piece === 'new' || (from ?? fromLine) === undefined
         ? {}
         : { zeroMoved: m.zeroMoved }),

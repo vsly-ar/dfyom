@@ -117,6 +117,7 @@ describe('the key of a program', () => {
         { travelBox: { min: [0, 0, 0], max: [1, 1, Infinity] } },
         { travelBox: { min: [0, 0, 0], max: [1, 1, NaN] } },
       ],
+      sameZero: [{ sameZero: true }],
       generator: [{ generator: 'x' }],
       resumeFrom: [{ resumeFrom: 'a' }, { resumeFrom: 'b' }],
       firstToolLoaded: [{ firstToolLoaded: false }, { firstToolLoaded: true }],

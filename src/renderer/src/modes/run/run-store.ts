@@ -467,6 +467,8 @@ export type PreflightCheck =
       readonly uncut?: UncutView | undefined
       /** What the program cuts into the designed part (`plan.overcut` errors). */
       readonly overcuts?: readonly PlanWarning[] | undefined
+      /** DF1587: later tools that leave the Z travel by the plan's stickouts. */
+      readonly laterTools?: readonly PlanWarning[] | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
@@ -3261,6 +3263,7 @@ export function createRunStore(
             ],
             uncut: value.uncut,
             overcuts: value.warnings?.filter(isOvercut),
+            laterTools: value.warnings?.filter((w) => w.rule === 'laterToolTravel'),
             laserFile: value.laserFile,
             laser: value.laser,
           },

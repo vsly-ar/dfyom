@@ -336,6 +336,7 @@ export class ScriptRunner {
         digests: [],
       }
     try {
+      this.shaper.startScript()
       return await this.runNow(req, seconds)
     } finally {
       this.next()

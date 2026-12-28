@@ -55,6 +55,7 @@ import {
   type PlanExport,
   type PlanExportOptions,
 } from '../post/plan-export'
+import { laterToolsFrom } from '../post/later-tools'
 import { openWarningsAfter, OpenWarningsSchema } from '../post/open-warnings'
 import { inOneMode } from '../toolpath/cache'
 import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhile'
@@ -118,7 +119,7 @@ import type {
   RunPlan,
   RunStatus,
 } from './service'
-import { envelopeOf, travelFrame, type Envelope } from './grbl/envelope'
+import { envelopeOf, travelFrame, travelRange, type Envelope } from './grbl/envelope'
 import {
   fileNameOf,
   GCODE_RUN_EXTENSIONS,
@@ -445,6 +446,34 @@ function operationAtLine(
  * DF169's `toolChangeLow` (a tool change would move down).
  */
 const blocksRun = (w: PlanWarning): boolean => w.rule === 'softLimit' || w.rule === 'toolChangeLow'
+
+/**
+ * The program's other findings at a start at a line: those of the later tools' Z (DF1587) counted
+ * from the tool the line cuts with, whose zero the run uses, instead of the program's first one.
+ */
+function warningsFrom(
+  e: PlanExport,
+  line: LineResume,
+  m: MachineService,
+  workZeroZ: number,
+): PlanWarning[] {
+  const others = e.warnings.filter((w) => w.rule !== 'laterToolTravel')
+  const envelope = m.status().envelope
+  // to the operation's end only: no tool comes after it
+  if (envelope === undefined || line.resumed.until !== undefined) return others
+  const needed = startZero(line.resumed.program)
+  const op = e.lineOps.slice(0, line.resumed.fromLine).findLast((k) => k >= 0) ?? 0
+  return [
+    ...others,
+    ...laterToolsFrom(
+      e.toolReach,
+      op,
+      needed === undefined,
+      travelRange(travelFrame(envelope), 2),
+      workZeroZ - (needed?.level ?? 0),
+    ),
+  ]
+}
 
 /** DF169: where the connection's machine changes tools (machine coordinates, mm). */
 export function toolChangeOf(values: MachineValuesDTO | undefined): ToolChangeAt | undefined {
@@ -1814,6 +1843,7 @@ async function checkAndStart(
     earlier: cuts,
     workZero: status.workZero,
     ...(box === undefined ? {} : { travelBox: box }),
+    ...(m.target === 'virtual' ? { sameZero: true } : {}),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
     // DF712: a program whose first tool is not known to be in the spindle waits at it (a start at
@@ -1856,6 +1886,7 @@ async function checkAndStart(
   let inside: LineResume | undefined
   let uncut: UncutStart | undefined
   let waits = e.airPass?.waits ?? []
+  let others = e.warnings
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
   if (fromLine !== undefined) {
     const envelope = envelopeFor(m, where)
@@ -1883,6 +1914,7 @@ async function checkAndStart(
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
     const line = r.unwrap()
     const { resumed } = line
+    others = warningsFrom(e, line, m, workZero[2])
     if (e.airPass !== undefined) {
       // it cuts nothing, so nothing has to be cut before; its tool changes are on other lines
       const s = surveyAirPass(resumed.program.lines, undefined, { workZero, mpos: m.status().mpos })
@@ -1939,7 +1971,7 @@ async function checkAndStart(
       data: { planId, workZero: [...status.workZero], findings: soft },
     })
   const warnings: PlanWarning[] = [
-    ...e.warnings.filter((w) => !blocksRun(w)),
+    ...others.filter((w) => !blocksRun(w)),
     ...(plan === undefined ? [] : elsewhereFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
     ...(plan === undefined ? [] : changedFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
   ]
@@ -2205,13 +2237,17 @@ export const runJobCheck = defineCommand({
     ),
     // RV10, output only: what following the map did (docs/modes/run-surface.md#following-the-map)
     surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number() }).optional(),
-    findings: z.array(PlanWarningSchema).describe('softLimit findings; empty = inside the travel'),
+    findings: z
+      .array(PlanWarningSchema)
+      .describe(
+        "softLimit findings; empty = X and Y inside the travel, Z for the first tool's zero",
+      ),
     // DF702: before the start, not only in its result (docs/modes/run.md#plan-checks-before-a-run-df292)
     warnings: z
       .array(PlanWarningSchema)
       .optional()
       .describe(
-        "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has); only plan.overcut blocks: say them first",
+        "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has; rule laterToolTravel: a later tool will not reach by the plan's stickouts); only plan.overcut blocks: say them first",
       ),
     planWarnings: OpenWarningsSchema.optional(),
     // SF6, output only: docs/modes/run-operations.md#a-start-in-uncut-stock-sf6
@@ -2345,6 +2381,7 @@ export const runJobCheck = defineCommand({
       earlier: cuts,
       workZero,
       ...(box === undefined ? {} : { travelBox: box }),
+      ...(m.target === 'virtual' ? { sameZero: true } : {}),
       ...follow.unwrap(),
       ...(args.from === undefined ? {} : { resumeFrom: args.from }),
       // DF712: as the start
@@ -2368,8 +2405,8 @@ export const runJobCheck = defineCommand({
         ? { waitsForTool: { n: first.n, name: first.name } }
         : {}
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
-    const others = [
-      ...e.warnings.filter(
+    const said = (all: readonly PlanWarning[]) => [
+      ...all.filter(
         (w) => (w.severity === 'warning' || w.code === 'plan.overcut') && !blocksRun(w),
       ),
       ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
@@ -2377,11 +2414,11 @@ export const runJobCheck = defineCommand({
     ]
     const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
     const open = await openWarningsAfter(doc, planId, e, ctx)
-    const warned = {
-      ...(others.length === 0 ? {} : { warnings: others }),
+    const warned = (all: readonly PlanWarning[]) => ({
+      ...(said(all).length === 0 ? {} : { warnings: said(all) }),
       ...(open === undefined || open.count === 0 ? {} : { planWarnings: open }),
       ...(marked.length === 0 ? {} : { markedCut: marked }),
-    }
+    })
     const operationStarts = e.operationLines.map((o) => o.fromLine)
     const heads = headChangesOf(m, e.lines, args.airPass !== undefined, where)
     if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))
@@ -2452,7 +2489,7 @@ export const runJobCheck = defineCommand({
       return Ok({
         setupId: setup.id,
         findings: [...findings, ...areaFindings(m, e.lines, workZero)],
-        ...warned,
+        ...warned(e.warnings),
         outline: outlineOf(e.lines, m, workZero),
         ...program,
         ...surface,
@@ -2512,7 +2549,7 @@ export const runJobCheck = defineCommand({
     return Ok({
       setupId: setup.id,
       findings,
-      ...warned,
+      ...warned(warningsFrom(e, line, m, workZero[2])),
       outline: outlineOf(r.unwrap().resumed.program.lines, m, workZero),
       resume: r.unwrap().preview,
       ...below(e),

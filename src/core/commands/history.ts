@@ -408,7 +408,9 @@ type HistoryStep = BuiltinCommand<typeof NoArgs, z.output<typeof HistoryStepResu
 export const historyUndo: BuiltinCommand<typeof UndoArgs, z.output<typeof HistoryStepResult>> = {
   kind: 'builtin',
   name: 'history.undo',
-  summary: 'Undo the most recent document change, whoever made it.',
+  // DF1591: a script is one undo step (docs/architecture/commands.md#script-undo-groups-code-mode)
+  summary:
+    'Undo the most recent document change, whoever made it; inside a script, everything the script changed so far.',
   title: () => 'Undo',
   machine: false,
   args: UndoArgs,
