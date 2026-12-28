@@ -60,6 +60,7 @@ interface Found {
   operations: RecognisedOperation[]
   findings: Finding[]
   coverage: { removedVolume: number; recognisedVolume: number; unaccountedVolume: number }
+  misread?: { sourceUnit?: string; rotation?: { x: number; y: number; z: number } }
 }
 
 let count = 0
@@ -549,5 +550,46 @@ describe('what is left over is one finding a thing (DF1614)', () => {
     )
     expect(kinds(found)).toEqual(['undercut'])
     expect(found.findings[0]).toMatchObject({ depth: 2, to: 4 })
+  })
+})
+
+describe('a model read wrong says what would make it right (DF1615)', () => {
+  const pocketed = () => body([[20, 20, 60, 60, 3, 0, 3]])
+
+  it('a plate on its edge: the turn that lays it flat, after which the pocket is found', async () => {
+    const stand = pocketed().rotate([90, 0, 0])
+    const stock = { length: String(L), width: '20', thickness: String(W) }
+    const { s, found } = await find(stand, stock, [0, 0, -W])
+    expect(found.misread?.sourceUnit).toBeUndefined()
+    const { rotation } = found.misread!
+    const id = Object.keys(s.d.doc.references)[0]!
+    const r = (await s.run('design.reference.update', {
+      partId: s.partId,
+      referenceId: id,
+      rotation: { x: `${rotation!.x}°`, y: `${rotation!.y}°`, z: `${rotation!.z}°` },
+      fit: { anchor: { u: 'centre', v: 'centre' } },
+    })) as { placed: { min: { z: number }; max: { z: number } } }
+    expect(r.placed.max.z - r.placed.min.z).toBeCloseTo(T, 3)
+    const again = expectOk(
+      await s.d.queryAsync(
+        'design.reference.find',
+        { partId: s.partId, referenceId: id, kind: 'operations' },
+        ui,
+      ),
+    ).value as Found
+    expect(again.misread).toBeUndefined()
+    expect(again.operations.map((o) => o.role)).toContain('pocket')
+  })
+
+  it('an inch plate read as mm: the unit', async () => {
+    const { found } = await find(pocketed().scale(1 / 25.4), {}, [0, 0, -T / 25.4])
+    expect(found.misread).toEqual({ sourceUnit: 'inch' })
+  })
+
+  it('no question for one that lies right, nor for a post that is cut from above', async () => {
+    expect((await find(pocketed())).found.misread).toBeUndefined()
+    const post = wasm.Manifold.cube([20, 20, 60]).translate([0, 0, -60])
+    const stock = { length: '40', width: '40', thickness: '60' }
+    expect((await find(post, stock, [10, 10, -60])).found.misread).toBeUndefined()
   })
 })

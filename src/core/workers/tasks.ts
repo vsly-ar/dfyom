@@ -44,6 +44,7 @@ import {
 } from '../design/reference-compare'
 import { signedDistances } from '../design/mesh-distance'
 import { DIRECTIONS, type Direction, type StockSize } from '../geometry/face'
+import { layFlatOfMesh } from '../design/reference-orient'
 import { FEATURE_EDGE_DEG, featureEdges, meshSection, sectionChains } from '../design/mesh-section'
 import {
   fitSection,
@@ -307,6 +308,25 @@ export const stlMesh: WorkerTask<{ path: string; triangles: number }, StlMesh> =
       positions,
       edges,
     }))
+  },
+}
+
+/**
+ * The normal of the face "lay flat" puts down (DF1615, `layFlatOfMesh`), null without a flat one.
+ * Doc: docs/modes/import.md#bodies-parts-and-orientation
+ */
+export const stlFlatFace: WorkerTask<
+  { path: string; triangles: number },
+  { normal: readonly [number, number, number] | null }
+> = {
+  name: 'reference.flatFaceStl',
+  lane: 'geometry',
+  input: StlReadSchema,
+  output: z.object({ normal: z.tuple([z.number(), z.number(), z.number()]).nullable() }),
+  timeoutMs: 120_000,
+  async run({ path, triangles }, ctl) {
+    const read = await readStlPositions(path, triangles, ctl, 'reference.flatFaceStl')
+    return read.map((soup) => ({ normal: layFlatOfMesh(soup) ?? null }))
   },
 }
 
@@ -1239,6 +1259,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   toolpathSeedTask,
   toolpathTrimTask,
   stlParse,
+  stlFlatFace,
   stlMesh,
   referenceSection,
   referenceLevels,

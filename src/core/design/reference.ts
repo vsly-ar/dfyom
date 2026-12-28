@@ -77,6 +77,26 @@ export function guessUnit(bounds: Box, stock: StockSize): UnitGuess {
   }
 }
 
+/** As mm a part this small is rare on a router (mm): all of it, or a sheet under 1 mm thin. */
+const TINY_MM = 10
+const SMALL_MM = 30
+const THIN_MM = 1
+/** As inch a part this large is not one (mm). */
+const HUGE_MM = 2500
+
+/**
+ * DF1615: the unit an STL is more likely in than `unit`, from its size alone (`size`: the file's
+ * numbers); undefined when `unit` is likely. A stock tells nothing here: it may be sized to the
+ * wrong model. Doc: docs/modes/reference-model.md#source-unit-guess
+ */
+export function likelierUnit(size: Xyz, unit: SourceUnit): SourceUnit | undefined {
+  const max = Math.max(size.x, size.y, size.z)
+  const min = Math.min(size.x, size.y, size.z)
+  if (unit === 'inch') return max * UNIT_MM.inch > HUGE_MM ? 'mm' : undefined
+  const small = max < TINY_MM || (max < SMALL_MM && min < THIN_MM)
+  return small && max * UNIT_MM.inch >= TINY_MM ? 'inch' : undefined
+}
+
 // ── placement ─────────────────────────────────────────────────────────────────────────────
 
 /** cos and sin of an angle in degrees; exact for multiples of 90°. */

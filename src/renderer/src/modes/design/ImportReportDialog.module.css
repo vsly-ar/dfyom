@@ -243,6 +243,17 @@
   font-weight: var(--weight-medium);
 }
 
+/* DF1615: what looks wrong about a model, with the button that sets it right */
+.doubt {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 /* UXD-01: what a suggestion would cut out of the model */
 .cutsInto {
   display: inline-flex;

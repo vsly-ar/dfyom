@@ -291,14 +291,14 @@ describe('design.reference.import of STEP bodies as parts', () => {
     expect(p.max.z).toBe(0)
   })
 
-  it('refuses orientation for an STL and thickness without asParts', async () => {
+  it('refuses bodies for an STL and thickness without asParts', async () => {
     const s = await stepSetup()
     const e = await s.fail(
       'design.reference.import',
-      { partId: s.partId, path: '/models/x.stl', orientation: 'layFlat' },
+      { partId: s.partId, path: '/models/x.stl', asParts: true },
       'input.malformed',
     )
-    expect(e.issues[0]).toMatchObject({ path: ['orientation'], rule: 'stepOnly' })
+    expect(e.issues[0]).toMatchObject({ path: ['asParts'], rule: 'stepOnly' })
     const t = await s.fail(
       'design.reference.import',
       { partId: s.partId, path: stepPath('bevel'), thickness: '6' },

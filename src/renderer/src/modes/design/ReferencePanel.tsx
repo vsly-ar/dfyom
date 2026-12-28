@@ -23,7 +23,7 @@ import {
 } from '../../../../core/design/reference'
 import type { Box } from '../../../../core/design/stl'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
-import { modelStockMargin, placedMargin, stockToPlaced } from '../../../../core/design/model-stock'
+import { placedMargin } from '../../../../core/design/model-stock'
 import { fieldContext } from '../../../../core/design/operation'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -79,6 +79,7 @@ import {
   stockSizeOf,
   unitGuessOf,
 } from './reference-view'
+import { sizeStockToModel } from './size-stock'
 import {
   useCommand,
   useDesignReferences,
@@ -310,6 +311,16 @@ function ReferenceBody({
   const placement = referencePlacement(ref)
   const resolver = part.table?.resolver(0, part.variables)
 
+  /** A size change replaces the notes on holes below the smallest tool (DF60 P3). */
+  const noteBelowTool = (value: unknown) => {
+    const below = (value as { warnings?: readonly ReferenceWarning[] }).warnings?.filter(
+      (w) => w.code === 'reference.featureBelowTool',
+    )
+    setNotes(ref.id, [
+      ...(notes ?? []).filter((w) => w.code !== 'reference.featureBelowTool'),
+      ...(below ?? []),
+    ])
+  }
   const send = async (
     args: Record<string, unknown>,
     path: string | undefined,
@@ -320,16 +331,7 @@ function ReferenceBody({
       { partId: part.dto.id, referenceId: ref.id, ...args },
       gesture === undefined ? undefined : { gesture },
     )
-    // a size change replaces the notes on holes below the smallest tool (DF60 P3)
-    if (r.ok && ('scale' in args || 'fit' in args || 'sourceUnit' in args)) {
-      const below = (r.value as { warnings?: readonly ReferenceWarning[] }).warnings?.filter(
-        (w) => w.code === 'reference.featureBelowTool',
-      )
-      setNotes(ref.id, [
-        ...(notes ?? []).filter((w) => w.code !== 'reference.featureBelowTool'),
-        ...(below ?? []),
-      ])
-    }
+    if (r.ok && ('scale' in args || 'fit' in args || 'sourceUnit' in args)) noteBelowTool(r.value)
     const placed = r.ok ? undefined : placeErrors(r.error, path)
     setErrors(placed?.errors ?? [])
     setSummary(placed?.summary)
@@ -346,31 +348,22 @@ function ReferenceBody({
       ? undefined
       : () =>
           void (async () => {
-            const to = stockToPlaced(
-              box,
-              modelStockMargin(mills[0]?.diameter, part.units),
-              stock.thickness,
-            )
-            const len = (mm: number) => displayLength(mm, part.units, 'up')
-            const gesture = newGestureId()
-            const r = await call(
-              'design.part.update',
+            const r = await sizeStockToModel(
+              call,
               {
                 partId: part.dto.id,
-                stock: {
-                  length: len(to.stock.length),
-                  width: len(to.stock.width),
-                  thickness: len(to.stock.thickness),
-                },
+                referenceId: ref.id,
+                units: part.units,
+                placed: box,
+                mill: mills[0]?.diameter,
+                thickness: stock.thickness,
               },
-              { gesture },
+              newGestureId(),
             )
-            if (!r.ok) return setSummary(r.error)
-            await send(
-              { fit: { anchor: { u: 'centre', v: 'centre' }, z: to.z } },
-              undefined,
-              gesture,
-            )
+            const placed = r.ok ? undefined : placeErrors(r.error, undefined)
+            setErrors(placed?.errors ?? [])
+            setSummary(placed?.summary)
+            if (r.ok) noteBelowTool(r.value)
           })()
   const messagesAt = (path: string): FieldMessage[] =>
     errors

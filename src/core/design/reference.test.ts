@@ -8,6 +8,7 @@ import {
   fitPosition,
   fitScale,
   guessUnit,
+  likelierUnit,
   placedBox,
   placedExtent,
   rotationMatrix,
@@ -21,6 +22,24 @@ const box = (x: number, y: number, z: number) => ({
   max: { x, y, z },
 })
 const flat = { sourceUnit: 'mm' as const, scale: 1, rotation: { x: 0, y: 0, z: 0 } }
+
+describe('likelierUnit (DF1615)', () => {
+  const at = (x: number, y: number, z: number) => ({ x, y, z })
+  it('an inch file read as mm is very small or thin; a plate of 120 mm is not', () => {
+    expect(likelierUnit(at(4.72, 0.39, 3.15), 'mm')).toBe('inch')
+    expect(likelierUnit(at(24, 12, 0.75), 'mm')).toBe('inch')
+    expect(likelierUnit(at(120, 80, 10), 'mm')).toBeUndefined()
+    expect(likelierUnit(at(20, 15, 3), 'mm')).toBeUndefined()
+    // a sheet, a part in metres: inch makes neither likelier
+    expect(likelierUnit(at(200, 100, 0.5), 'mm')).toBeUndefined()
+    expect(likelierUnit(at(0.12, 0.08, 0.01), 'mm')).toBeUndefined()
+  })
+
+  it('a file in mm read as inch is metres long', () => {
+    expect(likelierUnit(at(120, 80, 10), 'inch')).toBe('mm')
+    expect(likelierUnit(at(48, 24, 0.75), 'inch')).toBeUndefined()
+  })
+})
 
 describe('guessUnit', () => {
   it('mm unless the mm reading is under 1/10 of the stock and fits as inch', () => {

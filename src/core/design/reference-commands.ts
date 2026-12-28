@@ -43,7 +43,7 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
-import { stlParse } from '../workers/tasks'
+import { stlFlatFace, stlParse } from '../workers/tasks'
 import { loadPart, partGeometryInput, type LoadedPart } from './load'
 import { fieldContext, type FieldKind } from './operation'
 import { PartIdSchema } from './part.dto'
@@ -58,6 +58,7 @@ import {
   fitAreaPosition,
   fitScale,
   guessUnit,
+  likelierUnit,
   lengthSource,
   placedBox,
   placedExtent,
@@ -83,6 +84,7 @@ import {
 } from './mesh-holes'
 import { STL_LIMITS, type Box, type StlSummary } from './stl'
 import {
+  assetPath,
   FaceArg,
   fitOptions,
   lengthArg,
@@ -141,7 +143,13 @@ import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource, ReferenceReadOptions } from './import-source.dto'
 import { existingOperations } from './reference-existing'
-import { lengthText, recogniseOperations, type RecognisedOperation } from './reference-operations'
+import {
+  lengthText,
+  recogniseOperations,
+  type FindingKind,
+  type RecognisedOperation,
+  type Recognition,
+} from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
 import {
@@ -156,6 +164,8 @@ import {
   flatBaseSize,
   flatSize,
   orient,
+  standsOnEdge,
+  type OrientBody,
   ORIENTATIONS,
   Z_TURNS,
   type Degrees,
@@ -472,6 +482,8 @@ interface Imported {
   readonly kind: 'stl'
   readonly asset: AssetRef
   readonly mesh: StlSummary
+  /** The face lay flat puts down, read for a preview and `layFlat` (DF1615); null: none. */
+  readonly flat?: readonly [number, number, number] | null
   /** The file's base name (an STL preview's one body). */
   readonly name: string
 }
@@ -597,7 +609,7 @@ const referenceImport = defineCommand({
     orientation: z
       .enum(ORIENTATIONS)
       .optional()
-      .describe('STEP: file (default), layFlat (largest flat face down) or axis up'),
+      .describe('file (default), layFlat (largest flat face down) or axis up'),
     turnZ: z
       .union(
         Z_TURNS.map((t) => z.literal(t)) as [
@@ -608,7 +620,7 @@ const referenceImport = defineCommand({
         ],
       )
       .optional()
-      .describe('STEP: then deg about Z (layFlat default: X longer side)'),
+      .describe('Then deg about Z (layFlat default: X longer side)'),
     asParts: z
       .boolean()
       .optional()
@@ -800,7 +812,7 @@ const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
     ...(ids?.has(index) === true ? { referenceId: ids.get(index)! } : {}),
   }))
 
-const flatSizeOf = (body: PreparedStep['bodies'][number] | undefined) =>
+const flatSizeOf = (body: OrientBody | undefined) =>
   body === undefined
     ? {}
     : {
@@ -842,6 +854,8 @@ function bodiesPreview(
           number,
           number,
         ],
+        // DF1615: an STL is laid flat as a STEP's body is
+        ...flatSizeOf({ flat: prepared.flat ?? undefined, bounds: b }),
       },
     ],
     margin,
@@ -849,12 +863,27 @@ function bodiesPreview(
   })
 }
 
+/** The normal of the face lay flat puts down of a stored STL (DF1615); null without one. */
+const flatFaceOf = async (
+  ctx: Pick<QueryContext, 'services'>,
+  path: string,
+  triangles: number,
+): AsyncAppResult<readonly [number, number, number] | null> =>
+  (
+    await ctx.services.workers.run(
+      stlFlatFace,
+      { path, triangles },
+      { signal: new AbortController().signal, progress: () => undefined },
+    )
+  ).map((r) => r.normal)
+
 async function prepareImport(
   doc: ProjectDoc,
   args: ImportArgs & {
     readonly sourceUnit?: string | undefined
     readonly bodies?: readonly string[] | undefined
     readonly preview?: boolean | undefined
+    readonly update?: object | undefined
   },
   ctx: CommandContext,
 ): Promise<AppResult<Imported | PreparedStep>> {
@@ -870,9 +899,7 @@ async function prepareImport(
     const group = groupArgs(args, where)
     if (group.isErr()) return group
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'asGroup'] as const).find(
-      (k) => args[k] !== undefined,
-    )
+    const stepOnly = (['bodies', 'asParts', 'asGroup'] as const).find((k) => args[k] !== undefined)
     if (stepOnly !== undefined)
       return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
         issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
@@ -892,7 +919,14 @@ async function prepareImport(
       { signal: new AbortController().signal, progress: () => undefined },
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
-    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap(), name: baseName(args.path) })
+    const summary = mesh.unwrap()
+    const read = { kind: 'stl' as const, asset, mesh: summary, name: baseName(args.path) }
+    if (args.update !== undefined || (args.preview !== true && args.orientation !== 'layFlat'))
+      return Ok(read)
+    const flat = await flatFaceOf(ctx, file.unwrap(), summary.triangles)
+    return flat.isErr()
+      ? Err(flat.unwrapErr().withContext(where, { path: args.path }))
+      : Ok({ ...read, flat: flat.unwrap() })
   }
 }
 
@@ -919,9 +953,13 @@ function runImport(
       toModel === undefined ? stockSize(l) : stockForModel(extentOfBox(mesh.bounds), 0),
     )
     const sourceUnit = args.sourceUnit ?? guess.unit
+    const turned = orient(args.orientation ?? 'file', args.turnZ, {
+      flat: prepared.flat ?? undefined,
+      bounds: mesh.bounds,
+    })
     let fit = args.fit ?? {}
     if (toModel !== undefined) {
-      const e = placedExtent(mesh.bounds, { sourceUnit, scale: 1, rotation: NO_TURN })
+      const e = placedExtent(mesh.bounds, { sourceUnit, scale: 1, rotation: turned.rotation })
       const resized = resizeToModel(draft, l, args.partId, e, toModel, ctx, where)
       if (resized.isErr()) return resized
       l = resized.unwrap()
@@ -940,6 +978,7 @@ function runImport(
           triangles: mesh.triangles,
           bounds: mesh.bounds,
         },
+        rotation: turned.rotation,
         sourceUnit,
       },
       fit,
@@ -957,6 +996,7 @@ function runImport(
         referenceId: id,
         params: { unit: guess.unit },
       })
+    if (turned.noFlatFace === true) warnings.push(noFlatFace(id, baseName(args.path)))
     if (!mesh.closed)
       warnings.push({
         code: 'reference.openMesh',
@@ -991,6 +1031,14 @@ interface ImportArgs {
   readonly thickness?: string | undefined
 }
 
+const noFlatFace = (referenceId: string, name: string): ReferenceWarning => ({
+  code: 'reference.noFlatFace',
+  severity: 'info',
+  message: `${name}: no flat face to lay it on; left as in the file`,
+  referenceId,
+  params: {},
+})
+
 /** `asGroup` keeps the bodies' places: not with a stock or an orientation per body (DF1286). */
 function groupArgs(args: ImportArgs, where: string): AppResult<void> {
   if (args.asGroup !== true) return Ok(undefined)
@@ -1003,8 +1051,6 @@ function groupArgs(args: ImportArgs, where: string): AppResult<void> {
 
 /** Below this (mm) a coordinate has not moved: positions are written to 0.0001 mm. */
 const POSITION_EPS_MM = 1e-4
-
-const NO_TURN = { x: 0, y: 0, z: 0 }
 
 /** A stock sized to the model (reference-model.md § Stock to model): margin per side, thickness. */
 interface ToModel {
@@ -1274,14 +1320,7 @@ function importStep(
     )
     if (added.isErr()) return added
     const a = added.unwrap()
-    if (o.noFlatFace === true)
-      warnings.push({
-        code: 'reference.noFlatFace',
-        severity: 'info',
-        message: `${b.name}: no flat face to lay it on; left as in the file`,
-        referenceId: a.id,
-        params: {},
-      })
+    if (o.noFlatFace === true) warnings.push(noFlatFace(a.id, b.name))
     ids.set(b.index, a.id)
     first ??= a.fields
     warnings.push(...a.warnings)
@@ -1954,6 +1993,54 @@ async function rowsOutside(
   })
 }
 
+/** A suggestion covering less than this share of the model says that it was read wrong. */
+const COVERED_WELL = 0.9
+/** What a model that lies wrong leaves over: hollows and holes in its sides. */
+const SIDEWAYS: readonly FindingKind[] = ['undercut', 'unrecognised']
+
+/**
+ * DF1615: what would make a model readable that is not, as `design.reference.update` takes it: the
+ * unit it is more likely in, and the turn that lays a standing model flat. Undefined for one that
+ * is read well as it is. Doc: docs/modes/import.md#wrong-unit-or-way-up-df1615
+ */
+async function misread(
+  ctx: Pick<QueryContext, 'services'>,
+  ref: ReferenceDTO,
+  placement: Placement,
+  found: Pick<Recognition, 'findings' | 'coverage'>,
+  where: string,
+): AsyncAppResult<{ sourceUnit?: 'mm' | 'inch'; rotation?: Placement['rotation'] } | undefined> {
+  const { bounds } = ref.asset
+  // a STEP says its unit; a scale set by hand is on purpose
+  const unit =
+    ref.step === undefined && placement.scale === 1
+      ? likelierUnit(extentOfBox(bounds), ref.sourceUnit)
+      : undefined
+  const { removedVolume, recognisedVolume } = found.coverage
+  const well =
+    recognisedVolume >= COVERED_WELL * removedVolume &&
+    !found.findings.some((f) => SIDEWAYS.includes(f.kind))
+  let rotation: Placement['rotation'] | undefined
+  const now = placedExtent(bounds, placement)
+  if (!well && standsOnEdge(now.z, Math.min(now.x, now.y))) {
+    const path = assetPath(ctx, ref, where)
+    if (path.isErr()) return path
+    const flat = await flatFaceOf(ctx, path.unwrap(), ref.asset.triangles)
+    if (flat.isErr()) return Err(flat.unwrapErr().withContext(where, { referenceId: ref.id }))
+    const laid = orient('layFlat', undefined, { flat: flat.unwrap() ?? undefined, bounds })
+    const then = placedExtent(bounds, { ...placement, rotation: laid.rotation })
+    if (laid.noFlatFace !== true && standsOnEdge(now.z, then.z)) rotation = laid.rotation
+  }
+  return Ok(
+    unit === undefined && rotation === undefined
+      ? undefined
+      : {
+          ...(unit === undefined ? {} : { sourceUnit: unit }),
+          ...(rotation === undefined ? {} : { rotation }),
+        },
+  )
+}
+
 /** The loops a `loops` arg keeps. */
 export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' | 'holes' = 'all') {
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
@@ -2099,6 +2186,15 @@ const referenceFind = defineAsyncQuery({
       })
       .optional()
       .describe('The model sticks out of the stock, mm: size the stock or move the model'),
+    misread: z
+      .object({
+        sourceUnit: SourceUnitSchema.optional(),
+        rotation: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
+      })
+      .optional()
+      .describe(
+        'Likelier unit / turn (deg) that lays it flat: ask, design.reference.update, again',
+      ),
     coverage: z
       .object({
         removedVolume: z.number(),
@@ -2188,7 +2284,11 @@ const referenceFind = defineAsyncQuery({
       const more = await rowsOutside(ctx, view, ref, p.unwrap(), l, args, operations, where)
       if (more.isErr()) return more
       const outside = more.unwrap()
+      const wrong = await misread(ctx, ref, p.unwrap(), r.unwrap(), where)
+      if (wrong.isErr()) return wrong
+      const better = wrong.unwrap()
       return Ok({
+        ...(better === undefined ? {} : { misread: better }),
         kind: 'operations' as const,
         ...head,
         opposite: view.opposite,

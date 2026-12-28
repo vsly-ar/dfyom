@@ -5,8 +5,9 @@
 // turn about Z, "this part" or "new parts, one per body" (default with several bodies), the
 // stock (UX audit 3 H1: kept, or sized to the model with a margin; new parts always are) and its
 // thickness, and imports them in one undo step. A reference-first start (`fresh`: the part was
-// made for this file) asks the same once for an STL too (its unit instead of the orientation),
-// the stock sized to the model by default. "Import and recreate…" (primary, UX audit 3 M9) goes on
+// made for this file) asks the same once for an STL too, with its unit, the stock sized to the
+// model by default. A size rare for the unit and a model on its edge are said beside their field,
+// with a button that sets it (DF1615). "Import and recreate…" (primary, UX audit 3 M9) goes on
 // to Recreate operations… (RecreateOperationsDialog) of the first new reference; "Import" only
 // imports. Either way the Reference panel shows the first new reference (in its new part); there
 // is no "Imported" step.
@@ -17,12 +18,18 @@ import { centredFit, stockForModel } from '../../../../core/design/model-stock'
 import { outlineMargin } from '../../../../core/design/outline-margin'
 import {
   orientedSize,
+  standsOnEdge,
   ORIENTATIONS,
   Z_TURNS,
   type Orientation,
   type ZTurn,
 } from '../../../../core/design/reference-orient'
-import { UNIT_MM, type ReferenceWarning, type StockSize } from '../../../../core/design/reference'
+import {
+  likelierUnit,
+  UNIT_MM,
+  type ReferenceWarning,
+  type StockSize,
+} from '../../../../core/design/reference'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
 import { useCancelGesture } from '../../shell/hooks'
@@ -44,6 +51,7 @@ import {
 import styles from './ImportReportDialog.module.css'
 import type { DesignPart } from './model'
 import { RecreateOperationsDialog } from './RecreateOperationsDialog'
+import { Doubt } from './Doubt'
 import { importFrame, stockSizeOf } from './reference-view'
 import type { Box } from '../../../../core/design/stl'
 import { useCommand } from './useDesign'
@@ -75,7 +83,7 @@ export interface BodyRow {
 /** What the model dialog reads first (`preview`). */
 export interface ModelPreview {
   readonly bodies: readonly BodyRow[]
-  /** An STL (the reference-first start): one body, a unit instead of the orientation. */
+  /** An STL (the reference-first start): one body, in a unit the file does not say. */
   readonly stl: boolean
   /** The part was made for this file (reference-first start): stock to model by default. */
   readonly fresh: boolean
@@ -143,12 +151,12 @@ export function modelImportArgs(
   return {
     partId,
     path,
+    ...(o.orientation === 'file' ? {} : { orientation: o.orientation }),
+    ...(o.turnZ === 'auto' ? {} : { turnZ: o.turnZ }),
     ...(preview.stl
       ? { sourceUnit: o.unit ?? preview.unit }
       : {
           ...(o.bodies.length === preview.bodies.length ? {} : { bodies: o.bodies }),
-          ...(o.orientation === 'file' ? {} : { orientation: o.orientation }),
-          ...(o.turnZ === 'auto' ? {} : { turnZ: o.turnZ }),
           ...(o.into === 'parts' ? { asParts: true } : {}),
           ...(grouped(o) ? { asGroup: true } : {}),
         }),
@@ -187,9 +195,7 @@ export function modelExtent(
   let e: { x: number; y: number; z: number } | undefined
   for (const b of preview.bodies) {
     if (!o.bodies.includes(b.name)) continue
-    const v = preview.stl
-      ? b.size
-      : orientedSize(b, o.orientation, o.turnZ === 'auto' ? undefined : o.turnZ)
+    const v = orientedSize(b, o.orientation, o.turnZ === 'auto' ? undefined : o.turnZ)
     if (v === undefined) return undefined
     const [x = 0, y = 0, z = 0] = v
     e = {
@@ -200,6 +206,25 @@ export function modelExtent(
   }
   return e
 }
+
+/** DF1615: the unit the STL is more likely in than the chosen one, if any. */
+export function likelierModelUnit(
+  preview: Pick<ModelPreview, 'bodies' | 'stl'>,
+  unit: 'mm' | 'inch',
+): 'mm' | 'inch' | undefined {
+  const [x = 0, y = 0, z = 0] = preview.bodies[0]?.size ?? []
+  return preview.stl ? likelierUnit({ x, y, z }, unit) : undefined
+}
+
+/** DF1615: whether a chosen body stands on its edge as the file has it. */
+export const modelStands = (
+  preview: Pick<ModelPreview, 'bodies'>,
+  o: Pick<ModelOptions, 'bodies' | 'orientation'>,
+): boolean =>
+  o.orientation === 'file' &&
+  preview.bodies.some(
+    (b) => o.bodies.includes(b.name) && standsOnEdge(b.size[2] ?? 0, b.flatSize?.[2] ?? 0),
+  )
 
 /** The stock a "Size to model" makes (mm), or undefined while the inputs are not numbers. */
 export function modelStock(
@@ -509,6 +534,8 @@ function OptionsStep({
     thickness,
     ...(preview.stl ? { unit } : {}),
   }
+  const likelier = likelierModelUnit(preview, unit)
+  const stands = modelStands(preview, options)
   const sizing = sizesStock(options)
   const extent = modelExtent(preview, options)
   // one stock to show: this part's (several bodies as new parts each get their own)
@@ -589,39 +616,44 @@ function OptionsStep({
               onValueChange={setUnit}
             />
           </Field>
-        ) : (
-          <>
-            <Field label={t.orientation} info={tips.orientation}>
-              <Select
-                id="model-orientation"
-                options={ORIENTATIONS.map((o) => ({ value: o, label: t.orientations[o] }))}
-                value={orientation}
-                onValueChange={setOrientation}
-              />
-            </Field>
-            <Field label={t.turnZ} info={tips.turnZ}>
-              <Select
-                id="model-turn"
-                options={[
-                  { value: 'auto', label: t.turnAuto },
-                  ...Z_TURNS.map((z) => ({ value: String(z), label: t.turns(z) })),
-                ]}
-                value={String(turnZ)}
-                onValueChange={(v) => setTurnZ(v === 'auto' ? 'auto' : (Number(v) as ZTurn))}
-              />
-            </Field>
-            <Field label={t.into} info={tips.into}>
-              <Select
-                id="model-into"
-                options={(['part', 'parts'] as const).map((p) => ({
-                  value: p,
-                  label: t.intos[p],
-                }))}
-                value={into}
-                onValueChange={setInto}
-              />
-            </Field>
-          </>
+        ) : null}
+        {likelier === undefined ? null : (
+          <Doubt doubt={t.doubts.unit(unit)} disabled={busy} onFix={() => setUnit(likelier)} />
+        )}
+        <Field label={t.orientation} info={tips.orientation}>
+          <Select
+            id="model-orientation"
+            options={ORIENTATIONS.map((o) => ({ value: o, label: t.orientations[o] }))}
+            value={orientation}
+            onValueChange={setOrientation}
+          />
+        </Field>
+        {stands ? (
+          <Doubt doubt={t.doubts.stands} disabled={busy} onFix={() => setOrientation('layFlat')} />
+        ) : null}
+        <Field label={t.turnZ} info={tips.turnZ}>
+          <Select
+            id="model-turn"
+            options={[
+              { value: 'auto', label: t.turnAuto },
+              ...Z_TURNS.map((z) => ({ value: String(z), label: t.turns(z) })),
+            ]}
+            value={String(turnZ)}
+            onValueChange={(v) => setTurnZ(v === 'auto' ? 'auto' : (Number(v) as ZTurn))}
+          />
+        </Field>
+        {preview.stl ? null : (
+          <Field label={t.into} info={tips.into}>
+            <Select
+              id="model-into"
+              options={(['part', 'parts'] as const).map((p) => ({
+                value: p,
+                label: t.intos[p],
+              }))}
+              value={into}
+              onValueChange={setInto}
+            />
+          </Field>
         )}
         {asksFitAs(options) ? (
           <Field label={t.fitAs} info={tips.fitAs}>

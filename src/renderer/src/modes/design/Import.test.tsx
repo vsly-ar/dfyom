@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/jobs'
 import { binaryStl, boxSoup } from '../../../../core/design/stl.testing'
+import { AppError } from '../../../../shared/errors/app-error'
 import { assetPathOf, type AssetRef } from '../../../../core/project/assets'
 import type { ProjectSession } from '../../../../core/project/storage'
 import { Ok } from '../../../../shared/result'
@@ -34,6 +35,9 @@ vi.mock('../../viewport/Scene', () => ({
 const BOX = '/models/box.stl'
 const BOX_STL = binaryStl(boxSoup(20, 10, 5))
 const STEP = '/models/two-bodies.step'
+/** 120 × 10 × 80 mm in inch, on its edge (DF1615). */
+const INCH = '/models/inch.stl'
+const INCH_STL = binaryStl(boxSoup(4.72, 0.39, 3.15))
 
 function fakeProject(sources: Record<string, Uint8Array>) {
   const files = new Map<string, Uint8Array>()
@@ -53,7 +57,7 @@ function fakeProject(sources: Record<string, Uint8Array>) {
 
 async function renderWindow({ part = true } = {}) {
   const bridge = createFakeBridge()
-  const p = fakeProject({ [BOX]: BOX_STL })
+  const p = fakeProject({ [BOX]: BOX_STL, [INCH]: INCH_STL })
   const d = await designDispatcher('Bracket', 'mm', { project: p.session, workers: p.workers })
   const src = { kind: 'ui', id: 'test' } as const
   if (part) {
@@ -249,6 +253,77 @@ describe('File › Import… and drops (IM9)', () => {
       '38 mm',
       '28 mm',
       '6 mm',
+    ])
+  })
+
+  it('DF1615: a small model on its edge asks for the unit and the way up, one click each', async () => {
+    const { bridge, user } = await renderWindow({ part: false })
+    if (screen.queryByRole('dialog', { name: 'Stock' }) !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    bridge.setFileChoice({ import: INCH })
+    act(() => bridge.emitMenu('file.import'))
+    const small = await screen.findByText('Small for mm')
+    const dialog = screen.getByRole('dialog', { name: 'Import inch.stl' })
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Use inch' }))
+    expect(small).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: 'Unit' })).toHaveTextContent('inch')
+    await user.click(within(dialog).getByRole('button', { name: 'Lay flat' }))
+    expect(within(dialog).queryByText('Stands on its edge')).toBeNull()
+    expect(within(dialog).getByTestId('model-stock-readout')).toHaveTextContent(
+      'Stock 137.9 × 98.1 × 9.91 mm',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(importCalls(bridge).at(-1)).toMatchObject({ sourceUnit: 'inch', orientation: 'layFlat' })
+  })
+
+  it('DF1615: Recreate operations… sets the unit right, sizes the stock and reads again', async () => {
+    const { bridge, d, user } = await renderWindow({ part: false })
+    if (screen.queryByRole('dialog', { name: 'Stock' }) !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    let reads = 0
+    // the preview of the first reading: refused, so nothing is on the part
+    bridge.handle('design.shape.import', () => ({
+      ok: false,
+      error: new AppError('internal.unexpected', 'no kernel').toJSON(),
+      retryable: false,
+    }))
+    bridge.handle('design.reference.find', (args) => {
+      // the panel's levels and holes
+      if ((args as { kind: string }).kind !== 'operations')
+        return { ok: true, value: { levels: [], loops: [], groups: [], holeCount: 0 }, revision: 2 }
+      const first = reads++ === 0
+      return {
+        ok: true,
+        value: {
+          // the first reading has rows, checked: they go with it
+          operations: first ? FOUND.operations.slice(0, 1) : [],
+          findings: [],
+          ...(first ? { misread: { sourceUnit: 'inch', rotation: { x: -90, y: 0, z: 0 } } } : {}),
+        },
+        revision: 2,
+      }
+    })
+    bridge.setFileChoice({ import: INCH })
+    act(() => bridge.emitMenu('file.import'))
+    await user.click(await screen.findByRole('button', { name: 'Import and recreate…' }))
+    expect(await screen.findByText('Stands on its edge')).toBeVisible()
+    const list = screen.getByRole('dialog', { name: /^Recreate operations/ })
+    expect(await within(list).findByRole('alert')).toBeVisible()
+    await user.click(within(list).getByRole('button', { name: 'Use inch' }))
+    await waitFor(() => expect(reads).toBe(2))
+    await waitFor(() => expect(within(list).queryByText('Small for mm')).toBeNull())
+    const part = Object.values(d.doc.parts)[0]!
+    const stock = d.doc.snapshots[part.stock]!.values as unknown as Record<
+      string,
+      { source: string }
+    >
+    expect(Object.values(d.doc.references)[0]!.sourceUnit).toBe('inch')
+    expect(['length', 'width', 'thickness'].map((k) => stock[k]!.source)).toEqual([
+      '137.9 mm',
+      '28 mm',
+      '80.01 mm',
     ])
   })
 

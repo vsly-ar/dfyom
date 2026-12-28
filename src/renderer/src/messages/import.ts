@@ -168,6 +168,26 @@ export const importMessages = {
       keep: (s: StockSize) => `Keep ${mm(s.length)} × ${mm(s.width)} × ${mm(s.thickness)}`,
       keepAny: 'Keep',
     },
+    /** DF1615: what looks wrong about the model, its (i), and the button that sets it right. */
+    doubts: {
+      unit: (unit: 'mm' | 'inch') =>
+        unit === 'mm'
+          ? {
+              name: 'Small for mm',
+              help: 'An STL does not say its unit. Read as mm this model is very small or thin; read as inch it is 25.4 times as large.',
+              fix: 'Use inch',
+            }
+          : {
+              name: 'Large for inch',
+              help: 'An STL does not say its unit. Read as inch this model is over 2.5 m long; read as mm it is 25.4 times smaller.',
+              fix: 'Use mm',
+            },
+      stands: {
+        name: 'Stands on its edge',
+        help: 'The model is at least twice as high as it is lying down. The cutter comes from above, so pockets and holes in its sides cannot be cut like this. Lay flat puts its largest flat face down.',
+        fix: 'Lay flat',
+      },
+    },
     margin: 'Margin',
     unit: 'Unit',
     units: { mm: 'mm', inch: 'inch' },

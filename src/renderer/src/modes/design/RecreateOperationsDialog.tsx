@@ -15,9 +15,13 @@
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
+import { isBar } from '../../../../core/geometry/stock-shape'
 import { starterTools } from '../../../../core/library/starter-tools'
 import { fieldWords } from '../../../../core/design/issue-text'
 import type { Finding, RecognisedOperation } from '../../../../core/design/reference-operations'
+import { centredFit, extentOfBox } from '../../../../core/design/model-stock'
+import type { Box } from '../../../../core/design/stl'
+import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import { recreateOperations, rowNeeds } from '../../../../core/design/reference-suggest'
 import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
 import { Err, Ok } from '../../../../shared/result'
@@ -40,11 +44,16 @@ import {
 import { useLibraryItems } from '../plan/usePlan'
 import styles from './ImportReportDialog.module.css'
 import { designWarningViews, useSuggestedFixes, warningLabels } from './design-warnings'
-import { designPart } from './model'
+import { Doubt } from './Doubt'
+import { designPart, type DesignPart } from './model'
+import { useFlatEndMills } from './PatternPresetsDialog'
 import { COMPARE_THRESHOLD_MM } from './reference-compare-state'
+import { importFrame, referenceBox, stockSizeOf } from './reference-view'
+import { sizeStockToModel } from './size-stock'
 import { useCommand } from './useDesign'
 
 const t = importMessages.recreate
+const { doubts } = importMessages.model
 
 /** `design.reference.find { kind: 'operations' }`'s answer (reference-commands.ts). */
 export interface Recognised {
@@ -54,6 +63,11 @@ export interface Recognised {
   readonly outside?: {
     readonly by: { readonly x: number; readonly y: number; readonly z: number }
     readonly leftOut: readonly Pick<RecognisedOperation, 'role' | 'face' | 'depth'>[]
+  }
+  /** DF1615: the unit it is more likely in, the turn (deg) that lays it flat. */
+  readonly misread?: {
+    readonly sourceUnit?: 'mm' | 'inch'
+    readonly rotation?: { readonly x: number; readonly y: number; readonly z: number }
   }
   readonly coverage?: { readonly removedVolume: number; readonly recognisedVolume: number }
 }
@@ -65,6 +79,18 @@ type Read =
 
 /** Quiet time after a checkbox change before the preview is sent again (ui.md § Import files). */
 export const PREVIEW_DELAY_MS = 300
+
+/** Whether the part's stock is as high as the model on it: the model gave it its thickness. */
+function sizedToModel(part: DesignPart, ref: ReferenceDTO | undefined): boolean {
+  const box = ref === undefined ? undefined : referenceBox(ref)
+  const stock = stockSizeOf(part)
+  return (
+    box !== undefined &&
+    stock !== undefined &&
+    Math.abs(extentOfBox(box).z - stock.thickness) < SAME_HEIGHT_MM
+  )
+}
+const SAME_HEIGHT_MM = 1e-3
 
 /** `checked` without the rows whose needed rows are unchecked (repeated: chains). */
 export function consistent(
@@ -181,17 +207,20 @@ function useRecreatePreview(rows: readonly RecognisedOperation[], partId: string
         const { rows: all, partId: part, call: send } = latest.current
         const gesture = newGestureId()
         let row = 0
+        let landed = false
         const r = await recreateOperations(
           all,
           chosen,
           part,
           async (command, args) => {
             const reply = await send(command, args, { gesture })
+            landed ||= reply.ok
             return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
           },
           (i) => (row = i),
         )
-        live.current = { gesture, key }
+        // refused at once: nothing to take off (an undo of nothing reads as "kept")
+        if (landed) live.current = { gesture, key }
         if (r.isOk()) return setState({ kind: 'shown', key, n: r.unwrap() })
         // all or nothing: what was sent before the refusal goes again
         if (!(await takeOff())) return setState({ kind: 'kept' })
@@ -256,6 +285,9 @@ export function RecreateOperationsDialog({
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const setCompare = useUi((s) => s.setReferenceCompare)
+  const call = useCommand()
+  const mills = useFlatEndMills()
+  const focus = useUi((s) => s.focusViewport)
   // the part's operations before the preview: the findings of the others are the suggestions'
   const [before] = useState(
     () =>
@@ -263,8 +295,10 @@ export function RecreateOperationsDialog({
         (doc === undefined ? undefined : designPart(doc, partId))?.dto.operations.map((o) => o.id),
       ),
   )
+  // DF1615: read again once the unit or the turn is set right
+  const [again, setAgain] = useState(0)
   useEffect(() => {
-    if (initial !== undefined) return
+    if (initial !== undefined && again === 0) return
     let live = true
     void bridge
       .call('design.reference.find', { partId, referenceId, kind: 'operations' })
@@ -278,7 +312,7 @@ export function RecreateOperationsDialog({
     return () => {
       live = false
     }
-  }, [bridge, partId, referenceId, initial])
+  }, [bridge, partId, referenceId, initial, again])
 
   const rows = read.kind === 'ready' ? read.found.operations : []
   const chosen = consistent(rows, checked)
@@ -313,6 +347,62 @@ export function RecreateOperationsDialog({
     const timer = setTimeout(() => void want(set), delay)
     return () => clearTimeout(timer)
   }, [read.kind, chosenKey, want, added])
+
+  /**
+   * DF1615: sets the unit or the turn right and reads the model again. The preview comes off
+   * first; an empty part's stock follows the model (reference-model.md § Stock to model).
+   */
+  const correct = async (change: { sourceUnit: 'mm' | 'inch' } | { rotation: object }) => {
+    // the rows and what is checked go together
+    setRead({ kind: 'reading' })
+    setChecked(new Set())
+    await want(new Set())
+    const gesture = newGestureId()
+    const r = await call(
+      'design.reference.update',
+      {
+        partId,
+        referenceId,
+        ...('rotation' in change
+          ? {
+              rotation: Object.fromEntries(
+                Object.entries(change.rotation).map(([k, v]) => [k, `${v}°`]),
+              ),
+            }
+          : change),
+        fit: { anchor: { u: 'centre', v: 'centre' } },
+      },
+      { gesture },
+    )
+    if (!r.ok) return setRead({ kind: 'failed', error: r.error })
+    const part = doc === undefined ? undefined : designPart(doc, partId)
+    const stock = part === undefined ? undefined : stockSizeOf(part)
+    const { placed } = r.value as { placed?: Box }
+    if (part !== undefined && stock !== undefined && placed !== undefined && before.size === 0) {
+      const e = extentOfBox(placed)
+      if (
+        !isBar(stock) &&
+        (!centredFit(e, stock).fits || sizedToModel(part, doc?.references[referenceId]))
+      ) {
+        const s = await sizeStockToModel(
+          call,
+          {
+            partId,
+            referenceId,
+            units: part.units,
+            placed,
+            mill: mills[0]?.diameter,
+            thickness: 0,
+          },
+          gesture,
+        )
+        if (!s.ok) return setRead({ kind: 'failed', error: s.error })
+        const frame = importFrame(undefined, (s.value as { placed?: Box }).placed)
+        if (frame !== undefined) focus(frame)
+      }
+    }
+    setAgain((n) => n + 1)
+  }
 
   const add = async () => {
     setAdded('adding')
@@ -385,6 +475,20 @@ export function RecreateOperationsDialog({
         <ErrorMessage error={read.error} message={t.failed} />
       ) : (
         <>
+          {read.found.misread?.sourceUnit === undefined ? null : (
+            <Doubt
+              doubt={doubts.unit(read.found.misread.sourceUnit === 'inch' ? 'mm' : 'inch')}
+              disabled={added !== undefined || kept}
+              onFix={() => void correct({ sourceUnit: read.found.misread!.sourceUnit! })}
+            />
+          )}
+          {read.found.misread?.rotation === undefined ? null : (
+            <Doubt
+              doubt={doubts.stands}
+              disabled={added !== undefined || kept}
+              onFix={() => void correct({ rotation: read.found.misread!.rotation! })}
+            />
+          )}
           <section aria-label={t.operations}>
             <h3 className={styles['heading']}>{t.operations}</h3>
             {rows.length === 0 ? (
