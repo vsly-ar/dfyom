@@ -75,7 +75,9 @@ describe('40_clamp (DF880–DF882)', () => {
     const found = warnings(d, planId)
     expect(found.filter((w) => w.rule === 'unresolved' || w.code === 'feeds.noData')).toEqual([])
     // nor a check of ours on the values the calculator chose for it
-    expect(found.filter((w) => w.field?.startsWith('passes.slope.') === true)).toEqual([])
+    // (its touch-off by hand, on the little the slope leaves of the facing's floor, is none: DF1620)
+    const own = found.filter((w) => w.field?.startsWith('passes.slope.') === true)
+    expect(own.filter((w) => w.code !== 'plan.zRef')).toEqual([])
     const feeds = expectOk(
       d.query('plan.operation.feeds.get', { planId, planOperationId: `${POCKET_1}_slope` }, ui),
     ) as { value: { inputs: { engagement: unknown }; fields: Record<string, { value: number }> } }

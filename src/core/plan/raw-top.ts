@@ -9,6 +9,7 @@
 import { regionArea, type Region } from '../geometry/2d/model'
 import { grooveWidth } from '../geometry/line'
 import type { Region2dPort } from '../geometry/2d/port'
+import { standing } from '../geometry/flat-patch'
 import { flatDepth, lineDeepest, type Operation } from '../design/operation'
 import type { RawOff } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
@@ -38,7 +39,7 @@ const HOLE_AREA = 0.05
 const rawArea = (faces: SetupFaces, k: number): number =>
   (faces.surfaces[k] ?? [])
     .filter((s) => s.owner === undefined)
-    .reduce((sum, s) => sum + regionArea(s.patch), 0)
+    .reduce((sum, s) => sum + regionArea(standing(s)), 0)
 
 /** Whether step `k` cuts into the raw face: it takes some of it, or is a Line that starts on it. */
 function cutsRaw(
@@ -51,7 +52,7 @@ function cutsRaw(
   const before = rawArea(faces, k)
   if (before < RAW_AREA) return false
   if (before - rawArea(faces, k + 1) > least) return true
-  // a groove leaves the flat patches as they are (`flat-patch.ts`)
+  // a groove leaves the face standing (`standing`, flat-patch.ts)
   return op.designOperationIds.some((id) => {
     const d = plan.part.operations.find((o) => o.id === id)
     return d?.kind === 'line' && /^stock\./.test(d.on)
@@ -131,7 +132,7 @@ function facingFindings(
   const rawAtStart = (faces.surfaces[0] ?? []).filter((s) => s.owner === undefined)
   const overlap = (floor: Region) =>
     rawAtStart.reduce(
-      (sum, s) => sum + port.intersect(floor, s.patch).mapOr(0, (r) => regionArea(r)),
+      (sum, s) => sum + port.intersect(floor, standing(s)).mapOr(0, (r) => regionArea(r)),
       0,
     )
   return faces.operations.flatMap((op, k): PlanWarning[] => {
@@ -145,7 +146,7 @@ function facingFindings(
       if (left === undefined) return []
       const depth = -left.level
       const shallow = raw.over === undefined ? depth < raw.off - EPS : depth <= raw.off + EPS
-      if (!shallow || overlap(left.patch) <= RAW_AREA) return []
+      if (!shallow || overlap(standing(left)) <= RAW_AREA) return []
       return [
         {
           code: 'plan.rawTop',

@@ -48,7 +48,7 @@ export interface ZRefCandidateView {
   readonly blocked?: true
   readonly small: boolean
   readonly top: boolean
-  /** DF670: the touch plate lies across cut holes at the spot. */
+  /** DF670: the touch plate lies across cuts at the spot. */
   readonly bridged?: boolean
 }
 

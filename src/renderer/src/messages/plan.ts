@@ -1077,7 +1077,7 @@ export const planMessages = {
     zDefaultHint:
       'The top face, else the last facing floor, else the largest flat floor; on an uneven stock a facing floor first',
     zCandidate: (area: string, spot: string, small: boolean, bridged = false) =>
-      `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}${bridged ? ', touch plate across holes' : ''}`,
+      `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}${bridged ? ', touch plate across cuts' : ''}`,
     /** DF1215: no Apply appears after a choice (docs/modes/z-reference.md#ui). */
     zSurfaces: 'Flat surfaces, used at export',
     zAtExport: 'Used at export',
@@ -3732,7 +3732,7 @@ export const FINDING_TITLES: Readonly<
       onPlane: 'Touch-off on the plane',
       chosen: 'Touch-off to check',
       inert: 'Z reference ignored',
-      bridged: 'Touch plate across holes',
+      bridged: 'Touch plate across cuts',
       manual: 'Touch-off chosen by you',
     },
   },

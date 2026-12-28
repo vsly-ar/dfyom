@@ -8,7 +8,7 @@
 import { regionArea } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { STOCK_FACE } from '../geometry/face'
-import { spotFits } from '../geometry/flat-patch'
+import { spotFits, standing } from '../geometry/flat-patch'
 import type { Vec2 } from '../geometry/model'
 import type { RawOff } from '../library/stock'
 import type { ProgramZRef } from '../post/program'
@@ -19,6 +19,7 @@ import type { SetupDTO } from './plan.dto'
 import { sectionOperations } from './passes/sections'
 import { spotHit, spotHolding } from './workholding/spot-clearance'
 import {
+  flatEnd,
   freeSpot,
   setupFaces,
   setupZReferences,
@@ -78,15 +79,14 @@ export function touchOffPlaces(
   const isCut = cutTest(plan.dto.design.part)
   // marked already cut: off the stock whatever its place in the order
   const lastCut = faces.operations.findLastIndex((o) => isCut(o))
-  const patchAt = (k: number) =>
-    faces.surfaces[k]?.find((s) => s.id === STOCK_FACE[faces.direction])?.patch
-  const radiusOf = (start: number) => {
+  const topAt = (k: number) => faces.surfaces[k]?.find((s) => s.id === STOCK_FACE[faces.direction])
+  const toolOf = (start: number) => {
     const id = faces.operations[start]?.tool
-    const tool = id === undefined ? undefined : plan.tools.get(id)
-    return tool === undefined ? 0 : tool.diameter.canonical / 2
+    return id === undefined ? undefined : plan.tools.get(id)
   }
+  const radiusOf = (start: number) => (toolOf(start)?.diameter.canonical ?? 0) / 2
   const uncut = (k: number, at: Vec2, toolRadius: number) => {
-    const patch = patchAt(k)
+    const patch = topAt(k)?.patch
     return patch !== undefined && spotFits(port, patch, toolClearance(toolRadius), at, faces.frame)
   }
   const holdingAt = (start: number) =>
@@ -128,22 +128,22 @@ export function touchOffPlaces(
       }
     }
     const after = Math.max(end, lastCut) + 1
-    const left = patchAt(after)
-    const before = patchAt(start)
+    const left = topAt(after)
+    const before = topAt(start)
     const untouched =
       left !== undefined &&
       before !== undefined &&
-      Math.abs(regionArea(before) - regionArea(left)) < 1e-6
+      Math.abs(regionArea(before.patch) - regionArea(left.patch)) < 1e-6
     const holding = holdingAt(start)
     // DF1592: neither a clamp nor a screw in the way
     const covered = (at: Vec2) => holding !== undefined && spotHit(holding, at, 0) !== undefined
-    const room = { ...faces, toolRadius }
+    const room = { ...faces, toolRadius, flatEnd: flatEnd(toolOf(start)) }
     const lasting =
       exported !== undefined && !covered(exported) && (untouched || uncutAt(after, exported))
         ? exported
         : left === undefined
           ? undefined
-          : freeSpot(port, { patch: left, level: 0 }, room, holding)?.spot.at
+          : freeSpot(port, left, room, holding)?.spot.at
     const now = Math.max(start, lastCut + 1)
     // a spot is left, but for the workholding
     const held =
@@ -169,7 +169,9 @@ export function touchOffPlaces(
 /** The latest facing of the face before step `k` with some of its floor left. */
 function facedAt(faces: SetupFaces, k: number): TouchOffPlace['faced'] {
   for (const f of (faces.facings[k] ?? []).toReversed()) {
-    const floor = faces.surfaces[k]?.find((s) => s.id === f.surface && s.patch.pieces.length > 0)
+    const floor = faces.surfaces[k]?.find(
+      (s) => s.id === f.surface && standing(s).pieces.length > 0,
+    )
     if (floor === undefined) {
       if (f.flat) continue
       return { label: f.label }

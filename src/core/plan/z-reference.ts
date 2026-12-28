@@ -9,6 +9,7 @@
  */
 import { floorFinishOf } from './floor-finish'
 import { flooredPlanOperation } from './passes/floor-tool'
+import { decoratedPlanOperation } from './passes/roughing'
 import { DIRECTIONS, localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, keepUnlessTrapped, portMemo, trapCount } from '../geometry/2d/traps'
@@ -38,20 +39,26 @@ import {
   erodedPatch,
   filledPatch,
   FlatPatches,
+  standing,
   patchPolygons,
   solidShare,
   spotFits,
   spotInArea,
   touchOffSpot,
   type FlatSurface,
+  type GrooveBands,
   type PatchPolygon,
   type SpotFrame,
   type TouchSpot,
 } from '../geometry/flat-patch'
+import { grooveBand } from '../geometry/groove-band'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
 import type { TiltGeometry } from '../geometry/plane'
 import { rawOff, type RawOff } from '../library/stock'
+import type { Tool } from '../library/tool'
 import { DIRECTION_LABEL } from '../geometry/face'
+import { toolpathTool } from '../toolpath/inputs'
+import { cutterOf } from '../toolpath/line'
 import { frameWcs, setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/wcs'
 import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
@@ -64,6 +71,7 @@ import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { setupTilt } from './setup-frame'
+import { spoilByPlan } from './spoiled'
 import { toolRuns } from './tool-runs'
 import { asCutRemovals, asCutUnplaced, designIdOf, isAsCutId } from './as-cut'
 import { alreadyCutOperations } from '../design/already-cut'
@@ -460,7 +468,7 @@ function* computeSteps(
   const { operations, stock } = input
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
   // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
-  const patches = new FlatPatches(stock, port, DIRECTIONS, keptDifference(port))
+  const patches = new FlatPatches(stock, port, DIRECTIONS, keptDifference(port), keptBands)
   const grid = plan.machine.mapOr(GRID_MM, (m) => (m.programUnits === 'in' ? GRID_IN : GRID_MM))
   const plate = plan.machine.mapOr(0, (m) => m.probePlateSize.mapOr(0, (q) => q.canonical))
   // DF670: a plate (Z or corner plate, the default probe) lies across small cuts; a bit or a 3D
@@ -494,6 +502,18 @@ function* computeSteps(
     afterCut = true
   }
   if (asCutFloors.size > 0) for (const g of stay) if (g !== undefined) patches.lowerFloors(g)
+  // DF1620: cut already, though the plan has it after what is still to cut (a finishing pass of
+  // its own tool, marked before what it finishes is cut, has taken nothing yet)
+  const finishing = (id: string) =>
+    decoratedPlanOperation(id) !== undefined || flooredPlanOperation(id) !== undefined
+  let uncut = false
+  for (const op of plan.setups.flatMap((s) => s.operations))
+    if (!isCut(op)) uncut = true
+    else if (uncut && !finishing(op.id))
+      for (const id of op.designOperationIds) {
+        const g = byId.get(id)
+        if (g !== undefined) patches.spoilWith(cutWith(g, plan, op))
+      }
   // DF151: cut-offs so far whose kept side no one-sided chamfer names
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
@@ -521,10 +541,9 @@ function* computeSteps(
         ? patches.of(direction)
         : tilt === undefined
           ? []
-          : patches.of(direction, setup.plane).map((s) => ({
-              ...s,
-              patch: translateRegion(s.patch, [-tilt.shift[0], -tilt.shift[1]]),
-            }))
+          : patches
+              .of(direction, setup.plane)
+              .map((s) => onSurface(s, (r) => translateRegion(r, [-tilt.shift[0], -tilt.shift[1]])))
     const frame = spotFrame(wcs)
     // IM10: a tile touches off where it cuts: in the range it owns, inside its reach
     // (docs/modes/z-reference.md#default-rule, docs/modes/tiling.md#ownership-and-clipping)
@@ -579,6 +598,7 @@ function* computeSteps(
           run,
           toolNumber,
           toolRadius: tool === undefined ? 0 : tool.diameter.canonical / 2,
+          flatEnd: flatEnd(tool),
           plate,
           bridge,
           grid,
@@ -631,9 +651,11 @@ function* computeSteps(
       }
       const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
       const flatTool = tool?.type === 'flatEndMill'
+      // DF1620: a decorative pass cuts into the floor its operation has left: no floor of its own
+      const beside = spoilByPlan(patches, plan, setup, op, tool, byId, stock, port)
       for (const id of op.designOperationIds) {
         const g = byId.get(id)
-        if (g === undefined) continue
+        if (g === undefined || beside) continue
         // cut from its first step on, its floor there after its last
         const flat = flatTool && !more && (g.kind !== 'profile' || g.depth !== undefined)
         // DF224: a deferred operation's paths stop a tool radius short of the seam past the
@@ -650,7 +672,9 @@ function* computeSteps(
         // FP1: a facing leaves a floor pass of another tool its allowance: its floor stands higher
         const leave = g.kind === 'facing' ? (floorFinishOf(plan, op, port)?.leave ?? 0) : 0
         patches.apply(
-          leave > 0 && g.kind === 'facing' ? { ...g, depth: g.depth - leave } : g,
+          leave > 0 && g.kind === 'facing'
+            ? { ...g, depth: g.depth - leave }
+            : cutWith(g, plan, op),
           flat,
           within,
         )
@@ -686,7 +710,7 @@ function* computeSteps(
       const end = (runs[run + 1]?.start ?? steps.length) - 1
       const left = surfacesAt[Math.max(end, lastCut) + 1]?.find(
         (s) => s.id === STOCK_FACE[direction],
-      )?.patch
+      )
       const input = left === undefined ? from : { ...from, left }
       inputs[at] = input
       out[at] = yield* runReference(input)
@@ -739,6 +763,7 @@ interface RunInput {
   readonly run: number
   readonly toolNumber: number
   readonly toolRadius: number
+  readonly flatEnd: boolean
   readonly plate: number
   /** DF670: the plate size bridging assumes (mm); 0: no bridging (bit or 3D probe). */
   readonly bridge: number
@@ -765,7 +790,7 @@ interface RunInput {
   /** Cut-offs of this direction before the run with no side named kept (DF151). */
   readonly cutOffs: readonly CutOffSoFar[]
   /** DF1607: what the run itself leaves of the up face; absent: nothing, or not known. */
-  readonly left?: Region
+  readonly left?: FlatSurface
   /** The work zero in the setup frame. */
   readonly zero: Vec2
   /** DF1592: the workholding the spots must be clear of; absent: none counts. */
@@ -820,10 +845,38 @@ function inBand(
   band: Region | undefined,
 ): readonly FlatSurface[] {
   if (band === undefined) return surfaces
-  return surfaces.map((s) => ({
-    ...s,
-    patch: port.intersect(s.patch, band).mapOr<Region>({ pieces: [] }, (r) => r),
-  }))
+  return surfaces.map((s) =>
+    onSurface(s, (r) => port.intersect(r, band).mapOr<Region>({ pieces: [] }, (x) => x)),
+  )
+}
+
+/** `s` with `change` made to its patch and to the surface as it stands (DF1620). */
+const onSurface = (s: FlatSurface, change: (r: Region) => Region): FlatSurface => ({
+  ...{ ...s, patch: change(s.patch) },
+  ...(s.spoiled === undefined ? {} : { spoiled: { ...s.spoiled, whole: change(s.spoiled.whole) } }),
+})
+
+/** DF1620: a Line with the plan's tool, which makes its grooves (a plan's geometry has a default). */
+function cutWith(g: OperationGeometry, plan: LoadedPlan, op: PlanOperationDTO): OperationGeometry {
+  const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
+  if (g.kind !== 'line' || tool === undefined) return g
+  const cutter = cutterOf(toolpathTool(tool, op.tool!))
+  return cutter === undefined ? g : { ...g, cutter }
+}
+
+const areasKept = keptByContent<Region | undefined>({ entries: 256, chars: 16 * 2 ** 20 })
+
+/** DF1620: `erodedPatch` for the area drawn, kept: a pattern's takes 0.1 s. */
+const keptArea = (port: Region2dPort, patch: Region, clearance: number): Region | undefined =>
+  areasKept(JSON.stringify([patch, clearance]), () => erodedPatch(port, patch, clearance), port)
+
+const bandsKept = keptByContent<Region>({ entries: 256, chars: 16 * 2 ** 20 })
+
+/** DF1620: `grooveBand`, kept: an edit elsewhere draws no pattern's grooves again. */
+const keptBands: GrooveBands = (op, z, port) => {
+  const { paths, depth, levels, blend, within, cutter, onZ, through } = op
+  const key = JSON.stringify([paths, depth, levels, blend, within, cutter, onZ, through, z])
+  return bandsKept(key, () => grooveBand(op, z, port), port)
 }
 
 /** A counter-clockwise polygon as a one-piece region. */
@@ -857,11 +910,15 @@ const spotFrame = (wcs: SetupWcs | undefined): SpotFrame =>
  */
 export interface TouchOffRoom {
   readonly toolRadius: number
+  /** DF1620: the tool's flat end lies across a narrow groove, as a plate does. */
+  readonly flatEnd?: boolean
   readonly plate: number
   readonly bridge: number
   readonly grid: number
   readonly wcs: SetupWcs | undefined
 }
+
+export const flatEnd = (tool: Tool | undefined): boolean => tool?.type === 'flatEndMill'
 
 /** Clearance around a spot that the tool alone needs (mm). */
 export const toolClearance = (toolRadius: number): number => toolRadius + SPOT_MARGIN
@@ -885,16 +942,39 @@ export const spotSearches = (): number => keptSpots.computed()
  */
 export function surfaceSpot(
   port: Region2dPort,
-  patch: Region,
-  { toolRadius, plate, bridge, grid, wcs }: TouchOffRoom,
+  surface: SpotSurface,
+  { toolRadius, flatEnd: flat, plate, bridge, grid, wcs }: TouchOffRoom,
 ): SurfaceSpot | undefined {
   // the caller's object may hold more: the search gets what the key holds
-  const room: TouchOffRoom = { toolRadius, plate, bridge, grid, wcs }
+  const room: TouchOffRoom = { toolRadius, flatEnd: flat === true, plate, bridge, grid, wcs }
+  const searched = searchedOf(surface, room)
   return keptSpots(
-    JSON.stringify([patch, room]),
-    () => searchSpot(port, patch, room, spotFrame(wcs)),
+    JSON.stringify([searched, room]),
+    () => searchSpot(port, searched, room, spotFrame(wcs)),
     port,
   )
+}
+
+/** What a spot is looked for on. */
+export type SpotSurface = Pick<FlatSurface, 'patch' | 'spoiled'>
+
+/** A patch, and the surface a plate lies on across its grooves (absent: across none). */
+interface Searched {
+  readonly patch: Region
+  readonly across: Region | undefined
+  /** The same for the tool's own flat end. */
+  readonly toolAcross: Region | undefined
+}
+
+/** DF1620: with the surface without its grooves, where all of them are narrow beside what lies on it. */
+function searchedOf({ patch, spoiled }: SpotSurface, room: TouchOffRoom): Searched {
+  const across = (size: number) =>
+    spoiled !== undefined && spoiled.widest <= size / 2 ? spoiled.whole : undefined
+  return {
+    patch,
+    across: across(room.bridge),
+    toolAcross: room.flatEnd === true ? across(2 * room.toolRadius) : undefined,
+  }
 }
 
 /**
@@ -904,17 +984,20 @@ export function surfaceSpot(
  */
 export function freeSpot(
   port: Region2dPort,
-  { patch, level }: Pick<FlatSurface, 'patch' | 'level'>,
+  surface: SpotSurface & Pick<FlatSurface, 'level'>,
   room: TouchOffRoom,
   holding: SpotHolding | undefined,
 ): SurfaceSpot | undefined {
-  const usual = surfaceSpot(port, patch, room)
+  const { level } = surface
+  const usual = surfaceSpot(port, surface, room)
   if (holding === undefined || usual === undefined) return usual
   const { spot, small, area } = usual
-  if (spotClear(room, { at: spot.at, level, small, bridged: area !== undefined }, holding))
+  if (
+    spotClear(room, { at: spot.at, level, small, bridged: !small && area !== undefined }, holding)
+  )
     return usual
   const frame = spotFrame(room.wcs)
-  const found = searchSpot(port, patch, room, frame, (a, plate) =>
+  const found = searchSpot(port, searchedOf(surface, room), room, frame, (a, plate) =>
     clearOfHolding(port, a, holding, level, plateRadius(plate), frame),
   )
   // the search's regions are as exact as the 2D library's offsets: the check has the last word
@@ -931,9 +1014,10 @@ export function freeSpot(
  */
 function lastingSpot(r: RunInput, s: FlatSurface, usual: SurfaceSpot): SurfaceSpot {
   const { port, left } = r
-  if (left === undefined || Math.abs(regionArea(s.patch) - regionArea(left)) < 1e-6) return usual
-  if (spotFits(port, left, toolClearance(r.toolRadius), usual.spot.at, r.frame)) return usual
-  const found = freeSpot(port, { patch: left, level: s.level }, r, r.holding)
+  if (left === undefined || Math.abs(regionArea(s.patch) - regionArea(left.patch)) < 1e-6)
+    return usual
+  if (spotFits(port, left.patch, toolClearance(r.toolRadius), usual.spot.at, r.frame)) return usual
+  const found = freeSpot(port, left, r, r.holding)
   return found === undefined ||
     found.small !== usual.small ||
     (found.area === undefined) !== (usual.area === undefined)
@@ -948,7 +1032,7 @@ const untrimmed: Trim = (area) => area
 
 function searchSpot(
   port: Region2dPort,
-  patch: Region,
+  { patch, across, toolAcross }: Searched,
   r: TouchOffRoom,
   frame: SpotFrame,
   trim: Trim = untrimmed,
@@ -964,11 +1048,17 @@ function searchSpot(
   const clear = spotWith(full, r.plate)
   if (clear !== undefined) return { spot: clear, small: false }
   if (r.bridge > 0) {
-    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, frame, trim)
+    const b = bridgedSpot(port, { patch, across }, r.bridge, SPOT_MARGIN, r.grid, frame, trim)
     if (b !== undefined) return { spot: b.spot, small: false, area: b.area }
   }
   const spot = full > bare ? spotWith(bare, 0) : undefined
-  return spot === undefined ? undefined : { spot, small: true }
+  if (spot !== undefined) return { spot, small: true }
+  // DF1620: at last by hand, with the tool's flat end across a groove narrow beside it
+  if (toolAcross === undefined) return undefined
+  const size = 2 * r.toolRadius
+  const on = { patch, across: toolAcross }
+  const b = bridgedSpot(port, on, size, SPOT_MARGIN, r.grid, frame, trim)
+  return b === undefined ? undefined : { spot: b.spot, small: true, area: b.area }
 }
 
 /**
@@ -999,7 +1089,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     const free = freeSpot(port, s, r, r.holding)
     const found =
       (free !== undefined && s.id === top ? lastingSpot(r, s, free) : free) ??
-      (r.holding === undefined ? undefined : surfaceSpot(port, s.patch, r))
+      (r.holding === undefined ? undefined : surfaceSpot(port, s, r))
     if (found === undefined) continue
     const { spot, small, area } = found
     if (area !== undefined) bridgedArea.set(s.id, area)
@@ -1013,7 +1103,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       area: regionArea(s.patch),
       small,
       top: s.id === top,
-      bridged: area !== undefined,
+      bridged: !small && area !== undefined,
       ...(free === undefined ? { blocked: true as const } : {}),
     })
   }
@@ -1146,7 +1236,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   let unusable: ZRefUnusable | undefined
   if (confirmed !== undefined) {
     const c = all.find((x) => x.surface === confirmed.id)
-    const at: Vec2 = stored?.at ?? c?.at ?? suggestedSpot(port, confirmed.patch, r.grid, frame)
+    const at: Vec2 = stored?.at ?? c?.at ?? suggestedSpot(port, confirmed, r.grid, frame)
     zRef = {
       surface: confirmed.id,
       label: surfaceLabel(plan, confirmed),
@@ -1161,7 +1251,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
       manual: true,
     }
     if (c === undefined || !fitsCandidate(c, at)) {
-      manualArea = filledPatch(confirmed.patch)
+      manualArea = filledPatch(standing(confirmed))
       const over = !port.contains(confirmed.patch, frame.fromWcs(at))
       finding(
         'warning',
@@ -1283,7 +1373,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
     finding(
       'info',
       'bridged',
-      `${capital(toolName)} touches off on ${zRefText(zRef)} with the touch plate across cut holes: check it lies flat on the material around them`,
+      `${capital(toolName)} touches off on ${zRefText(zRef)} with the touch plate across cuts: check it lies flat on the material around them`,
       { surface: zRef.surface },
     )
   if (zRef?.small === true && zRef.blocked !== true && manualArea === undefined)
@@ -1301,7 +1391,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
   if (zRef !== undefined && drawn !== undefined) {
     const clearance = zRef.small || zRef.bridged || manualArea !== undefined ? bare : full
     const area =
-      manualArea ?? bridgedArea.get(zRef.surface) ?? erodedPatch(port, drawn.patch, clearance)
+      manualArea ?? bridgedArea.get(zRef.surface) ?? keptArea(port, drawn.patch, clearance)
     outline = {
       patch: patchPolygons(drawn.patch, frame),
       spotArea: area === undefined ? [] : patchPolygons(area, frame),
@@ -1319,7 +1409,7 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
           surface: s.id,
           label: surfaceLabel(plan, s),
           level: s.level,
-          at: c?.at ?? suggestedSpot(port, s.patch, r.grid, frame),
+          at: c?.at ?? suggestedSpot(port, s, r.grid, frame),
           area: regionArea(s.patch),
           top: s.id === top,
           eligible: c !== undefined,
@@ -1350,14 +1440,14 @@ function* runReference(r: RunInput): Stepped<ToolRunZRef> {
  */
 function bridgedSpot(
   port: Region2dPort,
-  patch: Region,
+  { patch, across }: Pick<Searched, 'patch' | 'across'>,
   plate: number,
   clear: number,
   grid: number,
   frame: SpotFrame,
   trim: Trim,
 ): { spot: TouchSpot; area: Region } | undefined {
-  const filled = bridgedPatch(patch, plate / 2)
+  const filled = bridgedPatch(across ?? patch, plate / 2) ?? across
   if (filled === undefined) return undefined
   const room = erodedPatch(port, filled, plate / 2 + SPOT_MARGIN)
   const away = erodedPatch(port, patch, clear)
@@ -1372,7 +1462,13 @@ function bridgedSpot(
 }
 
 /** DF670: a spot on a patch for the user to start from: farthest from its cuts, on the grid. */
-function suggestedSpot(port: Region2dPort, patch: Region, grid: number, frame: SpotFrame): Vec2 {
+function suggestedSpot(
+  port: Region2dPort,
+  surface: FlatSurface,
+  grid: number,
+  frame: SpotFrame,
+): Vec2 {
+  const patch = regionArea(surface.patch) > 0 ? surface.patch : standing(surface)
   const spot = spotInArea(port, patch, 0, grid, frame)
   if (spot !== undefined) return spot.at
   const b = chainBounds(regionLoops(patch).flatMap((l) => l.elements))
@@ -1390,6 +1486,9 @@ const cutOnPlanes = (r: RunInput): readonly string[] =>
 /** The name of the setup's plane, or of plane `id`. */
 const planeName = (r: RunInput, id = r.planeId): string =>
   r.plan.part.planes?.find((p) => p.id === id)?.name ?? id ?? ''
+
+const noRoom = (label: string): string =>
+  `${label} has no place clear of the cuts in it with room for the tool`
 
 /**
  * Why a stored surface is not eligible for the run: `notLevel` (DF1562), `missing`, `notFlat`,
@@ -1410,6 +1509,8 @@ function unavailable(
       }
     if (stockFace[0] !== r.direction)
       return { rule: 'notFlat', label, message: `${surface} does not face up in this setup` }
+    if (r.surfaces.some((s) => s.id === surface && s.spoiled !== undefined))
+      return { rule: 'notFlat', label, message: noRoom(label) }
     return {
       rule: 'cutAway',
       label,
@@ -1454,6 +1555,9 @@ function unavailable(
       message: `${label} is not a flat surface facing up in this setup`,
     }
   const cut = r.cutBy.get(owner)
+  // DF1620: it stands, with grooves or a finish all over it
+  if (cut?.flat === true && r.surfaces.some((s) => s.id === surface && s.spoiled !== undefined))
+    return { rule: 'notFlat', label, message: noRoom(label) }
   if (cut === undefined)
     return {
       rule: 'notYetCut',

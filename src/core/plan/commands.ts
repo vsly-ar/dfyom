@@ -3576,7 +3576,7 @@ const ZRefCandidateSchema = z.object({
   area: z.number().describe('Flat patch area, mm²'),
   small: z.boolean().describe('Room for the tool but not the touch plate'),
   top: z.boolean().describe("The setup's up face"),
-  bridged: z.boolean().describe('The touch plate lies across cut holes smaller than half of it'),
+  bridged: z.boolean().describe('The touch plate lies across cuts smaller than half of it'),
   blocked: z
     .literal(true)
     .optional()

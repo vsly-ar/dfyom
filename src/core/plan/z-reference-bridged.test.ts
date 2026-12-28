@@ -110,7 +110,7 @@ describe('bridged touch-off (docs/modes/z-reference.md#bridged-touch-off-df670)'
     // an info, not an error: the setup exports
     const fs = zFindings(s, planId).filter((w) => w.planOperationId === line)
     expect(fs.map((w) => [w.rule, w.severity])).toEqual([['bridged', 'info']])
-    expect(fs[0]!.message).toMatch(/touch plate across cut holes/)
+    expect(fs[0]!.message).toMatch(/touch plate across cuts/)
     // nothing to confirm: no pickable list
     expect(run.pickable).toEqual([])
   })

@@ -13,6 +13,7 @@ import {
   arcRadius,
   arcSweep,
   line,
+  boundsOverlap,
   chainBounds,
   EMPTY_REGION,
   regionArea,
@@ -27,6 +28,7 @@ import {
   EPSILON,
   unapplyPlacement,
   applyPlacement,
+  type LineGeometry,
   type OperationGeometry,
   type OperationPlane,
   type Placement,
@@ -53,6 +55,9 @@ import {
 } from './through-depth'
 import { chamferDepth, isLoopChamfer, isWallChamfer, loopChamferDepth } from './model'
 import { wallBand, wallChamferDepth } from './wall-chamfer'
+import { grooveBand, widestGroove } from './groove-band'
+import { lineMaxDepth } from './line'
+import { slopeZ, type SlopeFloor } from './slope'
 
 /** A patch smaller than this (mm²) is gone (boolean slivers). */
 const PATCH_AREA = 1e-2
@@ -73,14 +78,41 @@ export interface FlatSurface {
   readonly level: number
   /** What is still at the level, clipped to the stock face rectangle. */
   readonly patch: Region
+  /** DF1620: the patch with the cuts that only spoil it for a spot; absent: there are none. */
+  readonly spoiled?: SpoiledPatch
 }
+
+/**
+ * DF1620: a surface with grooves, alignment aids or a finish in it still stands: what asks whether
+ * it is there reads `whole`, a touch-off spot reads the surface's `patch`.
+ * Doc: docs/modes/z-reference.md#grooves-df1620
+ */
+export interface SpoiledPatch {
+  /** The patch without those cuts. */
+  readonly whole: Region
+  /** The widest of them (mm): what a touch plate must lie across; Infinity: none may. */
+  readonly widest: number
+}
+
+/** The surface as it stands, its grooves not counted. */
+export const standing = (s: Pick<FlatSurface, 'patch' | 'spoiled'>): Region =>
+  s.spoiled?.whole ?? s.patch
 
 /** What one cut removes: below `lowest` (face z; −∞ through) over its region. */
 interface Cut {
   readonly direction: Direction
   readonly lowest: number
   readonly region: 'face' | Region | undefined
+  /** DF1620: a cut not equally deep all over: what of its region goes below face z `z`. */
+  readonly below?: (z: number) => Region | undefined
+  /** DF1620: a sloped floor (`lowest` is its deepest point). */
+  readonly slope?: SlopeFloor
+  /** DF1620: it only spoils the surface for a spot (`SpoiledPatch`): its width (mm). */
+  readonly spoils?: number
 }
+
+/** DF1620: the bands of a Line's grooves; injected, so that they are kept between readings. */
+export type GrooveBands = (op: LineGeometry, z: number, port: Region2dPort) => Region
 
 /** A cut in the history: the operation it belongs to, and whether that stands on a user plane. */
 interface MadeCut extends Cut {
@@ -123,12 +155,48 @@ const box = (x0: number, y0: number, x1: number, y1: number): Region => ({
   ],
 })
 
+const boxCorners = (b: Bounds2): Vec2[] => [
+  [b.min[0], b.min[1]],
+  [b.max[0], b.min[1]],
+  [b.max[0], b.max[1]],
+  [b.min[0], b.max[1]],
+]
+
 const polygon = (p: readonly Vec2[]): Region => ({
   pieces: [{ outer: { elements: p.map((a, i) => line(a, p[(i + 1) % p.length]!)) }, holes: [] }],
 })
 
+/** The part of a sloped floor's region that lies below face z `z`. */
+function slopeBelow(
+  slope: SlopeFloor,
+  region: Region | undefined,
+  port: Region2dPort,
+): (z: number) => Region | undefined {
+  const [gx, gy] = slope.gradient
+  return (z) => {
+    if (region === undefined) return undefined
+    const g = Math.hypot(gx, gy)
+    const over = slopeZ(slope, [0, 0]) - z
+    if (g < 1e-12) return over < 0 ? region : EMPTY_REGION
+    // the half plane downhill of the line at height z
+    const [dx, dy] = [-gx / g, -gy / g]
+    const from: Vec2 = [(dx * over) / g, (dy * over) / g]
+    const at = (along: number, down: number): Vec2 => [
+      from[0] + dx * down - dy * along,
+      from[1] + dy * down + dx * along,
+    ]
+    const half = polygon([at(-FAR, 0), at(-FAR, FAR), at(FAR, FAR), at(FAR, 0)].toReversed())
+    return port.intersect(region, half).mapOr<Region | undefined>(undefined, (r) => r)
+  }
+}
+
 /** The material a design operation cuts away, for the patches. */
-function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort): Cut[] {
+function cutOf(
+  op: OperationGeometry,
+  stock: StockGeometry,
+  port: Region2dPort,
+  bands: GrooveBands,
+): Cut[] {
   const direction = op.direction ?? '+z'
   const face = localStock(direction, stock)
   const clip = (r: Region | undefined) =>
@@ -136,28 +204,58 @@ function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort):
       ? // DF1562: a plane's section reaches past the face's rectangle
         r
       : port.intersect(r, rectangle(face.length, face.width)).mapOr(undefined, (x) => x)
+  // DF1620: a sloped floor's depth is its shallowest: each surface loses what goes below it
+  const sloped = (slope: SlopeFloor | undefined, cut: Cut): Cut => {
+    if (slope === undefined) return cut
+    const region = cut.region === 'face' ? rectangle(face.length, face.width) : cut.region
+    const ends = region === undefined ? [] : regionLoops(region).flatMap((l) => l.elements)
+    const b = chainBounds(ends)
+    const corners: Vec2[] = b === undefined ? [] : boxCorners(b)
+    return {
+      ...cut,
+      region,
+      slope,
+      lowest: Math.min(cut.lowest, ...corners.map((p) => slopeZ(slope, p))),
+      below: slopeBelow(slope, region, port),
+    }
+  }
   switch (op.kind) {
-    case 'line':
-      // a groove leaves no flat face a patch could stand on (engraved-patterns.md E1)
-      return []
+    case 'line': {
+      // DF1620: its grooves, as wide as the tool is at the surface's height
+      const lowest = op.through === true ? -Infinity : op.onZ - lineMaxDepth(op)
+      const below = (z: number) => bands(op, z, port)
+      return [
+        {
+          ...{ direction, lowest, below, region: undefined },
+          // a kerf right through frees what is beside it: no plate lies across that
+          spoils: op.through === true ? Infinity : widestGroove(op, 0),
+        },
+      ]
+    }
     case 'mark':
     case 'surfaceFinish':
-      // DF234 LZ7: removes nothing
+      // DF234 LZ7: removes nothing (a laser's mark, a brushed or engine-turned face)
       return []
     case 'facing':
       // DF145: a region facing cuts its region (clipped to the face)
       return [
-        {
+        sloped(op.slope, {
           direction,
           lowest: -op.depth,
           region:
             op.region === undefined
               ? 'face'
               : clip(pocketRegion(regionPocket(op, op.region)).region),
-        },
+        }),
       ]
     case 'pocket':
-      return [{ direction, lowest: op.onZ - op.depth, region: clip(pocketRegion(op).region) }]
+      return [
+        sloped(op.slope, {
+          direction,
+          lowest: op.onZ - op.depth,
+          region: clip(pocketRegion(op).region),
+        }),
+      ]
     case 'drilling':
       return [
         {
@@ -228,7 +326,7 @@ function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort):
 }
 
 /** The floor a facing, pocket or blind profile leaves (pocket: inset by its floor fillet). */
-function floorOf(
+export function floorOf(
   op: OperationGeometry,
   stock: StockGeometry,
   port: Region2dPort,
@@ -291,6 +389,7 @@ export class FlatPatches {
     directions: readonly Direction[],
     /** `port.difference`, or one that keeps its answers (z-reference.ts). */
     private readonly less: Region2dPort['difference'] = (a, b) => port.difference(a, b),
+    private readonly bands: GrooveBands = grooveBand,
   ) {
     for (const d of new Set(directions)) {
       const face = localStock(d, stock)
@@ -305,12 +404,13 @@ export class FlatPatches {
   }
 
   /**
-   * The surfaces with a patch left that lie level when `direction` is up; with `plane`, those level
+   * The surfaces that still stand and lie level when `direction` is up; with `plane`, those level
    * in that plane's tilted setup, in the plane's frame (DF1562).
    */
   of(direction: Direction, plane?: string): readonly FlatSurface[] {
     return this.surfaces.filter(
-      (s) => s.direction === direction && s.plane?.id === plane && regionArea(s.patch) > PATCH_AREA,
+      (s) =>
+        s.direction === direction && s.plane?.id === plane && regionArea(standing(s)) > PATCH_AREA,
     )
   }
 
@@ -344,7 +444,7 @@ export class FlatPatches {
   stockFace(direction: Direction): StockFaceLeft | undefined {
     const s = this.surfaces.find((x) => x.id === STOCK_FACE[direction])
     if (!this.sure || s === undefined) return undefined
-    return { patch: s.patch, takenBy: this.taken.get(s.id) ?? [] }
+    return { patch: standing(s), takenBy: this.taken.get(s.id) ?? [] }
   }
 
   /**
@@ -359,19 +459,24 @@ export class FlatPatches {
         ? r
         : this.port.intersect(r, within).mapOr<Region | undefined>(undefined, (x) => x)
     const made = { by: op.id, plane: op.plane }
-    const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut =>
+    const cuts = this.cutsOf(op).map((c): MadeCut =>
       within === undefined || c.direction !== direction
         ? { ...c, ...made }
-        : { ...c, ...made, region: c.region === 'face' ? within : inside(c.region) },
+        : {
+            ...{ ...c, ...made, region: c.region === 'face' ? within : inside(c.region) },
+            ...(c.below === undefined ? {} : { below: (z: number) => inside(c.below!(z)) }),
+          },
     )
-    if (cuts.some((c) => c.plane !== undefined || c.region === undefined)) this.sure = false
+    if (
+      cuts.some((c) => c.spoils === undefined && (c.plane !== undefined || c.region === undefined))
+    )
+      this.sure = false
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
-      let patch = s.patch
-      for (const c of cuts) patch = this.lower(s, patch, c)
-      if (patch === s.patch) continue
-      this.surfaces[i] = { ...s, patch }
-      if (s.owner === undefined)
+      const left = this.after(s, cuts)
+      if (left === s) continue
+      this.surfaces[i] = left
+      if (s.owner === undefined && standing(left) !== standing(s))
         this.taken.set(s.id, [...new Set([...(this.taken.get(s.id) ?? []), op.id])])
     }
     if (flatFloor) {
@@ -382,14 +487,19 @@ export class FlatPatches {
           ...{ id: `${op.id}.floor`, owner: op.id, direction, level: f.level },
           ...(op.plane === undefined ? {} : { plane: op.plane }),
         }
-        let patch: Region = region
-        for (const c of this.history) patch = this.lower({ ...base, patch }, patch, c)
+        const made = this.after({ ...base, patch: region }, this.history)
         const i = this.surfaces.findIndex((s) => s.id === base.id)
-        if (i < 0) this.surfaces.push({ ...base, patch })
+        if (i < 0) this.surfaces.push(made)
         else {
           const had = this.surfaces[i]!
-          const both = this.port.union(had.patch, patch).mapOr(had.patch, (r) => r)
-          this.surfaces[i] = { ...had, patch: both }
+          const both = (a: Region, b: Region) => this.port.union(a, b).mapOr(a, (r) => r)
+          const widest = Math.max(had.spoiled?.widest ?? 0, made.spoiled?.widest ?? 0)
+          this.surfaces[i] = {
+            ...{ ...had, patch: both(had.patch, made.patch) },
+            ...(widest === 0
+              ? {}
+              : { spoiled: { whole: both(standing(had), standing(made)), widest } }),
+          }
         }
       }
     }
@@ -401,18 +511,53 @@ export class FlatPatches {
    * there are lose what it took. The stock faces, and later floors, see it when it is applied.
    */
   lowerFloors(op: OperationGeometry): void {
-    const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut => ({
-      ...c,
-      by: op.id,
-      plane: op.plane,
-    }))
+    const cuts = this.cutsOf(op).map((c): MadeCut => ({ ...c, by: op.id, plane: op.plane }))
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
-      if (s.owner === undefined) continue
-      let patch = s.patch
-      for (const c of cuts) patch = this.lower(s, patch, c)
-      this.surfaces[i] = { ...s, patch }
+      if (s.owner !== undefined) this.surfaces[i] = this.after(s, cuts)
     }
+  }
+
+  /**
+   * DF1620: a cut the design does not have, `region` of the face of `direction` down to face z
+   * `lowest`: an alignment aid, a decorative finish, a slot widened into the offcut. `width` (mm):
+   * what a touch plate must lie across. The surfaces stand, but have no spot there.
+   */
+  spoil(by: string, direction: Direction, lowest: number, region: Region, width: number): void {
+    const cut: MadeCut = { by, plane: undefined, direction, lowest, region, spoils: width }
+    for (const [i, s] of this.surfaces.entries()) this.surfaces[i] = this.after(s, [cut])
+    this.history.push(cut)
+  }
+
+  /** DF1620: `spoil` with all that `op` cuts: it was cut before what the plan has before it. */
+  spoilWith(op: OperationGeometry): void {
+    const cuts = this.cutsOf(op).map((c): MadeCut => ({
+      ...{ ...c, by: op.id, plane: op.plane },
+      spoils: c.spoils ?? Infinity,
+    }))
+    for (const [i, s] of this.surfaces.entries()) this.surfaces[i] = this.after(s, cuts)
+    this.history.push(...cuts)
+  }
+
+  private cutsOf(op: OperationGeometry): Cut[] {
+    return cutOf(op, this.stock, this.port, this.bands)
+  }
+
+  /** `s` after `cuts`: the same object when none of them reaches it. */
+  private after(s: FlatSurface, cuts: readonly MadeCut[]): FlatSurface {
+    let { patch } = s
+    let whole = standing(s)
+    let widest = s.spoiled?.widest ?? 0
+    for (const c of cuts) {
+      const apart = patch !== whole
+      const left = this.lower(s, patch, c)
+      if (c.spoils === undefined) whole = apart ? this.lower(s, whole, c) : left
+      else if (left !== patch) widest = Math.max(widest, c.spoils)
+      patch = left
+    }
+    if (patch === s.patch && whole === standing(s)) return s
+    const { spoiled: _, ...rest } = s
+    return { ...rest, patch, ...(widest === 0 ? {} : { spoiled: { whole, widest } }) }
   }
 
   /**
@@ -422,13 +567,16 @@ export class FlatPatches {
   free(direction: Direction, region: Region): void {
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
-      if (s.direction !== direction || s.patch.pieces.length === 0) continue
+      if (s.direction !== direction || standing(s).pieces.length === 0) continue
       // DF1562: which part of a plane's floor goes with the offcut is not worked out
-      const patch =
-        s.plane === undefined
-          ? this.less(s.patch, region).mapOr(EMPTY_REGION, (r) => r)
-          : EMPTY_REGION
-      this.surfaces[i] = { ...s, patch }
+      const left = (r: Region): Region =>
+        s.plane === undefined ? this.less(r, region).mapOr(EMPTY_REGION, (x) => x) : EMPTY_REGION
+      this.surfaces[i] = {
+        ...{ ...s, patch: left(s.patch) },
+        ...(s.spoiled === undefined
+          ? {}
+          : { spoiled: { ...s.spoiled, whole: left(s.spoiled.whole) } }),
+      }
     }
   }
 
@@ -439,23 +587,31 @@ export class FlatPatches {
     if (c.plane?.id !== s.plane?.id) region = this.slanted(s, c)
     else if (c.direction === s.direction) {
       if (!(c.lowest < s.level - EPSILON)) return patch
-      region = c.region
+      region = c.below === undefined ? c.region : c.below(s.level)
     } else if (c.direction === OPPOSITE[s.direction]) {
       const thickness = localStock(s.direction, this.stock).thickness
       // depth below its own face against our level seen from that face
       if (!(-c.lowest >= thickness + s.level - EPSILON)) return patch
-      if (c.region === 'face' || c.region === undefined) region = c.region
-      else region = mapRegion(c.region, frameMap(c.direction, s.direction, this.stock))
+      const own = c.below === undefined ? c.region : c.below(-thickness - s.level)
+      if (own === 'face' || own === undefined) region = own
+      else region = mapRegion(own, frameMap(c.direction, s.direction, this.stock))
     } else return this.crossed(s, patch, c)
     if (region === 'face') return { pieces: [] }
     // a cut whose region the port failed on: the patch is no longer known flat
     if (region === undefined) return { pieces: [] }
+    // (a groove clear of the patch, or none at this height, leaves it as it is)
+    if (c.spoils !== undefined && !touches(patch, region)) return patch
     const rest = this.less(patch, region)
     if (rest.isErr()) {
-      this.sure = false
+      if (c.spoils === undefined) this.sure = false
       return { pieces: [] }
     }
     return rest.unwrap()
+  }
+
+  /** The whole region a cut covers at its top, for what is not level with it. */
+  private covers(c: MadeCut): 'face' | Region | undefined {
+    return c.region ?? c.below?.(0)
   }
 
   /**
@@ -464,11 +620,12 @@ export class FlatPatches {
    * less than the cut takes.
    */
   private slanted(s: FlatSurface, c: MadeCut): Region | undefined {
-    if (c.region === undefined) return undefined
+    const region = this.covers(c)
+    if (region === undefined) return undefined
     const b =
-      c.region === 'face'
+      region === 'face'
         ? { min: [-FAR, -FAR] as const, max: [FAR, FAR] as const }
-        : chainBounds(regionLoops(c.region).flatMap((l) => l.elements))
+        : chainBounds(regionLoops(region).flatMap((l) => l.elements))
     if (b === undefined) return EMPTY_REGION
     const cut = this.frameOf(c)
     const own = this.frameOf(s)
@@ -492,7 +649,8 @@ export class FlatPatches {
    * takes the surface from the cut's face down to its floor. Unchanged when the region is unknown.
    */
   private crossed(s: FlatSurface, patch: Region, c: MadeCut): Region {
-    if (c.region === undefined) return patch
+    const region = this.covers(c)
+    if (region === undefined) return patch
     const cut = faceFrame(c.direction, this.stock)
     const own = faceFrame(s.direction, this.stock)
     const face = localStock(c.direction, this.stock)
@@ -504,9 +662,9 @@ export class FlatPatches {
     const hi = Math.max(at, at - k * SIDE_STRIP)
     const along = a === 0 ? face.width : face.length
     const spans: (readonly [number, number])[] = []
-    if (c.region === 'face') spans.push([0, along])
+    if (region === 'face') spans.push([0, along])
     else {
-      const near = c.region.pieces.filter((p) => {
+      const near = region.pieces.filter((p) => {
         const b = chainBounds(p.outer.elements)
         return b !== undefined && b.min[a] < hi && b.max[a] > lo
       })
@@ -514,7 +672,7 @@ export class FlatPatches {
       const strip = a === 0 ? box(lo, -1, hi, along + 1) : box(-1, lo, along + 1, hi)
       const hit = this.port.intersect({ pieces: near }, strip)
       if (hit.isErr()) {
-        this.sure = false
+        if (c.spoils === undefined) this.sure = false
         return patch
       }
       for (const p of hit.unwrap().pieces) {
@@ -523,9 +681,14 @@ export class FlatPatches {
         spans.push([b.min[1 - a]!, b.max[1 - a]!])
       }
     }
-    const deep = Math.max(c.lowest, -face.thickness)
     let left = patch
     for (const [from, to] of spans) {
+      const { slope } = c
+      const ends: Vec2[] = [lo, hi].flatMap((x) =>
+        [from, to].map((y): Vec2 => (a === 0 ? [x, y] : [y, x])),
+      )
+      const lowest = slope === undefined ? c.lowest : Math.min(...ends.map((p) => slopeZ(slope, p)))
+      const deep = Math.min(0, Math.max(lowest, -face.thickness))
       // two opposite corners of the strip, from the cut's face frame into the surface's
       const corner = (t: number, w: number): Vec2 => {
         const [u, v] = a === 0 ? [at, t] : [t, at]
@@ -544,13 +707,20 @@ export class FlatPatches {
       )
       const rest = this.less(left, strip)
       if (rest.isErr()) {
-        this.sure = false
+        if (c.spoils === undefined) this.sure = false
         return { pieces: [] }
       }
       left = rest.unwrap()
     }
     return left
   }
+}
+
+/** Whether the boxes of two regions overlap. */
+function touches(a: Region, b: Region): boolean {
+  const box = (r: Region) => chainBounds(r.pieces.flatMap((p) => p.outer.elements))
+  const [p, q] = [box(a), box(b)]
+  return p !== undefined && q !== undefined && boundsOverlap(p, q)
 }
 
 /** Maps between the face frame and the setup's WCS (identity for an unrotated setup). */
@@ -793,6 +963,9 @@ export function spotInArea(
   return { at: [best.i * grid + 0, best.j * grid + 0], radius: best.v + clearance }
 }
 
+/** What an eroded area's edge may be off the distance measured (mm). */
+const FITS_SLACK = 1e-3
+
 /** Whether the WCS point `at` lies in the patch eroded by `clearance`. */
 export function spotFits(
   port: Region2dPort,
@@ -801,8 +974,12 @@ export function spotFits(
   at: Vec2,
   frame: SpotFrame = IDENTITY,
 ): boolean {
-  const eroded = erodedPatch(port, patch, clearance)
-  return eroded !== undefined && port.contains(eroded, frame.fromWcs(at))
+  // measured, not eroded: a pattern's patch has thousands of elements (DF1620)
+  const p = frame.fromWcs(at)
+  return (
+    port.contains(patch, p) &&
+    regionLoops(patch).every((l) => distanceWithin(l, p, clearance) >= clearance - FITS_SLACK)
+  )
 }
 
 /** A region piece as polygons: the outer ring and its holes, WCS points (mm). */

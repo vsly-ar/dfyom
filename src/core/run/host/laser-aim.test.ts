@@ -414,10 +414,11 @@ describe('Frame and Focus check before a run (LS3)', () => {
     // the beam goes around the marks of the design, and ends where it began
     const corners = ends(frame).slice(-5)
     const beam = corners.map((v) => xy(beamAt(v, at).map((c, i) => c - z0[i]!)))
+    // (the second mark lies further in, so that the board turned round shows, DF1603)
     expect(beam).toEqual([
       [10, 0],
-      [90, 0],
-      [90, 60],
+      [80, 0],
+      [80, 60],
       [10, 60],
       [10, 0],
     ])

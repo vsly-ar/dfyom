@@ -288,10 +288,10 @@ describe('answers kept by content (DF1257)', () => {
     for (const again of [false, true])
       for (const { patch, ...room } of cases) {
         const before = spotSearches()
-        const kept = surfaceSpot(port, structuredClone(patches[patch]!), room)
+        const kept = surfaceSpot(port, { patch: structuredClone(patches[patch]!) }, room)
         searched += again ? spotSearches() - before : 0
         keptAnswers.on = false
-        const fresh = surfaceSpot(port, patches[patch]!, room)
+        const fresh = surfaceSpot(port, { patch: patches[patch]! }, room)
         keptAnswers.on = true
         expect(kept, JSON.stringify([patch, room])).toEqual(fresh)
         answers.add(JSON.stringify(fresh ?? null))

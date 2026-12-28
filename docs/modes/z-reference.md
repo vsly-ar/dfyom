@@ -45,7 +45,7 @@ Not eligible: side faces, chamfers, hole bottoms, surfaces of later tool runs, t
 
 The **reference level** `s` is the surface's level in the setup frame from the surface table ([design-v0.2.md § Surface table per direction](design-v0.2.md#surface-table-per-direction)): the floor depth below its `on` level, chained. Floors are cut exactly to their depth (the generators' rule "the deepest cut exactly at the target depth", [plan-v0.1.md § Toolpath generators](plan-v0.1.md#toolpath-generators-task-210); allowances are on walls only), so the plan level is the cut level. Nominal values; tolerances do not move it.
 
-The flat patch reuses the 2D coverage model of the material bands ([plan-v0.2.md § Material left for later cuts](plan-v0.2.md#material-left-for-later-cuts-df61)): the surface's region (the whole face for a facing or the up face, the pocket region, the step's slot clipped to the stock) minus the regions of every operation **before this tool run** that cut below the surface's level over it (pockets, steps and grooves on it, holes and through profiles through it, openings of earlier setups), clipped to the stock face. No in-process stock model is needed.
+The flat patch reuses the 2D coverage model of the material bands ([plan-v0.2.md § Material left for later cuts](plan-v0.2.md#material-left-for-later-cuts-df61)): the surface's region (the whole face for a facing or the up face, the pocket region, the step's slot clipped to the stock) minus the regions of every operation **before this tool run** that cut below the surface's level over it (pockets, steps and grooves on it, holes and through profiles through it, openings of earlier setups), clipped to the stock face; engraved lines and what a plan cuts beside the design: [Grooves](#grooves-df1620). No in-process stock model is needed.
 
 ### Default rule
 
@@ -102,7 +102,7 @@ Tests: `src/core/post/tilted-zero.test.ts` (exported programs replayed on the st
 - **Default spot:** the centre of the **largest inscribed circle** of the flat patch eroded by the clearance radius (the point farthest from any wall), rounded to 1 mm (0.05 in) and kept inside; ties → the one nearest the setup's work zero. For a faced top this is the middle of the part's largest uncut area, away from pockets and holes.
 - **Tiles** ([tiling.md](tiling.md#ownership-and-clipping)): a tile's patches are first cut to the range it owns along its axis, inside its reach, so the spot (and a stored one, checked) lies where that tile cuts and the machine reaches. Found in the IM10 agent run ([research](../research/2026-12-01-im10-import-agent-run.md)): the V-bit's spot of a top tile fell in the stock's far waste, a move 116 mm past the 3020's Y travel. The patches see what each tile **actually cut** (TG #559): a tile's operation lowers the patches and leaves its floor only over its clipped range (clearing: owned range and seam; paths and holes: owned range and lead), and a floor cut by several tiles grows with each. So tile 2's first tool, before its own facing, touches off on the raw top it still has, not on tile 1's facing floor (which until TG #559 counted for the whole face). A tile's stored spot is its own, in its WCS: tile copies follow the surface, not the spot ([tiling.md § Tile copies follow tile 1](tiling.md#tile-copies-follow-tile-1)).
 - **Chosen spot:** `at: [x, y]` in the setup frame; must lie in the eroded patch (`zRef.spotNotFlat` otherwise). Stored with the chosen reference, or alone to move the default surface's spot.
-- **After a cut-off** (hardening DF151, plate dogfood F3): a through Line that cuts the stock in two ([engraved-patterns.md § Cutting the part out](engraved-patterns.md#cutting-the-part-out-along-a-line)) frees its offcut. When a one-sided chamfer names the side kept (SL4 `edgeSide`), every surface of the setup's direction loses the offcut's side (split at the centreline) for the tool runs after the Line, so the default spot lands on the part, never on the loose piece; the rule chain then runs on what is left (on a faced band this is rule 3 with its `chosen` warning). With no side named, the spot is kept and flagged (`cutOff`, below). The Line's slot itself is not cut from the patches (a groove, E1); the clearance radius keeps the spot off the kept half of the slot for tools as wide as the slot's half.
+- **After a cut-off** (hardening DF151, plate dogfood F3): a through Line that cuts the stock in two ([engraved-patterns.md § Cutting the part out](engraved-patterns.md#cutting-the-part-out-along-a-line)) frees its offcut. When a one-sided chamfer names the side kept (SL4 `edgeSide`), every surface of the setup's direction loses the offcut's side (split at the centreline) for the tool runs after the Line, so the default spot lands on the part, never on the loose piece; the rule chain then runs on what is left (on a faced band this is rule 3 with its `chosen` warning). With no side named, the spot is kept and flagged (`cutOff`, below). The Line's slot itself is off the patches like any [groove](#grooves-df1620).
 - **Reachable:** within the machine's travel like every move (sizes in Plan; Run checks it at the live work zero), and [clear of the workholding](#clear-of-the-workholding-df1592).
 
 **The search** (`spotInArea`): a coarse lattice, then every grid point round its best points. A step of one grid width changes the distance to the boundary by one grid width at most, so a point that cannot come within a tie of the best is not measured, and the measuring stops at the distance a neighbour allows (DF1463: on a sheet of 20 parts with copies, whose operations had no tool and so were a tool run each, the search was nine tenths of 68 s of findings). The spot is the one measuring every point finds.
@@ -232,7 +232,7 @@ Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOper
 | `cutOff`      | warning  | The default spot of a tool run after a cut-off whose kept side no one-sided chamfer names: it may be on the loose offcut (DF151)                  |
 | `small`       | info     | The flat patch fits the tool but not `probe.plateSize`: touch off by hand (paper or feeler), or choose another surface                            |
 | `inert`       | info     | A stored reference sits on an operation that no longer starts a tool run (after a reorder or tool change); it is ignored, `fix` removes it        |
-| `bridged`     | info     | The spot's touch plate lies across cut holes smaller than half of it ([DF670](#bridged-touch-off-df670)): check it lies flat                      |
+| `bridged`     | info     | The spot's touch plate lies across cuts smaller than half of it ([DF670](#bridged-touch-off-df670)): check it lies flat                           |
 | `manual`      | warning  | A surface or spot the user confirmed although the rules reject it (`params.over` 1: the spot lies over a cut) ([DF670](#bridged-touch-off-df670)) |
 
 "Cut away before the tool that uses it" is `cutAway`; a surface cut away **after** its tool run is fine (the tool has touched off already).
@@ -326,6 +326,44 @@ An outline cut from the top whose slot runs off the stock takes the stock's side
 
 Code: `FlatPatches.crossed` and `stockFace` in [`flat-patch.ts`](../../src/core/geometry/flat-patch.ts), [`zero-cut-away.ts`](../../src/core/plan/zero-cut-away.ts). Tests: `src/core/plan/zero-cut-away.test.ts`, `src/core/geometry/flat-patch.test.ts`.
 
+## Grooves (DF1620)
+
+Status: implemented (2026-12-28) · Code: `grooveBand` in [`groove-band.ts`](../../src/core/geometry/groove-band.ts), `FlatSurface.spoiled` and `FlatPatches.spoil` in [`flat-patch.ts`](../../src/core/geometry/flat-patch.ts), [`spoiled.ts`](../../src/core/plan/spoiled.ts)
+
+Until then a Line left the flat patches as they were, so the next tool could be zeroed in an engraved groove or in the slot of a cut-off, and cut too deep by the groove's depth. Now **every cut made before the run is off the patch a spot is looked for on**.
+
+**Two patches per surface.** An engraved face still stands: it is only no place for a spot where a groove is. So a surface has the `patch` (for spots) and, where the two differ, `spoiled.whole`, the surface without the cuts that only spoil it:
+
+| Read                 | By                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `patch`              | the spots, a chosen or dragged spot (`spotNotFlat` in a groove, as anywhere off the patch), the drawn outline, a tilted setup's height left                             |
+| `whole` (`standing`) | whether a surface is there at all, [a zero cut away](alignment.md#validity-already-cut-and-reachable), the raw top's findings, a facing's floor for the touch-off place |
+
+A face engraved all over is therefore never "cut away": without room for a spot the run has the error `none`, and the surface can be picked and confirmed ([DF670](#bridged-touch-off-df670)).
+
+**A groove's band** is as wide as the plan's tool is at the surface's height: a V-bit, a ball or a tapered ball by the depth, a flat its diameter; on a floor below the line's face it is narrower, and nothing below the groove's bottom. A through Line takes both faces.
+
+- Up to 16 lines and 400 elements of an even depth: the exact bands, united by the 2D library.
+- More lines, or a depth that changes along them (patterns, texts): the bands are **stamped on square cells** (0.4 mm, coarser on large work: at most 250,000 cells). Every cell a groove touches counts as cut, and so does a gap too narrow for the free disc a spot needs (1 mm round it). Uniting hundreds of crossing bands in the library takes up to 3 s; stamping takes some ms.
+- Bands are kept by their content (`keptByContent`): an edit elsewhere does not draw them again.
+
+**The plate lies across narrow grooves** as it does across holes: when every groove on the surface is at most half the plate wide, the [bridged spot](#bridged-touch-off-df670) is looked for on `whole`; the spot itself stays 1 mm clear of every groove, and half of the plate rests on material. Where neither the plate nor the tool has a place clear of the grooves, a **flat end mill** may lie across them in the same way (grooves at most half its diameter): touched off by hand, info `small`. So a witness mark in the only corner left does not stop an export.
+
+**What each cut takes from the spots:**
+
+| Cut                                                                      | Off the patch                                                                                                                |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Facing, pocket, hole, profile slot, opening, chamfer                     | its region at the face; a profile's whole slot, tabs included (they are lower than the face); corner reliefs with the pocket |
+| Line, text, engraved pattern, cut-off, layer joint                       | the grooves' bands                                                                                                           |
+| [Sloped floor](sloped-floor.md)                                          | of each surface the part of the region where the slope is below it, down to its deepest point                                |
+| Witness mark, registration hole ([aids](alignment.md))                   | the mark as wide as it is at the face; the hole through both faces                                                           |
+| Decorative pass deeper than 0.05 mm                                      | the whole floor it works on: it has no flat place left                                                                       |
+| Adaptive roughing of an outside profile                                  | the slot as wide as it may [reach into the offcut](../plans/proposal-adaptive-clearing.md#ac7b-implementation-notes)         |
+| Operation cut already, though the plan has it later                      | all it cuts, from the plan's start                                                                                           |
+| Mark, laser mark or laser line, brushed or perlage surface finish, brush | nothing: the surface stays at its height to 0.05 mm                                                                          |
+
+Tests: `src/core/plan/touch-off-stock.test.ts` replays the toolpaths of parts with each of these cuts and compares the stock under the tool, at the spot and at every place it may be dragged to, with the level the program assumes; `src/core/geometry/groove-band.test.ts`.
+
 ## Bridged touch-off (DF670)
 
 Hardening [DF670](../plans/archive/log-2026-12.md#df670) (user, 2026-12-12): "improve Z-touch off to be able to pick a surface even if it already has some already-cut features on it for the Z-probe (it's bigger than M5/M6 holes, it won't fall through them). At least as a semi-manual solution when there's no touch-off surfaces error." A face drilled all over (a bed or fixture plate's M5/M6 holes on a tight grid) left no spot clear of every hole with room for the tool, so a later tool run had no surface (`none`) and the error had no way out: the "Z from" menu offered no surface.
@@ -337,7 +375,7 @@ Hardening [DF670](../plans/archive/log-2026-12.md#df670) (user, 2026-12-12): "im
 3. **Contact:** at least **half of the plate's round footprint** (Ø the plate size) at the spot rests on material (`BRIDGE_SOLID`), else the surface does not qualify this way.
 4. **Plate size:** the machine's `probePlateSize`; unset, **25 mm** (`BRIDGE_PLATE_DEFAULT`: a small plate, so cuts up to 12.5 mm are bridged, M5/M6 clearance holes and their counterbores). Only for a plate (`probe.kind` `zPlate` or `xyzPlate`, or no probe settings): the bit (`tool`) or a 3D probe touches the surface itself and could fall into a hole, so nothing is bridged for them.
 
-Such a surface is a candidate like any other (`bridged: true` in `candidates` and the reference), the default rule runs unchanged over the candidates, and the reference carries the info `bridged` ("Tool 2 touches off on the top face with the touch plate across cut holes: check it lies flat on the material around them"). A surface with a spot for the plate clear of every cut never changes (plans that touched off there keep their surfaces, spots and gCode); one that had room for the tool only (`small`, touch off by hand) now takes a bridged spot for the plate when it has one. The "Z from" menu says "touch plate across holes" on such an entry; the viewport draws the bridged spot area, so a drag stays where the plate lies flat.
+Such a surface is a candidate like any other (`bridged: true` in `candidates` and the reference), the default rule runs unchanged over the candidates, and the reference carries the info `bridged` ("Tool 2 touches off on the top face with the touch plate across cuts: check it lies flat on the material around them"). A surface with a spot for the plate clear of every cut never changes (plans that touched off there keep their surfaces, spots and gCode); one that had room for the tool only (`small`, touch off by hand) now takes a bridged spot for the plate when it has one. The "Z from" menu says "touch plate across cuts" on such an entry; the viewport draws the bridged spot area, so a drag stays where the plate lies flat.
 
 **Semi-manual: pick and confirm.** When no surface qualifies anyway (a probe that bridges nothing, holes too dense or too large), the user picks one:
 

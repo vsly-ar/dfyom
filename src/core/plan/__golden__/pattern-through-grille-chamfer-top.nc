@@ -1172,7 +1172,7 @@ G0 Z10
 (Grille - chamfer)
 (Tool change to T2: spindle off, retract)
 M5
-X36 Y5
+X37 Y4
 G53 G0 Z-1
 (Stickout 9 mm)
 (Stop the spindle)

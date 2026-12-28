@@ -148,7 +148,7 @@ test('Z touch-off over M5/M6 holes: bridged by the plate (DF670) @plan', async (
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const group = await openInspectorGroup(inspector, 'Tool setup')
   await expect(group.getByRole('button', { name: /^Z from for .*: Top face · 0 mm/ })).toBeVisible()
-  await expect(group.getByRole('button', { name: 'About Touch plate across holes' })).toBeVisible()
+  await expect(group.getByRole('button', { name: 'About Touch plate across cuts' })).toBeVisible()
   expect(dfyom.rendererErrors).toEqual([])
 })
 
