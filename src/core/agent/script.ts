@@ -165,6 +165,8 @@ const RUN_READS: ReadonlySet<string> = new Set([
   'run.ports.scan',
   // SO7 (proposal-scratch-outline.md#agent-api)
   'run.scratchOutline.check',
+  // the window's own read; run.job.check says the same to an agent
+  'run.operations.changed',
 ])
 /** Reads beside queries and read-only effects (`execute_read`). */
 const READ_TOOLS: ReadonlySet<string> = new Set([

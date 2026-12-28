@@ -49,6 +49,7 @@ The user's flow spans several run jobs: the first run, a skip (a stop, then a ne
 | **pending**             | Not reached yet in the current job, and not done or stopped in an earlier job of the record.                                                                                                                      | Muted row, "Up next" on the first one.                         |
 | **running**             | The executing line is inside the operation (between `first` and `last`), or the run waits at its tool change or a program pause inside it.                                                                        | The current-operation card; the row in accent.                 |
 | **done**                | The executing line passed the operation's last line (never back: the executing estimate is monotonic per job), or the job ended `done` with the operation streamed.                                               | Check icon.                                                    |
+| **changed**             | Done, and the plan cuts it otherwise since ([DF1629](#a-finished-operation-changed-since-df1629)). Not in the record: compared when the list is shown.                                                            | Warning icon, "Changed".                                       |
 | **stopped**             | The job ended (Stop, skip, failure, interruption) while the operation was running with progress ≤ 90 %. The interruption reason is kept beside it (`stoppedBy: 'user' \| 'skip' \| 'failure' \| 'interruption'`). | Stop icon, "Stopped at 62 % · line 4,705".                     |
 | **completed (stopped)** | As stopped, with progress **above 90 %** (strictly; [OQ5](#questions-for-the-user)).                                                                                                                              | Check icon in the warning tone, "Completed (stopped) at 94 %". |
 | **skipped**             | Left out by the run's start point (a resume from a later operation, never started in the record), or stopped before its first cutting line ran (a skip during its lead-in or approach: progress 0).               | Skip icon, muted.                                              |
@@ -203,12 +204,27 @@ Status: **built** (2026-12-24). An update of the app can make another toolpath f
 
 **Not covered:** the [already-cut offer](cut-state.md#marking) after a run lists what the run finished, whatever the toolpath is now; the mark is the user's own word.
 
+### A finished operation changed since (DF1629)
+
+Status: **built** (2026-12-28). Found in a trial run: stopped in the outline, the finished pocket was made 2 mm deeper. The list still ticked it as done, and Resume started at the outline without a word on which operation had changed. The part ended 2 mm short.
+
+**Why the record alone does not say it.** `cutKeys` cover the whole design, so after any edit every operation is "not known to be finished", the changed one and the others alike, and that only warns ([DF695](#start-anyway-hardening-df1186)). What the toolpath cuts tells them apart: the record keeps it ([`moves`](#the-toolpath-that-ran-hardening-df1121)).
+
+- **Changed** is an operation the last run finished whose toolpath now cuts something else, or the same moves with a tool of another diameter (a drill). Only on the same kind of connection, for this setup and the ones before it, also after a run finished in full (`src/core/run/edited-cuts.ts`).
+- **The list** shows it as **Changed**, in the warning tone, instead of Done. It asks `run.operations.changed` once no job runs, and again after an edit.
+- **A start past it waits.** The pre-flight and the setup-change prompt say "Changed since it was cut: Pocket 1". Start is off until **Everything before this start is cut** is ticked; `run.job.start` refuses without `piece: "cut"` (`run.state`, rule `cutEdited`), `run.job.check` warns with the same rule. This is certain, so it asks for the word where DF695, which only does not know, warns.
+- **The start point stays where the run stopped.** Resume means "go on from there", and starting earlier by itself would cut again, unasked, all that lies between. **Start at Pocket 1** in the notice is the one click to the changed operation; from there on everything is cut as the plan has it now.
+- **Start run** from the beginning cuts everything again, so it says nothing. Nor does an air pass, or a new piece.
+- **Refused for another reason** (what follows would cut too deep): the message says which operations changed.
+- **Not compared:** a record of before DF1121, one the operator vouched for, and any record once the plan has its work zero elsewhere on the stock: toolpaths count from it. Then "not known to be finished" stays, as before.
+- **Tests:** `commands.edited-cut.test.ts` (virtual, serial), `RunPiece.test.tsx`, `RunOperations.test.tsx`.
+
 ### Start anyway (hardening DF1186)
 
 The record cannot know everything: another program or a gCode file cut the operation, the journal is gone, or the plan was edited in a way that changes nothing in the metal. So where a start is refused because an earlier operation is not known to be finished (rule `earlierUnfinished`, or a finding that names one with `after`), the pre-flight and the setup-change prompt show a checkbox: **Everything before this start is cut**.
 
 - **It is the operator's word**, never ticked at first (DF1223 changes nothing here), for this start only; another start point asks again. Not offered with "New piece".
-- **Also where the start is allowed (DF695):** when the check's `earlierUnfinished` warning says an operation it counts on is not known to be finished, both dialogs say so, "Not known to be finished: Facing 1 · may cut more material than planned", with the same checkbox. Start stays enabled.
+- **Also where the start is allowed (DF695):** when the check's `earlierUnfinished` warning says an operation it counts on is not known to be finished, both dialogs say so, "Not known to be finished: Facing 1 · may cut more material than planned", with the same checkbox. Start stays enabled, unless one of them [changed since it was cut](#a-finished-operation-changed-since-df1629).
 - **Ticked** (`piece: 'cut'` of `run.job.start` and `run.job.check`), everything the plan cuts before the start counts as cut: the earlier setups, the operations before, and for a start at a line the operation's own cuts before that line. The program is then the planned one; every other check stays.
 - **The new record keeps it** as proof (`stands`, `PlanExport.cutBeforeStart`): the next start of the same piece need not be told again. Operations after the start, and ones left out by "Stop after", are not covered.
 - **For one start.** To leave a pass out of the program for good, because it was cut elsewhere, mark it as cut in the plan: the menu of its row in this list, before a run ([cut-state.md](cut-state.md#marking-a-single-pass-hardening-df1187), DF1187).

@@ -356,6 +356,53 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(screen.getByRole('region', { name: 'Current operation' })).toHaveTextContent('Profile 1')
   })
 
+  it('DF1629: a finished operation the plan cuts otherwise now is not done', async () => {
+    const doc = { plans: {} } as RunOperationsProps['doc']
+    const t = await renderOps({ planId: 'p', setupId: 's', doc })
+    const asked: unknown[] = []
+    t.bridge.handle('run.operations.changed', (args) => {
+      asked.push(args)
+      return { ok: true, value: { operationIds: ['p1', 'p2'] }, revision: 0 }
+    })
+    t.bridge.setRunProgram(program(true))
+    t.emit(job({ executing: 25, secondsLeft: 600 }))
+    await screen.findByRole('list', { name: 'Operations' })
+    const moves = { path: 'a', served: 'a', from: 'a' }
+    const entry = (i: number, over: object) => ({
+      index: i,
+      id: OPS[i]!.id!,
+      label: OPS[i]!.label,
+      status: 'done' as const,
+      progress: 1,
+      jobId: 'run-1',
+      moves,
+      ...over,
+    })
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord: {
+        key: 'plan:p:s:h',
+        jobId: 'run-1',
+        plan: { planId: 'p', setupId: 's' },
+        operations: [
+          entry(0, {}),
+          entry(1, {}),
+          entry(2, { status: 'stopped', progress: 0.62, stopLine: 25 }),
+        ],
+      },
+    } as RunStatus)
+    const row = await screen.findByRole('button', { name: /^Pocket 1 .*Changed/ })
+    expect(row).toHaveAttribute('data-status', 'changed')
+    expect(row).not.toHaveTextContent('Done')
+    expect(screen.getByRole('button', { name: /^Facing 1 .*Done/ })).toBeVisible()
+    // it stopped there: that is said
+    expect(screen.getByRole('button', { name: /^Pocket 2 .*stopped/ })).toBeVisible()
+    expect(asked).toEqual([{ planId: 'p', setupId: 's' }])
+    await expectNoAxeViolations(t.container)
+  })
+
   it('RO3: after a stop the record says stopped (with its line), completed (stopped), skipped', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram(program(true))

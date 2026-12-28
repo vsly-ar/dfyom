@@ -75,7 +75,7 @@ import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
 import { MarkedCutCheck, useMarkedCut } from './CutMarks'
-import { PieceChoice } from './PieceChoice'
+import { PieceChoice, pieceGate } from './PieceChoice'
 import { LaterTools, SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
 import { TouchOffFact } from './TouchOffFact'
@@ -269,6 +269,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const askedGate =
     zeroGate ??
     (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ??
+    pieceGate(checked) ??
     marked.gate ??
     overcut.gate ??
     safety.gate

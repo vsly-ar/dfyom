@@ -14,7 +14,7 @@ import { refuseStockShape } from '../plan/stock-gate'
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { JobContext, Services, Source } from '../commands/context'
-import { defineCommand } from '../commands/define'
+import { defineAsyncQuery, defineCommand } from '../commands/define'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import {
   OPERATION_OR_PASS_PATTERN,
@@ -65,6 +65,7 @@ import { startZero, type StartZero } from './zero-level'
 import { FirstToolSchema, firstToolOf } from './zero-tool'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
+import { editedCuts, finishedCuts } from './edited-cuts'
 import { sameMovesNow } from './moves-now'
 import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
@@ -1476,14 +1477,70 @@ async function startCuts(
   const record = piece === 'new' ? undefined : m.status().operationRecord
   const serial = m.target === 'serial'
   const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
-  const same = await sameMovesNow(stored, planId, recordedMoves(record, byInputs), services, signal)
-  return same.map((sameMoves) => ({
-    ...earlierCuts(plan, setupId, record, serial, keys, older, sameMoves),
-    ...(piece === 'cut' ? { all: true as const } : {}),
-    keys: Object.fromEntries(keys),
-    zeroAt: zeroOnStock(doc, planId, setupId, services),
-  }))
+  const finished = comparableCuts(doc, plan, setupId, record, serial, services)
+  const recorded = new Map([
+    ...[...finished].map(([id, x]) => [id, x.moves] as const),
+    ...recordedMoves(record, byInputs),
+  ])
+  const same = await sameMovesNow(stored, planId, recorded, services, signal)
+  return same.map((sameMoves) => {
+    const cuts = earlierCuts(plan, setupId, record, serial, keys, older, sameMoves)
+    const known = new Set([...cuts.proven, ...(cuts.changed ?? [])])
+    const edited = editedCuts(doc, planId, finished, sameMoves, known, services.region2d)
+    return {
+      ...cuts,
+      ...(edited.size === 0 ? {} : { edited }),
+      ...(piece === 'cut' ? { all: true as const } : {}),
+      keys: Object.fromEntries(keys),
+      zeroAt: zeroOnStock(doc, planId, setupId, services),
+    }
+  })
 }
+
+/**
+ * DF1629: what the record finished, where its toolpaths can be compared with the plan's: these count
+ * from the work zero, so not once the plan has it elsewhere on the stock.
+ */
+function comparableCuts(
+  doc: ProjectDoc,
+  plan: PlanDTO,
+  setupId: string,
+  record: OperationRecord | undefined,
+  serial: boolean,
+  services: Services,
+): ReturnType<typeof finishedCuts> {
+  const at = record?.zeroAt
+  const ran = record?.plan?.setupId
+  if (at !== undefined && ran !== undefined) {
+    const now = zeroOnStock(doc, plan.id, ran, services)
+    if (now.some((v, i) => Math.abs(v - at[i]!) > SAME_ZERO_MM)) return new Map()
+  }
+  return finishedCuts(plan, setupId, record, serial)
+}
+const SAME_ZERO_MM = 0.001
+
+/**
+ * DF1629: the operations the last run finished that the plan now cuts otherwise, for Run's list.
+ * The check of a start says the same (`editedFindings`).
+ * Doc: docs/modes/run-operations.md#a-finished-operation-changed-since-df1629
+ */
+export const runOperationsChanged = defineAsyncQuery({
+  name: 'run.operations.changed',
+  async: true,
+  summary:
+    'Operations the last run finished that the plan now cuts otherwise: run.job.check warns of them (rule cutEdited).',
+  listed: false,
+  args: z.object({ planId: PlanIdSchema, setupId: PlanRecordIdSchema }),
+  result: z.object({ operationIds: z.array(z.string()) }),
+  async run(doc, args, ctx) {
+    const m = ctx.services.machine
+    if (m?.status().operationRecord === undefined) return Ok({ operationIds: [] })
+    const { signal } = new AbortController()
+    const services = inOneMode(ctx.services)
+    const cuts = await startCuts(doc, args.planId, args.setupId, m, services, undefined, signal)
+    return cuts.map((c) => ({ operationIds: [...(c.edited ?? []), ...(c.changed ?? [])] }))
+  },
+})
 
 /** DF1234: where the plan has the setup's work zero, from the stock's corner (mm). */
 function zeroOnStock(
@@ -1597,6 +1654,56 @@ const changedFindings = (
       rule: 'cutChanged',
       params: { label },
     }))
+}
+
+/**
+ * DF1629: the operations before this start that the last run finished as another cut than the plan
+ * has now. The piece has the old one: unlike an operation not known to be finished (DF695), this is
+ * certain, so the start waits for the operator's word (`editedKnown`).
+ */
+const editedBefore = (
+  plan: PlanDTO,
+  { edited, all }: ProvenCuts,
+  before: () => ReturnType<PlanExport['cutBeforeStart']>,
+): { readonly id: string; readonly label: string; readonly setupId: string }[] => {
+  if (edited === undefined || all === true) return []
+  const earlier = new Set(before().map((b) => b.operationId))
+  return plan.setups.flatMap((s) =>
+    s.operations
+      .filter((o) => edited.has(o.id) && earlier.has(o.id))
+      .map((o) => ({
+        id: o.id,
+        label: planOpLabel(plan.design.part, { ...o, ...aidName(plan, o.id) }),
+        setupId: s.id,
+      })),
+  )
+}
+
+const editedMessage = (label: string): string =>
+  `${label} changed after the last run cut it: start at it, or pass piece "cut" if everything before the start is cut as the plan has it now`
+
+const editedFindings = (found: ReturnType<typeof editedBefore>): PlanWarning[] =>
+  found.map(({ id, label, setupId }) => ({
+    code: 'plan.check',
+    severity: 'warning',
+    message: editedMessage(label),
+    planOperationId: id,
+    rule: 'cutEdited',
+    params: { label, setupId },
+  }))
+
+/** Refuses a start past operations changed since they were cut, without the operator's word. */
+function editedKnown(found: ReturnType<typeof editedBefore>, where: string): AppResult<void> {
+  if (found.length === 0) return Ok(undefined)
+  return fail('run.state', found.map((x) => editedMessage(x.label)).join('; '), {
+    where,
+    issues: found.map(({ id, label }) => ({
+      path: ['piece'],
+      rule: 'cutEdited',
+      message: editedMessage(label),
+      params: { planOperationId: id, label },
+    })),
+  })
 }
 
 /**
@@ -1956,6 +2063,12 @@ async function checkAndStart(
   }
   const stock = uncutKnown(uncut, where)
   if (stock.isErr()) return Err(stock.unwrapErr().withContext(where, { planId }))
+  // DF1629: (an air pass cuts nothing)
+  if (plan !== undefined && run.at.airPass === undefined) {
+    const edited = editedBefore(plan, cuts, () => e.cutBeforeStart(fromLine))
+    const told = editedKnown(edited, where)
+    if (told.isErr()) return Err(told.unwrapErr().withContext(where, { planId }))
+  }
   // DF234 LZ4: the laser part of what streams, and its safety list
   const heads = headChangesOf(m, program.lines, run.at.airPass !== undefined, where)
   if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))
@@ -2412,6 +2525,9 @@ export const runJobCheck = defineCommand({
       ),
       ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
       ...changedFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
+      ...(args.airPass === undefined
+        ? editedFindings(editedBefore(plan, cuts, () => e.cutBeforeStart(args.fromLine)))
+        : []),
     ]
     const marked = args.airPass === undefined ? markedCutUnits(plan, setup.id) : []
     const open = await openWarningsAfter(doc, planId, e, ctx)

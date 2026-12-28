@@ -126,7 +126,7 @@ import { useRunPlan } from './run-plan'
 import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
-import { PieceChoice } from './PieceChoice'
+import { PieceChoice, pieceGate } from './PieceChoice'
 import { OtherZeroCheck, useOtherZero } from './OtherZero'
 import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
@@ -481,9 +481,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
-    (current?.state === 'done' && current.uncut !== undefined
-      ? runMessages.piece.uncutGate
-      : null) ??
+    pieceGate(current) ??
     otherZero.gate ??
     marked.gate ??
     overcut.gate ??
@@ -752,7 +750,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             }
           : {})}
       />
-      <PieceChoice units={units} />
+      <PieceChoice units={units} startIn={info?.setup.id} />
       {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (

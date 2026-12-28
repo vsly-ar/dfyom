@@ -2620,6 +2620,8 @@ export const runMessages = {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,
       done: 'Done',
+      /** DF1629: finished by the last run, and changed in the plan since. */
+      changed: 'Changed',
       /** After a run that did not finish, without its record: the operation it ended in. */
       unfinished: 'Not finished',
       /** RO3: stopped at a share of its time (the 90 % rule: completed (stopped) above it). */
@@ -2631,6 +2633,7 @@ export const runMessages = {
       pending: 'Pending',
       running: 'Running',
       done: 'Done',
+      changed: 'Changed since it was cut',
       unfinished: 'Not finished',
       stopped: 'Stopped',
       completedStopped: 'Completed (stopped)',
@@ -2759,6 +2762,10 @@ export const runMessages = {
     uncutGate: 'Say that it is cut, or start at the operation',
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
+    /** DF1629: operations the last run finished that the plan cuts otherwise now. */
+    edited: (names: string) => `Changed since it was cut: ${names}`,
+    editedGate: 'Say it is cut, or start at the change',
+    startAt: (name: string) => `Start at ${name}`,
     allCutHint:
       'DFYOM does not know that the earlier operations are finished. Tick this when you know they are cut in the clamped piece: the run then starts here as planned. If they are not cut, the tool goes into material too deep or at rapid speed. For this start only.',
     info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',

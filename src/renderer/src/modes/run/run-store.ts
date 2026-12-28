@@ -463,6 +463,8 @@ export type PreflightCheck =
       readonly cutChanged?: readonly string[] | undefined
       /** DF695: earlier operations not known to be finished, which the start counts on. */
       readonly unfinished?: readonly string[] | undefined
+      /** DF1629: operations before the start changed since they were cut; Start waits for the word. */
+      readonly edited?: readonly EditedCutView[] | undefined
       /** SF6: cuts before the start line that nothing shows are made; Start waits for the word. */
       readonly uncut?: UncutView | undefined
       /** What the program cuts into the designed part (`plan.overcut` errors). */
@@ -475,6 +477,13 @@ export type PreflightCheck =
       readonly laser?: LaserFactsView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
+
+/** DF1629: `run.job.check`'s operation finished by the last run and changed since (`cutEdited`). */
+export interface EditedCutView {
+  readonly id: string
+  readonly label: string
+  readonly setupId: string
+}
 
 /** SF6: `run.job.check`'s cuts not known to be made (docs/modes/run-operations.md#a-start-in-uncut-stock-sf6). */
 export interface UncutView {
@@ -3261,6 +3270,17 @@ export function createRunStore(
                 ),
               ),
             ],
+            edited: value.warnings?.flatMap((w) =>
+              w.rule === 'cutEdited'
+                ? [
+                    {
+                      id: w.planOperationId ?? '',
+                      label: String(w.params?.['label'] ?? ''),
+                      setupId: String(w.params?.['setupId'] ?? ''),
+                    },
+                  ]
+                : [],
+            ),
             uncut: value.uncut,
             overcuts: value.warnings?.filter(isOvercut),
             laterTools: value.warnings?.filter((w) => w.rule === 'laterToolTravel'),

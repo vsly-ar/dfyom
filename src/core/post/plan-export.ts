@@ -770,10 +770,13 @@ async function exportedPlan(
   }
   // DF1121: finished, but by a toolpath of an earlier version of the app
   const changed = new Set([...(opts.earlier?.changed ?? [])].map(label))
+  // DF1629: finished, and changed in the plan since
+  const edited = new Set([...(opts.earlier?.edited ?? [])].map(label))
+  const finishedOtherwise = (names: readonly string[]): string =>
+    changedToolpath(names.filter((n) => changed.has(n))) +
+    editedSince(names.filter((n) => edited.has(n)))
   const whereUnfinished = (names: readonly string[]): string =>
-    names.length === 0
-      ? ''
-      : ` where ${unfinishedAdvice(names)}${changedToolpath(names.filter((n) => changed.has(n)))}`
+    names.length === 0 ? '' : ` where ${unfinishedAdvice(names)}${finishedOtherwise(names)}`
   // the same for a client's own words (the pre-flight's "Earlier operation not finished")
   const afterOf = (names: readonly string[]) =>
     names.length === 0 ? {} : { after: names.join(', ') }
@@ -1420,7 +1423,7 @@ async function exportedPlan(
         const refuse = (i: number, on: string) =>
           fail(
             'plan.check',
-            `${generated[i]!.label} counts on ${on}, which is not known to be finished: start at the operation ${generated[at]!.label} instead of a line${changedToolpath(changed.has(on) ? [on] : [])}`,
+            `${generated[i]!.label} counts on ${on}, which is not known to be finished: start at the operation ${generated[at]!.label} instead of a line${finishedOtherwise([on])}`,
             {
               where,
               data: { planId, setupId: setup.id, line },
@@ -1992,6 +1995,12 @@ export const changedToolpath = (labels: readonly string[]): string =>
   labels.length === 0
     ? ''
     : `. The last run cut ${[...new Set(labels)].join(', ')} by the toolpath of an earlier version of the app; it is another one now`
+
+/** DF1629: the same, where the plan changed after the run. */
+const editedSince = (labels: readonly string[]): string =>
+  labels.length === 0
+    ? ''
+    : `. Changed after the last run cut it: ${[...new Set(labels)].join(', ')}`
 
 /** The sections of a setup in its machining order, and what is cut before each (DF691). */
 class SectionOrder {

@@ -96,7 +96,8 @@ export async function home(t: T) {
   expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values }, ui))
 }
 
-export async function connect(t: T, target: Target) {
+/** `draft`: the plan is not finalized (a simulation), so it follows the design. */
+export async function connect(t: T, target: Target, draft = false) {
   for (const o of t.s.plan(t.planId).setups.flatMap((x) => x.operations))
     expectOk(
       await t.run(
@@ -111,7 +112,7 @@ export async function connect(t: T, target: Target) {
         ui,
       ),
     )
-  for (const status of ['settledDesign', 'finalized'])
+  for (const status of draft ? [] : ['settledDesign', 'finalized'])
     expectOk(await t.run('plan.status.set', { planId: t.planId, status }, ui))
   if (target === 'virtual') return void expectOk(await t.open({ prepare: true, timeScale: 50 }))
   await connectAgain(t)

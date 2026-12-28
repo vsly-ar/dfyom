@@ -3699,9 +3699,12 @@ p.endNote {
   color: var(--text-muted);
 }
 
-/* completed (stopped): done, in the warning tone (its last 10 % may be the finishing pass) */
+/* completed (stopped): done, in the warning tone (its last 10 % may be the finishing pass);
+   DF1629: finished, and changed in the plan since */
 .opRow[data-status='completedStopped'] .opIcon,
-.opRow[data-status='completedStopped'] .opStatus {
+.opRow[data-status='completedStopped'] .opStatus,
+.opRow[data-status='changed'] .opIcon,
+.opRow[data-status='changed'] .opStatus {
   color: var(--warning);
 }
 
