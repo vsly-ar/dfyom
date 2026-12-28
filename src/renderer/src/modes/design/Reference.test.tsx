@@ -51,11 +51,12 @@ const RAMP_TOP = 0
 const BIG = '/models/big.stl'
 const BIG_STL = binaryStl(boxSoup(40, 20, 10))
 
-/** Assets are named by their content: no two files of this suite share a name. */
+/** Assets are named by their content: no two projects of this suite share a name. */
 let n = 0
 /** A session that copies the "user's" files into an in-memory work folder (asset store). */
 function fakeProject(sources: Record<string, Uint8Array>) {
   const files = new Map<string, Uint8Array>()
+  const ids = new Map<string, number>()
   const session = {
     importAsset(source: string) {
       const bytes = sources[source]
@@ -65,7 +66,10 @@ function fakeProject(sources: Record<string, Uint8Array>) {
             issues: [{ path: ['path'], rule: 'unreadableFile', message: 'no such file' }],
           }),
         )
-      const sha256 = (++n).toString(16).padStart(64, '0')
+      // the same file is the same asset, as in the real store
+      const id = ids.get(source) ?? ++n
+      ids.set(source, id)
+      const sha256 = id.toString(16).padStart(64, '0')
       const path = assetPathOf(sha256, 'stl')
       files.set(`/work/${path}`, bytes)
       return Promise.resolve(Ok({ path, sha256, size: bytes.length } satisfies AssetRef))
@@ -201,6 +205,25 @@ describe('reference model UI', () => {
     await waitFor(() => expect(toggle()).toHaveAttribute('aria-pressed', 'false'))
     expect(ui().referencePanel).toBe(false)
     expect(within(inspector()).getByRole('heading', { name: 'Pocket 1' })).toBeInTheDocument()
+  })
+
+  it('DF1616: the same file at the same place twice is said under the file line; one click removes it', async () => {
+    const { user, d, refs, importBox } = await renderReference()
+    await importBox()
+    expect(within(inspector()).queryByText('Imported twice')).toBeNull()
+    await act(async () => {
+      const r = await d.dispatch(
+        'design.reference.import',
+        { partId: refs()[0]!.partId, path: BOX },
+        { kind: 'ui', id: 'test' },
+      )
+      expect(r.isOk()).toBe(true)
+    })
+    expect(await within(inspector()).findByText('Imported twice')).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(inspector()).getByRole('button', { name: 'Remove this one' }))
+    await waitFor(() => expect(refs()).toHaveLength(1))
+    expect(within(inspector()).queryByText('Imported twice')).toBeNull()
   })
 
   it('imports an STL through the file dialog: file line, size, fields, ghost mesh read once', async () => {

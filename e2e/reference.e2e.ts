@@ -479,7 +479,7 @@ test('reference slopes (UXD-03, DIR8): a face picked in the view becomes a slope
   const list = page.getByRole('dialog', { name: 'Recreate operations · ramp' })
   await expect(list.getByRole('checkbox', { name: /Slope/ })).toBeChecked({ timeout: 60_000 })
   await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible({ timeout: 60_000 })
-  await expect(list.getByRole('region', { name: 'Not recreated (not 2.5D)' })).toHaveCount(0)
+  await expect(list.getByRole('region', { name: 'Not recreated' })).toHaveCount(0)
   if (RENDERS) await page.screenshot({ path: `${rendersDir}/df-recreate-slope-dark.png` })
   await list.getByRole('button', { name: 'Close' }).click()
 

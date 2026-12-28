@@ -107,6 +107,20 @@ export function findingKey(w: Keyed): string {
   return scope === '' ? baseKey(w) : `${baseKey(w)}|${scope}`
 }
 
+const MODEL = { code: 'plan.modelDiffers', rule: 'differs' } as const
+
+/**
+ * The key of a difference from the reference model by its places (`params.scope`): Design
+ * dismisses its own finding by it too.
+ * Doc: docs/modes/reference-model.md#dismissing-a-wanted-difference
+ */
+export const modelDiffersKey = (params: Readonly<Record<string, unknown>>): string =>
+  findingKey({ ...MODEL, params: { scope: String(params['scope']) } })
+
+/** The dismissed differences from the model among a plan's keys: the part's, not the plan's own. */
+export const dismissedModel = (keys: readonly string[] | undefined): string[] =>
+  (keys ?? []).filter((k) => k.startsWith(`${MODEL.code}|${MODEL.rule}|`))
+
 /** What a finding is about whatever its values are: a search compares two plans by it. */
 export function findingCause(w: Keyed): string {
   const places = scopeOf(w)

@@ -337,7 +337,7 @@ describe('parameterChecks', () => {
     expect(codes(run(drill({ diameter: 3.02 }), only3))).toEqual([])
   })
 
-  it('drilling: a flat bottom by helical boring needs a flat end mill; through takes any', () => {
+  it('drilling: helical boring needs a flat end mill (DF1613: through too, as the tool rule says)', () => {
     const rounded = {
       ...metric,
       tools: [
@@ -346,7 +346,31 @@ describe('parameterChecks', () => {
       ] as const,
     }
     expect(codes(run(drill({ diameter: 5 }), rounded))).toEqual(['dfm.holeNoTool'])
-    expect(codes(run(drill({ diameter: 5, bottom: { kind: 'through' } }), rounded))).toEqual([])
+    expect(codes(run(drill({ diameter: 5, bottom: { kind: 'through' } }), rounded))).toEqual([
+      'dfm.holeNoTool',
+    ])
+  })
+
+  it('DF1613: a hole no end mill in the library bores is said with the range that does', () => {
+    const flats = (...d: number[]) => ({
+      ...metric,
+      tools: d.map((diameter) => ({ type: 'flatEndMill' as const, diameter })),
+    })
+    const through = drill({ diameter: 6, bottom: { kind: 'through' } })
+    // half the hole leaves a core without width, all of it cannot turn
+    const [said, ...rest] = run(through, flats(3, 6))
+    expect(rest).toEqual([])
+    expect(said).toMatchObject({
+      code: 'dfm.holeNoTool',
+      message: expect.stringContaining(
+        'no drill of Ø6 mm and no flat end mill over Ø3 mm and under Ø6 mm in the library',
+      ),
+      params: { diameter: 6, bottom: 'through' },
+    })
+    expect(codes(run(through, flats(3.1)))).toEqual([])
+    expect(codes(run(drill({ diameter: 30, bottom: { kind: 'through' } }), flats(6)))).toEqual([
+      'dfm.holeNoTool',
+    ])
   })
 
   it('profile: no tabs – the piece comes loose', () => {

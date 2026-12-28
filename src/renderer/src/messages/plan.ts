@@ -1,7 +1,14 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
 import type { ZRefUnusable } from '../../../core/plan/z-reference'
-import { areaText, edgeBreakUncut, shareText } from './dfm'
+import {
+  areaText,
+  boreRange,
+  edgeBreakUncut,
+  lengthSource,
+  modelDiffersText,
+  shareText,
+} from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
@@ -2736,7 +2743,7 @@ const CHECK: Readonly<Record<string, string>> = {
   drillDiameter: 'does not match the hole diameter',
   pointAngle: 'does not match the hole’s point angle',
   flatBottom: 'cannot make a flat bottom',
-  helixDiameter: 'does not suit helical boring of the hole',
+  helixDiameter: 'does not bore a hole of this size',
   drillPoint: 'cannot make a drill point',
   slotWidth: 'is wider than the slot',
   reach: 'does not reach the depth',
@@ -2798,7 +2805,13 @@ export function findingText(
   const str = (k: string): string | undefined =>
     typeof p[k] === 'string' ? (p[k] as string) : undefined
   const tool = String(p['designTool'] ?? 'tool')
-  const check = CHECK[String(p['check'])] ?? 'fails a plan check'
+  const hole =
+    p['check'] === 'helixDiameter' && typeof p['hole'] === 'number' ? p['hole'] : undefined
+  const range = (d: number) => boreRange(d, (v) => lengthSource(Number(v), units))
+  const check =
+    hole !== undefined
+      ? `does not bore the Ø ${lengthSource(hole, units)} hole (that takes a flat end mill ${range(hole)})`
+      : (CHECK[String(p['check'])] ?? 'fails a plan check')
   // D4: the core names the operation for agents; here the finding sits at its operation
   const message = withoutOperationName(w.message, w.planOperationId)
   switch (w.code) {
@@ -2895,6 +2908,11 @@ export function findingText(
     }
     case 'plan.toolUnresolved':
       if (w.rule === 'noFittingTool') {
+        // DF1613: what makes the hole, not what is wrong with the smallest tool
+        const made =
+          p['check'] === 'drillDiameter' && p['bottom'] !== 'drillPoint' ? p['hole'] : hole
+        if (typeof made === 'number')
+          return `The library has ${p['bottom'] === 'flat' ? '' : `no drill of Ø ${lengthSource(made, units)} and `}no flat end mill ${range(made)}: add one, or change the hole.`
         // DF541: a depth no tool reaches names the closest tool and the lengths
         const [needed, has] = [p['needed'], p['has']]
         if (typeof needed === 'number' && typeof has === 'number') {
@@ -3154,6 +3172,12 @@ export function findingText(
         return sentence(message)
       return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
     }
+    // docs/modes/reference-model.md#match-with-the-model
+    case 'plan.modelDiffers':
+      if (w.rule === 'pending') return 'The part is still being compared with its model.'
+      if (w.rule === 'failed')
+        return 'The part could not be compared with its model: a difference would not be seen. Look at both in Design.'
+      return modelDiffersText(p, (v) => (typeof v === 'number' ? lengthText(v, units) : '–'))
     // FR5 (features.md § Outlines side by side)
     case 'plan.overcut': {
       if (w.rule === 'pending') return 'The program is still being compared with the design.'
@@ -3646,6 +3670,10 @@ export const FINDING_TITLES: Readonly<
       oldSplit: 'Holes in the wrong place',
       misplacedCopies: 'Copies in the wrong place',
     },
+  },
+  'plan.modelDiffers': {
+    default: 'Differs from the model',
+    rules: { pending: 'Comparing with the model…', failed: 'Not compared with the model' },
   },
   // FR5
   'plan.neighbourSlot': {

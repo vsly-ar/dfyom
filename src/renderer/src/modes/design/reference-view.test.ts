@@ -116,6 +116,11 @@ describe('reference view model', () => {
     // turned 90° about Y the box is 1 × 2 × 4: from X 99.5 it sticks out by 0.5
     const out = liveWarnings(record(['99.5 mm', '20 mm', '-5 mm']), stock)
     expect(out[0]).toMatchObject({ code: 'reference.exceedsStock', params: { x: 0.5 } })
+    // DF1616: another record of the same mesh at the same place
+    const twin = { ...record(), id: 'reference-twin' }
+    expect(liveWarnings(record(), stock, [record(), twin]).map((w) => w.code)).toEqual([
+      'reference.duplicate',
+    ])
   })
 
   it('names the source size', () => {

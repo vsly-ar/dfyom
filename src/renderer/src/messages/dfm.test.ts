@@ -197,6 +197,19 @@ describe('dfm messages', () => {
     ).toBe('1')
     expect(dfmMessages.suggestionSource(w({ parameter: 'shape' }), 'mm')).toBeUndefined()
     expect(dfmMessages.useValue('atLeast', '3.18 mm')).toBe('Use ≥ 3.18 mm')
+    // DF1616: "Use ≤ 0" said nothing
+    const tabs = {
+      code: 'dfm.tabsUnused',
+      severity: 'info',
+      operation: 'op',
+      parameter: 'tabs.count',
+      message: '',
+      params: {},
+      suggestion: { relation: 'atMost', value: 0 },
+    } as const
+    expect(dfmMessages.fixLabel(tabs, dfmMessages.suggestionSource(tabs, 'mm')!)).toBe('No tabs')
+    const one = { ...tabs, suggestion: { relation: 'atLeast', value: 1 } } as const
+    expect(dfmMessages.fixLabel(one, dfmMessages.suggestionSource(one, 'mm')!)).toBe('Use ≥ 1')
     expect(dfmMessages.tier(w({ severity: 'info' }))).toBe('soft')
     expect(lengthSource(25.4, 'inch')).toBe('1"')
   })
@@ -265,7 +278,7 @@ describe('dfm messages', () => {
       'The 6 mm flat end mill does not match the Ø 5 mm hole.',
     )
     expect(text({ rule: 'diameter', holeDiameter: 10, toolDiameter: 4, boring: true })).toContain(
-      'between Ø 5 mm and Ø 10 mm',
+      'over Ø 5 mm and under Ø 10 mm',
     )
     expect(text({ rule: 'type', needs: 'endMill' })).toContain('a flat or bull-nose end mill')
     expect(text({ rule: 'type', needs: 'notDrill' })).toBe(

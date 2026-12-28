@@ -6,13 +6,21 @@
 import { createElement, useCallback } from 'react'
 import { SPLIT_CODE } from '../../../../core/design/split/pieces'
 import type { DfmWarning } from '../../../../core/geometry/model'
+import { modelDiffersKey, restored } from '../../../../core/plan/finding-key'
+import { plansPart } from '../../../../core/plan/plan-parts'
 import { cloneGroupOf, withSourceIds } from '../../../../core/plan/labels'
 import { applyMessages } from '../../messages/apply'
 import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
 import { infoMessages } from '../../messages/info'
 import { planMessages } from '../../messages/plan'
-import { groupRows, newGestureId, type WarningTier, type WarningView } from '../../ui'
+import {
+  groupRows,
+  newGestureId,
+  type WarningDismissal,
+  type WarningTier,
+  type WarningView,
+} from '../../ui'
 import styles from './Design.module.css'
 import { featureOfWarning } from './feature-view'
 import type { FixIn } from './FeatureInspector'
@@ -23,12 +31,49 @@ export const warningLabels = {
   list: dfmMessages.listTitle,
   dismiss: dfmMessages.dismiss,
   dismissed: dfmMessages.dismissed,
+  restore: dfmMessages.restore,
   show: dfmMessages.show,
   hide: dfmMessages.hide,
   tier: dfmMessages.severity,
   // DF228 RL10: a card's title (i) ("About Sharp inside corner")
   about: infoMessages.about,
   group: { ...dfmMessages.group, operations: planMessages.warnings.operations },
+}
+
+const MODEL_CODE: DfmWarning['code'] = 'dfm.modelDiffers'
+
+const plansOf = (part: DesignPart) =>
+  Object.values(part.doc.plans).filter((p) => p.status !== 'archived' && plansPart(p, part.dto.id))
+/** A dismissal is kept by the part's plans: without one there is nowhere to keep it. */
+const hasPlan = (part: DesignPart): boolean => plansOf(part).length > 0
+
+/**
+ * The dismissed differences from the model, kept by the part's plans (one undo step for all).
+ * Doc: docs/modes/reference-model.md#dismissing-a-wanted-difference
+ */
+export function useDesignDismissal(
+  part: DesignPart | undefined,
+  dismissed: readonly DfmWarning[] | undefined,
+): WarningDismissal | undefined {
+  const call = useCommand()
+  if (part === undefined || !hasPlan(part)) return undefined
+  const set = (next: (was: readonly string[]) => readonly string[]) => {
+    const gesture = { gesture: newGestureId() }
+    void (async () => {
+      for (const p of plansOf(part)) {
+        const was = p.dismissed ?? []
+        const now = next(was)
+        if (now.length === was.length) continue
+        const r = await call('plan.update', { planId: p.id, dismissed: [...now] }, gesture)
+        if (!r.ok) break
+      }
+    })()
+  }
+  return {
+    items: designWarningViews(dismissed ?? [], part),
+    onDismiss: (keys) => set((was) => [...was, ...keys.filter((k) => !was.includes(k))]),
+    onRestore: (keys) => set((was) => restored(was, keys)),
+  }
 }
 
 /** View of one DFM warning for the warning lists (soft with a clock while Apply may change it). */
@@ -74,7 +119,12 @@ export function warningView(
     title: dfmMessages.title(w),
     text: dfmMessages.text(w, part.units, names),
     // a split finding names the split, not an operation (design review U9: was "Unknown operation")
-    subject: split ? designMessages.split.title : names.item(w.operation),
+    subject: split
+      ? designMessages.split.title
+      : w.code === MODEL_CODE
+        ? String(w.params['reference'])
+        : names.item(w.operation),
+    ...(w.code === MODEL_CODE && hasPlan(part) ? { dismissKey: modelDiffersKey(w.params) } : {}),
     // a shape that no operation uses is not in the operation list (DF1405)
     ...(onSelect && w.operation !== 'stock' && w.operation !== w.params['shapeId'] && !split
       ? { onSelect: () => onSelect(w.operation) }
@@ -82,7 +132,7 @@ export function warningView(
     ...(apply && source !== undefined && w.suggestion
       ? {
           fix: {
-            label: dfmMessages.useValue(w.suggestion.relation, source),
+            label: dfmMessages.fixLabel(w, source),
             onApply: () => apply(w, source),
           },
         }

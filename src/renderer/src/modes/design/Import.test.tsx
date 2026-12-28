@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/jobs'
 import { binaryStl, boxSoup } from '../../../../core/design/stl.testing'
+import { AppError } from '../../../../shared/errors/app-error'
 import { assetPathOf, type AssetRef } from '../../../../core/project/assets'
 import type { ProjectSession } from '../../../../core/project/storage'
 import { Ok } from '../../../../shared/result'
@@ -34,6 +35,9 @@ vi.mock('../../viewport/Scene', () => ({
 const BOX = '/models/box.stl'
 const BOX_STL = binaryStl(boxSoup(20, 10, 5))
 const STEP = '/models/two-bodies.step'
+/** 120 × 10 × 80 mm in inch, on its edge (DF1615). */
+const INCH = '/models/inch.stl'
+const INCH_STL = binaryStl(boxSoup(4.72, 0.39, 3.15))
 
 function fakeProject(sources: Record<string, Uint8Array>) {
   const files = new Map<string, Uint8Array>()
@@ -53,7 +57,7 @@ function fakeProject(sources: Record<string, Uint8Array>) {
 
 async function renderWindow({ part = true } = {}) {
   const bridge = createFakeBridge()
-  const p = fakeProject({ [BOX]: BOX_STL })
+  const p = fakeProject({ [BOX]: BOX_STL, [INCH]: INCH_STL })
   const d = await designDispatcher('Bracket', 'mm', { project: p.session, workers: p.workers })
   const src = { kind: 'ui', id: 'test' } as const
   if (part) {
@@ -219,6 +223,15 @@ describe('File › Import… and drops (IM9)', () => {
     await user.clear(within(dialog).getByLabelText('Stock thickness'))
     await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
     expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 38 × 28 × 6 mm')
+    // DF1610: a stock thinner than the model says so
+    await user.clear(within(dialog).getByLabelText('Stock thickness'))
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '3')
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Stock 38 × 28 × 3 mm · Sticks out Z 2 mm',
+    )
+    await user.clear(within(dialog).getByLabelText('Stock thickness'))
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
+    expect(within(dialog).getByRole('status')).not.toHaveTextContent('Sticks out')
     await expectNoAxeViolations()
     await user.click(within(dialog).getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -241,6 +254,91 @@ describe('File › Import… and drops (IM9)', () => {
       '28 mm',
       '6 mm',
     ])
+  })
+
+  it('DF1615: a small model on its edge asks for the unit and the way up, one click each', async () => {
+    const { bridge, user } = await renderWindow({ part: false })
+    if (screen.queryByRole('dialog', { name: 'Stock' }) !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    bridge.setFileChoice({ import: INCH })
+    act(() => bridge.emitMenu('file.import'))
+    const small = await screen.findByText('Small for mm')
+    const dialog = screen.getByRole('dialog', { name: 'Import inch.stl' })
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Use inch' }))
+    expect(small).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: 'Unit' })).toHaveTextContent('inch')
+    await user.click(within(dialog).getByRole('button', { name: 'Lay flat' }))
+    expect(within(dialog).queryByText('Stands on its edge')).toBeNull()
+    expect(within(dialog).getByTestId('model-stock-readout')).toHaveTextContent(
+      'Stock 137.9 × 98.1 × 9.91 mm',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(importCalls(bridge).at(-1)).toMatchObject({ sourceUnit: 'inch', orientation: 'layFlat' })
+  })
+
+  it('DF1615: Recreate operations… sets the unit right, sizes the stock and reads again', async () => {
+    const { bridge, d, user } = await renderWindow({ part: false })
+    if (screen.queryByRole('dialog', { name: 'Stock' }) !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    let reads = 0
+    // the preview of the first reading: refused, so nothing is on the part
+    bridge.handle('design.shape.import', () => ({
+      ok: false,
+      error: new AppError('internal.unexpected', 'no kernel').toJSON(),
+      retryable: false,
+    }))
+    bridge.handle('design.reference.find', (args) => {
+      // the panel's levels and holes
+      if ((args as { kind: string }).kind !== 'operations')
+        return { ok: true, value: { levels: [], loops: [], groups: [], holeCount: 0 }, revision: 2 }
+      const first = reads++ === 0
+      return {
+        ok: true,
+        value: {
+          // the first reading has rows, checked: they go with it
+          operations: first ? FOUND.operations.slice(0, 1) : [],
+          findings: [],
+          ...(first ? { misread: { sourceUnit: 'inch', rotation: { x: -90, y: 0, z: 0 } } } : {}),
+        },
+        revision: 2,
+      }
+    })
+    bridge.setFileChoice({ import: INCH })
+    act(() => bridge.emitMenu('file.import'))
+    await user.click(await screen.findByRole('button', { name: 'Import and recreate…' }))
+    expect(await screen.findByText('Stands on its edge')).toBeVisible()
+    const list = screen.getByRole('dialog', { name: /^Recreate operations/ })
+    expect(await within(list).findByRole('alert')).toBeVisible()
+    await user.click(within(list).getByRole('button', { name: 'Use inch' }))
+    await waitFor(() => expect(reads).toBe(2))
+    await waitFor(() => expect(within(list).queryByText('Small for mm')).toBeNull())
+    const part = Object.values(d.doc.parts)[0]!
+    const stock = d.doc.snapshots[part.stock]!.values as unknown as Record<
+      string,
+      { source: string }
+    >
+    expect(Object.values(d.doc.references)[0]!.sourceUnit).toBe('inch')
+    expect(['length', 'width', 'thickness'].map((k) => stock[k]!.source)).toEqual([
+      '137.9 mm',
+      '28 mm',
+      '80.01 mm',
+    ])
+  })
+
+  it('DF1616: the Stock dialog of a new project offers the import; the model dialog takes over', async () => {
+    const { bridge, d, user } = await renderWindow({ part: false })
+    const stock = await screen.findByRole('dialog', { name: 'Stock' })
+    bridge.setFileChoice({ import: BOX })
+    await expectNoAxeViolations()
+    await user.click(within(stock).getByRole('button', { name: 'Import…' }))
+    expect(await screen.findByText('20 × 10 × 5 mm · 12 triangles')).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Stock' })).toBeNull()
+    // cancelled: no part stays, the navigator names both ways in
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(Object.keys(d.doc.parts)).toEqual([]))
+    expect(await screen.findByRole('button', { name: 'Import…' })).toBeVisible()
   })
 
   it('without a part a drawing opens the Stock dialog and goes on once the part is made', async () => {
@@ -318,7 +416,20 @@ const FOUND: Recognised = {
         [0, 0],
         [50, 40],
       ],
+      radius: 1.5,
       note: 'outer top edge rounded, R ≈ 1.5 mm',
+    },
+    {
+      kind: 'groove',
+      face: 'stock.top',
+      depth: 0,
+      to: 3.018,
+      radius: 2.999,
+      bounds: [
+        [47.001, 0],
+        [52.999, 60],
+      ],
+      note: 'a round groove of R ≈ 3 mm',
     },
   ],
   coverage: { removedVolume: 100, recognisedVolume: 90 },
@@ -560,7 +671,15 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
             revision: 2,
           }
     })
-    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    const outside = {
+      by: { x: 0, y: 0, z: 8 },
+      leftOut: [{ role: 'pocket', face: 'stock.bottom', depth: 3 }],
+    }
+    bridge.handle('design.reference.find', () => ({
+      ok: true,
+      value: { ...FOUND, outside },
+      revision: 2,
+    }))
     bridge.handle('design.shape.import', () => ({
       ok: true,
       value: { shapeIds: [`sh${++n}`], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
@@ -619,9 +738,18 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(within(ops).getByText('R 3 mm')).toBeVisible()
     expect(within(ops).queryByText('Overcut')).toBeNull()
     expect(within(ops).getByText('Bottom')).toBeVisible()
-    const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
-    expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
+    const findings = within(list).getByRole('region', { name: 'Not recreated' })
+    // DF1614: named, with the way to cut it under (i); no "sloped 26.504 deg"
+    expect(within(findings).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(findings).getByText('Round-over').closest('li')).toHaveTextContent('R 1.5 mm')
+    expect(within(findings).getByText('Round groove').closest('li')).toHaveTextContent(
+      'Round groove · Top · R 3 mm · 6 × 60 mm · 3 mm deep',
+    )
     expect(within(findings).queryByRole('checkbox')).not.toBeInTheDocument()
+    // DF1610: what the stock is too small for
+    const lost = within(list).getByRole('region', { name: 'Outside the stock' })
+    expect(within(lost).getByText('Sticks out Z 8 mm')).toBeVisible()
+    expect(within(lost).getByText('Left out').closest('li')).toHaveTextContent(/Pocket · Bottom/)
     // DF591: the checked rows are on the part before Add, with their findings
     await waitFor(() => expect(adds()).toHaveLength(5))
     const preview = within(list).getByRole('region', { name: 'Findings' })
@@ -642,6 +770,9 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     await user.click(within(list).getByRole('button', { name: 'Add 3 operations' }))
     // DF546 (UX audit 3 M9): done: Compare on, the count, the findings, starter tools, Done
     expect(await within(list).findByText('3 operations added')).toBeVisible()
+    // DF1614: what the suggestions left out is still said
+    const left = within(list).getByRole('region', { name: 'Not recreated' })
+    expect(within(left).getByText('Round groove')).toBeVisible()
     const found = within(list).getByRole('region', { name: 'Findings' })
     expect(within(found).getByText('Held from below')).toBeVisible()
     expect(within(found).getByText(/Profile 1/)).toBeVisible()
@@ -669,6 +800,108 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh5' }, center: ['5 mm', '6 mm'] })
     expect(sent[4]!.args).toMatchObject({ edgeOf: 'op-design.profile.add' })
   })
+  it('DF1611: updating a reference model says its operations stay, and goes on to Recreate', async () => {
+    const { bridge, d, user } = await renderWindow()
+    const partId = Object.keys(d.doc.parts)[0]!
+    await act(async () => {
+      const added = await d.dispatch(
+        'design.pocket.add',
+        { partId, shape: { kind: 'circle', diameter: '10', center: ['20', '20'] }, depth: '3' },
+        { kind: 'ui', id: 'test' },
+      )
+      added.unwrap()
+    })
+    bridge.handle('design.source.list', () => ({
+      ok: true,
+      value: {
+        sources: [
+          {
+            path: BOX,
+            name: 'box.stl',
+            format: 'stl',
+            state: 'changed',
+            shapes: [],
+            references: [{ partId, referenceId: 'ref-1', name: 'box' }],
+          },
+        ],
+      },
+      revision: 1,
+    }))
+    bridge.handle('design.reference.import', () => ({ ok: true, value: {}, revision: 2 }))
+    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const more = await screen.findByRole('button', { name: 'Actions for box.stl' })
+    act(() => more.focus())
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('menuitem', { name: 'Update…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Update from box.stl' })
+    expect(dialog).not.toHaveAccessibleDescription(/every operation using them follows/)
+    expect(within(dialog).getByText(/Operations made from the model do not follow/)).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Update and recreate…' }))
+    expect(await screen.findByRole('dialog', { name: /^Recreate operations/ })).toBeVisible()
+    expect(importCalls(bridge).at(-1)).toMatchObject({ update: { referenceId: 'ref-1' } })
+  })
+
+  it('DF1612: what the part has already is unchecked, a changed one takes its operation’s place', async () => {
+    const { bridge, user } = await renderWindow()
+    const [outline, pocket, chamfer] = FOUND.operations
+    const on = (name: string, more: object) => ({
+      existing: { operationId: name.toLowerCase().replace(' ', ''), name, ...more },
+    })
+    bridge.handle('design.reference.find', () => ({
+      ok: true,
+      value: {
+        ...FOUND,
+        operations: [
+          { ...outline, ...on('Profile 1', { status: 'same' }) },
+          {
+            ...pocket,
+            ...on('Pocket 1', { status: 'changed', replace: 'update', on: pocket!.face }),
+          },
+          { ...chamfer, ...on('Chamfer 1', { status: 'changed' }) },
+        ],
+      },
+      revision: 2,
+    }))
+    bridge.handle('design.shape.import', () => ({
+      ok: true,
+      value: { shapeIds: ['sh1'], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
+      revision: 3,
+    }))
+    bridge.handle('design.pocket.update', () => ({ ok: true, value: {}, revision: 4 }))
+    bridge.handle('design.reference.import', () => ({
+      ok: true,
+      value: {
+        referenceId: 'ref-1',
+        sourceUnit: 'mm',
+        bodies: [{ ...BODIES[0], referenceId: 'ref-1' }],
+        warnings: [],
+      },
+      revision: 2,
+    }))
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await user.click(await screen.findByRole('button', { name: 'Import and recreate…' }))
+    const list = await screen.findByRole('dialog', { name: /^Recreate operations/ })
+    const [one, two, three] = within(list).getAllByRole('checkbox')
+    expect(one).not.toBeChecked()
+    expect(one).toBeDisabled()
+    expect(within(list).getByText(/Same as Profile 1/)).toBeVisible()
+    expect(two).toBeChecked()
+    expect(within(list).getByText(/Replaces Pocket 1/)).toBeVisible()
+    // its edge is on the part, but other operations build on it: by hand
+    expect(three).not.toBeChecked()
+    expect(within(list).getByText(/Differs from Chamfer 1/)).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(list).getByRole('button', { name: 'Replace 1 operation' }))
+    expect(await within(list).findByText('1 operation replaced')).toBeVisible()
+    expect(bridge.calls.filter((c) => c.name === 'design.pocket.update')).toHaveLength(1)
+    expect(bridge.calls.filter((c) => c.name.endsWith('.add'))).toEqual([])
+  })
+
   // DF591: Close takes the preview off the part (the gesture is cancelled, not kept)
   it('Recreate operations… Close cancels the preview; a refused row shows the error and no Add', async () => {
     const { bridge, user } = await renderWindow()

@@ -13,11 +13,15 @@
 // A row that would cut into the model itself (`overcut`) starts unchecked, with the volume it would
 // take (UXD-01).
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
+import { isBar } from '../../../../core/geometry/stock-shape'
 import { starterTools } from '../../../../core/library/starter-tools'
 import { fieldWords } from '../../../../core/design/issue-text'
 import type { Finding, RecognisedOperation } from '../../../../core/design/reference-operations'
+import { centredFit, extentOfBox } from '../../../../core/design/model-stock'
+import type { Box } from '../../../../core/design/stl'
+import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import { recreateOperations, rowNeeds } from '../../../../core/design/reference-suggest'
 import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
 import { Err, Ok } from '../../../../shared/result'
@@ -40,16 +44,31 @@ import {
 import { useLibraryItems } from '../plan/usePlan'
 import styles from './ImportReportDialog.module.css'
 import { designWarningViews, useSuggestedFixes, warningLabels } from './design-warnings'
-import { designPart } from './model'
+import { Doubt } from './Doubt'
+import { designPart, type DesignPart } from './model'
+import { useFlatEndMills } from './PatternPresetsDialog'
 import { COMPARE_THRESHOLD_MM } from './reference-compare-state'
+import { importFrame, referenceBox, stockSizeOf } from './reference-view'
+import { sizeStockToModel } from './size-stock'
 import { useCommand } from './useDesign'
 
 const t = importMessages.recreate
+const { doubts } = importMessages.model
 
 /** `design.reference.find { kind: 'operations' }`'s answer (reference-commands.ts). */
 export interface Recognised {
   readonly operations: readonly RecognisedOperation[]
   readonly findings: readonly Finding[]
+  /** DF1610: the model sticks out of the stock by this much, mm; the rows it lost by that. */
+  readonly outside?: {
+    readonly by: { readonly x: number; readonly y: number; readonly z: number }
+    readonly leftOut: readonly Pick<RecognisedOperation, 'role' | 'face' | 'depth'>[]
+  }
+  /** DF1615: the unit it is more likely in, the turn (deg) that lays it flat. */
+  readonly misread?: {
+    readonly sourceUnit?: 'mm' | 'inch'
+    readonly rotation?: { readonly x: number; readonly y: number; readonly z: number }
+  }
   readonly coverage?: { readonly removedVolume: number; readonly recognisedVolume: number }
 }
 
@@ -61,6 +80,18 @@ type Read =
 /** Quiet time after a checkbox change before the preview is sent again (ui.md § Import files). */
 export const PREVIEW_DELAY_MS = 300
 
+/** Whether the part's stock is as high as the model on it: the model gave it its thickness. */
+function sizedToModel(part: DesignPart, ref: ReferenceDTO | undefined): boolean {
+  const box = ref === undefined ? undefined : referenceBox(ref)
+  const stock = stockSizeOf(part)
+  return (
+    box !== undefined &&
+    stock !== undefined &&
+    Math.abs(extentOfBox(box).z - stock.thickness) < SAME_HEIGHT_MM
+  )
+}
+const SAME_HEIGHT_MM = 1e-3
+
 /** `checked` without the rows whose needed rows are unchecked (repeated: chains). */
 export function consistent(
   rows: readonly RecognisedOperation[],
@@ -71,7 +102,7 @@ export function consistent(
   while (changed) {
     changed = false
     for (const i of [...out])
-      if (rowNeeds(rows[i]!).some((n) => !out.has(n))) {
+      if (waitsFor(rows, i, out).length > 0) {
         out.delete(i)
         changed = true
       }
@@ -79,9 +110,28 @@ export function consistent(
   return out
 }
 
-/** The rows checked at the start: all but those that would cut into the model (UXD-01). */
+/** A changed operation others build on: the user changes it by hand (DF1612). */
+const byHand = (o: RecognisedOperation) =>
+  o.existing?.status === 'changed' && o.existing.replace === undefined
+
+/**
+ * The rows checked at the start: all but those that would cut into the model (UXD-01) and those
+ * the part has already (DF1612).
+ */
 const suggested = (rows: readonly RecognisedOperation[]): Set<number> =>
-  new Set([...rows.keys()].filter((i) => rows[i]!.overcut === undefined))
+  new Set(
+    [...rows.keys()].filter(
+      (i) =>
+        rows[i]!.overcut === undefined && rows[i]!.existing?.status !== 'same' && !byHand(rows[i]!),
+    ),
+  )
+
+/** The rows a row waits for: those it builds on that are neither chosen nor on the part. */
+const waitsFor = (
+  rows: readonly RecognisedOperation[],
+  i: number,
+  chosen: ReadonlySet<number>,
+): number[] => rowNeeds(rows[i]!).filter((n) => !chosen.has(n) && rows[n]?.existing === undefined)
 
 /** The preview's state as the dialog shows it. */
 export type PreviewState =
@@ -157,17 +207,20 @@ function useRecreatePreview(rows: readonly RecognisedOperation[], partId: string
         const { rows: all, partId: part, call: send } = latest.current
         const gesture = newGestureId()
         let row = 0
+        let landed = false
         const r = await recreateOperations(
           all,
           chosen,
           part,
           async (command, args) => {
             const reply = await send(command, args, { gesture })
+            landed ||= reply.ok
             return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
           },
           (i) => (row = i),
         )
-        live.current = { gesture, key }
+        // refused at once: nothing to take off (an undo of nothing reads as "kept")
+        if (landed) live.current = { gesture, key }
         if (r.isOk()) return setState({ kind: 'shown', key, n: r.unwrap() })
         // all or nothing: what was sent before the refusal goes again
         if (!(await takeOff())) return setState({ kind: 'kept' })
@@ -226,10 +279,15 @@ export function RecreateOperationsDialog({
   const [checked, setChecked] = useState<ReadonlySet<number>>(() =>
     initial === undefined ? new Set() : suggested(initial.operations),
   )
-  const [added, setAdded] = useState<{ readonly n: number } | 'adding' | undefined>(undefined)
+  const [added, setAdded] = useState<
+    { readonly n: number; readonly replaced: number } | 'adding' | undefined
+  >(undefined)
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const setCompare = useUi((s) => s.setReferenceCompare)
+  const call = useCommand()
+  const mills = useFlatEndMills()
+  const focus = useUi((s) => s.focusViewport)
   // the part's operations before the preview: the findings of the others are the suggestions'
   const [before] = useState(
     () =>
@@ -237,8 +295,10 @@ export function RecreateOperationsDialog({
         (doc === undefined ? undefined : designPart(doc, partId))?.dto.operations.map((o) => o.id),
       ),
   )
+  // DF1615: read again once the unit or the turn is set right
+  const [again, setAgain] = useState(0)
   useEffect(() => {
-    if (initial !== undefined) return
+    if (initial !== undefined && again === 0) return
     let live = true
     void bridge
       .call('design.reference.find', { partId, referenceId, kind: 'operations' })
@@ -252,10 +312,27 @@ export function RecreateOperationsDialog({
     return () => {
       live = false
     }
-  }, [bridge, partId, referenceId, initial])
+  }, [bridge, partId, referenceId, initial, again])
 
   const rows = read.kind === 'ready' ? read.found.operations : []
   const chosen = consistent(rows, checked)
+  const old = [...chosen].flatMap((i) => rows[i]!.existing ?? [])
+  const replaced = old.length
+  // what a chosen row changes in place counts as its own: its findings are the suggestions'
+  const ownKey = ((doc === undefined ? undefined : designPart(doc, partId))?.dto.operations ?? [])
+    .filter((o) =>
+      old.some(
+        (e) =>
+          e.operationId === o.id ||
+          (o.featureId !== undefined && [e.featureId, e.clonesId].includes(o.featureId)),
+      ),
+    )
+    .map((o) => o.id)
+    .join(',')
+  const others = useMemo(() => {
+    const own = new Set(ownKey.split(','))
+    return new Set([...before].filter((id) => !own.has(id)))
+  }, [before, ownKey])
   const cutsInto = rows.some((o) => o.overcut !== undefined)
   const chosenKey = keyOf(chosen)
   const preview = useRecreatePreview(rows, partId)
@@ -271,13 +348,69 @@ export function RecreateOperationsDialog({
     return () => clearTimeout(timer)
   }, [read.kind, chosenKey, want, added])
 
+  /**
+   * DF1615: sets the unit or the turn right and reads the model again. The preview comes off
+   * first; an empty part's stock follows the model (reference-model.md § Stock to model).
+   */
+  const correct = async (change: { sourceUnit: 'mm' | 'inch' } | { rotation: object }) => {
+    // the rows and what is checked go together
+    setRead({ kind: 'reading' })
+    setChecked(new Set())
+    await want(new Set())
+    const gesture = newGestureId()
+    const r = await call(
+      'design.reference.update',
+      {
+        partId,
+        referenceId,
+        ...('rotation' in change
+          ? {
+              rotation: Object.fromEntries(
+                Object.entries(change.rotation).map(([k, v]) => [k, `${v}°`]),
+              ),
+            }
+          : change),
+        fit: { anchor: { u: 'centre', v: 'centre' } },
+      },
+      { gesture },
+    )
+    if (!r.ok) return setRead({ kind: 'failed', error: r.error })
+    const part = doc === undefined ? undefined : designPart(doc, partId)
+    const stock = part === undefined ? undefined : stockSizeOf(part)
+    const { placed } = r.value as { placed?: Box }
+    if (part !== undefined && stock !== undefined && placed !== undefined && before.size === 0) {
+      const e = extentOfBox(placed)
+      if (
+        !isBar(stock) &&
+        (!centredFit(e, stock).fits || sizedToModel(part, doc?.references[referenceId]))
+      ) {
+        const s = await sizeStockToModel(
+          call,
+          {
+            partId,
+            referenceId,
+            units: part.units,
+            placed,
+            mill: mills[0]?.diameter,
+            thickness: 0,
+          },
+          gesture,
+        )
+        if (!s.ok) return setRead({ kind: 'failed', error: s.error })
+        const frame = importFrame(undefined, (s.value as { placed?: Box }).placed)
+        if (frame !== undefined) focus(frame)
+      }
+    }
+    setAgain((n) => n + 1)
+  }
+
   const add = async () => {
     setAdded('adding')
     const n = await preview.keep(chosen)
     if (n === undefined) return setAdded(undefined)
     // DF546: Compare shows what is left; the new operations' findings stay in view
     setCompare({ partId, referenceId, threshold: COMPARE_THRESHOLD_MM })
-    setAdded({ n })
+    setAdded({ n, replaced })
   }
   const toggle = (i: number, on: boolean) =>
     setChecked((s) => {
@@ -318,7 +451,7 @@ export function RecreateOperationsDialog({
                 disabled={added === 'adding' || chosen.size === 0 || failed}
                 onClick={() => void add()}
               >
-                {added === 'adding' ? t.adding : t.add(chosen.size)}
+                {added === 'adding' ? t.adding : t.add(chosen.size, replaced)}
               </Button>
             ) : null}
           </>
@@ -326,7 +459,14 @@ export function RecreateOperationsDialog({
       }
     >
       {done ? (
-        <Added n={added.n} partId={partId} before={before} units={doc?.unitSystem ?? 'mm'} />
+        <Added
+          n={added.n}
+          replaced={added.replaced}
+          partId={partId}
+          before={others}
+          units={doc?.unitSystem ?? 'mm'}
+          leftOver={read.kind === 'ready' ? read.found.findings : []}
+        />
       ) : read.kind === 'reading' ? (
         <p className={styles['note']} role="status">
           {t.reading}
@@ -335,6 +475,20 @@ export function RecreateOperationsDialog({
         <ErrorMessage error={read.error} message={t.failed} />
       ) : (
         <>
+          {read.found.misread?.sourceUnit === undefined ? null : (
+            <Doubt
+              doubt={doubts.unit(read.found.misread.sourceUnit === 'inch' ? 'mm' : 'inch')}
+              disabled={added !== undefined || kept}
+              onFix={() => void correct({ sourceUnit: read.found.misread!.sourceUnit! })}
+            />
+          )}
+          {read.found.misread?.rotation === undefined ? null : (
+            <Doubt
+              doubt={doubts.stands}
+              disabled={added !== undefined || kept}
+              onFix={() => void correct({ rotation: read.found.misread!.rotation! })}
+            />
+          )}
           <section aria-label={t.operations}>
             <h3 className={styles['heading']}>{t.operations}</h3>
             {rows.length === 0 ? (
@@ -362,7 +516,8 @@ export function RecreateOperationsDialog({
                 </thead>
                 <tbody>
                   {rows.map((o, i) => {
-                    const missing = rowNeeds(o).filter((n) => !chosen.has(n))
+                    const missing = waitsFor(rows, i, chosen)
+                    const existing = o.existing
                     const label = `${i + 1} · ${t.roles[o.role] ?? o.role}`
                     return (
                       <tr key={i}>
@@ -371,7 +526,13 @@ export function RecreateOperationsDialog({
                             id={`recreate-row-${i}`}
                             label={label}
                             checked={chosen.has(i)}
-                            disabled={added !== undefined || kept || missing.length > 0}
+                            disabled={
+                              added !== undefined ||
+                              kept ||
+                              missing.length > 0 ||
+                              existing?.status === 'same' ||
+                              byHand(o)
+                            }
                             onCheckedChange={(c) => toggle(i, c === true)}
                           />
                           {missing.length > 0 ? (
@@ -379,6 +540,23 @@ export function RecreateOperationsDialog({
                           ) : o.note !== undefined ? (
                             <span className={styles['source']}> · {o.note}</span>
                           ) : null}
+                          {existing === undefined ? null : (
+                            <LabelInfo
+                              as="p"
+                              className={styles['source']}
+                              label={t.existing.label}
+                              info={designTip(
+                                'import',
+                                byHand(o) ? t.existing.byHandHint : t.existing.hint,
+                              )}
+                            >
+                              {existing.status === 'same'
+                                ? t.existing.same(existing.name)
+                                : byHand(o)
+                                  ? t.existing.byHand(existing.name)
+                                  : t.existing.changed(existing.name)}
+                            </LabelInfo>
+                          )}
                         </td>
                         <td>{t.faces[o.face] ?? o.face}</td>
                         <td className={styles['number']}>
@@ -423,34 +601,40 @@ export function RecreateOperationsDialog({
               </LabelInfo>
             ) : null}
           </section>
-          {read.found.findings.length > 0 ? (
-            <section aria-label={t.findings} className={styles['layers']}>
+          {read.found.outside === undefined ? null : (
+            <section aria-label={t.outside} className={styles['layers']}>
               <h3 className={styles['heading']}>
-                <LabelInfo as="span" label={t.findings} info={designTip('import', t.findingsHint)}>
-                  {t.findings}
+                <LabelInfo as="span" label={t.outside} info={designTip('import', t.outsideHint)}>
+                  {t.outside}
                 </LabelInfo>
               </h3>
               <ul className={styles['findings']}>
-                {read.found.findings.map((f, i) => (
+                <li>
+                  <Icon name="warning" />
+                  <strong>{importMessages.model.sticksOut(read.found.outside.by)}</strong>
+                </li>
+                {read.found.outside.leftOut.map((o, i) => (
                   <li key={i}>
                     <Icon name="warning" />
                     <span>
-                      <strong>{t.findingKinds[f.kind] ?? f.kind}</strong>
+                      <strong>{t.leftOut}</strong>
                       {' · '}
-                      {t.faces[f.face] ?? f.face} · {f.note}
+                      {t.roles[o.role] ?? o.role} · {t.faces[o.face] ?? o.face} ·{' '}
+                      {o.depth === undefined ? t.through : t.depth(o.depth)}
                     </span>
                   </li>
                 ))}
               </ul>
             </section>
-          ) : null}
+          )}
+          <LeftOver findings={read.found.findings} />
           {p.kind === 'running' ? (
             <p className={styles['source']} role="status">
               {t.previewing}
             </p>
           ) : null}
           {p.kind === 'shown' && p.key === chosenKey ? (
-            <Findings partId={partId} before={before} hint={d.previewHint} />
+            <Findings partId={partId} before={others} hint={d.previewHint} />
           ) : null}
           {failed ? <ErrorMessage error={p.error} message={refusedText(rows, p)} /> : null}
           {kept ? (
@@ -530,7 +714,7 @@ function Findings({
           },
         )
   return (
-    <section aria-label={d.findings}>
+    <section aria-label={d.findings} className={styles['layers']}>
       <h3 className={styles['heading']}>
         <LabelInfo as="span" label={d.findings} info={designTip('import', hint)}>
           {d.findings}
@@ -553,17 +737,49 @@ function Findings({
   )
 }
 
+/** What the model has and no suggestion cuts (DF1614): in the list, and still there after Add. */
+function LeftOver({ findings }: { findings: readonly Finding[] }): React.JSX.Element | null {
+  if (findings.length === 0) return null
+  return (
+    <section aria-label={t.findings} className={styles['layers']}>
+      <h3 className={styles['heading']}>
+        <LabelInfo as="span" label={t.findings} info={designTip('import', t.findingsHint)}>
+          {t.findings}
+        </LabelInfo>
+      </h3>
+      <ul className={styles['findings']}>
+        {findings.map((f, i) => {
+          const { name, details, help } = t.leftOver(f)
+          return (
+            <li key={i}>
+              <Icon name="warning" />
+              <LabelInfo as="span" label={name} info={designTip('import', help)}>
+                <strong>{name}</strong>
+                {[t.faces[f.face] ?? f.face, ...details].map((x) => ` · ${x}`).join('')}
+              </LabelInfo>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 /**
  * DF546: the done state: the count, the findings of the added operations (title and operation;
  * the sentence under (i)), and "Add starter tools" while the library has no tools.
  */
 function Added({
   n,
+  replaced,
   partId,
   before,
   units,
+  leftOver,
 }: {
   n: number
+  replaced: number
+  leftOver: readonly Finding[]
   partId: string
   before: ReadonlySet<string>
   units: 'mm' | 'inch'
@@ -588,8 +804,9 @@ function Added({
   return (
     <>
       <p className={styles['note']} role="status">
-        {d.added(n)}
+        {d.added(n, replaced)}
       </p>
+      <LeftOver findings={leftOver} />
       <Findings partId={partId} before={before} hint={d.findingsHint} fixable />
       {tools !== undefined && tools.length === 0 ? (
         <p className={styles['note']}>

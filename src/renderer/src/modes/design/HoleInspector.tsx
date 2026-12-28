@@ -354,7 +354,7 @@ export function HoleInspector({
           ...(source !== undefined && w.suggestion !== undefined && FIXABLE_FIELDS.has(path)
             ? {
                 fix: {
-                  label: dfmMessages.useValue(w.suggestion.relation, source),
+                  label: dfmMessages.fixLabel(w, source),
                   onApply: () => void update({ [path]: source }, path),
                 },
               }

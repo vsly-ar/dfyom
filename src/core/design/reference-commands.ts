@@ -8,11 +8,19 @@
  * redo restores it without touching the file again. A reference never changes the part.
  */
 import { isBar } from '../geometry/stock-shape'
-import { stockGeometry } from '../library/stock'
+import { Stock, stockGeometry } from '../library/stock'
 import type { StockValuesDTO } from '../library/stock.dto'
 import type { Draft } from 'immer'
 import { z } from 'zod'
-import { collect, Err, fail, None, Ok, type AppResult } from '../../shared/result'
+import {
+  collect,
+  Err,
+  fail,
+  None,
+  Ok,
+  type AppResult,
+  type AsyncAppResult,
+} from '../../shared/result'
 import {
   defineAsyncQuery,
   defineCommand,
@@ -35,7 +43,7 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
-import { stlParse } from '../workers/tasks'
+import { stlFlatFace, stlParse } from '../workers/tasks'
 import { loadPart, partGeometryInput, type LoadedPart } from './load'
 import { fieldContext, type FieldKind } from './operation'
 import { PartIdSchema } from './part.dto'
@@ -50,6 +58,8 @@ import {
   fitAreaPosition,
   fitScale,
   guessUnit,
+  duplicateReference,
+  likelierUnit,
   lengthSource,
   placedBox,
   placedExtent,
@@ -59,6 +69,7 @@ import {
   unionBox,
   type FitArea,
   type Placement,
+  type PlacedReference,
   type ReferenceWarning,
   type StockSize,
   UNIT_MM,
@@ -75,6 +86,7 @@ import {
 } from './mesh-holes'
 import { STL_LIMITS, type Box, type StlSummary } from './stl'
 import {
+  assetPath,
   FaceArg,
   fitOptions,
   lengthArg,
@@ -126,13 +138,20 @@ import {
   isCornerFillet,
   operationDirections,
   type CompareRaw,
-  type WasteLoops,
 } from './reference-compare'
+import { wasteLoops } from './waste-loops'
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource, ReferenceReadOptions } from './import-source.dto'
-import { lengthText, recogniseOperations } from './reference-operations'
+import { existingOperations } from './reference-existing'
+import {
+  lengthText,
+  recogniseOperations,
+  type FindingKind,
+  type RecognisedOperation,
+  type Recognition,
+} from './reference-operations'
 import { Regions } from './reference-voids'
 import { requirePort } from './shape'
 import {
@@ -147,19 +166,17 @@ import {
   flatBaseSize,
   flatSize,
   orient,
+  standsOnEdge,
+  type OrientBody,
   ORIENTATIONS,
   Z_TURNS,
   type Degrees,
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import { DIRECTIONS, faceFrame, STOCK_FACE, toPartFrame, type Direction } from '../geometry/face'
-import type { Region } from '../geometry/2d/model'
-import type { Region2dPort } from '../geometry/2d/port'
-import type { OperationGeometry, Vec3 } from '../geometry/model'
-import { profileOutlines, shapeOutline } from '../geometry/outline'
+import { DIRECTIONS, STOCK_FACE, type Direction } from '../geometry/face'
+import type { Vec3 } from '../geometry/model'
 import { PLANE_HINGES } from '../geometry/plane'
-import { flattenRegion } from '../geometry/prism'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 import { QuantityArg } from '../quantity/reply'
 
@@ -467,6 +484,8 @@ interface Imported {
   readonly kind: 'stl'
   readonly asset: AssetRef
   readonly mesh: StlSummary
+  /** The face lay flat puts down, read for a preview and `layFlat` (DF1615); null: none. */
+  readonly flat?: readonly [number, number, number] | null
   /** The file's base name (an STL preview's one body). */
   readonly name: string
 }
@@ -508,6 +527,22 @@ interface NewReference {
  * Writes one reference record, fitted (`fit`, default centre + top), and returns its id, placed
  * fields and the warnings every import gives (`exceedsStock`).
  */
+const placedReference = (ref: ReferenceDTO, placed: Box): PlacedReference => ({
+  id: ref.id,
+  name: ref.name,
+  sha256: ref.asset.sha256,
+  placed,
+})
+
+/** The part's references that load, with their boxes (`duplicateReference`). */
+const placedOnPart = (doc: ProjectDoc, partId: string, where: string): PlacedReference[] =>
+  Object.values(doc.references)
+    .filter((r) => r.partId === partId)
+    .flatMap((r) => {
+      const p = placementOf(r, where)
+      return p.isErr() ? [] : [placedReference(r, placedBox(r.asset.bounds, p.unwrap()))]
+    })
+
 function addReference(
   draft: Draft<ProjectDoc>,
   partId: string,
@@ -567,7 +602,11 @@ function addReference(
   draft.references[id] = ref
   const fields = placedFields(ref, placement, l)
   const over = exceedsStock(id, fields.placed, stockSize(l))
-  return Ok({ id, fields, warnings: over === undefined ? [] : [over] })
+  const twin = duplicateReference(
+    placedReference(ref, fields.placed),
+    placedOnPart(draft as ProjectDoc, partId, where),
+  )
+  return Ok({ id, fields, warnings: [over, twin].filter((w) => w !== undefined) })
 }
 
 const referenceImport = defineCommand({
@@ -592,7 +631,7 @@ const referenceImport = defineCommand({
     orientation: z
       .enum(ORIENTATIONS)
       .optional()
-      .describe('STEP: file (default), layFlat (largest flat face down) or axis up'),
+      .describe('file (default), layFlat (largest flat face down) or axis up'),
     turnZ: z
       .union(
         Z_TURNS.map((t) => z.literal(t)) as [
@@ -603,7 +642,7 @@ const referenceImport = defineCommand({
         ],
       )
       .optional()
-      .describe('STEP: then deg about Z (layFlat default: X longer side)'),
+      .describe('Then deg about Z (layFlat default: X longer side)'),
     asParts: z
       .boolean()
       .optional()
@@ -795,7 +834,7 @@ const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
     ...(ids?.has(index) === true ? { referenceId: ids.get(index)! } : {}),
   }))
 
-const flatSizeOf = (body: PreparedStep['bodies'][number] | undefined) =>
+const flatSizeOf = (body: OrientBody | undefined) =>
   body === undefined
     ? {}
     : {
@@ -837,6 +876,8 @@ function bodiesPreview(
           number,
           number,
         ],
+        // DF1615: an STL is laid flat as a STEP's body is
+        ...flatSizeOf({ flat: prepared.flat ?? undefined, bounds: b }),
       },
     ],
     margin,
@@ -844,12 +885,27 @@ function bodiesPreview(
   })
 }
 
+/** The normal of the face lay flat puts down of a stored STL (DF1615); null without one. */
+const flatFaceOf = async (
+  ctx: Pick<QueryContext, 'services'>,
+  path: string,
+  triangles: number,
+): AsyncAppResult<readonly [number, number, number] | null> =>
+  (
+    await ctx.services.workers.run(
+      stlFlatFace,
+      { path, triangles },
+      { signal: new AbortController().signal, progress: () => undefined },
+    )
+  ).map((r) => r.normal)
+
 async function prepareImport(
   doc: ProjectDoc,
   args: ImportArgs & {
     readonly sourceUnit?: string | undefined
     readonly bodies?: readonly string[] | undefined
     readonly preview?: boolean | undefined
+    readonly update?: object | undefined
   },
   ctx: CommandContext,
 ): Promise<AppResult<Imported | PreparedStep>> {
@@ -865,9 +921,7 @@ async function prepareImport(
     const group = groupArgs(args, where)
     if (group.isErr()) return group
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'asGroup'] as const).find(
-      (k) => args[k] !== undefined,
-    )
+    const stepOnly = (['bodies', 'asParts', 'asGroup'] as const).find((k) => args[k] !== undefined)
     if (stepOnly !== undefined)
       return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
         issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
@@ -887,7 +941,14 @@ async function prepareImport(
       { signal: new AbortController().signal, progress: () => undefined },
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
-    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap(), name: baseName(args.path) })
+    const summary = mesh.unwrap()
+    const read = { kind: 'stl' as const, asset, mesh: summary, name: baseName(args.path) }
+    if (args.update !== undefined || (args.preview !== true && args.orientation !== 'layFlat'))
+      return Ok(read)
+    const flat = await flatFaceOf(ctx, file.unwrap(), summary.triangles)
+    return flat.isErr()
+      ? Err(flat.unwrapErr().withContext(where, { path: args.path }))
+      : Ok({ ...read, flat: flat.unwrap() })
   }
 }
 
@@ -914,9 +975,13 @@ function runImport(
       toModel === undefined ? stockSize(l) : stockForModel(extentOfBox(mesh.bounds), 0),
     )
     const sourceUnit = args.sourceUnit ?? guess.unit
+    const turned = orient(args.orientation ?? 'file', args.turnZ, {
+      flat: prepared.flat ?? undefined,
+      bounds: mesh.bounds,
+    })
     let fit = args.fit ?? {}
     if (toModel !== undefined) {
-      const e = placedExtent(mesh.bounds, { sourceUnit, scale: 1, rotation: NO_TURN })
+      const e = placedExtent(mesh.bounds, { sourceUnit, scale: 1, rotation: turned.rotation })
       const resized = resizeToModel(draft, l, args.partId, e, toModel, ctx, where)
       if (resized.isErr()) return resized
       l = resized.unwrap()
@@ -935,6 +1000,7 @@ function runImport(
           triangles: mesh.triangles,
           bounds: mesh.bounds,
         },
+        rotation: turned.rotation,
         sourceUnit,
       },
       fit,
@@ -952,6 +1018,7 @@ function runImport(
         referenceId: id,
         params: { unit: guess.unit },
       })
+    if (turned.noFlatFace === true) warnings.push(noFlatFace(id, baseName(args.path)))
     if (!mesh.closed)
       warnings.push({
         code: 'reference.openMesh',
@@ -986,6 +1053,14 @@ interface ImportArgs {
   readonly thickness?: string | undefined
 }
 
+const noFlatFace = (referenceId: string, name: string): ReferenceWarning => ({
+  code: 'reference.noFlatFace',
+  severity: 'info',
+  message: `${name}: no flat face to lay it on; left as in the file`,
+  referenceId,
+  params: {},
+})
+
 /** `asGroup` keeps the bodies' places: not with a stock or an orientation per body (DF1286). */
 function groupArgs(args: ImportArgs, where: string): AppResult<void> {
   if (args.asGroup !== true) return Ok(undefined)
@@ -998,8 +1073,6 @@ function groupArgs(args: ImportArgs, where: string): AppResult<void> {
 
 /** Below this (mm) a coordinate has not moved: positions are written to 0.0001 mm. */
 const POSITION_EPS_MM = 1e-4
-
-const NO_TURN = { x: 0, y: 0, z: 0 }
 
 /** A stock sized to the model (reference-model.md § Stock to model): margin per side, thickness. */
 interface ToModel {
@@ -1269,14 +1342,7 @@ function importStep(
     )
     if (added.isErr()) return added
     const a = added.unwrap()
-    if (o.noFlatFace === true)
-      warnings.push({
-        code: 'reference.noFlatFace',
-        severity: 'info',
-        message: `${b.name}: no flat face to lay it on; left as in the file`,
-        referenceId: a.id,
-        params: {},
-      })
+    if (o.noFlatFace === true) warnings.push(noFlatFace(a.id, b.name))
     ids.set(b.index, a.id)
     first ??= a.fields
     warnings.push(...a.warnings)
@@ -1480,12 +1546,15 @@ const referenceList = defineQuery({
     const loaded = loadPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
     const refs = Object.values(doc.references).filter((r) => r.partId === args.partId)
+    const all = placedOnPart(doc, args.partId, where)
     return collect(
       refs.map((ref) =>
         placementOf(ref, where).map((p) => {
           const { placed, facingDepth } = placedFields(ref, p, loaded.unwrap())
           const w = exceedsStock(ref.id, placed, stockSize(loaded.unwrap()))
-          return { ...ref, placed, facingDepth, warnings: w === undefined ? [] : [w] }
+          const twin = duplicateReference(placedReference(ref, placed), all)
+          const warnings = [w, twin].filter((x) => x !== undefined)
+          return { ...ref, placed, facingDepth, warnings }
         }),
       ),
     ).map((references) => ({ references }))
@@ -1777,11 +1846,41 @@ const RecognisedSchema = z.object({
     .optional()
     .describe('It would cut this much (mm³) out of the model: leave it out or change it'),
   note: z.string().optional(),
+  existing: z
+    .object({
+      status: z.enum(['same', 'changed']),
+      operationId: z.string(),
+      name: z.string(),
+      replace: z
+        .enum(['update', 'remake'])
+        .optional()
+        .describe('none on a changed one: other operations build on it'),
+      on: z.string().optional(),
+      shapeId: z.string().optional(),
+      featureId: z.string().optional(),
+      clonesId: z.string().optional(),
+      remove: z
+        .array(z.object({ kind: z.enum(['operation', 'feature']), id: z.string() }))
+        .optional(),
+    })
+    .optional()
+    .describe('On the part already: same = do not add; changed = design.<kind>.update it'),
 })
 const FindingSchema = z.object({
-  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
+  kind: z.enum([
+    'nonVerticalWall',
+    'curvedWall',
+    'groove',
+    'undercut',
+    'roundOver',
+    'notch',
+    'unrecognised',
+  ]),
   face: z.string(),
   depth: z.number().optional(),
+  to: z.number().optional().describe('Depth where it ends'),
+  radius: z.number().optional(),
+  angle: z.number().optional().describe('Wall from upright; V groove between its walls'),
   bounds: z.tuple([P2, P2]),
   volume: z.number().optional().describe('mm³ left'),
   note: z.string(),
@@ -1849,6 +1948,121 @@ async function recognise(
       overcuts: (cuts) => referenceOvercutsOf(ctx, view, cuts, where),
       port: port.unwrap(),
     },
+  )
+}
+
+/** A row's place, whatever depth the stock gives it: its face, its role and where it lies. */
+const rowPlace = (o: RecognisedOperation): string =>
+  JSON.stringify([
+    o.role,
+    o.face,
+    o.shape?.bounds.map((p) => p.map((v) => Math.round(v * 10))) ?? [
+      o.suggest.args['center'],
+      o.suggest.also?.map((a) => a['center']),
+      o.suggest.clones?.rows,
+    ],
+  ])
+
+/**
+ * DF1610: what a model higher than its stock loses: `rows` are the ones for the stock as it is, the
+ * same model read in a stock that holds it has the others too. Only seen from the top or the
+ * bottom; X and Y cut no row away. Undefined when the model lies between the stock's faces.
+ */
+async function rowsOutside(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  ref: ReferenceDTO,
+  placement: Placement,
+  l: LoadedPart,
+  args: Parameters<typeof recognise>[5],
+  rows: readonly RecognisedOperation[],
+  where: string,
+): AsyncAppResult<{ leftOut: RecognisedOperation[]; removedVolume: number } | undefined> {
+  const { min, max } = placedBox(ref.asset.bounds, placement)
+  const thickness = l.stock.thickness.canonical
+  const above = Math.max(0, max.z)
+  const below = Math.max(0, -thickness - min.z)
+  if (above + below <= 1e-3 || isBar(stockGeometry(l.stock)) || !/^[+-]z$/.test(view.direction))
+    return Ok(undefined)
+  const higher = thickness + above + below
+  const made = Quantity.parse(`${r3(higher)} mm`, fieldContext('length', 'mm')).andThen((t) =>
+    Stock.create({ ...l.stock, thickness: t }),
+  )
+  if (made.isErr()) return made
+  const whole: LoadedPart = { ...l, stock: made.unwrap() }
+  const lowered: Placement = {
+    ...placement,
+    position: { ...placement.position, z: placement.position.z - above },
+  }
+  const all = await recognise(
+    ctx,
+    referenceView(
+      ref,
+      lowered,
+      stockSize(whole),
+      view.direction,
+      undefined,
+      partFaceShift(whole, view.direction),
+    ),
+    ref,
+    lowered,
+    whole,
+    args,
+    where,
+  )
+  if (all.isErr()) return all
+  const had = new Set(rows.map(rowPlace))
+  return Ok({
+    leftOut: all.unwrap().operations.filter((o) => !had.has(rowPlace(o))),
+    removedVolume: all.unwrap().coverage.removedVolume,
+  })
+}
+
+/** A suggestion covering less than this share of the model says that it was read wrong. */
+const COVERED_WELL = 0.9
+/** What a model that lies wrong leaves over: hollows and holes in its sides. */
+const SIDEWAYS: readonly FindingKind[] = ['undercut', 'unrecognised']
+
+/**
+ * DF1615: what would make a model readable that is not, as `design.reference.update` takes it: the
+ * unit it is more likely in, and the turn that lays a standing model flat. Undefined for one that
+ * is read well as it is. Doc: docs/modes/import.md#wrong-unit-or-way-up-df1615
+ */
+async function misread(
+  ctx: Pick<QueryContext, 'services'>,
+  ref: ReferenceDTO,
+  placement: Placement,
+  found: Pick<Recognition, 'findings' | 'coverage'>,
+  where: string,
+): AsyncAppResult<{ sourceUnit?: 'mm' | 'inch'; rotation?: Placement['rotation'] } | undefined> {
+  const { bounds } = ref.asset
+  // a STEP says its unit; a scale set by hand is on purpose
+  const unit =
+    ref.step === undefined && placement.scale === 1
+      ? likelierUnit(extentOfBox(bounds), ref.sourceUnit)
+      : undefined
+  const { removedVolume, recognisedVolume } = found.coverage
+  const well =
+    recognisedVolume >= COVERED_WELL * removedVolume &&
+    !found.findings.some((f) => SIDEWAYS.includes(f.kind))
+  let rotation: Placement['rotation'] | undefined
+  const now = placedExtent(bounds, placement)
+  if (!well && standsOnEdge(now.z, Math.min(now.x, now.y))) {
+    const path = assetPath(ctx, ref, where)
+    if (path.isErr()) return path
+    const flat = await flatFaceOf(ctx, path.unwrap(), ref.asset.triangles)
+    if (flat.isErr()) return Err(flat.unwrapErr().withContext(where, { referenceId: ref.id }))
+    const laid = orient('layFlat', undefined, { flat: flat.unwrap() ?? undefined, bounds })
+    const then = placedExtent(bounds, { ...placement, rotation: laid.rotation })
+    if (laid.noFlatFace !== true && standsOnEdge(now.z, then.z)) rotation = laid.rotation
+  }
+  return Ok(
+    unit === undefined && rotation === undefined
+      ? undefined
+      : {
+          ...(unit === undefined ? {} : { sourceUnit: unit }),
+          ...(rotation === undefined ? {} : { rotation }),
+        },
   )
 }
 
@@ -1988,6 +2202,24 @@ const referenceFind = defineAsyncQuery({
         'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $plane = the planeId of suggest.plane (design.plane.set, once per equal plane), $op:n = row n’s operation id',
       ),
     findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
+    outside: z
+      .object({
+        by: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+        leftOut: z.array(
+          RecognisedSchema.pick({ role: true, face: true, depth: true }).describe('No row cuts it'),
+        ),
+      })
+      .optional()
+      .describe('The model sticks out of the stock, mm: size the stock or move the model'),
+    misread: z
+      .object({
+        sourceUnit: SourceUnitSchema.optional(),
+        rotation: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
+      })
+      .optional()
+      .describe(
+        'Likelier unit / turn (deg) that lays it flat: ask, design.reference.update, again',
+      ),
     coverage: z
       .object({
         removedVolume: z.number(),
@@ -2072,13 +2304,45 @@ const referenceFind = defineAsyncQuery({
       const r = await recognise(ctx, view, ref, p.unwrap(), l, args, where)
       if (r.isErr()) return r
       const { operations, findings, coverage } = r.unwrap()
+      const existing = existingOperations(operations, l, ctx.services.region2d)
+      const over = exceedsStock(ref.id, placedBox(ref.asset.bounds, p.unwrap()), stockSize(l))
+      const more = await rowsOutside(ctx, view, ref, p.unwrap(), l, args, operations, where)
+      if (more.isErr()) return more
+      const outside = more.unwrap()
+      const wrong = await misread(ctx, ref, p.unwrap(), r.unwrap(), where)
+      if (wrong.isErr()) return wrong
+      const better = wrong.unwrap()
       return Ok({
+        ...(better === undefined ? {} : { misread: better }),
         kind: 'operations' as const,
         ...head,
         opposite: view.opposite,
-        operations: [...operations] as z.output<typeof RecognisedSchema>[],
+        operations: operations.map(({ cut: _cut, holes: _holes, ...o }, i) => ({
+          ...o,
+          ...(existing[i] === undefined ? {} : { existing: existing[i] }),
+        })) as z.output<typeof RecognisedSchema>[],
         findings: [...findings] as z.output<typeof FindingSchema>[],
-        coverage,
+        // of the whole model: what lies outside the stock is not covered either
+        coverage:
+          outside === undefined || outside.removedVolume <= coverage.removedVolume
+            ? coverage
+            : { ...coverage, removedVolume: outside.removedVolume },
+        ...(over === undefined
+          ? {}
+          : {
+              outside: {
+                by: {
+                  x: r3(Number(over.params['x'])),
+                  y: r3(Number(over.params['y'])),
+                  z: r3(Number(over.params['z'])),
+                },
+                leftOut: (outside?.leftOut ?? []).map((o) => ({
+                  role: o.role,
+                  face: o.face,
+                  ...(o.depth === undefined ? {} : { depth: o.depth }),
+                })),
+              },
+            }),
       })
     }
     if (args.kind === 'holes') {
@@ -2592,58 +2856,6 @@ async function compareSimulation(
     source: 'simulation' as const,
     planId,
   })
-}
-
-/** Between a profile's wall and where its slot's waste starts in a compare (mm). */
-const WALL_CLEAR = 1e-3
-
-/**
- * The outlines the through profiles of the top and bottom faces cut (DF90, DF1384), with the far
- * side of their slots, in the part frame's XY. With or without tabs: a part cut free tells the
- * frame of its neighbour from it too (each tabbed part used to be waste to the others). A profile
- * whose slot cannot be offset is left out: what it frees is then compared, not hidden.
- */
-function wasteLoops(
-  ops: readonly OperationGeometry[],
-  stock: StockSize,
-  region2d: Region2dPort | undefined,
-): WasteLoops {
-  const loops: WasteLoops['loops'][number][] = []
-  for (const op of ops) {
-    if (op.kind !== 'profile' || op.side === 'on' || op.roughing === true) continue
-    if (op.skin === undefined && op.depth !== undefined) continue
-    const direction = op.direction ?? '+z'
-    if ((direction !== '+z' && direction !== '-z') || op.plane !== undefined) continue
-    const outside = op.side === 'outside'
-    const frame = faceFrame(direction, stock)
-    // seen from below the loop runs the other way round
-    const place = (r: Region): [number, number][][] =>
-      flattenRegion(r, outside ? 'grow' : 'shrink').map(({ points }) => {
-        const q = points.map((p) => {
-          const [x, y] = toPartFrame(frame, [p[0], p[1], 0])
-          return [x, y] as [number, number]
-        })
-        return direction === '-z' ? q.reverse() : q
-      })
-    const zs = [op.onZ ?? 0, -stock.thickness].map((w) => toPartFrame(frame, [0, 0, w])[2])
-    for (const view of profileOutlines(op)) {
-      const outline = shapeOutline(view.shape)
-      const outer = outline.kind === 'region' ? outline.region.pieces[0]?.outer : undefined
-      if (outer === undefined) continue
-      const wall: Region = { pieces: [{ outer, holes: [] }] }
-      // a hair off the wall: a hole that opens on it keeps its mouth on the part's own surface
-      const near = region2d?.offset(wall, outside ? -WALL_CLEAR : WALL_CLEAR)
-      const far = region2d?.offset(wall, outside ? -op.slotWidth : op.slotWidth)
-      if (near === undefined || near.isErr() || far === undefined || far.isErr()) continue
-      loops.push({
-        wall: place(near.unwrap()),
-        far: place(far.unwrap()),
-        outside,
-        slot: [Math.min(...zs), Math.max(...zs)],
-      })
-    }
-  }
-  return { loops }
 }
 
 /** What a compare did not look at, for its reader (DF1384); undefined when nothing. */

@@ -139,6 +139,7 @@ import {
   PlanErrorsList,
   setupErrors,
   setupFindings,
+  setupNotes,
   surfaceMapCovers,
   StockChangedCheck,
   usePlanCheck,
@@ -921,7 +922,12 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           laser={current?.state === 'done' && current.laser !== undefined}
         />
         {plan === undefined || info === undefined ? null : (
-          <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
+          <PlanChecksRow
+            plan={plan}
+            setupId={info.setup.id}
+            findings={findings}
+            notes={setupNotes(allFindings ?? [], plan, info.setup.id)}
+          />
         )}
         {plan === undefined || !severalSetups ? null : (
           <LaterSetupsRow plan={plan} groups={later} />

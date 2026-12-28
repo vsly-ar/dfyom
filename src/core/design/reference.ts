@@ -77,6 +77,26 @@ export function guessUnit(bounds: Box, stock: StockSize): UnitGuess {
   }
 }
 
+/** As mm a part this small is rare on a router (mm): all of it, or a sheet under 1 mm thin. */
+const TINY_MM = 10
+const SMALL_MM = 30
+const THIN_MM = 1
+/** As inch a part this large is not one (mm). */
+const HUGE_MM = 2500
+
+/**
+ * DF1615: the unit an STL is more likely in than `unit`, from its size alone (`size`: the file's
+ * numbers); undefined when `unit` is likely. A stock tells nothing here: it may be sized to the
+ * wrong model. Doc: docs/modes/reference-model.md#source-unit-guess
+ */
+export function likelierUnit(size: Xyz, unit: SourceUnit): SourceUnit | undefined {
+  const max = Math.max(size.x, size.y, size.z)
+  const min = Math.min(size.x, size.y, size.z)
+  if (unit === 'inch') return max * UNIT_MM.inch > HUGE_MM ? 'mm' : undefined
+  const small = max < TINY_MM || (max < SMALL_MM && min < THIN_MM)
+  return small && max * UNIT_MM.inch >= TINY_MM ? 'inch' : undefined
+}
+
 // ── placement ─────────────────────────────────────────────────────────────────────────────
 
 /** cos and sin of an angle in degrees; exact for multiples of 90°. */
@@ -356,6 +376,8 @@ export const REFERENCE_WARNING_CODES = [
   'reference.featureBelowTool',
   // v0.6 IM7: "lay flat" found no flat face; the body is left as in the file
   'reference.noFlatFace',
+  // DF1616: the same mesh lies at the same place twice
+  'reference.duplicate',
 ] as const
 
 export const ReferenceWarningSchema = z.object({
@@ -394,6 +416,39 @@ export function exceedsStock(
     referenceId,
     params: { x: o.x, y: o.y, z: o.z },
   }
+}
+
+/** A reference on its part, for `duplicateReference`. */
+export interface PlacedReference {
+  readonly id: string
+  readonly name: string
+  readonly sha256: string
+  readonly placed: Box
+}
+
+/** `reference.duplicate` (DF1616): `ref` lies on another one of the same mesh, so one is hidden. */
+export function duplicateReference(
+  ref: PlacedReference,
+  others: readonly PlacedReference[],
+): ReferenceWarning | undefined {
+  const same = (a: Xyz, b: Xyz) =>
+    (['x', 'y', 'z'] as const).every((k) => Math.abs(a[k] - b[k]) <= EPS)
+  const twin = others.find(
+    (o) =>
+      o.id !== ref.id &&
+      o.sha256 === ref.sha256 &&
+      same(o.placed.min, ref.placed.min) &&
+      same(o.placed.max, ref.placed.max),
+  )
+  return twin === undefined
+    ? undefined
+    : {
+        code: 'reference.duplicate',
+        severity: 'warning',
+        message: `The same model lies at the same place already (${twin.name}); remove one or move it`,
+        referenceId: ref.id,
+        params: { other: twin.id },
+      }
 }
 
 // ── facing depth from the reference (DF4) ─────────────────────────────────────────────────

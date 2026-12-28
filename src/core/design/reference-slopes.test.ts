@@ -37,13 +37,15 @@ async function again(
   const s = await compareSetup(o.stock)
   await o.before?.(s)
   const referenceId = await importAt(s, path, min)
-  const found = expectOk(
-    await s.d.queryAsync(
-      'design.reference.find',
-      { partId: s.partId, referenceId, kind: 'operations' },
-      { kind: 'ui', id: 'w' },
-    ),
-  ).value as Recognition
+  const find = async () =>
+    expectOk(
+      await s.d.queryAsync(
+        'design.reference.find',
+        { partId: s.partId, referenceId, kind: 'operations' },
+        { kind: 'ui', id: 'w' },
+      ),
+    ).value as Recognition
+  const found = await find()
   const rows = found.operations
   const stats = async () => {
     expectOk(
@@ -51,6 +53,8 @@ async function again(
         s.d.dispatch(command, args, { kind: 'ui', id: 'w' }).then((r) => r.map((x) => x.value)),
       ),
     )
+    // DF1612: a second look finds every one of them on the part
+    expect((await find()).operations.map((x) => x.existing?.status)).toEqual(rows.map(() => 'same'))
     return (await compare(s, { threshold: 0.03 })).stats
   }
   return { s, found, slopes: rows.filter((x) => x.role === 'slope'), stats }

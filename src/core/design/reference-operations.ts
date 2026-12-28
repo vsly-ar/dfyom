@@ -15,6 +15,7 @@
  * The finders run through `RecognitionIO`, so this file has no worker or document access.
  * Doc: docs/modes/import.md#recognition-from-a-model-to-operations
  */
+import type { ExistingOperation } from './reference-existing'
 import { Err, Ok, type AsyncAppResult } from '../../shared/result'
 import { closestOnChains, elementPointAt } from '../geometry/2d/measure'
 import {
@@ -40,6 +41,7 @@ import {
   type Overcuts,
   type SuggestedCut,
 } from './reference-overcut'
+import { grooveSlab, type Groove } from './reference-grooves'
 import type { FittedLoop } from './reference-section'
 import {
   mirroredRegion,
@@ -112,6 +114,21 @@ export interface HoleGroupIn {
     /** `belowFace`: the mouth is below the face, the depths are from the surface there. */
     readonly note?: 'belowFace' | undefined
   }
+}
+
+/** DF1616: ", counterbore Ø 10 × 3 mm", ", countersink Ø 10, 90°", or nothing for a plain hole. */
+function mouthText({ mouth, top = 0 }: HoleGroupIn['size']): string {
+  if (mouth === undefined) return ''
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  const size =
+    mouth.type === 'countersink'
+      ? mouth.angle === undefined
+        ? ''
+        : `, ${r2(mouth.angle)}°`
+      : mouth.depth === undefined
+        ? ''
+        : ` × ${r2(mouth.depth - top)} mm`
+  return `, ${mouth.type} Ø ${r2(mouth.diameter)}${size}`
 }
 
 export interface RecognitionInput {
@@ -194,15 +211,30 @@ export interface RecognisedOperation {
    */
   readonly overcut?: { readonly volume: number; readonly bounds: Bounds }
   readonly note?: string
+  /**
+   * What `existingOperations` compares, never in an answer: the cutter's outline where it is not
+   * `shape` (a slope, an open step), and the holes of a hole row.
+   */
+  readonly cut?: { readonly bounds: Bounds; readonly area: number }
+  readonly holes?: { readonly at: readonly P2[]; readonly size: HoleGroupIn['size'] }
+  /** DF1612: what the part has of it already. */
+  readonly existing?: ExistingOperation
 }
 
-export type FindingKind = 'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised'
+export type FindingKind =
+  'nonVerticalWall' | 'curvedWall' | 'groove' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised'
 
 export interface Finding {
   readonly kind: FindingKind
   readonly face: string
   readonly depth?: number
+  /** Where it ends, below the same face (mm). */
+  readonly to?: number
   readonly bounds: Bounds
+  /** Of a round groove or a round-over, about (mm). */
+  readonly radius?: number
+  /** Of a wall, from upright; between the walls of a V groove (degrees). */
+  readonly angle?: number
   /** mm³: what the suggestions leave there. */
   readonly volume?: number
   readonly note: string
@@ -703,7 +735,8 @@ export async function recogniseOperations(
         ? {}
         : { clones: { rows: g.suggest.clones.rows.map((x) => ({ ...x })) } }),
     },
-    note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
+    holes: { at: g.holes, size: g.size },
+    note: `${g.holes.length} × Ø ${r3(g.size.diameter)}${mouthText(g.size)}${g.tooWide === true ? '; no tool in the library bores this' : ''}`,
   })
   const addHoles = (g: HoleGroupIn, on: string | undefined) => {
     rowCuts.push({ row: operations.length, slabs: holeSlabs(g, T) })
@@ -882,6 +915,7 @@ export async function recogniseOperations(
       depth: p.depth,
       ...(p.onRow === undefined ? {} : { onRow: p.onRow }),
       shape: shapeOf(shape),
+      ...(loop === undefined ? { cut: cutterOf(side, shape) } : {}),
       suggest: {
         command: 'design.pocket.add',
         args: { shape: named, anchor, ...p.args },
@@ -889,6 +923,14 @@ export async function recogniseOperations(
       },
       ...(p.note === undefined ? {} : { note: p.note }),
     })
+  }
+  /** The outline a cutter follows, in its own face frame (an open void's runs past the body). */
+  const cutterOf = (side: 'face' | 'opposite', region: Region) => {
+    const bounds = toBounds(boundsOfRegion(region))
+    return {
+      bounds: side === 'face' ? bounds : mirrored(bounds, input.toOpposite),
+      area: regionArea(region),
+    }
   }
   /** A pocket to `floor` below its face: from the floor it starts on when a row makes one. */
   const pocketOn = (side: 'face' | 'opposite', node: VoidNode, floor: number, on?: string) => {
@@ -969,6 +1011,10 @@ export async function recogniseOperations(
         area: r3(regionArea(s.region)),
         ...slopeCorners(rg, seen, s),
       },
+      cut: {
+        bounds: toBounds(boundsOfRegion(cutter.shape)),
+        area: regionArea(cutter.shape),
+      },
       suggest: {
         command: 'design.pocket.add',
         args: {
@@ -1012,9 +1058,11 @@ export async function recogniseOperations(
     }
     return walls.find((w) => rg.same(w.region, loopRegion(l)))?.row
   }
+  // grooves without a floor (DF1614); the walls beside them are read with them filled
+  for (const g of filled.grooves) findings.push(grooveFinding(input, g))
+  const wallFindings = new Map<Finding, number>()
   const checked = await checkWalls(input, io, bands, opOf, tolB)
   if (checked.isErr()) return Err(checked.unwrapErr())
-  const wallFindings = new Map<Finding, number>()
   const chamfers: { band: number; size: number; length: number }[] = []
   for (const w of checked.unwrap()) {
     if (w.kind === 'chamfer') {
@@ -1051,7 +1099,7 @@ export async function recogniseOperations(
   type Left = { region: Region; a: number; b: number; volume: number; seen: boolean }
   const left: Left[] = []
   let removed = filled.volume
-  let unaccounted = 0
+  let unaccounted = filled.grooves.reduce((t, g) => t + grooveSlab(g, Infinity).volume, 0)
   const silhouetteArea = regionArea(silhouette)
   for (const [i, band] of bands.entries()) {
     const h = band.b - band.a
@@ -1087,6 +1135,7 @@ export async function recogniseOperations(
       kind: l.seen ? 'unrecognised' : 'undercut',
       face: input.face,
       depth: r3(l.a),
+      to: r3(l.b),
       bounds: rb(toBounds(boundsOfRegion(l.region))),
       volume: Math.round(l.volume),
       note: l.seen
@@ -1128,15 +1177,22 @@ export async function recogniseOperations(
       explained += v
       size += Math.abs(v)
     }
-    const byVolume = Math.abs(m.area * h - (b.volume - a.volume) - explained)
+    // a groove is known by its section at three depths, the mesh by its facets: 5 % of it is no
+    // finding, and where it closes at the middle that area says little, so the mean stands for it
+    const grooved = filled.grooves.reduce(
+      (t, g) => t + grooveSlab(g, band.b).volume - grooveSlab(g, band.a).volume,
+      0,
+    )
+    const plain = grooved > 0 ? (b.volume - a.volume) / h : m.area
+    const byVolume = Math.abs(plain * h - (b.volume - a.volume) - explained)
     const byArea = samples(band).reduce(
       (t, z, k) =>
-        t + (Math.abs(m.area - slab[per * i + 3 + k]!.area - known(z)) * h) / SLOPE_SAMPLES,
+        t + (Math.abs(plain - slab[per * i + 3 + k]!.area - known(z)) * h) / SLOPE_SAMPLES,
       0,
     )
     const over = Math.max(byVolume, byArea)
     removed += explained
-    if (over < Math.max(LEFT_MIN_MM3, 0.1 * size)) continue
+    if (over < Math.max(LEFT_MIN_MM3, 0.1 * size, 0.05 * grooved)) continue
     removed += over
     unaccounted += over
     // the walls have said what and where: the volume goes to the first of them
@@ -1151,6 +1207,7 @@ export async function recogniseOperations(
       kind: 'unrecognised',
       face: input.face,
       depth: r3(band.a),
+      to: r3(band.b),
       bounds: rb(toBounds(place.unwrap() ?? boundsOfRegion(silhouette))),
       volume: Math.round(over),
       note: `The body changes between ${r3(band.a)} and ${r3(band.b)} mm without a flat floor (a slope, a cone or a small feature): ${Math.round(over)} mm³ that no suggestion accounts for`,
@@ -1161,7 +1218,7 @@ export async function recogniseOperations(
   return rg.done(
     {
       operations,
-      findings,
+      findings: joinedUndercuts(findings, input),
       coverage: {
         removedVolume: Math.round(removed),
         recognisedVolume: Math.round(Math.max(0, removed - unaccounted)),
@@ -1170,6 +1227,78 @@ export async function recogniseOperations(
     },
     where,
   )
+}
+
+/**
+ * One undercut for a hollow (DF1614): the floor or ceiling no face sees and the voids beside its
+ * opening were one finding each, so a T-slot gave three.
+ */
+function joinedUndercuts(
+  findings: readonly Finding[],
+  input: Pick<RecognitionInput, 'face' | 'thickness'>,
+): Finding[] {
+  const hollow = (f: Finding) => f.kind === 'undercut' && f.volume !== undefined
+  const taken = new Set<Finding>()
+  const out = findings.map((flat): Finding => {
+    if (flat.kind !== 'undercut' || flat.volume !== undefined) return flat
+    const level = flat.face === input.face ? flat.depth! : input.thickness - flat.depth!
+    const [[u0, v0], [u1, v1]] = flat.bounds
+    const parts = findings.filter(
+      (f) =>
+        hollow(f) &&
+        !taken.has(f) &&
+        level > f.depth! - 0.05 &&
+        level < f.to! + 0.05 &&
+        f.bounds[0][0] > u0 - 0.1 &&
+        f.bounds[0][1] > v0 - 0.1 &&
+        f.bounds[1][0] < u1 + 0.1 &&
+        f.bounds[1][1] < v1 + 0.1,
+    )
+    if (parts.length === 0) return flat
+    for (const p of parts) taken.add(p)
+    const [a, b] = [minOf(parts.map((p) => p.depth!)), maxOf(parts.map((p) => p.to!))]
+    const volume = parts.reduce((t, p) => t + p.volume!, 0)
+    return {
+      kind: 'undercut',
+      face: input.face,
+      depth: a,
+      to: b,
+      bounds: flat.bounds,
+      volume,
+      note: `A hollow under an edge from ${a} to ${b} mm (${volume} mm³), seen from neither face: a T-slot or dovetail cutter, or a setup from the side`,
+    }
+  })
+  return out.filter((f) => !taken.has(f))
+}
+
+/** A groove as a finding, with the way to cut it by hand. */
+function grooveFinding(
+  input: Pick<RecognitionInput, 'face' | 'opposite' | 'thickness' | 'toOpposite'>,
+  g: Groove,
+): Finding {
+  const own = g.side === 'face'
+  const [from, to] = own ? [g.from, g.to] : [input.thickness - g.to, input.thickness - g.from]
+  const bounds = toBounds(boundsOfRegion(g.mouth))
+  const r1 = (v: number) => Math.round(10 * v) / 10
+  const size = `${r1(g.width)} × ${r1(g.length)} mm, ${r1(from)} to ${r1(to)} mm deep`
+  const line = 'a Line along its middle with'
+  const how =
+    g.radius !== undefined
+      ? `a round groove of R ≈ ${r1(g.radius)} mm, ${size}: ${line} a ball end mill of that radius or less`
+      : g.angle !== undefined
+        ? `a V groove of ${r1(g.angle)}°, ${size}: ${line} a V-bit of that angle`
+        : `a groove whose walls lean in, ${size}, no flat floor: ${line} a cutter of its shape`
+  return {
+    kind: 'groove',
+    face: own ? input.face : input.opposite,
+    depth: r3(from),
+    to: r3(to),
+    bounds: rb(own ? bounds : mirrored(bounds, input.toOpposite)),
+    volume: Math.round(grooveSlab(g, Infinity).volume),
+    ...(g.radius === undefined ? {} : { radius: r3(g.radius) }),
+    ...(g.angle === undefined ? {} : { angle: r3(g.angle) }),
+    note: how,
+  }
 }
 
 /** Where a band's sections near its ends and at its quarters differ from its middle. */
@@ -1355,6 +1484,7 @@ async function checkWalls(
                 kind: 'notch',
                 face: input.face,
                 depth: r3(edge),
+                to: r3(edge + (end === 'top' ? n.depth : -n.depth)),
                 bounds: rb(n.bounds),
                 note: `${what}, ${end} edge at ${r3(edge)} mm: a notch ${r3(u1 - u0)} × ${r3(v1 - v0)} mm round (${r3((u0 + u1) / 2)}, ${r3((v0 + v1) / 2)}), ${r3(n.width)} mm into the wall, ${r3(n.depth)} mm deep; not 2.5D (a swept tool shape, e.g. a tapered ball end mill): add it as a Line along its centre line with that tool (a drawing's centre-line layer gives the path)`,
               },
@@ -1373,9 +1503,16 @@ async function checkWalls(
             kind: 'finding',
             band: index,
             finding: {
-              kind: 'nonVerticalWall',
+              // a straight wall has gone as far at the middle as it will again
+              kind:
+                Math.max(Math.abs(t), Math.abs(u)) > 1.25 * Math.min(Math.abs(t), Math.abs(u)) &&
+                Math.abs(Math.abs(t) - Math.abs(u)) > 2 * tolB
+                  ? 'curvedWall'
+                  : 'nonVerticalWall',
               face: input.face,
               depth: r3(band.a),
+              to: r3(band.b),
+              angle: r3(angle),
               bounds: b,
               note: `${what}, ${SIDES[k]}: sloped ${r3(angle)}° over the ${r3(h)} mm from ${r3(band.a)} to ${r3(band.b)} mm (${r3(run)} mm), not 2.5D`,
             },
@@ -1443,6 +1580,7 @@ async function checkWalls(
               kind: 'roundOver',
               face: input.face,
               depth: r3(edge),
+              radius: r3(radius),
               bounds: b,
               note: `${what}, ${end} edge at ${r3(edge)} mm: rounded, R ≈ ${r3(radius)} mm (a round-over bit or 3D passes)`,
             },
@@ -1455,6 +1593,7 @@ async function checkWalls(
               kind: 'nonVerticalWall',
               face: input.face,
               depth: r3(edge),
+              angle: r3(angle),
               bounds: b,
               note: `${what}, ${end} edge at ${r3(edge)} mm: ${r3(width)} mm inset over ${r3(height)} mm (${r3(angle)}°)`,
             },

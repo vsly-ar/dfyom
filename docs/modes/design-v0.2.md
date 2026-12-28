@@ -188,11 +188,19 @@ DesignTool = { kind: 'generalized', type, diameter, cornerRadius? }
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Facing                                         | `flatEndMill`.                                                                                                                                                                                                                  |
 | Pocket                                         | `flatEndMill` or `bullNoseEndMill`; DC ≤ narrowest size; radius ≤ `cornerRadius` (rectangle); `floorRadius` > 0 needs a bull nose with RE = `floorRadius`.                                                                      |
-| Drilling                                       | `drill` with DC = `diameter` (not for `flat`); or `flatEndMill` with `diameter`/2 < DC < `diameter` for `flat` / `through` (helical boring).                                                                                    |
+| Drilling                                       | `drill` with DC = `diameter` (not for `flat`); or `flatEndMill` with `diameter`/2 < DC < `diameter` for `flat` / `through` ([helical boring](#the-end-mill-that-bores-a-hole-df1613)).                                          |
 | Profile                                        | `flatEndMill` with DC ≤ `slotWidth`; `inside`: radius ≤ `cornerRadius`.                                                                                                                                                         |
 | Chamfer (v0.4)                                 | `chamferMill`, rule in [design-v0.4.md § Chamfer operation](design-v0.4.md#chamfer-operation-v04-circular-edges) (angle, tip, diameter or cutting edge). A chamfer mill fits none of the rows above.                            |
 | All, specific tools only                       | Reach: `stickout` (else `fluteLength`) ≥ the depth from the stock's outer face of the direction (profile: the stock extent along `n` + the plan's default breakthrough). A generalized tool has no length, so it always passes. |
 | Pocket, profile, drilling, specific tools only | Flutes ([DF89](#flute-rule-hardening-df89)): that depth ≤ `fluteLength` − 0.5 mm, unless `shankDiameter` < DC − 0.01 mm (a reduced shank or neck clears the wall; then reach alone limits it). An unknown shank does not clear. |
+
+### The end mill that bores a hole (DF1613)
+
+One rule, `boresHole` in [`tool-fit.ts`](../../src/core/geometry/tool-fit.ts), judges the tool in Design, the library check `dfm.holeNoTool` and the plan checks: a **flat end mill over half the hole's Ø and under all of it**. A 6 mm hole takes over 3 and under 6 mm.
+
+- **Exactly half is refused.** The edge only just meets the hole's axis, so the core has no width on paper, but a mill is ground a little under its size and bends: a needle stays and can jam. [Quick cuts](run-quick-cuts.md) warn of the core of a hole wider than twice the tool instead.
+- **A library with no such tool is said once**, with the range: "The library has no drill of Ø 6 mm and no flat end mill over Ø 3 mm and under Ø 6 mm." Until DF1613 a 3 mm mill in the library silenced it. In the tool list each mill says the range it is outside of.
+- Plan names a tool of a fitting size that fails another check (flutes too short) before one of another size.
 
 ### Auto choice
 

@@ -6,7 +6,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const recreateMessages = {
   /** The done state's status line: how many operations were added (and Compare is on). */
-  added: (n: number) => `${plural(n, 'operation', 'operations')} added`,
+  added: (n: number, replaced = 0) =>
+    replaced === 0
+      ? `${plural(n, 'operation', 'operations')} added`
+      : replaced === n
+        ? `${plural(n, 'operation', 'operations')} replaced`
+        : `${n - replaced} added, ${replaced} replaced`,
   /** The heading over the design findings of the added operations. */
   findings: 'Findings',
   /** (i) under the heading: where the findings come from and what to do. */

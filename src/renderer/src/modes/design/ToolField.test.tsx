@@ -10,12 +10,13 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
+import { len } from '../../../../core/library/library.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import type { ToolChangeView } from '../../state/pending'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { autoChangeReason, operationPending } from './ToolField'
+import { autoChangeReason, operationPending, unfitWhy } from './ToolField'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -449,5 +450,17 @@ describe('tool field helpers', () => {
     expect(pending({ field: 'name' })).toBe(false)
     // a shape key: only the operations using the shape (none before v0.3 K3), never all
     expect(pending({ shapeId: 'shape1', field: 'added' })).toBe(false)
+  })
+})
+
+describe('unfitWhy (DF1613)', () => {
+  it('a hole names the range that bores it to a mill, its drill to a drill', () => {
+    const hole = { id: 'drill1', kind: 'drilling', diameter: len('6') } as unknown as OperationDTO
+    expect(unfitWhy('diameter', hole, 'mm', { type: 'flatEndMill' })).toBe(
+      'boring takes over Ø 3 mm, under Ø 6 mm',
+    )
+    expect(unfitWhy('diameter', hole, 'mm', { type: 'drill' })).toBe(
+      'the hole takes a Ø 6 mm drill',
+    )
   })
 })

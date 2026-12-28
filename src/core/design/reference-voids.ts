@@ -52,7 +52,7 @@ export class Regions {
   error: AppError | undefined
   readonly sliver: number
   constructor(
-    private readonly port: Region2dPort,
+    readonly port: Region2dPort,
     tolerance: number,
   ) {
     this.sliver = sliverOf(tolerance)
@@ -213,7 +213,7 @@ export async function readBands(
  * The body seen along the axis with every through opening filled: what the outline profile cuts
  * free. The largest section as it is when it holds the others (the usual part), else their union.
  */
-export function silhouetteOf(rg: Regions, bands: readonly Band[]): Region {
+export function silhouetteOf(rg: Regions, bands: readonly Pick<Band, 'material'>[]): Region {
   const sections = bands
     .map((b) => filled(b.material))
     .sort((x, y) => regionArea(y) - regionArea(x))

@@ -1109,6 +1109,8 @@ export const DFM_WARNING_CODES = [
   // cutsOtherPart): docs/plans/proposal-stock-and-part.md#implementation-pf5
   'dfm.partsOverlap',
   'dfm.cutsOtherPart',
+  // `operation` = 'stock': docs/modes/reference-model.md#match-with-the-model
+  'dfm.modelDiffers',
 ] as const
 export type DfmWarningCode = (typeof DFM_WARNING_CODES)[number]
 

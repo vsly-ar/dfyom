@@ -188,6 +188,11 @@ export const OVERCUT_REREAD_MS = 1000
 export const overcutPending = (warnings: readonly PlanWarning[]): boolean =>
   warnings.some((w) => w.code === 'plan.overcut' && w.rule === 'pending')
 
+/** Whether a comparison (with the design, with the model) is still to come: read again then. */
+export const comparePending = (warnings: readonly PlanWarning[]): boolean =>
+  overcutPending(warnings) ||
+  warnings.some((w) => w.code === 'plan.modelDiffers' && w.rule === 'pending')
+
 /** The plan queries of one revision. */
 export interface PlanData {
   readonly planId: string
@@ -1140,8 +1145,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     ])
     if (!wanted()) return undefined
     const found = value<{ warnings: PlanWarning[] }>(warnings)?.warnings ?? []
-    // the comparison with the design goes on: read again until it is said
-    if (overcutPending(found))
+    // a comparison goes on: read again until it is said
+    if (comparePending(found))
       setTimeout(() => {
         if (wanted()) store.getState().reread()
       }, OVERCUT_REREAD_MS)

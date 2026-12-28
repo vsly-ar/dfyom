@@ -18,6 +18,8 @@ import type { Services } from '../commands/context'
 import { designSetup, testStock, type DesignSetup } from './design.fixture'
 import type { EvaluationService } from './evaluation'
 import { partGeometryInput } from './load'
+import { createModelMatchService, type ModelMatchService } from './model-match'
+import { referenceCompare } from '../workers/tasks'
 import { binaryStl, enclosureFullStl, soupOf } from './stl.testing'
 
 export const region2d = nodeRegion2d()
@@ -37,8 +39,14 @@ const hex = async (bytes: Uint8Array) =>
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
 
+/** The app's match with the model over a test's workers (`Services.modelMatch`). */
+export const modelMatchOf = (workers: WorkerPort): ModelMatchService =>
+  createModelMatchService((input, signal) =>
+    workers.run(referenceCompare, input, { signal, progress: () => undefined }),
+  )
+
 /** The part's evaluation, computed in-process on demand (no debounce, no scheduler). */
-function evaluationsOf(kernel: SolidKernel, get: () => DesignSetup): EvaluationService {
+export function evaluationsOf(kernel: SolidKernel, get: () => DesignSetup): EvaluationService {
   // the last one kept per input, as the scheduler keeps it (a compare after no edit reuses it)
   let last: { hash: string; state: ReturnType<EvaluationService['state']> } | undefined
   const state = (doc: DesignSetup['d']['doc'], partId: string) => {
@@ -98,6 +106,7 @@ export async function compareSetup(
       workers: w,
       region2d,
       evaluations,
+      modelMatch: modelMatchOf(w),
       ...services,
     },
   })

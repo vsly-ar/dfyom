@@ -40,6 +40,7 @@ import { FlatnessField, type FlatnessChoice } from '../../library/FlatnessField'
 import { ShapeField } from '../../library/ShapeField'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
+import { importMessages } from '../../messages/import'
 import { libraryMessages } from '../../messages/library'
 import { useLibraryVersion, useSettings, useShell } from '../../shell/ShellContext'
 import {
@@ -149,6 +150,7 @@ export function StockSetup({
   onCreated,
   edit,
   onUpdated,
+  onImport,
   dialog,
 }: {
   units: UnitSystem
@@ -162,6 +164,8 @@ export function StockSetup({
   edit?: StockEdit
   /** The stock was updated (or nothing changed): close the dialog. */
   onUpdated?: () => void
+  /** DF1616: a project without a part can start from a file too (it makes the part). */
+  onImport?: () => void
   dialog: StockDialogProps
 }): React.JSX.Element {
   const call = useCommand()
@@ -563,6 +567,11 @@ export function StockSetup({
   // the dialog's outcome in its footer: Cancel, then the primary Create part at the end edge
   const footer = (
     <>
+      {onImport === undefined ? null : (
+        <Button className={styles['footerStart']} icon={<Icon name="import" />} onClick={onImport}>
+          {importMessages.importShort}
+        </Button>
+      )}
       <DialogClose>
         <Button>{designMessages.setup.cancel}</Button>
       </DialogClose>

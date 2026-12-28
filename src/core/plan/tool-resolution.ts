@@ -112,7 +112,12 @@ export function designToolFindings(
         ? failedCheck(plan, op, undefined, port)
         : failedCheck(plan, op, d.specific.tool, port)
       if (failed === undefined) continue
-      const check = { check: failed.rule, checkField: failed.field ?? 'tool', designTool: d.label }
+      const check = {
+        check: failed.rule,
+        checkField: failed.field ?? 'tool',
+        designTool: d.label,
+        ...boreOf(failed),
+      }
       if (d.locked && assigned) {
         const a = alternatives()
         out.push({
@@ -149,6 +154,15 @@ export function designToolFindings(
   }
   return out
 }
+
+/** Checks of a tool's Ø against its hole. */
+const HOLE_SIZE_CHECKS = new Set(['helixDiameter', 'drillDiameter'])
+
+/** The hole a mill does not bore: its text names the range of diameters that does (DF1613). */
+const boreOf = (failed: PlanWarning): object =>
+  failed.rule === 'helixDiameter'
+    ? { hole: failed.params?.['hole'], bottom: failed.params?.['bottom'] }
+    : {}
 
 /** Checks a longer tool cures: flutes or a reach shorter than the depth (DF541). */
 const LENGTH_CHECKS = new Set(['fluteLength', 'reach'])
@@ -196,7 +210,11 @@ function noFittingTool(
   }
   // the smallest of the right type; a drill or chamfer mill smaller than every end mill says less
   const right = judged.filter((j) => j.failed.rule !== 'toolType')
-  const smallest = right[0] ?? judged[0]
+  // DF1613: a tool of a size that makes the hole says more than one of another size, a mill's
+  // range more than another drill
+  const sized = right.find((j) => !HOLE_SIZE_CHECKS.has(j.failed.rule ?? ''))
+  const mill = right.find((j) => j.failed.rule === 'helixDiameter')
+  const smallest = sized ?? mill ?? right[0] ?? judged[0]
   if (smallest === undefined) return undefined
   // DF541: a depth no small tool reaches names the tool short by the least
   let pick = smallest

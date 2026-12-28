@@ -11,6 +11,7 @@ import { useShowInPlan, withShow } from '../design-plan-link'
 import {
   designWarningCount,
   designWarningViews,
+  useDesignDismissal,
   useSuggestedFixes,
   warningLabels,
 } from './design-warnings'
@@ -22,6 +23,7 @@ import {
   useDesignPart,
   useDesignSelection,
   useDesignWarnings,
+  useModelMatch,
 } from './useDesign'
 
 function useLate(on: boolean): boolean {
@@ -41,6 +43,8 @@ export function DesignStatus(): React.JSX.Element | null {
   const part = useDesignPart()
   const evaluation = useDesignEvaluation(part)
   const warnings = useDesignWarnings(part)
+  useModelMatch(part, warnings)
+  const dismissal = useDesignDismissal(part, warnings.dismissed)
   const [, select] = useDesignSelection()
   const apply = useSuggestedFixes(part)
   const [open, setOpen] = useState(false)
@@ -103,6 +107,7 @@ export function DesignStatus(): React.JSX.Element | null {
                 },
                 link: (v, w) => withShow(v, 'plan', inPlan(w.operation)),
               })}
+              dismissal={dismissal}
               empty={dfmMessages.none}
               {...(warnings.evaluation === 'pending' ? { note: dfmMessages.checksPending } : {})}
             />

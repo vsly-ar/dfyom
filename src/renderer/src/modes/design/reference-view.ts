@@ -4,6 +4,7 @@
 // Doc: docs/modes/reference-model.md#display, #placement-math-task-r2
 import { stockGeometry } from '../../../../core/library/stock'
 import {
+  duplicateReference,
   exceedsStock,
   fitAreaOf,
   fitAreaPosition,
@@ -20,6 +21,7 @@ import {
   type FitZ,
   type FrameLike,
   type Placement,
+  type PlacedReference,
   type ReferenceWarning,
   type StockSize,
   type UnitGuess,
@@ -104,12 +106,23 @@ export function importFrame(
   return { min: [lo('x'), lo('y'), lo('z')], max: [hi('x'), hi('y'), hi('z')] }
 }
 
-/** `reference.exceedsStock` now (as the list query reports it), if any. */
-export function liveWarnings(ref: ReferenceDTO, stock: StockSize | undefined): ReferenceWarning[] {
-  const box = referenceBox(ref)
-  if (box === undefined || stock === undefined) return []
-  const w = exceedsStock(ref.id, box, stock)
-  return w === undefined ? [] : [w]
+/** What the list query reports now: `reference.exceedsStock`, `reference.duplicate` (DF1616). */
+export function liveWarnings(
+  ref: ReferenceDTO,
+  stock: StockSize | undefined,
+  /** The part's references. */
+  all: readonly ReferenceDTO[] = [],
+): ReferenceWarning[] {
+  const placed = (r: ReferenceDTO): PlacedReference[] => {
+    const box = referenceBox(r)
+    return box === undefined
+      ? []
+      : [{ id: r.id, name: r.name, sha256: r.asset.sha256, placed: box }]
+  }
+  const [own] = placed(ref)
+  if (own === undefined) return []
+  const over = stock === undefined ? undefined : exceedsStock(ref.id, own.placed, stock)
+  return [over, duplicateReference(own, all.flatMap(placed))].filter((w) => w !== undefined)
 }
 
 /** What the import's unit guess says for this stock (shown beside the source unit). */

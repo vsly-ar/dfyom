@@ -90,6 +90,7 @@ export function PartSetupDialogs({
   const key = replica.status === 'open' ? replica.key : null
   const dialog = useUi((st) => st.designDialog)
   const setDialog = useUi((st) => st.setDesignDialog)
+  const requestImport = useUi((st) => st.requestImport)
   const offeredFor = useUi((st) => st.stockOfferedFor)
   const markOffered = useUi((st) => st.markStockOffered)
   // DF593: an import on its way (the reference-first start) makes the part itself
@@ -177,6 +178,7 @@ export function PartSetupDialogs({
               setDesignPart(partId)
               close()
             }}
+            onImport={() => requestImport({})}
             dialog={{
               title: m.stock,
               description: s.setupDescription,

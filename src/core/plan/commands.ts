@@ -185,6 +185,7 @@ import {
   linksSummaryDTO,
   setupRetraction,
 } from './setup-links'
+import { planModelFindings } from '../design/model-match'
 import { currentOvercutFindings } from './overcut'
 import { misplacedCopyFindings } from './misplaced-copies'
 import {
@@ -207,6 +208,7 @@ import {
   partOperations,
   partsToPlan,
   planFollowsPart,
+  planPartIds,
 } from './plan-parts'
 import { regionFindings } from './region-uncut'
 import type { PathOf } from './cleared-elsewhere'
@@ -251,7 +253,7 @@ import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { snapLoad } from '../feeds-speeds/levels'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
-import { splitDismissed } from './finding-key'
+import { dismissedModel, splitDismissed } from './finding-key'
 import { cutIds, cutLocked, cutTest, firstCut } from './cut'
 import {
   clearCutPasses,
@@ -561,7 +563,14 @@ const planCreate = defineCommand({
       where,
     )
     if (plan.isErr()) return plan
-    draft.plans[plan.unwrap().id] = plan.unwrap()
+    // docs/modes/reference-model.md#dismissing-a-wanted-difference
+    const wanted = new Set(
+      Object.values(draft.plans)
+        .filter((p) => planPartIds(p).some((id) => parts.unwrap().includes(id)))
+        .flatMap((p) => dismissedModel(p.dismissed)),
+    )
+    draft.plans[plan.unwrap().id] =
+      wanted.size === 0 ? plan.unwrap() : { ...plan.unwrap(), dismissed: [...wanted] }
     return Ok({ planId: plan.unwrap().id, setupIds: plan.unwrap().setups.map((x) => x.id) })
   },
 })
@@ -4056,6 +4065,8 @@ export const warningList = defineQuery({
         // DF1187: a mark that no longer fits its pass
         ...cutPassFindings(doc.plans[args.planId]!),
       )
+    // docs/modes/reference-model.md#match-with-the-model
+    findings.push(...planModelFindings(stored, dto.unwrap(), ctx.services))
     // DF984: a better machining order is offered, where the plan can still take it
     if (
       loaded.isOk() &&

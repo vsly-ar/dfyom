@@ -118,6 +118,8 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         { gesture },
       )
       if (!made.ok) return setFailed({ path: chosen, error: made.error })
+      // the Stock dialog it may have been asked from: the model dialog takes over (DF1616)
+      setDialog(null)
       setDesignPart((made.value as { partId: string }).partId)
       setPath({ path: chosen, at: request.at, fresh: true, gesture })
     })()

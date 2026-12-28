@@ -7,6 +7,7 @@
 // to send.
 // Doc: docs/modes/import.md#recognition-from-a-model-to-operations
 import { Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
+import type { ExistingOperation } from './reference-existing'
 import type { RecognisedOperation } from './reference-operations'
 
 /** What earlier calls of the same recreation gave. */
@@ -100,9 +101,22 @@ async function sendRows(
   const opIds: (string | undefined)[] = []
   const planeIds = new Map<string, string>()
   let added = 0
+  // DF1612: a row the part has already is its operation, for the rows that build on it
+  for (const [i, row] of rows.entries()) opIds[i] = row.existing?.operationId
   for (const [i, row] of rows.entries()) {
     if (!chosen.has(i)) continue
     onRow(i)
+    const old = row.existing
+    for (const gone of old?.remove ?? []) {
+      const r = await send(
+        gone.kind === 'feature' ? 'design.feature.remove' : 'design.operation.remove',
+        {
+          partId,
+          ...(gone.kind === 'feature' ? { featureId: gone.id } : { operationId: gone.id }),
+        },
+      )
+      if (r.isErr()) return r
+    }
     let shapeId: string | undefined
     let center: readonly number[] | undefined
     if (row.suggest.from !== undefined) {
@@ -127,9 +141,17 @@ async function sendRows(
         planeIds.set(key, planeId)
       }
     }
+    const args = fillSuggestion(row.suggest.args, { shapeId, center, planeId, opIds }) as object
+    if (old?.replace === 'update') {
+      const changed = await updateOperation(row, old, args, partId, send)
+      if (changed.isErr()) return changed
+      added++
+      continue
+    }
     const r = await send(row.suggest.command, {
       partId,
-      ...(fillSuggestion(row.suggest.args, { shapeId, center, planeId, opIds }) as object),
+      ...(old?.replace === 'remake' ? { name: old.name } : {}),
+      ...args,
     })
     if (r.isErr()) return r
     const made = r.unwrap() as Made
@@ -152,4 +174,39 @@ async function sendRows(
     added++
   }
   return Ok(added)
+}
+
+/**
+ * DF1612: a changed row on the operation it stands for: its id, name, tool and settings stay, what
+ * the model says changes. The shape it had goes when nothing else uses it (a refusal keeps it).
+ */
+async function updateOperation(
+  row: RecognisedOperation,
+  old: ExistingOperation,
+  args: object,
+  partId: string,
+  send: SendCall,
+): AsyncAppResult<unknown> {
+  // a suggestion without `on` is on the row's face, the operation may be on a floor
+  const on = 'on' in args || old.on === row.face ? {} : { on: row.face }
+  const r = await send(row.suggest.command.replace(/\.add$/, '.update'), {
+    partId,
+    ...(old.featureId === undefined
+      ? { operationId: old.operationId }
+      : { featureId: old.featureId }),
+    ...(row.kind === 'chamfer' ? {} : on),
+    ...args,
+  })
+  if (r.isErr()) return r
+  if (old.clonesId !== undefined && row.suggest.clones !== undefined) {
+    const c = await send('design.clones.update', {
+      partId,
+      featureId: old.clonesId,
+      ...row.suggest.clones,
+    })
+    if (c.isErr()) return c
+  }
+  if (old.shapeId !== undefined && row.suggest.from !== undefined)
+    await send('design.shape.remove', { partId, shapeId: old.shapeId })
+  return r
 }

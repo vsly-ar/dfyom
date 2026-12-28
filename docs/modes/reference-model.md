@@ -16,7 +16,7 @@ Settled with the user when this doc was accepted (D17, D18, 2026-11-22: the refe
 
 ## Rule: reference only
 
-A reference model **never** changes the part, the toolpaths or any check. It is not an input to geometry evaluation, DFM, plans, toolpaths, export or run. Plans do not copy it into their design snapshot. Removing it changes nothing but the picture. This keeps design result-first ([principles.md](../principles.md)): the part is what the operations remove, not what a mesh suggests.
+A reference model **never** changes the part or the toolpaths. It is not an input to geometry evaluation, plans, toolpaths, export or run, and it blocks nothing. Plans do not copy it into their design snapshot. Removing it changes nothing but the picture and one warning: that the part is no longer the model it was made from ([Match with the model](#match-with-the-model), DF1610, DF1611). This keeps design result-first ([principles.md](../principles.md)): the part is what the operations remove, not what a mesh suggests.
 
 ## Scope (v0.2)
 
@@ -53,6 +53,8 @@ Reference {
 
 STL has no units. On import, the guess picks the unit whose placed bounding box fits the stock better: **mm** unless the mm reading's largest extent is under 1/10 of the stock's largest extent **and** the inch reading still fits within the stock. The result names the guess and why ("Read as inch: 2.0 × 1.5 × 0.5 in mm would be 20× smaller than the stock"). The user or agent can change `sourceUnit` at any time.
 
+A stock sized to the model says nothing about its unit, so the size alone is judged too (DF1615, `likelierUnit`): **small for mm** is a model under 10 mm, or under 30 mm with a side under 1 mm; **large for inch** one over 2.5 m. It is asked, never changed by itself: [import.md § Wrong unit or way up](import.md#wrong-unit-or-way-up-df1615).
+
 ## Commands and queries
 
 All are `document` commands (undoable, one gesture = one command; names per [commands.md § Naming](../architecture/commands.md#naming)). They have **no deferred work**, so they are instant reactions in [apply.md](../architecture/apply.md#instant-and-deferred-reactions) terms and never make the Apply button count up. MCP tools and CLI calls come from the command layer as usual ([llm-api.md § Names](../architecture/llm-api.md#names)).
@@ -68,7 +70,7 @@ All are `document` commands (undoable, one gesture = one command; names per [com
 - **One update command for every placement edit (task R2):** the 90° buttons and "Fit to stock" are `update` with `turn` or `fit` (titles "Rotate reference", "Fit reference to stock"), not separate `rotate90` / `fit` commands as first sketched: the same behaviour with two fewer agent tools, which keeps `tools/list` within its [budget](../architecture/llm-api.md#implementation-task-310). Order inside one call: the fields, then `turn`, then `fit` (so "scale ×3 and fit" is one step); `fit` together with `position` is refused (rule `fitWithPosition`), `fit.scaleTo` together with `scale` too (rule `fitWithScale`).
 - Field values are quantities as entered; `position` may use formulas on stock faces (`stock.top.z - 10`), never on operation results (a reference is placed on the stock). Scale must be > 0 (`model.invariant`, rule `positive`); tolerances are dropped.
 - Errors: a relative path (rule `absolutePath`), a path that is not a readable file (`unreadableFile`), or an unparsable file is `input.malformed` (the issue names the byte offset or line); a mesh over the limits ([§ Performance](#performance)) is refused with the same code, rule `tooLarge` and the limit in its params. Nothing is recorded then. Error handling per [error-handling](../conventions/error-handling/README.md).
-- Warnings (never errors; `{ code, severity, message, referenceId, params }`, values in mm): `reference.exceedsStock` (placed bounds outside the stock, with the overhang per axis, both sides added; every command and the list), `reference.unitGuessed` (after an import without `sourceUnit`, with the reason), `reference.openMesh` (the STL is not closed; display only, so `info`), `reference.manyTriangles` (over the warn limit; import only), `reference.featureBelowTool` (`info`, an update that changes the size puts a hole diameter below the library's smallest drill or end mill; [reference-tools.md § 4](reference-tools.md#5-scale-and-fit)), `reference.noFlatFace` (`info`, a STEP body imported with "lay flat" has no flat face, [import.md](import.md#bodies-parts-and-orientation)).
+- Warnings (never errors; `{ code, severity, message, referenceId, params }`, values in mm): `reference.exceedsStock` (placed bounds outside the stock, with the overhang per axis, both sides added; every command and the list), `reference.unitGuessed` (after an import without `sourceUnit`, with the reason), `reference.openMesh` (the STL is not closed; display only, so `info`), `reference.manyTriangles` (over the warn limit; import only), `reference.featureBelowTool` (`info`, an update that changes the size puts a hole diameter below the library's smallest drill or end mill; [reference-tools.md § 4](reference-tools.md#5-scale-and-fit)), `reference.noFlatFace` (`info`, a body imported with "lay flat" has no flat face, [import.md](import.md#bodies-parts-and-orientation)), `reference.duplicate` (DF1616: another reference of the part is the same mesh at the same place, so one is hidden; import, the list and the panel's "Imported twice", until one is moved or removed).
 
 ### Fit to stock
 
@@ -100,7 +102,7 @@ UX audit 3 (2026-12-10, H1 and H2): a reference is a real part, so the usual wis
 - **Size:** length and width = the model's placed box (rotation and source unit as they are, scale 1 on import) + 2 × margin, rounded **up** to 0.1 mm (a meshed round side reads a few µm short); thickness = the board's measured thickness when given, else the model's height. The model is then fitted centred, on the stock **bottom** when the stock is exactly its height, else with its top at the stock top (`fitZFor`).
 - **Margin** (per side, X and Y): the [default margin](../plans/proposal-stock-and-part.md#default-margin) of every part, so an outline's slot fits beside the model with a frame outside it; wider when the library's smallest flat end mill is (`modelStockMargin`). A typed margin (`fit.margin`) wins; it must be ≥ 0.
 - **Import:** `design.reference.import { sizeStock: true, thickness?, fit: { margin? } }` replaces this part's stock by a block sized to the model (the part's own stock values, material and name kept; a STEP's chosen bodies: the largest extent per axis, or their common box with [`asGroup`](import.md#bodies-kept-together-df1286)), then fits the model, in the import's one undo step. Refused together with `asParts` (rule `notWithAsParts`, every new part is sized to its body already); `thickness` without `sizeStock` or `asParts` is refused (rule `asPartsOnly`). A STEP body's new part (`asParts`, [import.md](import.md#bodies-parts-and-orientation)) uses the same size and margin rule. An STL sized this way is read as mm unless `sourceUnit` says otherwise (the stock says nothing about its unit).
-- **Preview:** `preview: true` lists the bodies without writing anything: a STEP's as before (with `flatBase`, the size laid flat before the automatic quarter turn, so the dialog can tell the size for any turn), an STL's as one body in the file's own numbers with the unit guess; both give `margin`, the default above. Every import result gives `stock`, the size (mm) of the first reference's part afterwards, so a window can frame stock and model.
+- **Preview:** `preview: true` lists the bodies without writing anything: a STEP's as before (with `flatBase`, the size laid flat before the automatic quarter turn, so the dialog can tell the size for any turn), an STL's as one body in the file's own numbers with the unit guess and the same flat sizes; both give `margin`, the default above. Every import result gives `stock`, the size (mm) of the first reference's part afterwards, so a window can frame stock and model.
 - **A placed reference (UX audit 3 H2):** the Reference panel's **Size stock to model** (also the fix on its "Sticks out of the stock" card) sizes the stock to the reference's placed box the same way (`stockToPlaced`: the stock's thickness kept while the model's height fits in it, a measured board; else the model's height), then fits it centred, on the bottom when the stock is its height. No new command: `design.part.update { stock }` then `design.reference.update { fit }`, one UI gesture (one undo step); an agent sends the same two calls. The model dialog's **Keep** says whether the model fits the stock centred ("Fits · margin 0 mm" for a model exactly the stock's size, else "Sticks out X 20 mm"); a part with no operations, shapes or features that the model does not fit defaults to **Size to model**. After any import the view frames the stock and the model together (the result's `stock` and `placed`).
 - **Reference-first start (UI):** with no project, File › Import… (and Import model… on the start panel, and Open project on a model file) starts a project named after the file; Design's import host makes its part (named after the file, the last stock's material) and the model dialog asks once, with **Stock: Size to model**, the margin and the thickness prefilled and the resulting size read out ([import.md § UI](import.md#ui)).
 
@@ -113,6 +115,58 @@ The user's case ([hardening.md](../plans/hardening.md) intake DF4): the referenc
 - **Mesh or box:** the extreme point comes from the reference's triangles in the part frame (`meshBounds` in `mesh-section.ts`, with the ghost's matrix) when the window has the mesh, else from the [placed bounding box](#placement-math-task-r2) – identical for 90° rotations; for free angles the box is the shallower (safe) value. Headless callers have only the box.
 - **Design UI:** a facing's Depth field offers the suggestion as its recommended value in its adjust panel (opened on focus since DF9: "Recommended 0.48 mm, down to … · Use 0.48 mm", [ui.md § Quantity input](../conventions/ui.md#quantity-and-expression-input)); "Use" is enabled while it differs from the stored depth, for the facing's `on` face; Add → Facing uses it as the new facing's depth instead of the 0.5 mm / 1/64″ default. Hidden references count too (visibility is view state); their box is used until the mesh is read.
 - **Agents:** `design.reference.list` returns `facingDepth` per reference: the suggestion by stock face id (`{ "stock.top": "0.48 mm" }`, project units, from the placed box), only the faces that have one. `design.facing.add` keeps its default; the agent passes the depth ([llm-api.md](../architecture/llm-api.md#implementation-task-310)).
+
+## Match with the model
+
+Status: implemented 2026-12-28 (hardening DF1610, DF1611) · Code: [`model-match.ts`](../../src/core/design/model-match.ts) · Method: [Compare](reference-tools.md#3-compare)
+
+A part made from a model must say so on the way to the program when it is no longer that model: the model file changed and the operations did not follow, or a part of the model lies outside the stock and was left out. A program of the old shape is correct in every other check. So Design compares the part with its model by itself, and one warning says the result: **Differs from the model**, "in 3 places, by up to 2.50 mm". It never blocks an export or a run.
+
+### Which model counts
+
+The file does not store what a part was made from, so the shapes themselves tell. A model counts when the part has operations and either
+
+- **they are nearly the same body:** what they have in common is at least 75 % of both together, or
+- **the part has the model's faces:** at least a third of the model's surface lies on the part's, and they have at least half of the smaller one's volume in common. The model's top and bottom planes and what lies on the stock's sides or outside it do not count, as they match any block.
+
+Any other model is a guide (the object a holder is made for, a neighbour part), and nothing is said about it. Of two models over each other (two versions of a file) the nearest one counts.
+
+### Which differences count
+
+The regions of [Compare](reference-tools.md#3-compare) over 0.1 mm, without
+
+- tabs, onion skins, the frame, offcuts and other parts of the sheet (Compare leaves them out already)
+- what a **plan** leaves or changes: the design is compared, not the program
+- corners the design rounds, and corner reliefs
+- what only operations that Recreate never makes cut away: lines, marks, engraving, text, patterns, joints, edge breaks, surface finishes
+- the layer of a board up to 1 mm thicker or thinner than the model
+- the flats of a coarse mesh against the part's curve: every corner of the mesh there lies on the part's wall
+- in an open mesh (height maps, cells of 0.5 mm): anything under 0.5 mm deep or 2 mm wide
+
+Everything else counts, also a change made on purpose: nothing in the file tells it from a mistake. That is what dismissing is for.
+
+### When it is made
+
+A compare costs 0.1 s for a small part and about 2 s for 77,000 triangles ([measured](reference-tools.md#3-compare)), on the worker's geometry lane. The answer is kept by exactly its inputs (the part's evaluation, the model's file and placement), so it is made once per change (`Services.modelMatch`):
+
+| Where                             | What it does                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Design window                     | Compares 1.5 s after the last edit; the next edit stops it. Not for a model of over 200,000 triangles, where it would hold up the next evaluation: then only the plan compares |
+| `design.warning.list`             | Reads what is known (`modelMatch: 'pending'` when nothing is), never starts it                                                                                                 |
+| `design.part.evaluate`            | Compares, so an agent's evaluation says it                                                                                                                                     |
+| `plan.toolpath.generate`          | Compares before it calls the toolpaths ready                                                                                                                                   |
+| `plan.warning.list`               | Starts it and says "Comparing with the model…" until the answer is in                                                                                                          |
+| `plan.export`, the start of a run | Wait for it, so it counts among the open warnings                                                                                                                              |
+
+### Where it shows
+
+`dfm.modelDiffers` in Design's warnings, with **Compare** as the way to see the places, and `plan.modelDiffers` in Plan's checks, so it counts in both status bars, in the export dialog and before a run.
+
+### Dismissing a wanted difference
+
+**Dismiss** in Design or Plan is for good: it holds for the places it was given for. A place is a region's position and size to 1 mm, from the model's own corner. A new place, or one that grew, brings the warning back.
+
+The plan keeps it (`plan.dismissed`, as every finding's). Dismissing in Design writes it to all plans of the part in one step, and a new plan of the part starts with it. A part without a plan has nowhere to keep it, so there Design shows the warning without Dismiss.
 
 ## Storage
 

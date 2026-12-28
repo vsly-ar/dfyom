@@ -1,5 +1,5 @@
 /**
- * Orientation of an imported STEP body (v0.6 IM7): as in the file, "lay flat" (the largest flat
+ * Orientation of an imported STEP body or STL (v0.6 IM7, DF1615): as in the file, "lay flat" (the largest flat
  * B-rep face down unless another leaves clearly more walls vertical; a face parallel to the
  * file's XY plane keeps the file's Z up) or one of the six axis
  * directions up, then a Z turn in 90° steps. Pure: the
@@ -174,6 +174,36 @@ export function layFlatFace(
   return best
 }
 
+/** A mesh's flat face counts from this share of the surface: a facet of a carving is none. */
+const MESH_FACE_SHARE = 0.03
+
+/**
+ * `layFlatFace` of a mesh without B-rep faces (an STL, 9 numbers a triangle): each triangle is a
+ * face, those of one plane count as one. Undefined when no plane has 3 % of the surface.
+ */
+export function layFlatOfMesh(soup: Float32Array): Vec | undefined {
+  const n = Math.floor(soup.length / 9)
+  const indices = Uint32Array.from({ length: 3 * n }, (_, i) => i)
+  const faces = Uint32Array.from({ length: 2 * n }, (_, i) => i >> 1)
+  const flat = layFlatFace(soup, indices, faces)
+  if (flat === undefined) return undefined
+  let total = 0
+  for (let t = 0; t < 9 * n; t += 9) {
+    const [ux, uy, uz, vx, vy, vz] = [3, 4, 5, 6, 7, 8].map(
+      (k) => soup[t + k]! - soup[t + (k % 3)]!,
+    ) as [number, number, number, number, number, number]
+    total += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2
+  }
+  return flat.area < MESH_FACE_SHARE * total ? undefined : flat.normal
+}
+
+/** A model this many times higher than it is laid flat stands on its edge (DF1615). */
+const STANDS_RATIO = 2
+
+/** Whether a model `height` high stands on its edge: laid flat it is at most half as high. */
+export const standsOnEdge = (height: number, flatHeight: number): boolean =>
+  flatHeight > 0 && height >= STANDS_RATIO * flatHeight
+
 /** An angle (deg) rounded to 0.0001°, never -0; within 1e-6 of a whole degree it is exact. */
 const tidy = (deg: number) => {
   const whole = Math.round(deg)
@@ -231,6 +261,21 @@ export interface Oriented {
   readonly noFlatFace?: true
 }
 
+/** A body to orient: its mesh with B-rep faces, or the face lay flat puts down, known already. */
+export type OrientBody = {
+  readonly bounds: {
+    min: { x: number; y: number; z: number }
+    max: { x: number; y: number; z: number }
+  }
+} & (
+  | {
+      readonly positions: Float32Array
+      readonly indices: Uint32Array
+      readonly faces: Uint32Array
+    }
+  | { readonly flat: Vec | undefined }
+)
+
 /**
  * The rotation for `orientation` and `turnZ`. Lay flat without `turnZ` turns a quarter when that
  * makes the body longer along X than along Y (the stock's length).
@@ -238,25 +283,18 @@ export interface Oriented {
 export function orient(
   orientation: Orientation,
   turnZ: ZTurn | undefined,
-  body: {
-    readonly positions: Float32Array
-    readonly indices: Uint32Array
-    readonly faces: Uint32Array
-    readonly bounds: {
-      min: { x: number; y: number; z: number }
-      max: { x: number; y: number; z: number }
-    }
-  },
+  body: OrientBody,
 ): Oriented {
   let down: Vec = [0, 0, -1]
   let noFlatFace = false
   if (orientation === 'layFlat') {
-    const flat = layFlatFace(body.positions, body.indices, body.faces)
+    const flat =
+      'flat' in body ? body.flat : layFlatFace(body.positions, body.indices, body.faces)?.normal
     if (flat === undefined) noFlatFace = true
     // a face parallel to the file's XY plane keeps the file's own up (the designer's top stays
     // on top: a tray whose cavity floor outweighs its bottom is not turned over); only a face
     // across it turns the body
-    else if (Math.abs(flat.normal[2]) < 1 - NORMAL_TOLERANCE) down = flat.normal
+    else if (Math.abs(flat[2]) < 1 - NORMAL_TOLERANCE) down = flat
   } else if (orientation !== 'file') {
     const up = UP[orientation]
     down = [-up[0], -up[1], -up[2]]
@@ -275,12 +313,12 @@ export function orient(
  * DF194: a body's size (mm) laid flat (`orient('layFlat')`, X the longer side): what the stock
  * of a new part holds, as `preview` and `asParts` report it next to the file's size.
  */
-export function flatSize(body: Parameters<typeof orient>[2]): Vec {
+export function flatSize(body: OrientBody): Vec {
   return extentOf(body.bounds, orient('layFlat', undefined, body).rotation)
 }
 
 /** UX audit 3 H2: a body's size laid flat before the automatic quarter turn (`turnZ` 0). */
-export function flatBaseSize(body: Parameters<typeof orient>[2]): Vec {
+export function flatBaseSize(body: OrientBody): Vec {
   return extentOf(body.bounds, orient('layFlat', 0, body).rotation)
 }
 
@@ -307,10 +345,5 @@ export function orientedSize(
     return turnZ % 180 === 0 ? [b[0]!, b[1]!, b[2]!] : [b[1]!, b[0]!, b[2]!]
   }
   const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: sx, y: sy, z: sz } }
-  const none = {
-    positions: new Float32Array(),
-    indices: new Uint32Array(),
-    faces: new Uint32Array(),
-  }
-  return extentOf(bounds, orient(orientation, turnZ, { ...none, bounds }).rotation)
+  return extentOf(bounds, orient(orientation, turnZ, { flat: undefined, bounds }).rotation)
 }

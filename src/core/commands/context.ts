@@ -11,6 +11,7 @@ import type { ProjectSession } from '../project/storage'
 import type { EvaluationService } from '../design/evaluation'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { PlanMetricsService } from '../plan/metrics'
+import type { ModelMatchService } from '../design/model-match'
 import type { OvercutService } from '../plan/overcut-service'
 import type { KeptPrograms } from '../post/kept-programs'
 import type { ExportFiles } from '../post/plan-export'
@@ -95,6 +96,11 @@ export interface Services {
    * tests) = programs are not compared with the design.
    */
   readonly overcut?: OvercutService
+  /**
+   * The match of a part with its reference model
+   * (docs/modes/reference-model.md#match-with-the-model); absent (core tests) = not compared.
+   */
+  readonly modelMatch?: ModelMatchService
   /**
    * The programs exported last, by exactly their inputs (alpha PF3,
    * docs/architecture/grbl.md#a-program-is-made-once-alpha-pf3); absent = every export makes its own.

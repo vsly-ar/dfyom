@@ -2444,6 +2444,9 @@ export const designMessages = {
       spotFlutes: 'flutes shorter than the spot’s cone',
       diameter: (hole: string | undefined) =>
         `doesn’t fit the ${hole === undefined ? '' : `Ø ${hole} `}hole`,
+      /** DF1613: a drill of another size; an end mill outside the range that bores the hole. */
+      drillSize: (hole: string) => `the hole takes a Ø ${hole} drill`,
+      bore: (over: string, under: string) => `boring takes over Ø ${over}, under Ø ${under}`,
       reach: 'too short for the depth',
       /** DF89: the flutes do not cut the walls' depth (the shank is not narrower). */
       flutes: (fluteLength: string | undefined, depth: string | undefined) =>

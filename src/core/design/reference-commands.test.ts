@@ -46,11 +46,14 @@ const BOX = '/models/box.stl'
 const SMALL = '/models/small.stl'
 const OPEN = '/models/open.stl'
 const BAD = '/models/bad.stl'
+const STANDING = '/models/standing.stl'
+type Vec = Record<'x' | 'y' | 'z', number>
 const ENCLOSURE = '/models/enclosure-wood-base.stl'
 
 const SOURCES = {
   [BOX]: binaryStl(boxSoup(20, 10, 5)),
   [SMALL]: asciiStl(boxSoup(2, 1.5, 0.5)),
+  [STANDING]: binaryStl(boxSoup(5, 20, 40)),
   [OPEN]: binaryStl(boxSoup(20, 10, 5).slice(9)),
   [BAD]: new TextEncoder().encode('solid x\n  facet nromal 0 0 1\n'),
 }
@@ -130,6 +133,51 @@ describe('design.reference.import', () => {
     // 2 × 1.5 × 0.5 in = 50.8 × 38.1 × 12.7 mm, centred
     expect(sources(ref(s, r.referenceId)).position).toEqual(['24.6 mm', '10.95 mm', '-12.7 mm'])
     expect(ref(s, r.referenceId).name).toBe('Small')
+  })
+
+  it('DF1615: an STL is laid flat or turned as a STEP is, and its preview says both sizes', async () => {
+    const { s } = await setup()
+    const preview = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: STANDING,
+      preview: true,
+    })) as { bodies: object[] }
+    expect(preview.bodies[0]).toMatchObject({
+      size: [5, 20, 40],
+      flatSize: [40, 20, 5],
+      flatBase: [40, 20, 5],
+    })
+    const placed = async (args: object) => {
+      const r = await importRef(s, { path: STANDING, ...args })
+      const { min, max } = (r as unknown as { placed: Record<'min' | 'max', Vec> }).placed
+      return [max.x - min.x, max.y - min.y, max.z - min.z].map((v) => Math.round(v * 1e3) / 1e3)
+    }
+    expect(await placed({})).toEqual([5, 20, 40])
+    expect(await placed({ orientation: 'layFlat' })).toEqual([40, 20, 5])
+    expect(await placed({ orientation: 'layFlat', turnZ: 90 })).toEqual([20, 40, 5])
+    expect(await placed({ orientation: '+y' })).toEqual([5, 40, 20])
+  })
+
+  it('DF1616: the same file twice at one place is said, until one is moved or removed', async () => {
+    const { s } = await setup()
+    const codes = async () =>
+      (await list(s)).map((r) => (r.warnings as { code: string }[]).map((w) => w.code))
+    const first = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    expect(first.warnings).toEqual([])
+    const second = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    expect(second.warnings).toMatchObject([
+      { code: 'reference.duplicate', params: { other: first.referenceId } },
+    ])
+    expect(await codes()).toEqual([['reference.duplicate'], ['reference.duplicate']])
+    await s.run('design.reference.update', {
+      partId: s.partId,
+      referenceId: second.referenceId,
+      position: { x: '0', y: '0', z: '-5' },
+    })
+    expect(await codes()).toEqual([[], []])
+    // another model at the same place is no duplicate
+    const other = await importRef(s, { path: OPEN, sourceUnit: 'mm' })
+    expect(other.warnings.map((w) => w.code)).not.toContain('reference.duplicate')
   })
 
   it('an explicit source unit and fit win; no unitGuessed warning then', async () => {
@@ -271,7 +319,15 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
       path: BOX,
       preview: true,
     })) as { bodies: unknown[]; margin: number; sourceUnit: string }
-    expect(r.bodies).toEqual([{ name: 'box', triangles: 12, size: [20, 10, 5] }])
+    expect(r.bodies).toEqual([
+      {
+        name: 'box',
+        triangles: 12,
+        size: [20, 10, 5],
+        flatSize: [20, 10, 5],
+        flatBase: [20, 10, 5],
+      },
+    ])
     expect(r.margin).toBe(9)
     expect(r.sourceUnit).toBe('mm')
     expect(s.d.doc).toEqual(before)

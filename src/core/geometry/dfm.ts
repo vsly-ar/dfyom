@@ -92,7 +92,15 @@ import {
 import { LINE_MERGE_WALL, lineMerges } from './line-merge'
 import type { RestPiece } from './2d/rest-material'
 import type { Uncut } from './2d/uncut'
-import { chamferFit, FLUTE_MARGIN, flutesFit, reachDepth, toolFit, wallDepth } from './tool-fit'
+import {
+  boresHole,
+  chamferFit,
+  FLUTE_MARGIN,
+  flutesFit,
+  reachDepth,
+  toolFit,
+  wallDepth,
+} from './tool-fit'
 import { holeRegion } from './through-depth'
 import { finishChecks } from './finish-checks'
 import { markChecks } from './mark-checks'
@@ -951,24 +959,23 @@ function drilling(op: Op<'drilling'>, stock: StockGeometry, lib: Library): DfmWa
     const drill = lib.tools.some(
       (t) => t.type === 'drill' && Math.abs(t.diameter - op.diameter) <= TOOL_MATCH_TOLERANCE,
     )
-    // helical boring with a smaller end mill makes through holes (any end mill) and flat
-    // bottoms (a flat end mill only), never a drill point
+    // helical boring makes through holes and flat bottoms, never a drill point (DF1613: by the rule
+    // the tool itself is judged by, so a hole no tool makes is never passed over)
     const boring = (t: DfmTool): boolean =>
-      t.diameter < op.diameter - TOOL_MATCH_TOLERANCE &&
-      (op.bottom.kind === 'through' ? isEndMill(t) : t.type === 'flatEndMill')
+      t.type === 'flatEndMill' && boresHole(t.diameter, op.diameter)
     const bore = op.bottom.kind !== 'drillPoint' && lib.tools.some(boring)
-    const borer = { through: ' and no end mill', flat: ' and no flat end mill', drillPoint: '' }
+    const no = [
+      ...(op.bottom.kind === 'flat' ? [] : [`no drill of Ø${mm(op.diameter)}`]),
+      ...(op.bottom.kind === 'drillPoint'
+        ? []
+        : [`no flat end mill over Ø${mm(op.diameter / 2)} and under Ø${mm(op.diameter)}`]),
+    ]
     if (!drill && !bore)
       out.push(
-        warning(
-          'dfm.holeNoTool',
-          op,
-          'diameter',
-          `no drill of Ø${mm(op.diameter)}` +
-            (op.bottom.kind === 'drillPoint' ? '' : `${borer[op.bottom.kind]} smaller than it`) +
-            ' in the library',
-          { diameter: op.diameter },
-        ),
+        warning('dfm.holeNoTool', op, 'diameter', `${no.join(' and ')} in the library`, {
+          diameter: op.diameter,
+          bottom: op.bottom.kind,
+        }),
       )
   }
   // through holes: the material below `on` along the normal (less what an earlier setup

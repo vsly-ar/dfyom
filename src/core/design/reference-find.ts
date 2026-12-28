@@ -84,6 +84,7 @@ import {
   silhouetteOf,
   type Band,
 } from './reference-voids'
+import { groovesOf } from './reference-grooves'
 import { requirePort } from './shape'
 import { SurfaceTable } from './surfaces'
 import { partFaceFrame, partFaceShift } from './workpiece'
@@ -242,7 +243,7 @@ export function referenceView(
   }
 }
 
-function assetPath(
+export function assetPath(
   ctx: Pick<QueryContext, 'services'>,
   ref: ReferenceDTO,
   where: string,
@@ -470,12 +471,23 @@ export async function readBody(
     if (start.isErr()) return Err(start.unwrapErr())
     slopes.push({ ...x, start: start.unwrap() })
   }
-  const filled = new FilledBody(
-    rg,
-    slopes,
-    mapped(other, view.direction, [ou, ov], [su, sv]),
-    view.extent,
-  )
+  const toFace = mapped(other, view.direction, [ou, ov], [su, sv])
+  const sloped = new FilledBody(rg, slopes, toFace, view.extent)
+  // only a better reading of what is left over (DF1614): where the 2D library fails on it the walls
+  // are read as they are, and a section that cannot be read is met again by the finders
+  const grooves = (
+    await groovesOf(
+      new Regions(rg.port, fit.tolerance),
+      breakpoints(depths, levels.unwrap().levels),
+      view.extent,
+      async (d) => {
+        const s = await fittedSection(ctx, view, d, fit, where)
+        return s.isErr() ? s : Ok(sloped.loops(s.unwrap(), d))
+      },
+    )
+  ).unwrapOr([])
+  const filled =
+    grooves.length === 0 ? sloped : new FilledBody(rg, slopes, toFace, view.extent, grooves)
   return rg.done(
     {
       levels: levels.unwrap().levels,

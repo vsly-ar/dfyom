@@ -55,6 +55,7 @@ import { checkOnLane } from '../plan/lane-check'
 import { laserError, laserMarks } from '../plan/laser-marks'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { awaitMachinedDoc, awaitPartFailed, isLeftOut, machinedDoc } from '../plan/left-out'
+import { modelFindingsOf } from '../design/model-match'
 import { overcutsOfPlan } from '../plan/overcut'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
@@ -987,6 +988,10 @@ export const toolpathGenerateJob = defineCommand({
       )
       if (overcuts === 'aborted') return abortedJob()
       warnings.push(...overcuts)
+      // docs/modes/reference-model.md#match-with-the-model
+      const models = await modelFindingsOf(stored, args.planId, ctx.services, ctx.signal)
+      if (models === 'aborted') return abortedJob()
+      warnings.push(...models)
       made = { operations, ...(warnings.length === 0 ? {} : { warnings }) }
       // DF1352: the toolpaths and their checks are in, nobody waits for the rest
       ctx.ready({ ...made, trials: 'running' })
