@@ -27,6 +27,7 @@
 // and, in a simulation, Zero at stock corner stays enabled until X, Y and Z were zeroed here (the
 // last setup's G54 may lie on the turned stock's corner already); DF635: the jog pad's hint is its
 // description only (labels, not sentences).
+import { startZeroGate, startZeroOf } from './StartZero'
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
 import { useEffect, useId, useMemo } from 'react'
@@ -248,7 +249,19 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const unset = (['x', 'y', 'z'] as const).filter(
     (x) => !zeroSince.includes(x) && !(x === 'z' && toolChange),
   )
+  // DF1572: "Already right" does not hold for a zero the host refuses; the zero buttons are here
+  const otherZero = toolChange ? undefined : startZeroOf(checked, status)
+  const zeroGate =
+    startZeroGate(otherZero) === null
+      ? null
+      : otherZero?.other.level === undefined
+        ? runMessages.why.zeroLevelUnknown
+        : runMessages.why.zeroLevelOther(
+            otherZero.other.surface ?? '',
+            otherZero.other.neededSurface,
+          )
   const askedGate =
+    zeroGate ??
     (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ??
     marked.gate ??
     overcut.gate ??

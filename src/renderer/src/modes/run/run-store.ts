@@ -37,6 +37,7 @@ import type { SettledStatus } from './settled-status'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
+import type { NeededZero } from '../../../../core/run/zero-level'
 import type { ZeroMoved } from '../../../../core/run/zero-moved'
 import type {
   LaserFire,
@@ -453,6 +454,8 @@ export type PreflightCheck =
       readonly airPass?: AirPassView | undefined
       /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
+      /** DF1572: the surface Z0 has to be on, when the run cuts with it as it is. */
+      readonly zeroNeeded?: NeededZero | undefined
       /** Alpha SF8: how far the cuts go below the stock's bottom (mm). */
       readonly belowStock?: number | undefined
       /** DF1234: the X/Y work zero moved since the last run cut this piece. */
@@ -3398,6 +3401,7 @@ export function createRunStore(
           outline?: OutlineView
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
+          zeroNeeded?: NeededZero
           belowStock?: number
           zeroMoved?: ZeroMoved
           warnings?: PlanWarning[]
@@ -3416,6 +3420,7 @@ export function createRunStore(
             outline: value.outline,
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
+            zeroNeeded: value.zeroNeeded,
             belowStock: value.belowStock,
             zeroMoved: value.zeroMoved,
             cutChanged: value.warnings?.flatMap((w) =>

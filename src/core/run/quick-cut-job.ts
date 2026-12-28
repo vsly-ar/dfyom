@@ -192,7 +192,7 @@ export const runQuickCutStart = defineCommand({
     const pause = new RunPause(() => ctx.services.machine, ctx)
     const unregister = pause.register()
     try {
-      return await startQuickCut(args, ctx, pause)
+      return pause.result(await startQuickCut(args, ctx, pause), 'run.quickCut.start')
     } finally {
       pause.over()
       unregister()
@@ -258,7 +258,7 @@ async function startQuickCut(
     { workZero, machineKey: m.machineKey ?? '' },
   )
   m.release(ctx.jobId)
-  pause.started(started.isOk())
+  pause.started(started.isOk(), started.isErr() ? started.unwrapErr() : undefined)
   if (started.isErr()) return Err(started.unwrapErr().withContext(where))
   const unbind = bindJobAbort(m, ctx)
   const ended = await started.unwrap().ended

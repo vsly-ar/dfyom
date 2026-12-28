@@ -193,6 +193,7 @@ What a first-timer sees from Connect to the first run. Only the presentation cha
 The reason stood under the facts, outside the first screen, and "Finalize and start" could make a plan read-only without starting it. `PreflightBlocker.tsx`, for a plan and for a file:
 
 - **First in the dialog:** what blocks the start (the machine's state, settings that differ, a refused file, a failed check, a program outside the travel), with what puts it right: the placement's "Use the current zero" and, in a simulation, "Zero at stock corner".
+- **The Z zero:** Z0 on a lower surface than the first tool needs, or on one not known, when the run does not wait at that tool ([z-reference.md](z-reference.md#before-start-is-pressed-df1572)).
 - **Beside Start:** the same reason in a few words (`shortReason`, a failed check's title). A question that the dialog asks in a section of its own (a low lift, an overcut, marks, the laser safety list) is named only here.
 - **No work zero:** while none is set (`workZeroSet` not true and G54 at 0, 0, 0) a refusal says only "No work zero is set: set X, Y and Z on the stock."; the heights and distances of the check mean nothing then. A program that fits the travel can still start: 0, 0, 0 may be a zero the controller kept.
 - **The Soft limits row** says "Not checked" while something else blocks the check, or when it failed.

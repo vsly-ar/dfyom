@@ -3,6 +3,7 @@
 // cut's own findings; the chip and the end note of an air pass. The info tone throughout: an air
 // pass is never shown as a warning, and never as a cut.
 // Doc: docs/modes/run-air-pass.md#ui, docs/conventions/ui.md#run-mode-safety-ui
+import { notStarted } from '../../../../core/run/not-started'
 import { useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -310,7 +311,9 @@ export function AirPassEndNote({ ended }: { ended: RunEnd }): React.JSX.Element 
       ? m.done(runMessages.progress.elapsed(ended.summary.elapsedSeconds))
       : ended.kind === 'stopped'
         ? m.stopped
-        : m.failed
+        : notStarted(ended.error)
+          ? m.notStarted
+          : m.failed
   return (
     <p className={styles['endNote']} data-kind={ended.kind} data-air-pass="" role="status">
       <StatusChip tone={ended.kind === 'failed' ? 'warning' : 'info'}>{text}</StatusChip>

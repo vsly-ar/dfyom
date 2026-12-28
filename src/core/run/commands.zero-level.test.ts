@@ -8,14 +8,17 @@ import { pointerMoves } from './alignment'
 import { sightZ } from './check-alignment'
 import { closeClients, setup, ui, waitFor } from './commands.fixture'
 import { begin, connect, finish, part, PATH, run, waits, type T } from './commands.run.fixture'
+import { notStarted } from './not-started'
 import { goToSafeZ, machineTopZ } from './goto'
 import { traceZ } from './outline-trace'
 import { virtualStockBox } from './xy-zero'
 import {
   startZero,
+  startZeroOther,
   zeroLevelFrom,
   zeroRightFor,
   type KeptZeroLevel,
+  type NeededZero,
   type ZeroLevelSource,
 } from './zero-level'
 
@@ -311,16 +314,32 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     await open(t)
     await runOntoFloor(t, w)
     const start = starts(t)
+    /** DF1572: what the pre-flight says of the start. */
+    const shown = async (args: object) => {
+      const { zeroNeeded } = expectOk(
+        await t.run('run.job.check', { file: FILE, ...args }, ui),
+      ) as { zeroNeeded?: NeededZero }
+      return startZeroOther(zeroNeeded, t.status())
+    }
     for (const args of [{}, { airPass: {} }]) {
+      expect(await shown(args)).toEqual({
+        refused: true,
+        other: { level: FLOOR, surface: FLOOR_NAME, needed: 0, neededSurface: NEEDS },
+      })
       const { r, moved } = await start({ file: FILE, ...args })
       const e = expectErrCode(await r.result, 'run.state')
+      expect(notStarted(e.toJSON())).toBe(true)
       expect(e.issues[0]).toMatchObject({
         rule: 'zeroLevelOther',
         params: { deeper: 3, on: FLOOR_NAME, needed: NEEDS },
       })
       expect(moved).toBe(false)
     }
+    // a start at a line waits at the tool: nothing to say, nothing refused
+    const plunge = LINES.findIndex((l) => l.startsWith('G1 Z-3')) + 1
+    expect(await shown({ fromLine: plunge })).toBeUndefined()
     await zeroAt(t, TOP)
+    expect(await shown({})).toBeUndefined()
     const { r, low } = await start({ file: FILE })
     expect(r.over()).toBe(false)
     expect(low, 'tool 1 cuts 3 mm deep').toBeCloseTo(TOP - 3, 2)
@@ -406,10 +425,22 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
       expect(t.status().job?.phase, JSON.stringify(args)).toBe('programPause')
       expectOk(await finish(t, r))
     }
+    // DF1572: the check gives what the host goes by
+    const needed = async () =>
+      (
+        expectOk(await t.run('run.job.check', { planId: t.planId, piece: 'new' }, ui)) as {
+          zeroNeeded?: NeededZero
+        }
+      ).zeroNeeded
+    expect(startZeroOther(await needed(), t.status())).toBeUndefined()
     // the zero a later tool left on a floor
     const records = [{ workZeroZ: t.status().workZero[2], level: FLOOR }]
     const kept = { kind: 'keptZeroLevel', records, lost: false }
     expectOk(await t.client.machine(kept as never))
+    expect(startZeroOther(await needed(), t.status())).toMatchObject({
+      refused: true,
+      other: { level: FLOOR, needed: 0 },
+    })
     for (const args of both) {
       const { r, moved } = await start({ ...args, piece: 'new' })
       const e = expectErrCode(await r.result, 'run.state')
@@ -465,6 +496,18 @@ describe('a Z zero left on a surface 3 mm below the stock top (DF1558)', () => {
     for (const zeroLevel of [FLOOR, 0]) expectOk(zeroRightFor(same, { zeroLevel }, 'test'))
     expectErrCode(zeroRightFor(same, { zeroLevel: FLOOR - 1 }, 'test'), 'run.state')
     expectOk(zeroRightFor(undefined, { zeroLevelUnknown: true }, 'test'))
+    // DF1572: what the pre-flight shows is refused exactly where the host refuses
+    expect(startZeroOther(undefined, { zeroLevelUnknown: true })).toBeUndefined()
+    for (const needed of [on(marker), same])
+      for (const now of [
+        {},
+        ...[0, FLOOR, FLOOR - 1].map((zeroLevel) => ({ zeroLevel })),
+        { zeroLevelUnknown: true as const },
+      ])
+        expect(startZeroOther(needed, now)?.refused ?? false).toBe(
+          zeroRightFor(needed, now, 'test').isErr(),
+        )
+    expect(startZeroOther(same, {})).toMatchObject({ refused: false, other: { level: 0 } })
   })
 
   it('a console line: a zero at the tool is on the stock top, a typed number on no known surface', async () => {

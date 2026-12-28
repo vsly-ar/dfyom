@@ -2,6 +2,7 @@
 // they run in parallel, hardening DF434): the fake bridge with a project holding a real plan
 // (core plan fixture) and a scripted machine that answers the run commands and pushes statuses
 // as main does. Not app code. Doc: docs/conventions/ui.md#run-mode-safety-ui, #testing
+import type { NeededZero } from '../../../../core/run/zero-level'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { expect } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
@@ -85,6 +86,8 @@ export interface Machine {
   air: (lift: number | undefined) => AirPassView | AppErrorData
   /** DF712: the first tool `run.job.check` says the run waits at. */
   waitsForTool?: { n: number; name: string }
+  /** DF1572: the surface the check says Z0 has to be on. */
+  zeroNeeded?: NeededZero
   /** Alpha SF8: how far the cuts go below the stock (mm). */
   belowStock?: number
   /** DF1234: how far the work zero moved since the stop, on a start that goes on (not a new piece). */
@@ -253,6 +256,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       findings: m.findings,
       ...(air === undefined ? {} : { airPass: air }),
       ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
+      ...(m.zeroNeeded === undefined ? {} : { zeroNeeded: m.zeroNeeded }),
       ...(m.belowStock === undefined ? {} : { belowStock: m.belowStock }),
       ...(m.zeroMoved === undefined || piece === 'new' || (from ?? fromLine) === undefined
         ? {}

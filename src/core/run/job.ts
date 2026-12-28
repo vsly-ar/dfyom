@@ -58,6 +58,9 @@ import {
 import { openWarningsAfter, OpenWarningsSchema } from '../post/open-warnings'
 import { inOneMode } from '../toolpath/cache'
 import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhile'
+import type { AppError } from '../../shared/errors/app-error'
+import { NOT_STARTED } from './not-started'
+import { startZero, type NeededZero } from './zero-level'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { sameMovesNow } from './moves-now'
@@ -1018,6 +1021,8 @@ export class RunPause {
   private controlling = 0
   private gate: { readonly wait: Promise<void>; readonly open: () => void } | undefined
   private startSettled: Promise<void> = Promise.resolve()
+  /** The program may have reached the machine. */
+  private begun = false
   private settleStart: () => void = () => {}
 
   constructor(
@@ -1041,10 +1046,17 @@ export class RunPause {
     this.startSettled = new Promise((resolve) => (this.settleStart = resolve))
   }
 
-  /** The start settled: streaming, or over when it failed. */
-  started(ok: boolean): void {
+  /** The start settled: streaming, or over when it failed (`error`: the host's answer). */
+  started(ok: boolean, error?: AppError): void {
     this.stage = ok ? 'streaming' : 'over'
+    // the host refuses with `run.*` before its first line; after another failure nobody knows
+    this.begun = ok || (error !== undefined && !error.code.startsWith('run.'))
     this.settleStart()
+  }
+
+  /** The job's result; a failure from before the machine got anything says so (DF1572). */
+  result<T>(r: AppResult<T>, where: string): AppResult<T> {
+    return r.isOk() || this.begun ? r : Err(r.unwrapErr().withContext(where, NOT_STARTED))
   }
 
   over(): void {
@@ -1279,7 +1291,10 @@ async function runJob(
   const pause = new RunPause(() => ctx.services.machine, ctx)
   const unregister = pause.register()
   try {
-    return await runJobSteps(doc, planId, setupId, from, at, ctx, pause)
+    return pause.result(
+      await runJobSteps(doc, planId, setupId, from, at, ctx, pause),
+      'run.job.start',
+    )
   } finally {
     pause.over()
     unregister()
@@ -1987,7 +2002,7 @@ async function checkAndStart(
     { workZero, machineKey, ...(run.at.laserSafety === true ? { laserSafety: true } : {}) },
     about,
   )
-  pause.started(started.isOk())
+  pause.started(started.isOk(), started.isErr() ? started.unwrapErr() : undefined)
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { planId }))
   return Ok({
     running: started.unwrap(),
@@ -2177,6 +2192,13 @@ export const runJobCheck = defineCommand({
     // DF712, output only: the first tool is not known to be in the spindle, so the run waits at it
     // (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712)
     waitsForTool: z.object({ n: z.number().int(), name: z.string() }).optional(),
+    // DF1572, output only: docs/modes/z-reference.md#before-start-is-pressed-df1572
+    zeroNeeded: z
+      .object({ level: z.number(), surface: z.string() })
+      .optional()
+      .describe(
+        'The run cuts at once with this Z0: run.job.start is refused while zeroLevel (run.status.get) is lower or not known',
+      ),
     // DF1234, output only: docs/modes/run-recovery.md#a-work-zero-moved-since-the-stop-hardening-df1234
     zeroMoved: ZeroMovedSchema.optional().describe(
       'The X/Y work zero moved by this (mm) since the last run cut this piece; never blocks: say it before starting',
@@ -2259,6 +2281,7 @@ export const runJobCheck = defineCommand({
           ? { laserFile: true as const }
           : {}),
         outline: outlineOf(f.resume?.resumed.program.lines ?? f.lines, f.m, f.workZero),
+        ...zeroNeeded(fileProgram(f)),
         ...laserFacts(f.m, f.heads),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
         ...uncutOf(
@@ -2438,6 +2461,7 @@ export const runJobCheck = defineCommand({
         ...laser,
         ...laserPartOf(e, stops),
         ...waitsForTool,
+        ...zeroNeeded(senderProgram(e)),
         ...airPass,
         ...below(e),
       })
@@ -2498,6 +2522,7 @@ export const runJobCheck = defineCommand({
       ...adopted,
       ...zeroMoved,
       ...laser,
+      ...zeroNeeded(line.resumed.program),
       ...airPass,
     })
   },
@@ -2744,11 +2769,24 @@ async function runFileJob(
   const pause = new RunPause(() => ctx.services.machine, ctx)
   const unregister = pause.register()
   try {
-    return await runFileSteps(path, at, ctx, pause)
+    return pause.result(await runFileSteps(path, at, ctx, pause), 'run.job.start')
   } finally {
     pause.over()
     unregister()
   }
+}
+
+/** What a file's start streams. */
+const fileProgram = (f: {
+  readonly resume?: LineResume | undefined
+  readonly lines: readonly string[]
+  readonly file: PreparedGcodeFile
+}): SenderProgram => f.resume?.resumed.program ?? { lines: f.lines, sections: f.file.sections }
+
+/** DF1572: the check's `zeroNeeded`, by the rule the host refuses the start of `program` with. */
+function zeroNeeded(program: SenderProgram): { zeroNeeded?: NeededZero } {
+  const needed = startZero(program)
+  return needed === undefined ? {} : { zeroNeeded: needed }
 }
 
 async function runFileSteps(
@@ -2767,7 +2805,7 @@ async function runFileSteps(
     const stock = uncutKnown(fileUncut(resume, path, at.piece, m), where)
     if (stock.isErr()) return Err(stock.unwrapErr().withContext(where, data))
   }
-  const program: SenderProgram = resume?.resumed.program ?? { lines, sections: file.sections }
+  const program = fileProgram({ resume, lines, file })
   // DF129 RC5: what the run's lines refer to (the file as read), for an interruption
   const origin: RunOrigin = {
     programHash: resume?.preview.programHash ?? (await programHash(lines)),
@@ -2859,7 +2897,7 @@ async function startFile(
     },
     about,
   )
-  pause.started(started.isOk())
+  pause.started(started.isOk(), started.isErr() ? started.unwrapErr() : undefined)
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { file: path }))
   return started
 }

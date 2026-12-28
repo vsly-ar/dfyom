@@ -2531,6 +2531,8 @@ export const runMessages = {
       `The plan's estimate leaves out the waits at tool changes and pauses. Without them the run took ${withoutWaits}.`,
     stopped: 'Run stopped',
     failed: 'Run failed',
+    /** DF1572: refused before the machine got anything. */
+    notStarted: 'Run did not start',
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
     /** DF1232: how a cut without a plan or a file ended; a stopped run may still wait beside it. */
@@ -2539,6 +2541,7 @@ export const runMessages = {
       done: (name: string, time: string) => `${name} complete in ${time}`,
       stopped: (name: string) => `${name} stopped`,
       failed: (name: string) => `${name} failed`,
+      notStarted: (name: string) => `${name} did not start`,
       stoppedHint: 'The machine kept its position. This cut is not resumed: start it again.',
     },
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
@@ -2857,6 +2860,7 @@ export const runMessages = {
     stoppedHint:
       'Nothing was cut, so there is nothing to resume: start the air pass or the cut again.',
     failed: 'Air pass failed',
+    notStarted: 'Air pass did not start',
     toolChange: (n: number) => `Tool change ${n} · Air pass`,
     /** docs/modes/run-air-pass.md#keep-this-tool-ap2 */
     keepTool: 'Keep this tool',
@@ -2906,6 +2910,18 @@ export const runMessages = {
     waitsForTool: 'Waits for the first tool',
     waitsForToolHint:
       'DFYOM does not know that this tool is in the spindle: another one was used last, a tool change was stopped, or nothing is recorded for this machine. The run stops at its first tool for the change and its Z zero before it moves down.',
+    /** DF1572: Z0 is on another surface than the first tool needs, which cuts at once. */
+    zeroOther: 'Z0 is on another surface than the first tool needs',
+    zeroUnknown: 'Surface of Z0 not known',
+    zeroOn: 'Z0 is on',
+    zeroNotKnown: 'Not known',
+    zeroNeeds: 'First tool needs',
+    zeroTooDeep: (depth: string, unit: string) => `Every cut would go ${depth} ${unit} too deep.`,
+    zeroTooHigh: (height: string, unit: string) =>
+      `Every cut would stay ${height} ${unit} too high. A Z zero set by hand counts as the stock top: if you touched off on that surface, it is right.`,
+    zeroUnknownHint:
+      'G54 Z changed outside DFYOM, or its record was lost, so the cuts could go too deep.',
+    setZZero: 'Set Z zero…',
     noTools: 'No tools assigned',
     /** DF831: a setup that mills nothing, zeroed with the laser's leg: no tool at all. */
     legZero: 'None · laser leg',
@@ -3864,6 +3880,8 @@ export const runMessages = {
     planErrorsList: 'Errors in the plan',
     nextPlan: 'Nothing moved. Fix the plan in Plan, then start the run again.',
     showInPlan: 'Show in Plan',
+    /** DF1572: refused before the machine got anything. */
+    nextNotStarted: 'Nothing moved.',
     /** DF1558: refused for the surface Z0 is on; the refusal says what to do. */
     nextZero: 'Nothing moved.',
     /** A real connection lost during the run (run-machine.md#lost-connection-m2). */

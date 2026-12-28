@@ -23,6 +23,7 @@
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-current-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
+import { notStarted } from '../../../../core/run/not-started'
 import { useId, useRef, useState, type ComponentProps } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -302,7 +303,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   })
   const wait = waitKey(status)
   const repeatsConnect = gates.start === runMessages.why.notConnected
-  const showProgress = job !== undefined || (jobId !== undefined && hasProgress)
+  // DF1572: refused before the machine got anything: no lines, no section, no power question
+  const refused = ended?.kind === 'failed' && notStarted(ended.error)
+  const showProgress = job !== undefined || (jobId !== undefined && hasProgress && !refused)
   const plan = planId === undefined || doc === undefined ? undefined : doc.plans[planId]
   const units = useRunUnits(doc)
   const overrideMachine = useMachineOverrideLimits(doc)
@@ -328,6 +331,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const endShown = !recovering || ended?.smallCut !== undefined
   const powerLostOffered =
     endShown &&
+    !refused &&
     job === undefined &&
     (ended?.kind === 'stopped' || ended?.kind === 'failed') &&
     isConnected(status)
@@ -809,7 +813,9 @@ function SmallCutEndNote({ ended, cut }: { ended: RunEnd; cut: SmallCut }): Reac
       ? c.done(name, m.elapsed(ended.summary.elapsedSeconds))
       : ended.kind === 'stopped'
         ? c.stopped(name)
-        : c.failed(name)
+        : notStarted(ended.error)
+          ? c.notStarted(name)
+          : c.failed(name)
   return (
     <p className={styles['endNote']} data-kind={ended.kind} role="status">
       <span>{text}</span>
@@ -836,7 +842,9 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
         )
       : ended.kind === 'stopped'
         ? m.stopped
-        : m.failed
+        : notStarted(ended.error)
+          ? m.notStarted
+          : m.failed
   // DF228 RL4: a status phrase; after a Stop, what it means behind the (i)
   return (
     <p className={styles['endNote']} data-kind={ended.kind} role="status">

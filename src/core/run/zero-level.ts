@@ -286,3 +286,17 @@ export function zeroRightFor(
     ? Ok(undefined)
     : zeroOtherError(other, where)
 }
+
+/**
+ * What the pre-flight shows of a start that cuts with the Z zero as it is (DF1572): the surface Z0
+ * is on when it is not the one `needed`, and whether the host refuses the start for it, by the
+ * host's own rule (`zeroRightFor`). Undefined: nothing to show.
+ */
+export function startZeroOther(
+  needed: NeededZero | undefined,
+  now: Pick<ZeroNow, 'zeroLevel' | 'zeroSurface' | 'zeroLevelUnknown'>,
+): { readonly other: ZeroOther; readonly refused: boolean } | undefined {
+  const other = needed === undefined ? undefined : zeroOther(needed, now)
+  if (other === undefined) return undefined
+  return { other, refused: zeroRightFor(needed, now, 'startZeroOther').isErr() }
+}

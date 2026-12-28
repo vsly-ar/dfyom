@@ -28,6 +28,7 @@ import { BeamZeroRow } from './LaserAim'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
+import { useSetZZero } from './StartZero'
 import { SoftLimitsRow } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
@@ -245,6 +246,7 @@ export function FilePreflightDialog({
     air ? { lift: airLift, stockTop: airStockTop } : undefined,
   )
   const { current } = start
+  const setZ = useSetZZero()
   const safety = useLaserSafety(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   const blocker = machineGate ?? findingsGate(current, status)
@@ -278,6 +280,7 @@ export function FilePreflightDialog({
       onOpenChange={a.setPreflightOpen}
       title={p.title}
       description={p.description}
+      onCloseAutoFocus={setZ.onCloseAutoFocus}
       footer={
         <RunDialogFooter>
           <PreflightReason
@@ -328,7 +331,14 @@ export function FilePreflightDialog({
         </RunDialogFooter>
       }
     >
-      <PreflightBlocker id={whyId} blocker={blocker} check={current} units={units} />
+      <PreflightBlocker
+        id={whyId}
+        blocker={blocker}
+        check={current}
+        status={status}
+        units={units}
+        onSetZ={setZ.onSetZ}
+      />
       {runKind === undefined ? null : <RunKindChoice />}
       {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
       <StartAtSection current={current} units={units} />

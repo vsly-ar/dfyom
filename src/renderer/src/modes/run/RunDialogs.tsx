@@ -146,6 +146,8 @@ import {
   useShowInPlan,
 } from './PlanChecks'
 import { SimCrashNotice } from './SimFindings'
+import { useSetZZero } from './StartZero'
+import { notStarted } from '../../../../core/run/not-started'
 import { canFinalize, useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, MarkedCutCheck, useMarkedCut, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
@@ -447,6 +449,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     marks,
   )
   const { current } = start
+  const setZ = useSetZZero()
   const safety = useLaserSafety(current, open)
   // UXR2: the operations marked as cut in Design, asked about at every start
   const marked = useMarkedCut(plan, info?.setup.id, !air && !allCut)
@@ -513,6 +516,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       onOpenChange={a.setPreflightOpen}
       title={resume ? m.resumeTitle : m.title}
       description={resume ? m.resumeDescription : m.description}
+      onCloseAutoFocus={setZ.onCloseAutoFocus}
       about={{ label: m.info, more: { article: 'run-mode', anchor: 'the-usual-order' } }}
       footer={
         <RunDialogFooter>
@@ -579,7 +583,14 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </RunDialogFooter>
       }
     >
-      <PreflightBlocker id={whyId} blocker={blocker} check={current} units={units}>
+      <PreflightBlocker
+        id={whyId}
+        blocker={blocker}
+        check={current}
+        status={status}
+        units={units}
+        onSetZ={setZ.onSetZ}
+      >
         {/* DF639: the placement against the zero, with the way out, by the refusal it causes */}
         {blocker === m.softLimitsFix ? (
           <dl className={styles['facts']}>
@@ -1678,6 +1689,8 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   // DF1558: refused for the surface Z0 is on: nothing moved, both surfaces named
   const zeroRefused =
     error.code === 'run.state' && /^zeroLevel(Other|Unknown)$/.test(error.issues[0]?.rule ?? '')
+  // DF1572: refused for anything else before the machine got a line
+  const refused = zeroRefused || (!alarm && !lost && notStarted(error))
   const failedSetup = setupId ?? plan?.setups[0]?.id
   const setupNo =
     plan !== undefined && plan.setups.length > 1
@@ -1696,7 +1709,7 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             ? m.lostTitle
             : planError
               ? m.planTitle(setupNo)
-              : zeroRefused
+              : refused
                 ? m.planTitle(undefined)
                 : air
                   ? runMessages.airPass.failed
@@ -1775,11 +1788,13 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
               ? m.nextPlan
               : zeroRefused
                 ? m.nextZero
-                : ended.laserSession === true
-                  ? m.nextLaser
-                  : lostPosition
-                    ? m.nextHome
-                    : m.nextCheck}
+                : refused
+                  ? m.nextNotStarted
+                  : ended.laserSession === true
+                    ? m.nextLaser
+                    : lostPosition
+                      ? m.nextHome
+                      : m.nextCheck}
         </p>
       </div>
     </Dialog>

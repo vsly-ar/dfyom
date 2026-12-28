@@ -274,7 +274,20 @@ A run may end with Z0 on a floor. GRBL keeps that G54 Z over a new connection an
 - **At a tool change** Continue puts the level on the tool's surface when Z was set there, also from a pendant, or was said to be right; [a zero on a lower surface](run.md#the-z-zero-after-a-tool-change-uxr4) needs more than that word (DF1570).
 - **A machine no copy has a record of** keeps Z0 = the stock top.
 
-Tests: `src/core/run/commands.zero-level.test.ts` (emulator: reconnect, restart, pendant, console, start), `src/main/persistence/zero-level.test.ts`, `src/renderer/src/modes/run/zero-level-gates.test.ts`.
+### Before Start is pressed (DF1572)
+
+Status: implemented (hardening DF1572, 2026-12-27) · Code: `startZeroOther` in [`zero-level.ts`](../../src/core/run/zero-level.ts), [`StartZero.tsx`](../../src/renderer/src/modes/run/StartZero.tsx), [`not-started.ts`](../../src/core/run/not-started.ts)
+
+The refusal came only after Start was pressed, and the inspector then read "started" and "Run failed" although nothing had moved.
+
+- **One rule:** `run.job.check` returns `zeroNeeded`, the surface that `startZero` gives for exactly the program the start would stream (whole, from an operation, at a line, a file, an air pass). "Start run?" compares it with the live status by the host's own `zeroRightFor`, so the screen and the refusal cannot disagree. The host still checks at the start. A program that waits at its first tool returns none.
+- **Lower or not known:** the [first section](run.md#why-start-waits-alpha-uxr8) names the surface Z0 is on and the one the first tool needs, and Start is off. **Set Z zero…** closes the dialog and goes to the Position panel's Z zero button; it sets nothing itself. The setup change has those buttons in the dialog, so there it is the reason beside Start.
+- **Higher:** the same two surfaces as a warning; Start stays free, as at the host. The cuts would end too high, unless Z0 was touched off there by hand, which counts as the stock top.
+- **Refused before anything moved:** an error from before the first line reached the machine carries `notStarted` in its context. Run then says "Run did not start" and "Nothing moved.", shows no progress and asks nothing about lost power. After an error where that is not certain (a lost connection during the start) it stays "Run failed".
+
+Tests: `src/core/run/commands.zero-level.test.ts` (what the check returns is refused, and only that), `StartZero.test.tsx`.
+
+Tests of the level: `src/core/run/commands.zero-level.test.ts` (emulator: reconnect, restart, pendant, console, start), `src/main/persistence/zero-level.test.ts`, `src/renderer/src/modes/run/zero-level-gates.test.ts`.
 
 ## Cuts from the sides (DF952)
 

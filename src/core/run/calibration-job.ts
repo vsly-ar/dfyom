@@ -445,7 +445,7 @@ export const runCalibrationStart = defineCommand({
     const pause = new RunPause(() => ctx.services.machine, ctx)
     const unregister = pause.register()
     try {
-      return await startCalibration(doc, args, ctx, pause)
+      return pause.result(await startCalibration(doc, args, ctx, pause), 'run.calibration.start')
     } finally {
       pause.over()
       unregister()
@@ -533,7 +533,7 @@ async function buildAndStart(
     },
     { workZero, machineKey },
   )
-  pause.started(started.isOk())
+  pause.started(started.isOk(), started.isErr() ? started.unwrapErr() : undefined)
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { planId: args.planId }))
   return Ok({ running: started.unwrap(), info })
 }
