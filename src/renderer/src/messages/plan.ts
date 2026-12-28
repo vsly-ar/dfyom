@@ -614,6 +614,8 @@ export const planMessages = {
       `Registration holes go on the flip axis to ${next} (the dashed line), for dowels in the spoilboard: the turned-over stock drops onto the same dowels.`,
     aidMarks: 'Add witness marks',
     aidHoles: 'Add registration holes',
+    /** DF1606: the helper refused (`noClearSpot`); the command's sentence is its (i). */
+    aidNoClearSpot: 'No clear place for the holes',
     // DF83: the helpers' choices
     aidEdges: 'Marks across',
     aidEdgeChoices: {

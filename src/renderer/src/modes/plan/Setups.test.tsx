@@ -1110,6 +1110,33 @@ describe('Registration holes on the flip axis', () => {
   })
 })
 
+// DF1606: docs/modes/alignment.md#holes-clear-of-the-cuts-df812
+describe('Registration holes without a clear place', () => {
+  it('says why under the buttons, until an attempt works', async () => {
+    const t = await renderSetups(async (s, planId) => {
+      // the outline fills the stock: no waste for a hole
+      await s.run('design.profile.update', {
+        partId: s.partId,
+        operationId: s.part().operations.find((o) => o.kind === 'profile')!.id,
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '96', width: '56' },
+      })
+      await s.run('project.apply', {})
+      await s.run('plan.rebuild', { planId })
+    })
+    await t.user.click(t.setupRows()[0]!)
+    const insp = t.inspector()
+    const aids = await within(insp).findByRole('region', { name: 'Alignment aids' })
+    await openInspectorGroup(t.user, insp, 'Alignment aids')
+    await t.user.click(within(insp).getByRole('button', { name: 'Add registration holes' }))
+    const alert = await within(aids).findByRole('alert')
+    expect(alert).toHaveTextContent('No clear place for the holes')
+    expect(alert).toHaveTextContent(/keeps two Ø[\d.]+ mm registration holes clear/)
+    await expectNoAxeViolations()
+    await t.user.click(within(insp).getByRole('button', { name: 'Add witness marks' }))
+    await waitFor(() => expect(within(aids).queryByRole('alert')).toBeNull())
+  })
+})
+
 // DF83: docs/modes/alignment.md#implementation-df83
 describe('Aid parameters (DF83)', () => {
   const vbit = {
