@@ -1,10 +1,15 @@
 // User-facing strings of File › Import…, the drop target, the model dialog (STEP) and
 // "Recreate operations…" (v0.6 IM9). Terms from docs/glossary.md.
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
+import type { Finding } from '../../../core/design/reference-operations'
 import type { StockSize } from '../../../core/design/reference'
 import type { Orientation, ZTurn } from '../../../core/design/reference-orient'
 
 const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
+/** What a model has that no suggestion cuts (`Finding`, reference-operations.ts). */
+type LeftOver = Pick<Finding, 'kind' | 'bounds' | 'depth' | 'to' | 'radius' | 'angle' | 'volume'>
+/** Read off a mesh, so never finer than this. */
+const tenth = (v: number) => `${Number(v.toFixed(1))}`
 const mm = (v: number) => `${Number(v.toFixed(2))}`
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -227,15 +232,80 @@ export const importMessages = {
     sharp: (n: number) => plural(n, 'sharp corner', 'sharp corners'),
     needs: (row: number) => `Needs row ${row + 1}`,
     none: 'No operations were recognised.',
-    findings: 'Not recreated (not 2.5D)',
-    findingsHint: 'Noted for you to cut another way; no operation is added for them.',
-    findingKinds: {
-      nonVerticalWall: 'Sloped wall',
-      undercut: 'Undercut',
-      roundOver: 'Round-over',
-      notch: 'Notch',
-      unrecognised: 'Not recognised',
-    } as Record<string, string>,
+    /** DF1614: what no suggestion cuts, in words of the workshop; also shown after Add. */
+    findings: 'Not recreated',
+    findingsHint:
+      'The model has these, and no operation is added for them. Until they are cut or dismissed, Design and Plan say that the part differs from the model. Recreate operations… lists them again.',
+    leftOver: (f: LeftOver): { name: string; details: string[]; help: string } => {
+      const size = [f.bounds[1][0] - f.bounds[0][0], f.bounds[1][1] - f.bounds[0][1]] as const
+      const depth =
+        f.depth === undefined || f.to === undefined
+          ? []
+          : [
+              f.depth <= 0.05
+                ? `${tenth(f.to)} mm deep`
+                : `${tenth(Math.min(f.depth, f.to))} to ${tenth(Math.max(f.depth, f.to))} mm deep`,
+            ]
+      const sized = [`${tenth(size[0])} × ${tenth(size[1])} mm`, ...depth]
+      const radius = f.radius === undefined ? [] : [`R ${tenth(f.radius)} mm`]
+      const angle = f.angle === undefined ? [] : [`${tenth(f.angle)}°`]
+      switch (f.kind) {
+        case 'groove':
+          return f.radius !== undefined
+            ? {
+                name: 'Round groove',
+                details: [...radius, ...sized],
+                help: 'Add a Line along its middle and cut it with a ball end mill of this radius.',
+              }
+            : f.angle !== undefined
+              ? {
+                  name: 'V-groove',
+                  details: [...angle, ...sized],
+                  help: 'Add a Line along its middle and cut it with a V-bit of this angle.',
+                }
+              : {
+                  name: 'Groove without a floor',
+                  details: sized,
+                  help: 'Its walls lean in until they meet. Add a Line along its middle and cut it with a cutter of its shape.',
+                }
+        case 'undercut':
+          return {
+            name: 'Undercut',
+            details: sized,
+            help: 'A hollow under an edge: the cutter reaches it from neither the top nor the bottom. It takes a T-slot or dovetail cutter, or a setup from the side.',
+          }
+        case 'nonVerticalWall':
+          return {
+            name: 'Slanted wall',
+            details: [...(angle.length === 0 ? [] : [`${angle[0]} from upright`]), ...depth],
+            help: 'A flat end mill leaves an upright wall here. Add a sloped pocket, or an edge chamfer where the slant is only at the edge.',
+          }
+        case 'curvedWall':
+          return {
+            name: 'Curved wall',
+            details: depth,
+            help: 'The wall bends from top to bottom. An end mill leaves an upright wall here.',
+          }
+        case 'roundOver':
+          return {
+            name: 'Round-over',
+            details: radius,
+            help: 'Add an edge break with a fillet of this radius, or round the edge by hand.',
+          }
+        case 'notch':
+          return {
+            name: 'Notch in an edge',
+            details: sized,
+            help: 'A dent in the edge, as a ball or tapered cutter leaves it. Add a Line along its middle with that cutter.',
+          }
+        default:
+          return {
+            name: 'Not recognised',
+            details: [...sized, ...(f.volume === undefined ? [] : [`${mm(f.volume)} mm³`])],
+            help: 'The model lacks material here, and no suggestion cuts it. Compare shows the place.',
+          }
+      }
+    },
     /** DF591: a label, its meaning under (i). */
     coverage: (recognised: number, removed: number) => {
       if (removed <= 0) return 'Nothing to remove'

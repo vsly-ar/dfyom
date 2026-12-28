@@ -354,6 +354,19 @@ describe('holes no tool bores (DF1379)', () => {
   })
 })
 
+/** Off the right side: nothing at the top, 6 mm at the bottom; `bulge` curves it outwards. */
+const wedge = (bulge: number) => {
+  const n = bulge === 0 ? 1 : 12
+  const wall = [...Array(n + 1).keys()].map((i): [number, number] => {
+    const t = i / n
+    return [6 * t + bulge * 4 * t * (1 - t), 6 * t]
+  })
+  return wasm.CrossSection.ofPolygons([[[0, 0], [7, 0], [7, 6], ...wall.slice(1).reverse()]])
+    .extrude(W + 2)
+    .rotate([90, 0, 0])
+    .translate([L - 6, W + 1, -T])
+}
+
 describe('nothing is missed silently (DF1377)', () => {
   it('a slot in an edge, seen from neither face, with its volume and place', async () => {
     const { found } = await find(body([[-5, 20, 30, 50, 0, 2, 4]]))
@@ -367,23 +380,10 @@ describe('nothing is missed silently (DF1377)', () => {
     expect([u0, v0, u1, v1].map((x) => Math.round(x))).toEqual([0, 20, 30, 50])
   })
 
-  /** Off the right side: nothing at the top, 6 mm at the bottom; `bulge` curves it outwards. */
-  const wedge = (bulge: number) => {
-    const n = bulge === 0 ? 1 : 12
-    const wall = [...Array(n + 1).keys()].map((i): [number, number] => {
-      const t = i / n
-      return [6 * t + bulge * 4 * t * (1 - t), 6 * t]
-    })
-    return wasm.CrossSection.ofPolygons([[[0, 0], [7, 0], [7, 6], ...wall.slice(1).reverse()]])
-      .extrude(W + 2)
-      .rotate([90, 0, 0])
-      .translate([L - 6, W + 1, -T])
-  }
-
   it('a curved wall, whose mid section looks like a plain wall', async () => {
     const { found } = await find(body([]).subtract(wedge(0.5)))
     expect(found.coverage.unaccountedVolume).toBeCloseTo(3 * 3 * W, -1)
-    expect(found.findings).toMatchObject([{ kind: 'nonVerticalWall', volume: 720 }])
+    expect(found.findings).toMatchObject([{ kind: 'curvedWall', volume: 720 }])
   })
 
   it('a flat one is a sloped pocket, and nothing is left over (DIR8)', async () => {
@@ -476,5 +476,78 @@ describe('what a suggestion would cut out of the model itself (UXD-01)', () => {
     expect(flagged(open.found)).toEqual(flagged(whole.found))
     const [a, b] = [whole, open].map(({ found }) => found.operations[flagged(found)[0]!]!)
     expect(Math.abs(a!.overcut!.volume - b!.overcut!.volume)).toBeLessThan(60)
+  })
+})
+
+describe('what is left over is one finding a thing (DF1614)', () => {
+  const kinds = (found: Found) => found.findings.map((x) => x.kind)
+  /** A ball end mill's path along the plate, at mid depth `z` below the top. */
+  const cove = (r: number, from: number, to: number, y: number) => {
+    const rod = wasm.CrossSection.circle(r, 48)
+      .extrude(to - from)
+      .rotate([0, 90, 0])
+      .translate([from, y, 0])
+    const ball = (x: number) => wasm.Manifold.sphere(r, 48).translate([x, y, 0])
+    return wasm.Manifold.union([rod, ball(from), ball(to)])
+  }
+
+  it('a round groove through the plate and one that ends in it: their radius and depth', async () => {
+    const through = await find(body([]).subtract(cove(3, -20, L + 20, 40)))
+    expect(kinds(through.found)).toEqual(['groove'])
+    const [g] = through.found.findings
+    expect(g!.radius).toBeCloseTo(3, 0)
+    expect(g!.to).toBeCloseTo(3, 1)
+    expect(g!.volume).toBeGreaterThan(0.9 * 0.5 * Math.PI * 9 * L)
+    const ended = await find(body([]).subtract(cove(3, 20, 60, 40)))
+    expect(kinds(ended.found)).toEqual(['groove'])
+    expect(ended.found.findings[0]!.radius).toBeCloseTo(3, 0)
+    // nothing is made up for the wall around it
+    expect(ended.found.operations.map((o) => o.role)).toEqual(['outline'])
+  })
+
+  it('a V groove: its angle', async () => {
+    const vee = wasm.CrossSection.ofPolygons([
+      [
+        [0, -4],
+        [5, 1],
+        [-5, 1],
+      ],
+    ])
+      .extrude(W + 2)
+      .rotate([90, 0, 0])
+      .translate([40, W + 1, 0])
+    const { found } = await find(body([]).subtract(vee))
+    expect(kinds(found)).toEqual(['groove'])
+    expect(found.findings[0]!.angle).toBeCloseTo(90, 0)
+  })
+
+  it('a groove deeper than the middle of the plate, and one from below, leave the outline whole', async () => {
+    const deep = await find(body([]).subtract(cove(4, -20, L + 20, 40)))
+    expect(kinds(deep.found)).toEqual(['groove'])
+    expect(deep.found.operations.map((o) => o.role)).toEqual(['outline'])
+    const under = await find(body([]).subtract(cove(3, -20, L + 20, 40).translate([0, 0, -T])))
+    expect(kinds(under.found)).toEqual(['groove'])
+    expect(under.found.findings[0]).toMatchObject({ face: 'stock.bottom', depth: 0 })
+    expect(under.found.operations.map((o) => o.role)).toEqual(['outline'])
+  })
+
+  it('beside a curved wall, each is told', async () => {
+    const { found } = await find(
+      body([])
+        .subtract(cove(3, 20, 60, 40))
+        .subtract(wedge(0.5)),
+    )
+    expect(kinds(found)).toEqual(['groove', 'curvedWall'])
+  })
+
+  it('a T-slot: one undercut from its ceiling to its floor', async () => {
+    const { found } = await find(
+      body([
+        [20, -1, 40, W + 1, 0, 2, 4],
+        [27, -1, 33, W + 1, 0, 0, 3],
+      ]),
+    )
+    expect(kinds(found)).toEqual(['undercut'])
+    expect(found.findings[0]).toMatchObject({ depth: 2, to: 4 })
   })
 })

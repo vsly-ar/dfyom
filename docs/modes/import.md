@@ -196,7 +196,7 @@ By default each body is fitted on its own, so the bodies of a layout nested in C
 5. **Wall check:** for each band, the sections at 0.02 mm inside its top and bottom are compared; a difference over `tolerance` is a **non-vertical wall** at that loop. A constant slope along a loop at a 45° (or the library's chamfer angles) on a top edge is suggested as an **edge chamfer** ([edge-chamfers.md](edge-chamfers.md)); anything else (a round-over, a draft, a bevelled end) is a **finding** with the loop, the band, the size ("outer top edge: 1.2 mm inset over 1.2 mm height, rounded") and no operation.
 6. **Undercuts:** levels with `visibleArea` 0 from both faces and B-rep faces that no face sees (from `brep_faces`) are findings ("not reachable in 2.5D").
 
-Result (summary by default, RT-G): `{ operations: [{ kind, role, face, depth?, shape: { bounds, loops, minInsideRadius, sharpCount }, suggest: { command, args, from }, overcut?: { volume, bounds } }], findings: [{ kind: 'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised', face, depth?, bounds, volume?, note }], coverage: { removedVolume, recognisedVolume, unaccountedVolume } }`. `suggest.from` is the `design.shape.import { from }` call that makes the shape first; the dialog does both per row in one gesture. After adding, the existing **compare** ([reference-tools.md § 3](reference-tools.md#3-compare)) shows what is still missing (the round-over) as the check.
+Result (summary by default, RT-G): `{ operations: [{ kind, role, face, depth?, shape: { bounds, loops, minInsideRadius, sharpCount }, suggest: { command, args, from }, overcut?: { volume, bounds } }], findings: [{ kind: 'nonVerticalWall' | 'curvedWall' | 'groove' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised', face, depth?, to?, bounds, radius?, angle?, volume?, note }], coverage: { removedVolume, recognisedVolume, unaccountedVolume } }`. `suggest.from` is the `design.shape.import { from }` call that makes the shape first; the dialog does both per row in one gesture. After adding, the existing **compare** ([reference-tools.md § 3](reference-tools.md#3-compare)) shows what is still missing (the round-over) as the check.
 
 **As built (IM8, `src/core/design/reference-operations.ts`):**
 
@@ -242,6 +242,16 @@ The check that nothing is missed silently (DF1377). It does not use what was rec
 - **Per band:** silhouette less section less the rows' regions there must leave nothing. What is left is a finding with its place and `volume` (`undercut` where no face reaches it, else `unrecognised`). What a row takes too much is [the next check](#cuts-into-the-model).
 - **Against the mesh:** a band is known by its mid section only, so its exact volume, and the section area at 8 depths, are compared with the mesh (worker task `reference.slabs`). This finds slopes, cones and features too small to be a level; the areas because a straight slope cancels in the volume. A wall finding (slope, round-over, notch) in the band then carries the volume of the whole band.
 - **Coverage:** `removedVolume` is the silhouette over the body's height less the body, `recognisedVolume` what the rows remove of it, `unaccountedVolume` the rest. Slivers within the section's fit tolerance and leftovers under 1 mm³ are not reported.
+
+### What is left over (DF1614)
+
+A finding is told as the thing it is, once, not as the walls it is made of: a cove was two walls "sloped 26.504°", a notch and an inset, a T-slot three undercuts.
+
+- **Grooves** ([`reference-grooves.ts`](../../src/core/design/reference-grooves.ts)). A groove whose walls lean in until they meet has no floor, so it is no band of its own. Its opening (a void near a band's end, at least 1.5 × as long as wide, with material beside three quarters of its rim) is followed down while three quarters of its rim leans in, until it closes. The half width at three depths says round (a circle on the axis; `radius`) or V (straight walls; `angle` between them), else the finding has neither. From both faces.
+- **The body is read with them filled**, as with a [slope](#slopes) (`FilledBody`). So the walls beside it read as they are, no straight slot is suggested in its place, and a groove deeper than the middle of the plate no longer parts the outline into two profiles that cut through it.
+- **Undercuts.** The floor or ceiling no face sees and the voids beside its opening are one finding, from `depth` to `to`.
+- **Walls.** One that goes much further on one half of its height than on the other is a `curvedWall`, the rest `nonVerticalWall` with its `angle` from upright.
+- **In the dialog** each row has a name from the [glossary](../glossary.md), face, size and depth, and the way to cut it under (i). The list stays after Add. Later the [match with the model](reference-model.md#match-with-the-model) says that the part differs, and Recreate operations… names it again.
 
 ### Cuts into the model
 

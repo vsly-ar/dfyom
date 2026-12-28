@@ -327,7 +327,20 @@ const FOUND: Recognised = {
         [0, 0],
         [50, 40],
       ],
+      radius: 1.5,
       note: 'outer top edge rounded, R ≈ 1.5 mm',
+    },
+    {
+      kind: 'groove',
+      face: 'stock.top',
+      depth: 0,
+      to: 3.018,
+      radius: 2.999,
+      bounds: [
+        [47.001, 0],
+        [52.999, 60],
+      ],
+      note: 'a round groove of R ≈ 3 mm',
     },
   ],
   coverage: { removedVolume: 100, recognisedVolume: 90 },
@@ -636,8 +649,13 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(within(ops).getByText('R 3 mm')).toBeVisible()
     expect(within(ops).queryByText('Overcut')).toBeNull()
     expect(within(ops).getByText('Bottom')).toBeVisible()
-    const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
-    expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
+    const findings = within(list).getByRole('region', { name: 'Not recreated' })
+    // DF1614: named, with the way to cut it under (i); no "sloped 26.504 deg"
+    expect(within(findings).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(findings).getByText('Round-over').closest('li')).toHaveTextContent('R 1.5 mm')
+    expect(within(findings).getByText('Round groove').closest('li')).toHaveTextContent(
+      'Round groove · Top · R 3 mm · 6 × 60 mm · 3 mm deep',
+    )
     expect(within(findings).queryByRole('checkbox')).not.toBeInTheDocument()
     // DF1610: what the stock is too small for
     const lost = within(list).getByRole('region', { name: 'Outside the stock' })
@@ -663,6 +681,9 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     await user.click(within(list).getByRole('button', { name: 'Add 3 operations' }))
     // DF546 (UX audit 3 M9): done: Compare on, the count, the findings, starter tools, Done
     expect(await within(list).findByText('3 operations added')).toBeVisible()
+    // DF1614: what the suggestions left out is still said
+    const left = within(list).getByRole('region', { name: 'Not recreated' })
+    expect(within(left).getByText('Round groove')).toBeVisible()
     const found = within(list).getByRole('region', { name: 'Findings' })
     expect(within(found).getByText('Held from below')).toBeVisible()
     expect(within(found).getByText(/Profile 1/)).toBeVisible()

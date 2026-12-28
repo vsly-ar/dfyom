@@ -234,7 +234,7 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await expect(ops.getByRole('checkbox')).toHaveCount(4)
   await expect(ops.getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
   await expect(ops.getByRole('checkbox', { name: '2 · Holes' })).toBeChecked()
-  await expect(list.getByRole('region', { name: 'Not recreated (not 2.5D)' })).toHaveCount(0)
+  await expect(list.getByRole('region', { name: 'Not recreated' })).toHaveCount(0)
   // DF591: the suggestions are on the part before Add, with their findings
   await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible({ timeout: 60_000 })
   await list.getByRole('button', { name: 'Add 4 operations' }).click()

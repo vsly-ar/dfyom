@@ -375,6 +375,7 @@ export function RecreateOperationsDialog({
           partId={partId}
           before={others}
           units={doc?.unitSystem ?? 'mm'}
+          leftOver={read.kind === 'ready' ? read.found.findings : []}
         />
       ) : read.kind === 'reading' ? (
         <p className={styles['note']} role="status">
@@ -522,27 +523,7 @@ export function RecreateOperationsDialog({
               </ul>
             </section>
           )}
-          {read.found.findings.length > 0 ? (
-            <section aria-label={t.findings} className={styles['layers']}>
-              <h3 className={styles['heading']}>
-                <LabelInfo as="span" label={t.findings} info={designTip('import', t.findingsHint)}>
-                  {t.findings}
-                </LabelInfo>
-              </h3>
-              <ul className={styles['findings']}>
-                {read.found.findings.map((f, i) => (
-                  <li key={i}>
-                    <Icon name="warning" />
-                    <span>
-                      <strong>{t.findingKinds[f.kind] ?? f.kind}</strong>
-                      {' · '}
-                      {t.faces[f.face] ?? f.face} · {f.note}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+          <LeftOver findings={read.found.findings} />
           {p.kind === 'running' ? (
             <p className={styles['source']} role="status">
               {t.previewing}
@@ -629,7 +610,7 @@ function Findings({
           },
         )
   return (
-    <section aria-label={d.findings}>
+    <section aria-label={d.findings} className={styles['layers']}>
       <h3 className={styles['heading']}>
         <LabelInfo as="span" label={d.findings} info={designTip('import', hint)}>
           {d.findings}
@@ -652,6 +633,34 @@ function Findings({
   )
 }
 
+/** What the model has and no suggestion cuts (DF1614): in the list, and still there after Add. */
+function LeftOver({ findings }: { findings: readonly Finding[] }): React.JSX.Element | null {
+  if (findings.length === 0) return null
+  return (
+    <section aria-label={t.findings} className={styles['layers']}>
+      <h3 className={styles['heading']}>
+        <LabelInfo as="span" label={t.findings} info={designTip('import', t.findingsHint)}>
+          {t.findings}
+        </LabelInfo>
+      </h3>
+      <ul className={styles['findings']}>
+        {findings.map((f, i) => {
+          const { name, details, help } = t.leftOver(f)
+          return (
+            <li key={i}>
+              <Icon name="warning" />
+              <LabelInfo as="span" label={name} info={designTip('import', help)}>
+                <strong>{name}</strong>
+                {[t.faces[f.face] ?? f.face, ...details].map((x) => ` · ${x}`).join('')}
+              </LabelInfo>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 /**
  * DF546: the done state: the count, the findings of the added operations (title and operation;
  * the sentence under (i)), and "Add starter tools" while the library has no tools.
@@ -662,9 +671,11 @@ function Added({
   partId,
   before,
   units,
+  leftOver,
 }: {
   n: number
   replaced: number
+  leftOver: readonly Finding[]
   partId: string
   before: ReadonlySet<string>
   units: 'mm' | 'inch'
@@ -691,6 +702,7 @@ function Added({
       <p className={styles['note']} role="status">
         {d.added(n, replaced)}
       </p>
+      <LeftOver findings={leftOver} />
       <Findings partId={partId} before={before} hint={d.findingsHint} fixable />
       {tools !== undefined && tools.length === 0 ? (
         <p className={styles['note']}>

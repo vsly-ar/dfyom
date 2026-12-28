@@ -1803,9 +1803,20 @@ const RecognisedSchema = z.object({
     .describe('On the part already: same = do not add; changed = design.<kind>.update it'),
 })
 const FindingSchema = z.object({
-  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
+  kind: z.enum([
+    'nonVerticalWall',
+    'curvedWall',
+    'groove',
+    'undercut',
+    'roundOver',
+    'notch',
+    'unrecognised',
+  ]),
   face: z.string(),
   depth: z.number().optional(),
+  to: z.number().optional().describe('Depth where it ends'),
+  radius: z.number().optional(),
+  angle: z.number().optional().describe('Wall from upright; V groove between its walls'),
   bounds: z.tuple([P2, P2]),
   volume: z.number().optional().describe('mm³ left'),
   note: z.string(),

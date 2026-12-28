@@ -30,6 +30,7 @@ import type { MeshLevel } from './mesh-levels'
 import { PLANE_FIT, type MeshPlane } from './mesh-planes'
 import type { MeshSlab } from './mesh-slabs'
 import type { UserPlaneDTO } from './part.dto'
+import { grooveSlab, type Groove } from './reference-grooves'
 import type { FittedLoop } from './reference-section'
 import {
   boundsOfRegion,
@@ -389,7 +390,7 @@ function polygonIntegral(
   return { area, slope: (f.at + f.g[0] * o[0] + f.g[1] * o[1]) * area + f.g[0] * mu + f.g[1] * mv }
 }
 
-/** A body with the space over its slopes filled, as the finders beside them read it. */
+/** A body with the space over its slopes and in its grooves filled, as the finders beside them read it. */
 export class FilledBody {
   readonly fills: readonly Fill[]
   /** mm³ of the space filled. */
@@ -401,6 +402,7 @@ export class FilledBody {
     slopes: readonly BodySlope[],
     private readonly toFace: (p: Vec2) => Vec2,
     private readonly thickness: number,
+    readonly grooves: readonly Groove[] = [],
   ) {
     this.fills = slopes.map((slope): Fill => {
       const own = slope.side === 'face'
@@ -431,7 +433,9 @@ export class FilledBody {
         to: thickness - slope.start,
       }
     })
-    this.volume = this.fills.reduce((t, f) => t + this.filled(f, Infinity).volume, 0)
+    this.volume =
+      this.fills.reduce((t, f) => t + this.filled(f, Infinity).volume, 0) +
+      grooves.reduce((t, g) => t + grooveSlab(g, Infinity).volume, 0)
   }
 
   /** Volume (mm³) of a fill above `depth` below the reading face, and its section area there. */
@@ -461,10 +465,10 @@ export class FilledBody {
   /** The body's slabs (`meshSlabs`) with the slopes filled. */
   slabs(slabs: readonly MeshSlab[], depths: readonly number[]): readonly MeshSlab[] {
     return slabs.map((x, i) =>
-      this.fills.reduce((t, f) => {
-        const more = this.filled(f, depths[i]!)
-        return { volume: t.volume + more.volume, area: t.area + more.area }
-      }, x),
+      [
+        ...this.fills.map((f) => this.filled(f, depths[i]!)),
+        ...this.grooves.map((g) => grooveSlab(g, depths[i]!)),
+      ].reduce((t, m) => ({ volume: t.volume + m.volume, area: t.area + m.area }), x),
     )
   }
 
@@ -482,7 +486,10 @@ export class FilledBody {
     for (const f of this.fills)
       if (depth > f.from && depth < f.to)
         more = rg.union(more, this.at(f.slope, f.slope.region, depth, JOIN))
-    if (more.pieces.length === 0) return loops
+    // a groove's fill overlaps the walls beside it, so it leaves no gap to close
+    const cut = this.grooves.filter((g) => depth >= g.from && depth <= g.to)
+    const plugged = (r: Region) => cut.reduce((t, g) => rg.union(t, g.filler), r)
+    if (more.pieces.length === 0 && cut.length === 0) return loops
     const open = loops.filter((l) => l.open)
     const body = rg.material(loops)
     // two fits of one wall leave hairline gaps: closed where both are that near
@@ -494,7 +501,7 @@ export class FilledBody {
         const { min, max } = boundsOfRegion({ pieces: [p] })
         return Math.max(max[0] - min[0], max[1] - min[1]) > 4 * (JOIN + SEAM)
       })
-    const all = rg.union(joined, { pieces: gaps })
+    const all = plugged(rg.union(joined, { pieces: gaps }))
     return [
       ...regionAsLoops(all).map((l) => {
         const same = loops.find(
@@ -527,8 +534,8 @@ export class FilledBody {
     const m = bands.find((b) => z >= b.a && z <= b.b)?.material ?? { pieces: [] }
     return own ? m : mirroredRegion(m, toOpposite)
   }
-  /** Whether a slope is filled at this depth. */
+  /** Whether a slope or a groove is filled at this depth. */
   fillsAt(depth: number): boolean {
-    return this.fills.some((f) => depth > f.from && depth < f.to)
+    return [...this.fills, ...this.grooves].some((f) => depth > f.from && depth < f.to)
   }
 }
