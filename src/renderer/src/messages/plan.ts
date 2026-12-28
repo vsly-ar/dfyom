@@ -30,6 +30,16 @@ import { lengthText, stockText } from './shape'
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
 
+/** DF1635: the tool types a decorative pass takes, in a sentence. */
+const PASS_TOOL: Readonly<Record<string, string>> = {
+  flatEndMill: 'flat end mill',
+  bullNoseEndMill: 'bull nose end mill',
+  ballEndMill: 'ball end mill',
+  taperedBallEndMill: 'tapered ball end mill',
+  chamferMill: 'V-bit',
+  brush: 'brush',
+}
+
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -1211,6 +1221,8 @@ export const planMessages = {
     aboutGenerate: 'generating',
     failed: 'Toolpaths not generated',
     someFailed: (n: number) => `${plural(n, 'toolpath', 'toolpaths')} failed`,
+    /** DF1635: passes that are on and have no tool: nothing is generated for them. */
+    withoutTool: (n: number) => `${plural(n, 'pass', 'passes')} without a tool`,
   },
 
   export: {
@@ -2682,6 +2694,8 @@ export const planMessages = {
       spindle: (rpm: string) => `Use ${rpm}`,
       feed: 'Use recommended feed',
       slope: 'Add slope finish',
+      /** DF1635: the slope finish is there without a tool, and one fits. */
+      slopeTool: 'Choose its tool',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
       /** DF1159: a slope's quicker pair, entered on its clearing pass. */
@@ -3295,6 +3309,25 @@ export function findingText(
         const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
         return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
       }
+      // DF1635: the steps stay, and why: no tool fits, or the finish is there without one or off
+      if (w.rule === 'slopeSteps') {
+        const [match, widest] = [p['match'], p['widest']]
+        const what = 'The clearing’s steps stay on the slope'
+        if (typeof match === 'number')
+          return `${what}: ${p['pass'] === 'on' ? 'its slope finish has no tool and cuts nothing' : 'no library tool fits a slope finish'}. Add a ball end mill${typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''} or a ${match}° V-bit to the library, then choose it in the pass.`
+        const tool = str('tool')
+        if (tool === undefined) return sentence(message)
+        return p['pass'] === 'on'
+          ? `${what}: its slope finish has no tool and cuts nothing. ${tool} fits.`
+          : p['pass'] === 'off'
+            ? `${what}: its slope finish is off.`
+            : `${what}: add a slope finish, ${tool} fits.`
+      }
+      // DF1635: another pass that waits for a tool
+      if (w.rule === 'passNoTool' && typeof p['needs'] === 'string') {
+        const needs = p['needs'].split(',').map((x) => PASS_TOOL[x] ?? x)
+        return `The pass has no tool and cuts nothing. Add one to the library, then choose it in the pass: ${needs.join(', ')}.`
+      }
       // DF1338: an entered stepdown of a chamfer in its solid groove
       if (w.rule === 'slotLoad' && typeof p['load'] === 'number' && typeof p['limit'] === 'number')
         return `The groove is still solid: a pass removes ${(p['load'] / p['limit']).toFixed(1)} × what the material and machine allow. Without an entered stepdown its passes keep to it.`
@@ -3515,6 +3548,8 @@ export const FINDING_TITLES: Readonly<
       planeCutsOtherPart: 'Cuts into another part',
       cutsOtherPart: 'Cuts into another part',
       slopeSteps: 'Slope left stepped',
+      // DF1635: a pass that is on and has no tool of its own
+      passNoTool: 'Pass without a tool',
       // DF1123: a bevel wider than the V-bit's cutting edge
       bevelNoRough: 'Wide chamfer without roughing',
       slopeTool: 'Tool can’t finish a slope',

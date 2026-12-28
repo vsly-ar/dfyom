@@ -6,7 +6,8 @@
 // - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
 //   that speed, locked, so the roughing feed follows it and keeps its chip load; in metal the
 //   finishing pass's own speed only (DF1010);
-// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
+// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`); none
+//   where no library tool fits (DF1635);
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
@@ -343,11 +344,15 @@ export function findingFix(
         }
       : undefined
   if (w.code === 'plan.check' && w.rule === 'slopeSteps')
-    return {
-      label: f.slope,
-      kind: 'slope',
-      edits: [{ planOperationId: id, passes: [{ type: 'slope' }] }],
-    }
+    // DF1635: `match` (the V-bit to add): no library tool fits, and a pass without one cuts nothing
+    return p['match'] !== undefined
+      ? undefined
+      : {
+          label: p['pass'] === 'on' ? f.slopeTool : f.slope,
+          kind: 'slope',
+          ...(typeof p['tool'] === 'string' ? { tip: p['tool'] } : {}),
+          edits: [{ planOperationId: id, passes: [{ type: 'slope' }] }],
+        }
   return undefined
 }
 

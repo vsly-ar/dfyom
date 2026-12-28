@@ -12,7 +12,7 @@ import type { PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
-import { machiningDTO } from '../../../../core/plan/passes/roughing'
+import { machiningDTO, toollessPasses } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { starterTools } from '../../../../core/library/starter-tools'
@@ -719,6 +719,7 @@ function ToolpathSection({
   const several = plan.setups.length > 1
   const index = plan.setups.indexOf(setup)
   const failed = Object.keys(failures).length
+  const toolless = toollessPasses(plan).length
   const busy = generating !== undefined
   // QoL DF370: while the plan waits for Apply, Generate applies first (one click)
   const waits = data?.pendingApply === true
@@ -814,6 +815,12 @@ function ToolpathSection({
       {failed > 0 && !busy ? (
         <p className={styles['why']}>
           <StatusChip tone="danger">{m.toolpaths.someFailed(failed)}</StatusChip>
+        </p>
+      ) : null}
+      {/* DF1635: nothing is generated for these, so "up to date" does not count them */}
+      {toolless > 0 && !busy ? (
+        <p className={styles['why']} data-toolless-passes="">
+          <StatusChip tone="warning">{m.toolpaths.withoutTool(toolless)}</StatusChip>
         </p>
       ) : null}
       {/* DF135: already-cut operations' toolpaths are hidden unless shown (cut-state.md) */}

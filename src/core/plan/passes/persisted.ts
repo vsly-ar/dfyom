@@ -28,7 +28,7 @@ import { writtenTolerance } from '../../design/cut-size'
 import { SLOPE_LEAVE } from './slope'
 import { toolFinishStepover } from './facing-finish'
 import { isCoverPattern } from './cover'
-import { fieldsOf, isCutType, SHAREABLE } from './fields'
+import { fieldsOf, isCutType, lacksTool, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { hasSkinPass } from './skin'
 import { laserTypeOf } from './laser'
@@ -448,7 +448,9 @@ export function settingsOf(
     (p) =>
       p.type === 'slope' &&
       p.enabled &&
-      p.targets.some((t) => t.op === owner || t.op === `${owner}_slope`) &&
+      // DF1635: without a tool it cuts nothing, so the clearing leaves nothing for it (the machining
+      // view's own operation has the tool)
+      p.targets.some((t) => (t.op === owner && !lacksTool(p)) || t.op === `${owner}_slope`) &&
       !(passes.length === 1 && passes[0] === p),
   )
   if (slope !== undefined) {

@@ -86,6 +86,14 @@ When a slope pass follows, a level's walls ring runs only where a vertical wall 
 | `stockAxial`            | The stock the clearing leaves on the slope for this pass (normal)                                                                          | 0.2 mm  |
 | `margin`, `marginSides` | DF891: how far short of the chosen sides the pass stops, and those sides ([§ Pass margin](#pass-margin-df891))                             | 0, none |
 
+### A slope finish without a tool (DF1635)
+
+A slope pass that has no tool cuts nothing, so it is none: `slopeSteps` stays, and the clearing goes down to the slope instead of leaving 0.2 mm for it. Until 2026-12-28 the pass silenced the warning, and the slope was cut in steps up to a stepdown too high without a word. `slopeStepsTools` (`plan/passes/slope.ts`) adds to the finding what is missing, from the library:
+
+- **`tool`**: the library tool that fits. The check offers the fix: **Add slope finish**, or **Choose its tool** where the pass is there already.
+- **`match`, `widest`**: nothing fits. The check names what to add, a V-bit of the matching angle or a ball no wider than the floor allows, and offers no fix, since the pass would be empty.
+- **`pass`**: a slope finish is there, `on` without a tool or `off`.
+
 ### Tool on the plane (no gouge by construction)
 
 The tool's lower surface is its profile `s(ρ)` ([tool-profile.ts](../architecture/stock-model.md#primitives)). On a plane of slope `g = tan θ` its tip, with the axis over `(u, v)`, rests at

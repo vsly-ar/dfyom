@@ -16,6 +16,7 @@ import { slopePlan } from '../../toolpath/slope-finish'
 import { GeneratorRequestSchema } from '../../toolpath/request'
 import { decorPlanOperationId } from './roughing'
 import { SLOPE_LEAVE, SLOPE_SCALLOP } from './slope'
+import { libraryInput } from '../../library/library.fixture'
 import { ball, port, vbit, sloped, Field, toolOf } from './slope.fixture'
 
 describe('sloped floors in the plan (DF280)', () => {
@@ -262,6 +263,43 @@ describe('sloped floors in the plan (DF280)', () => {
         .some((p) => p.type === 'slope'),
     ).toBe(false)
     expect(none.warnings().some((w) => w.rule === 'slopeSteps')).toBe(true)
+  }, 180_000)
+
+  it('DF1635: a slope finish without a tool is none: the steps stay said, with what is missing', async () => {
+    const pocket = {
+      center: ['40', '25'] as [string, string],
+      length: '50',
+      width: '30',
+      depth: '2',
+      angle: '15°',
+    }
+    const { s, ops, update, warnings, toolpath } = await sloped([pocket], [])
+    const id = ops()[0]!.id
+    const steps = () => warnings().filter((w) => w.rule === 'slopeSteps')
+    const before = toolpath(id)
+    // no pass, no tool: what to add to the library
+    expect(steps()[0]).toMatchObject({ field: 'passes', params: { widest: 15, match: 150 } })
+    expect(steps()[0]?.params).not.toHaveProperty('tool')
+    await update(id, { passes: [{ type: 'slope' }] })
+    expect(steps()).toHaveLength(1)
+    expect(steps()[0]).toMatchObject({
+      severity: 'warning',
+      planOperationId: id,
+      field: 'passes.slope.tool',
+      params: { pass: 'on', widest: 15, match: 150 },
+    })
+    // the clearing leaves nothing for a pass that never comes
+    expect(toolpath(id).passes).toEqual(before.passes)
+    // a ball in the library: it fits, and choosing it ends the finding
+    await s.run('library.tool.add', { values: libraryInput(ball('6') as never) })
+    expect(steps()[0]?.params).toMatchObject({ pass: 'on', tool: 'Ball 6' })
+    await update(id, { passes: [{ type: 'slope', enabled: true }] })
+    expect(steps()).toEqual([])
+    // DF1641: switched off it is there, and says so
+    await update(id, { passes: [{ type: 'slope', enabled: false }] })
+    expect(steps()[0]?.params).toMatchObject({ pass: 'off', tool: 'Ball 6' })
+    await update(id, { passes: [{ type: 'slope', enabled: true }] })
+    expect(steps()).toEqual([])
   }, 180_000)
 
   it('workholding over a slope (slice 3): every level and the finish go around it, the rest reported', async () => {

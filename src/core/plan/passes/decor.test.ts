@@ -85,6 +85,24 @@ const cutZ = (tp: Toolpath) =>
   )
 
 describe('decorative passes (PW14)', () => {
+  it('DF1635: a decorative pass without a tool says that it cuts nothing', async () => {
+    const { s, update, warnings } = await lid([])
+    const none = () => warnings().filter((w) => w.rule === 'passNoTool')
+    await update({ passes: [{ type: 'texture' }] })
+    expect(none()).toMatchObject([
+      {
+        severity: 'warning',
+        field: 'passes.texture.tool',
+        params: { pass: 'texture', needs: 'ballEndMill,taperedBallEndMill' },
+      },
+    ])
+    await update({ passes: [{ type: 'texture', enabled: false }] })
+    expect(none()).toEqual([])
+    await s.run('library.tool.add', { values: libraryInput(ball('6')) })
+    await update({ passes: [{ type: 'texture', enabled: true }] })
+    expect(none()).toEqual([])
+  })
+
   it('a texture: its own operation with the auto ball, within depth, reproducible', async () => {
     const { s, planId, pocket, update, feeds, toolpath, warnings } = await lid()
     await update({

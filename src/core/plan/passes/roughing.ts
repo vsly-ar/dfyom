@@ -21,7 +21,8 @@ import type {
 import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
 import { passStickout } from '../set-stickout'
-import { fieldsOf, typeKeys } from './fields'
+import { fieldsOf, lacksTool, typeKeys } from './fields'
+import { DECOR_TOOLS } from './decor'
 import { DECOR_TYPES, isDecorType, LASER_WORK_TYPES, type DecorType } from './model'
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
@@ -544,6 +545,40 @@ export function roughPassFindings(
     }
   return out
 }
+
+/**
+ * DF1635: a decorative pass that is on and has no tool cuts nothing: `passNoTool` on each target,
+ * with the tool types it takes (`needs`). A roughing pass has `plan.roughingNoTool`, a slope finish
+ * `slopeSteps`, a surface finish of its own `noTool`.
+ * Doc: docs/modes/plan-v0.4.md#a-pass-without-a-tool-df1635
+ */
+export function toollessPassFindings(plan: PlanDTO): PlanWarning[] {
+  return toollessPasses(plan).flatMap((p) =>
+    p.type === 'rough' || p.type === 'slope'
+      ? []
+      : p.targets.map((t): PlanWarning => {
+          const needs = DECOR_TOOLS[p.type as DecorType]
+          return {
+            code: 'plan.check',
+            severity: 'warning',
+            message: `the ${p.type} pass has no tool and cuts nothing: it takes ${needs.join(', ')}`,
+            planOperationId: t.op,
+            field: `passes.${p.type}.tool`,
+            rule: 'passNoTool',
+            params: { passId: p.id, pass: p.type, needs: needs.join(',') },
+          }
+        }),
+  )
+}
+
+/** DF1635: the passes that are on and wait for a tool of their own: they have no toolpath. */
+export const toollessPasses = (plan: PlanDTO): PassDTO[] =>
+  plan.setups.flatMap((s) =>
+    s.passes.filter(
+      (p) =>
+        p.enabled && lacksTool(p) && finishOf(plan, operationIn(s, p.targets[0]?.op)) === undefined,
+    ),
+  )
 
 /** `f` with the skin cuts its params name as the profiles they cut. */
 function skinlessParams(f: PlanWarning): PlanWarning {

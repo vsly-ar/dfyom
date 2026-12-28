@@ -11,6 +11,7 @@ import type { Toolpath, ToolpathTool, ToolpathToolType } from '../../toolpath/mo
 import type { MarginSide } from '../../toolpath/slope-finish'
 import type { PlanWarning } from '../checks'
 import type { PlanOperationInput } from '../inputs'
+import type { PlanDTO } from '../plan.dto'
 import type { DecorIssue } from './decor'
 
 /** The tool types the slope finish takes: ball contact, or a flank on the slope. */
@@ -194,6 +195,59 @@ export function slopeTool(
     .sort(by)
   const upTo = (d: number) => balls.filter(({ t }) => t.diameter.canonical <= d + 1e-9)
   return (upTo(widest)[0] ?? upTo(widest * WIDEST_FALLBACK).at(-1))?.i
+}
+
+/**
+ * DF1635: `slopeSteps` findings with what a slope finish there needs, from the stored plan and the
+ * library: `tool` that fits, else the `widest` ball and the `match`ing V-bit angle to add; `pass`:
+ * a slope finish is there already, `on` but without a tool, or `off`.
+ * Doc: docs/modes/sloped-floor.md#a-slope-finish-without-a-tool-df1635
+ */
+export function slopeStepsTools(
+  findings: readonly PlanWarning[],
+  plan: Pick<PlanDTO, 'setups' | 'snapshots'>,
+  part: Pick<Part, 'planes' | 'operations'>,
+  library: readonly LibraryItem[],
+): PlanWarning[] {
+  return findings.map((f) => {
+    if (f.code !== 'plan.check' || f.rule !== 'slopeSteps') return f
+    const op = plan.setups.flatMap((s) => s.operations).find((o) => o.id === f.planOperationId)
+    const tilt = slopeOf(
+      part,
+      part.operations.find((o) => o.id === op?.designOperationIds[0]),
+    )
+    if (op === undefined || tilt === undefined) return f
+    const target = op.tileOf ?? op.id
+    const pass = plan.setups
+      .flatMap((s) => s.passes)
+      .find((p) => p.type === 'slope' && p.targets.some((t) => t.op === target))
+    // a pass that is off may have its tool already
+    const own = plan.snapshots.find((x) => x.id === pass?.tool)?.values.name
+    const tool = own ?? slopeTool(tilt.angle, tilt.widest, library)?.values.name
+    const widest = Math.floor(tilt.widest * WIDEST_FALLBACK * 10 + 1e-6) / 10
+    const match = +(180 - 2 * tilt.angle).toFixed(1)
+    const needs = `a ball end mill${Number.isFinite(widest) ? ` up to Ø ${widest} mm` : ''} or a ${match}° V-bit`
+    const does =
+      tool === undefined
+        ? `no library tool fits a slope finish: add ${needs}`
+        : pass === undefined
+          ? 'add a slope pass'
+          : pass.enabled
+            ? `choose its tool, ${tool} fits`
+            : 'switch its slope pass on'
+    return {
+      ...f,
+      ...(pass === undefined ? {} : { field: 'passes.slope.tool' }),
+      message: `the slope keeps the clearing’s steps${pass?.enabled === true ? ' (its slope pass has no tool and cuts nothing)' : ''}: ${does}`,
+      params: {
+        ...f.params,
+        ...(pass === undefined ? {} : { pass: pass.enabled ? 'on' : 'off' }),
+        ...(tool === undefined
+          ? { match, ...(Number.isFinite(widest) ? { widest } : {}) }
+          : { tool }),
+      },
+    }
+  })
 }
 
 /**
