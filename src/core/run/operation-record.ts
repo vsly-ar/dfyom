@@ -522,6 +522,23 @@ export function interruptedRecord(record: OperationRecord): OperationRecord {
   }
 }
 
+/**
+ * DF1652: the record after "The machine lost power": the controller went on without the motors,
+ * from when is not known, so nothing job `jobId` streamed counts as cut. Its operations are stopped
+ * at no known line (so they start again at their beginning); those of the jobs before it, which it
+ * did not stream, stay. Doc: docs/modes/run-recovery.md#what-a-run-cut-before-the-power-went-df1652
+ */
+export function powerLostRecord(record: OperationRecord, jobId: string): OperationRecord {
+  return {
+    ...record,
+    operations: record.operations.map((e) => {
+      if (e.jobId !== jobId || e.status === 'pending' || e.status === 'skipped') return e
+      const { stopLine: _l, stopAcknowledged: _a, ...rest } = e
+      return { ...rest, status: 'stopped', progress: 0, stoppedBy: 'interruption' }
+    }),
+  }
+}
+
 /** Whether two records say the same statuses (a journal write is due when they do not). */
 export function sameStatuses(a: OperationRecord | undefined, b: OperationRecord): boolean {
   if (a === undefined || a.key !== b.key || a.operations.length !== b.operations.length)

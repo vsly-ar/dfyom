@@ -39,6 +39,7 @@ The user's flow spans several run jobs: the first run, a skip (a stop, then a ne
 
 - **Key:** plan, setup and `planHash` (as M5 and C2); for a file, its path and SHA-256. A job of the same key carries the record of the job before it; any other run (another setup, plan or file, a changed plan) starts a new record, and so does a plan run on the other kind of connection (virtual or real) or of a [new piece](#the-same-piece-or-a-new-one-hardening-df694).
 - **Content:** per operation of the origin program: `status`, `progress` (0–1 at its end), `stopLine` and `stopAcknowledged` (origin numbering, [§ Stop line](#stop-line)), `startedAt`, `endedAt`, `jobId`. The record itself holds `endedAt`, when its last job ended (after a crash: the journal's last write), and the [work zero it cut at](run-recovery.md#a-work-zero-moved-since-the-stop-hardening-df1234).
+- **The machine lost power:** what the last run streamed is no longer done ([DF1652](run-recovery.md#what-a-run-cut-before-the-power-went-df1652)).
 - **Kept in** `RunStatus.operationRecord` (memory; RO3: not `lastRun.operations`, which is DF85's order, and the record lives during a run too while `lastRun` is cleared at each start) and the [run journal](run-recovery.md#what-dfyom-keeps) as a new optional field `operations` (the journal's own `format: 1` reads it as optional; no project `schemaVersion` is touched, pre-alpha rules hold). Where else it could live: [OQ7](#questions-for-the-user).
 - The virtual machine keeps the record in memory (for practising) and writes no journal, as today.
 

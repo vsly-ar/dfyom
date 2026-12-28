@@ -17,7 +17,7 @@ import {
   type ResumedOrigin,
 } from './interruption'
 import type { LastRun, RunProgram } from './service'
-import { interruptedRecord, type OperationRecord } from './operation-record'
+import { interruptedRecord, powerLostRecord, type OperationRecord } from './operation-record'
 import type { KeptSetter } from './tool-setter'
 
 export interface LaunchInput {
@@ -90,10 +90,20 @@ function withToolSetter(r: LaunchRecord | undefined, j: RunJournal): LaunchRecor
   return { ...r, toolSetter: { kept: j.toolSetter, machineKey: j.machine.machineKey } }
 }
 
+/**
+ * The journal's operation record, a running operation interrupted. DF1652: after a power loss
+ * nothing the run streamed is done, also in a journal of an earlier version.
+ */
+function recordAtEnd(j: RunJournal): OperationRecord | undefined {
+  if (j.operations === undefined) return undefined
+  const record = interruptedRecord(j.operations)
+  return j.reason === 'machinePowerLost' ? powerLostRecord(record, j.job.jobId) : record
+}
+
 /** DF226 RO3: the record with the journal's operations (a running one: interrupted). */
 function withOperations(r: LaunchRecord | undefined, j: RunJournal): LaunchRecord | undefined {
-  if (r === undefined || j.operations === undefined) return r
-  const operations = interruptedRecord(j.operations)
+  const operations = recordAtEnd(j)
+  if (r === undefined || operations === undefined) return r
   // DF694: a crash leaves no end: the journal's last write
   // DF1234: a journal of an earlier version has the zero of the run only
   const workZero = operations.workZero ?? j.workZero.last
@@ -253,6 +263,13 @@ function completedRecord(j: RunJournal): LaunchRecord | undefined {
   const plan = j.job.plan
   if (plan === undefined) return undefined
   const operations = plan.operations.map((o) => o.planOperationId)
+  // DF1652: all of them, unless the operator said since that the machine had lost power
+  const lost = new Set(
+    j.operations?.operations.flatMap((e) =>
+      e.jobId === j.job.jobId && e.status !== 'done' && e.id !== undefined ? [e.id] : [],
+    ),
+  )
+  const finished = operations.filter((id) => !lost.has(id))
   return {
     lastRun: {
       jobId: j.job.jobId,
@@ -261,7 +278,7 @@ function completedRecord(j: RunJournal): LaunchRecord | undefined {
       outcome: 'done',
       ...(plan.planHash === undefined ? {} : { planHash: plan.planHash }),
       operations,
-      ...(operations.length === 0 ? {} : { finished: operations }),
+      ...(finished.length === 0 ? {} : { finished }),
       ...(j.machine.target === 'serial' ? { real: true as const } : {}),
       completed: {
         at: j.updatedAt,

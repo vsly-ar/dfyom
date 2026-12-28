@@ -2638,6 +2638,8 @@ export const runMessages = {
       stopped: (share: number) => `${Math.floor(share * 100)} % · stopped`,
       completedStopped: 'Completed (stopped)',
       skipped: 'Skipped',
+      /** DF1652: the machine lost power in the run: how far it was cut is not known. */
+      notKnown: 'Not known',
     },
     statusLabel: {
       pending: 'Pending',
@@ -4139,7 +4141,7 @@ export const runMessages = {
     powerLostItemHint: 'Marks the position lost, so the machine is homed before it moves',
     powerLostTitle: 'The machine lost power?',
     powerLostDescription:
-      'If the machine’s power went while the controller stayed on USB, the position shown is wrong. DFYOM marks it lost: home the machine before moving it.',
+      'If the machine’s power went while the controller stayed on USB, the position shown is wrong. DFYOM marks it lost: home the machine before moving it. What the last run cut then counts as not cut: DFYOM cannot tell when the power went.',
     powerLostConfirm: 'Mark the position lost',
     /** The menu entry's disabled reason (its tooltip). */
     powerLostNotNowHint: 'Only while the machine is connected, homed and idle.',

@@ -176,9 +176,19 @@ describe('a run that ended before it cut (DF1644)', () => {
   })
 
   it('the machine had lost power: a run lost before it cut does not offer the stop line again', async () => {
-    const { t, k, was, pocket } = await stopped()
+    const { t, k, pocket } = await stopped()
     expectOk(await t.client.markMachinePowerLost())
     await home(t)
+    // DF1652: what it streamed is not known to be cut: the facing's two passes, the pocket's
+    const without = rows(t)
+    expect(without.map((r) => r[1])).toEqual([
+      'stopped',
+      'stopped',
+      'stopped',
+      'pending',
+      'pending',
+    ])
+    expect(without.every((r) => r[2] === 0 && r[3] === undefined)).toBe(true)
     const near = async () =>
       (
         expectOk(await check(t, { program: true, piece: 'same' })) as {
@@ -187,15 +197,14 @@ describe('a run that ended before it cut (DF1644)', () => {
       ).program.near
     expect(await near()).toBeUndefined()
     // stopped: the last run says it still
-    await abort(t, await toFirstWait(t, { from: pocket, piece: 'same' }))
+    await abort(t, await toFirstWait(t, { from: pocket, piece: 'cut' }))
     expect(t.status().lastRun?.interruption?.reason).toBe('machinePowerLost')
     expect(await near()).toBeUndefined()
     // lost: its own interruption is the last run's now
-    const r = await toFirstWait(t, { from: pocket, piece: 'same' })
+    const r = await toFirstWait(t, { from: pocket, piece: 'cut' })
     const port = t.serial!.opened.at(-1)!
     port.unplug()
     await r.result
-    const without = was.rows.map(([id, status, progress]) => [id, status, progress, undefined])
     expect(rows(t)).toEqual(without)
     relaunch(t, k.journal.at(-1)!)
     expect(rows(t)).toEqual(without)
