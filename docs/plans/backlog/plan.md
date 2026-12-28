@@ -200,17 +200,9 @@ It could open beside the field where there is room (seen in the first trial run,
 
 The app does not propose larger stock or another place of the part, does not mention that screws 3 mm from a corner can split hardwood, and advises "a second setup" in the second setup. Found 2026-12-28 in the trial run of a two-sided part.
 
-### DF1624
-
-`plan-queries.perf`: about 635 ms against 220, already so at 51815aad7; the speed tests are not part of the full run. Find the change that did it.
-
 ### DF1625
 
-`pattern.perf`: 66 to 69 s against a limit of 10 s, before DF1620 too.
-
-### DF1626
-
-`gone` in `zero-cut-away.ts` offsets by a negative amount, which grows the region instead of shrinking it, so "at least 1 mm wide" never works (since DF952).
+`pattern.perf`: 36 s against a limit of 10 s. It was 66 to 69 s until 2026-12-28, when the links and the point tests stopped looking at every cell (`nearIn` in `box-grid.ts`). The rest is spread: region differences of the rest material check, the material check, the feeds by engagement, copies to the worker.
 
 ### U6
 

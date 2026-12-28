@@ -116,10 +116,6 @@ After a start at a line in a tilted setup Run still says "below the stock top" (
 
 DF1595 shades the edges of a shallow cut in the normal simulated stock. The coarser stock of the software renderer and the mesh of a tilted stock do not have it. Its cost on a weak GPU is not measured either.
 
-### DF1621
-
-It checks jogs with the first tool of the next setup, not with the one in the spindle. Seen 2026-12-28.
-
 ### DF1623
 
 Compare now checks both since DF1608. Seen 2026-12-28.

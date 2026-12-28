@@ -66,3 +66,49 @@ export class BoxGrid<T> {
     return out
   }
 }
+
+/** From this many items on a grid is worth it. */
+const MANY = 32
+/** The query of a list that builds its grid: a list asked once or twice is only looked through. */
+const BUILD_AT = 3
+
+interface Kept {
+  readonly length: number
+  asked: number
+  grid?: BoxGrid<unknown>
+}
+const kept = new WeakMap<readonly unknown[], Kept>()
+
+/**
+ * The items of `list` whose boxes may meet `box`, in its order (DF1625): a long list keeps a grid,
+ * so that asking about every link of a pattern stays linear in its cells; a short one, or one asked
+ * for the first time, comes back whole. The caller still tests what it gets. An item without a box
+ * (`boxOf` undefined) is left out of a grid: it must be one that the caller's test would skip.
+ */
+export function nearIn<T extends object>(
+  list: readonly T[],
+  boxOf: (item: T) => Bounds2 | undefined,
+  box: Bounds2,
+): readonly T[] {
+  if (list.length < MANY) return list
+  let k = kept.get(list)
+  // (a list still being filled is another list)
+  if (k?.length !== list.length) kept.set(list, (k = { length: list.length, asked: 0 }))
+  if (++k.asked < BUILD_AT) return list
+  k.grid ??= gridOf(list, boxOf)
+  return k.grid.near(box) as T[]
+}
+
+function gridOf<T>(list: readonly T[], boxOf: (item: T) => Bounds2 | undefined): BoxGrid<unknown> {
+  const boxes = list.flatMap((item) => {
+    const box = boxOf(item)
+    return box === undefined ? [] : [{ box, item }]
+  })
+  // buckets of a middling item's size: a few large ones among many small do not stretch them
+  const sides = boxes
+    .map(({ box }) => Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]))
+    .sort((a, b) => a - b)
+  const grid = new BoxGrid<unknown>(Math.max(sides[sides.length >> 1] ?? 1, 1e-3))
+  for (const { box, item } of boxes) grid.add(box, item)
+  return grid
+}

@@ -106,6 +106,18 @@ describe('a work zero on stock an earlier setup cut away (DF952)', () => {
     ])
   })
 
+  it.each([
+    // the slot's round corner leaves a strip of the left end this wide at the front (mm)
+    { strip: 0.6, gone: true },
+    { strip: 1.4, gone: false },
+  ])('a strip $strip mm wide of the left end: gone $gone (DF1626)', async (c) => {
+    // outline from X 1, corner radius 3, slot 5: its outer corner R 8 about (4, low + 3)
+    const low = c.strip + Math.sqrt(8 ** 2 - 4 ** 2) - 3
+    const { s, planId } = await cut({ y: `${(low + 59.7) / 2}`, width: `${59.7 - low}` })
+    const axes = gone(s, planId).map((w) => String(w.params['axes']))
+    expect(axes.some((x) => x.includes('x'))).toBe(c.gone)
+  })
+
   it('not with the setups in the order that keeps the corner', async () => {
     const { s, planId } = await cut({ topFirst: false })
     expect(gone(s, planId)).toEqual([])

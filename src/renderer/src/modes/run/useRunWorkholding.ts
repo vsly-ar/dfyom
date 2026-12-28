@@ -21,13 +21,14 @@ import { useRegion2d, useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
 import { activeJob } from './machine-state'
 import { useRunPlan } from './run-plan'
-import { runSetup } from './plan-info'
+import { runSetup, setupChangeTools } from './plan-info'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { zeroStale } from './run-guard'
 import { useRun } from './run-store'
 import { useSettledStatus } from './settled-status'
 import {
   guardTool,
+  heldTool,
   programTool,
   workholdingTrust,
   type GuardTool,
@@ -94,6 +95,22 @@ function useRunSetup(): Pick<RunWorkholding, 'plan' | 'setup' | 'zero'> | undefi
 }
 
 /**
+ * DF1621: while the change to `setup` waits and no tool change has begun, the copy of the tool
+ * still in the spindle (`setupChangeTools`); undefined when it is not known.
+ */
+function useHeldTool(base: Pick<RunWorkholding, 'plan' | 'setup'> | undefined): string | undefined {
+  const waits = useRun((s) => s.setupChange === base?.setup.id && s.spindleTool === undefined)
+  const { toolInSpindle } = useSettledStatus()
+  return useMemo(
+    () =>
+      base === undefined || !waits
+        ? undefined
+        : setupChangeTools(base.plan.dto, base.setup.id, toolInSpindle).inSpindle?.id,
+    [base, waits, toolInSpindle],
+  )
+}
+
+/**
  * DF1203: the diameter (mm) of Run's current tool (the tool line's, `guardTool`); undefined when
  * no tool is known: no plan, a setup without one, or the tool out for the laser.
  */
@@ -101,13 +118,14 @@ export function useCurrentToolDiameter(): number | undefined {
   const base = useRunSetup()
   const n = useRun((s) => s.spindleTool)
   const toolOut = useRun((s) => s.toolOut)
-  return useMemo(
-    () =>
-      base === undefined || toolOut
-        ? undefined
-        : programTool(base.plan, base.setup, n)?.tool.diameter.canonical,
-    [base, n, toolOut],
-  )
+  const held = useHeldTool(base)
+  return useMemo(() => {
+    if (base === undefined || toolOut) return undefined
+    const at =
+      (held === undefined ? undefined : heldTool(base.plan, base.setup, held)) ??
+      programTool(base.plan, base.setup, n)
+    return at?.tool.diameter.canonical
+  }, [base, n, toolOut, held])
 }
 
 export function useRunWorkholding(): RunWorkholding | undefined {
@@ -150,9 +168,10 @@ export function useRunWorkholding(): RunWorkholding | undefined {
   const n = useRun((s) => s.spindleTool)
   const off = useRun((s) => s.guardOff)
   const zUnset = useRun((s) => s.zUnset)
+  const held = useHeldTool(base)
   const tool = useMemo(
-    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n, port, units)),
-    [base, n, port, units],
+    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n, port, units, held)),
+    [base, n, port, units, held],
   )
   return useMemo(() => {
     if (base === undefined || holding === undefined || trust === undefined) return undefined

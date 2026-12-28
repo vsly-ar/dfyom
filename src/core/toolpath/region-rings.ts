@@ -7,10 +7,13 @@
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Vec2 } from '../geometry/model'
+import { nearIn } from '../geometry/2d/box-grid'
 import {
   arcRadius,
   arcSweep,
+  boundsOverlap,
   regionLoops,
+  type Bounds2,
   type Element,
   type Loop,
   type Region,
@@ -167,12 +170,10 @@ export function segmentHits(p: Vec2, q: Vec2, s: Seg): number[] {
   return out
 }
 
-/** x0, y0, x1, y1 */
-type Box = readonly [number, number, number, number]
-const ringBoxes = new WeakMap<readonly Seg[], Box>()
+const ringBoxes = new WeakMap<readonly Seg[], Bounds2>()
 
 /** A box round a ring (its arcs' whole circles), kept by the ring. */
-function ringBox(ring: readonly Seg[]): Box {
+function ringBox(ring: readonly Seg[]): Bounds2 {
   const known = ringBoxes.get(ring)
   if (known !== undefined) return known
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -187,7 +188,7 @@ function ringBox(ring: readonly Seg[]): Box {
       add(s.from[0], s.from[1], 0)
       add(s.to[0], s.to[1], 0)
     } else add(s.center[0], s.center[1], s.radius)
-  const box: Box = [x0, y0, x1, y1]
+  const box: Bounds2 = { min: [x0, y0], max: [x1, y1] }
   ringBoxes.set(ring, box)
   return box
 }
@@ -197,14 +198,11 @@ const BOX_SLACK = 1e-3
 
 /** PF1: the rings a segment can meet at all: a pattern has thousands, a link passes a few. */
 const ringsAt = (rings: readonly (readonly Seg[])[], p: Vec2, q: Vec2) => {
-  const x0 = Math.min(p[0], q[0]) - BOX_SLACK
-  const y0 = Math.min(p[1], q[1]) - BOX_SLACK
-  const x1 = Math.max(p[0], q[0]) + BOX_SLACK
-  const y1 = Math.max(p[1], q[1]) + BOX_SLACK
-  return rings.filter((r) => {
-    const b = ringBox(r)
-    return b[0] <= x1 && b[2] >= x0 && b[1] <= y1 && b[3] >= y0
-  })
+  const at: Bounds2 = {
+    min: [Math.min(p[0], q[0]) - BOX_SLACK, Math.min(p[1], q[1]) - BOX_SLACK],
+    max: [Math.max(p[0], q[0]) + BOX_SLACK, Math.max(p[1], q[1]) + BOX_SLACK],
+  }
+  return nearIn(rings, ringBox, at).filter((r) => boundsOverlap(ringBox(r), at, 0))
 }
 
 /**

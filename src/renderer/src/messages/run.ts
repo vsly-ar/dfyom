@@ -1027,8 +1027,8 @@ export const runMessages = {
     probeGeometryNo:
       'Set the corner plate’s thickness and wall offsets in Machine settings (Probe) to probe with it.',
     bit: 'Bit Ø',
-    bitFromSpindle: (n: number) =>
-      `From tool ${n} in the spindle; enter a measured Ø if you have one.`,
+    bitFromSpindle: (n: number | undefined) =>
+      `From ${n === undefined ? 'the tool' : `tool ${n}`} in the spindle; enter a measured Ø if you have one.`,
     bitEnter: 'No tool in the spindle is known: enter the bit’s Ø.',
     ball: (d: string, unit: string) => `3D probe ball Ø ${d} ${unit} (Machine settings).`,
     feeler: 'Feeler',
@@ -2420,8 +2420,8 @@ export const runMessages = {
     switchHint:
       'Stops jogs short of the clamps as placed in Plan. Off until you switch it on, reconnect or change the setup.',
     /** The holder ghost's chip: the tool the scene assumes in the spindle (Q189). */
-    tool: (n: number, diameter: string, stickout: string, holder: string) =>
-      `T${n} Ø${diameter} · stickout ${stickout} · ${holder}`,
+    tool: (n: number | undefined, diameter: string, stickout: string, holder: string) =>
+      `${n === undefined ? '' : `T${n} `}Ø${diameter} · stickout ${stickout} · ${holder}`,
     /** A measured holder has no name. */
     nut: (diameter: string) => `nut Ø${diameter}`,
   },
@@ -2556,7 +2556,8 @@ export const runMessages = {
     },
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
     /** DF216, DF1202: the tool in the spindle (the guard's, Q189), its name in bold. */
-    currentTool: (name: string, n: number) => `Current tool ${name} (T${n})`,
+    currentTool: (name: string, n: number | undefined) =>
+      `Current tool ${name}${n === undefined ? '' : ` (T${n})`}`,
     /** DF785: with the tool out for the laser: the laser, as the operations list names it. */
     currentLaser: (laser: string) => `Current tool ${laser}`,
     waitingPause: (message: string) => `Paused: ${message}`,

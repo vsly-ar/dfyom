@@ -212,8 +212,27 @@ export function segmentDistance(
   return { distance: best, at }
 }
 
-/** The distance between a point and the footprint (0 inside). */
-export const pointDistance = (f: Footprint, p: Vec2): number => segmentDistance(f, p, p).distance
+/**
+ * The distance between a point and the footprint (0 inside): `segmentDistance` of the point with
+ * itself, by its nearest edge alone (asked at hundreds of points per region, DF1624).
+ */
+export function pointDistance(f: Footprint, p: Vec2): number {
+  const [x, y] = p
+  if (f.kind === 'circle')
+    return Math.max(0, Math.hypot(x - f.center[0], y - f.center[1]) - f.radius)
+  if (insidePolygon(p, f.points)) return 0
+  let best = Infinity
+  let [ax, ay] = f.points[f.points.length - 1]!
+  for (const [bx, by] of f.points) {
+    const [dx, dy] = [bx - ax, by - ay]
+    const l2 = dx * dx + dy * dy
+    const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2))
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)))
+    ax = bx
+    ay = by
+  }
+  return best
+}
 
 /** Axis-aligned bounds of a footprint: [[xMin, yMin], [xMax, yMax]]. */
 export function footprintBounds(f: Footprint, grow = 0): [Vec2, Vec2] {

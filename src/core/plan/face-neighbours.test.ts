@@ -95,7 +95,8 @@ describe('a cut on a face into another part (DF1462)', () => {
     expect(await hole({ bottom: 'flat', depth: '20' })()).toEqual([])
   })
 
-  it('a slot in the waste between the parts stays allowed', async () => {
+  // 4 s alone: too near the limit of a busy computer for the quick tier (DF1618)
+  it('a slot in the waste between the parts stays allowed', { tags: ['heavy'] }, async () => {
     const s = await sheet()
     // Lid's outline on its frame, x 55…95; the channel fills the gap, x 45…55
     await s.run('design.profile.add', {

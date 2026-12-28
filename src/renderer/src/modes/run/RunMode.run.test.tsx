@@ -1637,6 +1637,8 @@ describe('Run mode', () => {
     )
     // DF1607: until the change, the tool in the spindle, without the next program's number
     expect(document.querySelector('[data-current-tool]')).toHaveTextContent(/^Current tool Flat 4$/)
+    // DF1621: jogs count with it too (the guard's tool), not with the Flat 6 that goes in next
+    expect(within(prompt).getByRole('radio', { name: '1/2 D, 2 mm' })).toBeInTheDocument()
     const steps = within(prompt).getByRole('list', { name: 'Steps' })
     expect(within(steps).getAllByRole('listitem').at(-1)).toHaveTextContent(
       /Start setup 2 at tool change 1: Flat 6 first, not the Flat 4 in the spindle\. The run waits at the tool-change height for the change and touch-off\./,

@@ -5,6 +5,7 @@
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../model'
+import { nearIn } from './box-grid'
 import {
   arcRadius,
   arcSweep,
@@ -16,6 +17,7 @@ import {
   type Element,
   type Loop,
   type Region,
+  type RegionPiece,
 } from './model'
 import { region2dError } from './wire'
 
@@ -353,15 +355,21 @@ export function onLoop(l: Loop, p: Vec2, eps = POSITION_EPSILON): boolean {
   })
 }
 
+const outerBox = (piece: RegionPiece): Bounds2 | undefined => loopBox(piece.outer)
+
 /** Whether `p` lies in the region; points on its boundary (within `POSITION_EPSILON`) count. */
 export function regionContains(r: Region, p: Vec2): boolean {
-  for (const piece of r.pieces) {
+  const at: Bounds2 = {
+    min: [p[0] - 2 * BOX_MARGIN, p[1] - 2 * BOX_MARGIN],
+    max: [p[0] + 2 * BOX_MARGIN, p[1] + 2 * BOX_MARGIN],
+  }
+  for (const piece of nearIn(r.pieces, outerBox, at)) {
     // pieces and holes whose box is out of reach: neither on nor around `p` (patterns P1)
     if (outsideLoopBox(piece.outer, p)) continue
     if (onLoop(piece.outer, p)) return true
     if (windingNumber(piece.outer, p) === 0) continue
     let inHole = false
-    for (const h of piece.holes) {
+    for (const h of nearIn(piece.holes, loopBox, at)) {
       if (outsideLoopBox(h, p)) continue
       if (onLoop(h, p)) return true
       if (windingNumber(h, p) !== 0) inHole = true

@@ -76,8 +76,11 @@ export function runWorkholdingOverlay(
 
 /** The tool the guard assumes in the spindle (Q189), with what its envelope needs. */
 export interface GuardTool {
-  /** The tool number as the program has it (first use in the setup, 1-based). */
-  readonly n: number
+  /**
+   * The tool number as the program has it (first use in the setup, 1-based); absent: a tool still
+   * in from the setup before that this one does not use (DF1621).
+   */
+  readonly n?: number
   readonly tool: Tool
   /** The planned stickout of its first operation in the setup (mm). */
   readonly stickout: number
@@ -111,15 +114,34 @@ export function programTool(
   return toolId === undefined || tool === undefined ? undefined : { n: index + 1, toolId, tool }
 }
 
-/** `programTool` as the guard takes it: with its stickout, holder and planned speed. */
+/**
+ * DF1621: the tool still in the spindle while the change to `setup` waits (`setupChangeTools`), by
+ * its copy in the plan; its number only where `setup` uses it too.
+ */
+export function heldTool(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  toolId: string,
+): { readonly n?: number; readonly toolId: string; readonly tool: Tool } | undefined {
+  const tool = plan.tools.get(toolId)
+  const i = programToolOrder(plan.dto, setup.id).indexOf(toolId)
+  return tool === undefined ? undefined : { ...(i < 0 ? {} : { n: i + 1 }), toolId, tool }
+}
+
+/**
+ * `programTool` as the guard takes it: with its stickout, holder and planned speed. `held`: the
+ * tool still in at a setup change, which comes first (`heldTool`).
+ */
 export function guardTool(
   plan: LoadedPlan,
   setup: SetupDTO,
   n: number | undefined,
   port?: Region2dPort,
   units: UnitSystem = 'mm',
+  held?: string,
 ): GuardTool | undefined {
-  const at = programTool(plan, setup, n)
+  const at =
+    (held === undefined ? undefined : heldTool(plan, setup, held)) ?? programTool(plan, setup, n)
   if (at === undefined) return undefined
   const { toolId, tool } = at
   // (a pass's own tool has no operation of its own here, so no planned speed)
@@ -130,7 +152,7 @@ export function guardTool(
   const planned = toolStickout(plan, toolId, port)
   const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
   return {
-    n: at.n,
+    ...(at.n === undefined ? {} : { n: at.n }),
     tool,
     stickout: planned.mapOr(0, (s) => s.stickout),
     ...(exact ? { exact: true as const } : {}),
@@ -186,7 +208,7 @@ export function runHolderGhost(
   if (g === undefined || g.holder === undefined || tip === null) return undefined
   const holder = g.holder
   return {
-    key: `T${g.n}:${tip.join(',')}`,
+    key: `T${g.n ?? g.tool.name}:${tip.join(',')}`,
     tip,
     parts: guardEnvelope(g).map((s) => ({
       part: s.part,
@@ -199,7 +221,7 @@ export function runHolderGhost(
   }
 }
 
-/** The tool the guard assumes, as its chip names it: "T1 Ø6 mm · stickout 30 mm · ER11". */
+/** The tool the guard assumes, as its chip names it: "T1 Ø6 mm · stickout 30 mm · ER11" (without a number: "Ø6 mm · …"). */
 export function guardToolLabel(g: GuardTool, units: UnitSystem): string {
   return runMessages.guard.tool(
     g.n,

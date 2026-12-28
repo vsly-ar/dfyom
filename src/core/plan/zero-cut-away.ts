@@ -92,7 +92,7 @@ export function zeroCutAway(
   /** Whether nothing wide enough is left of `region`; unknown (a failed offset) is no. */
   const gone = (region: Region): boolean =>
     regionArea(region) <= 0 ||
-    port.offset(region, -USABLE / 2).mapOr(false, (r) => regionArea(r) <= 0)
+    port.offset(region, USABLE / 2).mapOr(false, (r) => regionArea(r) <= 0)
 
   const lost: { axis: string; side: Direction; by: readonly string[] }[] = []
   for (const { axis, side } of sides) {

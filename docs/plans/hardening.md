@@ -215,11 +215,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1609](backlog/plan.md#df1609) · S4 · Plan · later · No advice when the second side is hard to hold
 
-- [DF1624](backlog/plan.md#df1624) · S3 · Plan · later · Findings after an edit take three times their limit in the speed test
-
-- [DF1625](backlog/plan.md#df1625) · S3 · Plan · later · A pattern of 2000 cells takes over a minute to generate
-
-- [DF1626](backlog/plan.md#df1626) · S3 · Plan · alpha 6 · The check for a cut-away zero edge accepts slivers
+- [DF1625](backlog/plan.md#df1625) · S3 · Plan · later · A pattern of 2000 cells takes 36 s to generate
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -387,8 +383,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1601](backlog/run.md#df1601) · S4 · Run · later · The edge shading of shallow cuts is missing in two views
 
-- [DF1621](backlog/run.md#df1621) · S3 · Run · later · The jog guard assumes the next tool during a setup change
-
 - [DF1623](backlog/run.md#df1623) · S4 · Run · later · The live Deviation colours ignore the length of a tab and the depth of an aid
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
@@ -502,8 +496,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
 - [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
-
-- [DF1618](backlog/tests.md#df1618) · S3 · Tests · later · A quick tier test fails now and then
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

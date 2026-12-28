@@ -53,7 +53,7 @@ export function spindlePresets(range: { min: number; max: number }): number[] {
 /** DF215/DF216: the tool expected in the spindle, its program number and planned speed (rpm). */
 export interface SpindleTool {
   readonly name: string
-  readonly n: number
+  readonly n?: number | undefined
   readonly rpm?: number | undefined
 }
 

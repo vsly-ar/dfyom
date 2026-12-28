@@ -39,7 +39,7 @@ import { planPocketOpening } from './pocket-opening'
 import { movesNear, someMove } from './swept-moves'
 import { planGeometry } from './through'
 import { withoutHolding } from './unheld'
-import { pointDistance } from './workholding/obstacles'
+import { distanceBound, pointDistance } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 
 /** Points a region is read at, about. */
@@ -303,10 +303,10 @@ function uncutRegions(
     // most regions are settled by the operation's own moves, without all their points
     if (!tooNarrow && swept(o, c, piece, held, () => sweeps(c, piece, o.sides, depth, blocked)))
       continue
+    if (!tooNarrow && pending) continue
     const all = samples(piece, o.sides)
     const points = all.flatMap((p, i) => (tooNarrow || !blocked(p) ? [i] : []))
     if (points.length === 0) continue
-    if (!tooNarrow && pending) continue
     const need = Math.max(1, Math.ceil(NO_CUT * points.length))
     let hit = 0
     const near = (tooNarrow ? [] : first)
@@ -405,10 +405,12 @@ function keptOut(plan: LoadedPlan, c: Cutter): KeptOut {
   if (prisms.length === 0) return { blocked: () => false, held: '' }
   const { wcs } = c
   const held = JSON.stringify([prisms.map((x) => x.footprint), margin])
+  const items = prisms.map(({ footprint }) => ({ footprint, atLeast: distanceBound(footprint) }))
+  const clear = margin + 2 * c.radius
   const blocked = (p: Vec2) => {
     // footprints are in the setup frame: turned, not shifted by the work zero
     const q = wcs === undefined ? p : toWcs(p, { rotation: wcs.rotation, size: wcs.size })
-    return prisms.some((x) => pointDistance(x.footprint, q) < margin + 2 * c.radius)
+    return items.some((x) => x.atLeast(q, q) < clear && pointDistance(x.footprint, q) < clear)
   }
   return { blocked, held }
 }

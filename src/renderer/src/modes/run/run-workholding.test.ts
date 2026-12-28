@@ -13,6 +13,7 @@ import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
 import { planRunInfo } from './plan-info'
 import {
   guardTool,
+  guardToolLabel,
   runHolderGhost,
   runWorkholdingOverlay,
   workholdingTrust,
@@ -156,6 +157,28 @@ describe('guardTool and the holder ghost (Q189)', () => {
     // the pocket's own tool comes after it
     expect(guardTool(now, now.setups[0]!, n + 1)!.tool).toBe(now.tools.get(pocket.tool!))
     expect(planRunInfo(now.dto, setup.id).tools).toContain('Rougher')
+  })
+
+  it('DF1621: a tool still in from the setup before comes first; numbered only where this setup uses it', async () => {
+    const { loaded, setup } = await plan({ holder: { preset: 'er11' } })
+    const own = programToolOrder(loaded.dto, setup.id)
+    const second = guardTool(loaded, setup, undefined, undefined, 'mm', own[1])!
+    expect(second.n).toBe(2)
+    expect(second.tool).toBe(loaded.tools.get(own[1]!))
+    // a copy the plan does not have: the setup's first tool, as without one
+    expect(guardTool(loaded, setup, undefined, undefined, 'mm', 'gone')!.n).toBe(1)
+
+    // the setup without the operations of that tool: it is in the plan, not in the setup
+    const less = {
+      ...setup,
+      operations: setup.operations.filter((o) => o.tool !== own[1]),
+    }
+    const now = { ...loaded, dto: { ...loaded.dto, setups: [less] }, setups: [less] }
+    const held = guardTool(now, less, undefined, undefined, 'mm', own[1])!
+    expect(held.n).toBeUndefined()
+    expect(held.tool).toBe(loaded.tools.get(own[1]!))
+    expect(held.rpm).toBeUndefined()
+    expect(guardToolLabel(held, 'mm')).toMatch(/^Ø/)
   })
 
   it('no holder on the machine: no ghost (the tool marker alone)', async () => {
