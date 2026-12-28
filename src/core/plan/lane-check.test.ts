@@ -34,6 +34,19 @@ vi.mock('../workers/steps', async (original) => {
     },
   }
 })
+// DF1592: whether a clamp is in the way of one touch-off spot is a question about a point, asked anew
+vi.mock('./workholding/spot-clearance', async (original) => {
+  const real = await original<typeof import('./workholding/spot-clearance')>()
+  return {
+    ...real,
+    spotHit: (...args: Parameters<typeof real.spotHit>) => {
+      const before = atOnce.count
+      const hit = real.spotHit(...args)
+      atOnce.count = before
+      return hit
+    },
+  }
+})
 isTrials.of = (work) => work instanceof roughTrialSteps
 afterEach(() => vi.restoreAllMocks())
 
