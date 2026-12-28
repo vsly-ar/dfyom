@@ -158,6 +158,8 @@ export interface ZeroSetWith {
   readonly workZeroZ: number
   /** Undefined: not known. */
   readonly tool?: SpindleTool | undefined
+  /** DF1633: set while the app looked on, and no run has cut with it: the zero of the stock now. */
+  readonly uncut?: true | undefined
 }
 
 /**
@@ -173,7 +175,7 @@ export function followZeroTool(
 ): ZeroSetWith {
   const kept = was !== undefined && sameMachine(was.machine, machine)
   if (kept && Math.abs(was.workZeroZ - workZeroZ) <= SAME_G54_MM) return was
-  return { machine, workZeroZ, tool: now }
+  return { machine, workZeroZ, tool: now, ...(now === undefined ? {} : { uncut: true as const }) }
 }
 
 /**

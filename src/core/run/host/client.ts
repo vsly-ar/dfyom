@@ -93,7 +93,7 @@ import {
   type ZeroSetWith,
   type ZeroLevelPort,
 } from '../zero-level'
-import { firstToolOf, otherZeroTool } from '../zero-tool'
+import { firstToolOf, namedTool, otherZeroTool } from '../zero-tool'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
@@ -115,6 +115,7 @@ import {
   liveRecord,
   recordKey,
   startRecord,
+  sameWork,
   type OperationRecord,
   type RecordFrame,
   type RecordEnd,
@@ -308,6 +309,8 @@ interface Job {
   waiting?: { readonly level: number | undefined; readonly before?: SpindleTool | undefined }
   /** A tool change has waited in this job. */
   waited?: true
+  /** DF1633: it went on after its first wait. */
+  went?: true
   /** The user keeps the tool at the wait being continued: how much higher it then runs (mm). */
   keeps?: number | undefined
   /** The stretch running is this much higher than the lifted program: the tool was kept (mm). */
@@ -854,6 +857,7 @@ export class MachineClient implements MachineService {
     delete job.waiting
     delete job.keeps
     if (waiting === undefined) return
+    if (phase === 'streaming') job.went = true
     if (phase !== 'streaming') {
       // the wait ended another way: what the zero then refers to is not known
       job.zeroLevel = undefined
@@ -965,6 +969,35 @@ export class MachineClient implements MachineService {
     const z = this.hostStatus?.workZero[2]
     if (o === undefined || known === undefined || z === undefined) return undefined
     return followZeroTool(known, o.machine, z, undefined).tool
+  }
+
+  /**
+   * DF1633: the tool the live Z zero was set with, when the zero is certainly of the stock the run
+   * cuts: no run has cut with it yet, or this one goes on with the piece the last one cut.
+   */
+  private zeroOfStock(
+    about: JobAbout | FileJobAbout | undefined,
+    newPiece: boolean,
+    last: OperationRecord | undefined,
+  ): SpindleTool | undefined {
+    const o = this.zeroOwner()
+    const uncut = o !== undefined && this.zeroTools[o.target]?.uncut === true
+    const goesOn =
+      !newPiece &&
+      about !== undefined &&
+      frameOf(about).kind !== 'full' &&
+      sameWork(last?.key, about)
+    return uncut || goesOn ? this.zeroSetWith() : undefined
+  }
+
+  /** DF1633: a run has cut with the live Z zero: the next stock may be another one. */
+  private zeroCutWith(job: Job): void {
+    const o = this.zeroOwner()
+    const known = o === undefined ? undefined : this.zeroTools[o.target]
+    if (o === undefined || known?.uncut !== true || airPassOf(job.about) !== undefined) return
+    if (job.tools[0]?.pauses === true && job.went !== true) return
+    const { uncut: _uncut, ...rest } = known
+    this.zeroTools[o.target] = rest
   }
 
   /**
@@ -2225,6 +2258,7 @@ export class MachineClient implements MachineService {
       listener,
       startedAt: new Date(this.now()).toISOString(),
       end: (r) => {
+        this.zeroCutWith(job)
         if (untraced) {
           // no record of its own: the last cut's program and records are still the last
           this.lastProgram = before.lastProgram
@@ -2336,6 +2370,7 @@ export class MachineClient implements MachineService {
     const beforeSpindle = this.spindles[this.conn.target]
     const beforeZero = this.zeroTools[this.conn.target]
     const zeroTool = otherZeroTool(this.zeroSetWith(), firstToolOf(program))
+    const zeroFrom = untraced ? undefined : this.zeroOfStock(about, newPiece, beforeRecord)
     this.spindleAtStart(program)
     if (small || !untraced) this.markCutSince(small)
     const r = await this.request({
@@ -2358,6 +2393,7 @@ export class MachineClient implements MachineService {
       ...(expect.laserSafety === true ? { laserSafety: true } : {}),
       ...(expect.laserTest === undefined ? {} : { laserTest: expect.laserTest }),
       ...(zeroTool === undefined ? {} : { zeroTool }),
+      ...(zeroFrom === undefined ? {} : { zeroFrom: namedTool(zeroFrom) }),
     })
     this.release(jobId)
     if (r.isErr()) {

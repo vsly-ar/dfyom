@@ -1094,6 +1094,11 @@ export const MainMessage = z.discriminatedUnion('type', [
     }),
     /** DF1628: the Z zero was set with this tool, another than the program's first (main knows). */
     zeroTool: ZeroToolSchema.exactOptional(),
+    /**
+     * DF1633: the tool the Z zero was set with, while that zero is of the stock this run cuts: what
+     * a zero set at its first wait is measured against.
+     */
+    zeroFrom: ZeroToolSchema.exactOptional(),
     /** DF234 LZ3: the machine's laser; a program with head changes needs it. */
     laser: RunLaserSchema.exactOptional(),
     /** DF234 LZ4: the safety list was ticked for this run; a real laser run needs it. */

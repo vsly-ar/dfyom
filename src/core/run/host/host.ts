@@ -248,7 +248,8 @@ interface Job {
   level: number
   /**
    * UXR4: the tool change waited at (its number and line), whose zero is still live there, and the
-   * zero and stickout of the tool before (DF1217).
+   * zero and stickout of the tool before (DF1217), at a run's first one those it began with
+   * (DF1633).
    */
   change?:
     | {
@@ -262,6 +263,8 @@ interface Job {
     | undefined
   /** DF1628: the Z zero at the start was set with this tool, another than the program's first. */
   readonly zeroTool?: ZeroTool | undefined
+  /** DF1633: the Z zero at the start is of this stock, set with this tool. */
+  readonly zeroFrom?: ZeroTool | undefined
   readonly startedAt: number
   /** The start's checks passed and the sender streams: a stop goes to the sender. */
   streaming: boolean
@@ -958,10 +961,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     let last: ToolChangeInfo | undefined
     let at = line
     while (last === undefined && --at > 0) last = toolChangeOnLine(job.lines, at)
+    const first = was === undefined && last === undefined
     job.change = {
       key,
-      unset: was === undefined && last === undefined ? 'start' : 'tool',
+      unset: first ? 'start' : 'tool',
       needed: neededZero(job.lines, line, job.level),
+      ...(first ? zeroAtStart(c, job) : {}),
       // a zero only said to be right is no measure of the next one
       ...(last?.stickout === undefined || was?.unset !== undefined
         ? {}
@@ -973,6 +978,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             },
           }),
     }
+  }
+
+  /** DF1633: what a zero set at a run's first wait is measured against: the one it began with. */
+  function zeroAtStart(c: Connection, job: Job): Pick<NonNullable<Job['change']>, 'before'> {
+    const { name, stickout } = job.zeroFrom ?? {}
+    if (name === undefined || stickout === undefined) return {}
+    if (levelStatus(c, c.sender.status).zeroLevelUnknown === true) return {}
+    return { before: { key: zeroKeyOf(c.workZero[2], c.zeroLevel), stickout, name } }
   }
 
   /**
@@ -3913,6 +3926,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     laserSafety: boolean,
     laserTest: LaserJobKind | undefined,
     zeroTool: ZeroTool | undefined,
+    zeroFrom: ZeroTool | undefined,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -3954,6 +3968,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       travel: hasToolWait(program.lines) ? surveyTravel(program.lines) : [],
       laserTest,
       zeroTool,
+      zeroFrom,
     }
     c.job = job
     c.laserDark = undefined
@@ -5169,6 +5184,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           m.laserSafety === true,
           m.laserTest,
           m.zeroTool,
+          m.zeroFrom,
         )
       case 'laserStep':
         return laserStep(m.jobId, m.n, m.step, m.fire)
