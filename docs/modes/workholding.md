@@ -199,6 +199,18 @@ Built in v0.4-llm-first W6 (2026-11-26; D70: decisions taken by the implementing
 
 Limits: a toolpath generated before the clamps may change once they are there (a pocket or facing regenerates round them; only the facing's moves in the waste are left out of the search, see W6-B); the set result's `movesUnchecked` and the export guard cover that. A part piece wholly inside a clamp's grip is not seen by the waste test (a clamp pad is far smaller than a part).
 
+## The place of a new item (DF1593)
+
+Status: implemented (2026-12-28) · Code: `freePlace` in `src/core/plan/workholding/free-place.ts`, asked by `plan.workholding.set`
+
+Add put a new screw or block beside the stock (X −10): it held nothing, and "No workholding" went away. A new screw or block without a `center` (Add sends none, an agent may leave it out) gets one:
+
+- **A screw goes on the stock**, its head the margin inside the edges, as near the middle of the left edge as it can. It keeps the margin from the other items; then it takes, in this order: the waste clear of every cut of the plan (`clearOfCuts`), any place clear of the cuts, any place clear of the items. In the part, `inPart` says so ([W5](#held-pieces-and-screws-in-the-part-w5)).
+- **A block stands flush against the stock**, since it reaches down to the table: at the middle of the left edge, else along it, then right, front and back, clear of the items and, where it can be, of the cuts.
+- It is stored like an entered centre: nothing moves it later. A given `center` is never changed, wherever it is.
+
+Tests: `free-place.test.ts`.
+
 ## Toe clamp drag (X2-6)
 
 Built in v0.4-llm-first X2-6 (2026-11-26; D70: decisions taken by the implementing agent). Code: `WorkholdingLayer.tsx` (pointer handling, as the alignment aids' handles, DF83), `workholding-scene.ts` (`snapClampAt`, `moveClamp`, the collision colouring; pure, tested), `useClampDrag.ts` (the held position and the commit) and `plan-scene-workholding.ts` (the overlay with the held clamp), composed by `usePlanScene.ts`. E2E: `e2e/workholding.e2e.ts` ("toe clamp dragged in the viewport …").

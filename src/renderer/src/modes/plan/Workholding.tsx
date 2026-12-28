@@ -102,9 +102,8 @@ const mb = planMessages.bedBolt
 type AddKind = keyof typeof m.kinds
 type Item = WorkholdingItemDTO
 
-/** The args of a new item of `kind` (the command fills every other default). */
-function newItem(kind: AddKind, items: readonly Item[], stock: { length: number; width: number }) {
-  const mm = (v: number) => `${Math.round(v * 10) / 10} mm`
+/** The args of a new item of `kind` (the command fills every other default, its place too: DF1593). */
+function newItem(kind: AddKind, items: readonly Item[]) {
   switch (kind) {
     case 'toeClamp': {
       // the next edge without a clamp, front first
@@ -113,13 +112,11 @@ function newItem(kind: AddKind, items: readonly Item[], stock: { length: number;
       return { kind, edge: order.find((e) => !used.has(e)) ?? 'vMin' }
     }
     case 'vise':
-      return { kind }
     case 'screw':
-      return { kind, center: [mm(-10), mm(stock.width / 2)] }
+      return { kind }
     case 'block':
       return {
         kind,
-        center: [mm(-15), mm(stock.width / 2)],
         length: '20 mm',
         width: '20 mm',
         top: '10 mm',
@@ -323,7 +320,7 @@ export function Workholding({
     if (holding === undefined) return
     // ids are per plan: the command gives the new item the next one, which opens it
     const id = nextItemId(plan.setups.flatMap((s) => (s.workholding ?? []).map((i) => i.id)))
-    const placed: Record<string, unknown> = { ...newItem(kind, items, holding.stock) }
+    const placed: Record<string, unknown> = { ...newItem(kind, items) }
     if (libraryItemId !== undefined) {
       // the device gives the sizes: a block's own sizes would detach it
       delete placed['length']
