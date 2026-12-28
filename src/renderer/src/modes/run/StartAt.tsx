@@ -368,12 +368,14 @@ function StopNote({
   const list = points ?? []
   const opStart = list.filter((p) => p.kind === 'operation' && p.line <= at).at(-1)?.line ?? 0
   const pass = list.filter((p) => p.kind === 'pass' && p.line > opStart && p.line <= at).length + 1
+  // DF1551: the stop line itself mostly lies inside its pass
+  const inside = points !== undefined && !list.some((p) => p.line === at)
   return (
     <div className={styles['notice']} role="note" data-stop-note="">
       <Icon name="info" />
       <div>
         <p className={styles['why']}>
-          {near ? m.stopNear(label, at, stop) : m.stopSnapped(label, pass, at, stop)}
+          {near ? m.stopNear(label, at, stop) : m.stopSnapped(label, pass, at, stop, inside)}
         </p>
         {at === stop ? null : (
           <div className={styles['buttons']}>

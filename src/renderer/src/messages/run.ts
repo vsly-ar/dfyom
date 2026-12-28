@@ -1855,12 +1855,11 @@ export const runMessages = {
     thenContinueHint: 'The rest of the program runs after it.',
     /**
      * DF226 RO5: "Resume from where it stopped…": the start chosen for the stop line (a pass start at
-     * or before it, or the operation's start when it stopped on the way to its first pass).
+     * or before it, or the operation's start when it stopped on the way to its first pass); `inside`: a
+     * line that starts no pass, as the stop line itself mostly is (DF1551).
      */
-    stopSnapped: (label: string, pass: number, at: number, stop: number) =>
-      (pass <= 1
-        ? `From the start of ${label} (line ${at.toLocaleString('en-GB')})`
-        : `From the start of pass ${pass} of ${label} (line ${at.toLocaleString('en-GB')})`) +
+    stopSnapped: (label: string, pass: number, at: number, stop: number, inside: boolean) =>
+      `${inside ? 'Inside' : 'From the start of'} ${pass <= 1 ? '' : `pass ${pass} of `}${label} (line ${at.toLocaleString('en-GB')})` +
       (at === stop
         ? ', where it stopped.'
         : at < stop

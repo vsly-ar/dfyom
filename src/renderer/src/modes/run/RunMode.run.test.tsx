@@ -174,6 +174,10 @@ describe('Run mode', () => {
         preflight.getByRole('button', { name: 'Start at line 17 where it stopped' }),
       )
       await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 17 }))
+      // DF1551: line 17 is inside the pass that starts at line 15
+      expect(
+        preflight.getByText('Inside pass 2 of Pocket 1 (line 17), where it stopped.'),
+      ).toBeVisible()
       const start = preflight.getByRole('button', { name: 'Start at line 17' })
       await waitFor(() => expect(start).toBeEnabled())
       await t.user.click(start)
