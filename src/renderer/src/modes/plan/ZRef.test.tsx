@@ -153,6 +153,35 @@ describe('Z reference in the plan viewport (DF69)', () => {
     await waitFor(() => expect(zRef()?.at).toEqual([30, 20]))
   })
 
+  // docs/modes/z-reference.md#clear-of-the-workholding-df1592
+  it('marks a spot in the way of a clamp while it is dragged, and names the item (DF1598)', async () => {
+    const t = await renderPlan(async (s, planId) => {
+      await s.run('plan.workholding.set', {
+        planId,
+        setupId: s.plan(planId).setups[1]!.id,
+        items: [{ kind: 'screw', center: ['30', '20'], headDiameter: '8', top: '3' }],
+      })
+    })
+    t.select(t.top().operations[1]!.id)
+    await waitFor(() => expect(zRef()?.level).toBe(-0.5))
+    expect(zRef()!.blocked).toBe(false)
+    act(() => zRef()!.onDrag('start', zRef()!.at))
+    act(() => zRef()!.onDrag('move', [32.2, 20.2]))
+    expect(zRef()!.at).toEqual([32, 20])
+    expect(zRef()!.blocked).toBe(true)
+    expect(zRef()!.caption).toBe('X 32 mm  Y 20 mm · Screw 1 in the way')
+    // clear of it again: as any spot
+    act(() => zRef()!.onDrag('move', [50.2, 20.2]))
+    expect(zRef()!.blocked).toBe(false)
+    expect(zRef()!.caption).toBe('X 50 mm  Y 20 mm')
+    // dropped on it: allowed, and it stays marked beside the finding
+    act(() => zRef()!.onDrag('move', [32.2, 20.2]))
+    act(() => zRef()!.onDrag('end', [32.2, 20.2]))
+    await waitFor(() => expect(t.top().operations[1]!.zRef).toEqual({ at: [32, 20] }))
+    await waitFor(() => expect(zRef()?.dragging).toBe(false))
+    expect(zRef()!.blocked).toBe(true)
+  })
+
   it('does not drag in a read-only plan', async () => {
     const t = await renderPlan()
     await t.s.run('plan.status.set', { planId: t.planId, status: 'archived' })

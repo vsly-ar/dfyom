@@ -310,6 +310,11 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   border-color: var(--accent-border);
 }
 
+/* DF1598: the touch-off spot is in the way of the workholding */
+.zSpotChip[data-blocked] {
+  border-color: var(--danger);
+}
+
 /* DF78: an alignment point's cycle number beside its marker (AlignmentLayer) */
 .alignChip {
   position: absolute;
