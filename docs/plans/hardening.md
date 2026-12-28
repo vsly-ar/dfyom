@@ -385,6 +385,20 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1623](backlog/run.md#df1623) · S4 · Run · later · The live Deviation colours ignore the length of a tab and the depth of an aid
 
+- [DF1628](backlog/run.md#df1628) · S1 · Run · alpha · A run's first tool takes the Z zero of another tool with one click
+
+- [DF1629](backlog/run.md#df1629) · S1 · Run · alpha · Resume after a design change leaves the changed pocket as it was cut
+
+- [DF1630](backlog/run.md#df1630) · S2 · Run · alpha · A wrong X zero is taken over silently, the right one is then warned about
+
+- [DF1631](backlog/run.md#df1631) · S2 · Run · alpha · After a lost connection the tool shown is the wrong one
+
+- [DF1632](backlog/run.md#df1632) · S3 · Run · alpha · Nothing says that a simulated run is not kept
+
+- [DF1633](backlog/run.md#df1633) · S3 · Run · alpha · The touch-off check is silent at the first tool, and up to 5 mm
+
+- [DF1634](backlog/run.md#df1634) · S4 · Run · later · Small things in Run
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
