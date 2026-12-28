@@ -393,7 +393,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
-- [DF1650](backlog/run.md#df1650) · S3 · Run · alpha 6 · After a crash the last run lacks what it finished
+- [DF1653](backlog/run.md#df1653) · S4 · Run · alpha 6 · A stopped run counts a little more as finished after a restart
+
+- [DF1654](backlog/run.md#df1654) · S4 · Run · alpha 6 · After a crash the resume may say "reordered" for nothing
+
+- [DF1658](backlog/run.md#df1658) · S2 · Run · alpha 6 · Work area calibration can see a limit switch later than its back-off allows
+
+- [DF1659](backlog/run.md#df1659) · S3 · Run · alpha 6 · After a power loss the marks that run made in Design are not listed
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

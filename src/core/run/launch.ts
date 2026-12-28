@@ -17,7 +17,14 @@ import {
   type ResumedOrigin,
 } from './interruption'
 import type { LastRun, RunProgram } from './service'
-import { interruptedRecord, powerLostRecord, type OperationRecord } from './operation-record'
+import { finishedOperations } from './cut-marks'
+import { PLANNER_BLOCKS } from './grbl/emulator/planner'
+import {
+  interruptedRecord,
+  powerLostRecord,
+  recordKey,
+  type OperationRecord,
+} from './operation-record'
 import type { KeptSetter } from './tool-setter'
 
 export interface LaunchInput {
@@ -175,12 +182,60 @@ function interruptedLaunch(
           setupId: plan.setupId,
           ...(plan.planHash === undefined ? {} : { planHash: plan.planHash }),
           operations: plan.operations.map((o) => o.planOperationId),
+          ...provenCut(j),
+          ...(m.target === 'serial' ? { real: true as const } : {}),
         }),
     ...(j.job.file === undefined ? {} : { file: { ...j.job.file } }),
     outcome: 'failed',
     interruption,
   }
   return { lastRun, ...keptProgram(j, lines, resumed) }
+}
+
+/**
+ * DF1650: what a plan run that never ended had finished, and the operation (and pass) to resume at,
+ * as `MachineClient` finds them at a run's end: of this run only what lies a full planner behind the
+ * acknowledged lines, or before the tool change it waited at, and only what its operation record
+ * has as done too (nothing after a power loss, DF1652); of the runs it resumed what that record
+ * keeps.
+ * Doc: docs/modes/cut-state.md#implementation-c2
+ */
+function provenCut(j: RunJournal): Pick<LastRun, 'finished' | 'planOperationId' | 'passId'> {
+  const plan = j.job.plan
+  if (plan === undefined) return {}
+  const { acknowledged } = j.progress
+  const planner = Math.max(PLANNER_BLOCKS, j.machine.plannerBlocks ?? 0) + 1
+  const line = j.waiting?.kind === 'toolChange' ? j.waiting.line + 1 : acknowledged - planner
+  const streamed = [...plan.operations].sort((a, b) => a.fromLine - b.fromLine)
+  const at = streamed.findLast((o) => o.fromLine <= line) ?? streamed[0]
+  if (at === undefined) return {}
+  const id = at.planOperationId
+  const key = recordKey({ plan, planHash: plan.planHash })
+  const record = recordAtEnd(j)
+  if (record === undefined || record.key !== key) return { planOperationId: id }
+  const entries = record.operations
+  const own = entries.filter((e) => e.jobId === j.job.jobId)
+  // DF1644: a run that had cut nothing keeps the stop of the run before, which may lie earlier
+  const stopped = own.findLast((e) => e.status === 'stopped' || e.status === 'completedStopped')
+  const first = own.find((e) => e.id === id)
+  const earlier = stopped?.id !== undefined && first !== undefined && stopped.index < first.index
+  // PW7: an operation whose passes are cut apart resumes at the pass
+  const sections = streamed.filter((o) => o.planOperationId === id)
+  const passes = own.filter((e) => e.id === id)
+  const passId =
+    sections.length > 1 && sections.length === passes.length
+      ? passes[sections.indexOf(at)]?.passId
+      : undefined
+  const past = new Set(finishedOperations(streamed, 'failed', id, at.fromLine))
+  const cut = new Set(streamed.map((o) => o.planOperationId))
+  const finished = [...new Set(entries.flatMap((e) => e.id ?? []))].filter(
+    (x) => (past.has(x) || !cut.has(x)) && entries.every((e) => e.id !== x || e.status === 'done'),
+  )
+  return {
+    ...(finished.length === 0 ? {} : { finished }),
+    planOperationId: earlier ? stopped.id! : id,
+    ...(earlier || passId === undefined ? {} : { passId }),
+  }
 }
 
 /** The original program with its sections and operations; nothing without the kept copy. */
