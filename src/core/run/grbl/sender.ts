@@ -25,6 +25,7 @@ import {
 } from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
 import { activeOffset, otherSystems, type WorkOffset, type WorkSystems } from '../work-offset'
+import { jogUnconfirmed } from '../jog-unconfirmed'
 import type { ControllerTransport } from '../transport'
 import {
   alarmText,
@@ -549,6 +550,32 @@ interface PendingCommand {
   /** Answered (or failed by an alarm, a timeout, a reset): later replies only free its bytes. */
   settled: boolean
   cancelTimeout?: (() => void) | undefined
+  /** DF1660: an operator's jog: its lost `ok` does not end the connection. */
+  readonly jog: boolean
+  /** When it was written (wall). */
+  sentAt?: number
+}
+
+/** DF1660: how often `$G` is asked after a lost jog, and the clock time each may take. */
+const JOG_CHECK_ASKS = 3
+const JOG_CHECK_MS = 1000
+/** Clock time the controller may take to stand still and quiet once `$G` is answered. */
+const JOG_CHECK_REST_MS = 5000
+/** Entries of the wire log kept (`?` and its report are two, five times a second). */
+const WIRE_ENTRIES = 200
+
+/**
+ * DF1660: after a lost jog, nothing is sent but `$G` until the answers are in step again. `[GC:…]`
+ * is the mark: GRBL answers in order, so an `ok` before it is the jog's and the one after it `$G`'s.
+ */
+interface JogCheck {
+  readonly jogs: readonly PendingCommand[]
+  asks: number
+  /** `[GC:…]` came: the next `ok` is `$G`'s. */
+  marked: boolean
+  /** `$G` was answered: reports requested after this ordinal must show rest, without an answer more. */
+  restFrom?: number | undefined
+  cancel: () => void
 }
 
 type Sent =
@@ -748,6 +775,12 @@ export class GrblSender {
   private checkingBanner = false
   private readonly bannerChecks: (() => void)[] = []
 
+  /** DF1660: the check after a jog whose `ok` is missing. */
+  private jogCheck: JogCheck | undefined
+  /** DF1660: the last bytes both ways, for the log when an `ok` is missing. */
+  private readonly wire: { readonly at: number; readonly text: string; readonly poll: boolean }[] =
+    []
+
   /** The last status report as the controller printed it. */
   reportText = ''
 
@@ -923,12 +956,13 @@ export class GrblSender {
   /**
    * One line when no program streams (or while a tool change waits): `$H`, `$J=`, `G10`, …
    * `timeoutMs`: clock time to wait for its reply instead of the default (a probe cycle).
+   * `jog`: an operator's jog; when its `ok` is lost it fails alone (`isJogUnconfirmed`, DF1660).
    */
   async command(
     line: string,
-    opts: { readonly timeoutMs?: number } = {},
+    opts: { readonly timeoutMs?: number; readonly jog?: boolean } = {},
   ): AsyncAppResult<readonly string[]> {
-    const r = await this.request(line, opts.timeoutMs)
+    const r = await this.request(line, opts.timeoutMs, opts.jog)
     return r.map((replies) => replies.map(lineText))
   }
 
@@ -1058,6 +1092,7 @@ export class GrblSender {
       return Promise.resolve(fail('machine.connection', 'not connected', { where }))
     if (this.run_ !== undefined)
       return Promise.resolve(fail('run.busy', 'a program is running', { where }))
+    if (this.jogCheck !== undefined) return Promise.resolve(Err(jogUnconfirmed(where)))
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return Promise.resolve(Err(pf.unwrapErr()))
     return new Promise((resolve) => {
@@ -1290,9 +1325,11 @@ export class GrblSender {
         run,
         Err(new AppError('machine.connection', 'connection closed', { where: 'GrblSender.close' })),
       )
-    this.failCommands(
-      new AppError('machine.connection', 'connection closed', { where: 'GrblSender.close' }),
-    )
+    const closed = new AppError('machine.connection', 'connection closed', {
+      where: 'GrblSender.close',
+    })
+    this.endJogCheck(closed)
+    this.failCommands(closed)
     this.connected = false
     this.disposeIo()
     return this.transport.close()
@@ -1300,10 +1337,15 @@ export class GrblSender {
 
   // ── Streaming ───────────────────────────────────────────────────────────────────────────
 
-  private request(line: string, timeoutMs?: number): AsyncAppResult<readonly GrblLine[]> {
+  private request(
+    line: string,
+    timeoutMs?: number,
+    jog = false,
+  ): AsyncAppResult<readonly GrblLine[]> {
     const where = 'GrblSender.command'
     if (!this.connected)
       return Promise.resolve(fail('machine.connection', 'not connected', { where }))
+    if (this.jogCheck !== undefined) return Promise.resolve(Err(jogUnconfirmed(where)))
     const run = this.run_
     if (run !== undefined && !IDLE_WAITS.has(run.phase))
       return Promise.resolve(
@@ -1323,7 +1365,7 @@ export class GrblSender {
     const pf = preflight([line], where)
     if (pf.isErr()) return Promise.resolve(Err(pf.unwrapErr()))
     return new Promise((resolve) => {
-      const cmd: PendingCommand = { line, replies: [], resolve, settled: false }
+      const cmd: PendingCommand = { line, replies: [], resolve, settled: false, jog }
       const ms =
         timeoutMs ?? (isHomingLine(line) ? this.homingMs : (this.opts.commandTimeoutMs ?? 10_000))
       const arm = (): (() => void) => {
@@ -1333,7 +1375,9 @@ export class GrblSender {
           if (cmd.settled) return
           // a feed hold (a paused Probe Z, DF82) keeps the reply back on purpose: wait on, a
           // whole timeout again after the last report of a hold
-          if (this.holdReports > holds) {
+          // DF1660: nor does a jog's end the connection: Idle long enough finds it (lostAcknowledgement)
+          const jogging = /^(Jog|Idle)/.test(this.latest?.state ?? '')
+          if (this.holdReports > holds || (jogging && this.onlyJogs())) {
             cmd.cancelTimeout = arm()
             return
           }
@@ -1367,6 +1411,7 @@ export class GrblSender {
   /** Sends what fits: queued commands first, then program lines. */
   private fill(): void {
     if (!this.connected || this.expectingReset || this.checkingBanner) return
+    if (this.jogCheck !== undefined) return
     for (;;) {
       const cmd = this.commands[0]
       if (cmd !== undefined) {
@@ -1419,6 +1464,7 @@ export class GrblSender {
     this.idleWithLineSince = undefined
     this.inflight.push(sent)
     this.used += sent.bytes
+    if (sent.kind === 'command') sent.cmd.sentAt = this.timers.now()
     if (sent.kind === 'command' && isHomingLine(line)) this.showHoming()
     if (sent.kind === 'program' && this.log.isLevelEnabled('trace'))
       this.log.trace({ line: sent.index + 1 }, 'line sent')
@@ -1426,6 +1472,13 @@ export class GrblSender {
   }
 
   private writeBytes(bytes: Uint8Array): void {
+    const byte = bytes.length === 1 ? bytes[0]! : undefined
+    this.noteWire(
+      byte === undefined
+        ? `> ${String.fromCharCode(...bytes).trimEnd()}`
+        : `> 0x${byte.toString(16)}`,
+      byte === REALTIME.status,
+    )
     if (bytes.length === 1 && bytes[0] === REALTIME.hold) this.ownHoldMark = this.pollsWritten
     void this.transport.write(bytes).then((r) => {
       if (r.isErr()) this.connectionLost(`write failed: ${r.unwrapErr().message}`)
@@ -1442,6 +1495,7 @@ export class GrblSender {
     for (const raw of parts)
       if (raw !== '') {
         const l = parseLine(raw)
+        this.noteWire(`< ${raw}`, l.kind === 'status')
         if (l.kind === 'status') this.reportText = raw
         this.onLine(l)
       }
@@ -1451,7 +1505,7 @@ export class GrblSender {
     switch (l.kind) {
       case 'ok':
       case 'error':
-        return this.onAck(l)
+        return this.jogCheck === undefined ? this.onAck(l) : this.onCheckAnswer(this.jogCheck, l)
       case 'status':
         return this.onStatusReport(l.report)
       case 'alarm':
@@ -1461,6 +1515,10 @@ export class GrblSender {
       case 'message':
         if (l.text === 'Reset to continue') this.critical = true
         this.emit({ kind: 'message', text: l.text })
+        this.collect(l)
+        return
+      case 'feedback':
+        if (this.jogCheck !== undefined && l.tag === 'GC') this.jogCheck.marked = true
         this.collect(l)
         return
       default:
@@ -1592,6 +1650,10 @@ export class GrblSender {
    * allowance (GRBL reports Idle while it dwells).
    */
   private lostAcknowledgement(report: StatusReport): boolean {
+    if (this.jogCheck !== undefined) {
+      this.onCheckReport(this.jogCheck, report)
+      return true
+    }
     // `$H` has its own limit (homingTimeoutMs): a fork may report Idle while it homes (DF87)
     const waiting = this.inflight.some(
       (x) => x.kind === 'program' || (!x.cmd.settled && !isHomingLine(x.cmd.line)),
@@ -1607,9 +1669,124 @@ export class GrblSender {
     for (const x of this.inflight)
       allowance += dwellMs(x.kind === 'program' ? lines?.[x.index] : x.cmd.line)
     if (now - this.idleWithLineSince <= allowance) return false
-    this.log.warn({ ms: now - this.idleWithLineSince }, 'acknowledgement missing')
-    this.connectionLost('acknowledgement missing')
+    const recover = this.onlyJogs()
+    this.log.warn(
+      { ms: now - this.idleWithLineSince, ...this.missingDetail(), recover },
+      'acknowledgement missing',
+    )
+    if (recover) this.checkAfterJog()
+    else this.connectionLost('acknowledgement missing')
     return true
+  }
+
+  // ── A jog without an answer (docs/modes/run-machine.md#a-jog-without-an-answer-df1660) ────
+
+  /** Operator jogs are all that waits, in flight or queued, and nothing else is under way. */
+  private onlyJogs(): boolean {
+    return (
+      this.run_ === undefined &&
+      !this.critical &&
+      !this.expectingReset &&
+      !this.checkingBanner &&
+      this.inflight.every((x) => x.kind === 'command' && x.cmd.jog) &&
+      this.commands.every((x) => x.jog)
+    )
+  }
+
+  /** Takes the jogs off the books (never sent again) and asks for `$G`. */
+  private checkAfterJog(): void {
+    const jogs = this.inflight.flatMap((x) => (x.kind === 'command' ? [x.cmd] : []))
+    jogs.push(...this.commands.splice(0))
+    for (const j of jogs) {
+      j.cancelTimeout?.()
+      j.cancelTimeout = undefined
+    }
+    this.inflight.length = 0
+    this.used = 0
+    this.idleWithLineSince = undefined
+    this.jogCheck = { jogs, asks: 0, marked: false, cancel: () => {} }
+    this.askInStep(this.jogCheck)
+  }
+
+  /**
+   * `$G`, not an empty line: when the jog's line end was lost, the controller still holds the jog,
+   * and a line end alone would start it. With `$G` behind it that line is an `error`.
+   */
+  private askInStep(check: JogCheck): void {
+    check.cancel()
+    if (check.asks >= JOG_CHECK_ASKS) {
+      this.connectionLost('acknowledgement missing')
+      return
+    }
+    check.asks++
+    check.marked = false
+    check.cancel = this.clock.schedule(this.clock.now() + JOG_CHECK_MS, () => this.askInStep(check))
+    this.writeBytes(encode('$G\n'))
+  }
+
+  private onCheckAnswer(check: JogCheck, l: Extract<GrblLine, { kind: 'ok' | 'error' }>): void {
+    if (l.kind === 'ok' && check.marked) {
+      check.marked = false
+      check.cancel()
+      check.cancel = this.clock.schedule(this.clock.now() + JOG_CHECK_REST_MS, () =>
+        this.connectionLost('acknowledgement missing'),
+      )
+      check.restFrom = this.pollsWritten
+      this.requestStatus()
+      return
+    }
+    this.log.warn({ reply: lineText(l) }, 'late answer to a jog')
+    // GRBL may have taken the jog only now, when nobody expects it (ignored outside Jog)
+    if (l.kind === 'ok') this.writeBytes(Uint8Array.of(REALTIME.jogCancel))
+    if (check.restFrom !== undefined) check.restFrom = this.pollsWritten
+    // the `$G` may have gone with the rest of the jog's line
+    else if (l.kind === 'error') this.askInStep(check)
+  }
+
+  private onCheckReport(check: JogCheck, report: StatusReport): void {
+    if (report.state === 'Jog' || report.state === 'Run') {
+      this.writeBytes(Uint8Array.of(REALTIME.jogCancel))
+      if (check.restFrom !== undefined) check.restFrom = this.pollsWritten
+      return
+    }
+    if (check.restFrom === undefined || this.reportsSeen < check.restFrom + 2) return
+    if (report.state !== 'Idle' && report.state !== 'Alarm') return
+    this.log.info({ asks: check.asks, state: report.state }, 'answers in step again after a jog')
+    this.endJogCheck(jogUnconfirmed('GrblSender.command'))
+  }
+
+  private endJogCheck(e: AppError): void {
+    const check = this.jogCheck
+    if (check === undefined) return
+    this.jogCheck = undefined
+    check.cancel()
+    for (const j of check.jogs) this.settle(j, Err(e))
+  }
+
+  private noteWire(text: string, poll: boolean): void {
+    this.wire.push({ at: this.timers.now(), text: text.slice(0, 120), poll })
+    if (this.wire.length > WIRE_ENTRIES) this.wire.shift()
+  }
+
+  /**
+   * For the log: what waits, and the bytes both ways with their time from the line's (polls only
+   * around it). Not in a run: a program's lines are the user's.
+   */
+  private missingDetail(): object {
+    const oldest = this.inflight[0]
+    if (this.run_ !== undefined || oldest?.kind !== 'command') return { bytes: this.used }
+    const from = oldest.cmd.sentAt ?? 0
+    return {
+      line: oldest.cmd.line,
+      lines: this.inflight.length,
+      bytes: this.used,
+      unfinished: this.rxText.slice(0, 120),
+      wire: this.wire
+        .map((w) => ({ ...w, ms: Math.round(w.at - from) }))
+        .filter((w) => w.ms >= -1000 && (!w.poll || w.ms <= 1000))
+        .slice(-60)
+        .map((w) => `${w.ms} ${w.text}`),
+    }
   }
 
   private afterStatus(report: StatusReport): void {
@@ -1706,8 +1883,10 @@ export class GrblSender {
     })
     // commands not sent yet never run; in a critical alarm GRBL answers none in flight either
     for (const c of this.commands.splice(0)) this.settle(c, Err(e))
-    if (this.critical)
+    if (this.critical) {
       for (const x of this.inflight) if (x.kind === 'command') this.settle(x.cmd, Err(e))
+      this.endJogCheck(e)
+    }
     const run = this.run_
     if (run === undefined) return
     if (run.phase === 'stopping') {
@@ -1736,6 +1915,7 @@ export class GrblSender {
     this.freshMark = undefined
     this.cancelHoldTimeout?.()
     this.cancelHoldTimeout = undefined
+    this.endJogCheck(jogUnconfirmed('GrblSender.command'))
     // GRBL flushed its buffers: nothing in flight is acknowledged any more
     this.failCommands(
       expected
@@ -2085,6 +2265,7 @@ export class GrblSender {
       data: { reason },
     })
     this.emit({ kind: 'connectionLost', reason })
+    this.endJogCheck(e)
     this.failCommands(e)
     const run = this.run_
     if (run !== undefined) this.finish(run, Err(e))

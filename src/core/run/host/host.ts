@@ -7,6 +7,7 @@
  * `worker_threads`: src/main/machine/node-worker.ts; tests: in-process) and call
  * `runMachineHost` once.
  */
+import { isJogUnconfirmed, jogUnconfirmed } from '../jog-unconfirmed'
 import { createJogLeases } from './jog-leases'
 import { TOOL_OUT_PAUSE } from '../../post/export'
 import {
@@ -378,6 +379,8 @@ interface Connection {
   backingOff?: boolean
   /** DF143: jogs are refused until this wall time (the back-off's quiet time). */
   jogBlockedUntil?: number | undefined
+  /** DF1660: a jog was not confirmed: jogs are refused until this wall time. */
+  jogLostUntil?: number | undefined
   lastMessage?: string | undefined
   job?: Job | undefined
   /** From the controller's `$$` at connect; undefined when it reports no travel. */
@@ -543,6 +546,9 @@ const CALIBRATION_TIME_SCALE = 5
 
 /** DF234 LZ3: machine time the controller may take to stand still before a restore. */
 const HEAD_RESTORE_WAIT_MS = 5000
+
+/** DF1660: jogs clicked on before the operator can have read that one was not confirmed (ms). */
+const JOG_LOST_QUIET_MS = 1000
 
 /** DF1205: a console line under way. */
 interface ConsoleRun {
@@ -2059,6 +2065,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             data: { state },
             issues: [{ path: [], rule: 'backingOff', message: 'backing off the limit switch' }],
           })
+        if (timers.now() < (c.jogLostUntil ?? 0)) return Err(jogUnconfirmed('machineHost.jog'))
         // the jog's end in MPos: relative jogs from the end of the queued ones, else the report
         const base = c.jogEnd ?? c.sender.status?.mpos
         // DF1479: an axis left out ends where the machine is by then
@@ -2099,9 +2106,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (outside !== undefined) return travelError(outside)
         // DF214: queued after the jogs still running (a fresh queue when none is)
         const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
-        const r = await c.sender.command(line, { timeoutMs: jogLimit(queued) })
+        const r = await c.sender.command(line, { timeoutMs: jogLimit(queued), jog: true })
         if (r.isErr()) {
           const e = r.unwrapErr()
+          if (isJogUnconfirmed(e)) return jogLost(c, e)
           // GRBL's own check (error:15) when the estimate lagged: the same refusal in words
           if (e.code === 'machine.error' && e.frames[0]?.data?.['code'] === 15)
             return travelError(
@@ -3755,6 +3763,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /**
+   * DF1660: a jog was not confirmed (docs/modes/run-machine.md#a-jog-without-an-answer-df1660): the
+   * next one counts from a report again, and not before the operator can have read it. Homed, G54
+   * and the alignment stand: a jog changes none of them, and the position is the controller's own.
+   */
+  function jogLost(c: Connection, e: AppError): AppResult<never> {
+    c.jogEnd = undefined
+    c.jogQueue = undefined
+    c.jogLostUntil = timers.now() + JOG_LOST_QUIET_MS
+    status.now()
+    return Err(e)
+  }
+
+  /**
    * Continuous jog (hold to jog, docs/modes/run-machine.md#machine-readiness-m3): an absolute
    * machine move to the travel edge in the direction of `by` (one axis), ended by a jog cancel.
    * The exact edge (`0` or `−travel`) never trips GRBL's soft-limit check on rounding.
@@ -3795,10 +3816,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     const r = await c.sender.command(
       `$J=G21 G53 G90 ${axis.toUpperCase()}${fmt(edge)} F${fmt(feed)}`,
-      { timeoutMs: jogLimit(queued) },
+      { timeoutMs: jogLimit(queued), jog: true },
     )
     if (r.isErr()) {
       const e = r.unwrapErr()
+      if (isJogUnconfirmed(e)) return jogLost(c, e)
       if (e.code === 'machine.error' && e.frames[0]?.data?.['code'] === 15)
         return travelError(undefined)
       return Err(e)

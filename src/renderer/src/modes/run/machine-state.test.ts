@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import { jogUnconfirmed } from '../../../../core/run/jog-unconfirmed'
 import {
+  actionTitle,
   actionText,
   canResume,
   clampJogFeed,
@@ -232,6 +234,12 @@ describe('actionText (DF33)', () => {
     expect(
       actionText({ code: 'run.state', message: 'm', issues: [], frames: [] }, 'mm'),
     ).toBeUndefined()
+  })
+
+  it('DF1660: a jog without an answer says to check the position', () => {
+    const e = jogUnconfirmed('test').toJSON()
+    expect(actionTitle(e)).toBe('Jog not confirmed')
+    expect(actionText(e, 'mm')).toContain('Check the position.')
   })
 
   it('DF173 G8: a jog into a pressed switch says which way is free', () => {

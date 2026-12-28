@@ -566,6 +566,11 @@ export interface MachineService {
    */
   readonly stopsAsked?: number
   /**
+   * DF1660: how many jogs the controller did not confirm so far: a command that waited in the queue
+   * meanwhile is dropped (`droppedByLostJog`). Optional: test fakes.
+   */
+  readonly jogsLost?: number
+  /**
    * DF1229: a library machine was edited (`followLibrary`): the connection made for it takes the
    * new values, at once or when what is under way ends. Optional: test fakes.
    * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229
