@@ -36,7 +36,7 @@ import {
   roundChamferFit,
   toolRoom,
 } from './strategy'
-import { chamferFit } from '../geometry/tool-fit'
+import { boresHole, chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
@@ -464,6 +464,7 @@ export function toolFindings(
             add('tool', 'drillDiameter', 'drill diameter must equal the hole diameter', {
               diameter: D,
               hole,
+              bottom: op.bottom,
             })
           const sig = tool.pointAngle.mapOr(118, (q) => q.canonical)
           if (op.bottom === 'drillPoint' && op.pointAngle.isSome()) {
@@ -484,13 +485,14 @@ export function toolFindings(
               fluteLength: flute,
             })
         } else {
-          if (!(D > hole / 2 + EPS && D < hole - EPS))
+          if (op.bottom === 'drillPoint')
+            add('tool', 'drillPoint', 'an end mill cannot make a drill point bottom')
+          else if (!boresHole(D, hole))
             add('tool', 'helixDiameter', 'helical boring needs hole/2 < D < hole diameter', {
               diameter: D,
               hole,
+              bottom: op.bottom,
             })
-          if (op.bottom === 'drillPoint')
-            add('tool', 'drillPoint', 'an end mill cannot make a drill point bottom')
         }
         break
       }

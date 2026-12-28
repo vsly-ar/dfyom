@@ -265,7 +265,7 @@ describe('dfm messages', () => {
       'The 6 mm flat end mill does not match the Ø 5 mm hole.',
     )
     expect(text({ rule: 'diameter', holeDiameter: 10, toolDiameter: 4, boring: true })).toContain(
-      'between Ø 5 mm and Ø 10 mm',
+      'over Ø 5 mm and under Ø 10 mm',
     )
     expect(text({ rule: 'type', needs: 'endMill' })).toContain('a flat or bull-nose end mill')
     expect(text({ rule: 'type', needs: 'notDrill' })).toBe(

@@ -226,7 +226,7 @@ export function unfitWhy(
   rule: string,
   op: OperationDTO,
   units: UnitSystem,
-  entry: { readonly fluteLength?: number; readonly depth?: number } = {},
+  entry: { readonly type?: string; readonly fluteLength?: number; readonly depth?: number } = {},
 ): string {
   const w = t.unfitWhy
   const L = (mm: number | undefined) => (mm === undefined ? undefined : lengthSource(mm, units))
@@ -248,8 +248,14 @@ export function unfitWhy(
         q !== undefined && q.canonical > 0 ? lengthAt(op, 'floorRadius', units) : undefined,
       )
     }
-    case 'diameter':
-      return w.diameter(lengthAt(op, 'diameter', units))
+    case 'diameter': {
+      const size = op.kind === 'drilling' ? quantityAt(op, 'diameter') : undefined
+      const hole = lengthAt(op, 'diameter', units)
+      if (size === undefined || hole === undefined) return w.diameter(hole)
+      return entry.type === 'drill'
+        ? w.drillSize(hole)
+        : w.bore(lengthSource(size.canonical / 2, units), hole)
+    }
     case 'reach':
       return w.reach
     case 'flutes':

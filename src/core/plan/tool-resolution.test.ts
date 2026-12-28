@@ -329,6 +329,44 @@ describe('noFittingTool names the closest tool (DF541, UX audit 3 H4b)', () => {
     expect(unfit!.params['needed']).toBeGreaterThan(30)
     expect(unfit!.message).toContain('the closest, Flat 6')
   })
+
+  it.each([
+    [['3', '6'], 'helixDiameter', 'Flat 3'],
+    // a drill of its size, short of the depth, is the one to name (DF1613)
+    [['3', '6', 'drill'], 'fluteLength', 'Drill 6'],
+  ])('a 6 mm hole with %j: %s of %s', async (sizes, check, closest) => {
+    const s = await designSetup({ thickness: '20' })
+    await s.run('design.drilling.add', { partId: s.partId, center: ['20', '20'], diameter: '6' })
+    for (const d of sizes)
+      await s.run('library.tool.add', {
+        values: {
+          name: d === 'drill' ? 'Drill 6' : `Flat ${d}`,
+          type: d === 'drill' ? 'drill' : 'flatEndMill',
+          diameter: d === 'drill' ? '6' : d,
+          ...(d === 'drill' && { pointAngle: '118' }),
+          fluteLength: '8',
+          overallLength: '50',
+          fluteCount: '2',
+          toolMaterial: 'carbide',
+        },
+      })
+    const { kind: _, ...m } = machineValues()
+    const machine = (await s.run('library.machine.add', { values: libraryInput(m) })) as {
+      id: string
+    }
+    const { planId } = (await s.run('plan.create', {
+      partId: s.partId,
+      machineLibraryItemId: machine.id,
+    })) as { planId: string }
+    const { warnings } = expectOk(s.d.query('plan.warning.list', { planId }, uiSource())).value as {
+      warnings: PlanWarning[]
+    }
+    const unfit = warnings.filter((x) => x.rule === 'noFittingTool')
+    expect(unfit).toHaveLength(1)
+    expect(unfit[0]!.params).toMatchObject({ check, closest })
+    if (check === 'helixDiameter')
+      expect(unfit[0]!.params).toMatchObject({ hole: 6, bottom: 'through' })
+  })
 })
 
 describe('dropShadowedNoTool (DF298, DF543)', () => {

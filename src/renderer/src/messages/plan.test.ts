@@ -404,6 +404,16 @@ describe('plan finding texts', () => {
     ).toBe(
       'No library tool passes the plan checks: the smallest, Flat 4, is too wide for the corner radius. Add a tool that fits to the library, or change the design.',
     )
+    // DF1613: what makes the hole, once, not what is wrong with the smallest mill
+    const noBore = { closest: 'Flat 3', diameter: 3, hole: 6, alternatives: '' }
+    const hole = (params: Record<string, string | number>) =>
+      findingText(finding({ code: 'plan.toolUnresolved', rule: 'noFittingTool', params }))
+    expect(hole({ ...noBore, check: 'helixDiameter', bottom: 'through' })).toBe(
+      'The library has no drill of Ø 6 mm and no flat end mill over Ø 3 mm and under Ø 6 mm: add one, or change the hole.',
+    )
+    expect(hole({ ...noBore, check: 'helixDiameter', bottom: 'flat' })).toBe(
+      'The library has no flat end mill over Ø 3 mm and under Ø 6 mm: add one, or change the hole.',
+    )
     // DF541: a depth no tool reaches: the closest tool and the lengths
     expect(
       findingText(

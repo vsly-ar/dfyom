@@ -49,6 +49,16 @@ const withoutSharp = (m: ShapeMeasure): ShapeMeasure => ({
 /** Sizes compare within this (mm), as the DFM tool rules (`TOOL_MATCH_TOLERANCE` in dfm.ts). */
 const TOL = 0.01
 
+/**
+ * Whether a flat end mill of diameter `tool` bores a hole of diameter `hole` by a helix (mm): over
+ * half of it, under all of it. At exactly half the edge only just meets the axis, so a core of no
+ * width is left on paper and a needle in the cut (a mill is ground a little under its size).
+ * The one rule of Design, its DFM and the plan checks.
+ * Doc: docs/modes/design-v0.2.md#the-end-mill-that-bores-a-hole-df1613
+ */
+export const boresHole = (tool: number, hole: number): boolean =>
+  tool > hole / 2 + EPSILON && tool < hole - TOL
+
 /** The failed row of the fit table (`params.rule` of `dfm.toolUnfit`). */
 export type FitRule =
   | 'type'
@@ -373,11 +383,11 @@ export function toolFit(
             detail: 'an end mill cannot make a drill point',
             values: { needs: 'drill' },
           }
-        if (!(dc > d / 2 && dc < d - TOL))
+        if (!boresHole(dc, d))
           return {
             rule: 'diameter',
             values: { holeDiameter: d, toolDiameter: dc, boring: true },
-            detail: `helical boring of Ø${mm(d)} needs an end mill between Ø${mm(d / 2)} and Ø${mm(d)}`,
+            detail: `helical boring of Ø${mm(d)} needs a flat end mill over Ø${mm(d / 2)} and under Ø${mm(d)}`,
           }
       } else
         return {

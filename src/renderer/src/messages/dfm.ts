@@ -163,6 +163,10 @@ export function modelDiffersText(
   return `The part differs from ${String(p['reference'])} in ${places} ${places === 1 ? 'place' : 'places'}, by up to ${L(p['by'])}: ${what}. Compare in the Reference panel of Design shows ${places === 1 ? 'it' : 'them'}. Dismiss this if you want the difference.`
 }
 
+/** DF1613: the flat end mills that bore a hole of diameter `hole` (tool-fit.ts `boresHole`). */
+export const boreRange = (hole: number, L: (v: unknown) => string): string =>
+  `over Ø ${L(hole / 2)} and under Ø ${L(hole)}`
+
 type Render = (
   p: DfmWarning['params'],
   L: (mm: unknown) => string,
@@ -229,7 +233,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `The library has no bull-nose end mill with a corner radius of ${L(p['floorRadius'])} and no ball end mill with a radius of ${L(p['floorRadius'])} or less.`,
   'dfm.holeOutsideStock': () => 'The hole lies partly outside the stock.',
   'dfm.holeNoTool': (p, L) =>
-    `The library has no drill of Ø${L(p['diameter'])} and no end mill smaller than it to bore the hole.`,
+    p['bottom'] === 'drillPoint'
+      ? `The library has no drill of Ø ${L(p['diameter'])}.`
+      : `The library has ${p['bottom'] === 'flat' ? '' : `no drill of Ø ${L(p['diameter'])} and `}no flat end mill ${boreRange(num(p['diameter']), L)}.`,
   'dfm.holeDeep': (p, L) =>
     `The hole is ${L(p['depth'])} deep at Ø${L(p['diameter'])}. It needs pecking or a long drill.`,
   'dfm.slotLeavesStock': (p, L) =>
@@ -711,7 +717,7 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
         return `The ${tool} (Ø ${L(p['toolDiameter'])}) is narrower than the Ø ${L(p['spotDiameter'])} spot. Use a wider V-bit or a smaller spot.`
       if (has('holeDiameter'))
         return p['boring'] === true
-          ? `Helical boring of the Ø ${L(p['holeDiameter'])} hole needs an end mill between Ø ${L(num(p['holeDiameter']) / 2)} and Ø ${L(p['holeDiameter'])}; the ${tool} is not.`
+          ? `Helical boring of the Ø ${L(p['holeDiameter'])} hole needs a flat end mill ${boreRange(num(p['holeDiameter']), L)}; the ${tool} is not.`
           : `The ${tool} does not match the Ø ${L(p['holeDiameter'])} hole.`
       if (has('edgeDiameter'))
         return `A stepped countersink needs an end mill smaller than the Ø ${L(p['edgeDiameter'])} hole; the ${tool} is not.`
