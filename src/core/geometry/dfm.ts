@@ -516,8 +516,20 @@ function matching(t: DfmTool, lib: Library): DfmTool[] {
 }
 
 /**
+ * DF1596: a library drill or end mill makes this hole, so the next Apply takes it in place of the
+ * generalized tool chosen before the library had it.
+ */
+const boredByLibrary = (
+  op: OperationGeometry,
+  stock: StockGeometry,
+  lib: Library,
+  units: 'metric' | 'inch',
+) => op.kind === 'drilling' && lib.tools.some((t) => toolFit(t, op, stock, units) === undefined)
+
+/**
  * Rules against the operation's own tool: `dfm.toolUnfit` (the failed fit rule) and, for a
- * generalized tool, `dfm.toolNotInLibrary` (with an empty library once per distinct tool).
+ * generalized tool, `dfm.toolNotInLibrary` (with an empty library once per distinct tool; not for
+ * an unlocked hole another library tool makes).
  */
 function ownTool(
   op: OperationGeometry,
@@ -548,7 +560,11 @@ function ownTool(
   const roughing = (op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true
   if (measure !== undefined && !roughing && (unfit === undefined || !NO_REST_RULES.has(unfit.rule)))
     out.push(...restMaterial(op, own, measure, waste))
-  if (own.generalized && matching(own.tool, lib).length === 0) {
+  if (
+    own.generalized &&
+    matching(own.tool, lib).length === 0 &&
+    (own.locked || !boredByLibrary(op, stock, lib, options.unitSystem))
+  ) {
     const t = own.tool
     const key = `${t.type}:${t.diameter}:${t.cornerRadius ?? ''}`
     if (!lib.empty || !notInLibrary.has(key)) {
