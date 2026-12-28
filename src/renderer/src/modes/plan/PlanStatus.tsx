@@ -8,7 +8,7 @@ import { applyMessages } from '../../messages/apply'
 import { planMessages } from '../../messages/plan'
 import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
-import { useShowInDesign, withShow } from '../design-plan-link'
+import { useShowInDesign, useTravelWays, withShow } from '../design-plan-link'
 import { allPlanOperations } from './model'
 import { fieldLabel } from './operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from './plan-store'
@@ -40,6 +40,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
   // DF893 PR2: the plan's dismissed findings, behind the disclosure "n dismissed"; out of the count
   const dismissal = usePlanDismissal(plan, undefined, doc.unitSystem)
   const inDesign = useShowInDesign(doc, plan)
+  const ways = useTravelWays(doc, plan)
   if (plan === undefined) return null
   const warnings = data?.warnings ?? []
   // DF803: the cards of the list it opens, not the findings
@@ -73,6 +74,14 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
                     store.getState().revealField(id, w.field)
                 },
                 units: doc.unitSystem,
+                ways: (w) =>
+                  ways(w).map((x) => ({
+                    ...x,
+                    onApply: () => {
+                      setOpen(false)
+                      x.onApply()
+                    },
+                  })),
                 link: (v, id) =>
                   withShow(v, 'design', inDesign(allPlanOperations(plan).find((o) => o.id === id))),
               })}

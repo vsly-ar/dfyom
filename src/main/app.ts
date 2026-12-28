@@ -1,7 +1,7 @@
 // Electron main process, loaded by src/main/index.ts (the boot entry) once --data-dir and the hidden-run crash guard are set. Process model: docs/architecture/overview.md
 // The app host (projects, library, dispatchers) is shared with the headless CLI/MCP entry
 // (src/main/cli); the GUI adds windows, project IPC and local HTTP (docs/architecture/llm-api.md).
-import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { APP_NAME } from '../shared/identity'
@@ -80,6 +80,7 @@ import { createScriptSandbox } from './script/node'
 import { CAVALIER_WASM_PATH } from './region2d/bundled'
 import { loadHostRegion2d } from './region2d/node'
 import { createNodeWorkerPool } from './workers/node'
+import { installHiddenDialogs } from './hidden-dialogs'
 
 // End-to-end tests run the app with its windows never shown (docs/conventions/testing.md#app-playwright-for-electron),
 // so a test run does not cover the developer's screen or take focus. Also honoured when packaged,
@@ -88,6 +89,11 @@ const hideWindows = process.env['DFYOM_HIDE_WINDOWS'] === '1'
 if (hideWindows && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // Hidden test runs are silent too: no probe tone (probe-beep.ts) or other page audio from the app under test.
 if (hideWindows) app.commandLine.appendSwitch('mute-audio')
+// Nor a native dialog, which has no hidden window to stay in (DF1643)
+if (hideWindows)
+  installHiddenDialogs(dialog, shell, (what) =>
+    process.stderr.write(`DFYOM: hidden run, not shown: ${what}\n`),
+  )
 // DFYOM_SWIFTSHADER=1 (the e2e fixture sets it on CI): SwiftShader is the GPU, so a machine without
 // one still composites on the GPU path. Without a GPU, Chromium composites in software, and an
 // off-screen (hidden test) window's software output crashes the GPU process when a resize races a

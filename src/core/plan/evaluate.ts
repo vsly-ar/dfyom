@@ -556,7 +556,8 @@ function evaluated(
           ),
         }
   // DF280: a sloped floor without a slope pass keeps the clearing's steps (said once: on the
-  // clearing, not on its roughing operation, slice 3)
+  // clearing, not on its roughing operation, slice 3); DF1635: a pass without a tool is none, and
+  // `slopeStepsTools` (passes/slope.ts) says so and names the tool
   if (
     decor === undefined &&
     settings.slopeLeave === undefined &&

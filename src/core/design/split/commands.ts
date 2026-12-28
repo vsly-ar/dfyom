@@ -43,6 +43,7 @@ import { derivedPartError } from './derived'
 import { completeDowels } from './dowels'
 import { blankValues, libraryStockOptions, resolveBlank, type ResolvedBlank } from './blanks'
 import { DOWEL_DEPTH_MAX, DOWEL_DIAMETER_MAX, DOWEL_DIAMETER_MIN } from '../dowel'
+import { tabsOfPiece } from './tabs'
 import { hasClearance, KEY_CLEARANCE_DEFAULT, KEY_CLEARANCE_MAX } from './keys'
 import { planPartIds, plansPart } from '../../plan/plan-parts'
 
@@ -393,6 +394,22 @@ export function regeneratePieces(
           } as SnapshotDTO)
     if (prevSnap === undefined || !deepEqual(baseOf(prevSnap), snap))
       draft.snapshots[snapshotId] = snap
+    // DF1640: its tabs off the joints (only vertical cuts have some along the outline)
+    const tabs =
+      split.lines.length === 0
+        ? undefined
+        : tabsOfPiece(
+            { ...(draft as ProjectDoc), parts: { [partId]: dto }, snapshots: draft.snapshots },
+            dto,
+            planned.unwrap().layout.footprint.region,
+            port.unwrap(),
+          )
+    if (tabs?.positions !== undefined) {
+      const at = tabs.positions.map((mm) => lengthDTO(mm, units))
+      dto.operations = dto.operations.map((o) =>
+        o.kind === 'profile' && o.id === tabs.id ? { ...o, tabs: { ...o.tabs, positions: at } } : o,
+      )
+    }
     if (prev === undefined || !deepEqual(baseOf(prev), dto)) draft.parts[partId] = dto
     out.push({
       partId,

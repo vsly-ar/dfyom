@@ -28,6 +28,7 @@ import {
 import { TileSketch, type TileSketchInput } from '../../explain'
 import { explainMessages } from '../../messages/explain'
 import { defaultUnit } from '../design/model'
+import { Slot } from './field-slot'
 import styles from './Plan.module.css'
 
 const m = planMessages.tiling
@@ -263,13 +264,16 @@ export function Tiling({
       ) : null}
       {readOnly ? null : (
         <div className={styles['actions']}>
-          <Button
-            variant="primary"
-            icon={<Icon name="split" />}
-            onClick={() => onUpdate({ tiling })}
-          >
-            {tile === undefined ? m.tile : m.update}
-          </Button>
+          {/* DF1638: where "Tile the setup" of a finding leads */}
+          <Slot field="tiling">
+            <Button
+              variant="primary"
+              icon={<Icon name="split" />}
+              onClick={() => onUpdate({ tiling })}
+            >
+              {tile === undefined ? m.tile : m.update}
+            </Button>
+          </Slot>
           {tile === undefined ? null : (
             <Button variant="ghost" onClick={() => onUpdate({ tiling: null })}>
               {m.remove}

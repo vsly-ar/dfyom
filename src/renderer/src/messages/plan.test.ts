@@ -62,6 +62,12 @@ describe('plan finding texts', () => {
     )
     expect(text('nothingCut')).toMatch(/^The pass has no cutting moves, but up to 5\.70 mm stands/)
     expect(text('floorStanding')).toMatch(/ in Bottom, where the tool reaches\.$/)
+    // DF1636
+    expect(
+      findingText(finding({ rule: 'wallFoot', params: { ...params, width: 2.5 } }), 'mm', names),
+    ).toBe(
+      'About 5.70 mm stands above the slope within 2.50 mm of its walls, the most at X 66.30 mm Y 0.80 mm: the tool does not reach the foot of a wall. A smaller tool in the slope finish leaves less.',
+    )
     expect(findingTitle(finding({ rule: 'materialStanding', params }))).toBe(
       'Material left standing',
     )
@@ -439,6 +445,23 @@ describe('plan finding texts', () => {
 
   it('keeps the core message, sentence-cased, for other codes', () => {
     expect(findingText(finding({}))).toBe('No tool assigned.')
+  })
+})
+
+describe('past the travel (DF1638)', () => {
+  const w = (params: PlanWarning['params'], message = 'stock length exceeds the X travel') =>
+    findingText(
+      { code: 'plan.machine', severity: 'warning', rule: 'travel', message, params },
+      'mm',
+    )
+  it('gives both lengths and the ways out; Z has none of them', () => {
+    expect(w({ axis: 'x', size: 610, travel: 400 })).toMatch(
+      /^The stock is 610.* along X, the travel 400.*\. Split the part in Design, or cut the setup in tiles\.$/,
+    )
+    expect(w({ axis: 'y', size: 606, travel: 400, excess: 206 }, 'profile 1 spans too much')).toBe(
+      'Profile 1 spans too much. Split the part in Design, or cut the setup in tiles.',
+    )
+    expect(w({ axis: 'z', size: 90, travel: 80 })).toBe('Stock length exceeds the X travel.')
   })
 })
 

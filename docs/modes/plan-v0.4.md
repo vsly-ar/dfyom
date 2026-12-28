@@ -173,6 +173,20 @@ Status: implemented (hardening DF984, the user's real cut TG #1123). A roughing 
 - **Existing plan.** Never reordered by itself: the order may be the user's. The note `plan.toolOrder` (info, rule `fewerChanges`, `params.setupId`, `saved`) says how many changes the default order saves, with the fix **Group by tool** (`plan.setup.update { passOrder: 'byTool' }`, one undo step). It can be dismissed. A setup that refuses the fix (tiled) and a plan that is read-only have no note. With [already-cut operations](cut-state.md#what-a-cut-operation-means-in-its-plan) it counts and orders what is left to cut (DF1130).
 - **Tests:** `pass-order.test.ts`, `finding-causes.test.tsx`, `ToolChanges.test.tsx`.
 
+### A pass without a tool (DF1635)
+
+A roughing pass, a decorative pass and a slope finish are cut by their own tool only. Added while no library tool fits, such a pass waits for one: it is on, but nothing is generated for it. It then never counts as the cut a check asks for (`lacksTool`, `passes/fields.ts`):
+
+| Pass                                              | What is said                                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Roughing                                          | `plan.roughingNoTool` (warning)                                                                                                       |
+| Slope finish                                      | `slopeSteps` stays, and the clearing leaves no stock for it ([sloped-floor.md](sloped-floor.md#a-slope-finish-without-a-tool-df1635)) |
+| Texture, raster and the other decorative finishes | `passNoTool` (`plan.check`, warning, `params.needs`: the tool types it takes)                                                         |
+| A surface finish of its own                       | `noTool` (error)                                                                                                                      |
+| Walls, floor, skin                                | Nothing: without a tool of their own they are cut by the operation's                                                                  |
+
+Under **Toolpaths**, "1 pass without a tool" stands beside "All toolpaths up to date" (`toollessPasses`). The export counts these findings with [the plan's open warnings](../architecture/grbl.md#the-plans-open-warnings-sf5).
+
 ## Tool changes per setup (hardening DF66)
 
 Status: implemented. The user asked to see a setup's tool changes in the Plan inspector and to reorder them by dragging (real cut, TG #242). A setup's machining order is a sequence of **tool runs** (consecutive plan operations with the same tool copy; [Machining order v2](#machining-order-v2)); each run starts with a tool change.

@@ -86,6 +86,14 @@ When a slope pass follows, a level's walls ring runs only where a vertical wall 
 | `stockAxial`            | The stock the clearing leaves on the slope for this pass (normal)                                                                          | 0.2 mm  |
 | `margin`, `marginSides` | DF891: how far short of the chosen sides the pass stops, and those sides ([§ Pass margin](#pass-margin-df891))                             | 0, none |
 
+### A slope finish without a tool (DF1635)
+
+A slope pass that has no tool cuts nothing, so it is none: `slopeSteps` stays, and the clearing goes down to the slope instead of leaving 0.2 mm for it. Until 2026-12-28 the pass silenced the warning, and the slope was cut in steps up to a stepdown too high without a word. `slopeStepsTools` (`plan/passes/slope.ts`) adds to the finding what is missing, from the library:
+
+- **`tool`**: the library tool that fits. The check offers the fix: **Add slope finish**, or **Choose its tool** where the pass is there already.
+- **`match`, `widest`**: nothing fits. The check names what to add, a V-bit of the matching angle or a ball no wider than the floor allows, and offers no fix, since the pass would be empty.
+- **`pass`**: a slope finish is there, `on` without a tool or `off`. For one that is off the fix is **Turn on slope finish** (DF1641): the button had sent an edit without `enabled`, which changed nothing.
+
 ### Tool on the plane (no gouge by construction)
 
 The tool's lower surface is its profile `s(ρ)` ([tool-profile.ts](../architecture/stock-model.md#primitives)). On a plane of slope `g = tan θ` its tip, with the axis over `(u, v)`, rests at
@@ -108,7 +116,7 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 - Across: lines along the hinge, from the shallowest to the deepest; along: lines along the fall. Where the area is wider in one part than in another (a deeper pocket cut across the slope gives the tool room there), a row runs along each straight side the walls set, and the rest are spread between them, so the narrower part keeps its outermost row (DF1207: rows spread over the full width left up to 2 mm there). Every row runs the same way, in climb milling ([§ One way, climb](#one-way-climb-df982)).
 - Entry of each row: rapids to the retract height, across, and down to 1 mm over the material the truth before the pass holds under the tool (`clearTip`; without a truth the retract height), then a feed down to the row at the plunge rate. No rapid in material.
 - **Breakout** (SF8): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: the pass leaves out the axis positions whose tip, resting on the plane, would go lower (the area loses the half-plane where `plane + rest offset` is below that; the clearing cut through there). Chosen over running those positions at the clamp height: simpler, no moves in air, and the same surface, since a tool held at the clamp cannot reach lower on the plane either. Left at the foot of the bevel: the plane within `R(1 − cos θ)` (a ball's) of the clamp, i.e. up to `R(1 − cos θ) − 0.5` mm above the stock bottom (a Ø6 ball on 45°: 0.38 mm; a Ø3 ball or a V-bit whose flank matches: none).
-- **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet, no higher than the clearing's step there; documented, not a finding. A Ø 6 ball in a 0.5 mm deep pocket at 2° leaves up to 1.2 mm within 2.5 mm of the wall.
+- **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet, no higher than the clearing's step there. A note says how high and how far from the wall (`wallFoot`, DF1636, read from the simulated stock: [standing material](safe-links.md#standing-material-df1115)). At a closed low end the clearing cuts one more level where its tool just fits, when that is 0.2 mm or more below the last one: the levels in equal steps stopped up to a stepdown early there. What a Ø `D` flat end mill must leave at that wall is `D · tan θ` plus the leave; a ball alone leaves more. A Ø 6 ball in a 0.5 mm deep pocket at 2° leaves up to 1.2 mm within 2.5 mm of the wall.
 
 ### A top edge without a wall (SL6)
 

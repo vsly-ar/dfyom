@@ -15,6 +15,8 @@
 // Doc: docs/conventions/ui.md#split-part-split-parts-4a, docs/modes/split-parts.md#ui-summary-design,
 // docs/modes/split-parts.md#implementation-4c, docs/modes/split-parts.md#implementation-4e,
 // docs/conventions/inspector-layout.md#s4-implementation-notes
+import { outlineMarginSource } from '../../../../core/design/outline-margin'
+import type { Stock } from '../../../../core/library/stock'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -131,6 +133,12 @@ function blankGroups(
 const blankName = (p: PieceView): string =>
   p.stock === undefined ? t.ownBlank : p.stock.turned ? t.turned(p.stock.name) : p.stock.name
 
+const sizeOf = (stock: Stock) => ({
+  length: stock.length.canonical,
+  width: stock.width.canonical,
+  thickness: stock.thickness.canonical,
+})
+
 /** `design.split.set` with a confirmation when pieces with plans would go. */
 function useSplitSet(part: DesignPart) {
   const call = useCommand()
@@ -166,6 +174,7 @@ export function useSplitEntry(part: DesignPart): MenuEntry {
   const [, select] = useDesignSelection()
   const from = part.dto.derivedFrom
   const stock = part.loaded?.stock
+  const size = part.loaded === undefined ? undefined : sizeOf(splitSource(part.loaded).stock)
   const refused = part.loaded === undefined ? undefined : splitRefusal(part.loaded)
   const show = () => {
     if (from !== undefined) setPart(from.partId)
@@ -185,7 +194,7 @@ export function useSplitEntry(part: DesignPart): MenuEntry {
         : { disabledReason: t.refused[refused.rule].description }),
     onSelect: () => {
       show()
-      void send(firstSplit(stock?.thickness.canonical ?? 0, part.units))
+      if (size !== undefined) void send(firstSplit(size, part.units))
     },
   }
 }
@@ -245,7 +254,9 @@ export function SplitSection({
               size="sm"
               icon={<Icon name="split" />}
               disabled={stock === undefined}
-              onClick={() => void send(firstSplit(stock?.thickness.canonical ?? 0, units))}
+              onClick={() => {
+                if (stock !== undefined) void send(firstSplit(sizeOf(stock), units))
+              }}
             >
               {t.action}
             </Button>
@@ -940,7 +951,10 @@ function SplitToFit({
     if (!r.ok) return setError(r.error)
     setError(undefined)
     const s = r.value as { lines: SplitArgs['lines']; levels: SplitArgs['levels'] }
-    const { dowels, ...rest } = args ?? firstSplit(0, part.units)
+    const { dowels, ...rest } = args ?? {
+      margin: outlineMarginSource(part.units),
+      dowels: undefined,
+    }
     // dowel holes are placed again on the new levels
     const placed = dowels === undefined ? undefined : (({ holes: _, ...d }) => d)(dowels)
     send({

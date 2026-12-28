@@ -331,6 +331,17 @@ export const hasOwnTool = (p: {
 export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**
+ * DF1635: whether `p` waits for a tool: only its own can cut it (a roughing, a decorative or a
+ * slope finish; a skin and a floor pass fall back on the operation's). It is not machined, and must
+ * never count as the cut a check asks for.
+ * Doc: docs/modes/plan-v0.4.md#a-pass-without-a-tool-df1635
+ */
+export const lacksTool = (p: {
+  readonly type: PassType
+  readonly tool?: string | undefined
+}): boolean => p.tool === undefined && (p.type === 'rough' || isDecorType(p.type))
+
+/**
  * The feeds fields a finishing pass may enter its own value for (PW6, `feeds.overrides`): its
  * spindle speed and feed rate; a floor pass also its plunge rate and stepover. The rest are its
  * cutting pass's.

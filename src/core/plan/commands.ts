@@ -80,6 +80,7 @@ import {
   ownerFindings,
   passPlanOperationId,
   roughPassFindings,
+  toollessPassFindings,
 } from './passes/roughing'
 import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
@@ -104,7 +105,7 @@ import { takesFloorTool } from './passes/floor-tool'
 import { decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
 import { assignPassTools, ownPassToChange, setPassTool } from './passes/own-tool'
-import { slopeLayerFindings, slopeOf, slopeTool } from './passes/slope'
+import { slopeLayerFindings, slopeOf, slopeStepsTools, slopeTool } from './passes/slope'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
@@ -3815,7 +3816,12 @@ export const warningList = defineQuery({
     }
     const findings: PlanWarning[] = loaded.isOk()
       ? [
-          ...planFindings(loaded.unwrap(), undefined, ctx.services.region2d, reach?.extents),
+          ...slopeStepsTools(
+            planFindings(loaded.unwrap(), undefined, ctx.services.region2d, reach?.extents),
+            doc.plans[args.planId]!,
+            loaded.unwrap().part,
+            libraryTools(ctx.services),
+          ),
           ...(ctx.services.region2d === undefined
             ? []
             : shapeFindings(loaded.unwrap(), ctx.services.region2d, currentPaths())),
@@ -4062,6 +4068,7 @@ export const warningList = defineQuery({
     if (loaded.isOk())
       findings.push(
         ...roughPassFindings(doc.plans[args.planId]!, loaded.unwrap().tools),
+        ...toollessPassFindings(doc.plans[args.planId]!),
         // DF1187: a mark that no longer fits its pass
         ...cutPassFindings(doc.plans[args.planId]!),
       )

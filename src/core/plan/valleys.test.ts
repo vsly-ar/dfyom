@@ -149,13 +149,14 @@ describe('the valley of two slopes (SL10)', () => {
       { at: [55, 25, 30, 30], hinge: 'uMax', depth: '1' },
     ])
     const { left } = t.swept()
-    expect(left.at(40, 25) - left.at(37, 25)).toBeGreaterThan(1.5)
+    expect(left.at(40, 25) - left.at(37, 25)).toBeGreaterThan(1)
     const found = t.found('floorStanding')
     expect(found.map((w) => w.planOperationId)).toEqual(t.ops().map((o) => o.id))
     for (const w of found) {
       const p = w.params as Record<string, number>
       expect(Math.abs(p['x']! - 40)).toBeLessThan(3)
-      expect(p['height']).toBeGreaterThan(1.5)
+      // 1.2 mm; over 1.5 before DF1636, whose last level at the low ends takes more of the fin
+      expect(p['height']).toBeGreaterThan(1)
     }
   }, 120_000)
 

@@ -10,7 +10,13 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { vBitPair, vBitPairFinding } from '../../../../core/plan/vbit-angle'
 import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
-import { groupRows, type WarningListLabels, type WarningTier, type WarningView } from '../../ui'
+import {
+  groupRows,
+  type MoreFix,
+  type WarningListLabels,
+  type WarningTier,
+  type WarningView,
+} from '../../ui'
 import { causeKey, sentences, withSourceFinding } from './fieldMessages'
 import { passField, passLabel } from './operation-fields'
 import { findingFix, groupFix, type FindingEdit, type FindingFix } from './finding-fixes'
@@ -193,6 +199,8 @@ export interface PlanWarningViewOptions {
   readonly operations?: readonly PlanOperationView[] | undefined
   /** Sends a fix's edits (one command per operation, one undo step); without it, no fixes. */
   readonly apply?: ((edits: readonly FindingEdit[]) => void) | undefined
+  /** DF1638: links to where a finding is solved (`useTravelWays`). */
+  readonly ways?: ((w: PlanWarning) => readonly MoreFix[]) | undefined
 }
 
 /**
@@ -221,7 +229,10 @@ export function planWarningViews(
       units,
     )
     const fix = fixes[i]
-    const card = fix === undefined || apply === undefined ? v : { ...v, fix: fixView(fix, apply) }
+    const fixed = fix === undefined || apply === undefined ? v : { ...v, fix: fixView(fix, apply) }
+    const ways = o.ways?.(w) ?? []
+    const card =
+      ways.length === 0 ? fixed : { ...fixed, moreFixes: [...(fixed.moreFixes ?? []), ...ways] }
     return o.link === undefined || w.planOperationId === undefined
       ? card
       : o.link(card, w.planOperationId)

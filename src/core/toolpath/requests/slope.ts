@@ -59,6 +59,10 @@ import { facingOpening, keptFromOthers, wasteBand } from './waste'
 const LEAST_LAYER = 0.05
 /** SL7: the levels of a slope that falls one stepdown at most, where the tool has room for them. */
 const SHALLOW_LEVELS = 4
+/** DF1636: a last level at the closed low end is worth cutting from this much below the others (mm). */
+const LAST_LEVEL = 0.2
+/** DF1636: how much wider than the tool that level is (mm), so its path is no single line. */
+const LAST_ROOM = 0.05
 /** A level's region smaller than this (mm²) after the tool's inset clears nothing. */
 const LEAST_AREA = 1e-4
 /** Ramp angle of a sloped facing's levels (degrees, as a facing around workholding). */
@@ -840,6 +844,40 @@ export function slopeRoughRequest(
       const got = level(cleared.unwrap(), z, above, false, undefined, own)
       if (got.isErr()) return Err(got.unwrapErr())
       above = z
+    }
+    // DF1636: the levels too narrow for the tool are left out, so at a closed low end up to a
+    // stepdown more stood than the tool must leave: one more where it just fits
+    if (
+      !stepped &&
+      op.kind === 'pocket' &&
+      open !== true &&
+      g > 1e-9 &&
+      above > deep + LAST_LEVEL
+    ) {
+      const at = (z: number) =>
+        levelPart(region, z).andThen((r) =>
+          port
+            .offset(r, R + allowance + LAST_ROOM)
+            .map((inset) => ({ r, fits: regionArea(inset) >= LEAST_AREA })),
+        )
+      let [no, yes] = [deep, above]
+      while (yes - no > 0.01) {
+        const z = (no + yes) / 2
+        const got = at(z)
+        if (got.isErr()) return Err(got.unwrapErr())
+        if (got.unwrap().fits) yes = z
+        else no = z
+      }
+      if (above - yes >= LAST_LEVEL) {
+        const ring = levelPart(region, yes)
+        if (ring.isErr()) return Err(ring.unwrapErr())
+        const cleared =
+          wallsOnly && allowance > 0 ? levelPart(region, yes, allowance) : Ok(ring.unwrap())
+        if (cleared.isErr()) return Err(cleared.unwrapErr())
+        const own = wallsOnly ? { ring: ring.unwrap(), outline: region } : undefined
+        const got = level(cleared.unwrap(), yes, above, false, undefined, own)
+        if (got.isErr()) return Err(got.unwrapErr())
+      }
     }
     // slice 2: every level already cut by earlier operations: nothing to cut
     if (inputs.length === 0)

@@ -13,12 +13,13 @@ describe('a sloped pocket on an open side (DF903)', () => {
   it('clears every level down to the stock edge, past the edge into air only', async () => {
     // 40 × 10 at the back edge (u 20 … 60, v 40 … 50), 1 deep at v = 40, 45° falling to the
     // back (open) side: the plane is at Z −11 on the stock edge
-    const { ops, update, feeds, toolpath, request } = await sloped([
+    const { ops, update, feeds, toolpath, request, ids } = await sloped([
       { center: ['40', '45'], length: '40', width: '10', depth: '1', angle: '45°' },
     ])
     const pocket = ops()[0]!
-    // the slope finish (the ball): the clearing leaves its stock on the slope
-    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    // the slope finish (the ball, chosen: the floor is too narrow for an automatic one, and a pass
+    // without a tool leaves no stock, DF1635): the clearing leaves its stock on the slope
+    await update(pocket.id, { passes: [{ type: 'slope', tool: ids[1], feeds }] })
     const req = request(pocket.id) as unknown as {
       inputs: readonly { operation: { onZ: number; depth: number } }[]
     }

@@ -155,15 +155,20 @@ describe('a slope finish beside a wall lower than its ball’s radius', () => {
     return q >= 3 ? 0 : Math.min(1.2, 3 - Math.sqrt(9 - (3 - q) ** 2))
   }
 
-  it('its round at the foot of the wall is no finding', () => {
+  it('its round at the foot of the wall is a note with its size (DF1636)', () => {
     const f = field((x, y) => (inside(x, y) ? -1.5 + round(x) : 0))
-    expect(standingMaterial(f, B6, finish, true)).toBeUndefined()
+    const foot = standingMaterial(f, B6, finish, true)
+    expect(foot).toMatchObject({ kind: 'foot', blocks: false })
+    // the cells at the wall itself are not read
+    expect(foot!.height).toBeCloseTo(1.02, 2)
+    // the ball’s round is over 0.2 mm up to 1.9 mm from the wall
+    expect(foot!.width).toBe(2)
     // a pass that may stand over the rim could cut it
     const { offWalls: _, ...over } = finish
     expect(standingMaterial(f, B6, over, true)).toMatchObject({ kind: 'floor' })
   })
 
-  it('nor is a tapered ball’s, whose cone rises steeply', () => {
+  it('so is a tapered ball’s, whose cone rises steeply', () => {
     const taper = taperedBall(6, 1, 5, 30)
     const { surface, radius } = toolProfile(taper)
     // 8 mm deep, cleared in steps of 5 mm; the field holds a cell at its highest
@@ -173,14 +178,16 @@ describe('a slope finish beside a wall lower than its ball’s radius', () => {
     }
     const f = field((x, y) => (inside(x, y) ? -8 + left(x) : 0))
     const deep = { ...finish, plane: [-8, 0, 0] as const }
-    expect(standingMaterial(f, taper, deep, true)).toBeUndefined()
+    expect(standingMaterial(f, taper, deep, true)).toMatchObject({ kind: 'foot', blocks: false })
   })
 
   it('beside another floor the wall is the step up to it, not what stands over it', () => {
     const f = field((x, y) => (inside(x, y) ? -1.5 + round(x) : 0))
     const around = (z: number) => ({ rings: [box(0, 0, 80, 40)], plane: [z, 0, 0] as const })
     // cut into a floor at 0: its edge is a wall; between two floors as deep a fin stands
-    expect(standingMaterial(f, B6, { ...finish, others: [around(0)] }, true)).toBeUndefined()
+    expect(standingMaterial(f, B6, { ...finish, others: [around(0)] }, true)).toMatchObject({
+      kind: 'foot',
+    })
     expect(standingMaterial(f, B6, { ...finish, others: [around(-1.5)] }, true)).toMatchObject({
       kind: 'floor',
     })

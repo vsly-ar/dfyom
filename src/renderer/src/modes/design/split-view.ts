@@ -134,14 +134,22 @@ export function dowelHoles(
   }))
 }
 
-/** A first split for "Split part…": one level at half the stock height (the user story's cut). */
-export function firstSplit(thicknessMm: number, units: 'mm' | 'inch'): SplitArgs {
-  const half = thicknessMm / 2
-  return {
-    lines: [],
-    levels: [units === 'mm' ? `${-+half.toFixed(3)} mm` : `${-+(half / 25.4).toFixed(4)}"`],
-    margin: outlineMarginSource(units),
+/**
+ * A first split for "Split part…": one level at half the height (the user story's cut); a flat part,
+ * thinner than a quarter of its shorter side, a line across the middle of its longer one (DF1642).
+ */
+export function firstSplit(
+  size: { readonly length: number; readonly width: number; readonly thickness: number },
+  units: 'mm' | 'inch',
+): SplitArgs {
+  const { length, width, thickness } = size
+  const margin = outlineMarginSource(units)
+  if (thickness < Math.min(length, width) / 4) {
+    const axis = length >= width ? 'x' : 'y'
+    const at = cutSource(Math.max(length, width) / 2, units)
+    return { lines: [{ axis, at }], levels: [], margin }
   }
+  return { lines: [], levels: [cutSource(-thickness / 2, units)], margin }
 }
 
 /** Where a new line or level goes: midway in the widest gap between the existing ones. */

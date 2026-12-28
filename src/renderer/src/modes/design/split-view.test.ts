@@ -12,6 +12,7 @@ import {
   cutShift,
   explodeGap,
   explodedCells,
+  firstSplit,
   libraryStockViews,
   snapCut,
   splitArgs,
@@ -31,6 +32,18 @@ const line = (axis: 'x' | 'y', at: number, index = 0): SplitCut => ({
   at,
 })
 const level = (at: number, index = 0): SplitCut => ({ kind: 'level', index, axis: 'z', at })
+
+describe('the first cut of Split part… (DF1642)', () => {
+  const first = (length: number, width: number, thickness: number) => {
+    const { lines, levels } = firstSplit({ length, width, thickness }, 'mm')
+    return { lines, levels }
+  }
+  it('a level through a block, a line across the longer side of a sheet', () => {
+    expect(first(250, 177, 80)).toEqual({ lines: [], levels: ['-40 mm'] })
+    expect(first(600, 400, 18)).toEqual({ lines: [{ axis: 'x', at: '300 mm' }], levels: [] })
+    expect(first(300, 650, 18)).toEqual({ lines: [{ axis: 'y', at: '325 mm' }], levels: [] })
+  })
+})
 
 describe('exploded split preview', () => {
   it('one level: two cells pulled apart along Z, the handle in the middle of the gap', () => {

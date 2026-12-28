@@ -396,7 +396,8 @@ describe('near where it stopped (DF1222)', () => {
         })
       }),
     )
-    const got = prove(x, () => flat(3), spread(20, x.p.lines.length, 12))
+    // DF1636's last level at the low end adds lines without a near point: more stops to try
+    const got = prove(x, () => flat(3), spread(20, x.p.lines.length, 18))
     expect(got.near).toBeGreaterThanOrEqual(7)
   })
 

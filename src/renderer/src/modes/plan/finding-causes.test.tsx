@@ -306,8 +306,34 @@ describe('plan findings of one cause (DF300)', () => {
     ).toEqual({
       label: 'Add slope finish',
       kind: 'slope',
-      edits: [{ planOperationId: 'op3', passes: [{ type: 'slope' }] }],
+      edits: [{ planOperationId: 'op3', passes: [{ type: 'slope', enabled: true }] }],
     })
+    // DF1635: no fix that makes a pass without a tool; one there without it gets the tool that fits
+    const steps = (params: object) => ({
+      code: 'plan.check' as const,
+      severity: 'warning' as const,
+      rule: 'slopeSteps',
+      field: 'passes',
+      planOperationId: 'op3',
+      message: 'the slope keeps the clearing’s steps',
+      params: { angle: 10, ...params },
+    })
+    expect(findingFix(steps({ match: 160, widest: 15 }), [], 'mm')).toBeUndefined()
+    expect(findingText(steps({ match: 160, widest: 15, pass: 'on' }), 'mm')).toBe(
+      'The clearing’s steps stay on the slope: its slope finish has no tool and cuts nothing. Add a ball end mill up to 15.00 mm or a 160° V-bit to the library, then choose it in the pass.',
+    )
+    expect(findingFix(steps({ tool: 'Ball 6', pass: 'on' }), [], 'mm')).toMatchObject({
+      label: 'Choose its tool',
+      tip: 'Ball 6',
+    })
+    // DF1641: a slope finish switched off is switched on, not added again
+    expect(findingFix(steps({ tool: 'Ball 6', pass: 'off' }), [], 'mm')).toMatchObject({
+      label: 'Turn on slope finish',
+      edits: [{ planOperationId: 'op3', passes: [{ type: 'slope', enabled: true }] }],
+    })
+    expect(findingText(steps({ tool: 'Ball 6' }), 'mm')).toBe(
+      'The clearing’s steps stay on the slope: add a slope finish, Ball 6 fits.',
+    )
     // DF1123: a wide bevel without a roughing, where the edge takes one
     const wide = (canRough: 0 | 1) => ({
       code: 'plan.check' as const,
@@ -826,7 +852,10 @@ describe('plan findings of one cause (DF300)', () => {
       label: 'Add slope finish',
       kind: 'slope',
       tip: 'Ball 6',
-      edits: [{ planOperationId: 'op1', passes: [{ type: 'slope' }] }],
+      edits: [{ planOperationId: 'op1', passes: [{ type: 'slope', enabled: true }] }],
+    })
+    expect(findingFix(steps({ stepsTool: 'Ball 6', stepsPass: 'off' }), [], 'mm')).toMatchObject({
+      label: 'Turn on slope finish',
     })
     expect(findingText(fits, 'mm')).toBe(
       'The slope beside this edge still stands in steps: finish it first.',

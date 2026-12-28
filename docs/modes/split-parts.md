@@ -171,6 +171,10 @@ Generated operations (owned by the split, ids `<splitId>_<role>`): `outline` (a 
 - **Dogbones:** a router leaves the tool radius in every inside corner seen from the top. The joint generator rounds the male side's outside corners to the tool radius plus the clearance where the shape allows (puzzle, dovetail), else cuts a dogbone (along the bisector) or a T-bone (along one wall, default for finger joints where a bisector would show) sized from the joint's [tool field](design-v0.2.md#operation-tool). DFM warns when no library tool is small enough for the joint's corners.
 - **Dowels reuse phase 1** (SP-E, Q112): the dowel size list, the fit (dowel + 0.2 mm) and the drilling or helical-bore toolpaths of the [registration hole](alignment.md#alignment-aids), but as design operations owned by the split, because they are part of the finished part. Horizontal dowels in a vertical glue face (a line) need a side setup, which a hobby machine rarely can hold, so lines get keys, levels get dowels. A dowel hole is also a valid [alignment point](alignment.md#alignment-points) for the piece's own flip setup.
 
+### Tabs off the joints (DF1640)
+
+A tab leaves a stub to trim. On the joint line it keeps the pieces apart, on a key or in a socket it can hardly be reached. The tabs of a piece's generated outline that would stand on a joint therefore move to the nearest place on the part's own outline that [holds](design.md#profile-with-tabs); the piece's outline then carries their `tabs.positions`, made again with the piece. A tab with no such place stays, and `tabsOnJoint` says so. The tabs' positions on the source are not taken over (a piece's outline is another loop), only their count, width and thickness. Code: `src/core/design/split/tabs.ts`.
+
 ## DFM near a split
 
 Warnings `design.split` with rules (never blocking, as all DFM):
@@ -180,6 +184,7 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `noOutline`     | The source has no through outline profile: pieces are cut along the stock edges                                                                                                                                              | 4a    |
 | `cutsFeature`   | A line or level crosses a hole, a chamfer, a floor fillet or a side-face operation (mapping table)                                                                                                                           | 4a    |
 | `featureNear`   | A feature edge lies within 2 × the nearest operation's tool Ø of a line or level (S3): a thin wall at the joint                                                                                                              | 4a    |
+| `acrossJoint`   | Info: a line runs through pockets or profiles, each piece gets its share; one finding, with their names (DF1639). A drilled hole is not shared, so it has the warning `cutsFeature`                                          | 4a    |
 | `thinJoint`     | A glue face (or a key's neck) narrower than 10 mm or 3 × the joint tool Ø                                                                                                                                                    | 4a    |
 | `sliver`        | A piece narrower than 2 × margin (at most 10 mm), or less than 5 % of the part's volume                                                                                                                                      | 4a    |
 | `thinFrame`     | The outline's slot leaves less than 2 mm of a blank round the piece (margin − slot, more on a larger library stock), or nothing: the tabs hold on to it. One finding for all pieces, with the margin that is enough (DF1486) | 4a    |
@@ -189,6 +194,7 @@ Warnings `design.split` with rules (never blocking, as all DFM):
 | `dowelNear`     | A dowel hole's wall to the glue face's edge or a feature within its depth is under 1.5 mm, or it breaks in                                                                                                                   | 4b    |
 | `dowelFit`      | A level's glue face between two pieces holds fewer than 2 dowels, a hole lies outside it, or its depth is cut                                                                                                                | 4b    |
 | `keyFit`        | A run of a keyed line holds no key: too short, only for a tool smaller than the outline's, or no place clear                                                                                                                 | 4b-2  |
+| `tabsOnJoint`   | Info: [tabs of pieces with no place off a joint](#tabs-off-the-joints-df1640); one finding, with the pieces                                                                                                                  | 4a    |
 | `splitFramed`   | An [old split of a framed part](#old-splits-of-a-framed-part): outline and holes of its pieces do not meet; action Remake pieces at the same cuts                                                                            | SP1   |
 | `splitSlope`    | The part has cuts on a slope and was split before that was refused: its pieces cannot be planned                                                                                                                             | SL4   |
 
@@ -232,6 +238,10 @@ Pieces need no tool of their own: `derivedFrom` and the offset are in the part's
 ## Plan, export and Run per piece
 
 A piece is a part, so its plan, setups, workholding, export header and Run are today's. Additions: the export header and the Run setup picture name the piece ("Enclosure 1 · 3 of 8"); the plan summary lists the piece's blank; Run has no alignment step for splits (Q68: the joint aligns the pieces at glue-up), but a piece's own flip setup uses phase 1 as any part does. The split shares one need with [tiling (T3)](../plans/proposal-multi-setup-alignment.md#4-phase-3--tiling): clipping an operation to a region. Build it once, here or there, whichever comes first.
+
+### Which part a plan is for (DF1637)
+
+Plan never changes the plan it shows because Design shows another part: a plan is chosen, not followed. While the part open in Design (a piece, or any other part) is not cut by the plan shown, a row under the plan picker says "In Design: Shelf · 1" with one button: **Open its plan** (the newest one that is not archived) or, without one, **Plan it**. A split part's own plan is named "Shelf (whole)" in the Plan and Run pickers, so it is not taken for a piece's. Code: `DesignPartRow` in `src/renderer/src/modes/plan/PlanNavigator.tsx`.
 
 ## Persistence
 

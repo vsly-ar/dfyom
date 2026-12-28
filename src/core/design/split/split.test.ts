@@ -267,6 +267,27 @@ describe('design.split.set (4a)', () => {
     expect(split).toContain('featureNear')
   })
 
+  it('DF1639: a line through a hole made as a pocket is said, one beside it is not', async () => {
+    const s = await enclosure()
+    const across = async (at: string) => {
+      const r = (await s.run('design.split.set', {
+        partId: s.partId,
+        split: { lines: [{ axis: 'x', at }] },
+      })) as {
+        findings: { severity: string; params: { rule?: string; operationIds?: string[] } }[]
+      }
+      return r.findings.filter((f) => f.params.rule === 'acrossJoint')
+    }
+    const cavity = s.part().operations.find((o) => o.kind === 'pocket')!.id
+    // on the centre and off it, still inside
+    for (const at of ['125', '20'])
+      expect(await across(at)).toMatchObject([
+        { severity: 'info', params: { operationIds: [cavity] } },
+      ])
+    // the cavity runs from X 7.25: 5 is in its wall
+    expect(await across('5')).toEqual([])
+  })
+
   it('design.warning.list follows source edits (the geometric pass cached per record)', async () => {
     const s = await enclosure()
     await s.run('design.split.set', {

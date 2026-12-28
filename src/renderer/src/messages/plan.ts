@@ -30,6 +30,16 @@ import { lengthText, stockText } from './shape'
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
 
+/** DF1635: the tool types a decorative pass takes, in a sentence. */
+const PASS_TOOL: Readonly<Record<string, string>> = {
+  flatEndMill: 'flat end mill',
+  bullNoseEndMill: 'bull nose end mill',
+  ballEndMill: 'ball end mill',
+  taperedBallEndMill: 'tapered ball end mill',
+  chamferMill: 'V-bit',
+  brush: 'brush',
+}
+
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -69,6 +79,10 @@ export const planMessages = {
       what: 'Draft follows every design change; Settled design allows plan-only edits; Finalized and In use are read-only.',
       more: PLAN_ARTICLES.status,
     },
+    inDesign: {
+      what: 'Design shows another part than this plan cuts. The plan stays as it is; the button goes to that part’s own plan.',
+      more: PLAN_ARTICLES.plan,
+    },
     machine: {
       what: 'The machine this plan is for: its travel and limits check the plan, and gCode is written for it.',
       unset: 'No checks of travel and feed limits, no export',
@@ -104,6 +118,12 @@ export const planMessages = {
     together: (parts: readonly string[]) => parts.join(' + '),
     /** "Plan 1 · Enclosure 1": a plan with its part, while the project has several. */
     withPart: (plan: string, part: string) => `${plan} · ${part}`,
+    /** DF1637: a split part next to its pieces ("Shelf (whole)" beside "Shelf · 1"). */
+    whole: (part: string) => `${part} (whole)`,
+    /** DF1637: Design shows a part this plan does not cut. */
+    inDesign: (part: string) => `In Design: ${part}`,
+    openPart: 'Open its plan',
+    createPart: 'Plan it',
     duplicate: 'Duplicate plan',
     remove: 'Remove plan…',
     removeTitle: (name: string) => `Remove “${name}”?`,
@@ -1211,6 +1231,8 @@ export const planMessages = {
     aboutGenerate: 'generating',
     failed: 'Toolpaths not generated',
     someFailed: (n: number) => `${plural(n, 'toolpath', 'toolpaths')} failed`,
+    /** DF1635: passes that are on and have no tool: nothing is generated for them. */
+    withoutTool: (n: number) => `${plural(n, 'pass', 'passes')} without a tool`,
   },
 
   export: {
@@ -2682,6 +2704,10 @@ export const planMessages = {
       spindle: (rpm: string) => `Use ${rpm}`,
       feed: 'Use recommended feed',
       slope: 'Add slope finish',
+      /** DF1635: the slope finish is there without a tool, and one fits. */
+      slopeTool: 'Choose its tool',
+      /** DF1641: the slope finish is there, switched off. */
+      slopeOn: 'Turn on slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
       /** DF1159: a slope's quicker pair, entered on its clearing pass. */
@@ -3087,6 +3113,10 @@ export function findingText(
         typeof thickness !== 'number'
       )
         return sentence(message)
+      // DF1640: cuts from the profile's own side
+      const by = str('by')?.split(',')
+      if (by !== undefined)
+        return `${by.map((id) => names.design(id)).join(', ')} cut${by.length === 1 ? 's' : ''} into ${tabs} of ${count} tabs: ${holds === 0 ? 'cut off' : `${lengthText(holds, units)} left of ${lengthText(thickness, units)}`}. Move the cut or the tabs.`
       return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at ${tabs} of ${count} tabs, no room for their ${lengthText(thickness, units)}: ${holds === 0 ? 'they are cut off' : `they hold with ${lengthText(holds, units)}`}. Cut less from the other side${left === 0 ? '' : ' or make the tabs thinner'}.`
     }
     // DF136 H2 (Q208): thin webs or pins finished in deep levels
@@ -3298,6 +3328,25 @@ export function findingText(
         const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
         return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
       }
+      // DF1635: the steps stay, and why: no tool fits, or the finish is there without one or off
+      if (w.rule === 'slopeSteps') {
+        const [match, widest] = [p['match'], p['widest']]
+        const what = 'The clearing’s steps stay on the slope'
+        if (typeof match === 'number')
+          return `${what}: ${p['pass'] === 'on' ? 'its slope finish has no tool and cuts nothing' : 'no library tool fits a slope finish'}. Add a ball end mill${typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''} or a ${match}° V-bit to the library, then choose it in the pass.`
+        const tool = str('tool')
+        if (tool === undefined) return sentence(message)
+        return p['pass'] === 'on'
+          ? `${what}: its slope finish has no tool and cuts nothing. ${tool} fits.`
+          : p['pass'] === 'off'
+            ? `${what}: its slope finish is off.`
+            : `${what}: add a slope finish, ${tool} fits.`
+      }
+      // DF1635: another pass that waits for a tool
+      if (w.rule === 'passNoTool' && typeof p['needs'] === 'string') {
+        const needs = p['needs'].split(',').map((x) => PASS_TOOL[x] ?? x)
+        return `The pass has no tool and cuts nothing. Add one to the library, then choose it in the pass: ${needs.join(', ')}.`
+      }
       // DF1338: an entered stepdown of a chamfer in its solid groove
       if (w.rule === 'slotLoad' && typeof p['load'] === 'number' && typeof p['limit'] === 'number')
         return `The groove is still solid: a pass removes ${(p['load'] / p['limit']).toFixed(1)} × what the material and machine allow. Without an entered stepdown its passes keep to it.`
@@ -3324,6 +3373,11 @@ export function findingText(
             ? ''
             : ` At an end of that line, ${end}, it cuts up to ${mm('endHeight')} deep.`
         return `The slope finish cuts up to ${mm('height')} deep into the fin where two floors meet, over ${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}: ${more}${deeper} ${fix}`
+      }
+      // DF1636: the round a slope finish's tool leaves at the walls
+      if (w.rule === 'wallFoot') {
+        const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
+        return `About ${mm('height')} stands above the slope within ${mm('width')} of its walls, the most at X ${mm('x')} Y ${mm('y')}: the tool does not reach the foot of a wall. A smaller tool in the slope finish leaves less.`
       }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
@@ -3414,6 +3468,8 @@ export function findingText(
       // DF1587: the virtual machine, whose tools are all of one length
       if (w.rule === 'laterToolTravel' && named !== undefined && num('stickout') === undefined)
         return `${named}: on the virtual machine, where every tool is as long as the first, it runs ${len('by')} past the ${p['end'] === 'low' ? 'bottom' : 'top'} of the Z travel. Set the Z zero ${p['end'] === 'low' ? 'higher' : 'lower'}.`
+      if (w.rule === 'travel' && (p['axis'] === 'x' || p['axis'] === 'y'))
+        return pastTravel(w, units)
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)
@@ -3442,6 +3498,22 @@ export function findingText(
     default:
       return sentence(message)
   }
+}
+
+/**
+ * DF1638: longer than the X or Y travel, with the ways out. The stock by its own lengths, a
+ * toolpath by the core's sentence.
+ */
+export function pastTravel(
+  w: { readonly message: string; readonly params?: Readonly<Record<string, unknown>> | undefined },
+  units: UnitSystem,
+): string {
+  const { axis, size, travel, excess } = w.params ?? {}
+  const what =
+    excess === undefined && typeof size === 'number' && typeof travel === 'number'
+      ? `The stock is ${lengthText(size, units)} along ${String(axis).toUpperCase()}, the travel ${lengthText(travel, units)}.`
+      : sentence(w.message)
+  return `${what} Split the part in Design, or cut the setup in tiles.`
 }
 
 /**
@@ -3502,6 +3574,8 @@ export const FINDING_TITLES: Readonly<
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',
+      // DF1636
+      wallFoot: 'Slope not cut to its walls',
       valleyCut: 'Deep cut where slopes meet',
       nothingCut: 'Pass cuts nothing',
       cutsAir: 'Cuts only air',
@@ -3519,6 +3593,8 @@ export const FINDING_TITLES: Readonly<
       planeCutsOtherPart: 'Cuts into another part',
       cutsOtherPart: 'Cuts into another part',
       slopeSteps: 'Slope left stepped',
+      // DF1635: a pass that is on and has no tool of its own
+      passNoTool: 'Pass without a tool',
       // DF1123: a bevel wider than the V-bit's cutting edge
       bevelNoRough: 'Wide chamfer without roughing',
       slopeTool: 'Tool can’t finish a slope',

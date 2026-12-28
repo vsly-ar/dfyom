@@ -6,7 +6,8 @@
 // - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
 //   that speed, locked, so the roughing feed follows it and keeps its chip load; in metal the
 //   finishing pass's own speed only (DF1010);
-// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
+// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`); none
+//   where no library tool fits (DF1635);
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
@@ -282,10 +283,10 @@ export function findingFix(
       return typeof tool !== 'string'
         ? undefined
         : {
-            label: f.slope,
+            label: slopeLabel(p['stepsPass']),
             kind: 'slope',
             tip: tool,
-            edits: [{ planOperationId: slope, passes: [{ type: 'slope' }] }],
+            edits: [{ planOperationId: slope, passes: [{ type: 'slope', enabled: true }] }],
           }
     // DF891 PM2: the least margin that clears it, on the sides the core found
     const margin = p['fixMargin']
@@ -343,12 +344,22 @@ export function findingFix(
         }
       : undefined
   if (w.code === 'plan.check' && w.rule === 'slopeSteps')
-    return {
-      label: f.slope,
-      kind: 'slope',
-      edits: [{ planOperationId: id, passes: [{ type: 'slope' }] }],
-    }
+    // DF1635: `match` (the V-bit to add): no library tool fits, and a pass without one cuts nothing
+    return p['match'] !== undefined
+      ? undefined
+      : {
+          label: slopeLabel(p['pass']),
+          kind: 'slope',
+          ...(typeof p['tool'] === 'string' ? { tip: p['tool'] } : {}),
+          edits: [{ planOperationId: id, passes: [{ type: 'slope', enabled: true }] }],
+        }
   return undefined
+}
+
+/** DF1641: the slope finish is added, or the one there switched on or given its tool. */
+function slopeLabel(pass: unknown): string {
+  const f = planMessages.warnings.fixes
+  return pass === 'on' ? f.slopeTool : pass === 'off' ? f.slopeOn : f.slope
 }
 
 /**

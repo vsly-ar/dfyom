@@ -52,10 +52,11 @@ describe('sloped floors in the plan (DF280)', () => {
     // the second slope's clearing under 60 % of its air; the same stock left
     const total = (x: typeof old) => x.rows.reduce((t, r) => t + r.air, 0)
     expect(total(now)).toBeLessThan(total(old) / 2)
-    // slice 3: its walls runs clipped to the material, entered from just above it: under 45 %
+    // slice 3: its walls runs clipped to the material, entered from just above it: under 48 %
+    // (45 % before DF1636's last level at the low end)
     // (rows by operation: the order puts both slope finishes last, one ball run, DF984)
     const row = (x: typeof old, id: string) => x.rows.find((r) => r.id === id)!
-    expect(row(now, b!.id).air).toBeLessThan(row(old, b!.id).air * 0.45)
+    expect(row(now, b!.id).air).toBeLessThan(row(old, b!.id).air * 0.48)
     expect(row(now, c!.id).fed).toBe(0)
     let differ = 0
     for (let k = 0; k < now.f.z.length; k++)

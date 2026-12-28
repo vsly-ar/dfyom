@@ -20,6 +20,7 @@ const SOURCES = [
   'shape-checks.ts',
   'passes/decor.ts',
   'passes/slope.ts',
+  'passes/roughing.ts',
   'passes/slope-pair.ts',
   'holder-stock.ts',
   'module-clearance.ts',
@@ -37,6 +38,8 @@ const SOURCES = [
 /** Rules these files emit under a code with one title (the code's default names them). */
 const OWN_CODE: Readonly<Record<string, string>> = {
   roughingWallThin: 'plan.roughingWallThin',
+  roughingNoTool: 'plan.roughingNoTool',
+  roughingNoGain: 'plan.roughingNoGain',
   pointedVBit: 'plan.aid',
   engagement: 'plan.travel.engagement',
   clampHeightUnknown: 'plan.links.clampHeightUnknown',

@@ -59,6 +59,7 @@ async function fromBehind(page: Page): Promise<void> {
 /** The library: a walnut block, flat, ball and 90° V-bit with a wood preset, a machine. */
 async function library(
   call: <T>(name: string, args?: object) => Promise<T>,
+  tools: readonly string[] = ['Flat 6', 'Ball 6', 'V 90'],
 ): Promise<{ machine: { id: string }; stock: { id: string } }> {
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -83,7 +84,7 @@ async function library(
     { name: 'Flat 6', type: 'flatEndMill', diameter: '6', fluteLength: '25' },
     { name: 'Ball 6', type: 'ballEndMill', diameter: '6', fluteLength: '25' },
     { name: 'V 90', type: 'chamferMill', diameter: '12', fluteLength: '25', angle: '90°' },
-  ])
+  ].filter((t) => tools.includes(t.name)))
     await call('library.tool.add', {
       values: {
         overallLength: '60',
@@ -450,4 +451,97 @@ test('DF1196: a sloped pocket of a negative depth runs out in the surface @desig
     planId,
   })
   expect(operations.some((o) => o.id.endsWith('_slope'))).toBe(true)
+})
+
+test('DF1635: a slope finish without a tool is said in Plan and at the export @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await dfyom.app.evaluate(({ dialog }, folder) => {
+    dialog.showSaveDialog = (() =>
+      Promise.resolve({
+        canceled: false,
+        filePath: `${folder}/slope.nc`,
+      })) as typeof dialog.showSaveDialog
+  }, dfyom.dataDir)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { machine, stock } = await library(call, ['Flat 6'])
+  await call('project.create', { name: 'Slope', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Seat',
+    stockLibraryItemId: stock.id,
+  })
+  await call('design.plane.set', { partId, hinge: 'vMin', angle: '10°' })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '50',
+      width: '30',
+      cornerRadius: '4',
+    },
+    depth: '2',
+    slope: 'plane1',
+  })
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  type Op = { id: string }
+  const { plan } = await call<{ plan: { setups: { operations: Op[] }[] } }>('plan.get', { planId })
+  const planOperationId = plan.setups[0]!.operations[0]!.id
+  await call('plan.operation.update', { planId, planOperationId, passes: [{ type: 'slope' }] })
+  await page.keyboard.press('ControlOrMeta+2')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('button', { name: /^Pocket 1/ })
+    .first()
+    .click()
+  const { jobId } = await call<{ jobId: string }>('plan.toolpath.generate', { planId })
+  await call('job.wait', { jobId })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('1 pass without a tool')).toBeVisible()
+  await expect(inspector.getByText('Slope left stepped').first()).toBeVisible()
+  // no library tool fits: no fix that would make an empty pass
+  await expect(inspector.getByRole('button', { name: 'Add slope finish' })).toHaveCount(0)
+  await shoot(page, 'no-tool')
+  await navigator.getByRole('button', { name: 'Export gCode…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'gCode exported' })
+  await expect(dialog.getByText(/open warnings? in the plan/)).toBeVisible({ timeout: 60_000 })
+  await shoot(page, 'no-tool-export')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  // DF1641: with a ball in the library, the pass switched off is switched on by the finding
+  await call('library.tool.add', {
+    values: {
+      name: 'Ball 6',
+      type: 'ballEndMill',
+      diameter: '6',
+      fluteLength: '25',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [],
+    },
+  })
+  await call('plan.operation.update', {
+    planId,
+    planOperationId,
+    passes: [{ type: 'slope', enabled: false }],
+  })
+  const on = inspector.getByRole('button', { name: 'Turn on slope finish' })
+  await expect(on).toBeVisible()
+  await shoot(page, 'turn-on')
+  await on.click()
+  await expect(inspector.getByText('Slope left stepped')).toHaveCount(0)
+  // DF1636: what the ball leaves beside the walls is a note
+  const again = await call<{ jobId: string }>('plan.toolpath.generate', { planId })
+  await call('job.wait', { jobId: again.jobId })
+  await expect(inspector.getByText('Slope not cut to its walls')).toBeVisible({ timeout: 90_000 })
+  await shoot(page, 'wall-foot')
 })
