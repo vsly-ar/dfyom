@@ -367,6 +367,18 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
 
+- [DF1572](backlog/run.md#df1572) · S2 · Run · alpha 5 · Pre-flight does not show that Z0 is on the wrong surface
+
+- [DF1573](backlog/run.md#df1573) · S3 · Run · alpha 5 · Reasons at a Z zero or Z reference that cannot be used are unclear
+
+- [DF1574](backlog/run.md#df1574) · S4 · Run · later · A long serial port path runs past its column in Pre-flight
+
+- [DF1575](backlog/run.md#df1575) · S3 · Run · later · The laser test's tip height ignores the surface Z0 is on
+
+- [DF1576](backlog/run.md#df1576) · S4 · Run · later · Heights and floors on a tilted plane could be used better
+
+- [DF1577](backlog/run.md#df1577) · S4 · Run · later · The plan scene builds its placement again at every frame
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser
