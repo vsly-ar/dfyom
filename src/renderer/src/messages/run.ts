@@ -703,7 +703,7 @@ export const runMessages = {
     zeroLevelUnknown: 'Set Z zero first: the surface it was set on is not known.',
     /** DF1558: the last tool was zeroed on a floor and the run would start at once. */
     zeroLevelOther: (on: string, needed: string) =>
-      `Z0 is still on ${on}. The first tool needs it on ${needed}, so it would cut too deep. Set Z zero first.`,
+      `Z0 is still on ${on}. The next tool needs it on ${needed}, so it would cut too deep. Set Z zero first.`,
     /** DF1226: another G54 at a head change than the program ran with. */
     zeroChanged:
       'The work zero changed during the run. Put it back, or stop the run and start it again.',
@@ -3232,6 +3232,10 @@ export const runMessages = {
     },
     /** UXR4: in place of Continue while Z is not set: the run goes on with the zero it has. */
     zIsRight: 'Z is already right',
+    /** DF1570: that zero is on another surface than this tool needs, or on one not known. */
+    zeroOther: (on: string | undefined, needed: string) =>
+      `${on === undefined ? 'Surface of Z0 not known' : `Z0 is on ${on}`} · this tool needs ${needed}`,
+    zAnyway: 'Use this Z anyway',
     /** DF1217: the zero set for this tool against the last tool's and the two stickouts. */
     zeroOff: {
       title: 'Z zero not where expected',
@@ -3860,6 +3864,8 @@ export const runMessages = {
     planErrorsList: 'Errors in the plan',
     nextPlan: 'Nothing moved. Fix the plan in Plan, then start the run again.',
     showInPlan: 'Show in Plan',
+    /** DF1558: refused for the surface Z0 is on; the refusal says what to do. */
+    nextZero: 'Nothing moved.',
     /** A real connection lost during the run (run-machine.md#lost-connection-m2). */
     /** Alpha UXR5: the advice is the headline, of an interrupted run's sheet too. */
     lostTitle: 'May still be moving: use the emergency stop',

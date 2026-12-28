@@ -37,7 +37,7 @@ import {
 } from '../../ui'
 import { LaserPowerLine } from './LaserHead'
 import { useMachineJog } from './JogPad'
-import { planOnBar, isConnected, runGates } from './machine-state'
+import { isConnected, planOnBar, runGates, zeroWord } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
@@ -95,7 +95,7 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
   const all = useSettings((s) => s.settings.calibration)
   const update = useSettings((s) => s.update)
   const records = useMemo(() => (key === undefined ? [] : (all[key] ?? [])), [all, key])
-  const ids = { why: useId() }
+  const ids = { why: useId(), zero: useId() }
   const toUnit = (mm: number) => (units === 'inch' ? mm / MM_PER_INCH : mm)
   const toMm = (v: number) => (units === 'inch' ? v * MM_PER_INCH : v)
   const short = (mm: number) => String(Number(toUnit(mm).toFixed(units === 'inch' ? 4 : 2)))
@@ -271,6 +271,9 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
   const job = status.job
   const waiting =
     busy && job?.jobId === jobId && (job.phase === 'toolChange' || job.phase === 'programPause')
+  // DF1570: a zero on another surface than this tool needs
+  const other = job?.zUnset === undefined ? undefined : job.zeroOther
+  const zWord = zeroWord(other)
   const continueJob = () => {
     if (job === undefined || jobId === undefined) return
     void bridge.call(
@@ -280,7 +283,7 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
             jobId,
             toolChange: job.toolChange?.n,
             // UXR4: the button says so
-            ...(job.zUnset === undefined ? {} : { zIsRight: true }),
+            ...(job.zUnset === undefined ? {} : (zWord?.args ?? { zIsRight: true })),
           }
         : { jobId, pause: job.pause },
     )
@@ -451,8 +454,19 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
                 <p className={styles['hint']} role="status">
                   {job?.phase === 'toolChange' ? m.waitTool : m.waitPause}
                 </p>
-                <Button size="sm" onClick={continueJob}>
-                  {job?.zUnset === undefined ? m.continue : runMessages.toolChange.zIsRight}
+                {other === undefined ? null : (
+                  <p id={ids.zero} className={styles['hint']} data-tone="warning">
+                    {runMessages.toolChange.zeroOther(other.surface, other.neededSurface)}
+                  </p>
+                )}
+                <Button
+                  size="sm"
+                  disabled={zWord?.refused === true}
+                  aria-describedby={other === undefined ? undefined : ids.zero}
+                  onClick={continueJob}
+                >
+                  {zWord?.label ??
+                    (job?.zUnset === undefined ? m.continue : runMessages.toolChange.zIsRight)}
                 </Button>
               </div>
             ) : null}

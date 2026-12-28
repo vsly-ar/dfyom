@@ -10,6 +10,7 @@ import {
   REALTIME,
   rxBufferBytes,
   toolChangeOnLine,
+  touchOffLines,
   withPlace,
   type RunSummary,
 } from './sender'
@@ -321,6 +322,26 @@ describe('tool changes and pauses', () => {
     await drive(r.clock, r.sender.freshStatus())
     expectOk(r.sender.continueProgram())
     expect(expectOk(await drive(r.clock, p))).toMatchObject({ toolChanges: 1 })
+  })
+
+  it('the lines of another tool change just before are not its own', () => {
+    const floor = '(Z0 for tool 2: Pocket 1 floor, 0.50 below the stock top)'
+    const lines = [
+      ...[
+        'G21',
+        'G53 G0 Z-5',
+        '(Touch off Z here, X50 Y30: set Z0 on that surface)',
+        floor,
+        marker,
+        'M0',
+        'G1 Z-1',
+      ],
+      ...['(DFYOM TOOL CHANGE 3: 6 mm flat)', 'M0'],
+    ]
+    expect(toolChangeOnLine(lines, 5)).toMatchObject({ level: -0.5, spot: 'X50 Y30' })
+    expect(toolChangeOnLine(lines, 8)).toEqual({ n: 3, name: '6 mm flat' })
+    expect(touchOffLines(lines, 5)).toContain(floor)
+    expect(touchOffLines(lines, 8)).toEqual([])
   })
 
   // docs/modes/z-reference.md#the-place-on-the-stock-top-df978

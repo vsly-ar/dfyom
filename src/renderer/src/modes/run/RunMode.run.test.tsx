@@ -6,6 +6,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RecordEntry } from '../../../../core/run/operation-record'
+import type { ZeroOther } from '../../../../core/run/host/protocol'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import { runStoreOf } from './run-store'
@@ -486,6 +487,53 @@ describe('Run mode', () => {
     await waitFor(() =>
       expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }]),
     )
+  })
+
+  // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+  it('tool change: a Z zero on another surface than the tool needs says both (DF1570)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = { n: 2, name: 'Drill 6' }
+    const at = (zeroOther: ZeroOther) =>
+      t.machine.push(t.machine.job('toolChange', { toolChange, zUnset: 'tool', zeroOther }))
+    const top = { needed: 0, neededSurface: 'the stock top' }
+    const floor = { level: -3, surface: 'Pocket 1 floor, 3.00 below the stock top', ...top }
+    at({ ...floor, sameTool: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const says = 'Z0 is on Pocket 1 floor, 3.00 below the stock top · this tool needs the stock top'
+    expect(dialog.querySelector('[data-z-unset]')).toHaveTextContent(says)
+    // the tool of that zero is still in: certainly wrong
+    const right = within(dialog).getByRole('button', { name: 'Z is already right' })
+    expect(right).toBeDisabled()
+    expect(right).toHaveAccessibleDescription(says)
+
+    at(floor)
+    const anyway = await within(dialog).findByRole('button', { name: 'Use this Z anyway' })
+    expect(anyway).not.toHaveAttribute('aria-keyshortcuts')
+    await t.user.click(anyway)
+    const sent = { jobId: 'run-1', toolChange: 2, line: 1, zIsRight: true }
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue')).toEqual([
+        { ...sent, zAnyway: { level: -3, needed: 0 } },
+      ]),
+    )
+    at(top)
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-z-unset]')).toHaveTextContent(
+        'Surface of Z0 not known · this tool needs the stock top',
+      ),
+    )
+    await t.user.click(within(dialog).getByRole('button', { name: 'Use this Z anyway' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue').at(-1)).toEqual({
+        ...sent,
+        zAnyway: { needed: 0 },
+      }),
+    )
+    // on a higher surface: said, not asked
+    at({ level: 0, surface: 'the stock top', needed: -3, neededSurface: floor.surface })
+    await within(dialog).findByRole('button', { name: 'Z is already right' })
+    await expectNoAxeViolations()
   })
 
   // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
@@ -1016,6 +1064,29 @@ describe('Run mode', () => {
     const dialog = await screen.findByRole('dialog', { name: /stopped with an error/ })
     expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
     await tabTo(t, within(dialog).getByRole('button', { name: 'Stop' }))
+    await expectNoAxeViolations()
+  })
+
+  // docs/modes/z-reference.md#the-zero-level-over-connections-df1558
+  it('a start refused for the surface Z0 is on names both surfaces', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const params = { deeper: 3, on: 'Pocket 1 floor, 3.00 below the stock top' }
+    const issue = { path: ['workZero', 'z'], rule: 'zeroLevelOther', message: 'x' }
+    t.machine.push({ state: 'Idle', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: {
+        ...{ code: 'run.state', message: 'x', frames: [] },
+        issues: [{ ...issue, params: { ...params, needed: 'the stock top' } }],
+      },
+    }
+    t.machine.push({ state: 'Idle' })
+    const dialog = await screen.findByRole('dialog', { name: 'The run did not start' })
+    expect(dialog).toHaveTextContent(
+      'Z0 is still on Pocket 1 floor, 3.00 below the stock top. The next tool needs it on the stock top, so it would cut too deep. Set Z zero first.',
+    )
+    expect(dialog).toHaveTextContent('Nothing moved.')
     await expectNoAxeViolations()
   })
 

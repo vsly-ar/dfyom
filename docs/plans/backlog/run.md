@@ -102,11 +102,31 @@ Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch pla
 
 ### DF1569
 
-Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them.
+Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them. Again 2026-12-27 in a full run (1,002 ms against the limit of 1,000), then 3 of 3 passed alone.
 
-### DF1570
+### DF1572
 
-Left from DF1558 (2026-12-27): at the wait of a start at a line, Continue is refused until Z zero is set, but "Z is right" takes the zero as it is, even when the app knows that it lies on a floor. It should name both surfaces and ask.
+The start is refused only after Start is pressed (rules `zeroLevelOther`, `zeroLevelUnknown`). Show both surfaces and Set Z zero in Pre-flight. After such a refusal the inspector still says "started" and "Run failed", although nothing moved.
+
+### DF1573
+
+The tool row says "No flat surface" when the chosen reference is not level: name the surface and "not level". The hint "Change these lines in the CAM post" does not suit a surface depth in a file that cannot be read. In a tilted setup "below the stock top" of a floor means below the plane.
+
+### DF1574
+
+Row "Target".
+
+### DF1575
+
+Its `tipHeight` check reckons as if Z0 were on the stock top.
+
+### DF1576
+
+Slot floors on a plane are not offered as Z0. The air pass of a plan with a tilted setup lifts higher than needed after a facing (safe, only slower). Quick cuts on a floor zero are refused; they could count their travel from the stock top.
+
+### DF1577
+
+`usePlanScene` makes new placement and frame objects at each playback frame. Measure the cost first.
 
 ### X1
 

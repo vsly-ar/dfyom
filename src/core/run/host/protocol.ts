@@ -149,6 +149,22 @@ export type ZUnset = z.output<typeof ZUnsetSchema>
 export const ZeroOffSchema = z.object({ by: Num, than: z.string().max(500) })
 export type ZeroOff = z.output<typeof ZeroOffSchema>
 
+/** At a tool change: the Z zero not set for its tool is on another surface than it needs (DF1570). */
+export const ZeroOtherSchema = z.object({
+  /** Where it is (mm, setup frame, ≤ 0) and that surface's name; absent: not known. */
+  level: z.number().finite().exactOptional(),
+  surface: z.string().max(500).exactOptional(),
+  needed: z.number().finite(),
+  neededSurface: z.string().max(500),
+  /** The tool of that zero is still in, so on a lower surface it is certainly wrong. */
+  sameTool: z.literal(true).exactOptional(),
+})
+export type ZeroOther = Readonly<z.output<typeof ZeroOtherSchema>>
+
+/** The operator's word to go on with it: the two levels as shown (no `level`: not known). */
+export const ZeroAnywaySchema = z.object({ level: z.number().optional(), needed: z.number() })
+export type ZeroAnyway = Readonly<z.output<typeof ZeroAnywaySchema>>
+
 /**
  * DF1216: per axis, how the program from a tool change on misses the travel or the marked area at
  * the live work zero (`zeroMisses`, docs/modes/run.md#the-travel-after-a-tool-change-df1216).
@@ -507,6 +523,8 @@ export const HostStatusSchema = z.object({
       /** UXR4, DF1217: in `toolChange`: Z not set for this tool, or set far from the expected. */
       zUnset: ZUnsetSchema.exactOptional(),
       zeroOff: ZeroOffSchema.exactOptional(),
+      /** DF1570: with `zUnset`: the live zero is on another surface than this tool needs. */
+      zeroOther: ZeroOtherSchema.exactOptional(),
       elapsedSeconds: Num,
     })
     .exactOptional(),
@@ -956,14 +974,20 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    */
   z.object({ kind: z.literal('workArea'), area: WorkAreaSettingSchema.exactOptional() }),
   /**
-   * DF1558: the zero level main kept from an earlier connection and the G54 Z it belonged to; the
-   * host takes it when G54 Z is still that one, else the level is not known. Moves nothing.
+   * DF1558: what the app kept of this machine's Z zero from earlier connections, the newest first
+   * (one record a copy of the app, DF1571), and whether records were lost; the host compares them
+   * with the live G54 Z (`zeroLevelFrom`). Moves nothing.
    */
   z.object({
     kind: z.literal('keptZeroLevel'),
-    workZeroZ: Num,
-    level: Num,
-    surface: z.string().max(500).exactOptional(),
+    records: z.array(
+      z.object({
+        workZeroZ: Num,
+        level: Num,
+        surface: z.string().max(500).exactOptional(),
+      }),
+    ),
+    lost: z.boolean(),
   }),
   /**
    * Hardening DF221: Work area calibration: `$20=0` `$21=0`, the seek between the stop switches of
@@ -1082,6 +1106,10 @@ export const MainMessage = z.discriminatedUnion('type', [
         line: z.number().int().exactOptional(),
         /** UXR4: the live Z zero is already right for the tool at this tool change. */
         zIsRight: z.boolean().exactOptional(),
+        /** DF1570: … though it is on another surface than this tool needs, as named here. */
+        zAnyway: ZeroAnywaySchema.exactOptional(),
+        /** DF1570: the tool asked for was in before the wait (only main knows). */
+        sameTool: z.literal(true).exactOptional(),
         /** AP2: an air pass goes on with the tool and the Z zero of the last one. */
         keptTool: z.literal(true).exactOptional(),
       })
