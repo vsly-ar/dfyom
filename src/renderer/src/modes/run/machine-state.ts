@@ -9,8 +9,8 @@ import { limitSwitches } from '../../../../core/run/grbl/status'
 import { homeFromPressed } from '../../../../core/run/back-off'
 import { machineTopZ } from '../../../../core/run/goto'
 import type { RunStatus } from '../../../../core/run/service'
-import type { ZeroOther } from '../../../../core/run/host/protocol'
-import { zeroOtherGate } from '../../../../core/run/zero-level'
+import type { ZeroOther, ZeroTool } from '../../../../core/run/host/protocol'
+import { anywayWord, zeroOtherGate } from '../../../../core/run/zero-level'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { TouchOffPlace } from '../../../../core/plan/touch-off'
 import { lengthSource } from '../../messages/dfm'
@@ -463,19 +463,49 @@ export function stopGate(s: SettledStatus, pending: readonly string[] = []): Gat
 
 /**
  * DF1570: "Z is already right" at a tool change whose zero is on another surface than its tool
- * needs: the button and what it sends; `refused`: only a new Z zero helps. Undefined: no such zero.
+ * needs, or was set with another tool (DF1628): the button and what it sends; `refused`: only a new
+ * Z zero helps. Undefined: no such zero.
  * Doc: docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
  */
-export function zeroWord(o: ZeroOther | undefined) {
-  if (o === undefined) return undefined
+export function zeroWord(job: { zeroOther?: ZeroOther; zeroTool?: ZeroTool } | undefined) {
+  const { zeroOther: o, zeroTool: tool } = job ?? {}
+  if (o === undefined && tool === undefined) return undefined
   const gate = zeroOtherGate(o)
   const args = { zIsRight: true as const }
-  if (gate !== 'ask') return { label: m.toolChange.zIsRight, args, refused: gate === 'refused' }
-  const zAnyway = {
-    ...(o.level === undefined ? {} : { level: o.level }),
-    needed: o.needed,
-  }
+  if (gate === 'refused' || (gate === undefined && tool === undefined))
+    return { label: m.toolChange.zIsRight, args, refused: gate === 'refused' }
+  const zAnyway = anywayWord(o, tool)
   return { label: m.toolChange.zAnyway, args: { ...args, zAnyway }, refused: false }
+}
+
+/** The warnings of such a zero: the other surface, the other tool; empty: none. */
+export function zeroWarnings(
+  job: NonNullable<RunStatus['job']>,
+  units: UnitSystem,
+): readonly string[] {
+  const { zeroOther: o, zeroTool: tool, toolChange: tc } = job
+  return [
+    ...(o === undefined ? [] : [m.toolChange.zeroOther(o.surface, o.neededSurface)]),
+    ...(tool === undefined || tc === undefined
+      ? []
+      : [m.toolChange.zeroTool(...zeroToolNames(tool, tc, units))]),
+  ]
+}
+
+/** Two tools by name, with their stickouts where the names are the same. */
+export function zeroToolNames(
+  set: ZeroTool,
+  needed: ZeroTool,
+  units: UnitSystem,
+): [string, string] {
+  const text = (t: ZeroTool) =>
+    set.name !== needed.name || t.stickout === undefined
+      ? t.name
+      : m.toolChange.withStickout(
+          t.name,
+          `${formatLength(t.stickout, units)} ${m.dro.units[units]}`,
+        )
+  return [text(set), text(needed)]
 }
 
 /** The navigator's text for a refused action; `undefined` = the code's own message. */

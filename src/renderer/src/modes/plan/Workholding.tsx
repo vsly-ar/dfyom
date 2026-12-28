@@ -40,7 +40,7 @@ import {
 } from '../../../../core/plan/workholding/items'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import { planOpLabel } from '../../../../core/plan/labels'
+import { planOpLabel, withoutOperationIds } from '../../../../core/plan/labels'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
@@ -370,7 +370,14 @@ export function Workholding({
         ? undefined
         : r.error.issues[0]?.rule === 'noToolpaths'
           ? { label: m.arrangeNeedsToolpaths, text: m.arrangeNeedsToolpathsHint(setup.name) }
-          : { text: sentence(r.error.message) },
+          : {
+              text: sentence(
+                withoutOperationIds(
+                  r.error.message,
+                  plan.setups.flatMap((s) => s.operations.map((o) => o.id)),
+                ),
+              ),
+            },
     )
   }
   /** X2-5: another setup's items, same edges and positions (the agent's `copyFrom`). */

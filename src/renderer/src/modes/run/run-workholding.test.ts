@@ -9,9 +9,11 @@ import { addRoughPass, flat6, planSetup } from '../../../../core/plan/plan.fixtu
 import { programToolOrder } from '../../../../core/plan/program-tools'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import { spindleToolKey } from '../../../../core/run/spindle-tool'
 import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
 import { planRunInfo } from './plan-info'
 import {
+  confirmedTool,
   guardTool,
   guardToolLabel,
   runHolderGhost,
@@ -162,11 +164,11 @@ describe('guardTool and the holder ghost (Q189)', () => {
   it('DF1621: a tool still in from the setup before comes first; numbered only where this setup uses it', async () => {
     const { loaded, setup } = await plan({ holder: { preset: 'er11' } })
     const own = programToolOrder(loaded.dto, setup.id)
-    const second = guardTool(loaded, setup, undefined, undefined, 'mm', own[1])!
+    const second = guardTool(loaded, setup, undefined, undefined, 'mm', { toolId: own[1]! })!
     expect(second.n).toBe(2)
     expect(second.tool).toBe(loaded.tools.get(own[1]!))
     // a copy the plan does not have: the setup's first tool, as without one
-    expect(guardTool(loaded, setup, undefined, undefined, 'mm', 'gone')!.n).toBe(1)
+    expect(guardTool(loaded, setup, undefined, undefined, 'mm', { toolId: 'gone' })!.n).toBe(1)
 
     // the setup without the operations of that tool: it is in the plan, not in the setup
     const less = {
@@ -174,11 +176,34 @@ describe('guardTool and the holder ghost (Q189)', () => {
       operations: setup.operations.filter((o) => o.tool !== own[1]),
     }
     const now = { ...loaded, dto: { ...loaded.dto, setups: [less] }, setups: [less] }
-    const held = guardTool(now, less, undefined, undefined, 'mm', own[1])!
+    const held = guardTool(now, less, undefined, undefined, 'mm', { toolId: own[1]! })!
     expect(held.n).toBeUndefined()
     expect(held.tool).toBe(loaded.tools.get(own[1]!))
     expect(held.rpm).toBeUndefined()
     expect(guardToolLabel(held, 'mm')).toMatch(/^Ø/)
+  })
+
+  it('DF1631: the tool main knows is in, with the stickout it was confirmed with', async () => {
+    const { loaded, setup } = await plan({ holder: { preset: 'er11' } })
+    const own = programToolOrder(loaded.dto, setup.id)
+    const copy = loaded.dto.snapshots.find((x) => x.id === own[1])!
+    const planned = guardTool(loaded, setup, 2)!
+    const at = (stickout: number) => ({
+      tool: { key: spindleToolKey(copy, [stickout]), name: 'any' },
+    })
+    const same = confirmedTool(loaded, setup, at(planned.stickout))!
+    expect(guardTool(loaded, setup, undefined, undefined, 'mm', same)).toEqual(planned)
+    const longer = confirmedTool(loaded, setup, at(planned.stickout + 5))!
+    expect(guardTool(loaded, setup, undefined, undefined, 'mm', longer)).toMatchObject({
+      n: 2,
+      stickout: planned.stickout + 5,
+    })
+    // not known, or no tool of this plan
+    expect(confirmedTool(loaded, setup, undefined)).toBeUndefined()
+    expect(confirmedTool(loaded, setup, {})).toBeUndefined()
+    expect(
+      confirmedTool(loaded, setup, { tool: { key: 'other@20', name: 'other' } }),
+    ).toBeUndefined()
   })
 
   it('no holder on the machine: no ghost (the tool marker alone)', async () => {

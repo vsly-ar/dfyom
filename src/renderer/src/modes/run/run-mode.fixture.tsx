@@ -2,7 +2,7 @@
 // they run in parallel, hardening DF434): the fake bridge with a project holding a real plan
 // (core plan fixture) and a scripted machine that answers the run commands and pushes statuses
 // as main does. Not app code. Doc: docs/conventions/ui.md#run-mode-safety-ui, #testing
-import type { NeededZero } from '../../../../core/run/zero-level'
+import type { StartZero } from '../../../../core/run/zero-level'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { expect } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
@@ -88,7 +88,7 @@ export interface Machine {
   /** DF712: the first tool `run.job.check` says the run waits at. */
   waitsForTool?: { n: number; name: string }
   /** DF1572: the surface the check says Z0 has to be on. */
-  zeroNeeded?: NeededZero
+  zeroNeeded?: StartZero
   /** Alpha SF8: how far the cuts go below the stock (mm). */
   belowStock?: number
   /** DF1587: later tools past the Z travel, `run.job.check`'s warnings. */
@@ -99,6 +99,8 @@ export interface Machine {
   cutChanged?: string
   /** DF695: an earlier operation not known to be finished; the start is allowed. */
   unfinished?: string
+  /** DF1629: a finished operation the plan cuts otherwise now, by id. */
+  edited?: { id: string; label: string; setupId: string }
   /** SF6: the cuts before a start line `run.job.check` does not know to be made. */
   uncut?: { operation: string; from: number; to: number; z?: number }
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
@@ -274,6 +276,18 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(m.unfinished === undefined || piece === 'cut'
         ? {}
         : { warnings: [{ rule: 'earlierUnfinished', params: { after: m.unfinished } }] }),
+      ...(m.edited === undefined || piece !== 'same' || from === m.edited.id
+        ? {}
+        : {
+            warnings: [
+              { rule: 'earlierUnfinished', params: { after: m.unfinished ?? '' } },
+              {
+                rule: 'cutEdited',
+                planOperationId: m.edited.id,
+                params: { label: m.edited.label, setupId: m.edited.setupId },
+              },
+            ],
+          }),
       ...(program === true
         ? {
             program: {

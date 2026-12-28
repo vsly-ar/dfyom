@@ -203,6 +203,7 @@ import {
   type ZeroAnyway,
   type ZeroOff,
   type ZeroOther,
+  type ZeroTool,
   type ZUnset,
 } from './protocol'
 
@@ -247,7 +248,8 @@ interface Job {
   level: number
   /**
    * UXR4: the tool change waited at (its number and line), whose zero is still live there, and the
-   * zero and stickout of the tool before (DF1217).
+   * zero and stickout of the tool before (DF1217), at a run's first one those it began with
+   * (DF1633).
    */
   change?:
     | {
@@ -259,6 +261,10 @@ interface Job {
           { readonly key: number; readonly stickout: number; readonly name: string } | undefined
       }
     | undefined
+  /** DF1628: the Z zero at the start was set with this tool, another than the program's first. */
+  readonly zeroTool?: ZeroTool | undefined
+  /** DF1633: the Z zero at the start is of this stock, set with this tool. */
+  readonly zeroFrom?: ZeroTool | undefined
   readonly startedAt: number
   /** The start's checks passed and the sender streams: a stop goes to the sender. */
   streaming: boolean
@@ -955,10 +961,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     let last: ToolChangeInfo | undefined
     let at = line
     while (last === undefined && --at > 0) last = toolChangeOnLine(job.lines, at)
+    const first = was === undefined && last === undefined
     job.change = {
       key,
-      unset: was === undefined && last === undefined ? 'start' : 'tool',
+      unset: first ? 'start' : 'tool',
       needed: neededZero(job.lines, line, job.level),
+      ...(first ? zeroAtStart(c, job) : {}),
       // a zero only said to be right is no measure of the next one
       ...(last?.stickout === undefined || was?.unset !== undefined
         ? {}
@@ -970,6 +978,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             },
           }),
     }
+  }
+
+  /** DF1633: what a zero set at a run's first wait is measured against: the one it began with. */
+  function zeroAtStart(c: Connection, job: Job): Pick<NonNullable<Job['change']>, 'before'> {
+    const { name, stickout } = job.zeroFrom ?? {}
+    if (name === undefined || stickout === undefined) return {}
+    if (levelStatus(c, c.sender.status).zeroLevelUnknown === true) return {}
+    return { before: { key: zeroKeyOf(c.workZero[2], c.zeroLevel), stickout, name } }
   }
 
   /**
@@ -1027,13 +1043,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     zUnset?: ZUnset
     zeroOff?: ZeroOff
     zeroOther?: ZeroOther
+    zeroTool?: ZeroTool
   } {
     const { job } = c
     if (job?.phase !== 'toolChange' || job.change === undefined) return {}
     const { unset, before } = job.change
     if (unset !== undefined) {
       const other = otherAtWait(c)
-      return { zUnset: unset, ...(other === undefined ? {} : { zeroOther: other }) }
+      const tool = otherToolAtWait(c)
+      return {
+        zUnset: unset,
+        ...(other === undefined ? {} : { zeroOther: other }),
+        ...(tool === undefined ? {} : { zeroTool: tool }),
+      }
     }
     const stickout = job.toolChange?.stickout
     if (before === undefined || stickout === undefined || exactOperator(c)) return {}
@@ -1047,6 +1069,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c.job?.change === undefined || exactOperator(c)
       ? undefined
       : zeroOther(c.job.change.needed, levelStatus(c, c.sender.status))
+
+  /** DF1628: at a run's first tool, with the zero from before the start: another tool set it. */
+  const otherToolAtWait = (c: Connection): ZeroTool | undefined =>
+    c.job?.change?.unset !== 'start' || exactOperator(c) ? undefined : c.job.zeroTool
 
   /** DF234 LZ3: the head change the run waits at, for the dialog. */
   function headChangeStatus(job: Job): Pick<NonNullable<HostStatus['job']>, 'headChange'> {
@@ -3899,6 +3925,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     laser: RunLaser | undefined,
     laserSafety: boolean,
     laserTest: LaserJobKind | undefined,
+    zeroTool: ZeroTool | undefined,
+    zeroFrom: ZeroTool | undefined,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -3939,6 +3967,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       stretches: heads.unwrap(),
       travel: hasToolWait(program.lines) ? surveyTravel(program.lines) : [],
       laserTest,
+      zeroTool,
+      zeroFrom,
     }
     c.job = job
     c.laserDark = undefined
@@ -4899,7 +4929,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   /**
    * UXR4: a tool change goes on only with Z set for its tool, or the word that it is already right
    * (docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4). DF1570: a zero on a lower surface than
-   * the tool needs, or on one not known, is right only by a word that names it.
+   * the tool needs, or on one not known, is right only by a word that names it; DF1628: so is one
+   * set with another tool.
    */
   function zeroKnown(
     c: Connection,
@@ -4914,7 +4945,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       const other = otherAtWait(c)
       const same = said.sameTool === true ? { sameTool: true as const } : {}
       const o = other === undefined ? undefined : { ...other, ...same }
-      return zeroAnyway(o, said.zAnyway, 'machineHost.continue')
+      const tool = otherToolAtWait(c)
+      return zeroAnyway(o, said.zAnyway, 'machineHost.continue', tool, tc?.name)
     }
     const message = `Z is not set for ${tc?.name ?? 'this tool'}: touch off and set Z zero, or pass zIsRight true if it is already right`
     return fail('run.state', message, {
@@ -5144,7 +5176,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'jogLease':
         return Ok(leases.step(m.lease, m.step))
       case 'jobStart':
-        return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true, m.laserTest)
+        return jobStart(
+          m.jobId,
+          m.program,
+          m.expect,
+          m.laser,
+          m.laserSafety === true,
+          m.laserTest,
+          m.zeroTool,
+          m.zeroFrom,
+        )
       case 'laserStep':
         return laserStep(m.jobId, m.n, m.step, m.fire)
       case 'jobControl':

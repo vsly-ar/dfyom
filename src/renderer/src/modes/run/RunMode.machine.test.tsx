@@ -76,6 +76,23 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF1634: a Z+ step past the top goes up to it; at the top it is sent as asked', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const envelope = { travel: [800, 800, 100], homingMask: 0, pullOff: 1, softLimits: true }
+    t.machine.push({ envelope, mpos: [-400, -400, -4] } as never)
+    const up = within(t.nav()).getByRole('button', { name: 'Jog Z+' })
+    await t.user.click(within(t.nav()).getByRole('radio', { name: '10 mm' }))
+    await t.user.click(up)
+    // the next step starts at the end of the one still queued: the top
+    await t.user.click(up)
+    expect(t.callsOf('run.machine.jog')).toMatchObject([{ by: [0, 0, 3] }, { by: [0, 0, 10] }])
+    // the other axes: as asked, for the host to refuse
+    t.machine.push({ mpos: [-4, -400, -50] })
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Jog X+' }))
+    expect(t.callsOf('run.machine.jog').at(-1)).toMatchObject({ by: [10, 0, 0] })
+  })
+
   it('Stop is disabled with its reason when nothing moves, enabled while jogging (DF35)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

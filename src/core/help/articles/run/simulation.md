@@ -21,3 +21,5 @@ Findings list what a real cut would have shown: a rapid or a stopped spindle in 
 ## Practice
 
 **Start** is the raw stock, or the stock as cut so far (the operations marked cut in Design). **Practice errors** lay the stock a few millimetres off and slightly twisted, again at every setup change, and give each tool after the first its own length, so probing and the touch-off after a [[tool-change|tool change]] matter; off, everything is exact. **Colours** show the material, the deviation from the part (over-cut red, material left blue) or the tool that cut each spot. **Lay stock at work zero** moves the simulated stock so the setup's zero lies at the current work zero. **Simulate a lost connection** pulls the simulated cable mid-run, to rehearse [[resume-from-line|recovery]]; the stock keeps its cuts and place across the reconnect, as a real stock would.
+
+A simulated run is not saved. While DFYOM is open you can stop it and resume it; once DFYOM closes, it is gone. A run on a real machine is saved as it goes, and offered again after a crash or a restart.

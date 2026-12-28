@@ -146,6 +146,21 @@ export function recordKey(
   return undefined
 }
 
+/** Whether the record with `key` is of the setup or file `about` runs, whatever was edited since. */
+export function sameWork(
+  key: string | undefined,
+  about: {
+    readonly plan?: { readonly planId: string; readonly setupId: string }
+    readonly file?: { readonly path: string }
+  },
+): boolean {
+  const of =
+    about.plan !== undefined
+      ? `plan:${about.plan.planId}:${about.plan.setupId}:`
+      : `file:${about.file?.path ?? ''}:`
+  return key?.startsWith(of) === true
+}
+
 /**
  * How a job's program relates to the origin program: the program itself (`full`), a start at a
  * line (`lines`: the lead-in, then the origin from `fromLine` on, DF129 RC2) or an operation

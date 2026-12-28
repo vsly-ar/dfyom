@@ -16,6 +16,11 @@ export interface EarlierCuts {
    * earlier version of the app): not in `proven`; the refusal says so.
    */
   readonly changed?: ReadonlySet<string>
+  /**
+   * DF1629: operations finished that the plan cuts otherwise since (`run/edited-cuts.ts`): not in
+   * `proven`; the refusal says so.
+   */
+  readonly edited?: ReadonlySet<string>
 }
 
 /** Whether a plan operation of an earlier setup is proven finished, or said to be. */

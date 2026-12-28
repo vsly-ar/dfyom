@@ -54,6 +54,7 @@ import {
   surfaceName,
   topPlace,
   withMinus,
+  zeroWarnings,
   zeroWord,
 } from './machine-state'
 import {
@@ -125,7 +126,7 @@ import { useRunPlan } from './run-plan'
 import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
-import { PieceChoice } from './PieceChoice'
+import { PieceChoice, pieceGate } from './PieceChoice'
 import { OtherZeroCheck, useOtherZero } from './OtherZero'
 import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
@@ -480,9 +481,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
-    (current?.state === 'done' && current.uncut !== undefined
-      ? runMessages.piece.uncutGate
-      : null) ??
+    pieceGate(current) ??
     otherZero.gate ??
     marked.gate ??
     overcut.gate ??
@@ -751,7 +750,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             }
           : {})}
       />
-      <PieceChoice units={units} />
+      <PieceChoice units={units} startIn={info?.setup.id} />
       {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
@@ -1402,8 +1401,8 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       zUnset && refused?.code !== 'run.softLimit'
         ? []
         : (job.zeroMisses ?? []).filter((x) => !(air && x.axis === 'z' && x.end !== 'low'))
-    // DF1570: a zero on another surface than this tool needs
-    const zWord = zUnset ? zeroWord(job.zeroOther) : undefined
+    // DF1570, DF1628: a zero on another surface than this tool needs, or of another tool
+    const zWord = zUnset ? zeroWord(job) : undefined
     // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
     const dialog = (
       <Dialog
@@ -1536,7 +1535,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
               .map((c) =>
                 c.tool === true ? { ...c, extra: <ToolFacts tc={tc} units={units} /> } : c,
               )}
-            last={<ZUnsetLine id={wrongZ} />}
+            last={<ZUnsetLine id={wrongZ} units={units} />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           />
         </ChangeLayout>
@@ -2026,16 +2025,18 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
  * DF204: Continue before Z was set for this tool: a warning inside the last card (never a dialog
  * on top); continuing stays the operator's deliberate click.
  */
-function ZUnsetLine({ id }: { id: string }): React.JSX.Element | null {
-  const zUnset = useRun((s) => (s.zUnset ? activeJob(s.status)?.zUnset : undefined))
-  const other = useRun((s) => activeJob(s.status)?.zeroOther)
-  if (zUnset === undefined) return null
+function ZUnsetLine({ id, units }: { id: string; units: UnitSystem }): React.JSX.Element | null {
+  const job = useRun((s) => (s.zUnset ? activeJob(s.status) : undefined))
+  if (job?.zUnset === undefined) return null
+  const wrong = zeroWarnings(job, units)
   return (
-    <p id={id} className={styles['hint']} data-tone="warning" data-z-unset={zUnset}>
-      {other === undefined
-        ? runMessages.toolChange.zUnset[zUnset]
-        : runMessages.toolChange.zeroOther(other.surface, other.neededSurface)}
-    </p>
+    <div id={id} data-z-unset={job.zUnset}>
+      {(wrong.length === 0 ? [runMessages.toolChange.zUnset[job.zUnset]] : wrong).map((text) => (
+        <p key={text} className={styles['hint']} data-tone="warning">
+          {text}
+        </p>
+      ))}
+    </div>
   )
 }
 

@@ -50,6 +50,10 @@ The choice is for this start only.
 
 A changed plan exports a new program, so the old line numbers mean nothing in it. **Resume run?** then finds the stop by its operation and pass, never by line, and starts at that pass's first line in the new program: **Starts at** names the pass, the copy and the line, **Mapped** says **By operation**. In a Clones the pass starts again at its first copy; copies already cut are cut again in the air unless you mark them [[already-cut|already cut]]. When the stopped operation is no longer in the plan, nothing maps: choose where to resume.
 
+## An operation changed after it was cut
+
+Make a finished pocket deeper, and the piece still has the old one. The list shows such an operation as **Changed** instead of Done, and a start after it says **Changed since it was cut**. Start waits: use **Start at** the operation, which cuts it again as it is now, or tick **Everything before this start is cut** when the piece is right as it is.
+
 ## Cut marks
 
 Operations marked [[already-cut|already cut]] in Design are left out of the program. Every start names them and waits for **Already cut in this piece**: marks may be left from the last one, and a tool that counts on a missing pocket goes into full material. **Clear marks** puts them back in the program.

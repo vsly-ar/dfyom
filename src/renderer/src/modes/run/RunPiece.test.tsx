@@ -105,6 +105,29 @@ describe('the same piece or a new one (DF694)', () => {
     expect(box).toBeChecked()
   })
 
+  it('changed since it was cut (DF1629): Start waits for the word, or starts at it', async () => {
+    const t = await renderRun()
+    const setup = t.plan().setups.at(-1)!
+    t.machine.edited = { id: setup.operations[0]!.id, label: 'Facing 1', setupId: setup.id }
+    t.machine.unfinished = 'Facing 1'
+    const { d, first, second } = await resume(t)
+    await piece(d)
+    expect(await d.findByText('Changed since it was cut: Facing 1')).toBeVisible()
+    const start = d.getByRole('button', { name: 'Resume run' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/start at the change/)
+    await expectNoAxeViolations()
+    const box = d.getByRole('checkbox', { name: 'Everything before this start is cut' })
+    await t.user.click(box)
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: second, piece: 'cut' })
+    await t.user.click(box)
+    await t.user.click(await d.findByRole('button', { name: 'Start at Facing 1' }))
+    await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: first }))
+    const again = await dialogOf('Resume run?')
+    await waitFor(() => expect(again.queryByText(/^Changed since it was cut/)).toBeNull())
+  })
+
   it('New piece: the advice, Start stays disabled; it stays chosen at another start', async () => {
     const t = await renderRun()
     const { d, first, second, setup } = await resume(t)

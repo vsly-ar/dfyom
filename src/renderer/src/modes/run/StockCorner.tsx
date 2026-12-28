@@ -99,7 +99,7 @@ export function PreflightPlacementRow({ units }: { units: UnitSystem }): React.J
   const { bridge } = useShell()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
-  if (sc === undefined || sc.drift.length === 0) return null
+  if (sc === undefined || sc.drift.length + sc.jumps.length === 0) return null
   const unit = runMessages.dro.units[units]
   const L = (mm: number) => formatLength(mm, units)
   const use = async () => {
@@ -117,16 +117,20 @@ export function PreflightPlacementRow({ units }: { units: UnitSystem }): React.J
     <>
       <dt>{m.preflightRow}</dt>
       <dd className={styles['preflightPlacement']} data-preflight-placement="">
-        {sc.drift.map((d) => (
-          <StatusChip key={d.axis} tone="warning">
-            {m.driftShort(d.axis, L(Math.abs(d.by)), unit)}
+        {/* DF1630: far from where the stock was last known, though the placement followed */}
+        {sc.jumps.map((d) => (
+          <StatusChip key={`jump-${d.axis}`} tone="warning">
+            {m.jumpShort(d.axis, L(Math.abs(d.by)), unit)}
           </StatusChip>
         ))}
+        {sc.drift.map((d) => (
+          <DriftChip key={d.axis} drift={d} units={units} />
+        ))}
         <Info label={runMessages.about(m.preflightRow)} align="start">
-          {runTip('stockCorner', m.info.preflight)}
+          {runTip('stockCorner', sc.drift.length === 0 ? m.info.jump : m.info.preflight)}
         </Info>
       </dd>
-      {sc.editable ? (
+      {sc.editable && sc.drift.length > 0 ? (
         <dd className={styles['preflightPlacementAction']} data-preflight-placement-action="">
           <Tooltip content={m.useZero} line={m.useZeroLine} side="top">
             <Button
@@ -142,6 +146,23 @@ export function PreflightPlacementRow({ units }: { units: UnitSystem }): React.J
         </dd>
       ) : null}
     </>
+  )
+}
+
+/** An axis off the planned placement; no warning where only a zero had moved it (DF1630). */
+function DriftChip({
+  drift: d,
+  units,
+}: {
+  drift: RunStockCorner['drift'][number]
+  units: UnitSystem
+}): React.JSX.Element {
+  return d.asBefore === true ? (
+    <StatusChip tone="neutral">{m.asBefore(d.axis)}</StatusChip>
+  ) : (
+    <StatusChip tone="warning">
+      {m.driftShort(d.axis, formatLength(Math.abs(d.by), units), runMessages.dro.units[units])}
+    </StatusChip>
   )
 }
 
@@ -216,9 +237,7 @@ export function StockCornerView({
                 : `${hint} ${m.driftBoltsHint(d.bolts, L(Math.abs(d.by)), unit)}`
             return (
               <p key={d.axis} className={styles['labelInfo']} data-stock-corner-drift={d.axis}>
-                <StatusChip tone="warning">
-                  {m.driftShort(d.axis, L(Math.abs(d.by)), unit)}
-                </StatusChip>
+                <DriftChip drift={d} units={units} />
                 {d.bolts.length === 0 ? null : (
                   <span data-stock-corner-bolts="">{m.driftBoltsShort(d.bolts)}</span>
                 )}

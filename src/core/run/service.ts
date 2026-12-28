@@ -23,6 +23,7 @@ import {
   ZeroMissesSchema,
   ZeroOffSchema,
   ZeroOtherSchema,
+  ZeroToolSchema,
   ZUnsetSchema,
   type ConnectedInfo,
   type ZeroAnyway,
@@ -45,7 +46,7 @@ import type { RunOperation } from './operations'
 import type { OperationCutEdges } from '../plan/cut-edges'
 import type { OperationFeature } from './places'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
-import { ToolInSpindleSchema } from './spindle-tool'
+import { SpindleToolSchema, ToolInSpindleSchema } from './spindle-tool'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -183,6 +184,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       zeroOff: ZeroOffSchema.exactOptional(),
       /** DF1570: with `zUnset`: the zero is on another surface than needed; `run.job.continue` needs `zAnyway` if lower. */
       zeroOther: ZeroOtherSchema.exactOptional(),
+      /** DF1628: with `zUnset`: set with this other tool; `run.job.continue` needs `zAnyway.tool`. */
+      zeroTool: ZeroToolSchema.exactOptional(),
       /** ISO time, main's clock. */
       startedAt: z.string(),
       elapsedSeconds: z.number(),
@@ -265,6 +268,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
    * (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
    */
   toolInSpindle: ToolInSpindleSchema.exactOptional(),
+  /** DF1628: the tool the live Z zero was set with; absent: not known. */
+  zeroSetWith: SpindleToolSchema.exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */
   lastRun: LastRunSchema.exactOptional(),
   /**

@@ -3287,6 +3287,9 @@ export function findingText(
       // DF1121: finished by a toolpath the plan no longer has
       if (w.rule === 'cutChanged')
         return 'The last run cut this by the toolpath of an earlier version of the app; it is another one now, so it counts as not cut. If the cut is right, tick “Everything before this start is cut”. If not, start at this operation.'
+      // DF1629: finished by the last run, changed since
+      if (w.rule === 'cutEdited')
+        return 'The last run cut this before it changed. Start at this operation to cut it as it is now. If the part already has it so, tick “Everything before this start is cut”.'
       // DF1169: a chamfer beside a slope left in steps: what to do, in one line
       if (w.rule === 'cutIntoMaterial' && typeof p['stepsOf'] === 'string') {
         const slope = `${names === NO_NAMES ? 'The slope beside this edge' : names.planOperation(p['stepsOf'])} still stands in steps`
@@ -3462,6 +3465,7 @@ export const FINDING_TITLES: Readonly<
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
       cutChanged: 'Cut by an earlier version',
+      cutEdited: 'Changed since it was cut',
       cutPassMarked: 'Counts as cut',
       cutPassNewPiece: 'Marked as cut on a new piece',
       stickoutRange: 'Stickout out of range',

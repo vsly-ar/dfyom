@@ -485,7 +485,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {/* DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the
               laser while the tool is out for it */}
-          {workholding?.tool === undefined ? null : toolOut ? (
+          {workholding?.tool === undefined || !isConnected(status) ? null : toolOut ? (
             <p className={styles['currentTool']} data-current-tool="">
               {withToolName(m.currentLaser(runMessages.operations.laser(laser)), laser)}
             </p>
@@ -842,6 +842,8 @@ function SmallCutEndNote({ ended, cut }: { ended: RunEnd; cut: SmallCut }): Reac
 }
 
 function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
+  // DF1632: the simulation writes no run journal
+  const simulated = useRun((s) => s.status.connection.target === 'virtual')
   if (ended.airPass === true) return <AirPassEndNote ended={ended} />
   if (ended.smallCut !== undefined) return <SmallCutEndNote ended={ended} cut={ended.smallCut} />
   // DF563: a completed plan run's time beside the plan's estimate
@@ -864,7 +866,7 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
       <span>{text}</span>
       {ended.kind === 'stopped' ? (
         <Info label={runMessages.about(text)} align="end" testId="end-info">
-          {runTip('resume', m.stoppedHint)}
+          {runTip('resume', simulated ? m.stoppedHintSimulated : m.stoppedHint)}
         </Info>
       ) : ended.kind === 'done' && planned !== undefined ? (
         <Info label={runMessages.about(text)} align="end" testId="end-info">

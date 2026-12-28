@@ -1,7 +1,7 @@
 // The Run scene's workholding (hardening DF133 RW1) as the scene, the jog guard and the Position
 // panel read it: the run's setup (a run job's own setup when it is of the shown plan, else the
 // chosen one), its items and work zero, how far the scene can vouch for them (`workholdingTrust`),
-// the tool in the spindle (Q189, RW3: the store's `spindleTool`) and the status line that says
+// the tool in the spindle (Q189; DF1631: main's, else the store's `spindleTool`) and the status line that says
 // what the guard does (RW3: the guard's wording; "guard off" in the warning colour; the Z note
 // after a tool change, Q190). `undefined` without a plan (an external gCode file, manual control).
 // DF198 BH5: once homed, bed bolts sit at their hole's machine position (`runWorkholding`), so the
@@ -27,11 +27,13 @@ import { zeroStale } from './run-guard'
 import { useRun } from './run-store'
 import { useSettledStatus } from './settled-status'
 import {
+  confirmedTool,
   guardTool,
   heldTool,
   programTool,
   workholdingTrust,
   type GuardTool,
+  type HeldTool,
   type WorkholdingTrust,
 } from './run-workholding'
 
@@ -95,19 +97,24 @@ function useRunSetup(): Pick<RunWorkholding, 'plan' | 'setup' | 'zero'> | undefi
 }
 
 /**
- * DF1621: while the change to `setup` waits and no tool change has begun, the copy of the tool
- * still in the spindle (`setupChangeTools`); undefined when it is not known.
+ * The tool known to be in the spindle: the last one confirmed, as main keeps it (DF1631); else,
+ * while the change to `setup` waits and no tool change has begun, the setup before's
+ * (`setupChangeTools`, DF1621). Undefined at a tool-change wait and when it is not known.
  */
-function useHeldTool(base: Pick<RunWorkholding, 'plan' | 'setup'> | undefined): string | undefined {
+function useHeldTool(
+  base: Pick<RunWorkholding, 'plan' | 'setup'> | undefined,
+): HeldTool | undefined {
   const waits = useRun((s) => s.setupChange === base?.setup.id && s.spindleTool === undefined)
-  const { toolInSpindle } = useSettledStatus()
-  return useMemo(
-    () =>
-      base === undefined || !waits
-        ? undefined
-        : setupChangeTools(base.plan.dto, base.setup.id, toolInSpindle).inSpindle?.id,
-    [base, waits, toolInSpindle],
-  )
+  const status = useSettledStatus()
+  const { toolInSpindle } = status
+  const changing = activeJob(status)?.phase === 'toolChange'
+  return useMemo(() => {
+    if (base === undefined || changing) return undefined
+    const known = confirmedTool(base.plan, base.setup, toolInSpindle)
+    if (known !== undefined || !waits) return known
+    const toolId = setupChangeTools(base.plan.dto, base.setup.id, toolInSpindle).inSpindle?.id
+    return toolId === undefined ? undefined : { toolId }
+  }, [base, changing, waits, toolInSpindle])
 }
 
 /**
@@ -122,7 +129,7 @@ export function useCurrentToolDiameter(): number | undefined {
   return useMemo(() => {
     if (base === undefined || toolOut) return undefined
     const at =
-      (held === undefined ? undefined : heldTool(base.plan, base.setup, held)) ??
+      (held === undefined ? undefined : heldTool(base.plan, base.setup, held.toolId)) ??
       programTool(base.plan, base.setup, n)
     return at?.tool.diameter.canonical
   }, [base, n, toolOut, held])

@@ -36,7 +36,7 @@ import { activeJob, isConnected, isHeld } from './machine-state'
 import type { SettledStatus } from './settled-status'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
-import type { NeededZero } from '../../../../core/run/zero-level'
+import type { StartZero } from '../../../../core/run/zero-level'
 import type { ZeroMoved } from '../../../../core/run/zero-moved'
 import type {
   LaserFire,
@@ -64,6 +64,7 @@ import {
   guardedJog,
   plainJogArgs,
   plainJogEnd,
+  stepToTop,
   type JogArgs,
   type JogRequest,
 } from '../../../../core/run/guarded-jog'
@@ -454,7 +455,7 @@ export type PreflightCheck =
       /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
       /** DF1572: the surface Z0 has to be on, when the run cuts with it as it is. */
-      readonly zeroNeeded?: NeededZero | undefined
+      readonly zeroNeeded?: StartZero | undefined
       /** Alpha SF8: how far the cuts go below the stock's bottom (mm). */
       readonly belowStock?: number | undefined
       /** DF1234: the X/Y work zero moved since the last run cut this piece. */
@@ -463,6 +464,8 @@ export type PreflightCheck =
       readonly cutChanged?: readonly string[] | undefined
       /** DF695: earlier operations not known to be finished, which the start counts on. */
       readonly unfinished?: readonly string[] | undefined
+      /** DF1629: operations before the start changed since they were cut; Start waits for the word. */
+      readonly edited?: readonly EditedCutView[] | undefined
       /** SF6: cuts before the start line that nothing shows are made; Start waits for the word. */
       readonly uncut?: UncutView | undefined
       /** What the program cuts into the designed part (`plan.overcut` errors). */
@@ -475,6 +478,13 @@ export type PreflightCheck =
       readonly laser?: LaserFactsView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
+
+/** DF1629: `run.job.check`'s operation finished by the last run and changed since (`cutEdited`). */
+export interface EditedCutView {
+  readonly id: string
+  readonly label: string
+  readonly setupId: string
+}
 
 /** SF6: `run.job.check`'s cuts not known to be made (docs/modes/run-operations.md#a-start-in-uncut-stock-sf6). */
 export interface UncutView {
@@ -1604,6 +1614,8 @@ export interface StockMoved {
   readonly before: { readonly x?: number; readonly y?: number } | undefined
   /** The placement the move left (hardening DF627: a next zero's move joins this chip from it). */
   readonly after: { readonly x?: number; readonly y?: number }
+  /** DF1630: where the stock was on `axes` before it: as planned, else where the last run cut. */
+  readonly known?: { readonly x?: number; readonly y?: number }
 }
 
 /** v0.5 RV4: `run.machine.probe`'s result (docs/modes/run-probing.md#xy-probing-rv4). */
@@ -1824,9 +1836,13 @@ export function createRunStore(
      * is armed (used up here), else through `guardedJog`; undefined when nothing is sent (the
      * notice says why). docs/modes/run-workholding.md#jogs
      */
-    const planJog = (request: JogRequest): PlannedJog | undefined => {
+    const planJog = (asked: JogRequest): PlannedJog | undefined => {
       const s = get()
       const status = s.status
+      // DF1634: up is the way out: a Z+ step past the top goes up to it. The host still checks it.
+      const env = status.envelope
+      const binds = status.homed && (env?.softLimits === true || env?.workArea !== undefined)
+      const request = binds ? stepToTop(asked, queued?.end ?? status.mpos, machineTopZ(env)) : asked
       const travel = status.envelope?.travel
       const workArea = status.envelope?.workArea
       // DF174: where the travel lies (a forced-origin build spans [0, travel] homing to −)
@@ -3229,7 +3245,7 @@ export function createRunStore(
           outline?: OutlineView
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
-          zeroNeeded?: NeededZero
+          zeroNeeded?: StartZero
           belowStock?: number
           zeroMoved?: ZeroMoved
           warnings?: PlanWarning[]
@@ -3261,6 +3277,17 @@ export function createRunStore(
                 ),
               ),
             ],
+            edited: value.warnings?.flatMap((w) =>
+              w.rule === 'cutEdited'
+                ? [
+                    {
+                      id: w.planOperationId ?? '',
+                      label: String(w.params?.['label'] ?? ''),
+                      setupId: String(w.params?.['setupId'] ?? ''),
+                    },
+                  ]
+                : [],
+            ),
             uncut: value.uncut,
             overcuts: value.warnings?.filter(isOvercut),
             laterTools: value.warnings?.filter((w) => w.rule === 'laterToolTravel'),

@@ -8,9 +8,9 @@
 import { useId } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
-import { Checkbox, Icon, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
+import { Button, Checkbox, Icon, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
 import { formatLength, hhmm, withMinus } from './machine-state'
-import { useRun, useRunStore } from './run-store'
+import { useRun, useRunStore, type PreflightCheck } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.piece
@@ -23,11 +23,25 @@ function endedAt(ms: number, now = new Date()): string {
     : `${d.toLocaleDateString()} ${hhmm(ms)}`
 }
 
-export function PieceChoice({ units }: { units: UnitSystem }): React.JSX.Element {
+/** What Start waits for here: the word on cuts not known to be made (SF6), or changed (DF1629). */
+export function pieceGate(check: PreflightCheck | undefined): string | null {
+  if (check?.state !== 'done') return null
+  if (check.uncut !== undefined) return m.uncutGate
+  return (check.edited?.length ?? 0) > 0 ? m.editedGate : null
+}
+
+/** `startIn`: the setup whose changed operation can be started at from here (DF1629). */
+export function PieceChoice({
+  units,
+  startIn,
+}: {
+  units: UnitSystem
+  startIn?: string | undefined
+}): React.JSX.Element {
   return (
     <>
       <Piece />
-      <EarlierCut units={units} />
+      <EarlierCut units={units} startIn={startIn} />
     </>
   )
 }
@@ -38,7 +52,13 @@ export function PieceChoice({ units }: { units: UnitSystem }): React.JSX.Element
  * also where the start is allowed, but counts an operation of an earlier app version as not cut.
  * Doc: docs/modes/run-operations.md#start-anyway-hardening-df1186
  */
-function EarlierCut({ units }: { units: UnitSystem }): React.JSX.Element | null {
+function EarlierCut({
+  units,
+  startIn,
+}: {
+  units: UnitSystem
+  startIn: string | undefined
+}): React.JSX.Element | null {
   const store = useRunStore()
   const piece = useRun((s) => s.piece)
   const asked = useRun((s) => s.pieceAsk !== undefined)
@@ -60,9 +80,15 @@ function EarlierCut({ units }: { units: UnitSystem }): React.JSX.Element | null 
   const uncut = useRun((s) =>
     s.preflightCheck.state === 'done' ? s.preflightCheck.uncut : undefined,
   )
+  // DF1629: finished by the last run, and the plan cuts it otherwise now: Start waits for the word
+  const edited =
+    useRun((s) => (s.preflightCheck.state === 'done' ? s.preflightCheck.edited : undefined)) ?? []
   const said = piece === 'cut'
   const names = changed === undefined || changed.length === 0 ? undefined : changed.join(', ')
-  const open = unfinished === undefined || unfinished === '' ? undefined : unfinished
+  // (named once: a changed one is not known to be finished either)
+  const rest = unfinished?.split(', ').filter((n) => !edited.some((e) => e.label === n))
+  const open = rest === undefined || rest.join('') === '' ? undefined : rest.join(', ')
+  const restart = edited.find((e) => e.setupId === startIn)
   const openLine =
     open === undefined ? null : (
       <div className={styles['notice']} data-tone="warning" role="note" data-earlier-unfinished="">
@@ -72,7 +98,14 @@ function EarlierCut({ units }: { units: UnitSystem }): React.JSX.Element | null 
     )
   // a new piece has nothing cut in it
   if (piece === 'new') return openLine
-  if (!said && !refused && names === undefined && open === undefined && uncut === undefined)
+  if (
+    !said &&
+    !refused &&
+    names === undefined &&
+    open === undefined &&
+    uncut === undefined &&
+    edited.length === 0
+  )
     return null
   return (
     <div data-earlier-cut="">
@@ -88,6 +121,21 @@ function EarlierCut({ units }: { units: UnitSystem }): React.JSX.Element | null 
               runMessages.dro.units[units],
             )}
           </span>
+        </div>
+      )}
+      {edited.length === 0 ? null : (
+        <div className={styles['notice']} data-tone="warning" role="note" data-edited-cut="">
+          <Icon name="warning" />
+          <div>
+            <p className={styles['why']}>{m.edited(edited.map((e) => e.label).join(', '))}</p>
+            {restart === undefined ? null : (
+              <div>
+                <Button size="sm" onClick={() => store.getState().openResume(restart.id)}>
+                  {m.startAt(restart.label)}
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {openLine}

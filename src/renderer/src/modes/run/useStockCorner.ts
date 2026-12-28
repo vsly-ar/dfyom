@@ -11,8 +11,12 @@ import { driftBolts, placedBedBolts } from '../../../../core/run/run-bed-bolts'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import {
   cornerZero,
+  lastCutCorner,
+  PLACEMENT_JUMP_MM,
+  placementJumps,
   placementDrift,
   stockCorner,
+  travelMins,
   type PlacementDrift,
   type StockCorner,
 } from '../../../../core/run/stock-corner'
@@ -32,7 +36,13 @@ export interface RunStockCorner {
    * The placed axes more than 0.5 mm off the plan, each with the bed bolts it brings closer to
    * the cut (BH5; holes in item order, empty without bed bolts).
    */
-  readonly drift: readonly (PlacementDrift & { readonly bolts: readonly string[] })[]
+  readonly drift: readonly (PlacementDrift & {
+    readonly bolts: readonly string[]
+    /** DF1630: a zero moved the planned placement away, and the stock is where it was before. */
+    readonly asBefore?: true
+  })[]
+  /** DF1630: the axes on which the zero is far from where the stock was last known; no `drift`. */
+  readonly jumps: readonly PlacementDrift[]
   /** The plan takes `plan.setup.update` (draft, settled design; SQ5) and the setup is no tile copy. */
   readonly editable: boolean
   /** A tile copy (tile 2…): its placement follows tile 1's. */
@@ -70,6 +80,12 @@ export function useStockCorner(): RunStockCorner | undefined {
   const env = status.envelope
   const [gx, gy] = status.workZero
   const connected = status.connection.state
+  const serial = status.connection.target === 'serial'
+  const stockMoved = useRun((s) => s.stockMoved)
+  const { x: lastX, y: lastY } =
+    (base !== undefined && plan !== undefined && env !== undefined
+      ? lastCutCorner(status.operationRecord, plan, base.setup, serial, travelMins(env))
+      : undefined) ?? {}
   const homed = status.homed
   return useMemo(() => {
     if (base === undefined || plan === undefined) return undefined
@@ -79,6 +95,14 @@ export function useStockCorner(): RunStockCorner | undefined {
     )
     if (corner === undefined) return undefined
     const copy = (base.setup.tile?.index ?? 0) > 0
+    const { setup } = base
+    const mine = stockMoved?.planId === plan.id && stockMoved.setupId === setup.id
+    const moved = mine ? { axes: stockMoved.axes, known: stockMoved.known ?? {} } : undefined
+    const last = lastX === undefined || lastY === undefined ? undefined : { x: lastX, y: lastY }
+    const asBefore = (axis: 'x' | 'y'): boolean => {
+      const known = moved?.axes.includes(axis) ? moved.known[axis] : undefined
+      return known !== undefined && Math.abs(corner[axis] - known) < PLACEMENT_JUMP_MM
+    }
     return {
       plan,
       setup: base.setup,
@@ -86,10 +110,12 @@ export function useStockCorner(): RunStockCorner | undefined {
       drift: placementDrift(corner, base.setup.placement).map((d) => ({
         ...d,
         bolts: driftBolts(d, base.bolts, base.stock),
+        ...(asBefore(d.axis) ? { asBefore: true as const } : {}),
       })),
+      jumps: placementJumps(corner, setup.placement, moved, last),
       editable: allows(plan, 'plan.setup.update') && !copy,
       copy,
     }
     // the envelope by value (a new status each report)
-  }, [base, plan, connected, homed, gx, gy, JSON.stringify(env)])
+  }, [base, plan, connected, serial, homed, gx, gy, JSON.stringify(env), lastX, lastY, stockMoved])
 }

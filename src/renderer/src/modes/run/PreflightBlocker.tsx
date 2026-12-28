@@ -57,7 +57,7 @@ export function PreflightBlocker({
         <SoftLimitResult check={check} units={units} />
       </div>
     ) : zero !== undefined ? (
-      // a higher surface: said, not refused
+      // a higher surface, or another tool's zero: said, not refused
       <StartZeroNotice zero={zero} units={units} onSetZ={onSetZ} />
     ) : null
   return (

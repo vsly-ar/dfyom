@@ -37,7 +37,7 @@ import {
 } from '../../ui'
 import { LaserPowerLine } from './LaserHead'
 import { useMachineJog } from './JogPad'
-import { isConnected, planOnBar, runGates, zeroWord } from './machine-state'
+import { isConnected, planOnBar, runGates, zeroWarnings, zeroWord } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
@@ -271,9 +271,9 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
   const job = status.job
   const waiting =
     busy && job?.jobId === jobId && (job.phase === 'toolChange' || job.phase === 'programPause')
-  // DF1570: a zero on another surface than this tool needs
-  const other = job?.zUnset === undefined ? undefined : job.zeroOther
-  const zWord = zeroWord(other)
+  // DF1570, DF1628: a zero on another surface than this tool needs, or of another tool
+  const wrongZero = job?.zUnset === undefined ? undefined : job
+  const zWord = zeroWord(wrongZero)
   const continueJob = () => {
     if (job === undefined || jobId === undefined) return
     void bridge.call(
@@ -454,15 +454,19 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
                 <p className={styles['hint']} role="status">
                   {job?.phase === 'toolChange' ? m.waitTool : m.waitPause}
                 </p>
-                {other === undefined ? null : (
-                  <p id={ids.zero} className={styles['hint']} data-tone="warning">
-                    {runMessages.toolChange.zeroOther(other.surface, other.neededSurface)}
-                  </p>
+                {wrongZero === undefined || zWord === undefined ? null : (
+                  <div id={ids.zero}>
+                    {zeroWarnings(wrongZero, units).map((text) => (
+                      <p key={text} className={styles['hint']} data-tone="warning">
+                        {text}
+                      </p>
+                    ))}
+                  </div>
                 )}
                 <Button
                   size="sm"
                   disabled={zWord?.refused === true}
-                  aria-describedby={other === undefined ? undefined : ids.zero}
+                  aria-describedby={zWord === undefined ? undefined : ids.zero}
                   onClick={continueJob}
                 >
                   {zWord?.label ??

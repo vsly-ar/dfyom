@@ -15,7 +15,13 @@ import {
   type Option,
 } from '../../shared/result'
 import { parseWith } from '../../shared/parse'
-import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
+import {
+  defineCommand,
+  defineQuery,
+  type AnyCommand,
+  type AnyQueryDef,
+  type QueryDef,
+} from '../commands/define'
 import type { JobContext, JobDirectory, Services } from '../commands/context'
 import { loadPlan, snapshotById } from '../plan/plan'
 import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
@@ -50,7 +56,7 @@ import { laserToolRule } from './laser-aim'
 import { laserWay, movesOf } from './laser-stretch'
 import { LASER_TEST_COMMANDS } from './laser-test-job'
 import { runScratchOutlineCheck } from './scratch-outline-check'
-import { machineOf, runJobCheck, runJobStart } from './job'
+import { machineOf, runJobCheck, runJobStart, runOperationsChanged } from './job'
 import { connectProfile } from './live-machine'
 import { machineKeyOf } from './machine-key'
 import { machineWorkArea, WORK_AREA_AXES, type WorkAreaMarks } from './work-area'
@@ -2272,9 +2278,10 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
 ]
 export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck, runConsoleCheck]
 /** The run reads of a plan (project scope only; the machine scope has no document). */
-export const PLAN_RUN_QUERIES: readonly QueryDef[] = [
+export const PLAN_RUN_QUERIES: readonly AnyQueryDef[] = [
   // SO7: the agent's scratch outline check (proposal-scratch-outline.md#agent-api)
   runScratchOutlineCheck,
+  runOperationsChanged,
 ]
 
 /**

@@ -2,8 +2,8 @@
 // can vouch for where the items are (`workholdingTrust`: solid only when homed with a work zero
 // set, Q184), the items as the Plan viewport draws them (outlined while not trusted, hidden while
 // G54 was never set) and the tool the guard assumes in the spindle with its holder ghost at the
-// tool marker (Q189: the tool-change wait's tool, else the last one seen in this connection, else
-// the setup's first). Pure.
+// tool marker (Q189: the tool-change wait's tool, else the one main knows is in (DF1631), else the
+// last one seen in this connection, else the setup's first). Pure.
 // Doc: docs/modes/run-workholding.md#trust-what-the-guard-knows, #scene, #implementation-rw1
 import type { Tool } from '../../../../core/library/tool'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -25,6 +25,11 @@ import {
 import { holderSizes } from '../../../../core/plan/workholding/findings'
 import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { RunStatus } from '../../../../core/run/service'
+import {
+  holdsCopy,
+  toolStickout as confirmedStickout,
+  type ToolInSpindle,
+} from '../../../../core/run/spindle-tool'
 import type { HolderGhostOverlay, WorkholdingOverlay } from '../../viewport'
 import { bodyShown } from '../plan/holder-ghost'
 import { stickoutInfo } from '../plan/stickout-view'
@@ -114,9 +119,35 @@ export function programTool(
   return toolId === undefined || tool === undefined ? undefined : { n: index + 1, toolId, tool }
 }
 
+/** A tool known to be in the spindle: its copy in the plan, and the stickout it was set to (mm). */
+export interface HeldTool {
+  readonly toolId: string
+  /** Absent: as planned. */
+  readonly stickout?: number
+}
+
 /**
- * DF1621: the tool still in the spindle while the change to `setup` waits (`setupChangeTools`), by
- * its copy in the plan; its number only where `setup` uses it too.
+ * DF1631: the tool main knows is in the spindle (DF712: the last one confirmed, kept over a lost
+ * connection), as a copy of the plan: the setup's own first; undefined when it is not known or
+ * not a tool of this plan.
+ */
+export function confirmedTool(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  spindle: ToolInSpindle | undefined,
+): HeldTool | undefined {
+  if (spindle?.tool === undefined) return undefined
+  const own = programToolOrder(plan.dto, setup.id)
+  const copies = plan.dto.snapshots.filter((s) => plan.tools.has(s.id) && holdsCopy(spindle, s))
+  const copy = copies.find((s) => own.includes(s.id)) ?? copies[0]
+  if (copy === undefined) return undefined
+  const stickout = confirmedStickout(spindle.tool.key)
+  return { toolId: copy.id, ...(stickout === undefined ? {} : { stickout }) }
+}
+
+/**
+ * The tool known to be in the spindle (DF1631 `confirmedTool`; DF1621: `setupChangeTools` while the
+ * change to `setup` waits), by its copy in the plan; its number only where `setup` uses it too.
  */
 export function heldTool(
   plan: LoadedPlan,
@@ -130,7 +161,7 @@ export function heldTool(
 
 /**
  * `programTool` as the guard takes it: with its stickout, holder and planned speed. `held`: the
- * tool still in at a setup change, which comes first (`heldTool`).
+ * tool known to be in, which comes first (`heldTool`), with the stickout it was confirmed with.
  */
 export function guardTool(
   plan: LoadedPlan,
@@ -138,10 +169,11 @@ export function guardTool(
   n: number | undefined,
   port?: Region2dPort,
   units: UnitSystem = 'mm',
-  held?: string,
+  held?: HeldTool,
 ): GuardTool | undefined {
   const at =
-    (held === undefined ? undefined : heldTool(plan, setup, held)) ?? programTool(plan, setup, n)
+    (held === undefined ? undefined : heldTool(plan, setup, held.toolId)) ??
+    programTool(plan, setup, n)
   if (at === undefined) return undefined
   const { toolId, tool } = at
   // (a pass's own tool has no operation of its own here, so no planned speed)
@@ -150,15 +182,22 @@ export function guardTool(
   const holder = resolveHolder(tool, plan.machine).mapOr(undefined, holderSizes)
   const rpm = op === undefined ? undefined : plannedRpm(plan, op, tool)
   const planned = toolStickout(plan, toolId, port)
-  const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
+  // another stickout than planned now: the tool still sits as it was confirmed
+  const set = held?.toolId === toolId ? held.stickout : undefined
+  const asPlanned =
+    set === undefined || planned.mapOr(false, (s) => Math.abs(s.stickout - set) < 1e-3)
+  const exact =
+    asPlanned && planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
   return {
     ...(at.n === undefined ? {} : { n: at.n }),
     tool,
-    stickout: planned.mapOr(0, (s) => s.stickout),
+    stickout: asPlanned ? planned.mapOr(0, (s) => s.stickout) : set,
     ...(exact ? { exact: true as const } : {}),
-    ...planned.mapOr<{ stickoutInfo?: string }>({}, (s) => ({
-      stickoutInfo: stickoutInfo(plan, s, units, { exact, port }),
-    })),
+    ...(asPlanned
+      ? planned.mapOr<{ stickoutInfo?: string }>({}, (s) => ({
+          stickoutInfo: stickoutInfo(plan, s, units, { exact, port }),
+        }))
+      : {}),
     ...(holder === undefined ? {} : { holder }),
     ...(rpm === undefined ? {} : { rpm }),
   }

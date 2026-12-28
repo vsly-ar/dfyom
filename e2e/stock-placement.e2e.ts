@@ -191,19 +191,20 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 290, y: 50 })
 
   // ── DF639: the zero back at the corner from outside the DRO (an agent): Start run? says the
-  // cause and offers the current zero as the placement ──────────────────────────────────────
+  // cause and offers the current zero as the placement. DF1630: it is where the stock was before
+  // the X zero moved the placement, so no warning ─────────────────────────────────────────────
   await call(page, 'run.machine.jog', { to: [-270, -250, -40], feed: 5000 })
   await expect
     .poll(async () => (await call<{ mpos: number[] }>(page, 'run.status.get')).mpos)
     .toEqual([-270, -250, -40])
   await idle()
   await call(page, 'run.workZero.set', { axes: ['x', 'y'], values: [0, 0, 0] })
-  await expect(line.getByText('X off by 260.000 mm')).toBeVisible()
+  await expect(line.getByText('X as before the move')).toBeVisible()
   await runInspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const placementRow = preflight.locator('[data-preflight-placement]')
-  await expect(placementRow).toContainText('X off by 260.000 mm')
+  await expect(placementRow).toContainText('X as before the move')
   await expect(preflight.locator('[data-outline-row]')).toContainText('Unknown', {
     timeout: 30_000,
   })

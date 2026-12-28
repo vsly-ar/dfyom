@@ -11,8 +11,11 @@ import type { SnapshotDTO } from '../library/snapshot'
 import { hashJson } from '../plan/snapshot'
 import type { UsbIdentity } from './journal'
 
-const ToolSchema = z.object({ key: z.string().min(1).max(400), name: z.string().max(500) })
-export type SpindleTool = Readonly<z.output<typeof ToolSchema>>
+export const SpindleToolSchema = z.object({
+  key: z.string().min(1).max(400),
+  name: z.string().max(500),
+})
+export type SpindleTool = Readonly<z.output<typeof SpindleToolSchema>>
 
 /** The machine a record belongs to: its library machine (else its values) and the cable. */
 export const SpindleMachineSchema = z.object({
@@ -28,7 +31,7 @@ export const SpindleRecordSchema = z.object({
   format: z.literal(SPINDLE_RECORD_FORMAT),
   machine: SpindleMachineSchema,
   /** Absent: not known (a tool change began and was not confirmed, or a program names no tool). */
-  tool: ToolSchema.exactOptional(),
+  tool: SpindleToolSchema.exactOptional(),
   /**
    * Hardening DF1232: a quick or calibration cut ran since the last cut of a plan or file: the
    * tool is known, but its Z zero need not be that cut's (`keepTool` is refused).
@@ -53,7 +56,7 @@ export interface SpindleToolPort {
 
 /** The status' view: `tool` absent = not known; `cutSince` as in the record. */
 export const ToolInSpindleSchema = z.object({
-  tool: ToolSchema.exactOptional(),
+  tool: SpindleToolSchema.exactOptional(),
   cutSince: z.literal(true).exactOptional(),
 })
 export type ToolInSpindle = z.output<typeof ToolInSpindleSchema>
@@ -93,6 +96,12 @@ export function spindleToolKey(
 ): string {
   const set = [...new Set(stickouts.map((v) => Math.round(v * 1000) / 1000))].sort((a, b) => a - b)
   return `${copyKey(snapshot)}@${set.join(',')}`
+}
+
+/** The stickout in a `spindleToolKey` (mm); undefined: none, or runs with different ones. */
+export function toolStickout(key: string): number | undefined {
+  const set = key.slice(key.lastIndexOf('@') + 1)
+  return key.includes('@') && /^\d+(\.\d+)?$/.test(set) ? Number(set) : undefined
 }
 
 /** Whether the spindle holds this tool copy, whatever its stickout. */

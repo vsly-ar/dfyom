@@ -2292,6 +2292,11 @@ export const runMessages = {
     /** DF228 RL4: a placed axis off by more than 0.5 mm, as a chip; `drift` is its (i). */
     driftShort: (axis: 'x' | 'y', by: string, unit: string) =>
       `${axis.toUpperCase()} off by ${by} ${unit}`,
+    /** DF1630: the zero is where the stock was before another zero moved the placement. */
+    asBefore: (axis: 'x' | 'y') => `${axis.toUpperCase()} as before the move`,
+    /** DF1630: the zero is far from where the stock was planned or last cut. */
+    jumpShort: (axis: 'x' | 'y', by: string, unit: string) =>
+      `${axis.toUpperCase()} moved ${by} ${unit}`,
     /** A placed axis off by more than 0.5 mm: what it may mean (the pre-flight still decides). */
     driftHint: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
       `The stock sits ${by} ${unit} further ${axis === 'x' ? (more ? 'right' : 'left') : more ? 'back' : 'to the front'} than planned: ${tiled ? 'tile marks' : 'cuts'} near the ${axis.toUpperCase()} reach may be out of reach.`,
@@ -2315,6 +2320,8 @@ export const runMessages = {
       /** DF639: Start run?'s Placement row's (i). */
       preflight:
         "The setup's planned placement and the stock corner at this work zero disagree. The plan checks the reach and the travel at the placement: use the current zero to check them where the stock is.",
+      /** DF1630: Start run?'s Placement row after a zero far from the last known place. */
+      jump: 'This zero puts the stock this far from where it was planned or last cut. Fine when you moved the stock. Else check the zero: the clamps are drawn with the stock, so neither the simulation nor the jog guard sees one that stayed where it was.',
       /** DF620: the chip after X/Y zero moved the placement. */
       moved: (axes: string) =>
         `Setting ${axes} zero moved the setup's stock placement in the plan to this corner (the stock itself stays where it is); the toolpaths and plan checks were updated, so a cut past the travel shows here before Start.`,
@@ -2545,6 +2552,9 @@ export const runMessages = {
     notStarted: 'Run did not start',
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
+    /** DF1632: nothing of a simulated run is written to disk. */
+    stoppedHintSimulated:
+      'The machine kept its position: resume from where it stopped, or start again. A simulated run is not saved: it is gone once DFYOM closes. A run on a real machine is offered again.',
     /** DF1232: how a cut without a plan or a file ended; a stopped run may still wait beside it. */
     smallCut: {
       name: { quickCut: 'Quick cut', calibration: 'Calibration cut' },
@@ -2620,6 +2630,8 @@ export const runMessages = {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,
       done: 'Done',
+      /** DF1629: finished by the last run, and changed in the plan since. */
+      changed: 'Changed',
       /** After a run that did not finish, without its record: the operation it ended in. */
       unfinished: 'Not finished',
       /** RO3: stopped at a share of its time (the 90 % rule: completed (stopped) above it). */
@@ -2631,6 +2643,7 @@ export const runMessages = {
       pending: 'Pending',
       running: 'Running',
       done: 'Done',
+      changed: 'Changed since it was cut',
       unfinished: 'Not finished',
       stopped: 'Stopped',
       completedStopped: 'Completed (stopped)',
@@ -2759,6 +2772,10 @@ export const runMessages = {
     uncutGate: 'Say that it is cut, or start at the operation',
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,
+    /** DF1629: operations the last run finished that the plan cuts otherwise now. */
+    edited: (names: string) => `Changed since it was cut: ${names}`,
+    editedGate: 'Say it is cut, or start at the change',
+    startAt: (name: string) => `Start at ${name}`,
     allCutHint:
       'DFYOM does not know that the earlier operations are finished. Tick this when you know they are cut in the clamped piece: the run then starts here as planned. If they are not cut, the tool goes into material too deep or at rapid speed. For this start only.',
     info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',
@@ -2866,6 +2883,12 @@ export const runMessages = {
     /** DF1572: Z0 is on another surface than the first tool needs, which cuts at once. */
     zeroOther: 'Z0 is on another surface than the first tool needs',
     zeroUnknown: 'Surface of Z0 not known',
+    /** DF1628: the zero was set with another tool than the first one, which cuts at once. */
+    zeroTool: 'Z0 set with another tool',
+    zeroSetWith: 'Z0 set with',
+    zeroFirstTool: 'First tool',
+    zeroToolHint:
+      'Another tool may reach lower or less far, and every cut would be off by the difference. If you changed the tool by hand and touched off with it, Z0 is right.',
     zeroOn: 'Z0 is on',
     zeroNotKnown: 'Not known',
     zeroNeeds: 'First tool needs',
@@ -3210,6 +3233,9 @@ export const runMessages = {
     /** DF1570: that zero is on another surface than this tool needs, or on one not known. */
     zeroOther: (on: string | undefined, needed: string) =>
       `${on === undefined ? 'Surface of Z0 not known' : `Z0 is on ${on}`} · this tool needs ${needed}`,
+    /** DF1628: at a run's first tool: the zero was set with another tool. */
+    zeroTool: (set: string, needed: string) => `Z0 set with ${set} · this tool is ${needed}`,
+    withStickout: (name: string, stickout: string) => `${name}, stickout ${stickout}`,
     zAnyway: 'Use this Z anyway',
     /** DF1217: the zero set for this tool against the last tool's and the two stickouts. */
     zeroOff: {
@@ -4035,7 +4061,7 @@ export const runMessages = {
     goTo: {
       title: (what: string) => `${what}?`,
       description: (xy: string, z: string) =>
-        `The bit moves up to Z ${z} first, above the stock, then across to ${xy} (work coordinates).`,
+        `To ${xy}, above the stock at Z ${z} (work coordinates).`,
       up: (z: string) => `Up to Z ${z}`,
       across: (xy: string) => `Across to ${xy}`,
       down: (z: string) => `Down to Z ${z}`,

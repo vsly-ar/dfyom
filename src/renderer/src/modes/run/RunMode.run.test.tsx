@@ -3,11 +3,13 @@
 // the fake bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of
 // the RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
+import { closedStatus } from '../../../../core/run/service'
+import { spindleToolKey } from '../../../../core/run/spindle-tool'
 import { laterToolFindings } from '../../../../core/post/later-tools'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RecordEntry } from '../../../../core/run/operation-record'
-import type { ZeroOther } from '../../../../core/run/host/protocol'
+import type { ZeroOther, ZeroTool } from '../../../../core/run/host/protocol'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import { runStoreOf } from './run-store'
@@ -16,7 +18,15 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import { expectNoAxeViolations } from '../../test/render'
 import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/quick-cuts'
 import type { CallReply } from '../../../../shared/preload-api'
-import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
+import {
+  connectAndHome,
+  infoText,
+  machineGroup,
+  ok,
+  renderRun,
+  tabTo,
+  TWO_PASSES,
+} from './run-mode.fixture'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
 
 /**
@@ -563,6 +573,46 @@ describe('Run mode', () => {
   })
 
   // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
+  it('a run’s first tool: a Z zero set with another tool names both (DF1628)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = { n: 1, name: 'Drill 6', stickout: 31 }
+    const at = (zeroTool: ZeroTool, more = {}) =>
+      t.machine.push(
+        t.machine.job('toolChange', { toolChange, zUnset: 'start', zeroTool, ...more }),
+      )
+    at({ name: 'Flat 6', stickout: 30 })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 1' })
+    expect(within(dialog).queryByRole('button', { name: 'Z is already right' })).toBeNull()
+    const anyway = within(dialog).getByRole('button', { name: 'Use this Z anyway' })
+    expect(anyway).toHaveAccessibleDescription('Z0 set with Flat 6 · this tool is Drill 6')
+    expect(anyway).not.toHaveAttribute('aria-keyshortcuts')
+    await t.user.click(anyway)
+    const sent = { jobId: 'run-1', toolChange: 1, line: 1, zIsRight: true }
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue')).toEqual([{ ...sent, zAnyway: { tool: 'Flat 6' } }]),
+    )
+    // the same tool at another stickout; and on a lower surface too
+    at(
+      { name: 'Drill 6', stickout: 30 },
+      { zeroOther: { level: -3, surface: 'a floor', needed: 0, neededSurface: 'the stock top' } },
+    )
+    await waitFor(() =>
+      expect(anyway).toHaveAccessibleDescription(
+        'Z0 is on a floor · this tool needs the stock top Z0 set with Drill 6, stickout 30.000 mm · this tool is Drill 6, stickout 31.000 mm',
+      ),
+    )
+    await t.user.click(anyway)
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue').at(-1)).toEqual({
+        ...sent,
+        zAnyway: { level: -3, needed: 0, tool: 'Drill 6' },
+      }),
+    )
+    await expectNoAxeViolations()
+  })
+
+  // docs/modes/run.md#the-z-zero-after-a-tool-change-uxr4
   it('tool change: "Z is already right" goes on with the zero there is; a zero far off is noted (UXR4, DF1217)', async () => {
     const t = await renderRun()
     await connectAndHome(t)
@@ -963,6 +1013,26 @@ describe('Run mode', () => {
     // a program that does not say it: no figure
     at({})
     await waitFor(() => expect(dialog.querySelector('[data-tool-stickout]')).toBeNull())
+  })
+
+  it.each([
+    ['virtual', /A simulated run is not saved/],
+    ['serial', /start again\.$/],
+  ] as const)('DF1632: a stopped run on %s says whether it is saved', async (target, says) => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    if (target === 'serial') t.machine.push({ connection: { state: 'open', target, timeScale: 1 } })
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: { code: 'op.aborted', message: 'x', issues: [], frames: [] },
+    }
+    const { job: _job, ...idle } = t.machine.status
+    t.machine.status = idle
+    t.machine.push({ state: 'Idle' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    expect(await screen.findByText('Run stopped')).toBeVisible()
+    expect(infoText(screen.getByTestId('end-info'))).toMatch(says)
   })
 
   it('a failed run opens a blocking dialog with what happened and what to do next', async () => {
@@ -1655,6 +1725,33 @@ describe('Run mode', () => {
       setupId: top!.id,
       toolChangeFirst: true,
     })
+  })
+
+  // DF1631: docs/modes/run-workholding.md#trust-what-the-guard-knows
+  it('after a lost connection the current tool is the one last confirmed, no line without one', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const line = () => document.querySelector('[data-current-tool]')
+    const first = line()!.textContent
+    const other = t
+      .plan()
+      .snapshots.find((s) => s.kind === 'tool' && !first.includes(String(s.values['name'])))!
+    const name = String(other.values['name'])
+    const { connection } = t.machine.status
+    t.machine.push({ connection: closedStatus().connection })
+    await waitFor(() => expect(line()).toBeNull())
+    t.machine.push({
+      connection,
+      toolInSpindle: { tool: { key: spindleToolKey(other, [23]), name } },
+    })
+    await waitFor(() => expect(line()).toHaveTextContent(`Current tool ${name} · stickout 23 mm`))
+    // the jog steps take its diameter (the guard's tool)
+    expect(
+      within(t.nav()).getByRole('radio', {
+        name: name === 'Flat 4' ? '1/2 D, 2 mm' : '1/2 D, 3 mm',
+      }),
+    ).toBeInTheDocument()
   })
 
   // DF712: docs/modes/run.md#the-tool-in-the-spindle-hardening-df712

@@ -84,12 +84,16 @@ import {
 } from '../spindle-tool'
 import {
   followZeroLevel,
+  followZeroTool,
+  keptFor,
   knownZeros,
   startZero,
   zeroRightFor,
   type KeptZeroLevel,
+  type ZeroSetWith,
   type ZeroLevelPort,
 } from '../zero-level'
+import { firstToolOf, namedTool, otherZeroTool } from '../zero-tool'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
@@ -111,6 +115,7 @@ import {
   liveRecord,
   recordKey,
   startRecord,
+  sameWork,
   type OperationRecord,
   type RecordFrame,
   type RecordEnd,
@@ -304,6 +309,8 @@ interface Job {
   waiting?: { readonly level: number | undefined; readonly before?: SpindleTool | undefined }
   /** A tool change has waited in this job. */
   waited?: true
+  /** DF1633: it went on after its first wait. */
+  went?: true
   /** The user keeps the tool at the wait being continued: how much higher it then runs (mm). */
   keeps?: number | undefined
   /** The stretch running is this much higher than the lifted program: the tool was kept (mm). */
@@ -601,8 +608,12 @@ export class MachineClient implements MachineService {
   private setterSeen = false
   /** DF1558: the surface of each machine's Z zero; the virtual ones in memory only. */
   private readonly zeroLevels: { [K in TargetKind]: readonly KeptZeroLevel[] }
+  /** DF1628: the tool each machine's Z zero was set with; in memory only. */
+  private readonly zeroTools: { [K in TargetKind]?: ZeroSetWith } = {}
   /** DF1558: the host has the kept level (or there is none): its status is followed from now on. */
   private zeroLevelSent = false
+  /** DF1628: a status of this connection was followed. */
+  private zeroToolSeen = false
   /** DF1571: the newest record of its Z zero in any copy of the app, when it was connected. */
   private zeroSeen: string | undefined
   private timeScale: TimeScale = 1
@@ -690,6 +701,7 @@ export class MachineClient implements MachineService {
     // `ackedAtReport` is the estimate's input, not part of the status (DF84)
     const job = hostJob === undefined ? undefined : statusJob(hostJob)
     const executing = this.job?.executing?.line
+    const zeroSetWith = this.zeroSetWith()
     return {
       ...rest,
       connection: {
@@ -717,6 +729,7 @@ export class MachineClient implements MachineService {
       ...last,
       ...(this.step === undefined ? {} : { alignment: structuredClone(this.step) }),
       ...this.inSpindle(),
+      ...(zeroSetWith === undefined ? {} : { zeroSetWith }),
       ...this.keptOffer(conn.machineKey, h),
       ...(this.restoreOffer === undefined
         ? {}
@@ -777,14 +790,18 @@ export class MachineClient implements MachineService {
     const first = program.toolChanges?.[0]
     if (first?.pauses === true) return
     if (first !== undefined) {
-      if (now !== undefined && holdsTool(now, first.key)) return
       const known = now === undefined && first.key !== undefined
+      // DF1628: it cuts with the zero as it is: from now on this tool's
+      this.setZeroTool(first.key === undefined ? undefined : { key: first.key, name: first.name })
+      if (now !== undefined && holdsTool(now, first.key)) return
       this.setSpindle(known ? { key: first.key, name: first.name } : undefined)
       return
     }
     if (this.conn?.target !== 'serial' || now?.tool === undefined) return
-    if (program.toolKey === undefined || now.tool.key !== program.toolKey)
+    if (program.toolKey === undefined || now.tool.key !== program.toolKey) {
       this.setSpindle(undefined)
+      this.setZeroTool(undefined)
+    }
   }
 
   /**
@@ -840,6 +857,7 @@ export class MachineClient implements MachineService {
     delete job.waiting
     delete job.keeps
     if (waiting === undefined) return
+    if (phase === 'streaming') job.went = true
     if (phase !== 'streaming') {
       // the wait ended another way: what the zero then refers to is not known
       job.zeroLevel = undefined
@@ -848,10 +866,15 @@ export class MachineClient implements MachineService {
     if (keeps !== undefined) {
       job.raised = keeps
       this.setSpindle(waiting.before)
+      // DF1628: a zero set at this wait was set with the tool that stays
+      if (asked?.tool !== undefined && this.zeroSetWith()?.key === asked.tool.key)
+        this.setZeroTool(waiting.before)
       return
     }
     delete job.raised
     job.zeroLevel = waiting.level
+    // DF1628: set at the wait, or said to be right for this tool
+    this.setZeroTool(asked?.tool)
     if (asked?.tool !== undefined) this.setSpindle(asked.tool)
   }
 
@@ -895,10 +918,86 @@ export class MachineClient implements MachineService {
     const o = this.zeroLevelSent ? this.zeroOwner() : undefined
     if (o === undefined) return
     const was = this.zeroLevels[o.target]
+    this.followZeroSetWith(h, o, was)
     const next = followZeroLevel(was, o.machine, h, this.now(), this.zeroSeen)
     if (next === was) return
     this.zeroLevels[o.target] = next
     if (o.target === 'serial') this.opts.zeroLevel?.save(next)
+  }
+
+  /**
+   * DF1628: follows the tool of the Z zero. Set at a tool change's wait it is the tool asked for;
+   * else the one known to be in. The first status after a restart: the tool on record, while G54 Z
+   * is the one on record (`levels`, before this status goes there).
+   */
+  private followZeroSetWith(
+    h: HostStatus,
+    o: { target: TargetKind; machine: SpindleMachine },
+    levels: readonly KeptZeroLevel[],
+  ): void {
+    const z = h.workZero[2]
+    const inSpindle = this.inSpindle().toolInSpindle?.tool
+    const { job } = this
+    let was = this.zeroTools[o.target]
+    if (was === undefined) {
+      const kept = keptFor(levels, o.machine)
+      if (kept !== undefined)
+        was = { machine: o.machine, workZeroZ: kept.workZeroZ, tool: inSpindle }
+    }
+    // the first of a connection: a zero that moved meanwhile was set by something else
+    const now = !this.zeroToolSeen
+      ? undefined
+      : job?.waiting !== undefined
+        ? job.asked?.tool
+        : inSpindle
+    this.zeroToolSeen = true
+    this.zeroTools[o.target] = followZeroTool(was, o.machine, z, now)
+  }
+
+  /** DF1628: the live Z zero counts as set with `tool` (undefined: not known). */
+  private setZeroTool(tool: SpindleTool | undefined): void {
+    const o = this.zeroOwner()
+    const z = this.hostStatus?.workZero[2]
+    if (o !== undefined && z !== undefined)
+      this.zeroTools[o.target] = { machine: o.machine, workZeroZ: z, tool }
+  }
+
+  /** DF1628: the tool the live Z zero was set with, when known. */
+  private zeroSetWith(): SpindleTool | undefined {
+    const o = this.zeroOwner()
+    const known = o === undefined ? undefined : this.zeroTools[o.target]
+    const z = this.hostStatus?.workZero[2]
+    if (o === undefined || known === undefined || z === undefined) return undefined
+    return followZeroTool(known, o.machine, z, undefined).tool
+  }
+
+  /**
+   * DF1633: the tool the live Z zero was set with, when the zero is certainly of the stock the run
+   * cuts: no run has cut with it yet, or this one goes on with the piece the last one cut.
+   */
+  private zeroOfStock(
+    about: JobAbout | FileJobAbout | undefined,
+    newPiece: boolean,
+    last: OperationRecord | undefined,
+  ): SpindleTool | undefined {
+    const o = this.zeroOwner()
+    const uncut = o !== undefined && this.zeroTools[o.target]?.uncut === true
+    const goesOn =
+      !newPiece &&
+      about !== undefined &&
+      frameOf(about).kind !== 'full' &&
+      sameWork(last?.key, about)
+    return uncut || goesOn ? this.zeroSetWith() : undefined
+  }
+
+  /** DF1633: a run has cut with the live Z zero: the next stock may be another one. */
+  private zeroCutWith(job: Job): void {
+    const o = this.zeroOwner()
+    const known = o === undefined ? undefined : this.zeroTools[o.target]
+    if (o === undefined || known?.uncut !== true || airPassOf(job.about) !== undefined) return
+    if (job.tools[0]?.pauses === true && job.went !== true) return
+    const { uncut: _uncut, ...rest } = known
+    this.zeroTools[o.target] = rest
   }
 
   /**
@@ -908,6 +1007,8 @@ export class MachineClient implements MachineService {
   private async sendZeroLevel(newZero: boolean): Promise<void> {
     const o = this.zeroOwner()
     if (o === undefined) return
+    // DF1628: nobody set it with a tool
+    if (newZero) this.zeroTools[o.target] = { machine: o.machine, workZeroZ: NaN }
     const port = o.target === 'serial' ? this.opts.zeroLevel : undefined
     // read again at every connection: another copy of the app may have set Z zero meanwhile
     const sources = (await port?.recall()) ?? [{ machines: this.zeroLevels[o.target] }]
@@ -1657,6 +1758,7 @@ export class MachineClient implements MachineService {
     }
     this.setterSeen = false
     this.zeroLevelSent = false
+    this.zeroToolSeen = false
     this.restoreOffer = undefined
     this.heads.drop()
     if (!auto) this.lost = undefined
@@ -2156,6 +2258,7 @@ export class MachineClient implements MachineService {
       listener,
       startedAt: new Date(this.now()).toISOString(),
       end: (r) => {
+        this.zeroCutWith(job)
         if (untraced) {
           // no record of its own: the last cut's program and records are still the last
           this.lastProgram = before.lastProgram
@@ -2265,6 +2368,9 @@ export class MachineClient implements MachineService {
       )
     // DF712: recorded before anything moves (back if the host refuses the start)
     const beforeSpindle = this.spindles[this.conn.target]
+    const beforeZero = this.zeroTools[this.conn.target]
+    const zeroTool = otherZeroTool(this.zeroSetWith(), firstToolOf(program))
+    const zeroFrom = untraced ? undefined : this.zeroOfStock(about, newPiece, beforeRecord)
     this.spindleAtStart(program)
     if (small || !untraced) this.markCutSince(small)
     const r = await this.request({
@@ -2286,11 +2392,15 @@ export class MachineClient implements MachineService {
       ...(laser === undefined ? {} : { laser }),
       ...(expect.laserSafety === true ? { laserSafety: true } : {}),
       ...(expect.laserTest === undefined ? {} : { laserTest: expect.laserTest }),
+      ...(zeroTool === undefined ? {} : { zeroTool }),
+      ...(zeroFrom === undefined ? {} : { zeroFrom: namedTool(zeroFrom) }),
     })
     this.release(jobId)
     if (r.isErr()) {
       if (this.job === job) this.job = undefined
       const t = serial ? 'serial' : 'virtual'
+      if (beforeZero === undefined) delete this.zeroTools[t]
+      else this.zeroTools[t] = beforeZero
       if (this.spindles[t] !== beforeSpindle) {
         this.spindles[t] = beforeSpindle
         if (serial && beforeSpindle !== undefined) this.opts.spindleTool?.save(beforeSpindle)

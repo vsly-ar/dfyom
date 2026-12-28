@@ -54,6 +54,7 @@ import {
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
 import { useRunPlan } from './run-plan'
 import { resumePoints, withoutIdle } from './plan-info'
+import { useChangedOperations } from './use-changed-operations'
 import { usePointToolpaths } from './use-point-toolpaths'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
@@ -62,7 +63,14 @@ import styles from './Run.module.css'
 const m = runMessages.operations
 
 type RowStatus =
-  'pending' | 'running' | 'done' | 'unfinished' | 'stopped' | 'completedStopped' | 'skipped'
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'changed'
+  | 'unfinished'
+  | 'stopped'
+  | 'completedStopped'
+  | 'skipped'
 
 type Tool = { readonly n: number; readonly name: string }
 
@@ -183,6 +191,7 @@ export function RunOperations({
     ops !== undefined &&
     (own?.operations.length ?? ops.length) >= 2 &&
     programFits(program, job, lastRun, own, planId, setupId)
+  const changed = useChangedOperations(doc, planId, job === undefined ? own : undefined)
   // a plan row chosen before a run stops being chosen once its list is not shown
   const store = useRunStore()
   const previewFocus = useRun((s) => s.focusedOperation?.jobId === PREVIEW_JOB)
@@ -200,6 +209,7 @@ export function RunOperations({
         job={live}
         ended={ended?.jobId === program.jobId ? ended : undefined}
         lastLine={last?.jobId === program.jobId ? last.line : undefined}
+        changed={changed}
       />
     )
   }
@@ -294,6 +304,8 @@ export interface RunOperationsViewProps {
   ended: RunEnd | undefined
   /** The last executing line seen of this job (after it: where it ended). */
   lastLine: number | undefined
+  /** DF1629: finished operations the plan cuts otherwise now: not done. */
+  changed?: ReadonlySet<string> | undefined
 }
 
 /**
@@ -400,6 +412,7 @@ export function RunOperationsView({
   job,
   ended,
   lastLine,
+  changed,
 }: RunOperationsViewProps): React.JSX.Element {
   const store = useRunStore()
   const focus = useRun((s) => s.focusedOperation)
@@ -413,9 +426,13 @@ export function RunOperationsView({
   const hintId = useId()
   const executing = job?.executing ?? (job === undefined ? lastLine : undefined)
   const finished = job === undefined && ended?.kind === 'done'
-  const rows = splitPasses(rowsOf(ops, record, job, executing, finished)).map((r) =>
-    job?.airPass === undefined ? r : { ...r, air: true },
-  )
+  const rows = splitPasses(rowsOf(ops, record, job, executing, finished)).map((r): Row => {
+    if (job?.airPass !== undefined) return { ...r, air: true }
+    const id = r.entry?.id
+    return r.status === 'done' && id !== undefined && changed?.has(id) === true
+      ? { ...r, status: 'changed' }
+      : r
+  })
   const now = job?.operation
   const current = now === undefined ? -1 : rows.findIndex((r) => r.op?.index === now.index)
   const focusedIndex = focus?.jobId === program.jobId ? focus.index : undefined
@@ -843,6 +860,8 @@ function statusText(row: Row): string {
       return m.status.running(row.progress)
     case 'done':
       return row.air === true ? m.passed : m.status.done
+    case 'changed':
+      return m.status.changed
     case 'unfinished':
       return m.status.unfinished
     case 'stopped':
@@ -856,6 +875,7 @@ function statusText(row: Row): string {
 
 const STATUS_ICON = {
   done: 'check',
+  changed: 'warning',
   running: 'play',
   unfinished: 'pause',
   pending: 'not-started',
