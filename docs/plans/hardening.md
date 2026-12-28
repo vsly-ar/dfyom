@@ -217,8 +217,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1597](backlog/plan.md#df1597) · S3 · Plan · alpha 6 · The default speed in plywood is far below the range of a router
 
-- [DF1598](backlog/plan.md#df1598) · S4 · Plan · later · A touch-off spot dragged onto a clamp is only refused afterwards
-
 - [DF1602](backlog/plan.md#df1602) · S4 · Plan · later · The Adjust popover covers the fields below it
 
 - [DF1603](backlog/plan.md#df1603) · S2 · Plan · alpha 6 · Automatic witness marks also match a board turned the wrong way
@@ -385,8 +383,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1566](backlog/run.md#df1566) · S3 · Run · later · Zero and probing on a round bar
 
-- [DF1569](backlog/run.md#df1569) · S3 · Run · alpha 5 · A very slow window sometimes shows the position seconds late
-
 - [DF1574](backlog/run.md#df1574) · S4 · Run · later · A long serial port path runs past its column in Pre-flight
 
 - [DF1575](backlog/run.md#df1575) · S3 · Run · later · The laser test's tip height ignores the surface Z0 is on
@@ -489,8 +485,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
-- [DF1600](backlog/app.md#df1600) · S3 · App · alpha 6 · The help of the minimum spindle speed does not say when it matters
-
 - [DF1607](backlog/app.md#df1607) · S3 · App · alpha 6 · Small obstacles in work on two sides
 
 - [DF1616](backlog/app.md#df1616) · S4 · App · alpha 6 · Small obstacles around imported models
@@ -519,7 +513,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1523](backlog/tests.md#df1523) · S3 · Tests · later · The commit hook does not name the heavy tests it skips
 
-- [DF1599](backlog/tests.md#df1599) · S4 · Tests · later · The commit hook does not check types
+- [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

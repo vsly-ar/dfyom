@@ -32,9 +32,9 @@ DF1484: the ownership rule has unit tests for another plan and a restart; a reco
 
 The pre-commit hook leaves out tests tagged `heavy` without naming those that cover the changed files, so a29da7666 went in with 4 failing tests in `recreate-body.test.ts` (fixed in 600da47c3). Name them in the hook's output, with the command that runs them.
 
-### DF1599
+### DF1617
 
-A commit of 2026-12-28 left the worker schema incomplete until the next one. Measure what a type check of the changed projects costs.
+run-slow-frames (DF690) can fail when other work runs. Time a fixed piece of work first and scale the slowdown, or skip the judgement on a busy computer. Its 5 s limit can probably drop to about 3 s after a look at the numbers of CI.
 
 ### 1.3
 

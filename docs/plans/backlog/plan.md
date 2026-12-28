@@ -192,10 +192,6 @@ A 6 mm two-flute end mill on a 24000 rpm spindle gets 7874 or 11811 rpm (rule DF
 
 **Decided 2026-12-28: no change yet.** The maker charts disagree (0.079 against 0.127 mm per tooth), stalling is a weak argument on a VFD spindle, and more speed costs tool life. A test cut decides: 6 mm two-flute, plywood, 2000 mm/min, at 7900, 12000 and 16000 rpm. If the faster cut is as clean, take the floor of half the top speed from the report.
 
-### DF1598
-
-The drag in the viewport is not held off the workholding; the plan then shows the error.
-
 ### DF1602
 
 It could open beside the field where there is room (seen in the first trial run, DF1596).

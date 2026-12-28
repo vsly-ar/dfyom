@@ -92,10 +92,6 @@ Direction: send a hold as short queued jogs instead of one long one.
 
 Left from DF1532 (2026-12-27): the top of a bar is a line, not a face: touch plate, probing and work zero need their own way. Until then no program for a bar is exported.
 
-### DF1569
-
-Measured 2026-12-27 with `e2e/run-slow-frames.e2e.ts` (DF690: a window slowed 6 times, 300 ms frames): 11 to 13 frames in 10 s in most runs, but 4 or 5 in 2 of 11, on `main` and on the alpha branch; then the position lags by up to 8.7 s and the test fails. In the measured failure the window still answered a round trip in 436 ms; Feed hold and Stop were not reached. Find what the long frames do, and whether a real slow computer has them. Again 2026-12-27 in a full run (1,002 ms against the limit of 1,000), then 3 of 3 passed alone.
-
 ### DF1574
 
 Row "Target".
