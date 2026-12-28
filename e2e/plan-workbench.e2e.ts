@@ -195,15 +195,29 @@ const dockOf = (page: Page): Locator => page.getByRole('complementary', { name: 
 /** Every button in `region` ends inside the region's right edge (nothing clipped by the pane). */
 async function expectFits(region: Locator): Promise<void> {
   // runs in the renderer; this tsconfig has no DOM lib, hence the structural type
-  type Box = { getBoundingClientRect(): { right: number; width: number }; textContent: string }
-  const edge = await region.evaluate((el) => (el as unknown as Box).getBoundingClientRect().right)
-  const rights = await region
-    .getByRole('button')
-    .evaluateAll((els) =>
-      (els as unknown as Box[])
+  type Box = {
+    getBoundingClientRect(): { right: number; width: number }
+    textContent: string
+    getAttribute(name: string): string | null
+    querySelectorAll(selector: string): Iterable<Box>
+  }
+  // the pane and its buttons in one read: between two the pane can still settle by a pixel
+  const { edge, rights } = await region.evaluate((el) => {
+    const root = el as unknown as Box
+    return {
+      edge: root.getBoundingClientRect().right,
+      rights: [...root.querySelectorAll('button, [role="button"]')]
         .filter((e) => e.getBoundingClientRect().width > 0)
-        .map((e) => [e.textContent, e.getBoundingClientRect().right] as const),
-    )
+        .map(
+          (e) =>
+            [
+              e.getAttribute('aria-label') ?? e.textContent,
+              e.getBoundingClientRect().right,
+            ] as const,
+        ),
+    }
+  })
+  expect(rights.length).toBeGreaterThan(0)
   for (const [label, right] of rights)
     expect(right, `"${label}" ends inside the params pane`).toBeLessThanOrEqual(edge + 0.5)
 }

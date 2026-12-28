@@ -198,7 +198,7 @@ It could open beside the field where there is room (seen in the first trial run,
 
 ### DF1609
 
-The app does not propose larger stock or another place of the part, does not mention that screws 3 mm from a corner can split hardwood, and advises "a second setup" in the second setup. Found 2026-12-28 in the trial run of a two-sided part.
+The app does not propose larger stock or another place of the part, and does not mention that screws 3 mm from a corner can split hardwood. Found 2026-12-28 in the trial run of a two-sided part.
 
 ### DF1625
 

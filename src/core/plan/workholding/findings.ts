@@ -309,7 +309,7 @@ export function moveFindings(
     }
     const fix =
       c.kind === 'cut'
-        ? 'move the item, or cut this in a second setup'
+        ? 'move the item, or cut this in another setup'
         : c.kind === 'link'
           ? 'let the clearance height follow the workholding'
           : `raise the retract height above Z${mm(maxTop(h, c.itemId) + h.margin)} or move the item`
@@ -716,7 +716,7 @@ export function edgeHeldFindings(
       out.push({
         code: 'plan.workholding.edgeHeld',
         severity: 'warning',
-        message: `${mm(held.length)} mm of ${face}'s edge stays sharp under ${itemName(h, held.itemId)}: move the clamp in a second setup`,
+        message: `${mm(held.length)} mm of ${face}'s edge stays sharp under ${itemName(h, held.itemId)}: move the clamp in another setup`,
         planOperationId: input.planOperationId,
         rule: 'edgeHeld',
         params: {
