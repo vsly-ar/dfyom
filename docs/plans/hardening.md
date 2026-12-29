@@ -399,6 +399,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
 
+- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6 · The start windows don't show that they are checking: it looks like the run can't start
+
+- [DF1663](backlog/run.md#df1663) · S1 · Run · alpha 6 · The controller's answer to a jog gets lost, cause unknown
+
+- [DF1662](backlog/run.md#df1662) · S2 · Run · alpha 6 · A character lost on the serial line could change a number in a jog
+
+- [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

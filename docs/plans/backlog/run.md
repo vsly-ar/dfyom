@@ -138,6 +138,26 @@ User wish, 2026-12-28 (TG #1453): a button in the [Go to](../../modes/run-goto.m
 
 Recommendation: reuse the snapping of the Coordinates tool in Run (`useRunCoordinates.ts`). The dialog steps aside while picking; a click fills in X and Y and brings it back, Escape brings it back unchanged. Picking only fills the fields: the machine moves on the dialog's own button and with its checks, never on the click in the view. Write it into run-goto.md first; check which zero the fields count from.
 
+### DF1662
+
+GRBL lines have no checksum. If the link drops characters, a jog can run with another number (`Z-0.1` read as `Z-01`): the position shown is true, the move is wrong. Found by reading with DF1660, never seen. Decide after DF1663 shows whether characters are lost at all; a first step is to compare where a jog ends with where it was sent, and to say so when they differ.
+
+### DF1663
+
+Four jogs on the real machine were never answered (one on 2026-12-25, three on 2026-12-28); since DF1660 that no longer closes the connection, but the cause is not known. Goal: the connection holds on a busy computer.
+
+Known: the port is a ch341 behind a USB hub; reports kept coming, so the app read on time; the kernel log says nothing; no fault found in our accounting. A loaded computer is a suspicion only: test jobs ran nearly all the time the machine was connected. DF1660's log tells whether the machine moved (`motion`), and counts damaged reports. Next: read those logs, then load a computer with a spare controller or a serial loopback, never the user's machine at work.
+
+### DF1665
+
+User, 2026-12-28 (TG #1473), at a real start: the window gave no sign that it was busy checking, so it looked as if the run could not be started. Wish: an activity indicator, and polish of the window in all its states.
+
+Recommendation: one place beside Start that always says why it is not ready: busy (spinner, what is being checked, progress when known), a question to answer (leads to it, as DF1656 does), a refusal (with its way out), ready. No other state looks like a disabled button alone. Same for "Start run?", the setup change and the tool change. Begin with screenshots of every state, a slow check included; measure how long the check takes on a large plan and whether part of it can run before the window opens (see DF1516).
+
+### DF1667
+
+While the floating Jog panel is open, `G` and `Ctrl/Cmd+G` do nothing, because the panel counts as a dialog. Found with DF1661. Decide whether the panel should count for these keys.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note
