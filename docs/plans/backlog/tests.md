@@ -49,3 +49,11 @@ Health runs (10× check, 5× e2e under load); docs → `implemented`; plan close
 health done 2026-11-27 (main 0.4.180, 78acde6f): `npm run check` 10/10 (5342 tests, load 17–22, under the ≥ 25 target), hidden e2e 5/5 (93 passed, 6 skipped, 12.5 min each); docs → `implemented` and plan close wait for X1 and the intake
 
 all · interim 2026-11-23 (main 0.3.63): `npm run check` 5/5 (3461 tests, load 12–21), hidden e2e 3/3 (35 tests); the full criterion (10× at load ≥ 25, 5× e2e) runs at close · health run 2026-11-23 (main 0.3.95): check 9/10 (3524 tests, load 21–61; the one failure: `store.test.ts` removed its temp dir while a settings write was still landing, ENOTEMPTY, fixed by awaiting `flush()` and a retrying cleanup), hidden e2e 5/5 (38 tests); repeated at close after the DF50–DF58 merges · interim 2026-11-24 (main 0.4.4): check 3/3 (3745 tests), hidden e2e 2/2 (43 tests), no flakes
+
+### DF1657
+
+`design/split/joints.test.ts`, "Detach", takes about 11 s of its 15 s limit, so it fails when the computer is busy and stops commits. Make the test smaller or faster; raise the limit only if neither works.
+
+### DF1666
+
+On a desktop with systemd, Electron moves each window it starts into a scope of its own (`app-electron-*.scope`), so the windows of the e2e tests escape the limits set on the job that started them (memory, CPU weight, freezing). Seen 2026-12-28. Find a way to keep them in the job's scope, or let the test fixture move them back.

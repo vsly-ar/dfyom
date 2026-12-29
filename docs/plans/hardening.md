@@ -521,6 +521,10 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1617](backlog/tests.md#df1617) · S4 · Tests · later · The slow window test depends on the load of the computer
 
+- [DF1657](backlog/tests.md#df1657) · S4 · Tests · alpha 6 · A joints test comes close to its time limit
+
+- [DF1666](backlog/tests.md#df1666) · S4 · Tests · alpha 6 · The test windows run outside the memory and CPU limits of the test jobs
+
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 
 - [X3](backlog/tests.md#x3) · S? · Tests · open, after X1 · Health runs: docs to `implemented` and the closing of the hardening plan
