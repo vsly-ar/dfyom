@@ -4,14 +4,17 @@
 // follow when the pointer leaves (touch: when the finger is lifted).
 // Doc: docs/modes/run-layout.md#an-alarm-moves-nothing-under-the-pointer-df1674
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { connectionLost, isConnected } from './machine-state'
+import { connectionLost, isConnected, needsHoming } from './machine-state'
 import type { RunPanels } from './run-view'
 import type { SettledStatus } from './settled-status'
 
 /** Which alert there is ('' none); a different one is news. */
 export function alertKey(s: SettledStatus): string {
   const parts = [
-    isConnected(s) && (/^(Alarm|Door)/.test(s.state) || s.alarm !== undefined) ? 'machine' : '',
+    // GRBL's lock at switch-on has no panel: homing is the next step
+    isConnected(s) && !needsHoming(s) && (/^(Alarm|Door)/.test(s.state) || s.alarm !== undefined)
+      ? 'machine'
+      : '',
     connectionLost(s) ? 'lost' : '',
     s.connection.reconnect === undefined ? '' : 'reconnect',
   ]

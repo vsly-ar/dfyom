@@ -154,10 +154,19 @@ describe('Run: the active run (DF1674 RS4)', () => {
     homing.scrollIntoView = () => void (panel.scrollTop = 40)
     to(t, 'Idle', undefined, { homed: false })
     expect(panel.scrollTop).toBe(40)
+    // the sections changed their height: no scroll of the user's
+    panel.scrollTop = 35
     to(t, 'Idle', undefined, { homed: true })
+    expect(panel.scrollTop).toBe(0)
+    // GRBL's lock at switch-on is no alert: with the pointer still at Connect too
+    fireEvent.pointerEnter(panel)
+    to(t, 'Alarm', undefined, { homed: false })
+    expect(panel.scrollTop).toBe(40)
+    to(t, 'Idle', undefined, { homed: true, alarm: undefined })
     expect(panel.scrollTop).toBe(0)
     // the user's own scroll stays
     to(t, 'Idle', undefined, { homed: false })
+    fireEvent.wheel(panel)
     panel.scrollTop = 90
     to(t, 'Idle', undefined, { homed: true })
     expect(panel.scrollTop).toBe(90)

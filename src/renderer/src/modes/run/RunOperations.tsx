@@ -844,9 +844,10 @@ function OperationList({
     if (wait <= 0) return show()
     const t = setTimeout(show, wait)
     return () => clearTimeout(t)
-    // the rows' keys are stable; a new target or the viewport coming back moves it
+    // the rows' keys are stable; a new target, another height or the viewport coming
+    // back moves it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, targetStatus, viewport, reduced])
+  }, [target, targetStatus, viewport, reduced, room?.height])
   const chosenTool = chosen?.tool?.n
   useEffect(() => {
     store.getState().setPassTool({ chosen: chosenTool })

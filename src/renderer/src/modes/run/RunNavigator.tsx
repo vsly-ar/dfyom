@@ -336,7 +336,7 @@ function usePinnedJog(): (panel: HTMLDivElement | null) => void {
 }
 
 /** Homing has unfolded and the alerts' room has followed by then. */
-const HOMING_SETTLES_MS = 300
+const HOMING_SETTLES_MS = [300, 1000]
 
 export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const pinJog = usePinnedJog()
@@ -480,23 +480,47 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // alpha UXR7: homing is the next step once connected (or after a lost position): in view, and
   // back where it was after it. Not in an alarm: its panel and Reset are above the scroller, and the
   // list of passes stays in view (DF1674)
+  /** Where the sidebar goes back to when the pointer leaves it. */
+  const scrolledFrom = useRef<number | undefined>(undefined)
   useEffect(() => {
     const panel = panelRef.current
     if (!homingInView || panel === null) return
-    const from = panel.scrollTop
-    let at = from
+    const from = scrolledFrom.current ?? panel.scrollTop
+    scrolledFrom.current = undefined
+    // the user's own scrolling, not the browser's when the sections change their height
+    let own = false
+    const moved = (e: Event) => {
+      if (e.type !== 'pointerdown' || e.target === panel) own = true
+    }
+    const kinds = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const
+    kinds.forEach((k) => panel.addEventListener(k, moved, { passive: true }))
     const show = () => {
-      if (panel.scrollTop !== at) return
-      panel.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
-      at = panel.scrollTop
+      if (!own) panel.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
     }
     show()
-    // and once it is open and an alarm's panel has its room
-    const t = setTimeout(show, HOMING_SETTLES_MS)
+    // and once it is open, and the list and an alert have their height
+    const timers = HOMING_SETTLES_MS.map((ms) => setTimeout(show, ms))
     return () => {
-      clearTimeout(t)
-      // unless the user scrolled since
-      if (at !== from && panel.scrollTop === at) panel.scrollTop = from
+      timers.forEach(clearTimeout)
+      kinds.forEach((k) => panel.removeEventListener(k, moved))
+      if (own) return
+      const back = () => {
+        scrolledFrom.current = undefined
+        panel.scrollTop = from
+      }
+      // not under the pointer that pressed Home
+      if (!panel.matches(':hover')) return back()
+      scrolledFrom.current = from
+      const stay = () => (scrolledFrom.current = undefined)
+      panel.addEventListener('wheel', stay, { once: true, passive: true })
+      panel.addEventListener(
+        'pointerleave',
+        () => {
+          panel.removeEventListener('wheel', stay)
+          if (scrolledFrom.current !== undefined) back()
+        },
+        { once: true },
+      )
     }
   }, [homingInView])
   // DF1674: a run shows the passes from the top, wherever the sidebar was left (at the jog pad)
