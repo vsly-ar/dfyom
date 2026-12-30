@@ -42,6 +42,8 @@ Found with DF718: after a start at a line, an air pass never offers Keep this to
 
 User (TG #1129): run only one operation or pass: a mode beside Air pass when a run starts, with a list of the current setup's operations. Design: [proposal-run-one-operation.md](../proposal-run-one-operation.md) (draft, RNQ1–RNQ3 open)
 
+User again, 2026-12-29 (TG #1477): in a tool or setup change and when stopped, a right click on a pass in the list offers "Run this alone".
+
 ### DF1444
 
 Found in alpha 1c (SF6, 2026-12-26): it shows both "The line starts in the material at Z -1.500", the level at the line, and "Not known to be cut … Z −2.000", the level the tool goes on to. Recommended: one notice. The older one and the lead-in steps also write a hyphen for the minus sign.
@@ -146,7 +148,7 @@ GRBL lines have no checksum. If the link drops characters, a jog can run with an
 
 Four jogs on the real machine were never answered (one on 2026-12-25, three on 2026-12-28); since DF1660 that no longer closes the connection, but the cause is not known. Goal: the connection holds on a busy computer.
 
-Known: the port is a ch341 behind a USB hub; reports kept coming, so the app read on time; the kernel log says nothing; no fault found in our accounting. A loaded computer is a suspicion only: test jobs ran nearly all the time the machine was connected. DF1660's log tells whether the machine moved (`motion`), and counts damaged reports. Next: read those logs, then load a computer with a spare controller or a serial loopback, never the user's machine at work.
+Known: the port is a ch341 behind a USB hub; reports kept coming, so the app read on time; the kernel log says nothing; no fault found in our accounting. A loaded computer is a suspicion only: test jobs ran nearly all the time the machine was connected. DF1660's log tells whether the machine moved (`motion`), and counts damaged reports. On 2026-12-29 the user's build without DF1660 stayed connected through a day of runs and repeated jogs while our test jobs were paused: the user finds the disconnects gone, which speaks for the load as cause. Next: read those logs, then load a computer with a spare controller or a serial loopback, never the user's machine at work.
 
 ### DF1665
 
@@ -157,6 +159,43 @@ Recommendation: one place beside Start that always says why it is not ready: bus
 ### DF1667
 
 While the floating Jog panel is open, `G` and `Ctrl/Cmd+G` do nothing, because the panel counts as a dialog. Found with DF1661. Decide whether the panel should count for these keys.
+
+### DF1668
+
+User's machine, 2026-12-29 20:47: eight minutes into a real run the suspend key of a Bluetooth keyboard (reconnected 6 s before, perhaps a phantom key) sent the computer to sleep; it did not come back and the job was lost. The app only blocks idle sleep (`keepAwake` in `src/main/machine/electron.ts`), which an explicit key or menu passes.
+
+Goal: on Linux hold a logind block lock on sleep and on the suspend and hibernate keys from the start of a real run to its end; say so when the lock can't be had. Look at what macOS and Windows allow.
+
+### DF1669
+
+User, 2026-12-29 (TG #1476): chips triggered the Y limit switch in the last pass; after clearing it the run could not be resumed because the alignment had to be completed first. DF1656 gave only the setup-change window a "Skip alignment". Goal: every window that starts, resumes or continues a run offers the skip; after an interrupted run a check of the alignment is suggested, never required.
+
+### DF1673
+
+User, 2026-12-29 (TG #1476): a quick cut "Anchor mark": a shallow mark (0.2 mm by default) at exact coordinates, typically the work zero, without a move in X or Y, with the current or a chosen tool. In Calibration, to check X and Y zero later (after homing again): cut (opens quick cuts with it chosen), go to it, and adjust the work zero from here after jogging onto the mark. The project keeps the mark's coordinates.
+
+### DF1674
+
+User, 2026-12-29 (TG #1476, #1477):
+
+- **Active run** = gCode is running: not paused, stopped, changing tool or setup, probing or homing. Jog and Homing collapse and can't be opened, and come back by themselves; of the bottom tabs only gCode stays; hidden: Quick slots, =0 and go to 0 in Position, the workholding and stock corner text under it (also "planned anywhere", "comparison only"); the Setup dropdown is inactive.
+- **Connection** collapses once connected, with a green check chip "OK"; it can be opened to disconnect. Reset (immediate) moves into it.
+- **Left sidebar:** Overrides, collapsed outside the active run but can be opened; Current tool, from above the plan progress; Tools, right below a taller list of passes. Hovering or selecting a pass highlights its tool.
+- **Progress:** the pass progress (PASS 3 of 24) goes below the plan's, probably as one.
+- The =0 buttons in Position are yellow.
+- **Tool change window:** the tool's name in the larger font, stickout and diameter in the smaller.
+
+One design with DF1665 and DF1675. Stop, feed hold and Reset stay in reach in every state.
+
+### DF1675
+
+User, 2026-12-29 (TG #1476, #1477): a button below Current tool confirms that Z0 is right for this tool. It is cleared when the current tool changes, when homing starts or is lost, and by hand. It replaces some Z0 questions at start, resume and continue; when it stands and the tool is the one needed, the app offers to skip the tool change by confirming both. In a tool or setup change and when stopped, a right click on a tool sets it as current.
+
+A wrong Z0 cuts too deep: the design names every event that clears it, a new Z zero and another reference surface included ([z-reference.md](../../modes/z-reference.md)).
+
+### DF1676
+
+User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine and work coordinates.
 
 ### X1
 

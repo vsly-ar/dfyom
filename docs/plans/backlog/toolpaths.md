@@ -248,6 +248,22 @@ At 60° and 70° with a wall 1.2 mm past the top edge about 0.9 mm (normal to th
 
 Doc: [sloped-floor.md](../../modes/sloped-floor.md)
 
+### DF1670
+
+User, 2026-12-29 (TG #1476), S05M frame v2: with the strip pocket's top edge added to Chamfer 1 the toolpath made a "vortex" at the corner X114.551 Y182.230 that went into the pocket's floor at an odd angle. The plan checks said nothing. Two faults: the path, and the check that missed it.
+
+### DF1671
+
+User, 2026-12-29 (TG #1476), S05M frame v2, cut on the real machine: the chamfer of the wire slot and the strip pocket (rough) touched only a few spots, though the model showed it whole. The length shown was already far too short (about 1000 mm expected). The lightening pockets' chamfer left a short gap in each outline; only the round 5 mm hole was right. Goal: the whole edge is cut, a closed edge closes, and a part of a chamfer that is not cut is a finding.
+
+### DF1677
+
+User, 2026-12-29 (TG #1477): Z rises and returns at a slope at a tab instead of straight up and down; an option of Tabs, on by default. To settle: the slope from the tool's own ramp limit, the least full height that holds the part, tabs too short for it, and existing projects.
+
+### DF1678
+
+User, 2026-12-29 (TG #1477): with straight tabs in metal, the thin strip left beside a tab can be caught when the tool breaks through; it overloaded the spindle once. Wish: at about half of the tab's height cut short pockets beside each tab all the way through. For metals, when sloped tabs (DF1677) are off.
+
 ### KI1
 
 Feeds F10 has no published chart; power check over-estimates cone cuts (v0.4 C1)

@@ -208,6 +208,10 @@ The app does not propose larger stock or another place of the part, and does not
 
 When several operations share the card, it has no "Split in Design" and "Tile the setup"; the card of the stock beside it does (follow-up of DF1638).
 
+### DF1672
+
+User, 2026-12-29 (TG #1476): still very slow, and the app often freezes until the system offers to close it. Wish: heavy work in the background, an activity indicator, and if needed some actions blocked meanwhile. Goes on from [DF1219](app.md#df1219) ([proposal](../proposal-plan-worker.md)). First measure the user's S05M project: what blocks the main process and the window, and for how long.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

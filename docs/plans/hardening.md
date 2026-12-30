@@ -223,6 +223,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1646](backlog/plan.md#df1646) · S4 · Plan · later · A grouped "Past the travel" card has no ways out
 
+- [DF1672](backlog/plan.md#df1672) · S2 · Plan · alpha 6, being built · Applying plan changes and rebuilding toolpaths freezes the app
+
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
 - [U7](backlog/plan.md#u7) · S? · Plan · later, only if the user minds · A second Flat 6 run on the lid costs a manual tool change
@@ -327,6 +329,14 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1496](backlog/toolpaths.md#df1496) · S3 · Toolpaths · later · A tapered ball stays its full shank radius off a wall that rises only a little over the slope
 
+- [DF1670](backlog/toolpaths.md#df1670) · S1 · Toolpaths · alpha 6, being built · A chamfer on several top edges cut into a pocket floor, with no finding
+
+- [DF1671](backlog/toolpaths.md#df1671) · S1 · Toolpaths · alpha 6, being built · A chamfer shown in the 3D model was mostly not cut
+
+- [DF1677](backlog/toolpaths.md#df1677) · S3 · Toolpaths · alpha 6, design first · Sloped tabs, on by default
+
+- [DF1678](backlog/toolpaths.md#df1678) · S2 · Toolpaths · alpha 6, design first · Metal: open the profile right through beside each tab before the break-through
+
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
 - [KI2](backlog/toolpaths.md#ki2) · S? · Toolpaths · later · `dwell` strategy for plunged chamfers
@@ -355,7 +365,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF801](backlog/run.md#df801) · S3 · Run · any · After a start at a line, an air pass never offers Keep this tool
 
-- [DF992](backlog/run.md#df992) · S? · Run · stage 3, design drafted · Run only one operation or pass
+- [DF992](backlog/run.md#df992) · S? · Run · alpha 6, design drafted · Run only one operation or pass
 
 - [DF1444](backlog/run.md#df1444) · S3 · Run · later · Start at a line inside a cut shows two warnings about the same plunge
 
@@ -399,13 +409,25 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
 
-- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6 · The start windows don't show that they are checking: it looks like the run can't start
+- [DF1662](backlog/run.md#df1662) · S2 · Run · alpha 6 · A character lost on the serial line could change a number in a jog
 
 - [DF1663](backlog/run.md#df1663) · S1 · Run · alpha 6 · The controller's answer to a jog gets lost, cause unknown
 
-- [DF1662](backlog/run.md#df1662) · S2 · Run · alpha 6 · A character lost on the serial line could change a number in a jog
+- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6 · The start windows don't show that they are checking: it looks like the run can't start
 
 - [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
+
+- [DF1668](backlog/run.md#df1668) · S1 · Run · alpha 6, being built · A sleep key puts the computer to sleep during a run
+
+- [DF1669](backlog/run.md#df1669) · S2 · Run · alpha 6, being built · Resuming after an alarm is held up by the alignment
+
+- [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design first · Anchor mark: a shallow mark to find X and Y zero again
+
+- [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, design first · Active run state, and the panels of Run in a better order
+
+- [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, design first · Set the current tool and confirm its Z0, to skip a needless tool change
+
+- [DF1676](backlog/run.md#df1676) · S3 · Run · alpha 6, design first · Quick slots: switch between machine and work coordinates
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
