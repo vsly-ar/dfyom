@@ -105,7 +105,7 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect((await within(preflight).findAllByText('Cut past the X reach'))[0]).toBeVisible()
-    expect(within(preflight).queryByText(/do not fit this operation/)).toBeNull()
+    expect(within(preflight).queryByText(/A check of the plan failed/)).toBeNull()
     expect(within(preflight).queryByText(/soft-limit check failed/)).toBeNull()
     const outline = preflight.querySelector('[data-outline-row]') as HTMLElement
     expect(outline).toHaveTextContent(/^Unknown/)

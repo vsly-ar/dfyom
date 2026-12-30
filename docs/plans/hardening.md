@@ -487,7 +487,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
-- [DF1647](backlog/app.md#df1647) · S3 · App · alpha 6 · A failed check may still name the wrong reason outside the export
+- [DF1655](backlog/app.md#df1655) · S4 · App · alpha 6 · Some refusals still show hints meant for agents
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

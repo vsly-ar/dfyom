@@ -17,9 +17,9 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import { checkReferences, surfaceOfReference } from '../../../../core/design/surfaces'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
+import { errorSentence } from '../../messages/refusal'
 import { itemName, pendingApply, quantityOf, surfaceLabel, type DesignPart } from './model'
 import { edgeBreakReadout } from './edge-break-view'
 
@@ -386,7 +386,7 @@ export function moveRefusal(part: Pick<DesignPart, 'dto'>, error: AppErrorData):
     const featureId = String(issue.params?.['featureId'] ?? '')
     return t.insideFeature(itemName(part.dto, featureId))
   }
-  return t.refused(ERROR_CODES[error.code]?.userMessage ?? error.message)
+  return t.refused(errorSentence(error))
 }
 
 /** The feature an operation belongs to, if any. */

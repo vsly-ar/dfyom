@@ -432,10 +432,15 @@ export function toolFindings(
         if (floorRadius > 0) {
           const re = tool.effectiveCornerRadius.toNumber()
           if (tool.type !== 'bullNoseEndMill' || !withinTolerance(re, op.floorRadius, op, part))
-            add('tool', 'floorRadius', 'a floor fillet needs a bull nose with RE = floorRadius', {
-              floorRadius,
-              cornerRadius: re,
-            })
+            add(
+              'tool',
+              'floorRadius',
+              'a floor fillet needs a bull nose end mill of the same corner radius',
+              {
+                floorRadius,
+                cornerRadius: re,
+              },
+            )
         } else if (tool.type !== 'flatEndMill')
           add('tool', 'floorRadius', 'a sharp floor needs a flat end mill', { floorRadius })
         break

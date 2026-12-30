@@ -85,8 +85,7 @@ function ReplaceExports(): React.JSX.Element | null {
 
 /**
  * Why an export was refused, where the code's own sentence does not say it: a pass missing in a
- * tile (DF1374), and a plan check (DF1638: the check's own words, not "the tool or the cutting
- * values"), with the ways out of a program longer than the travel.
+ * tile (DF1374), and a program longer than the travel (DF1638), with the ways out.
  */
 function refusalText(error: AppErrorData, units: UnitSystem): string | undefined {
   const issue = error.issues[0]
@@ -95,7 +94,7 @@ function refusalText(error: AppErrorData, units: UnitSystem): string | undefined
   const axis = issue?.params?.['axis']
   return issue?.rule === 'travel' && (axis === 'x' || axis === 'y')
     ? pastTravel(issue, units)
-    : sentence(error.message)
+    : undefined
 }
 
 function ExportOutcome(): React.JSX.Element | null {

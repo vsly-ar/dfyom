@@ -208,7 +208,7 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   await expect(preflight.locator('[data-outline-row]')).toContainText('Unknown', {
     timeout: 30_000,
   })
-  await expect(preflight.getByText(/do not fit this operation/)).toHaveCount(0)
+  await expect(preflight.getByText(/A check of the plan failed/)).toHaveCount(0)
   await shot(page, 'df639-preflight')
   await preflight.getByRole('button', { name: 'Use the current zero' }).click()
   await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })

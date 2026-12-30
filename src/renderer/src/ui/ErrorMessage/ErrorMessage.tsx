@@ -1,6 +1,6 @@
 // ErrorMessage: an AppError shown inline in the panel that started the action. Hardening DF228
 // RL10 (labels, not sentences): a short title (the call site's, else the code's `title`) with the
-// friendly sentence (the catalogue's message, else the code's userMessage) behind the title's (i)
+// friendly sentence (the catalogue's message, else `errorSentence`) behind the title's (i)
 // and, for screen readers, as visually hidden text in the alert; inside a dialog (or with
 // `sentence="visible"`) the sentence shows in full, dialogs keep sentences. Code, developer
 // message, issues and frames only in a "Details" expander with "Copy details" (for bug reports).
@@ -12,6 +12,7 @@ import { useState } from 'react'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { infoMessages } from '../../messages/info'
+import { errorSentence } from '../../messages/refusal'
 import { Button } from '../Button/Button'
 import { useInDialog } from '../Dialog/in-dialog'
 import { Info } from '../info/Info'
@@ -24,7 +25,7 @@ export interface ErrorMessageProps {
    * `title`. Inside a dialog it leads the sentence when given.
    */
   title?: string | undefined
-  /** Catalogue sentence for this error (messages/); default: the code's `userMessage`. */
+  /** Catalogue sentence for this error (messages/); default: `errorSentence`. */
   message?: string | undefined
   /**
    * `visible`: the sentence in full under the title (a dialog's error); `info`: behind the
@@ -78,7 +79,7 @@ export function ErrorMessage({
   const inDialog = useInDialog()
   const tone = toneOf(error)
   const icon = ICONS[tone]
-  const text = message ?? ERROR_CODES[error.code]?.userMessage ?? error.message
+  const text = message ?? errorSentence(error)
   const visible = (sentence ?? (inDialog ? 'visible' : 'info')) === 'visible'
   const head = title ?? errorTitle(error)
   const canRetry = (retryable ?? ERROR_CODES[error.code]?.retryable ?? false) && onRetry

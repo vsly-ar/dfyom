@@ -86,7 +86,7 @@ export function shapeHasCutSize(s: Shape, shapes: Part['shapes']): boolean {
 /** A size as a quantity without tolerance (its exact value the cut size). */
 function sized(q: Quantity, exact: Rational): AppResult<Quantity> {
   if (exact.num <= 0n)
-    return fail('plan.check', 'the cut size is not above zero', {
+    return fail('plan.check', 'the size adjustment leaves no size to cut', {
       issues: [
         {
           path: ['strategy', 'sizeAdjustment'],

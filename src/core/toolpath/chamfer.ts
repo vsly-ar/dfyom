@@ -104,10 +104,16 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
         edgeDiameter: op.edgeDiameter,
       })
     if (st.entry === 'plunge' && tool.diameter + TOOL_FIT_TOLERANCE < op.diameter)
-      issues.rule('check', 'strategy.entry', 'plungeSize', 'a plunge needs DC ≥ the chamfer Ø', {
-        diameter: tool.diameter,
-        chamfer: op.diameter,
-      })
+      issues.rule(
+        'check',
+        'strategy.entry',
+        'plungeSize',
+        'a plunge needs a tool at least as wide as the chamfer',
+        {
+          diameter: tool.diameter,
+          chamfer: op.diameter,
+        },
+      )
     // DF142: wider than the cutting edge it is cut in levels, which need the hole's core gone
     if (
       st.entry === 'contour' &&
@@ -115,10 +121,16 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
       coneSlant(tip, tool.diameter, tool.angle) + TOOL_FIT_TOLERANCE <
         coneSlant(op.edgeDiameter, op.diameter, op.angle)
     )
-      issues.rule('check', 'operation.edgeCore', 'bore', "levels need the edge's core removed", {
-        cuttingEdge: coneSlant(tip, tool.diameter, tool.angle),
-        slant: coneSlant(op.edgeDiameter, op.diameter, op.angle),
-      })
+      issues.rule(
+        'check',
+        'operation.edgeCore',
+        'bore',
+        "a chamfer cut in levels needs the hole's core removed first",
+        {
+          cuttingEdge: coneSlant(tip, tool.diameter, tool.angle),
+          slant: coneSlant(op.edgeDiameter, op.diameter, op.angle),
+        },
+      )
     // DF678: in a through hole the tip stays in the board
     const plungeDepth = chamferDepth({ ...op, edgeDiameter: tip })
     if (st.entry === 'plunge' && !tipWithin(op, plungeDepth))
