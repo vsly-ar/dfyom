@@ -86,7 +86,7 @@
   --vp-tool: #1c2121;
   /* alignment aids (witness marks, registration holes): alignment.md, ui.md */
   --aid: #237a75;
-  /* set zero here (DF1519), apart from "go to zero": an orange, for these buttons only */
+  /* set zero here (DF1519), apart from "go to zero": yellow (the user), a label and an edge, never a fill */
   --set-zero: oklch(54.8% 0.158 var(--set-zero-hue));
   --set-zero-subtle: oklch(94.3% 0.035 var(--set-zero-hue));
   --set-zero-off: oklch(70.5% 0.115 var(--set-zero-hue));
@@ -351,7 +351,7 @@
 /* Theme-independent tokens: type, space, radii, sizes, icons, z-order, motion. */
 :root {
   /* the colour of =0 and Set Z zero in both themes, this one line (DF1519): orange 50, yellow 95 */
-  --set-zero-hue: 50;
+  --set-zero-hue: 95;
   /* type: system fonts (decision 8) */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;

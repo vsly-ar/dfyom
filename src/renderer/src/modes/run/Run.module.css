@@ -1033,7 +1033,7 @@
   cursor: not-allowed;
 }
 
-/* DF1519 (user): what sets a zero is orange, so it is not taken for "→0" or Go to beside it */
+/* DF1519 (user): what sets a zero is yellow, so it is not taken for "→0" or Go to beside it */
 button.setZero:not(:disabled) {
   color: var(--set-zero);
   border-color: var(--set-zero);

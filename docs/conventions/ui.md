@@ -114,7 +114,7 @@ Rules:
 
 - Colour never carries meaning alone: every status also has a label or icon (and shape for machine states).
 - Safety colours follow the IEC 60204-1 indicator meanings (red = emergency/alarm, orange/amber = abnormal/attention, blue = action required, grey = neutral/off) with one deliberate exception: running uses the amber accent instead of green ([decision 20](#decisions)).
-- **Set zero** (DF1519, the user's request): the buttons that set a zero of an axis, "=0" in the Position panel and Zero X, Y, Z and Set Z zero here in the change dialogs, have an orange label and edge (`--set-zero`, `--set-zero-subtle` when hovered or pressed, `--set-zero-off` when disabled; the hue is one line for both themes, `--set-zero-hue`), so they are not taken for "→0" or Go to beside them. The one use of orange apart from Hold, whose orange is a fill with dark text; at least 18° of hue from the accent, warning and danger (`tokens.test.ts`). Glyph and name differ too.
+- **Set zero** (DF1519, the user's request): the buttons that set a zero of an axis, "=0" in the Position panel and Zero X, Y, Z and Set Z zero here in the change dialogs, have a yellow label and edge (`--set-zero`, `--set-zero-subtle` when hovered or pressed, `--set-zero-off` when disabled; the hue is one line for both themes, `--set-zero-hue`), so they are not taken for "→0" or Go to beside them. The user's choice (TG #1476), though it is the accent's and nearly the warning's hue: those are fills, icons and chips. At least 18° of hue from danger (`tokens.test.ts`). Glyph and name differ too.
 - The accent appears as a line, an icon part, a thumb or a check, never as a large fill; `--accent-calm*` from the page is for proposal callouts in docs only.
 
 ### Type

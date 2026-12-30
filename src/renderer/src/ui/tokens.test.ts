@@ -341,12 +341,11 @@ describe('tokens.css', () => {
   })
 
   it.each(['light', 'dark'] as const)(
-    'the set zero orange is no accent, warning or danger: a hue apart (%s, DF1519)',
+    'the set zero yellow is no danger: a hue apart (%s, DF1519)',
     (t) => {
       const hue = (name: string) => hsl(themes[t].get(name) ?? '').h
       for (const own of ['--set-zero', '--set-zero-off'])
-        for (const other of ['--accent', '--warning', '--danger'])
-          expect(hueDistance(hue(own), hue(other)), `${own} ${other}`).toBeGreaterThanOrEqual(18)
+        expect(hueDistance(hue(own), hue('--danger')), own).toBeGreaterThanOrEqual(18)
     },
   )
 
