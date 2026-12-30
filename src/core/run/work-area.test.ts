@@ -12,6 +12,7 @@ import {
   seekRapidFeed,
   seekRapidMargin,
   seekTravels,
+  seekFarFeed,
   seekFeeds,
   seekLeashMm,
   seekMarks,
@@ -162,9 +163,10 @@ describe('work area (RV7)', () => {
 
 describe('work area calibration (DF221)', () => {
   it('feeds: the lowest of 1000, half the max rate and $25 (at least 100); slow 60', () => {
-    expect(seekFeeds({ '110': 6000, '25': 500 }, 0)).toEqual({ fast: 500, slow: 60 })
-    expect(seekFeeds({ '110': 1200, '25': 2000 }, 0)).toEqual({ fast: 600, slow: 60 })
-    expect(seekFeeds({ '112': 5000 }, 2)).toEqual({ fast: 1000, slow: 60 })
+    const a = { '120': 200, '121': 200, '122': 200 }
+    expect(seekFeeds({ ...a, '110': 6000, '25': 500 }, 0)).toEqual({ fast: 500, slow: 60 })
+    expect(seekFeeds({ ...a, '110': 1200, '25': 2000 }, 0)).toEqual({ fast: 600, slow: 60 })
+    expect(seekFeeds({ ...a, '112': 5000 }, 2)).toEqual({ fast: 1000, slow: 60 })
     expect(seekFeeds({ '110': 5000, '25': 20 }, 0)).toEqual({ fast: 100, slow: 60 })
     expect(seekFeeds({ '111': 80 }, 1)).toEqual({ fast: 40, slow: 40 })
   })
@@ -188,6 +190,24 @@ describe('work area calibration (DF221)', () => {
     expect(seekLeashMm(settings, 0, rapid)).toBeCloseTo(20, 6)
     for (const feed of [60, 500, 1000, rapid])
       expect(seekBackOffMm(settings, 0, feed, 1)).toBeGreaterThan(seekLeashMm(settings, 0, feed))
+  })
+
+  it('toward a far switch: at most 3 mm past it at the axis’s own $12n, at least 100 mm/min (DF1681)', () => {
+    const s = { '110': 6000, '111': 6000, '120': 200, '121': 10, '25': 1000 }
+    expect(seekFarFeed(s, 0)).toBeCloseTo(1200, 6)
+    expect(seekFarFeed(s, 1)).toBeCloseTo(408.6, 1)
+    for (const i of [0, 1])
+      for (const feed of [seekFarFeed(s, i), seekFeeds(s, i).fast])
+        expect(seekLeashMm(s, i, feed)).toBeLessThanOrEqual(3 + 1e-9)
+    // the axis's own rate is the limit; no $11n: the fast feed
+    expect(seekFarFeed({ ...s, '110': 900 }, 0)).toBe(900)
+    expect(seekFarFeed({ '120': 200, '25': 500 }, 0)).toBe(500)
+    // so slow to stop that 100 mm/min goes further: it stays at that, and the back-off covers it
+    const slow = { ...s, '120': 0.3 }
+    expect(seekFarFeed(slow, 0)).toBe(100)
+    expect(seekLeashMm(slow, 0, 100)).toBeCloseTo(4.8, 1)
+    expect(seekBackOffMm(slow, 0, 100, 1)).toBeGreaterThan(4.8)
+    expect(seekLeashMm({ '120': 0.5 }, 0, 100)).toBeLessThan(3)
   })
 
   it('takes Z first, then X and Y', () => {
@@ -251,9 +271,10 @@ describe('the seek rapids (DF267)', () => {
     expect(f).toBeLessThan(6000)
     // a high acceleration: the max rate caps it
     expect(seekRapidFeed({ '110': 3000, '120': 2000, '25': 500 }, 0, 40)).toBe(3000)
-    // stock GRBL acceleration ($120=10, ≈ 543 mm/min for 10 mm): never below the fast feed
-    expect(seekRapidFeed({ '110': 6000, '120': 10, '25': 1000 }, 0, 10)).toBe(1000)
+    // stock GRBL acceleration, 5 mm to stop; a margin of nothing: never below the fast feed
+    expect(seekRapidFeed({ '110': 6000, '120': 10, '25': 1000 }, 0, 10)).toBeCloseTo(543, 0)
+    expect(seekRapidFeed({ '110': 6000, '120': 10, '25': 300 }, 0, 0)).toBe(300)
     // no $11n: no rapid, the fast feed
-    expect(seekRapidFeed({ '25': 500 }, 0, 40)).toBe(500)
+    expect(seekRapidFeed({ '120': 200, '25': 500 }, 0, 40)).toBe(500)
   })
 })

@@ -202,7 +202,9 @@ test('work area calibration (DF221, DF237, DF266-DF268): ends connected, setting
   await dialog.getByRole('checkbox', { name: 'Z' }).click()
   await dialog.getByRole('button', { name: 'Calibrate…' }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Calibrate the work area?' })
-  await expect(confirm.getByText(/at rapid speed until it nears a stop switch/)).toBeVisible()
+  await expect(
+    confirm.getByText(/out to the far stop switch, slowly onto it, and back at rapid speed/),
+  ).toBeVisible()
   await confirm.getByRole('button', { name: 'Calibrate' }).click()
   await expect(dialog.getByText('This is not possible', { exact: false })).toHaveCount(0)
   const result = dialog.getByRole('list', { name: 'Calibration result' })

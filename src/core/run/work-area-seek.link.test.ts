@@ -9,7 +9,13 @@ import { GrblEmulator } from './grbl/emulator/emulator'
 import { GrblSender, REALTIME } from './grbl/sender'
 import { drive, SlowLink } from './grbl/sender.fixture'
 import { VirtualGrblTransport } from './grbl/virtual-transport'
-import { seekFeeds, seekLeashMm, seekRapidFeed, seekRapidMargin } from './work-area'
+import {
+  SEEK_PAST_MAX_MM,
+  seekFarFeed,
+  seekFeeds,
+  seekLeashMm,
+  type WorkAreaAxis,
+} from './work-area'
 import { runWorkAreaSeek, seekErrorFlags, type SeekOutcome, type SeekPort } from './work-area-seek'
 
 /** `$25` at the fastest the fast seek takes (1000 mm/min); `accel` is `$120`. */
@@ -24,7 +30,7 @@ const settingsOf = (accel: number, mask = 0): Record<string, number> => ({
   '111': 6000,
   '112': 3000,
   '120': accel,
-  '121': 200,
+  '121': accel,
   '122': 200,
   '130': 400,
   '131': 300,
@@ -39,15 +45,26 @@ interface Rig {
   watch: (x: number) => void
   /** Furthest X went past its switches (mm): toward − and toward +. */
   readonly past: { min: number; max: number }
+  /** The same for Y. */
+  readonly pastY: { min: number; max: number }
   run(): Promise<AppResult<SeekOutcome>>
   seconds(): number
 }
 
 /** X between switches at `min` and `max` on a link with `lagMs` a round trip. */
 async function rig(
-  o: { min?: number; max?: number; accel?: number; lagMs?: number; mask?: number } = {},
+  o: {
+    min?: number
+    max?: number
+    /** Y's far switch. */
+    yMin?: number
+    accel?: number
+    lagMs?: number
+    mask?: number
+    axes?: readonly WorkAreaAxis[]
+  } = {},
 ): Promise<Rig> {
-  const { min = -402, max = 0, accel = 200, lagMs = 10, mask = 0 } = o
+  const { min = -402, max = 0, accel = 200, lagMs = 10, mask = 0, yMin = -301, axes = ['x'] } = o
   const settings = settingsOf(accel, mask)
   const emu = expectOk(
     GrblEmulator.create({
@@ -55,7 +72,7 @@ async function rig(
       homing: true,
       trace: false,
       position: [-200, -150, -40],
-      limitSwitches: { x: { min, max }, y: { min: -301, max: 0 }, z: { max: 0 } },
+      limitSwitches: { x: { min, max }, y: { min: yMin, max: 0 }, z: { max: 0 } },
     }),
   )
   const clock = new VirtualClock()
@@ -65,12 +82,14 @@ async function rig(
   expectOk(await drive(clock, sender.command('$H')))
   link.lagMs = lagMs
   const past = { min: 0, max: 0 }
+  const pastY = { min: 0, max: 0 }
   let started = 0
   const r: Rig = {
     link,
     clock,
     emu,
     past,
+    pastY,
     watch: () => {},
     seconds: () => (clock.now() - started) / 1000,
     run: async () => {
@@ -78,8 +97,10 @@ async function rig(
       let done = false
       const tick = () => {
         if (done) return
-        let x = 0
-        link.inner.controllerSide((e) => (x = e.status().mpos[0]))
+        let [x, y] = [0, 0]
+        link.inner.controllerSide((e) => ([x, y] = e.status().mpos))
+        pastY.min = Math.max(pastY.min, yMin - y)
+        pastY.max = Math.max(pastY.max, y)
         past.min = Math.max(past.min, min - x)
         past.max = Math.max(past.max, x - max)
         r.watch(x)
@@ -102,7 +123,7 @@ async function rig(
       const out = await drive(
         clock,
         runWorkAreaSeek(port, {
-          axes: ['x'],
+          axes,
           envelope: { travel: [400, 300, 80], homingMask: mask, pullOff: 1 },
           settings,
         }),
@@ -118,7 +139,7 @@ const leashes = (accel: number) => {
   const s = settingsOf(accel)
   return {
     fast: seekLeashMm(s, 0, seekFeeds(s, 0).fast),
-    rapid: seekLeashMm(s, 0, seekRapidFeed(s, 0, seekRapidMargin(400))),
+    out: seekLeashMm(s, 0, seekFarFeed(s, 0)),
   }
 }
 /** GRBL reports to 0.001 mm. */
@@ -162,10 +183,10 @@ describe('how far past a switch the calibration goes (DF1658)', () => {
   })
 
   // the computer stands still from just before the switch closes, both ends, at the fast feed and
-  // on a rapid (the switch far nearer than $130 says)
+  // on the first seek (the switch far nearer than $130 says)
   const cases = [
     { name: 'far switch, fast feed', min: -402, end: 'min', feed: 'fast' },
-    { name: 'far switch on a rapid', min: -250, end: 'min', feed: 'rapid' },
+    { name: 'far switch on the first seek', min: -250, end: 'min', feed: 'out' },
     { name: 'home switch again', min: -402, end: 'max', feed: 'fast' },
   ] as const
   for (const c of cases)
@@ -212,5 +233,55 @@ describe('how far past a switch the calibration goes (DF1658)', () => {
     expectMeasured(await r.run(), 402)
     expect(lost).toBe(true)
     expect(r.past.min).toBeLessThanOrEqual(leashes(200).fast + ROUNDING)
+  })
+})
+
+describe('a far switch much nearer than $130 says (DF1681)', () => {
+  // both homing directions, 250 mm between the switches where $130 says 400
+  const sides = [
+    { mask: 0, min: -250, max: 0 },
+    { mask: 1, min: -400, max: -150 },
+  ]
+  for (const accel of [200, 10])
+    for (const { mask, min, max } of sides)
+      it.each(['nothing fails', 'a stall', 'a lost report'] as const)(
+        `$120=${accel}, $23=${mask}, %s: at most 3 mm past it`,
+        async (what) => {
+          const r = await rig({ accel, mask, min, max })
+          const near = (x: number) => (mask === 0 ? x <= min + 0.5 : x >= max - 0.5)
+          let happened = 0
+          if (what === 'a stall')
+            r.watch = (x) => {
+              if (happened === 0 && near(x)) r.link.stall(400 * ++happened)
+            }
+          if (what === 'a lost report')
+            r.link.keep = (l) => {
+              const x = /^<Jog.*MPos:([-.\d]+).*Pn:X/.exec(l)?.[1]
+              return x === undefined || !near(Number(x)) || ++happened > 1
+            }
+          expectMeasured(await r.run(), 250)
+          expect(happened > 0).toBe(what !== 'nothing fails')
+          const [far, home] = mask === 0 ? [r.past.min, r.past.max] : [r.past.max, r.past.min]
+          expect(far).toBeGreaterThan(0.5)
+          expect(far).toBeLessThanOrEqual(SEEK_PAST_MAX_MM + ROUNDING)
+          expect(home).toBeLessThan(0.2)
+          expect(r.seconds()).toBeLessThan(accel === 200 ? 30 : 75)
+        },
+      )
+
+  it.each([200, 10])('$12n=%i: Y met while X goes home at its rapid', async (accel) => {
+    const r = await rig({ accel, yMin: -120, axes: ['x', 'y'] })
+    const { axes } = expectOk(await r.run())
+    expect(axes[1]!.travel).toBeCloseTo(120, 0)
+    expect(axes.some((a) => a.lostSteps)).toBe(false)
+    expect(r.past.min).toBeLessThanOrEqual(SEEK_PAST_MAX_MM + ROUNDING)
+    expect(r.pastY.min).toBeLessThanOrEqual(SEEK_PAST_MAX_MM + ROUNDING)
+  })
+
+  it('an axis too slow to stop within 3 mm: 100 mm/min, past it by that leash, measured', async () => {
+    const r = await rig({ accel: 0.3, min: -250 })
+    expectMeasured(await r.run(), 250)
+    expect(r.past.min).toBeLessThanOrEqual(leashes(0.3).out + ROUNDING)
+    expect(leashes(0.3).out).toBeCloseTo(4.8, 1)
   })
 })

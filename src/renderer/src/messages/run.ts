@@ -1410,7 +1410,7 @@ export const runMessages = {
       heading: 'Calibrate between the stop switches',
       /** DF268: the heading's (i), the whole method (no sentences on screen). */
       headingHint:
-        'With a stop switch at both ends of an axis, DFYOM finds the far one and saves it as the far mark. Hard and soft limits are off meanwhile ($20=0, $21=0) and written back after, also after a Stop, an alarm or an error. Each axis: touch the homing switch; a rapid to 10 % of the travel (at least 10 mm) short of where the far switch should be (the smaller of $13n and the library travel), the stopping distance kept within half of that; on at the homing feed to the switch, back off, slowly onto it again (the measure); a rapid back, slowly onto the homing switch (lost steps show here). The next of X and Y rapids toward its own far switch while the current one comes back. A switch nearer than expected is met on the rapid or the seek; one further is searched up to 1.1 × the larger travel + 10 mm. Z moves alone, X and Y only with Z at the top.',
+        'With a stop switch at both ends of an axis, DFYOM finds the far one and saves it as the far mark. Hard and soft limits are off meanwhile ($20=0, $21=0) and written back after, also after a Stop, an alarm or an error. Each axis: touch the homing switch; out to 10 % of the travel (at least 10 mm) short of where the far switch should be (the smaller of $13n and the library travel), no faster than stops within 3 mm; on at the homing feed to the switch, back off, slowly onto it again (the measure); a rapid back, slowly onto the homing switch (lost steps show here). The next of X and Y seeks toward its own far switch while the current one comes back. A switch nearer than expected is met on the way out, passed by at most 3 mm; one further is searched up to 1.1 × the larger travel + 10 mm. Z moves alone, X and Y only with Z at the top.',
       axes: 'Axes to calibrate',
       axis: (axis: string) => axis,
       zLabel: 'Z',
@@ -1429,7 +1429,7 @@ export const runMessages = {
       start: 'Calibrate…',
       confirmTitle: 'Calibrate the work area?',
       confirm: (axes: string, z: boolean) =>
-        `The machine moves ${axes} from end to end, at rapid speed until it nears a stop switch, then slowly onto it, and back. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.${z ? ' Take the tool out first.' : ''}`,
+        `The machine moves ${axes} from end to end: out to the far stop switch, slowly onto it, and back at rapid speed. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.${z ? ' Take the tool out first.' : ''}`,
       confirmLabel: 'Calibrate',
       stop: 'Stop calibration',
       steps: {

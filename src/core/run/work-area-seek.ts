@@ -25,6 +25,7 @@ import {
   SEEK_POLL_MS,
   seekAxisResult,
   seekBackOffMm,
+  seekFarFeed,
   seekFeeds,
   seekLeashMm,
   seekOrder,
@@ -199,7 +200,14 @@ export async function runWorkAreaSeek(
     const length = Math.hypot(...targets.map(([i, t]) => t - from[i]!))
     const deadline = port.now() + (length / feed) * 60_000 * 2 + 10_000
     /** At most this far past a position with the switches open, along the move. */
-    const leash = Math.min(...watch.map((i) => seekLeashMm(spec.settings, i, feed)))
+    // (DF1681: each axis by its own share of the feed, on a move of two)
+    const leash = Math.min(
+      ...targets.flatMap(([i, t]) => {
+        const share = Math.abs(t - from[i]!) / length
+        if (!watch.includes(i) || !(share > 0)) return []
+        return [seekLeashMm(spec.settings, i, feed * share) / share]
+      }),
+    )
     /** How far along the move the jogs sent so far go. */
     let sent = 0
     let moving = false
@@ -339,6 +347,8 @@ export async function runWorkAreaSeek(
       dir,
       fast,
       slow,
+      /** Out toward the far switch (DF1681), and home again. */
+      out: seekFarFeed(spec.settings, i),
       rapid: seekRapidFeed(spec.settings, i, margin),
       margin,
       expected: travels.expected,
@@ -351,11 +361,11 @@ export async function runWorkAreaSeek(
 
   /** The home touch of each axis (step 1), MPos. */
   const homeTouch: Partial<Record<WorkAreaAxis, number>> = {}
-  /** DF267: axes whose rapid toward the far switch is done (they rode along, or met it). */
-  const rapidDone = new Set<WorkAreaAxis>()
+  /** DF267: axes whose first seek toward the far switch is done (they rode along, or met it). */
+  const outDone = new Set<WorkAreaAxis>()
 
-  /** DF267: where axis `a` rapids to toward its far switch: the expected switch less the margin. */
-  const farRapidTarget = (a: WorkAreaAxis, home: number) => {
+  /** DF267: where the first seek of axis `a` ends: the expected switch less the margin. */
+  const farSeekTarget = (a: WorkAreaAxis, home: number) => {
     const p = axisPlan(a)
     return home - p.dir * (p.expected - p.margin)
   }
@@ -402,9 +412,9 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * 2. The far switch (DF267: a rapid to the margin short of where it is expected, fast on to it,
+   * 2. The far switch (DF267, DF1681: the first seek to the margin short of where it is expected, on to it,
    * back off, slow) and 3. back to the home switch (rapid, fast, slow). `next`, an X/Y axis after
-   * an X/Y one, rapids toward its own far switch in the same jog as this axis's rapid home.
+   * an X/Y one, seeks toward its own far switch in the same jog as this axis's rapid home.
    */
   async function measure(
     a: WorkAreaAxis,
@@ -418,17 +428,17 @@ export async function runWorkAreaSeek(
     progress('far', a)
     let metAt: number | undefined
     let metFeed = p.fast
-    if (!rapidDone.has(a)) {
+    if (!outDone.has(a)) {
       const here = await pos(i)
       if (here.isErr()) return Err(here.unwrapErr())
-      const target = farRapidTarget(a, home)
+      const target = farSeekTarget(a, home)
       if (ahead(here.unwrap(), target, -dir)) {
-        const r = await move(i, target, p.rapid)
+        const r = await move(i, target, p.out)
         if (r.isErr()) return Err(r.unwrapErr())
-        // the switch nearer than expected: met at the rapid feed (its stop within half the margin)
+        // the switch nearer than expected: met on the first seek
         if (r.unwrap().hit !== undefined) {
           metAt = r.unwrap().hit
-          metFeed = p.rapid
+          metFeed = p.out
         }
       }
     }
@@ -511,8 +521,8 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * DF267: the rapid of axis plan `p` home to `target`, with `next` rapiding toward its far switch
-   * in the same jog when it may (its home touched, its rapid not done, more than 0.5 mm to go).
+   * DF267: the rapid of axis plan `p` home to `target`, with `next` seeking toward its far switch
+   * in the same jog when it may (its home touched, its first seek not done, more than 0.5 mm to go).
    * Answers the home switch's reading when it closed on the way (lost steps) and the feed.
    */
   async function rideAlong(
@@ -522,12 +532,16 @@ export async function runWorkAreaSeek(
   ): Promise<AppResult<{ hit?: number | undefined; feed: number }>> {
     const n = next === undefined ? undefined : axisPlan(next)
     const nHome = next === undefined ? undefined : homeTouch[next]
-    if (next !== undefined && n !== undefined && nHome !== undefined && !rapidDone.has(next)) {
+    if (next !== undefined && n !== undefined && nHome !== undefined && !outDone.has(next)) {
       const from = await pos(n.i)
       if (from.isErr()) return Err(from.unwrapErr())
-      const nTarget = farRapidTarget(next, nHome)
+      const nTarget = farSeekTarget(next, nHome)
+      const here = await pos(p.i)
+      if (here.isErr()) return Err(here.unwrapErr())
       if (ahead(from.unwrap(), nTarget, -n.dir)) {
-        const feed = Math.min(p.rapid, n.rapid)
+        // DF1681: both at once, each no faster than its own feed (home rapid, out at `out`)
+        const [dp, dn] = [Math.abs(target - here.unwrap()), Math.abs(nTarget - from.unwrap())]
+        const feed = Math.hypot(dp, dn) * Math.min(p.rapid / Math.max(dp, 1e-6), n.out / dn)
         const both = await moveAxes(
           [
             [p.i, target],
@@ -538,12 +552,12 @@ export async function runWorkAreaSeek(
         )
         if (both.isErr()) return Err(both.unwrapErr())
         const b = both.unwrap()
-        if (b.hitAxis === p.i) return Ok({ hit: b.hit, feed })
-        rapidDone.add(next)
-        if (b.hitAxis === undefined) return Ok({ feed })
+        if (b.hitAxis === p.i) return Ok({ hit: b.hit, feed: p.rapid })
+        outDone.add(next)
+        if (b.hitAxis === undefined) return Ok({ feed: p.rapid })
         // the next axis met its far switch early (its estimate too large): off it (its far seek
         // goes on from there), and this axis finishes its rapid alone
-        const off = await releaseFrom(n, n.dir, feed)
+        const off = await releaseFrom(n, n.dir, n.out)
         if (off.isErr()) return Err(off.unwrapErr())
       }
     }

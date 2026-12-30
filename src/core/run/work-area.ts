@@ -286,6 +286,11 @@ export function machineWorkArea(m: {
 export const SEEK_FAST_MAX = 1000
 /** The fast seek's feed is at least this when `$25` is lower (mm/min). */
 export const SEEK_FAST_MIN = 100
+/**
+ * DF1681: an axis goes at most this far past a far switch (mm), stopping and 100 ms of travel
+ * included, wherever the switch is (docs/modes/run.md#how-far-past-a-switch-df1658).
+ */
+export const SEEK_PAST_MAX_MM = 3
 /** The slow approach that measures (mm/min). */
 export const SEEK_SLOW_FEED = 60
 /** The far seek ends this far from the home touch at most: `$13n` × this + `SEEK_BOUND_EXTRA_MM`. */
@@ -313,8 +318,8 @@ export function seekOrder(axes: readonly WorkAreaAxis[]): WorkAreaAxis[] {
 
 /**
  * The seek's feeds on axis `i` (mm/min) from the controller's `$$`: fast = the lowest of
- * `SEEK_FAST_MAX`, half the axis's maximum rate (`$110–$112`) and the homing seek feed (`$25`, at
- * least `SEEK_FAST_MIN`); slow = `SEEK_SLOW_FEED`, never above fast.
+ * `SEEK_FAST_MAX`, half the axis's maximum rate (`$110–$112`), the homing seek feed (`$25`, at
+ * least `SEEK_FAST_MIN`) and what stops within `SEEK_PAST_MAX_MM` (`seekFarLimit`); slow = `SEEK_SLOW_FEED`, never above fast.
  */
 export function seekFeeds(
   settings: Readonly<Record<string, number>>,
@@ -322,7 +327,7 @@ export function seekFeeds(
 ): { readonly fast: number; readonly slow: number } {
   const rate = settings[`11${i}`]
   const homing = settings['25']
-  let fast = SEEK_FAST_MAX
+  let fast = Math.min(SEEK_FAST_MAX, seekFarLimit(settings, i))
   if (rate !== undefined && rate > 0) fast = Math.min(fast, rate / 2)
   if (homing !== undefined && homing > 0) fast = Math.min(fast, Math.max(homing, SEEK_FAST_MIN))
   return { fast, slow: Math.min(SEEK_SLOW_FEED, fast) }
@@ -398,10 +403,35 @@ export function seekTravels(
   return { expected: Math.min(...known), search: Math.max(...known) }
 }
 
+/** The feed (mm/min) at which the leash of axis `i` (`seekLeashMm`) is `mm`. */
+function feedOfLeash(settings: Readonly<Record<string, number>>, i: number, mm: number): number {
+  const a = settings[`12${i}`]
+  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
+  const latency = SEEK_LATENCY_MS / 1000
+  // v²/2a + v·latency = mm  →  v = −a·latency + √((a·latency)² + 2a·mm)
+  return 60 * (-accel * latency + Math.sqrt((accel * latency) ** 2 + 2 * accel * mm))
+}
+
 /**
- * DF267: the rapid feed of axis `i` (mm/min): its maximum rate (`$110–$112`), lowered so that its
- * leash (`seekLeashMm`: v²/2a at `$120–$122`, plus `SEEK_LATENCY_MS`) is at most half of
- * `margin`; never below the fast feed; without `$11n` the fast feed (no rapid).
+ * DF1681: the highest feed (mm/min) toward a far switch, whose place only the settings say: its
+ * leash is `SEEK_PAST_MAX_MM` at the axis's own `$12n`. Never below `SEEK_FAST_MIN`: under
+ * ≈ 0.5 mm/s² the axis goes further than that, by the leash of that feed.
+ */
+export const seekFarLimit = (settings: Readonly<Record<string, number>>, i: number): number =>
+  Math.max(SEEK_FAST_MIN, feedOfLeash(settings, i, SEEK_PAST_MAX_MM))
+
+/** DF1681: the feed of the first seek, out to the margin before the far switch (mm/min). */
+export function seekFarFeed(settings: Readonly<Record<string, number>>, i: number): number {
+  const { fast } = seekFeeds(settings, i)
+  const rate = settings[`11${i}`]
+  if (rate === undefined || !(rate > 0)) return fast
+  return Math.max(fast, Math.min(rate, seekFarLimit(settings, i)))
+}
+
+/**
+ * DF267: the rapid feed of axis `i` on its way home (mm/min), where the switch's place is
+ * measured: its maximum rate (`$110–$112`), lowered so that its leash (`seekLeashMm`) is at most
+ * half of `margin`; never below the fast feed; without `$11n` the fast feed (no rapid).
  */
 export function seekRapidFeed(
   settings: Readonly<Record<string, number>>,
@@ -411,12 +441,7 @@ export function seekRapidFeed(
   const { fast } = seekFeeds(settings, i)
   const rate = settings[`11${i}`]
   if (rate === undefined || !(rate > 0)) return fast
-  const a = settings[`12${i}`]
-  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
-  const latency = SEEK_LATENCY_MS / 1000
-  // v²/2a + v·latency = margin/2  →  v = −a·latency + √((a·latency)² + a·margin)
-  const v = -accel * latency + Math.sqrt((accel * latency) ** 2 + accel * margin)
-  return Math.max(fast, Math.min(rate, v * 60))
+  return Math.max(fast, Math.min(rate, feedOfLeash(settings, i, margin / 2)))
 }
 
 /** One calibrated axis (MPos, mm): where the switches closed. */
