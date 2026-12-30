@@ -87,9 +87,9 @@
   /* alignment aids (witness marks, registration holes): alignment.md, ui.md */
   --aid: #237a75;
   /* set zero here (DF1519), apart from "go to zero": an orange, for these buttons only */
-  --set-zero: #b84a00;
-  --set-zero-subtle: #ffe7d6;
-  --set-zero-off: #d98a5c;
+  --set-zero: oklch(54.8% 0.158 var(--set-zero-hue));
+  --set-zero-subtle: oklch(94.3% 0.035 var(--set-zero-hue));
+  --set-zero-off: oklch(70.5% 0.115 var(--set-zero-hue));
   /* what the laser burns (DF234 LZ4): plan and run scene */
   --laser: #b8176f;
   --vp-axis-x: #d0605f;
@@ -198,9 +198,9 @@
     --vp-lead-link: #78b4d0;
     --vp-tool: #e9edf3;
     --aid: #5fc2b9;
-    --set-zero: #ffb07a;
-    --set-zero-subtle: #42301f;
-    --set-zero-off: #b87a50;
+    --set-zero: oklch(82.2% 0.116 var(--set-zero-hue));
+    --set-zero-subtle: oklch(32.5% 0.038 var(--set-zero-hue));
+    --set-zero-off: oklch(63.5% 0.096 var(--set-zero-hue));
     --laser: #ff7dbd;
     --vp-axis-x: #e07574;
     --vp-axis-y: #62b580;
@@ -307,9 +307,9 @@
   --vp-lead-link: #78b4d0;
   --vp-tool: #e9edf3;
   --aid: #5fc2b9;
-  --set-zero: #ffb07a;
-  --set-zero-subtle: #42301f;
-  --set-zero-off: #b87a50;
+  --set-zero: oklch(82.2% 0.116 var(--set-zero-hue));
+  --set-zero-subtle: oklch(32.5% 0.038 var(--set-zero-hue));
+  --set-zero-off: oklch(63.5% 0.096 var(--set-zero-hue));
   --laser: #ff7dbd;
   --vp-axis-x: #e07574;
   --vp-axis-y: #62b580;
@@ -350,6 +350,8 @@
 
 /* Theme-independent tokens: type, space, radii, sizes, icons, z-order, motion. */
 :root {
+  /* the colour of =0 and Set Z zero in both themes, this one line (DF1519): orange 50, yellow 95 */
+  --set-zero-hue: 50;
   /* type: system fonts (decision 8) */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;

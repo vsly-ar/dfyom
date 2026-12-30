@@ -89,6 +89,8 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
     })
   })
   // practise: the virtual cable is pulled mid-run
+  // folded during a run (DF1674)
+  await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
   // the run was interrupted: RC5's short sheet points to the recovery panel
   const sheet = page.getByRole('dialog', { name: INTERRUPTED })

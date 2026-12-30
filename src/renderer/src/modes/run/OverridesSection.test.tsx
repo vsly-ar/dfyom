@@ -29,13 +29,18 @@ function statusWith(over: Partial<RunStatus> = {}): RunStatus {
 const group = (name: string) => within(screen.getByRole('group', { name }))
 
 describe('OverridesSection (DF85)', () => {
-  it('shows the resulting F and S; a slider steps 1 % with the arrows and sends the target', async () => {
+  it('says the resulting F and S whole, as the slider’s value; a slider steps 1 % with the arrows and sends the target', async () => {
     const onChange = vi.fn<(c: OverrideChange) => Promise<void>>(async () => {})
     const { user } = renderUi(
       <OverridesSection status={statusWith()} onChange={onChange} units="mm" />,
     )
-    expect(group('Feed').getByText('F 3000 mm/min')).toBeInTheDocument()
-    expect(group('Spindle').getByText('S 18000 rpm')).toBeInTheDocument()
+    // not beside the percentage, where the sidebar cut it: Position shows the feed and speed
+    expect(group('Feed').queryByText(/^F /)).toBeNull()
+    expect(group('Spindle').queryByText(/^S /)).toBeNull()
+    expect(group('Spindle').getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      '100 %, S 18000 rpm',
+    )
     const feed = group('Feed').getByRole('slider', { name: 'Feed override' })
     expect(feed).toHaveAttribute('aria-valuenow', '100')
     expect(feed).toHaveAttribute('aria-valuetext', '100 %, F 3000 mm/min')

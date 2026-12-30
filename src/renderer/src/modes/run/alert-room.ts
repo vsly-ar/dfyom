@@ -24,8 +24,10 @@ export const ALERT_CLICK_MS = 1000
 /** What the sections below the alerts follow, as far as an alert changes it. */
 export interface AlertLayout {
   readonly panels: RunPanels
-  /** Not homed, or an alarm: Homing opens and comes into view. */
+  /** Not homed, or an alarm: Homing opens. */
   readonly homingNext: boolean
+  /** Not homed and no alarm: Homing comes into view. */
+  readonly homingInView: boolean
   readonly connectionShown: boolean
   /** Jog sticks to the bottom edge (`jogPinned`). */
   readonly jogPinned: boolean
@@ -117,6 +119,7 @@ export function useAlertRoom(key: string, live: AlertLayout): AlertRoom {
 const same = (a: AlertLayout, b: AlertLayout): boolean =>
   a.panels === b.panels &&
   a.homingNext === b.homingNext &&
+  a.homingInView === b.homingInView &&
   a.connectionShown === b.connectionShown &&
   a.jogPinned === b.jogPinned &&
   a.overrides === b.overrides

@@ -338,11 +338,11 @@ Status: implemented (RS3 of [proposal-run-screen.md](../plans/proposal-run-scree
 
 **The navigator, from the top:** the [Connection row](#connection-row-df1674), then what must be seen at once (alarm, door, lost connection, reconnecting), then the part that scrolls: Passes, Tools with the current tool under it, Overrides, the reason chip, Homing, Jog, and a refusal last (DF34). The alarm and connection panels follow the live status and lie above the scroller, so no fold and no scroll position hides them.
 
-**The inspector** has the position and the run. The pass's card (`RunPassCard`) is right below the run's progress. The list on the left keeps the mark of the running pass.
+**The inspector** has the position and the run. The pass's card (`RunPassCard`) is right below the run's progress. Each fact is there once: the program's section line shows only where no card names it (a file without operations, a quick cut), the card has only the [levels](run-operations.md#levels-on-the-card-df248) there are, and a level doesn't repeat the name the pass begins with. The list on the left keeps the mark of the running pass.
 
 - **Folding.** Tools, Overrides, Homing and Jog each fold alone (`useFold` in [`run-view.ts`](../../src/renderer/src/modes/run/run-view.ts), an [`InspectorGroup`](../conventions/inspector-layout.md#inspector-structure-df110) accordion). The user's choice is remembered in the app settings under `run.toolList`, `run.overrides`, `run.homing` and `run.jog`. Where the run's state folds or opens a section, nothing is written, and the user's own arrangement comes back. Not homed, Homing is open.
-- **Overrides folded** say what isn't at 100 %: "Feed 80 %".
-- **The list's height** (`listRoom`): all rows where there is room, else what is left above the pinned Jog section, at least five rows. A refusal after Jog doesn't count, so it moves nothing. For 10 s after the user scrolled the list, it doesn't follow the run.
+- **Overrides** show the percentage; the resulting F or S is the slider's value text, and Position has the feed and speed the controller reports. Folded they say what isn't at 100 %: "Feed 80 %".
+- **The list's height** (`listRoom`): all rows where there is room, else what the other sections leave. It is the last to shrink: at least half the scrolling part and at least five rows, and what comes after it scrolls. A refusal after Jog doesn't count, so it moves nothing. For 10 s after the user scrolled the list, it doesn't follow the run.
 - **A pass marks its tool** in Tools: under the pointer or the focus while it is there, chosen for as long as it is chosen.
 - **Hotkeys** of a control in a folded section unfold it and press it; one that may not act says why and stays folded. The jog pad's keys change its step and feed without unfolding it.
 
@@ -355,6 +355,8 @@ While gCode streams:
 - **Homing and Jog** are folded and locked, **Overrides** is open. In a hold Homing and Jog stay folded but can be opened (GRBL doesn't jog in a hold); at a tool change Jog is open again, after an alarm Homing.
 - **Position** keeps the numbers, the inputs and the G54 line. =0, →0, Go to and Quick slots are hidden, and so are the workholding and stock corner lines and a clearance chip that warns of nothing. The guard switched off, and an amber or red clearance, always show.
 - **The dock** shows gCode, Simulation in a simulation and Laser in laser mode. The other tabs are `away` ([`ViewportDock`](../../src/renderer/src/shell/ViewportDock.tsx)): not shown, their content still mounted, so a calibration's steps and fields wait for the end of its cut. A closed dock stays closed, and the saved layout isn't touched. A reveal of a tab that is away does nothing.
+- **The pass list gets the height:** a simulation's controls in the Connection section fold (a click on Connection opens them), and the current tool with Confirm Z0 goes; the pass's card names the tool. The controls stay folded in a hold, a tool change and an alarm.
+- **The sidebar shows from its top** when the active layout comes, unless the pointer is in it. Only the list scrolls after the current pass.
 - **The setup select** is off as long as a run goes, while homing and while probing. This follows the live status, as every gate.
 - **Always there, whatever the layout or its delays:** Stop and Feed hold in the toolbar, Reset (immediate) in the Connection row, the alarm, door and lost-connection panels.
 
@@ -369,7 +371,7 @@ A dock pane whose tabs are all away leaves its width to the others; the saved wi
 The alarm, door and lost-connection panels show at once. While the pointer is in the part that scrolls, they lie over its content instead of pushing it down (`useAlertRoom` in [`alert-room.ts`](../../src/renderer/src/modes/run/alert-room.ts)), and the folds, the Connection section and Homing coming into view wait too. All of it follows when the pointer leaves that part; with a held jog button, when it is released. So Home and the jog pad never come to lie under a finger that was pressing something else.
 
 - What waits is only the layout: the controls are on or off by the live status, and a section locked by the run can be opened at once.
-- Jog stays pinned until then too; in an alarm it is not pinned, so Homing with Reset and unlock comes into view.
+- Jog stays pinned until then too; in an alarm it is not pinned. The sidebar doesn't scroll for an alarm: its panel and Reset are above the part that scrolls, and the passes stay in view. Not homed without an alarm, Homing comes into view, and the sidebar goes back where it was once homed, unless the user scrolled.
 - An alarm in a run also opens the Machine alarm window. It covers the sidebar, so what changes under it takes no click; Reset stays where it is, over the window's backdrop.
 - A click on the alert's own buttons ("Unlock and back off") in the first second after it came up over the pointer is dropped. Reset in the Connection row and in the toolbar takes every click.
 
@@ -389,8 +391,9 @@ Status: implemented (RS1 of [proposal-run-screen.md](../plans/proposal-run-scree
 The navigator begins with the **Connection** row. It lies above the part that scrolls, so nothing folds or scrolls it away.
 
 - **Not connected:** the port picker, Connect and Simulate show under it.
-- **Connected to a machine:** they fold away and the row has the green chip "OK". A click on "Connection" opens them, to disconnect. The next connection folds them again; a lost one opens them.
-- **A simulation** stays open: its time scale, Restart and Stop simulation are in use while it runs.
+- **Connected to a machine:** they fold away. A click on "Connection" opens them, to disconnect. The next connection folds them again; a lost one opens them.
+- **The chip** (`connectionChip`) says what is true now: the green "OK" only while the machine is connected and takes commands, else "Alarm 1", "Door open", "Needs homing" (GRBL's lock), "Connecting…" or "Lost". It follows the live status, never the layout's delays.
+- **A simulation** stays open: its time scale, Restart and Stop simulation. In a run it [folds](#the-active-run-df1674).
 - **Never folded:** a settings check that differs, a library machine that differs and the laser's notices.
 - **Reset (immediate)** ([`RunReset`](../../src/renderer/src/modes/run/RunReset.tsx)) is in the row, "Reset" on the button, above every window like Stop. While the navigator is closed it is in the main toolbar beside Stop.
 

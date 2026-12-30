@@ -580,7 +580,12 @@ export const runMessages = {
     passes: 'Passes',
     connection: 'Connection',
     /** DF1674 RS1: the chip of a folded, connected Connection row. */
-    connectionOk: 'OK',
+    connectionChip: {
+      ok: 'OK',
+      lost: 'Lost',
+      /** The alarm's name is in the panel under it. */
+      alarm: (code: number | undefined) => (code === undefined ? 'Alarm' : `Alarm ${code}`),
+    },
     timeScale: 'Time scale',
     /** One label for both targets: the "Connect to" select above names the target. */
     connect: 'Connect',
@@ -2664,7 +2669,6 @@ export const runMessages = {
     /** The copy's number first: the narrow card cuts the name. */
     copyName: (name: string, n: number, count: number) => `${n}/${count} · ${name}`,
     levelLeft: (seconds: number) => duration(seconds),
-    noLevel: '–',
     status: {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,

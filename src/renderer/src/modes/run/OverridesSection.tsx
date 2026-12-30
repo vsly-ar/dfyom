@@ -321,7 +321,6 @@ function OverrideRow({
         >
           {shown === undefined ? m.unknown : m.percent(shown)}
         </span>
-        <span className={styles['overrideEffective']}>{effective ?? ''}</span>
         <Button
           size="sm"
           variant="ghost"

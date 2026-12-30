@@ -111,6 +111,8 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
   await page.waitForTimeout(2500)
 
   // practise: the virtual cable is pulled mid-run
+  // folded during a run (DF1674)
+  await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
   // alpha UXR5: the emergency-stop advice is the headline, and the toolbar says it is lost
   const sheet = page.getByRole('dialog', { name: INTERRUPTED })

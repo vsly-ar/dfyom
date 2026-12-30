@@ -70,6 +70,7 @@ import {
   goToGate,
   goToOpenGate,
   homeBlockedBySwitch,
+  connectionChip,
   isConnected,
   isCriticalAlarm,
   isResetAlarm,
@@ -455,31 +456,55 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }, [portMachine, store])
 
   const connected = isConnected(status)
+  const chip = connectionChip(status)
   const [connectionOpen, setConnectionOpen] = useState<boolean | undefined>(undefined)
   if (!connected && connectionOpen !== undefined) setConnectionOpen(undefined)
   // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
   const simulating = connected && isSimulating(status)
+  const livePanels = useRunPanels()
   // an alert moves nothing under the pointer (alert-room.ts)
   const { layout, scroller, roomRef, alertsRef, onAlertClick } = useAlertRoom(alertKey(status), {
-    panels: useRunPanels(),
+    panels: livePanels,
     homingNext: connected && (!status.homed || status.alarm !== undefined),
+    homingInView: connected && !status.homed && status.alarm === undefined,
     // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its
-    // time scale and Restart: open); the user's own choice lasts until the connection changes
-    connectionShown: !connected || (connectionOpen ?? simulating),
+    // time scale and Restart: open, but not in a run, where the list needs the height); the
+    // user's own choice lasts until the connection changes
+    connectionShown:
+      !connected ||
+      (connectionOpen ?? (simulating && (livePanels.simulation || needsHoming(status)))),
     jogPinned: jogPinned(status),
     overrides: connected,
   })
-  const { panels, homingNext, connectionShown } = layout
-  // alpha UXR7: homing is the next step once connected (or after a lost position): in view
+  const { panels, homingNext, homingInView, connectionShown } = layout
+  // alpha UXR7: homing is the next step once connected (or after a lost position): in view, and
+  // back where it was after it. Not in an alarm: its panel and Reset are above the scroller, and the
+  // list of passes stays in view (DF1674)
   useEffect(() => {
-    if (!homingNext) return
-    const show = () =>
-      panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
+    const panel = panelRef.current
+    if (!homingInView || panel === null) return
+    const from = panel.scrollTop
+    let at = from
+    const show = () => {
+      if (panel.scrollTop !== at) return
+      panel.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
+      at = panel.scrollTop
+    }
     show()
     // and once it is open and an alarm's panel has its room
     const t = setTimeout(show, HOMING_SETTLES_MS)
-    return () => clearTimeout(t)
-  }, [homingNext])
+    return () => {
+      clearTimeout(t)
+      // unless the user scrolled since
+      if (at !== from && panel.scrollTop === at) panel.scrollTop = from
+    }
+  }, [homingInView])
+  // DF1674: a run shows the passes from the top, wherever the sidebar was left (at the jog pad)
+  const running = !panels.zeroing
+  useEffect(() => {
+    const panel = panelRef.current
+    if (running && panel !== null && !panel.matches(':hover')) panel.scrollTop = 0
+  }, [running])
   // the serial port is the default choice (DF101): list the ports once, as choosing it does
   const closed = status.connection.state === 'closed'
   useEffect(() => {
@@ -560,7 +585,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             m.connection
           )}
         </h3>
-        {connected ? <StatusChip tone="success">{m.connectionOk}</StatusChip> : null}
+        {chip === undefined ? null : <StatusChip tone={chip.tone}>{chip.label}</StatusChip>}
         {connectionShown ? (
           <Info
             id={ids.connectionInfo}
@@ -901,7 +926,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           </Section>
         )}
 
-        <SetupTools units={units} />
+        <SetupTools units={units} current={panels.zeroing} />
 
         {layout.overrides ? <RunOverrides doc={doc} fold={overridesFold} /> : null}
 

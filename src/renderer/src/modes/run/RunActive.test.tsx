@@ -130,6 +130,45 @@ describe('Run: the active run (DF1674 RS4)', () => {
     expect(saved(t)).toBe(before)
   })
 
+  it('gives the pass list its height: a simulation’s controls fold, the current tool goes', async () => {
+    const t = await start()
+    const shown = () =>
+      nav(t).getByRole('button', { name: 'Connection' }).getAttribute('aria-expanded')
+    const sim = { connection: { state: 'open', target: 'virtual', timeScale: 1 } } as const
+    to(t, 'Idle', undefined, sim)
+    expect(shown()).toBe('true')
+    active(t)
+    expect(shown()).toBe('false')
+    expect(t.nav().querySelector('[data-current-tool]')).toBeNull()
+    // a click opens them, for as long as this connection
+    act(() => nav(t).getByRole('button', { name: 'Connection' }).click())
+    expect(nav(t).getByRole('combobox', { name: 'Time scale' })).toBeVisible()
+    to(t, 'Idle')
+    expect(shown()).toBe('true')
+  })
+
+  it('a run shows the sidebar from the top; Homing in view goes back where it was', async () => {
+    const t = await start()
+    const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!
+    const homing = panel.querySelector<HTMLElement>('[data-run-homing]')!
+    homing.scrollIntoView = () => void (panel.scrollTop = 40)
+    to(t, 'Idle', undefined, { homed: false })
+    expect(panel.scrollTop).toBe(40)
+    to(t, 'Idle', undefined, { homed: true })
+    expect(panel.scrollTop).toBe(0)
+    // the user's own scroll stays
+    to(t, 'Idle', undefined, { homed: false })
+    panel.scrollTop = 90
+    to(t, 'Idle', undefined, { homed: true })
+    expect(panel.scrollTop).toBe(90)
+    // not for an alarm: the passes stay in view, its panel and Reset are above
+    to(t, 'Alarm', undefined, { homed: false, alarm: { code: 1, text: 'Hard limit' } })
+    expect(panel.scrollTop).toBe(90)
+    to(t, 'Idle', undefined, { homed: true, alarm: undefined })
+    active(t)
+    expect(panel.scrollTop).toBe(0)
+  })
+
   it('a tab that is away keeps its content mounted', async () => {
     const t = await start()
     const panel = () => t.dock().querySelector('[data-run-tab="probing"]')

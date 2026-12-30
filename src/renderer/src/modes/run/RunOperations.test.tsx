@@ -886,11 +886,10 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       progress: 0.5,
       secondsLeft: 20,
     }
-    // before main has the levels: both rows there, empty (the card keeps its height)
+    // before main has the levels: no empty rows
     t.emit(job({ executing: 55, operation, secondsLeft: 20 }))
     const card = await screen.findByRole('region', { name: 'Current operation' })
-    const levels = await waitFor(() => card.querySelector('[aria-label="Levels"]') as HTMLElement)
-    expect(levels).toHaveTextContent(/^Operation–.*Feature–/)
+    expect(card.querySelector('[aria-label="Levels"]')).toBeNull()
     expect(within(card).queryByRole('progressbar', { name: 'Operation level progress' })).toBeNull()
     t.emit(
       job({
@@ -912,7 +911,13 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         secondsLeft: 20,
       }),
     )
-    await waitFor(() => expect(levels).toHaveTextContent('Pocket 1 × 48'))
+    const levels = await waitFor(() => {
+      const el = card.querySelector<HTMLElement>('[aria-label="Levels"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    // the operation's name is in the pass's already
+    expect(levels).not.toHaveTextContent('Pocket 1 × 48')
     expect(levels).toHaveTextContent('Copy12/48 · Pocket 1 clones')
     expect(levels).toHaveTextContent('97 %')
     expect(levels).toHaveTextContent('40 %')

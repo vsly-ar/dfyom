@@ -514,6 +514,8 @@ test('run: findings on screen, the stock kept across a lost connection, one card
 
   // DF342: the cable pulled mid-run; after the reconnect the stock keeps its cuts
   const lostAt = (await status()).simulation!.removedVolume
+  // folded during a run (DF1674)
+  await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
   const sheet = page.getByRole('dialog', { name: INTERRUPTED })
   await expect(sheet).toBeVisible()

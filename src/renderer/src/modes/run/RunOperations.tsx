@@ -135,6 +135,8 @@ export interface RunOperationsProps {
   readonly setupId?: string | undefined
   /** DF1674 RS3: the navigator shows the list, the inspector's Run group the card. */
   readonly part?: OperationsPart | undefined
+  /** In place of the card or list when there is none. */
+  readonly otherwise?: React.ReactNode
 }
 
 type OperationsPart = 'all' | 'list' | 'card'
@@ -174,6 +176,7 @@ export function RunOperations({
   planId,
   setupId,
   part = 'all',
+  otherwise = null,
 }: RunOperationsProps): React.JSX.Element | null {
   const load = useRunProgram()
   const job = useRun((s) => s.status.job)
@@ -222,14 +225,14 @@ export function RunOperations({
       />
     )
   }
-  if (!previewShown) return null
+  if (!previewShown) return <>{otherwise}</>
   // the run's own job before main has timed its program: the card's place is kept from its start
   const ownJob =
     job !== undefined &&
     (job.plan !== undefined
       ? job.plan.planId === planId && (setupId === undefined || job.plan.setupId === setupId)
       : job.file !== undefined && job.file.path === filePath)
-  if (part === 'card' && !ownJob) return null
+  if (part === 'card' && !ownJob) return <>{otherwise}</>
   // DF247: once the job's executing line is known, the card never says "Up next": it names the
   // plan operation at that line (the program's first lines) until the program's rows arrive
   const executing = ownJob && job?.jobId === program?.jobId ? job?.executing : undefined
@@ -253,7 +256,13 @@ export function RunOperations({
  * DF1674 RS3: the pass's progress right below the plan's, in the inspector's Run group. It is
  * there from the run's start; the navigator's list keeps the mark of the running pass.
  */
-export function RunPassCard({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
+export function RunPassCard({
+  doc,
+  otherwise,
+}: {
+  doc: ProjectDoc | undefined
+  otherwise?: React.ReactNode
+}): React.JSX.Element | null {
   const planId = useRun((s) => (s.planId === NO_PLAN ? undefined : s.planId))
   const setupId = useRun((s) => s.setupId)
   const plan = useRunPlan(planId === undefined ? undefined : doc?.plans[planId])
@@ -263,6 +272,7 @@ export function RunPassCard({ doc }: { doc: ProjectDoc | undefined }): React.JSX
       planId={plan === undefined ? undefined : planId}
       setupId={plan === undefined ? undefined : runSetup(plan, setupId).id}
       part="card"
+      otherwise={otherwise}
     />
   )
 }
@@ -421,8 +431,8 @@ interface CardModel {
   /** After the run: the line under the progress (the stop line). */
   readonly note?: string | undefined
   /**
-   * DF248: the card shows the operation and the copy or feature under the pass (a plan's passes;
-   * their rows are kept empty when not live, so the card keeps its height).
+   * DF248: the card shows the operation and the copy or feature under the pass (a plan's passes),
+   * while live.
    */
   readonly levelRows?: boolean
 }
@@ -698,7 +708,8 @@ const OWN_SCROLL_MS = 10_000
 
 /**
  * DF1674 RS3: the height a list of more than `VIEWPORT_ROWS` rows gets: what the navigator's panel
- * has left, at least five rows, at most all of them (then without "Show all"). What comes after
+ * has left, at least five rows and half the panel (what comes after it scrolls first), at most all of
+ * them (then without "Show all"). What comes after
  * the Jog section (a refusal) doesn't count, so a message never moves the jog pad (DF34).
  */
 export function listRoom(m: {
@@ -714,7 +725,10 @@ export function listRoom(m: {
   const content = m.rows * m.row
   const free = Math.floor(m.panel - m.rest)
   if (content <= free) return { height: content, all: true }
-  return { height: Math.max(VIEWPORT_ROWS * m.row, free - m.button), all: false }
+  return {
+    height: Math.max(VIEWPORT_ROWS * m.row, Math.floor(m.panel / 2), free - m.button),
+    all: false,
+  }
 }
 
 /** Keeps the list's height at `listRoom`; undefined where there is no panel (or no layout). */
@@ -1078,12 +1092,21 @@ type Level = NonNullable<Levels['operation']>
 /**
  * Hardening DF248: the card's levels under the pass: the plan operation (when it has several
  * passes) and the Clones copy ("Clones 1 · 12/48") or the design feature, each a row with its
- * name, bar, percentage and time left, right-aligned. Both rows are always there (empty without a
- * level), so the card keeps its height (DF34)
+ * name, bar, percentage and time left, right-aligned. Only the levels there are (DF1674), and no
+ * name the card's own begins with: each fact once
  * (docs/modes/run-operations.md#levels-on-the-card-df248).
  */
-function LevelRows({ levels }: { levels: Levels | undefined }): React.JSX.Element {
+function LevelRows({
+  levels,
+  pass,
+}: {
+  levels: Levels | undefined
+  /** The card's own name. */
+  pass: string
+}): React.JSX.Element | null {
+  const o = levels?.operation
   const f = levels?.feature
+  if (o === undefined && f === undefined) return null
   const featureKind = f === undefined ? m.level.feature : m.level[f.kind]
   const featureName =
     f === undefined
@@ -1093,12 +1116,14 @@ function LevelRows({ levels }: { levels: Levels | undefined }): React.JSX.Elemen
         : f.label
   return (
     <dl className={styles['opLevels']} aria-label={m.levels}>
-      <LevelRow
-        kind={m.level.operation}
-        level={levels?.operation}
-        name={levels?.operation?.label}
-      />
-      <LevelRow kind={featureKind} level={f} name={featureName} />
+      {o === undefined ? null : (
+        <LevelRow
+          kind={m.level.operation}
+          level={o}
+          name={`${pass} · `.startsWith(`${o.label} · `) ? undefined : o.label}
+        />
+      )}
+      {f === undefined ? null : <LevelRow kind={featureKind} level={f} name={featureName} />}
     </dl>
   )
 }
@@ -1109,29 +1134,25 @@ function LevelRow({
   name,
 }: {
   kind: string
-  level: Level | undefined
+  level: Level
   name: string | undefined
 }): React.JSX.Element {
   return (
-    <div className={styles['opLevel']} data-level={level === undefined ? 'none' : ''}>
+    <div className={styles['opLevel']}>
       <dt>{kind}</dt>
       <dd className={styles['opLevelName']}>
-        {name === undefined ? m.noLevel : <TruncatedText>{name}</TruncatedText>}
+        {name === undefined ? null : <TruncatedText>{name}</TruncatedText>}
       </dd>
-      <dd className={styles['mono']}>{level === undefined ? '' : m.percent(level.progress)}</dd>
-      <dd className={styles['mono']}>
-        {level === undefined ? '' : m.levelLeft(level.secondsLeft)}
-      </dd>
-      {/* the bar under its row, the card's width (the navigator is narrow) */}
+      <dd className={styles['mono']}>{m.percent(level.progress)}</dd>
+      <dd className={styles['mono']}>{m.levelLeft(level.secondsLeft)}</dd>
+      {/* the bar under its row, the card's width */}
       <dd className={styles['opLevelBar']}>
-        {level === undefined ? null : (
-          <Progress
-            label={m.levelProgress(kind)}
-            value={Math.round(level.progress * 1000)}
-            max={1000}
-            valueText={m.percent(level.progress)}
-          />
-        )}
+        <Progress
+          label={m.levelProgress(kind)}
+          value={Math.round(level.progress * 1000)}
+          max={1000}
+          valueText={m.percent(level.progress)}
+        />
       </dd>
     </div>
   )
@@ -1249,7 +1270,7 @@ function OperationCard({
           )}
           <span className={styles['mono']}>{now === undefined ? '' : m.left(now.secondsLeft)}</span>
         </div>
-        {model.levelRows === true ? <LevelRows levels={now?.levels} /> : null}
+        {model.levelRows === true ? <LevelRows levels={now?.levels} pass={model.label} /> : null}
       </div>
       <p className={styles['srOnly']} role="status" aria-live="polite">
         {announced}

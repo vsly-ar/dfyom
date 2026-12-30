@@ -67,7 +67,9 @@ export interface RunPanels {
   readonly homing: Fold
   readonly jog: Fold
   readonly overrides: Fold
-  /** =0, →0, Go to in Position, and Quick slots. */
+  /** A simulation's controls in Connection open by themselves; else a click on Connection. */
+  readonly simulation: boolean
+  /** =0, →0, Go to in Position, Quick slots, and the current tool with Confirm Z0. */
   readonly zeroing: boolean
   /** The workholding, planned-anywhere and comparison texts; a warning always shows. */
   readonly notes: boolean
@@ -79,17 +81,18 @@ const REST: RunPanels = {
   homing: 'own',
   jog: 'own',
   overrides: 'own',
+  simulation: true,
   zeroing: true,
   notes: true,
   tabs: 'all',
 }
 /** GRBL cannot jog in a hold: the pad would come back disabled (RSQ2). */
-const HELD: RunPanels = { ...REST, homing: 'folded', jog: 'folded' }
+const HELD: RunPanels = { ...REST, simulation: false, homing: 'folded', jog: 'folded' }
 
 export const RUN_PANELS: Readonly<Record<RunView, RunPanels>> = {
   disconnected: REST,
-  alarm: { ...REST, homing: 'open' },
-  toolChange: { ...REST, homing: 'folded', jog: 'open' },
+  alarm: { ...REST, simulation: false, homing: 'open' },
+  toolChange: { ...REST, simulation: false, homing: 'folded', jog: 'open' },
   stopping: HELD,
   paused: HELD,
   homing: REST,
@@ -97,6 +100,7 @@ export const RUN_PANELS: Readonly<Record<RunView, RunPanels>> = {
     homing: 'locked',
     jog: 'locked',
     overrides: 'open',
+    simulation: false,
     zeroing: false,
     notes: false,
     tabs: 'run',

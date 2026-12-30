@@ -231,7 +231,7 @@ function LiveDro(props: Omit<ComponentProps<typeof Dro>, 'status'>): React.JSX.E
   return <Dro status={useRun((s) => s.status)} {...props} />
 }
 
-/** The run's lines, section, elapsed time and time left as they change (DF906). */
+/** The run's lines, elapsed time and time left as they change (DF906). */
 function LiveProgress(): React.JSX.Element {
   const progress = useRun((s) => s.progress)
   const elapsed = useRun(
@@ -244,11 +244,16 @@ function LiveProgress(): React.JSX.Element {
     <RunProgressView
       done={progress?.done ?? 0}
       total={progress?.total}
-      label={progress?.label}
       elapsed={elapsed}
       left={left}
     />
   )
+}
+
+/** The program's section where no pass card names it: a file without operations, a quick cut. */
+function SectionLabel(): React.JSX.Element | null {
+  const label = useRun((s) => s.progress?.label)
+  return label ? <p className={styles['sectionLabel']}>{label}</p> : null
 }
 
 /** `doc` undefined: no project (DF80). */
@@ -463,7 +468,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {showProgress ? <LiveProgress /> : null}
           {/* DF1674 RS3: the pass's progress right below the plan's */}
-          <RunPassCard doc={doc} />
+          <RunPassCard doc={doc} otherwise={showProgress ? <SectionLabel /> : null} />
           {job === undefined && ended && endShown ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
@@ -601,17 +606,15 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   )
 }
 
-/** Lines done/total, the section label and the elapsed time (ui.md#run-mode-safety-ui). */
+/** Lines done/total and the elapsed time (ui.md#run-mode-safety-ui). */
 export function RunProgressView({
   done,
   total,
-  label,
   elapsed,
   left,
 }: {
   done: number
   total: number | undefined
-  label: string | undefined
   elapsed: number | undefined
   /** DF226 RO2: the program's estimated seconds left at the run's pace (`job.secondsLeft`). */
   left?: number | undefined
@@ -635,7 +638,6 @@ export function RunProgressView({
           </span>
         )}
       </div>
-      {label ? <p className={styles['sectionLabel']}>{label}</p> : null}
     </div>
   )
 }

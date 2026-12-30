@@ -182,7 +182,7 @@ Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### DF1674
 
-Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). `e2e/run-active.e2e.ts` passes, and the screenshots at 1280 × 720 and 1920 × 1080 were looked at (2026-12-30). Left: the full e2e run with the other branches.
+Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). `e2e/run-active.e2e.ts` passes, and the screenshots at 1280 × 720 and 1920 × 1080 were looked at (2026-12-30). Corrected after them: the Connection chip in an alarm, the pass list's height, the sidebar's own scrolling, facts shown twice, cut override values ([run-layout.md](../../modes/run-layout.md#the-active-run-df1674)). Left: the Run e2e files and new screenshots for these corrections, the user's choice of the =0 colour (`--set-zero-hue`), and the full e2e run with the other branches.
 
 ### DF1675
 

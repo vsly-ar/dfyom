@@ -1765,8 +1765,8 @@ p.endNote {
   color: var(--text);
 }
 
-/* inspector overrides (M6, sliders DF85): per feed and spindle a head (label, value, the
-   resulting F or S, Reset) over the −10 % · slider · +10 % row and the cap's reason; rapids in
+/* inspector overrides (M6, sliders DF85): per feed and spindle a head (label, value,
+   Reset; the resulting F or S is the slider's value text, Position has the reported one) over the −10 % · slider · +10 % row and the cap's reason; rapids in
    one row; a changed value is marked */
 .overrideItem {
   display: grid;
@@ -1776,7 +1776,7 @@ p.endNote {
 
 .overrideHead {
   display: grid;
-  grid-template-columns: 5rem 3rem minmax(0, 1fr) auto;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
@@ -1788,18 +1788,6 @@ p.endNote {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.overrideEffective {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-  color: var(--text-muted);
 }
 
 .overrideControl {
@@ -4092,10 +4080,6 @@ p.endNote {
   overflow: hidden;
   white-space: nowrap;
   color: var(--text);
-}
-
-.opLevel[data-level='none'] .opLevelName {
-  color: var(--text-faint);
 }
 
 /* DF226 RO2: an operation row's line in the gCode panel */

@@ -116,7 +116,14 @@ export function RunTools({
  * DF1674 RS3: the navigator's Tools and, under it, the current tool. A program file has no plan:
  * no tools.
  */
-export function SetupTools({ units }: { units: UnitSystem }): React.JSX.Element | null {
+export function SetupTools({
+  units,
+  current = true,
+}: {
+  units: UnitSystem
+  /** The current tool and Confirm Z0; not while cutting: the pass's card names the tool. */
+  current?: boolean
+}): React.JSX.Element | null {
   const status = useSettledStatus()
   const workholding = useRunWorkholding()
   const setupChange = useRun((s) => s.setupChange)
@@ -133,7 +140,7 @@ export function SetupTools({ units }: { units: UnitSystem }): React.JSX.Element 
   // DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the laser while
   // the tool is out for it
   const line =
-    tool === undefined || !isConnected(status) ? undefined : toolOut ? (
+    !current || tool === undefined || !isConnected(status) ? undefined : toolOut ? (
       withToolName(p.currentLaser(runMessages.operations.laser(laser)), laser)
     ) : changing?.change === true ? (
       changing.inSpindle === undefined ? undefined : (

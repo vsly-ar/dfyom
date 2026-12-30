@@ -195,7 +195,9 @@ test('run: the active (i) views open (DF228 RL5) @run', async () => {
     await setterInfo.click()
 
     // the Feed override: programmed vs actual
-    const feed = inspector.getByRole('group', { name: 'Feed' })
+    const overrides = navigator.getByRole('region', { name: 'Overrides' })
+    await overrides.getByRole('button', { name: /^Overrides/ }).click()
+    const feed = overrides.getByRole('group', { name: 'Feed' })
     const feedInfo = feed.getByRole('button', { name: 'About Feed' })
     await feedInfo.scrollIntoViewIfNeeded()
     await feedInfo.click()

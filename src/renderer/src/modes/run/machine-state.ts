@@ -108,6 +108,26 @@ export const positionKnown = (s: SettledStatus): boolean => isConnected(s) && s.
 export const connectionLost = (s: SettledStatus): boolean =>
   s.connection.state !== 'open' && s.connection.lost !== undefined
 
+/**
+ * DF1674: the Connection row's chip, always the live status: "OK" only while the machine is
+ * connected and takes commands; undefined: not connected, which the open section says.
+ * Doc: docs/modes/run-layout.md#connection-row-df1674
+ */
+export function connectionChip(
+  s: SettledStatus,
+): { tone: 'success' | 'neutral' | 'warning' | 'danger'; label: string } | undefined {
+  const c = m.navigator.connectionChip
+  if (connectionLost(s)) return { tone: 'danger', label: c.lost }
+  if (s.connection.state === 'connecting') return { tone: 'neutral', label: m.state.connecting }
+  if (s.connection.state !== 'open') return undefined
+  // GRBL's lock at switch-on: homing is the next step, nothing went wrong
+  if (needsHoming(s)) return { tone: 'warning', label: m.state.needsHoming }
+  if (s.state.startsWith('Alarm') || s.alarm !== undefined)
+    return { tone: 'danger', label: c.alarm(s.alarm?.code) }
+  if (s.state.startsWith('Door')) return { tone: 'warning', label: machineView(s).label }
+  return { tone: 'success', label: c.ok }
+}
+
 export function machineView(
   s: SettledStatus,
   opts: { readonly setupChange?: boolean; readonly lost?: boolean } = {},

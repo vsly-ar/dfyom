@@ -162,11 +162,42 @@ function homeKey(t: T): KeyboardEventInit {
 
 describe('the height of the passes (DF1674 RS3)', () => {
   const at = (panel: number, rows = 20) => listRoom({ panel, rest: 400, button: 32, rows, row: 36 })
-  it('takes what is left, at least five rows, and all of them without the button', () => {
-    expect(at(720)).toEqual({ height: 720 - 400 - 32, all: false })
-    expect(at(500)).toEqual({ height: 180, all: false })
+  it('takes what is left, at least five rows and half the panel, and all of them without the button', () => {
+    expect(at(1000)).toEqual({ height: 1000 - 400 - 32, all: false })
+    expect(at(350)).toEqual({ height: 180, all: false })
+    // it shrinks last: half the panel, what comes after it scrolls
+    expect(at(600)).toEqual({ height: 300, all: false })
+    expect(at(720)).toEqual({ height: 360, all: false })
     expect(at(1120)).toEqual({ height: 720, all: true })
     // room for all but not for all and the button: no button is needed
     expect(at(620, 6)).toEqual({ height: 216, all: true })
+  })
+})
+
+describe('Run: the Connection chip says what is true (DF1674)', () => {
+  const chip = (t: T) =>
+    t.nav().querySelector('[data-run-connection-bar]')!.textContent!.replace('Connection', '')
+  it.each([
+    ['usable', { state: 'Idle' }, 'OK'],
+    ['running', { state: 'Run' }, 'OK'],
+    ['an alarm', { state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } }, 'Alarm 1'],
+    [
+      'an alarm while GRBL keeps its last state',
+      { state: 'Idle', alarm: { code: 1, text: 'x' } },
+      'Alarm 1',
+    ],
+    ['an open door', { state: 'Door:1' }, 'Door open'],
+    ['a closed door, still held', { state: 'Door:0' }, 'Held (door closed)'],
+    [
+      'a lost connection',
+      { connection: { state: 'closed', timeScale: 1, lost: { target: 'serial' } } },
+      'Lost',
+    ],
+  ])('%s', async (_, patch, label) => {
+    const t = await renderRun()
+    t.machine.push({ connection: OPEN, state: 'Idle', homed: true })
+    t.machine.push(gone(patch))
+    expect(chip(t)).toContain(label)
+    if (label !== 'OK') expect(chip(t)).not.toContain('OK')
   })
 })

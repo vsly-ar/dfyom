@@ -110,6 +110,7 @@ const SEMANTIC = [
 
 /** Theme-independent tokens (ui.md#type, #spacing-radii-sizes, #elevation, #motion). */
 const SHARED = [
+  '--set-zero-hue',
   '--font-ui',
   '--font-mono',
   ...['xs', 'sm', 'md', 'lg', 'xl', 'dro'].flatMap((s) => [`--text-${s}`, `--lh-${s}`]),
@@ -287,7 +288,33 @@ function hsl(hex: string): { h: number; s: number } {
 const hueDistance = (a: number, b: number): number =>
   Math.min(Math.abs(a - b), 360 - Math.abs(a - b))
 
-const themes = { light, dark }
+/** `oklch(L% C var(--set-zero-hue))` as `#rrggbb` (the =0 colours, one hue for both themes). */
+function resolved(value: string): string {
+  const at = /^oklch\(([\d.]+)% ([\d.]+) var\((--[\w-]+)\)\)$/.exec(value)
+  if (at === null) return value
+  const L = Number(at[1]) / 100
+  const h = (Number(shared.get(at[3]!)) * Math.PI) / 180
+  const a = Number(at[2]) * Math.cos(h)
+  const b = Number(at[2]) * Math.sin(h)
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const linear = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ]
+  const hex = linear.map((c) => {
+    const v = Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))
+    return Math.round(v * 255)
+      .toString(16)
+      .padStart(2, '0')
+  })
+  return `#${hex.join('')}`
+}
+const colours = (theme: Map<string, string>) =>
+  new Map([...theme].map(([name, value]) => [name, resolved(value)]))
+const themes = { light: colours(light), dark: colours(dark) }
 const lc = (theme: Theme, fg: string, bg: string): number =>
   apcaLc(themes[theme].get(fg) ?? '', themes[theme].get(bg) ?? '')
 const cases = PAIRS.flatMap(([fg, bg, role, where]) =>
