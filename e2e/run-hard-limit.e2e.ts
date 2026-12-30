@@ -115,7 +115,7 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await press(page, 'x', true)
 
   // Reset (immediate): the controller restarts locked, the held switch is named
-  await inspector.getByRole('button', { name: 'Reset (immediate)' }).click()
+  await navigator.getByRole('button', { name: 'Reset (immediate)' }).click()
   const panel = navigator.getByRole('region', { name: 'Alarm' })
   await expect(
     panel.getByRole('heading', { name: 'Alarm 1: reset done, still locked' }),

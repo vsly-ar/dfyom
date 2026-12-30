@@ -84,6 +84,7 @@ import { LaserConnectionNotices } from './LaserHead'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
+import { RunReset } from './RunReset'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
@@ -473,6 +474,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }, [portMachine, store])
 
   const connected = isConnected(status)
+  const [connectionOpen, setConnectionOpen] = useState<boolean | undefined>(undefined)
+  if (!connected && connectionOpen !== undefined) setConnectionOpen(undefined)
   // the serial port is the default choice (DF101): list the ports once, as choosing it does
   const closed = status.connection.state === 'closed'
   useEffect(() => {
@@ -492,6 +495,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
   const simulating = connected && isSimulating(status)
   const s = m.sim
+  // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its time
+  // scale and Restart: open); the user's own choice lasts until the connection changes
+  const connectionShown = !connected || (connectionOpen ?? simulating)
   const canOpen =
     (manual ? machineChosen !== undefined : chosen !== undefined) &&
     status.connection.state === 'closed' &&
@@ -516,6 +522,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   /** DF173 G6: connected to a controller built with `H` ($HX, $HY, $HZ). */
   const singleAxis = connected && status.singleAxisHoming === true
   const ids = {
+    connection: `${whyBase}-connection`,
+    connectionInfo: `${whyBase}-connection-info`,
     home: reasonId(gates.home),
     jog: reasonId(gates.jog),
     zero: reasonId(gates.workZero),
@@ -527,499 +535,542 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }
 
   return (
-    <div
-      className={styles['panel']}
-      ref={(el) => {
-        panelRef.current = el
-        pinJog(el)
-      }}
-    >
-      {doc === undefined ? (
-        // no project (DF80): nothing to run, only the machine to control
-        <Section
-          title={m.machine}
-          info={
-            machines !== undefined && machines.length === 0
-              ? runTip('machine', m.info.noMachines)
-              : runTips.machine
-          }
-        >
-          <Select
-            aria-label={m.machine}
-            placeholder={m.machinePlaceholder}
-            disabled={connected}
-            options={(machines ?? []).map((x) => ({ value: x.id, label: x.name }))}
-            {...(machineChosen === undefined ? {} : { value: machineChosen })}
-            onValueChange={(v) => a.setMachine(v)}
-          />
-          {machines !== undefined && machines.length === 0 ? (
-            <p className={styles['labelInfo']}>{m.noMachinesShort}</p>
-          ) : null}
-          {/* DF293: never a dead end: a machine is added here, as in Plan */}
-          <RunNewMachine units={units} disabled={connected} />
-        </Section>
-      ) : (
-        // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
-        // (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator)
-        // PW7: a plan's rows are its setup's passes; manual control (a gCode file) has operations
-        <Section
-          title={chosenPlan === undefined ? m.operations : m.passes}
-          info={runTips.operations}
-          data-run-operations=""
-        >
-          <div className={styles['row']}>
-            <span className={styles['rowLabel']} aria-hidden="true">
-              {m.plan}
-            </span>
-            <Select
-              aria-label={m.plan}
-              placeholder={m.planPlaceholder}
-              // DF178: on a real connection another plan may be chosen (its copy is checked against
-              // the controller); DF227 SM1: while simulating it restarts the simulation with the
-              // plan's copy (after a confirmation); never during a run
-              disabled={connected && activeJob(status) !== undefined}
-              options={[
-                { value: NO_PLAN, label: m.noPlan },
-                ...plans.map((p) => ({
-                  value: p.id,
-                  label: doc === undefined ? p.name : planLabel(doc, p),
-                })),
-              ]}
-              {...(chosen === undefined ? {} : { value: chosen })}
-              onValueChange={(v) => {
-                if (simulating && v !== chosen) setSimPlan(v)
-                else a.setPlan(v)
-              }}
-            />
-          </div>
-          <ConfirmDialog
-            open={simPlan !== undefined}
-            onOpenChange={(o) => {
-              if (!o) setSimPlan(undefined)
-            }}
-            title={s.planTitle(simPlan === undefined ? '' : planName(simPlan))}
-            description={s.planDescription}
-            confirmLabel={s.planConfirm}
-            destructive={false}
-            onConfirm={() => {
-              if (simPlan === undefined) return
-              a.setPlan(simPlan)
-              void a.restartSimulation()
-            }}
-          />
-          {setups.length > 1 ? (
-            <div className={styles['row']}>
-              <span className={styles['rowLabel']} aria-hidden="true">
-                {m.setup}
-              </span>
-              <Select
-                aria-label={m.setup}
-                options={setups.map((x, i) => ({ value: x.id, label: `${i + 1}. ${x.name}` }))}
-                {...(setupChosen === undefined ? {} : { value: setupChosen })}
-                onValueChange={(v) => a.setSetup(v)}
-              />
-            </div>
-          ) : null}
-          {manual ? (
-            <div className={styles['row']}>
-              <span className={styles['rowLabel']} aria-hidden="true">
-                {m.machine}
-              </span>
-              <Select
-                aria-label={m.machine}
-                placeholder={m.machinePlaceholder}
-                disabled={connected}
-                options={(machines ?? []).map((x) => ({ value: x.id, label: x.name }))}
-                {...(machineChosen === undefined ? {} : { value: machineChosen })}
-                onValueChange={(v) => a.setMachine(v)}
-              />
-            </div>
-          ) : null}
-          {manual && machines !== undefined && machines.length === 0 ? (
-            // DF228 RL3: a label, the sentence behind its (i)
-            <LabelInfo
-              id={noMachinesId}
-              label={runMessages.about(m.noMachinesShort)}
-              testId="no-machines-info"
-              className={styles['labelInfo']}
-              info={runTip('machine', m.info.noMachines)}
+    <>
+      <div className={styles['connectionBar']} data-run-connection-bar="">
+        <h3 id={ids.connection} className={styles['sectionTitle']}>
+          {connected ? (
+            <button
+              type="button"
+              className={styles['foldToggle']}
+              aria-expanded={connectionShown}
+              onClick={() => setConnectionOpen(!connectionShown)}
             >
-              {m.noMachinesShort}
-            </LabelInfo>
-          ) : null}
-          {manual ? <RunNewMachine units={units} disabled={connected} /> : null}
-          {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
-          <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
-        </Section>
-      )}
-
-      {/* DF228 RL4: the connection's explanation is the section's (i); Connect and Simulate keep
-          theirs as descriptions (safety: the machine moves only from here; nothing is sent) */}
-      <Section
-        title={m.connection}
-        info={simulating ? runTips.simulating : serial ? runTips.connectSerial : runTips.connectSim}
-        data-run-connection=""
-      >
-        {connected ? null : (
-          <SerialPicker
-            connectTo={connectTo}
-            ports={ports}
-            portPath={portPath}
-            portNote={portNote}
-            lastPort={lastPort}
-            baud={baud}
-            scanning={busy('run.ports.scan')}
-            disabled={status.connection.state !== 'closed'}
-            onConnectTo={a.setConnectTo}
-            onPort={a.setPort}
-            onBaud={a.setBaud}
-            onScan={() => void a.scanPorts()}
-          />
-        )}
-        {simulating ? (
-          <p className={styles['simState']}>
-            <Icon name="simulate" />
-            <span>{s.state}</span>
-          </p>
+              <Icon name="chevron-down" size="sm" />
+              {m.connection}
+            </button>
+          ) : (
+            m.connection
+          )}
+        </h3>
+        {connected ? <StatusChip tone="success">{m.connectionOk}</StatusChip> : null}
+        {connectionShown ? (
+          <Info
+            id={ids.connectionInfo}
+            label={runMessages.about(m.connection)}
+            align="end"
+            testId="section-info"
+          >
+            {simulating ? runTips.simulating : serial ? runTips.connectSerial : runTips.connectSim}
+          </Info>
         ) : null}
-        {serial ? null : (
-          <div className={styles['row']}>
-            <span className={styles['rowLabel']} aria-hidden="true">
-              {m.timeScale}
-            </span>
-            <Select
-              aria-label={m.timeScale}
-              options={TIME_SCALES.map((s) => ({
-                value: scaleValue(s),
-                label: runMessages.timeScale(s),
-              }))}
-              value={scaleValue(liveScale)}
-              onValueChange={(v) => a.setTimeScale(parseScale(v))}
+        <RunReset />
+      </div>
+      <div
+        className={styles['panel']}
+        ref={(el) => {
+          panelRef.current = el
+          pinJog(el)
+        }}
+      >
+        {/* DF228 RL4: the connection's explanation is the section's (i); Connect and Simulate keep
+          theirs as descriptions (safety: the machine moves only from here; nothing is sent) */}
+        <section
+          className={styles['section']}
+          aria-labelledby={ids.connection}
+          aria-describedby={ids.connectionInfo}
+          hidden={!connectionShown}
+          data-run-connection=""
+        >
+          {connected ? null : (
+            <SerialPicker
+              connectTo={connectTo}
+              ports={ports}
+              portPath={portPath}
+              portNote={portNote}
+              lastPort={lastPort}
+              baud={baud}
+              scanning={busy('run.ports.scan')}
+              disabled={status.connection.state !== 'closed'}
+              onConnectTo={a.setConnectTo}
+              onPort={a.setPort}
+              onBaud={a.setBaud}
+              onScan={() => void a.scanPorts()}
             />
-          </div>
-        )}
-        {simulating ? (
-          // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
-          <>
-            {/* DF383: 44 px hit areas (Run.module.css [data-run-target]) */}
-            <div className={styles['buttons']} data-run-target="">
-              <Tooltip content={s.restart} line={runMessages.controlTips.restartSim} side="top">
+          )}
+          {simulating ? (
+            <p className={styles['simState']}>
+              <Icon name="simulate" />
+              <span>{s.state}</span>
+            </p>
+          ) : null}
+          {serial ? null : (
+            <div className={styles['row']}>
+              <span className={styles['rowLabel']} aria-hidden="true">
+                {m.timeScale}
+              </span>
+              <Select
+                aria-label={m.timeScale}
+                options={TIME_SCALES.map((s) => ({
+                  value: scaleValue(s),
+                  label: runMessages.timeScale(s),
+                }))}
+                value={scaleValue(liveScale)}
+                onValueChange={(v) => a.setTimeScale(parseScale(v))}
+              />
+            </div>
+          )}
+          {simulating ? (
+            // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
+            <>
+              {/* DF383: 44 px hit areas (Run.module.css [data-run-target]) */}
+              <div className={styles['buttons']} data-run-target="">
+                <Tooltip content={s.restart} line={runMessages.controlTips.restartSim} side="top">
+                  <Button
+                    icon={<Icon name="refresh" />}
+                    disabled={
+                      gates.disconnect !== null ||
+                      busy('run.connection.close') ||
+                      busy('run.connection.open')
+                    }
+                    {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
+                    onClick={() => void a.restartSimulation()}
+                  >
+                    {s.restart}
+                  </Button>
+                </Tooltip>
                 <Button
-                  icon={<Icon name="refresh" />}
-                  disabled={
-                    gates.disconnect !== null ||
-                    busy('run.connection.close') ||
-                    busy('run.connection.open')
-                  }
+                  icon={<Icon name="disconnect" />}
+                  disabled={gates.disconnect !== null || busy('run.connection.close')}
                   {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
-                  onClick={() => void a.restartSimulation()}
+                  onClick={() => void a.disconnect()}
                 >
-                  {s.restart}
+                  {s.stop}
                 </Button>
-              </Tooltip>
+              </div>
+              {/* DF129, Q173: practise a lost connection on the simulated machine, mid-run; DF228
+                RL4: its practise text behind the (i) beside it */}
+              {/* RL4: always in a simulation (disabled outside a run, saying so), so the
+                navigator keeps its height when a run starts and ends */}
+              {
+                <div className={styles['buttons']} data-keep-info="" data-run-target="">
+                  <Button
+                    disabled={status.job === undefined}
+                    aria-describedby={status.job === undefined ? ids.simulateLost : undefined}
+                    onClick={() => void a.reconnect('simulate')}
+                  >
+                    {m.reconnect.simulate}
+                  </Button>
+                  <span id={ids.simulateLost} hidden>
+                    {m.reconnect.simulateIdleHint}
+                  </span>
+                  <Info
+                    label={runMessages.aboutButton.simulateLost}
+                    align="start"
+                    testId="simulate-lost-info"
+                  >
+                    {runTip('simPractice', m.reconnect.simulateHint)}
+                  </Info>
+                </div>
+              }
+            </>
+          ) : connected ? (
+            <>
               <Button
+                size="lg"
                 icon={<Icon name="disconnect" />}
                 disabled={gates.disconnect !== null || busy('run.connection.close')}
                 {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
                 onClick={() => void a.disconnect()}
               >
-                {s.stop}
+                {m.disconnect}
               </Button>
-            </div>
-            {/* DF129, Q173: practise a lost connection on the simulated machine, mid-run; DF228
-                RL4: its practise text behind the (i) beside it */}
-            {/* RL4: always in a simulation (disabled outside a run, saying so), so the
-                navigator keeps its height when a run starts and ends */}
-            {
-              <div className={styles['buttons']} data-keep-info="" data-run-target="">
-                <Button
-                  disabled={status.job === undefined}
-                  aria-describedby={status.job === undefined ? ids.simulateLost : undefined}
-                  onClick={() => void a.reconnect('simulate')}
-                >
-                  {m.reconnect.simulate}
-                </Button>
-                <span id={ids.simulateLost} hidden>
-                  {m.reconnect.simulateIdleHint}
-                </span>
-                <Info
-                  label={runMessages.aboutButton.simulateLost}
-                  align="start"
-                  testId="simulate-lost-info"
-                >
-                  {runTip('simPractice', m.reconnect.simulateHint)}
-                </Info>
-              </div>
-            }
-          </>
-        ) : connected ? (
-          <>
-            <Button
-              size="lg"
-              icon={<Icon name="disconnect" />}
-              disabled={gates.disconnect !== null || busy('run.connection.close')}
-              {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
-              onClick={() => void a.disconnect()}
-            >
-              {m.disconnect}
-            </Button>
-            {serial && settingsCheck !== undefined ? (
-              <SettingsWarning check={settingsCheck} machineId={manual ? machineId : undefined} />
-            ) : null}
-            {/* DF264: the library machine differs from the controller: offer to update it */}
-            {serial ? <ConnectionLibraryDiffers doc={doc} /> : null}
-            {/* DF227 SM1: one connection per app instance; a simulation never follows a real one.
+              {/* DF227 SM1: one connection per app instance; a simulation never follows a real one.
                 DF228 RL4: why in its description, no visible line */}
-            <Button icon={<Icon name="simulate" />} disabled aria-describedby={ids.simulate}>
-              {s.simulate}
-            </Button>
-            <span id={ids.simulate} hidden>
-              {s.realOpenHint}
-            </span>
-          </>
-        ) : (
-          <>
-            <div className={styles['buttons']}>
-              <Button
-                size="lg"
-                {...(simulatePrimary ? {} : { variant: 'primary' as const })}
-                className={styles['wrapButton']}
-                icon={<Icon name="connect" />}
-                disabled={!canOpen || (serial && portPath === undefined)}
-                aria-describedby={ids.connectHint}
-                onClick={() => void a.connect()}
-              >
-                {m.connect}
-              </Button>
-              {/* DF227 SM1 (SMQ1): one click to a simulation, without a port, a cable or a controller */}
-              <Button
-                size="lg"
-                {...(simulatePrimary ? { variant: 'primary' as const } : {})}
-                className={styles['wrapButton']}
-                icon={<Icon name="simulate" />}
-                disabled={!canOpen}
-                aria-describedby={ids.simulate}
-                onClick={() => void a.simulate()}
-              >
+              <Button icon={<Icon name="simulate" />} disabled aria-describedby={ids.simulate}>
                 {s.simulate}
               </Button>
-            </div>
-            <span id={ids.connectHint} hidden>
-              {serial ? m.connectHintSerial : manual ? m.connectHintNoPlan : m.connectHint}
-            </span>
-            <span id={ids.simulate} hidden>
-              {s.hint}
-            </span>
-          </>
-        )}
-        <LaserConnectionNotices />
-      </Section>
-
-      <ReasonChip reasons={reasons} next={next} />
-
-      {/* DF228 RL4: compact homing (docs/modes/run-layout.md#2-homing-in-two-rows): the homed state
-          as the header's chip, one row of 28 px buttons, every explanation behind the (i) */}
-      <Section
-        title={m.homing}
-        chip={
-          connected ? (
-            <StatusChip
-              tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
-            >
-              {!status.homed
-                ? m.notHomed
-                : status.positionUnverified === true
-                  ? m.unverified
-                  : m.homed}
-            </StatusChip>
-          ) : undefined
-        }
-        info={
-          connected && status.positionUnverified === true
-            ? runTip('unverified', m.info.unverified)
-            : connected && status.singleAxisHoming === true
-              ? { ...runTips.homing, why: m.info.homingAxes }
-              : runTips.homing
-        }
-        active={homingViews}
-        infoId={RUN_INFO.homing}
-        data-run-homing=""
-      >
-        <div className={styles['buttons']} data-keep-info="" data-run-target="">
-          {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
-              (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
-          <span className={styles['split']}>
-            <Tooltip content={m.home} shortcut={homeKey.shortcut} side="top">
-              <Button
-                // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
-                // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
-                {...(needsHoming(status) || isResetAlarm(status)
-                  ? { variant: 'primary' as const }
-                  : {})}
-                icon={<Icon name="home" />}
-                disabled={gates.home !== null || busy('run.machine.home')}
-                {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
-                {...homeKey.attrs}
-                // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
-                // DF88: unless "Don't ask again" was checked for this library machine
-                onClick={() => void askHome()}
-              >
-                {m.home}
-              </Button>
-            </Tooltip>
-            {singleAxis ? (
-              <HomeAxesMenu
-                disabled={gates.home !== null || busy('run.machine.home')}
-                describedBy={gates.home === null ? undefined : ids.home}
-                onHome={askHome}
-              />
-            ) : null}
-          </span>
-          {/* DF173 G4: an advanced user may home from a pressed switch whose end is not known */}
-          {advanced &&
-          homeBlockedBySwitch(status) &&
-          runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
-            <>
-              <Tooltip content={m.homeAnyway} line={runMessages.controlTips.homeAnyway} side="top">
-                <Button
-                  variant="ghost"
-                  disabled={busy('run.machine.home')}
-                  aria-describedby={ids.homeAnyway}
-                  onClick={() => void a.home({ force: true })}
-                >
-                  {m.homeAnyway}
-                </Button>
-              </Tooltip>
-              <span id={ids.homeAnyway} hidden>
-                {m.homeAnywayHint}
+              <span id={ids.simulate} hidden>
+                {s.realOpenHint}
               </span>
             </>
-          ) : null}
-          {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
-          {isCriticalAlarm(status) ? (
-            <Tooltip content={m.resetUnlock} line={runMessages.controlTips.resetUnlock} side="top">
-              <Button
-                disabled={!canResetUnlock(status) || busy('run.machine.resetUnlock')}
-                onClick={() => void a.resetUnlock()}
-              >
-                {m.resetUnlock}
-              </Button>
-            </Tooltip>
           ) : (
-            <Button
-              disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
-              onClick={() => void a.unlock()}
-            >
-              {m.unlock}
-            </Button>
+            <>
+              <div className={styles['buttons']}>
+                <Button
+                  size="lg"
+                  {...(simulatePrimary ? {} : { variant: 'primary' as const })}
+                  className={styles['wrapButton']}
+                  icon={<Icon name="connect" />}
+                  disabled={!canOpen || (serial && portPath === undefined)}
+                  aria-describedby={ids.connectHint}
+                  onClick={() => void a.connect()}
+                >
+                  {m.connect}
+                </Button>
+                {/* DF227 SM1 (SMQ1): one click to a simulation, without a port, a cable or a controller */}
+                <Button
+                  size="lg"
+                  {...(simulatePrimary ? { variant: 'primary' as const } : {})}
+                  className={styles['wrapButton']}
+                  icon={<Icon name="simulate" />}
+                  disabled={!canOpen}
+                  aria-describedby={ids.simulate}
+                  onClick={() => void a.simulate()}
+                >
+                  {s.simulate}
+                </Button>
+              </div>
+              <span id={ids.connectHint} hidden>
+                {serial ? m.connectHintSerial : manual ? m.connectHintNoPlan : m.connectHint}
+              </span>
+              <span id={ids.simulate} hidden>
+                {s.hint}
+              </span>
+            </>
           )}
-          {/* DF167: the way back to the stored work zero; always in the row, so it never moves
-              what lies below (DF34) */}
-          <GoToWorkZero
-            status={status}
-            units={units}
-            options={goToOptions}
-            onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
-          />
-        </div>
-        {/* DF173 G6: the axes homed one at a time so far ($HX, $HY, $HZ) */}
-        {singleAxis && status.homedAxes !== undefined ? (
-          <p className={styles['hint']}>{m.homedAxes(status.homedAxes)}</p>
-        ) : null}
-        {/* DF167: the controller's stored work zero before homing, as a label row */}
-        {connected && !status.homed ? <StoredWorkZero status={status} units={units} /> : null}
-        <ConfirmDialog
-          open={homeOpen}
-          onOpenChange={setHomeOpen}
-          title={
-            homeAxis === undefined
-              ? runMessages.homeConfirm.title
-              : runMessages.homeConfirm.axisTitle(homeAxis)
-          }
-          description={
-            homeAxis === undefined
-              ? runMessages.homeConfirm.description
-              : runMessages.homeConfirm.axisDescription(homeAxis)
-          }
-          {...(machineKey === undefined
-            ? {}
-            : {
-                extra: (
-                  <Checkbox
-                    label={runMessages.homeConfirm.dontAsk}
-                    checked={dontAsk}
-                    onCheckedChange={(c) => setDontAsk(c === true)}
-                  />
-                ),
-              })}
-          confirmLabel={runMessages.homeConfirm.confirm}
-          onConfirm={() => {
-            if (dontAsk && machineKey !== undefined && !skipHome.includes(machineKey))
-              updateSettings({ skipHomeConfirm: [...skipHome, machineKey] })
-            void a.home(homeAxis === undefined ? {} : { axis: homeAxis })
-          }}
-        />
-      </Section>
+        </section>
 
-      {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
+        {/* DF1674 RS1: what is wrong with the connection never folds away */}
+        {connected && serial && settingsCheck !== undefined ? (
+          <SettingsWarning check={settingsCheck} machineId={manual ? machineId : undefined} />
+        ) : null}
+        {/* DF264: the library machine differs from the controller: offer to update it */}
+        {connected && serial ? <ConnectionLibraryDiffers doc={doc} /> : null}
+        <LaserConnectionNotices />
+
+        {doc === undefined ? (
+          // no project (DF80): nothing to run, only the machine to control
+          <Section
+            title={m.machine}
+            info={
+              machines !== undefined && machines.length === 0
+                ? runTip('machine', m.info.noMachines)
+                : runTips.machine
+            }
+          >
+            <Select
+              aria-label={m.machine}
+              placeholder={m.machinePlaceholder}
+              disabled={connected}
+              options={(machines ?? []).map((x) => ({ value: x.id, label: x.name }))}
+              {...(machineChosen === undefined ? {} : { value: machineChosen })}
+              onValueChange={(v) => a.setMachine(v)}
+            />
+            {machines !== undefined && machines.length === 0 ? (
+              <p className={styles['labelInfo']}>{m.noMachinesShort}</p>
+            ) : null}
+            {/* DF293: never a dead end: a machine is added here, as in Plan */}
+            <RunNewMachine units={units} disabled={connected} />
+          </Section>
+        ) : (
+          // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
+          // (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator)
+          // PW7: a plan's rows are its setup's passes; manual control (a gCode file) has operations
+          <Section
+            title={chosenPlan === undefined ? m.operations : m.passes}
+            info={runTips.operations}
+            data-run-operations=""
+          >
+            <div className={styles['row']}>
+              <span className={styles['rowLabel']} aria-hidden="true">
+                {m.plan}
+              </span>
+              <Select
+                aria-label={m.plan}
+                placeholder={m.planPlaceholder}
+                // DF178: on a real connection another plan may be chosen (its copy is checked against
+                // the controller); DF227 SM1: while simulating it restarts the simulation with the
+                // plan's copy (after a confirmation); never during a run
+                disabled={connected && activeJob(status) !== undefined}
+                options={[
+                  { value: NO_PLAN, label: m.noPlan },
+                  ...plans.map((p) => ({
+                    value: p.id,
+                    label: doc === undefined ? p.name : planLabel(doc, p),
+                  })),
+                ]}
+                {...(chosen === undefined ? {} : { value: chosen })}
+                onValueChange={(v) => {
+                  if (simulating && v !== chosen) setSimPlan(v)
+                  else a.setPlan(v)
+                }}
+              />
+            </div>
+            <ConfirmDialog
+              open={simPlan !== undefined}
+              onOpenChange={(o) => {
+                if (!o) setSimPlan(undefined)
+              }}
+              title={s.planTitle(simPlan === undefined ? '' : planName(simPlan))}
+              description={s.planDescription}
+              confirmLabel={s.planConfirm}
+              destructive={false}
+              onConfirm={() => {
+                if (simPlan === undefined) return
+                a.setPlan(simPlan)
+                void a.restartSimulation()
+              }}
+            />
+            {setups.length > 1 ? (
+              <div className={styles['row']}>
+                <span className={styles['rowLabel']} aria-hidden="true">
+                  {m.setup}
+                </span>
+                <Select
+                  aria-label={m.setup}
+                  options={setups.map((x, i) => ({ value: x.id, label: `${i + 1}. ${x.name}` }))}
+                  {...(setupChosen === undefined ? {} : { value: setupChosen })}
+                  onValueChange={(v) => a.setSetup(v)}
+                />
+              </div>
+            ) : null}
+            {manual ? (
+              <div className={styles['row']}>
+                <span className={styles['rowLabel']} aria-hidden="true">
+                  {m.machine}
+                </span>
+                <Select
+                  aria-label={m.machine}
+                  placeholder={m.machinePlaceholder}
+                  disabled={connected}
+                  options={(machines ?? []).map((x) => ({ value: x.id, label: x.name }))}
+                  {...(machineChosen === undefined ? {} : { value: machineChosen })}
+                  onValueChange={(v) => a.setMachine(v)}
+                />
+              </div>
+            ) : null}
+            {manual && machines !== undefined && machines.length === 0 ? (
+              // DF228 RL3: a label, the sentence behind its (i)
+              <LabelInfo
+                id={noMachinesId}
+                label={runMessages.about(m.noMachinesShort)}
+                testId="no-machines-info"
+                className={styles['labelInfo']}
+                info={runTip('machine', m.info.noMachines)}
+              >
+                {m.noMachinesShort}
+              </LabelInfo>
+            ) : null}
+            {manual ? <RunNewMachine units={units} disabled={connected} /> : null}
+            {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
+            <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
+          </Section>
+        )}
+
+        <ReasonChip reasons={reasons} next={next} />
+
+        {/* DF228 RL4: compact homing (docs/modes/run-layout.md#2-homing-in-two-rows): the homed state
+          as the header's chip, one row of 28 px buttons, every explanation behind the (i) */}
+        <Section
+          title={m.homing}
+          chip={
+            connected ? (
+              <StatusChip
+                tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
+              >
+                {!status.homed
+                  ? m.notHomed
+                  : status.positionUnverified === true
+                    ? m.unverified
+                    : m.homed}
+              </StatusChip>
+            ) : undefined
+          }
+          info={
+            connected && status.positionUnverified === true
+              ? runTip('unverified', m.info.unverified)
+              : connected && status.singleAxisHoming === true
+                ? { ...runTips.homing, why: m.info.homingAxes }
+                : runTips.homing
+          }
+          active={homingViews}
+          infoId={RUN_INFO.homing}
+          data-run-homing=""
+        >
+          <div className={styles['buttons']} data-keep-info="" data-run-target="">
+            {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
+              (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
+            <span className={styles['split']}>
+              <Tooltip content={m.home} shortcut={homeKey.shortcut} side="top">
+                <Button
+                  // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
+                  // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
+                  {...(needsHoming(status) || isResetAlarm(status)
+                    ? { variant: 'primary' as const }
+                    : {})}
+                  icon={<Icon name="home" />}
+                  disabled={gates.home !== null || busy('run.machine.home')}
+                  {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
+                  {...homeKey.attrs}
+                  // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
+                  // DF88: unless "Don't ask again" was checked for this library machine
+                  onClick={() => void askHome()}
+                >
+                  {m.home}
+                </Button>
+              </Tooltip>
+              {singleAxis ? (
+                <HomeAxesMenu
+                  disabled={gates.home !== null || busy('run.machine.home')}
+                  describedBy={gates.home === null ? undefined : ids.home}
+                  onHome={askHome}
+                />
+              ) : null}
+            </span>
+            {/* DF173 G4: an advanced user may home from a pressed switch whose end is not known */}
+            {advanced &&
+            homeBlockedBySwitch(status) &&
+            runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
+              <>
+                <Tooltip
+                  content={m.homeAnyway}
+                  line={runMessages.controlTips.homeAnyway}
+                  side="top"
+                >
+                  <Button
+                    variant="ghost"
+                    disabled={busy('run.machine.home')}
+                    aria-describedby={ids.homeAnyway}
+                    onClick={() => void a.home({ force: true })}
+                  >
+                    {m.homeAnyway}
+                  </Button>
+                </Tooltip>
+                <span id={ids.homeAnyway} hidden>
+                  {m.homeAnywayHint}
+                </span>
+              </>
+            ) : null}
+            {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
+            {isCriticalAlarm(status) ? (
+              <Tooltip
+                content={m.resetUnlock}
+                line={runMessages.controlTips.resetUnlock}
+                side="top"
+              >
+                <Button
+                  disabled={!canResetUnlock(status) || busy('run.machine.resetUnlock')}
+                  onClick={() => void a.resetUnlock()}
+                >
+                  {m.resetUnlock}
+                </Button>
+              </Tooltip>
+            ) : (
+              <Button
+                disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
+                onClick={() => void a.unlock()}
+              >
+                {m.unlock}
+              </Button>
+            )}
+            {/* DF167: the way back to the stored work zero; always in the row, so it never moves
+              what lies below (DF34) */}
+            <GoToWorkZero
+              status={status}
+              units={units}
+              options={goToOptions}
+              onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
+            />
+          </div>
+          {/* DF173 G6: the axes homed one at a time so far ($HX, $HY, $HZ) */}
+          {singleAxis && status.homedAxes !== undefined ? (
+            <p className={styles['hint']}>{m.homedAxes(status.homedAxes)}</p>
+          ) : null}
+          {/* DF167: the controller's stored work zero before homing, as a label row */}
+          {connected && !status.homed ? <StoredWorkZero status={status} units={units} /> : null}
+          <ConfirmDialog
+            open={homeOpen}
+            onOpenChange={setHomeOpen}
+            title={
+              homeAxis === undefined
+                ? runMessages.homeConfirm.title
+                : runMessages.homeConfirm.axisTitle(homeAxis)
+            }
+            description={
+              homeAxis === undefined
+                ? runMessages.homeConfirm.description
+                : runMessages.homeConfirm.axisDescription(homeAxis)
+            }
+            {...(machineKey === undefined
+              ? {}
+              : {
+                  extra: (
+                    <Checkbox
+                      label={runMessages.homeConfirm.dontAsk}
+                      checked={dontAsk}
+                      onCheckedChange={(c) => setDontAsk(c === true)}
+                    />
+                  ),
+                })}
+            confirmLabel={runMessages.homeConfirm.confirm}
+            onConfirm={() => {
+              if (dontAsk && machineKey !== undefined && !skipHome.includes(machineKey))
+                updateSettings({ skipHomeConfirm: [...skipHome, machineKey] })
+              void a.home(homeAxis === undefined ? {} : { axis: homeAxis })
+            }}
+          />
+        </Section>
+
+        {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
           [data-run-jog]), so the pad shows whole in a short window; only while it can jog (U9,
           alpha UXR7): disabled, it covered Connect, and Home right after connecting */}
-      <Section
-        title={m.jog}
-        info={runTips.jog}
-        data-run-jog=""
-        data-pinned={jogPinned(status) ? '' : undefined}
-        menu={
-          <JogMenu
-            gate={goToOpenGate(status, goToOptions)}
-            onGoTo={(opener) => a.openGoTo({ frame: 'work', axis: 'x', opener })}
-            {...(guardSetup === undefined
-              ? {}
-              : { guard: { on: !guardOff, toggle: () => a.setGuardOff(!guardOff) } })}
+        <Section
+          title={m.jog}
+          info={runTips.jog}
+          data-run-jog=""
+          data-pinned={jogPinned(status) ? '' : undefined}
+          menu={
+            <JogMenu
+              gate={goToOpenGate(status, goToOptions)}
+              onGoTo={(opener) => a.openGoTo({ frame: 'work', axis: 'x', opener })}
+              {...(guardSetup === undefined
+                ? {}
+                : { guard: { on: !guardOff, toggle: () => a.setGuardOff(!guardOff) } })}
+            />
+          }
+        >
+          <JogPad
+            controls={jog}
+            disabledReason={gates.jog}
+            reasonId={ids.jog}
+            reasonShown={false}
+            hintShown={false}
           />
-        }
-      >
-        <JogPad
-          controls={jog}
-          disabledReason={gates.jog}
-          reasonId={ids.jog}
-          reasonShown={false}
-          hintShown={false}
-        />
-      </Section>
+        </Section>
 
-      {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
-      {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
+        {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
+        {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
           DF344: not GRBL's start-up lock, which the badge and the Homing section say already */}
-      {needsHoming(status) ? null : (
-        <AlarmPanel
+        {needsHoming(status) ? null : (
+          <AlarmPanel
+            status={status}
+            backOff={{
+              distance: backOffMm,
+              units,
+              busy: busy('run.machine.backOff'),
+              onBackOff: () => void a.backOff(backOffMm),
+            }}
+          />
+        )}
+        <DoorPanel status={status} />
+        <WorkOffsetNotice
           status={status}
-          backOff={{
-            distance: backOffMm,
-            units,
-            busy: busy('run.machine.backOff'),
-            onBackOff: () => void a.backOff(backOffMm),
-          }}
+          units={units}
+          busy={busy('run.workOffset.clear')}
+          onClear={() => void a.clearWorkOffset()}
         />
-      )}
-      <DoorPanel status={status} />
-      <WorkOffsetNotice
-        status={status}
-        units={units}
-        busy={busy('run.workOffset.clear')}
-        onClear={() => void a.clearWorkOffset()}
-      />
-      <LostConnectionWarning status={status} />
-      <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
-      {actionError ? (
-        <ErrorMessage
-          error={actionError}
-          className={styles['banner']}
-          title={refusedTitle}
-          message={refused}
-        />
-      ) : null}
-    </div>
+        <LostConnectionWarning status={status} />
+        <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
+        {actionError ? (
+          <ErrorMessage
+            error={actionError}
+            className={styles['banner']}
+            title={refusedTitle}
+            message={refused}
+          />
+        ) : null}
+      </div>
+    </>
   )
 }
 

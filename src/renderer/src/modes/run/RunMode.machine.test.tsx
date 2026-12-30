@@ -733,7 +733,8 @@ describe('Run mode', () => {
       'Tools· 4',
       'Overrides',
     ])
-    expect(inspector.getByRole('region', { name: 'Reset (immediate)' })).toBeInTheDocument()
+    // DF1674: Reset is in the navigator's Connection row
+    expect(inspector.queryByRole('button', { name: 'Reset (immediate)' })).toBeNull()
     // DF228 RL4: how long an override lasts is the group's (i), never a line under the sliders
     expect(
       inspector.getByRole('button', {

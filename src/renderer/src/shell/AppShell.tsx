@@ -304,7 +304,8 @@ export function AppShell(): React.JSX.Element {
           <div className={styles['toolbarEnd']}>
             {/* first in the end column: appearing never moves the controls to its right */}
             <ApplyControl />
-            <MachineToolbar />
+            {/* DF1674 RS1: Reset (immediate) sits in Run's navigator, or here while that is closed */}
+            <MachineToolbar reset={mode === 'run' && !navOpen} />
             <Toolbar label="Window">
               <ToolbarButton
                 label={m.toggles.navigator}

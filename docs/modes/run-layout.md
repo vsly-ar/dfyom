@@ -332,6 +332,18 @@ A **Tools** group in the inspector, between the Run group and Overrides ([`RunTo
 - **Agent API:** none; `plan_get`'s tool runs say it.
 - **Tests:** `program-tools.test.ts`, `resume-points.test.ts` (against the exported program, and a resume at every point), `commands.own-tool.test.ts` (a resume on the emulator), `RunTools.test.tsx`, `run-toolchange.e2e.ts`.
 
+## Connection row (DF1674)
+
+Status: implemented (RS1 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices), user TG #1476)
+
+The navigator begins with the **Connection** row. It lies above the part that scrolls, so nothing folds or scrolls it away.
+
+- **Not connected:** the port picker, Connect and Simulate show under it.
+- **Connected to a machine:** they fold away and the row has the green chip "OK". A click on "Connection" opens them, to disconnect. The next connection folds them again; a lost one opens them.
+- **A simulation** stays open: its time scale, Restart and Stop simulation are in use while it runs.
+- **Never folded:** a settings check that differs, a library machine that differs and the laser's notices.
+- **Reset (immediate)** ([`RunReset`](../../src/renderer/src/modes/run/RunReset.tsx)) is in the row, "Reset" on the button. While the navigator is closed it is in the main toolbar beside Stop.
+
 ## 5. Agent API
 
 None. The layout, the dock and the (i) texts are UI only and renderer state. `tools/list` is unchanged, and so are `run.status.get`, the commands and the agent's view of Run. The dock's state lives in app settings like the panel layouts, never in the project. Agents never move the user's dock (as they never switch the mode, [ui.md § Mode switching](../conventions/ui.md#mode-switching)).

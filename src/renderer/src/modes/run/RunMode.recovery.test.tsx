@@ -1467,7 +1467,13 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
   it('opens with Operations: the plan select, the setup’s operations from the plan, no card', async () => {
     const t = await renderRun()
     const nav = within(t.nav())
-    expect(nav.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Passes')
+    // DF1674: after the Connection row
+    expect(
+      nav
+        .getAllByRole('heading', { level: 3 })
+        .slice(0, 2)
+        .map((h) => h.textContent),
+    ).toEqual(['Connection', 'Passes'])
     const section = nav.getByRole('region', { name: 'Passes' })
     // the setup hint behind the section's (i), the section's description
     expect(section).toHaveAccessibleDescription(/^One program per setup, run in this order;/)
@@ -1733,7 +1739,7 @@ describe('Run mode: help tips and control tooltips (DF229 HL4)', () => {
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     const dro = within(inspector).getByRole('table', { name: 'Position' })
     const nav = within(t.nav())
-    const reset = within(inspector).getByRole('button', { name: 'Reset (immediate)' })
+    const reset = nav.getByRole('button', { name: 'Reset (immediate)' })
     const tips = {
       setZero: await tooltipOf(t, within(dro).getByRole('button', { name: 'Set X zero' })),
       goZero: await tooltipOf(t, within(dro).getByRole('button', { name: 'Go to work Z zero' })),

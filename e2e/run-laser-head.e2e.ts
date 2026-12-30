@@ -211,6 +211,8 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
     await expect(notice).toHaveCount(0)
     expect(await controller()).toEqual(SPINDLE)
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])

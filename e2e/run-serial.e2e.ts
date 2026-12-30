@@ -174,6 +174,8 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     })
     expect(await check()).toMatchObject({ ok: true, value: { laser: { name: 'IR' } } })
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])
@@ -301,6 +303,8 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     await shot(page, 'uxr8-settings')
     await preflight.getByRole('button', { name: 'Cancel' }).click()
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])
@@ -458,6 +462,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     await expect(cell('Machine position Z')).toHaveText('-54.000')
     await bridgeCall(page, 'run.machine.floor', {})
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])
@@ -519,6 +525,8 @@ test('DF231: the $$ read on a serial connect is kept and shown in the Library of
     await navigator.getByRole('radio', { name: 'Serial port' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     const stored = await bridgeCall<{ controllerSettings?: { source: string; port: string } }>(
@@ -579,6 +587,8 @@ test('DF363: the port and baud a library machine was last connected on are chose
       await page.getByRole('option', { name: '57600' }).click()
       await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
       await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
+      // DF1674: folded while connected
+      await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
       await navigator.getByRole('button', { name: 'Disconnect' }).click()
       await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
       expect(first.rendererErrors).toEqual([])

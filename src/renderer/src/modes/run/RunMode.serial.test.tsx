@@ -220,6 +220,8 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
     await t.user.click(nav.getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
+    // DF1674: folded while connected
+    await t.user.click(nav.getByRole('button', { name: 'Connection' }))
     const simulate = nav.getByRole('button', { name: 'Simulate' })
     expect(simulate).toBeDisabled()
     expect(simulate).toHaveAccessibleDescription('Disconnect from the machine to simulate.')

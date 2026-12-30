@@ -221,6 +221,8 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore… 
     await expect(connection).toHaveCount(0)
     await expect(x).toHaveValue('4321')
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])
@@ -278,6 +280,8 @@ test('DF234: laser mode on the controller is named and refused, until $32=0 is w
     await expect(laser).toHaveCount(0)
     expect(await check()).toMatchObject({ mode: 'spindle' })
 
+    // DF1674: folded while connected
+    await navigator.getByRole('button', { name: 'Connection', exact: true }).click()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     expect(rendererErrors).toEqual([])

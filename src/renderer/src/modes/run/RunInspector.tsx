@@ -1,14 +1,15 @@
 // Run mode inspector (ui.md#app-shell: "In run mode: DRO, run progress, run controls"): the DRO,
 // the run's progress (whose run it is (M7), lines done/total, section label, elapsed), "Start run"
 // (through the pre-flight dialog) and "Resume from…" after a stopped or failed run (M5), the wait
-// the run is at, how the last run ended, the overrides (M6) and "Reset (immediate)".
+// the run is at, how the last run ended, and the overrides (M6).
+// Reset (immediate) is in the navigator's Connection row (DF1674 RS1).
 // Feed hold, resume and Stop live in the main toolbar (MachineToolbar). Without a project (DF80) the
-// run section is the "Open a project to run a plan" empty state; the DRO, overrides and Reset stay.
+// run section is the "Open a project to run a plan" empty state; the DRO and overrides stay.
 // DF228 RL8: Machine settings moved to the dock's last tab; the inspector holds the position, the
 // run and the overrides.
 // There, "Run gCode file…" and the recent files open an external gCode file, whose card and
 // "Start run" then take the run section (DF93). Run and Overrides are `InspectorGroup`s (the
-// inspectors' group header style, DF110 S6); Reset has no title, only the rule above it.
+// inspectors' group header style, DF110 S6).
 // DF129 RC6: the Position header's menu, "The machine lost power…" while idle (Q171).
 // DF133 RW1: under the DRO, one line on the setup's workholding in the view (outlined until homed,
 // hidden until the work zero is set; docs/modes/run-workholding.md#trust-what-the-guard-knows);
@@ -289,7 +290,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const startKey = useHotkey('start')
   const startWhy = useId()
   const idleId = useId()
-  const resetWhy = useId()
   const a = store.getState()
 
   const job = activeJob(status)
@@ -661,31 +661,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         ) : null}
 
         {/* DF228 RL8: v0.5 RV2's Machine settings is the dock's last tab (RunDock) */}
-
-        {isConnected(status) ? (
-          // no title: the button names it; the rule of a following group (DF110)
-          <section className={styles['resetSection']} aria-label={runMessages.controls.reset}>
-            {/* DF228 RL4: what Reset does is its tooltip and description, no line under it */}
-            <Tooltip
-              content={runMessages.controls.reset}
-              line={runMessages.controlTips.reset}
-              side="top"
-            >
-              <Button
-                size="lg"
-                variant="danger"
-                icon={<Icon name="rotate-ccw" />}
-                aria-describedby={resetWhy}
-                onClick={() => void a.reset()}
-              >
-                {runMessages.controls.reset}
-              </Button>
-            </Tooltip>
-            <span id={resetWhy} hidden>
-              {runMessages.controls.resetHint}
-            </span>
-          </section>
-        ) : null}
       </div>
     </>
   )

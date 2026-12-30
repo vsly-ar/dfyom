@@ -41,6 +41,7 @@ import type { RunStatus } from '../../../../core/run/service'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { probeSounds, useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
+import { RunReset } from './RunReset'
 import { RunStop } from './RunStop'
 import { SimDialogTag } from './Simulation'
 import styles from './Run.module.css'
@@ -68,7 +69,12 @@ function useHoldSpindleAuto(status: RunStatus, store: RunStore): void {
   }, [due, store])
 }
 
-export function MachineToolbar(): React.JSX.Element {
+export function MachineToolbar({
+  reset = false,
+}: {
+  /** DF1674 RS1: Reset (immediate) beside Stop: Run's navigator, which holds it, is closed. */
+  reset?: boolean
+} = {}): React.JSX.Element {
   const store = useRunStore()
   const status = useRun((s) => s.status)
   const job = activeJob(status)
@@ -241,6 +247,7 @@ export function MachineToolbar(): React.JSX.Element {
           ) : null}
           {/* without a connection no Stop reaches the machine */}
           {open ? <RunStop /> : null}
+          {reset ? <RunReset large /> : null}
         </div>
       ) : null}
       {/* DF227 SM1: the run dialogs carry "Simulated" beside their titles while simulating */}

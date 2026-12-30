@@ -429,6 +429,7 @@ export const runMessages = {
     /** Hardening DF997: the probe contact tone's mute (docs/modes/run-probing.md#probe-tone-df205-df986). */
     muteProbeTone: 'Mute probe tone',
     reset: 'Reset (immediate)',
+    resetShort: 'Reset',
     resetHint:
       'Resets the controller at once. Motion in progress raises alarm 3 and the machine must be homed again.',
   },
@@ -567,6 +568,8 @@ export const runMessages = {
     /** Plan workbench PW7: the section's title while a plan is chosen (its rows are passes). */
     passes: 'Passes',
     connection: 'Connection',
+    /** DF1674 RS1: the chip of a folded, connected Connection row. */
+    connectionOk: 'OK',
     timeScale: 'Time scale',
     /** One label for both targets: the "Connect to" select above names the target. */
     connect: 'Connect',

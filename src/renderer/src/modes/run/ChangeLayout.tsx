@@ -63,6 +63,7 @@ export function StepCards({
             key={c.bold}
             className={styles['stepCard']}
             data-last={isLast || undefined}
+            data-tool={c.tool}
             data-optional={c.optional === true || undefined}
           >
             <span className={styles['stepNo']} aria-hidden="true">

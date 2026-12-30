@@ -518,7 +518,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               m.unknownTool
             ) : (
               <>
-                <strong>{tools.first.name}</strong>
+                <strong className={styles['toolNameLarge']}>{tools.first.name}</strong>
                 {/* DF1204 */}
                 {firstTool === undefined
                   ? null
