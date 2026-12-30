@@ -320,6 +320,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     // DF1572
     [m.preflight.zeroOther, r.zeroLevelUnknown, 'danger'],
     [m.preflight.zeroUnknown, r.zeroLevelUnknown, 'danger'],
+    [m.preflight.limitsRestore, m.preflight.reason.limits, 'warning'],
     [m.preflight.notFinalized, m.laserPart.reason.notFinalized, 'neutral'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
     [m.spindle.runOwns, r.running, 'busy'],

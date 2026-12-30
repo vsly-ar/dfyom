@@ -1974,7 +1974,7 @@ describe('Run mode', () => {
     expect(start).toBeDisabled()
     // Start's reason leads to the section that waits
     const section = within(prompt).getByRole('region', { name: 'Alignment' })
-    await t.user.click(within(prompt).getByRole('button', { name: 'Confirm the alignment first.' }))
+    await t.user.click(within(prompt).getByRole('button', { name: 'Confirm the alignment' }))
     expect(section).toHaveFocus()
 
     // cancelled: nothing changes
@@ -2031,7 +2031,9 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     let dialog = await screen.findByRole('dialog', { name: 'Start run?' })
     const start = within(dialog).getByRole('button', { name: 'Start simulation' })
-    expect(await within(dialog).findByText('Confirm the alignment first.')).toBeVisible()
+    expect(
+      await within(dialog).findByRole('button', { name: 'Confirm the alignment' }),
+    ).toBeVisible()
     expect(start).toBeDisabled()
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Skip alignment' }))

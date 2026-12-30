@@ -1551,6 +1551,69 @@ p.endNote {
   min-width: 0;
 }
 
+/* DF1665: the status beside Start: always there, of one size, so nothing in the footer moves */
+.startStatus {
+  flex: 1 1 11rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  height: 28px;
+}
+
+.startStatus [data-waiting] {
+  visibility: hidden;
+}
+
+.startGo {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.startGo:hover {
+  text-decoration: underline;
+}
+
+.startGo:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+/* "Checking…" over Start's own words: the button keeps its width */
+.startLabel {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.startLabel > span {
+  grid-area: 1 / 1;
+}
+
+.startLabel > [data-behind] {
+  opacity: 0;
+}
+
+/* a section that asks something; the status leads here, by mouse or keyboard */
+.asked {
+  display: grid;
+  gap: inherit;
+  min-width: 0;
+  outline: none;
+}
+
+.asked:empty {
+  display: none;
+}
+
+.asked:focus {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
 /* setup-change prompt (task E2): the stock on the machine, top marked, work zero at its corner */
 .setupPicture {
   display: flex;

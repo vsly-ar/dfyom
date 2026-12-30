@@ -50,6 +50,7 @@ import {
   isConnected,
   isCriticalAlarm,
   runGates,
+  shortReason,
   spotText,
   surfaceName,
   topPlace,
@@ -128,7 +129,7 @@ import { useRunPlan } from './run-plan'
 import { DockTabShown } from '../../shell/dock-tab-shown'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
-import { PieceChoice, pieceGate } from './PieceChoice'
+import { PieceChoice, pieceAskOfCheck, pieceGate } from './PieceChoice'
 import { AlignmentWait, useAligned } from './AlignmentWait'
 import { goesOnWithRun } from '../../../../core/run/alignment'
 import { OtherZeroCheck, useOtherZero } from './OtherZero'
@@ -164,7 +165,9 @@ import { LaserFireDialog } from './LaserFire'
 import { LaserPartDialog } from './LaserPart'
 import { LaserTestDialog } from './LaserTestDialog'
 import { useStockFollowsZero } from './useStockFollowsZero'
-import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
+import { findingsGate, PreflightBlocker, startRefusal } from './PreflightBlocker'
+import { firstQuestion, startStatus } from './start-status'
+import { Asked, StartLabel, StartStatusLine, useStartStatus } from './StartStatus'
 import { PreflightPlacementRow } from './StockCorner'
 import styles from './Run.module.css'
 
@@ -308,6 +311,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const setupId = useRun((s) => s.setupId)
   const timeScale = status.connection.timeScale
   const whyId = useId()
+  const startId = useId()
   const resumeId = useId()
   const resumeFrom = useRun((s) => s.resumeFrom)
   const m = runMessages.preflight
@@ -493,17 +497,22 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const passed = current?.state === 'done' && current.findings.length === 0
   // UXR8: what blocks the start, and what the dialog's own sections still ask
   const blocker = machineGate ?? findingsGate(current, status)
-  const question =
-    unmapped ??
-    (aligned || goesOn || allCut ? null : runMessages.setupChange.align.pending) ??
-    (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
-      ? runMessages.airPass.lowGate
-      : null) ??
-    pieceGate(current) ??
-    otherZero.gate ??
-    marked.gate ??
-    overcut.gate ??
-    safety.gate
+  const question = firstQuestion([
+    ['resume', unmapped],
+    [resume ? 'resume' : (start.asks?.ask ?? 'line'), start.asks?.text ?? null],
+    ['align', aligned || goesOn || allCut ? null : runMessages.setupChange.align.pending],
+    [
+      'lift',
+      air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
+        ? runMessages.airPass.lowGate
+        : null,
+    ],
+    [pieceAskOfCheck(current), pieceGate(current)],
+    ['zero', otherZero.gate],
+    ['marked', marked.gate],
+    ['overcut', overcut.gate],
+    ['laser', safety.gate],
+  ])
   const gate = blocker ?? question
   const startable =
     gate === null &&
@@ -529,6 +538,21 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     blocked: gate !== null || current?.state === 'failed',
     start: doStart,
   })
+  const shown = useStartStatus(
+    startStatus({
+      starting: finalize.busy,
+      refusal:
+        allCut && blocker === m.allCutGate(info.setup.name)
+          ? { label: m.reason.allCut, tone: 'neutral' }
+          : startRefusal(blocker, current, units),
+      question,
+      passed: startable,
+      checking: air ? m.checksAir : start.line === undefined ? m.checksProgram : m.checksLine,
+    }),
+    open,
+  )
+  const canStart = shown.status.kind === 'ready'
+  const describedBy = shown.status.kind === 'refusal' ? whyId : startId
   // "Start run" takes the focus once the check passes, unless the user moved it (ui.md)
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -537,13 +561,13 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // itself; once the check passes again Start takes it back
   const startLostFocus = useRef(false)
   useEffect(() => {
-    if (!startable) return
+    if (!canStart) return
     const active = document.activeElement
     const dialog = startRef.current?.closest('[role="dialog"]')
     const lost = startLostFocus.current && (active === document.body || active === dialog)
     startLostFocus.current = false
     if (lost || active === cancelRef.current || active === document.body) startRef.current?.focus()
-  }, [startable])
+  }, [canStart])
   return (
     <Dialog
       open={open}
@@ -554,15 +578,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       about={{ label: m.info, more: { article: 'run-mode', anchor: 'the-usual-order' } }}
       footer={
         <RunDialogFooter>
-          <PreflightReason
-            id={whyId}
-            blocker={blocker}
-            question={question}
-            check={current}
-            units={units}
-          />
+          <StartStatusLine id={startId} shown={shown} refusalId={whyId} />
           <DialogClose>
-            <Button ref={cancelRef} {...(startable ? {} : { autoFocus: true })}>
+            <Button ref={cancelRef} {...(canStart ? {} : { autoFocus: true })}>
               {m.cancel}
             </Button>
           </DialogClose>
@@ -570,48 +588,48 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={finalize.busy || !startable}
-              aria-describedby={whyId}
+              disabled={!canStart}
+              aria-describedby={canStart ? whyId : describedBy}
               onClick={() => void finalize.run()}
             >
-              {finalize.busy
-                ? m.finalizing
-                : air
-                  ? runMessages.airPass.finalizeStart
-                  : m.finalizeStart}
+              <StartLabel busy={shown.busyShown}>
+                {finalize.busy
+                  ? m.finalizing
+                  : air
+                    ? runMessages.airPass.finalizeStart
+                    : m.finalizeStart}
+              </StartLabel>
             </Button>
           ) : (
             <Button
               ref={startRef}
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={!startable}
+              disabled={!canStart}
               onBlur={(e) => {
                 if (e.relatedTarget === null && e.currentTarget.disabled)
                   startLostFocus.current = true
               }}
-              {...(startable
-                ? { autoFocus: true }
-                : gate === null
-                  ? {}
-                  : { 'aria-describedby': whyId })}
+              {...(canStart ? { autoFocus: true } : { 'aria-describedby': describedBy })}
               onClick={doStart}
             >
-              {resume
-                ? serial
-                  ? m.resumeMachine
-                  : m.resume
-                : air
-                  ? start.at === undefined
-                    ? runMessages.airPass.start
-                    : runMessages.airPass.startAtLine(start.at.fromLine)
-                  : start.at !== undefined
-                    ? serial
-                      ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
-                      : runMessages.startAt.startAtLine(start.at.fromLine)
-                    : serial
-                      ? m.startMachine
-                      : m.startSimulation}
+              <StartLabel busy={shown.busyShown}>
+                {resume
+                  ? serial
+                    ? m.resumeMachine
+                    : m.resume
+                  : air
+                    ? start.at === undefined
+                      ? runMessages.airPass.start
+                      : runMessages.airPass.startAtLine(start.at.fromLine)
+                    : start.at !== undefined
+                      ? serial
+                        ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
+                        : runMessages.startAt.startAtLine(start.at.fromLine)
+                      : serial
+                        ? m.startMachine
+                        : m.startSimulation}
+              </StartLabel>
             </Button>
           )}
         </RunDialogFooter>
@@ -652,7 +670,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         ) : null}
       </PreflightBlocker>
       {resume ? (
-        <>
+        <Asked id={startId} ask="resume">
           <div className={styles['row']}>
             <label htmlFor={resumeId} className={styles['rowLabel']}>
               {m.resumeAt}
@@ -727,7 +745,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               <p className={styles['why']}>{byOperation ? m.resumeNote : m.resumeLineNote}</p>
             </div>
           </div>
-        </>
+        </Asked>
       ) : null}
       {/* DF178: the plan's machine copy is not the one connected with (serial) */}
       {current?.state === 'done' &&
@@ -746,44 +764,60 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       ) : null}
       {resume || allCut || runKind === undefined ? null : <RunKindChoice />}
       {air ? (
-        <AirPassSettings
-          check={current}
-          units={units}
-          manualSpindle={plan !== undefined && manualSpindle(plan)}
-        />
+        <Asked id={startId} ask="lift">
+          <AirPassSettings
+            check={current}
+            units={units}
+            manualSpindle={plan !== undefined && manualSpindle(plan)}
+          />
+        </Asked>
       ) : null}
-      {resume || allCut ? null : <StartAtSection current={current} units={units} />}
-      <OtherZeroCheck
-        other={otherZero}
-        {...(plan !== undefined &&
-        info !== undefined &&
-        info.setups[0]?.id !== info.setup.id &&
-        !resume &&
-        !air
-          ? {
-              onSetupChange: () => {
-                a.setPreflightOpen(false)
-                a.openSetupChange(plan.id, info.setup.id)
-              },
-            }
-          : {})}
-      />
-      {plan === undefined || info === undefined || allCut ? null : (
-        <AlignmentWait
-          planId={plan.id}
-          setupId={info.setup.id}
-          points={alignPoints}
-          zeroPoint={setupPlacement(plan, info.setup.id, units)?.zeroPoint}
-          suggested={goesOn}
-          reasonId={whyId}
-          onAlign={() => {
-            a.setPreflightOpen(false)
-            a.showAlignPanel()
-          }}
-        />
+      {resume || allCut ? null : (
+        <Asked id={startId} ask="line">
+          <StartAtSection current={current} units={units} />
+        </Asked>
       )}
-      <PieceChoice units={units} startIn={info?.setup.id} />
-      {plan === undefined ? null : <MarkedCutCheck marked={marked} doc={doc} plan={plan} />}
+      <Asked id={startId} ask="zero">
+        <OtherZeroCheck
+          other={otherZero}
+          {...(plan !== undefined &&
+          info !== undefined &&
+          info.setups[0]?.id !== info.setup.id &&
+          !resume &&
+          !air
+            ? {
+                onSetupChange: () => {
+                  a.setPreflightOpen(false)
+                  a.openSetupChange(plan.id, info.setup.id)
+                },
+              }
+            : {})}
+        />
+      </Asked>
+      {plan === undefined || info === undefined || allCut ? null : (
+        <Asked id={startId} ask="align">
+          <AlignmentWait
+            planId={plan.id}
+            setupId={info.setup.id}
+            points={alignPoints}
+            zeroPoint={setupPlacement(plan, info.setup.id, units)?.zeroPoint}
+            suggested={goesOn}
+            reasonId={whyId}
+            onAlign={() => {
+              a.setPreflightOpen(false)
+              a.showAlignPanel()
+            }}
+          />
+        </Asked>
+      )}
+      <Asked id={startId} ask="piece">
+        <PieceChoice units={units} startIn={info?.setup.id} />
+      </Asked>
+      {plan === undefined ? null : (
+        <Asked id={startId} ask="marked">
+          <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
+        </Asked>
+      )}
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>
@@ -851,7 +885,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       )}
-      <LaserSafetyList safety={safety} />
+      <Asked id={startId} ask="laser">
+        <LaserSafetyList safety={safety} />
+      </Asked>
       {/* DF1360: a wire brush throws bristles, also with the spindle off */}
       {plan !== undefined && info !== undefined && brushes(plan, info.setup.id) ? (
         <div className={styles['notice']} data-tone="warning" role="note" data-brush-eyes="">
@@ -863,7 +899,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
       ) : null}
-      {plan === undefined ? null : <OvercutCheck answer={overcut} plan={plan} units={units} />}
+      {plan === undefined ? null : (
+        <Asked id={startId} ask="overcut">
+          <OvercutCheck answer={overcut} plan={plan} units={units} />
+        </Asked>
+      )}
       {/* DF1187: what the program leaves out on the user's word, at every start */}
       {plan !== undefined && info !== undefined ? (
         <CutPassCheck plan={plan} setupId={info.setup.id} units={units} />
@@ -1384,7 +1424,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const progress = useRun((s) => s.progress)
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
-  const ids = { jog: useId(), zero: useId(), travel: useId(), offset: useId() }
+  const ids = { jog: useId(), zero: useId(), travel: useId(), offset: useId(), start: useId() }
   const setter = useToolSetter(doc)
   // DF674 (amends DF660): the dialog opens focused on itself, never on the jog step (DF660), so
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
@@ -1435,6 +1475,22 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         : (job.zeroMisses ?? []).filter((x) => !(air && x.axis === 'z' && x.end !== 'low'))
     // DF1570, DF1628: a zero on another surface than this tool needs, or of another tool
     const zWord = zUnset ? zeroWord(job) : undefined
+    const offset = status.workOffset !== undefined
+    const refusedBy = offset ? ids.offset : misses.length > 0 ? ids.travel : wrongZ
+    const toolStatus = startStatus({
+      starting: continuing,
+      refusal: offset
+        ? shortReason(runMessages.why.workOffset)
+        : misses.length > 0
+          ? shortReason(runMessages.preflight.softLimitsFix)
+          : zWord?.refused === true
+            ? shortReason(runMessages.preflight.zeroOther)
+            : null,
+      // the button is this question's answer: it stays on (UXR4)
+      question: zUnset ? { ask: 'z', text: zWord?.label ?? m.zIsRight } : null,
+      passed: true,
+      checking: '',
+    })
     // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
     const dialog = (
       <Dialog
@@ -1451,6 +1507,12 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         about={{ label: m.info, more: { article: 'tool-change' } }}
         footer={
           <RunDialogFooter>
+            <StartStatusLine
+              id={ids.start}
+              shown={{ status: toolStatus, busyShown: false }}
+              refusalId={refusedBy}
+              questionId={wrongZ}
+            />
             {/* docs/modes/run-air-pass.md#keep-this-tool-ap2 */}
             {job.mayKeepTool === true ? (
               <Tooltip content={runMessages.airPass.keepToolHint}>

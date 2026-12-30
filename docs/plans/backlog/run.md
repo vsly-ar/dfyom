@@ -156,14 +156,6 @@ Four jogs on the real machine were never answered (one on 2026-12-25, three on 2
 
 Known: the port is a ch341 behind a USB hub; reports kept coming, so the app read on time; the kernel log says nothing; no fault found in our accounting. A loaded computer is a suspicion only: test jobs ran nearly all the time the machine was connected. DF1660's log tells whether the machine moved (`motion`), and counts damaged reports. On 2026-12-29 the user's build without DF1660 stayed connected through a day of runs and repeated jogs while our test jobs were paused: the user finds the disconnects gone, which speaks for the load as cause. Next: read those logs, then load a computer with a spare controller or a serial loopback, never the user's machine at work.
 
-### DF1665
-
-User, 2026-12-28 (TG #1473), at a real start: the window gave no sign that it was busy checking, so it looked as if the run could not be started. Wish: an activity indicator, and polish of the window in all its states.
-
-Recommendation: one place beside Start that always says why it is not ready: busy (spinner, what is being checked, progress when known), a question to answer (leads to it, as DF1656 does), a refusal (with its way out), ready. No other state looks like a disabled button alone. Same for "Start run?", the setup change and the tool change. Begin with screenshots of every state, a slow check included; measure how long the check takes on a large plan and whether part of it can run before the window opens (see DF1516).
-
-Design: [proposal-run-screen.md](../proposal-run-screen.md).
-
 ### DF1667
 
 While the floating Jog panel is open, `G` and `Ctrl/Cmd+G` do nothing, because the panel counts as a dialog. Found with DF1661. Decide whether the panel should count for these keys.
@@ -176,7 +168,7 @@ Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### DF1674
 
-Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). `e2e/run-active.e2e.ts` passes, and the screenshots at 1280 × 720 and 1920 × 1080 were looked at (2026-12-30). Corrected after them: the Connection chip in an alarm, the pass list's height, the sidebar's own scrolling, facts shown twice, cut override values ([run-layout.md](../../modes/run-layout.md#the-active-run-df1674)). Left: the Run e2e files and new screenshots for these corrections, the user's choice of the =0 colour (`--set-zero-hue`), and the full e2e run with the other branches.
+Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). `e2e/run-active.e2e.ts` passes, and the screenshots at 1280 × 720 and 1920 × 1080 were looked at (2026-12-30). Corrected after them: the Connection chip in an alarm, the pass list's height, the sidebar's own scrolling, facts shown twice, cut override values ([run-layout.md](../../modes/run-layout.md#the-active-run-df1674)). Left: the user's choice of the =0 colour (`--set-zero-hue`), and the full e2e run with the other branches.
 
 ### DF1675
 

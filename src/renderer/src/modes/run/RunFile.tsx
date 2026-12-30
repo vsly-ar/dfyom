@@ -28,7 +28,9 @@ import { BeamZeroRow } from './LaserAim'
 import { limitsGate } from './LimitsNotice'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
-import { findingsGate, PreflightBlocker, PreflightReason } from './PreflightBlocker'
+import { findingsGate, PreflightBlocker, startRefusal } from './PreflightBlocker'
+import { firstQuestion, startStatus } from './start-status'
+import { Asked, StartLabel, StartStatusLine, useStartStatus } from './StartStatus'
 import { useSetZZero } from './StartZero'
 import { SoftLimitsRow } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
@@ -229,6 +231,7 @@ export function FilePreflightDialog({
   const settingsCheck = useRun((s) => s.settingsCheck)
   const units = useRunUnits(undefined)
   const whyId = useId()
+  const startId = useId()
   const p = runMessages.preflight
   const serial = status.connection.target === 'serial'
   const realGate =
@@ -262,14 +265,20 @@ export function FilePreflightDialog({
   const safety = useLaserSafety(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   const blocker = machineGate ?? findingsGate(current, status)
-  const question =
-    (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
-      ? runMessages.airPass.lowGate
-      : null) ??
-    (current?.state === 'done' && current.uncut !== undefined
-      ? runMessages.piece.uncutGate
-      : null) ??
-    safety.gate
+  const question = firstQuestion([
+    [start.asks?.ask ?? 'line', start.asks?.text ?? null],
+    [
+      'lift',
+      air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
+        ? runMessages.airPass.lowGate
+        : null,
+    ],
+    [
+      'uncut',
+      current?.state === 'done' && current.uncut !== undefined ? runMessages.piece.uncutGate : null,
+    ],
+    ['laser', safety.gate],
+  ])
   const gate = blocker ?? question
   const startable =
     gate === null &&
@@ -277,13 +286,27 @@ export function FilePreflightDialog({
     start.ready &&
     // the check is the one of what starts
     (current.airPass !== undefined) === air
+  const shown = useStartStatus(
+    startStatus({
+      starting: false,
+      refusal:
+        refused !== null && blocker === refused
+          ? { label: p.reason.file, tone: 'danger' }
+          : startRefusal(blocker, current, units),
+      question,
+      passed: startable,
+      checking: air ? p.checksAir : start.line === undefined ? p.checksProgram : p.checksLine,
+    }),
+    open,
+  )
+  const canStart = shown.status.kind === 'ready'
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const active = document.activeElement
-    if (startable && (active === cancelRef.current || active === document.body))
+    if (canStart && (active === cancelRef.current || active === document.body))
       startRef.current?.focus()
-  }, [startable])
+  }, [canStart])
   const a = store.getState()
   const timeScale = status.connection.timeScale
   return (
@@ -295,15 +318,9 @@ export function FilePreflightDialog({
       onCloseAutoFocus={setZ.onCloseAutoFocus}
       footer={
         <RunDialogFooter>
-          <PreflightReason
-            id={whyId}
-            blocker={blocker}
-            question={question}
-            check={current}
-            units={units}
-          />
+          <StartStatusLine id={startId} shown={shown} refusalId={whyId} />
           <DialogClose>
-            <Button ref={cancelRef} {...(startable ? {} : { autoFocus: true })}>
+            <Button ref={cancelRef} {...(canStart ? {} : { autoFocus: true })}>
               {p.cancel}
             </Button>
           </DialogClose>
@@ -311,12 +328,10 @@ export function FilePreflightDialog({
             ref={startRef}
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={!startable}
-            {...(startable
+            disabled={!canStart}
+            {...(canStart
               ? { autoFocus: true }
-              : gate === null
-                ? {}
-                : { 'aria-describedby': whyId })}
+              : { 'aria-describedby': shown.status.kind === 'refusal' ? whyId : startId })}
             onClick={() =>
               void a.startRun(
                 undefined,
@@ -328,17 +343,19 @@ export function FilePreflightDialog({
               )
             }
           >
-            {air
-              ? start.at === undefined
-                ? runMessages.airPass.start
-                : runMessages.airPass.startAtLine(start.at.fromLine)
-              : start.at !== undefined
-                ? serial
-                  ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
-                  : runMessages.startAt.startAtLine(start.at.fromLine)
-                : serial
-                  ? p.startMachine
-                  : p.startSimulation}
+            <StartLabel busy={shown.busyShown}>
+              {air
+                ? start.at === undefined
+                  ? runMessages.airPass.start
+                  : runMessages.airPass.startAtLine(start.at.fromLine)
+                : start.at !== undefined
+                  ? serial
+                    ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
+                    : runMessages.startAt.startAtLine(start.at.fromLine)
+                  : serial
+                    ? p.startMachine
+                    : p.startSimulation}
+            </StartLabel>
           </Button>
         </RunDialogFooter>
       }
@@ -352,9 +369,17 @@ export function FilePreflightDialog({
         onSetZ={setZ.onSetZ}
       />
       {runKind === undefined ? null : <RunKindChoice />}
-      {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
-      <StartAtSection current={current} units={units} />
-      <PieceChoice units={units} />
+      {air ? (
+        <Asked id={startId} ask="lift">
+          <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile />
+        </Asked>
+      ) : null}
+      <Asked id={startId} ask="line">
+        <StartAtSection current={current} units={units} />
+      </Asked>
+      <Asked id={startId} ask="piece">
+        <PieceChoice units={units} />
+      </Asked>
       <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {serial && !air ? (
         <div className={styles['notice']} role="note">
@@ -365,7 +390,9 @@ export function FilePreflightDialog({
         </div>
       ) : null}
       {current?.state === 'done' && current.laserFile === true && !air ? <LaserFileNotice /> : null}
-      <LaserSafetyList safety={safety} />
+      <Asked id={startId} ask="laser">
+        <LaserSafetyList safety={safety} />
+      </Asked>
       <dl className={styles['facts']}>
         <dt>{p.file}</dt>
         <TruncatedText as="dd" full={file.path}>

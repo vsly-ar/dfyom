@@ -1,6 +1,6 @@
 # Proposal: the Run screen by run state
 
-Status: accepted (2026-12-29, by delegation; RSQ1–RSQ3 and RNQ1–RNQ3 as recommended, the user can still change them; hardening [DF1665, DF1673–DF1676, DF992](hardening.md#open-items), user TG #1473, #1476, #1477; slices RS1–RS9; RS1–RS4 built 2026-12-29, RS6 and RS7 2026-12-30) · Stage: [alpha 6](alpha.md) · Today: [run-layout.md](../modes/run-layout.md), [run.md](../modes/run.md) · Rules: [ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)
+Status: accepted (2026-12-29, by delegation; RSQ1–RSQ3 and RNQ1–RNQ3 as recommended, the user can still change them; hardening [DF1665, DF1673–DF1676, DF992](hardening.md#open-items), user TG #1473, #1476, #1477; slices RS1–RS9; RS1–RS4 built 2026-12-29, RS5, RS6 and RS7 2026-12-30) · Stage: [alpha 6](alpha.md) · Today: [run-layout.md](../modes/run-layout.md), [run.md](../modes/run.md) · Rules: [ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)
 
 One state of the run decides what the Run screen shows. While the program cuts, only what matters then is there. The tool in the spindle and its Z zero become something the user can see, set and confirm.
 
@@ -176,6 +176,8 @@ The design is in [proposal-run-one-operation.md](proposal-run-one-operation.md).
 - **Undo zero change** takes it back. It clears Z0 confirmed, as every zero change does.
 
 ## 7. Start windows (DF1665)
+
+Built: [run.md](../modes/run.md#the-status-beside-start-df1665) says how it is now.
 
 Today `PreflightReason` shows nothing while the check runs, so a disabled Start is all there is. One `StartStatus`, right beside the button and of fixed height, replaces it in "Start run?", the setup change and the tool change. It always shows exactly one of:
 

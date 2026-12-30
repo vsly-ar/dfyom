@@ -1,17 +1,18 @@
 // Alpha UXR8: why Start waits, where it is seen: what blocks a start is the first thing in the
 // start dialogs, above the facts (`PreflightBlocker`), and the same reason in a few words stands
-// beside Start (`PreflightReason`). A question the dialog asks (a low lift, an overcut, the safety
-// list) has its own section above the facts: only the words beside Start name it.
+// beside Start (`startRefusal`, for `StartStatusLine`). A question the dialog asks (a low lift, an
+// overcut, the safety list) has its own section above the facts, which those words lead to.
 // Doc: docs/modes/run.md#why-start-waits-alpha-uxr8
 import type { ReactNode } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { errorTitle, Icon, StatusChip } from '../../ui'
+import { errorTitle, Icon } from '../../ui'
 import { startZeroGate, StartZeroNotice, startZeroOf } from './StartZero'
 import { shortReason } from './machine-state'
 import { checkFailure, SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import type { PreflightCheck } from './run-store'
+import type { StartRefusal } from './start-status'
 import styles from './Run.module.css'
 
 const m = runMessages.preflight
@@ -77,41 +78,16 @@ export function PreflightBlocker({
   )
 }
 
-/** The reason in a few words beside Start; nothing once it can start. */
-export function PreflightReason({
-  id,
-  blocker,
-  question,
-  check,
-  units,
-}: {
-  /** Of the chip, while it is the only place that says the reason (`question`). */
-  id: string
-  blocker: string | null
-  question: string | null
-  check: Check
-  units: UnitSystem
-}): React.JSX.Element | null {
-  if (blocker !== null) {
-    const { label, tone } = shortReason(blocker)
-    return (
-      <span data-preflight-reason="">
-        <StatusChip tone={tone}>{label}</StatusChip>
-      </span>
-    )
+/** The same reason in a few words for the status beside Start; null: nothing refuses it. */
+export function startRefusal(
+  blocker: string | null,
+  check: Check,
+  units: UnitSystem,
+): StartRefusal | null {
+  if (blocker !== null) return shortReason(blocker)
+  if (check?.state !== 'failed') return null
+  return {
+    label: checkFailure(check.error, units)?.title ?? errorTitle(check.error),
+    tone: 'danger',
   }
-  if (check?.state === 'failed')
-    return (
-      <span data-preflight-reason="">
-        <StatusChip tone="danger">
-          {checkFailure(check.error, units)?.title ?? errorTitle(check.error)}
-        </StatusChip>
-      </span>
-    )
-  if (question === null) return null
-  return (
-    <span id={id} data-preflight-reason="">
-      <StatusChip tone="warning">{question}</StatusChip>
-    </span>
-  )
 }

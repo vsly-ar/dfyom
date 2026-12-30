@@ -85,6 +85,8 @@ export function usePreflightStart(
   readonly ready: boolean
   /** DF129 RC5: the preview is of another program than the interrupted run's (`startHash`). */
   readonly changed: boolean
+  /** What the chosen start still needs before it can be checked or run (`ready` stays false). */
+  readonly asks: { readonly ask: 'line' | 'changed'; readonly text: string } | null
 } {
   const store = useRunStore()
   const check = useRun((s) => s.preflightCheck)
@@ -132,7 +134,12 @@ export function usePreflightStart(
         }
       : undefined
   const ready = startAt.kind === 'beginning' || at !== undefined
-  return { current, startAt, line, preview, at, ready, changed }
+  const asks = changed
+    ? { ask: 'changed' as const, text: runMessages.preflight.planChanged }
+    : startAt.kind !== 'beginning' && line === undefined
+      ? { ask: 'line' as const, text: runMessages.preflight.lineGate }
+      : null
+  return { current, startAt, line, preview, at, ready, changed, asks }
 }
 
 /** "Start at" and, for a start line, its preview (inside the pre-flight dialog). */

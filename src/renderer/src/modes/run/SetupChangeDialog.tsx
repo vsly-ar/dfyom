@@ -32,7 +32,7 @@
 import { startZeroGate, startZeroOf } from './StartZero'
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
-import { useEffect, useId, useMemo, useRef } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -60,6 +60,7 @@ import {
   formatLength,
   hhmm,
   runGates,
+  shortReason,
   spotText,
   topPlace,
 } from './machine-state'
@@ -77,14 +78,18 @@ import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
 import { MarkedCutCheck, useMarkedCut } from './CutMarks'
-import { PieceChoice, pieceGate } from './PieceChoice'
-import { LaterTools, SoftLimitResult } from './RunDialogs'
+import { PieceChoice, pieceAskOfCheck, pieceGate } from './PieceChoice'
+import { LaterTools, SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
 import { TouchOffFact } from './TouchOffFact'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { AlignmentWait, useAligned } from './AlignmentWait'
+import { limitsGate } from './LimitsNotice'
+import { startRefusal } from './PreflightBlocker'
+import { firstQuestion, startStatus } from './start-status'
+import { Asked, StartLabel, StartStatusLine, useStartStatus } from './StartStatus'
 import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
 import {
@@ -129,7 +134,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const status = useRun((s) => s.status)
   const jog = useJogControls(doc)
   const pending = useRun((s) => s.pending)
-  const ids = { jog: useId(), zero: useId(), start: useId() }
+  const ids = { jog: useId(), zero: useId(), start: useId(), why: useId() }
   const plate = usePlateThickness(doc)
   // SO5: the axes zeroed since the prompt opened, and a scratch done meanwhile
   const zeroSince = useRun((s) => s.zeroSinceChange)
@@ -160,18 +165,21 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
   const { points, aligned } = useAligned(plan, setupId)
   const step = setupId === undefined ? undefined : stepOf(status.alignment, planId, setupId)
-  const alignSection = useRef<HTMLElement>(null)
   // DF694: the setup counts on the ones before it: run.job.check says whether the piece matters
   const piece = useRun((s) => s.piece)
   const check = useRun((s) => s.preflightCheck)
+  // DF1680: the host refuses it too
+  const machineGate = gates.start ?? limitsGate(status)
   const canCheck =
     open &&
     setupId !== undefined &&
     plan !== undefined &&
-    gates.start === null &&
+    machineGate === null &&
     errors.length === 0 &&
     aligned
-  const checkKey = `setup|${planId ?? ''}|${setupId ?? ''}|${status.workZero.join(',')}|${piece ?? ''}|${plan === undefined ? 0 : cutPassMarks(plan)}`
+  // DF639: the placement too: an X/Y zero moves it a moment later, and the program with it
+  const placement = plan?.setups.find((s) => s.id === setupId)?.placement
+  const checkKey = `setup|${planId ?? ''}|${setupId ?? ''}|${status.workZero.join(',')}|${placement?.x ?? ''},${placement?.y ?? ''}|${piece ?? ''}|${plan === undefined ? 0 : cutPassMarks(plan)}`
   useEffect(() => {
     if (canCheck) void store.getState().checkRun(setupId, checkKey, { program: false })
   }, [canCheck, setupId, checkKey, store])
@@ -184,14 +192,84 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const firstTool = useFirstTool(doc, plan, setupId)
   // DF978: where the setup's first tool run touches off Z, as the plan knows it
   const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
-  if (setupId === undefined || plan === undefined) return null
+  // DF208: the first tool against the one in the spindle (DF712: as main knows it)
+  const tools =
+    plan === undefined || setupId === undefined
+      ? undefined
+      : setupChangeTools(plan, setupId, status.toolInSpindle)
+  // DF712: also where the check says the run waits at its first tool (the same one, set to another
+  // stickout)
+  const waitsForTool = checked?.state === 'done' && checked.waitsForTool !== undefined
+  const toolChange = tools?.change === true || waitsForTool
+  // UXR3: the last setup's zero never starts this one by itself. Z is touched off at tool change 1
+  // when the run waits there (docs/modes/run.md#the-work-zero-at-a-setup-change-uxr3)
+  const unset = (['x', 'y', 'z'] as const).filter(
+    (x) => !zeroSince.includes(x) && !(x === 'z' && toolChange),
+  )
+  const setups = plan === undefined ? [] : planRunInfo(plan, setupId).setups
+  const n = setups.findIndex((s) => s.id === setupId) + 1
+  // DF1572: "Already right" does not hold for a zero the host refuses; the zero buttons are here
+  const otherZero = toolChange ? undefined : startZeroOf(checked, status)
+  const zeroGate =
+    startZeroGate(otherZero) === null
+      ? null
+      : otherZero?.other?.level === undefined
+        ? runMessages.why.zeroLevelUnknown
+        : runMessages.why.zeroLevelOther(
+            otherZero.other.surface ?? '',
+            otherZero.other.neededSurface,
+          )
+  // refused with a sentence of its own below the cards, before the check says anything
+  const told =
+    machineGate ?? (errors.length > 0 ? m.planErrors(n, errors.length) : null) ?? zeroGate
+  const lastZero = unset.length > 0 && !zeroKept ? m.lastZero.gate : null
+  // the check's own refusal: with the zero to set anew it means nothing yet, but for what a new piece
+  // refuses; nor its travel while only this window knows that the run waits at its first tool and
+  // touches off there
+  const refusing =
+    told !== null ||
+    checked === undefined ||
+    (lastZero !== null && !(checked.state === 'failed' && piece === 'new'))
+      ? undefined
+      : checked.state === 'failed' ||
+          (checked.state === 'done' && checked.findings.length > 0 && (waitsForTool || !toolChange))
+        ? checked
+        : undefined
+  const starting = pending.includes('run.job.start')
+  const shown = useStartStatus(
+    startStatus({
+      starting,
+      refusal:
+        told === null
+          ? startRefusal(
+              refusing?.state === 'done' ? runMessages.preflight.softLimitsFix : null,
+              refusing,
+              doc.unitSystem,
+            )
+          : told === machineGate
+            ? shortReason(told)
+            : told === zeroGate
+              ? shortReason(runMessages.preflight.zeroOther)
+              : { label: runMessages.preflight.reason.planErrors, tone: 'danger' },
+      question: firstQuestion([
+        ['align', aligned ? null : m.align.pending],
+        ['zero', lastZero],
+        [pieceAskOfCheck(checked), pieceGate(checked)],
+        ['marked', marked.gate],
+        ['overcut', overcut.gate],
+        ['laser', safety.gate],
+      ]),
+      passed: checked !== undefined && checked.state !== 'checking',
+      checking: runMessages.preflight.checksProgram,
+    }),
+    open,
+  )
+  const canStart = shown.status.kind === 'ready'
+  if (setupId === undefined || plan === undefined || tools === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
-  const n = info.setups.findIndex((s) => s.id === info.setup.id) + 1
   const header = instructions?.header
   const up = header?.up ?? DIRECTION_LABEL[info.setup.direction]
-  // DF208: the first tool against the one in the spindle (DF712: as main knows it)
-  const tools = setupChangeTools(plan, info.setup.id, status.toolInSpindle)
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
   // SM-10e: a tilted setup's fixture and tilt ("Wedge · 15° · Front edge · 25 mm")
   const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
@@ -202,17 +280,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       : topPlace(touchOff.place, units)
   const topAt = touchOff?.place?.at
   const spot = topAt === undefined ? undefined : spotText(topAt, units)
-  const starting = pending.includes('run.job.start')
-  const startGate =
-    gates.start ??
-    (errors.length > 0 ? m.planErrors(n, errors.length) : null) ??
-    (aligned ? null : m.align.pending)
-  // the start's own refusals (the soft limits) stay the start's; the piece and what a new one
-  // refuses are said here
-  const refused = checked?.state === 'failed' && piece === 'new' ? checked : undefined
-  const waits =
-    startGate === null &&
-    (checked === undefined || checked.state === 'checking' || refused !== undefined)
   // DF78 (N7), DF291: the zero to set as the export's header says it (its numbers as written)
   const tilt = header?.tilt
   const words =
@@ -248,33 +315,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           formatHeight(tile.window - tile.overlap, units),
           tile.axis,
         )
-  // DF712: also where the check says the run waits at its first tool (the same one, set to another
-  // stickout)
-  const waitsForTool = checked?.state === 'done' && checked.waitsForTool !== undefined
-  const toolChange = tools.change || waitsForTool
-  // UXR3: the last setup's zero never starts this one by itself. Z is touched off at tool change 1
-  // when the run waits there (docs/modes/run.md#the-work-zero-at-a-setup-change-uxr3)
-  const unset = (['x', 'y', 'z'] as const).filter(
-    (x) => !zeroSince.includes(x) && !(x === 'z' && toolChange),
-  )
-  // DF1572: "Already right" does not hold for a zero the host refuses; the zero buttons are here
-  const otherZero = toolChange ? undefined : startZeroOf(checked, status)
-  const zeroGate =
-    startZeroGate(otherZero) === null
-      ? null
-      : otherZero?.other?.level === undefined
-        ? runMessages.why.zeroLevelUnknown
-        : runMessages.why.zeroLevelOther(
-            otherZero.other.surface ?? '',
-            otherZero.other.neededSurface,
-          )
-  const askedGate =
-    zeroGate ??
-    (unset.length > 0 && !zeroKept ? m.lastZero.gate : null) ??
-    pieceGate(checked) ??
-    marked.gate ??
-    overcut.gate ??
-    safety.gate
   const startCard =
     info.legZero === true
       ? m.legStartCard(n)
@@ -338,11 +378,14 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       about={{ label: m.info, more: { article: 'plan-setups' } }}
       footer={
         <RunDialogFooter>
+          <StartStatusLine id={ids.start} shown={shown} refusalId={ids.why} />
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={startGate !== null || askedGate !== null || waits || starting}
-            {...(startGate === null && askedGate === null ? {} : { 'aria-describedby': ids.start })}
+            disabled={!canStart}
+            {...(canStart
+              ? {}
+              : { 'aria-describedby': shown.status.kind === 'refusal' ? ids.why : ids.start })}
             onClick={() =>
               void a.startRun(
                 info.setup.id,
@@ -352,7 +395,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               )
             }
           >
-            {m.start(n, toolChange)}
+            <StartLabel busy={shown.busyShown}>{m.start(n, toolChange)}</StartLabel>
           </Button>
         </RunDialogFooter>
       }
@@ -549,60 +592,66 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 </p>
               )}
               {/* Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad */}
-              <AlignmentWait
-                ref={alignSection}
-                planId={plan.id}
-                setupId={info.setup.id}
-                points={points}
-                zeroPoint={placed?.zeroPoint}
-                reasonId={ids.start}
-                onAlign={() => a.showAlignPanel()}
-              />
-              {unset.length === 0 ? null : (
-                <div
-                  className={styles['notice']}
-                  data-tone="warning"
-                  role="group"
-                  aria-label={m.lastZero.title(unset)}
-                  data-last-zero=""
-                >
-                  <Icon name="warning" />
-                  <div>
-                    <LabelInfo
-                      label={runMessages.about(m.lastZero.title(unset))}
-                      info={runTip('workZero', m.lastZero.hint)}
-                    >
-                      <strong>{m.lastZero.title(unset)}</strong>
-                    </LabelInfo>
-                    <Checkbox
-                      label={m.lastZero.tick}
-                      checked={zeroKept}
-                      onCheckedChange={(c) => a.setZeroKept(c === true)}
-                    />
+              <Asked id={ids.start} ask="align">
+                <AlignmentWait
+                  planId={plan.id}
+                  setupId={info.setup.id}
+                  points={points}
+                  zeroPoint={placed?.zeroPoint}
+                  reasonId={machineGate === null ? ids.start : ids.why}
+                  onAlign={() => a.showAlignPanel()}
+                />
+              </Asked>
+              <Asked id={ids.start} ask="zero">
+                {unset.length === 0 ? null : (
+                  <div
+                    className={styles['notice']}
+                    data-tone="warning"
+                    role="group"
+                    aria-label={m.lastZero.title(unset)}
+                    data-last-zero=""
+                  >
+                    <Icon name="warning" />
+                    <div>
+                      <LabelInfo
+                        label={runMessages.about(m.lastZero.title(unset))}
+                        info={runTip('workZero', m.lastZero.hint)}
+                      >
+                        <strong>{m.lastZero.title(unset)}</strong>
+                      </LabelInfo>
+                      <Checkbox
+                        label={m.lastZero.tick}
+                        checked={zeroKept}
+                        onCheckedChange={(c) => a.setZeroKept(c === true)}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
-              <PieceChoice units={units} />
-              <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
-              <OvercutCheck answer={overcut} plan={plan} units={units} />
-              <LaserSafetyList safety={safety} />
-              {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
+                )}
+              </Asked>
+              <Asked id={ids.start} ask="piece">
+                <PieceChoice units={units} />
+              </Asked>
+              <Asked id={ids.start} ask="marked">
+                <MarkedCutCheck marked={marked} doc={doc} plan={plan} />
+              </Asked>
+              <Asked id={ids.start} ask="overcut">
+                <OvercutCheck answer={overcut} plan={plan} units={units} />
+              </Asked>
+              <Asked id={ids.start} ask="laser">
+                <LaserSafetyList safety={safety} />
+              </Asked>
               <LaterTools check={checked} units={units} />
-              {startGate === null && askedGate === null ? null : (
-                <p id={ids.start} className={styles['why']}>
-                  {startGate === m.align.pending ? (
-                    // DF1656: the reason leads to what waits
-                    <button
-                      type="button"
-                      className={styles['whyGo']}
-                      onClick={() => alignSection.current?.focus()}
-                    >
-                      {startGate}
-                    </button>
-                  ) : (
-                    (startGate ?? askedGate)
-                  )}
+              {/* DF1665: why it is refused; what is asked has its section and the status's words */}
+              {told !== null ? (
+                <p id={ids.why} className={styles['why']}>
+                  {told}
                 </p>
+              ) : refusing?.state === 'done' ? (
+                <SoftLimitRefusal id={ids.why} check={refusing} units={units} />
+              ) : refusing === undefined ? null : (
+                <div id={ids.why}>
+                  <SoftLimitResult check={refusing} units={units} />
+                </div>
               )}
               <PlanErrorsList
                 plan={plan}

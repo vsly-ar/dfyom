@@ -30,6 +30,10 @@ export function pieceGate(check: PreflightCheck | undefined): string | null {
   return (check.edited?.length ?? 0) > 0 ? m.editedGate : null
 }
 
+/** Which question `pieceGate` asks. */
+export const pieceAskOfCheck = (check: PreflightCheck | undefined): 'uncut' | 'piece' =>
+  check?.state === 'done' && check.uncut !== undefined ? 'uncut' : 'piece'
+
 /** `startIn`: the setup whose changed operation can be started at from here (DF1629). */
 export function PieceChoice({
   units,

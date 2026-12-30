@@ -194,11 +194,31 @@ The reason stood under the facts, outside the first screen, and "Finalize and st
 
 - **First in the dialog:** what blocks the start (the machine's state, settings that differ, a refused file, a failed check, a program outside the travel), with what puts it right: the placement's "Use the current zero" and, in a simulation, "Zero at stock corner".
 - **The Z zero:** Z0 on a lower surface than the first tool needs, or on one not known, when the run does not wait at that tool ([z-reference.md](z-reference.md#before-start-is-pressed-df1572)).
-- **Beside Start:** the same reason in a few words (`shortReason`, a failed check's title). A question that the dialog asks in a section of its own (a low lift, an overcut, marks, the laser safety list) is named only here.
+- **Beside Start:** [the status](#the-status-beside-start-df1665), with the same reason in a few words.
 - **No work zero:** while none is set (`workZeroSet` not true and G54 at 0, 0, 0) a refusal says only "No work zero is set: set X, Y and Z on the stock."; the heights and distances of the check mean nothing then. A program that fits the travel can still start: 0, 0, 0 may be a zero the controller kept.
 - **The Soft limits row** says "Not checked" while something else blocks the check, or when it failed.
 - **Finalize and start** waits for every check ([run-machine.md](run-machine.md#pre-flight-on-a-real-machine)).
 - **Tests:** `RunMode.serial.test.tsx` "nothing is finalized while a check refuses the start", `RunMode.run.test.tsx` (the refusals), `run-simulation.e2e.ts`.
+
+### The status beside Start (DF1665)
+
+A check of a large plan takes seconds, and a Start that is off without a word looks like a run that can't start. So one status stands beside Start in "Start run?" (a plan's and a file's), the setup change and the tool change. `startStatus()` in [`start-status.ts`](../../src/renderer/src/modes/run/start-status.ts) makes it, always exactly one:
+
+| State    | Shows                                                        | Start            |
+| -------- | ------------------------------------------------------------ | ---------------- |
+| Busy     | spinner, what is checked                                     | off, "Checking…" |
+| Question | what is open, in a few words; a click leads to its section   | off              |
+| Refusal  | the reason in a few words; a click leads to it in the window | off              |
+| Ready    | green check                                                  | on               |
+| Starting | spinner                                                      | off              |
+
+- **What is none of the others is busy,** so Start is never off without a status. A question is shown while the check still runs.
+- **No flicker:** the spinner comes after 150 ms and stays 400 ms before Ready; Start is on when the status says so. A refusal or a question never waits. The status and Start keep their size, so nothing in the footer moves.
+- **The setup change** now says what its check refuses (a failed check, a program outside the travel) instead of leaving that to the start. While the old zero is still to be answered, that question stands first: the travel means nothing yet. The check runs again when an X/Y zero has moved the setup's placement.
+- **The tool change** checks nothing. Its question, Z not set for this tool, is answered by the button itself ("Z is already right"), which therefore stays on.
+- **How long the check takes** (41 copies, measured for DF1502): 5 s the first time, 0.7 s when the window opens again, since [the program is kept](../architecture/grbl.md#a-program-is-made-once-alpha-pf3). It reports no progress.
+- **Nothing is checked before the window opens:** a program is made for one work zero and one state of the project, so an early one is thrown away with every zero and edit, at seconds of work each. The host checks at the start in any case.
+- **Tests:** `start-status.test.ts`, `StartStatus.test.tsx`.
 
 ### Plan checks before a run (DF292)
 

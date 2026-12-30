@@ -415,8 +415,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1663](backlog/run.md#df1663) · S1 · Run · alpha 6 · The controller's answer to a jog gets lost, cause unknown
 
-- [DF1665](backlog/run.md#df1665) · S2 · Run · alpha 6, design accepted · The start windows don't show that they are checking: it looks like the run can't start
-
 - [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
 
 - [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design accepted · Anchor mark: a shallow mark to find X and Y zero again
