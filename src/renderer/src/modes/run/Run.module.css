@@ -33,7 +33,8 @@
    `jogPinned`): disabled and pinned it covered Connect (U9) and Home (alpha UXR7) */
 .panel[data-run-panel] > section[data-run-jog][data-pinned] {
   position: sticky;
-  bottom: 0;
+  /* over the panel's own bottom padding: no strip of what scrolls under it */
+  bottom: calc(-1 * var(--space-3));
   z-index: 2;
   margin-inline: calc(-1 * var(--space-3));
   margin-top: calc(-1 * var(--space-2));
@@ -277,6 +278,12 @@
   content: '';
   position: absolute;
   inset: min(0px, calc((100% - var(--target-run)) / 2)) 0;
+}
+
+/* DF1674: "Reset and unlock" wraps where "Unlock" stood: its second line takes the row's padding, so
+   Jog under it stays where it is when an alarm comes */
+.buttons[data-keep-info][data-run-target] > button {
+  margin-block: calc(-1 * var(--hit-pad));
 }
 
 /* icon only (Go to work zero): 44 px across too, its margins keep the hit area off its neighbours
@@ -1240,6 +1247,11 @@ button.setZero:disabled {
 .wait strong {
   font-weight: var(--weight-bold);
   color: var(--text);
+}
+
+/* DF1675: Confirm Z0 under it */
+.zConfirm [data-z-confirmed] svg {
+  color: var(--success);
 }
 
 /* DF972: the setup's tools: number, name and the chip, the diameter and stickout under the name */
@@ -3842,14 +3854,17 @@ p.endNote {
   padding-block: var(--space-1);
 }
 
-/* DF228 RL3: in the 16 rem navigator a stopped row's status takes two lines ("62 % ·" over
-   "stopped"), as its label does with the stop line, so the label keeps its width */
-.opRow[data-status='stopped'] .opStatus,
-.opRow[data-status='completedStopped'] .opStatus {
-  width: 4.5rem;
-  min-width: 0;
-  line-height: 1.25;
-  white-space: normal;
+/* DF228 RL3: beside its resume button in the 16 rem navigator a stopped row has its status on a
+   line of its own, so the label keeps its width */
+.opRow[data-status='stopped']:not([data-pass-row]),
+.opRow[data-status='completedStopped']:not([data-pass-row]) {
+  grid-template-columns: var(--icon-sm) minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+
+.opRow[data-status='stopped']:not([data-pass-row]) > .opStatus,
+.opRow[data-status='completedStopped']:not([data-pass-row]) > .opStatus {
+  grid-column: 2 / -1;
 }
 
 .opRow[data-status='skipped'] {

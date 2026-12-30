@@ -90,7 +90,12 @@ export function jobAllowsJog(status: SettledStatus): boolean {
  * Doc: docs/modes/run-layout.md
  */
 export const jogPinned = (s: SettledStatus): boolean =>
-  isConnected(s) && s.homed && !s.state.startsWith('Alarm') && jobAllowsJog(s)
+  isConnected(s) &&
+  s.homed &&
+  // GRBL reports its last state until the reset that an alarm asks for
+  s.alarm === undefined &&
+  !s.state.startsWith('Alarm') &&
+  jobAllowsJog(s)
 
 /**
  * Whether jog hotkeys may jog now: connected, no run job or at a tool-change wait (DF612), the jog

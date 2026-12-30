@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import type { AppSettings } from '../src/shared/settings'
-import { expect, jogAndWait, test, zeroXyz } from './app.fixture'
+import { expect, jogAndWait, test } from './app.fixture'
 import { shot } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
@@ -106,7 +106,7 @@ test('run: the active run shows what the cut needs; holds, tool change, stop and
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await jogAndWait(page, { by: [-400, -300, -60], feed: 5000 })
-  await zeroXyz(page)
+  await call(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
 
   const layout = async () => {
     // an empty patch answers the settings as they are
@@ -123,8 +123,10 @@ test('run: the active run shows what the cut needs; holds, tool change, stop and
   // what the user has arranged
   await expect(toggle('Homing')).toHaveAttribute('aria-expanded', 'true')
   const before = { layout: await layout(), folds: await folds() }
-  const tabs = await dock.getByRole('tab').allTextContents()
-  expect(tabs.length).toBeGreaterThan(3)
+  const names = await dock.getByRole('tab').allTextContents()
+  expect(names.length).toBeGreaterThan(3)
+  // each by its name; a held spindle still turns ("Spindle, on")
+  const tabs = names.map((n) => new RegExp(`^${n}(, on)?$`))
 
   const safe = async () => {
     await expect(machine.getByRole('button', { name: 'Stop' })).toBeEnabled()
@@ -136,7 +138,7 @@ test('run: the active run shows what the cut needs; holds, tool change, stop and
       await expect(toggle(n)).toHaveAttribute('aria-expanded', 'false')
     }
     await expect(toggle('Overrides')).toHaveAttribute('aria-expanded', 'true')
-    await expect(dock.getByRole('tab')).toHaveText([/^Simulation/, /^gCode/])
+    await expect(dock.getByRole('tab')).toHaveText([/^gCode/])
     await expect(inspector.getByRole('button', { name: 'Set Z zero' })).toHaveCount(0)
     await expect(inspector.getByRole('group', { name: 'Quick slots' })).toHaveCount(0)
     await safe()
@@ -146,7 +148,9 @@ test('run: the active run shows what the cut needs; holds, tool change, stop and
     await expect(inspector.getByRole('button', { name: 'Set Z zero' })).toBeVisible()
     await expect.poll(folds).toEqual(before.folds)
     expect(await layout()).toEqual(before.layout)
-    await safe()
+    // nothing left to stop
+    await expect(machine.getByRole('button', { name: 'Stop' })).toBeVisible()
+    await expect(navigator.getByRole('button', { name: 'Reset (immediate)' })).toBeEnabled()
   }
   const change = (n: number) => page.getByRole('dialog', { name: `Tool change ${n}` })
   const goOn = async (n: number) => {
@@ -246,34 +250,75 @@ test('run: the active run shows what the cut needs; holds, tool change, stop and
     await shot(page, 'active-stopped')
   })
 
-  await test.step('an alarm shows at once; nothing moves under the pointer', async () => {
-    await start()
-    await active()
-    const top = async (name: string) => (await toggle(name).boundingBox())!.y
-    // over the end of the list of sections, clear of the panel to come
-    await toggle('Homing').scrollIntoViewIfNeeded()
-    await section('Homing').hover()
-    const at = { homing: await top('Homing'), jog: await top('Jog') }
-    await press('x', true)
-    const alarm = navigator.getByRole('region', { name: 'Alarm' })
-    await expect(alarm).toBeVisible()
-    await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
-    await page.waitForTimeout(1500)
-    expect({ homing: await top('Homing'), jog: await top('Jog') }).toEqual(at)
-    await expect(toggle('Homing')).toHaveAttribute('aria-expanded', 'false')
-    await expect(navigator.getByRole('button', { name: 'Reset (immediate)' })).toBeEnabled()
-    await shot(page, 'active-alarm-over')
-    // the pointer leaves the sidebar: room for the panel, Homing open
-    await page.mouse.move(800, 300)
-    await expect(toggle('Homing')).toHaveAttribute('aria-expanded', 'true')
+  const alarm = navigator.getByRole('region', { name: 'Alarm' })
+  const roomForAlarm = async () => {
     const panel = (await navigator.locator('[data-run-panel]').boundingBox())!
     const box = (await alarm.boundingBox())!
     expect(panel.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
-    await shot(page, 'active-alarm')
+  }
+  const recover = async () => {
     await press('x', false)
     await navigator.getByRole('button', { name: 'Reset (immediate)' }).click()
     await navigator.getByRole('button', { name: 'Home', exact: true }).click()
     await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+  }
+
+  await test.step('an alarm in the run: its window covers the sidebar, Reset stays in reach', async () => {
+    await start()
+    await active()
+    const resetAt = await navigator.getByRole('button', { name: 'Reset (immediate)' }).boundingBox()
+    await toggle('Homing').scrollIntoViewIfNeeded()
+    const at = (await toggle('Homing').boundingBox())!
+    const spot = { x: at.x + at.width / 2, y: at.y + at.height / 2 }
+    await page.mouse.move(spot.x, spot.y)
+    await press('x', true)
+    const sheet = page.getByRole('dialog', { name: /^Machine alarm 1/ })
+    await expect(sheet).toBeVisible()
+    await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
+    // a click where the pointer is meets nothing of the sidebar
+    const covered = await page.evaluate(({ x, y }) => {
+      const g = globalThis as unknown as {
+        document: { elementFromPoint(x: number, y: number): { closest(q: string): unknown } | null }
+      }
+      return g.document.elementFromPoint(x, y)?.closest('[data-run-panel]') == null
+    }, spot)
+    expect(covered).toBe(true)
+    const reset = page.locator('[data-run-connection-bar] [aria-label="Reset (immediate)"]')
+    expect(await reset.boundingBox()).toEqual(resetAt)
+    await reset.click({ trial: true })
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await page.mouse.move(800, 300)
+    await expect(toggle('Homing')).toHaveAttribute('aria-expanded', 'true')
+    await expect(alarm).toBeVisible()
+    await roomForAlarm()
+    // the next step is in view
+    await expect(navigator.getByRole('button', { name: 'Home', exact: true })).toBeInViewport()
+    await shot(page, 'active-alarm')
+    await recover()
+  })
+
+  await test.step('an alarm outside a run moves nothing under the pointer', async () => {
+    const top = async (name: string) => (await toggle(name).boundingBox())!.y
+    // low in the sidebar, clear of the panel to come
+    await toggle('Jog').scrollIntoViewIfNeeded()
+    await toggle('Jog').hover()
+    const at = { homing: await top('Homing'), jog: await top('Jog') }
+    await press('x', true)
+    await expect(alarm).toBeVisible()
+    await page.waitForTimeout(1500)
+    expect({ homing: await top('Homing'), jog: await top('Jog') }).toEqual(at)
+    await expect(navigator.getByRole('button', { name: 'Reset (immediate)' })).toBeEnabled()
+    await shot(page, 'active-alarm-over')
+    await page.mouse.move(800, 300)
+    await expect
+      .poll(async () =>
+        roomForAlarm().then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true)
+    await recover()
   })
 
   await test.step('the saved layout is unchanged', async () => {

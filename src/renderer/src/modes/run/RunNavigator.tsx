@@ -334,6 +334,9 @@ function usePinnedJog(): (panel: HTMLDivElement | null) => void {
   }, [])
 }
 
+/** Homing has unfolded and the alerts' room has followed by then. */
+const HOMING_SETTLES_MS = 300
+
 export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const pinJog = usePinnedJog()
   const store = useRunStore()
@@ -459,17 +462,23 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // an alert moves nothing under the pointer (alert-room.ts)
   const { layout, scroller, roomRef, alertsRef, onAlertClick } = useAlertRoom(alertKey(status), {
     panels: useRunPanels(),
-    homingNext: connected && !status.homed,
+    homingNext: connected && (!status.homed || status.alarm !== undefined),
     // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its
     // time scale and Restart: open); the user's own choice lasts until the connection changes
     connectionShown: !connected || (connectionOpen ?? simulating),
+    jogPinned: jogPinned(status),
     overrides: connected,
   })
   const { panels, homingNext, connectionShown } = layout
   // alpha UXR7: homing is the next step once connected (or after a lost position): in view
   useEffect(() => {
-    if (homingNext)
+    if (!homingNext) return
+    const show = () =>
       panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
+    show()
+    // and once it is open and an alarm's panel has its room
+    const t = setTimeout(show, HOMING_SETTLES_MS)
+    return () => clearTimeout(t)
   }, [homingNext])
   // the serial port is the default choice (DF101): list the ports once, as choosing it does
   const closed = status.connection.state === 'closed'
@@ -1063,7 +1072,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           info={runTips.jog}
           infoLabel={runMessages.about(m.jog)}
           data-run-jog=""
-          data-pinned={jogFold.open && jogPinned(status) ? '' : undefined}
+          data-pinned={jogFold.open && layout.jogPinned ? '' : undefined}
           actions={
             <JogMenu
               gate={goToOpenGate(status, goToOptions)}

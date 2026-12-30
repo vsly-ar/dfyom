@@ -811,6 +811,8 @@ function OperationList({
   const viewport = scrolls && !all
   const room = useListRoom(ref, buttonRef, viewport, rows.length)
   const target = rows[current]?.key
+  // a row that stopped gets more lines: shown whole
+  const targetStatus = rows[current]?.status
   const scrolledAt = useRef(Number.NEGATIVE_INFINITY)
   useEffect(() => {
     if (!viewport || target === undefined) return
@@ -830,7 +832,7 @@ function OperationList({
     return () => clearTimeout(t)
     // the rows' keys are stable; a new target or the viewport coming back moves it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, viewport, reduced])
+  }, [target, targetStatus, viewport, reduced])
   const chosenTool = chosen?.tool?.n
   useEffect(() => {
     store.getState().setPassTool({ chosen: chosenTool })

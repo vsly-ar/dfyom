@@ -24,9 +24,11 @@ export const ALERT_CLICK_MS = 1000
 /** What the sections below the alerts follow, as far as an alert changes it. */
 export interface AlertLayout {
   readonly panels: RunPanels
-  /** Not homed: Homing opens and comes into view. */
+  /** Not homed, or an alarm: Homing opens and comes into view. */
   readonly homingNext: boolean
   readonly connectionShown: boolean
+  /** Jog sticks to the bottom edge (`jogPinned`). */
+  readonly jogPinned: boolean
   /** Overrides is there (connected). */
   readonly overrides: boolean
 }
@@ -116,4 +118,5 @@ const same = (a: AlertLayout, b: AlertLayout): boolean =>
   a.panels === b.panels &&
   a.homingNext === b.homingNext &&
   a.connectionShown === b.connectionShown &&
+  a.jogPinned === b.jogPinned &&
   a.overrides === b.overrides

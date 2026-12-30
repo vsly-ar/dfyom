@@ -387,6 +387,10 @@ export function ViewportDock({
   }, [nextFold, foldN])
   const shownView = foldLayout(view, nextFold, front)
   const panes = shownView.layout.panes
+  // a pane whose tabs are all away or hidden leaves its width to the others (DF1674)
+  const fractionSum = panes.reduce((a, p) => a + p.fraction, 0) || 1
+  const shareOf = (p: DockPane): number =>
+    Math.abs(fractionSum - 1) < 1e-6 ? p.fraction : p.fraction / fractionSum
   // a pane made or closed by the user, announced politely
   const [said, setSaid] = useState('')
 
@@ -472,7 +476,7 @@ export function ViewportDock({
         el.animate(
           [
             { flexGrow: 0, minWidth: '0px', opacity: 0 },
-            { flexGrow: p.fraction, minWidth: `${paneMinRem(p, specs)}rem`, opacity: 1 },
+            { flexGrow: shareOf(p), minWidth: `${paneMinRem(p, specs)}rem`, opacity: 1 },
           ],
           { duration: ms, easing: easing('--ease-emphasized') },
         ),
@@ -684,7 +688,6 @@ export function ViewportDock({
   const [paneDragging, setPaneDragging] = useState<string | undefined>(undefined)
   const paneFrame = useRef<number | undefined>(undefined)
   const availRem = Math.max(0, widthRem - DOCK_PANE_GAP_REM * Math.max(0, panes.length - 1))
-  const fractionSum = panes.reduce((a, p) => a + p.fraction, 0) || 1
   const widthOf = (v: number): number => (panes[v]!.fraction / fractionSum) * availRem
   const minOf = (v: number): number => paneMinRem(panes[v]!, specs)
   const split = (tab: string, beside: string): void => {
@@ -963,7 +966,7 @@ export function ViewportDock({
     const w = widthOf(v)
     const max = w + widthOf(v + 1) - minOf(v + 1)
     const resize = (delta: number): void => {
-      change((l) => resizePanes(l, left, right, delta, specs, availRem))
+      change((l) => resizePanes(l, left, right, delta * fractionSum, specs, availRem))
     }
     return (
       <div
@@ -989,7 +992,7 @@ export function ViewportDock({
             d.from,
             d.left,
             d.right,
-            (e.clientX - d.x) / remPx(),
+            ((e.clientX - d.x) / remPx()) * fractionSum,
             specs,
             d.avail,
           )
@@ -1139,7 +1142,7 @@ export function ViewportDock({
               <div
                 className={styles['pane']}
                 data-dock-pane={v}
-                style={{ flex: `${pane.fraction} 1 0px`, minWidth: `${minOf(v)}rem` }}
+                style={{ flex: `${shareOf(pane)} 1 0px`, minWidth: `${minOf(v)}rem` }}
               >
                 <Tabs
                   variant="dock"

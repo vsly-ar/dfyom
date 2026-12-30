@@ -1,5 +1,6 @@
 // Jog hotkey styles and focus rules (DF88): docs/conventions/ui.md#jog-hotkeys
 import { describe, expect, it } from 'vitest'
+import { shortcutLabel } from '../../shell/shortcuts'
 import { jogShortcuts } from '../../shell/ShortcutsDialog'
 import { jogKeyOf, jogKeySet, jogTargetAllowed } from './jog-keys'
 
@@ -11,7 +12,7 @@ describe('jogShortcuts (the shortcut list, DF88)', () => {
     ])
     expect(jogShortcuts('game').slice(-2)).toEqual([
       ['Esc', 'Stop jogging'],
-      ['G', 'Go to coordinates…'],
+      [`G  ${shortcutLabel('G')}`, 'Go to coordinates…'],
     ])
     expect(jogShortcuts('off')[0]?.[1]).toBe('Jog keys are off (Settings → Jog keys)')
   })

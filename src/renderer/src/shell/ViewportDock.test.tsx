@@ -414,6 +414,35 @@ describe('ViewportDock panes (DF228 RL6)', () => {
   }
   const lists = () => screen.getAllByRole('tablist').map((l) => l.getAttribute('aria-label'))
 
+  it('DF1674: a pane whose tabs are away leaves its width to the others, which fill the dock', () => {
+    const initial: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      dockLayouts: {
+        'run.narrow': {
+          state: 'expanded',
+          height: 15,
+          panes: [
+            { tabs: ['probing'], selected: 'probing', fraction: 0.25 },
+            { tabs: ['spindle', 'quickCuts'], selected: 'spindle', fraction: 0.5 },
+            { tabs: ['gcode'], selected: 'gcode', fraction: 0.25 },
+          ],
+        },
+      },
+    }
+    const away = LIST.map((t) =>
+      t.id === 'spindle' || t.id === 'quickCuts' ? { ...t, away: true } : t,
+    )
+    const { container } = renderUi(
+      <ShellProvider shell={createShell(createFakeBridge(initial))}>
+        <main aria-label="Viewport">
+          <ViewportDock mode="run" tabs={away} />
+        </main>
+      </ShellProvider>,
+    )
+    const panes = [...container.querySelectorAll<HTMLElement>('[data-dock-pane]')]
+    expect(panes.map((p) => p.style.flexGrow)).toEqual(['0.5', '0.5'])
+  })
+
   it('DF690: a tab no pane shows holds its run view still and catches up when shown', async () => {
     // each tab's renders counted, with the feed it shows
     const renders: Record<string, number> = { probing: 0, gcode: 0 }

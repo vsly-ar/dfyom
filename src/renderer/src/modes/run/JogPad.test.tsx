@@ -547,6 +547,7 @@ describe('jog hotkeys', () => {
     expect(jogPinned(open({ state: 'Alarm', homed: false }))).toBe(false)
     expect(jogPinned(open({ state: 'Idle', homed: false }))).toBe(false)
     expect(jogPinned(open({ state: 'Alarm' }))).toBe(false)
+    expect(jogPinned(open({ state: 'Run', alarm: { code: 1, text: 'Hard limit' } }))).toBe(false)
     expect(jogPinned(open({ state: 'Idle' }))).toBe(true)
     expect(jogPinned(open({ state: 'Jog' }))).toBe(true)
     expect(jogHotkeysActive(closedStatus(), 'game')).toBe(false)
