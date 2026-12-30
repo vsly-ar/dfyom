@@ -72,6 +72,7 @@ import {
 } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
 import { RunPassCard } from './RunOperations'
+import { useRunPanels } from './run-view'
 import { useSettledStatus } from './settled-status'
 import { useRunWorkholding } from './useRunWorkholding'
 import { WorkPositionDialog } from './WorkPositionDialog'
@@ -327,6 +328,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       : undefined
   const workholding = useRunWorkholding()
   const goToOptions = useGoToOptions()
+  // DF1674 RS4: in the active run nothing here can be zeroed or gone to, and the texts that warn of
+  // nothing give their place to the run
+  const panels = useRunPanels()
   const zeroHover = useZeroHover(doc)
   const [workPosition, setWorkPosition] = useState(false)
   // DF1477
@@ -364,24 +368,29 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       />
       <div className={styles['panel']}>
         <LiveDro
+          g54
           units={units}
-          zero={{
-            gate: gates.workZero,
-            onZero: (axis) => void a.setWorkZero([axis]),
-            onSet: () => setWorkPosition(true),
-            setKey: workPositionKey,
-          }}
-          goTo={{ gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo }}
-          goZero={{
-            gate: goToGate(status, goToOptions),
-            onGoZero: (axis) => a.openGoTo({ frame: 'work', axis, zero: true }),
-            onHover: zeroHover,
-          }}
+          {...(panels.zeroing
+            ? {
+                zero: {
+                  gate: gates.workZero,
+                  onZero: (axis) => void a.setWorkZero([axis]),
+                  onSet: () => setWorkPosition(true),
+                  setKey: workPositionKey,
+                },
+                goTo: { gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo },
+                goZero: {
+                  gate: goToGate(status, goToOptions),
+                  onGoZero: (axis) => a.openGoTo({ frame: 'work', axis, zero: true }),
+                  onHover: zeroHover,
+                },
+              }
+            : {})}
         />
         {workPosition ? (
           <WorkPositionDialog units={units} onClose={() => setWorkPosition(false)} />
         ) : null}
-        <QuickSlots doc={doc} />
+        {panels.zeroing ? <QuickSlots doc={doc} /> : null}
         {/* DF228 RL4: the workholding state as a label, its sentence behind the (i) */}
         {workholding?.line === undefined ? null : workholding.warn === true ? (
           // DF213: the guard switched off by the user: the warning line offers it back
@@ -400,7 +409,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               {runMessages.guard.turnOn}
             </Button>
           </div>
-        ) : (
+        ) : !panels.notes ? null : (
           <p className={styles['labelInfo']} data-workholding-trust={workholding.trust}>
             <span>{workholding.short ?? workholding.line}</span>
             <Info
@@ -412,9 +421,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </Info>
           </p>
         )}
-        <ClearanceChip units={units} />
+        <ClearanceChip units={units} warnOnly={!panels.notes} />
         {/* DF198 SP4: the stock corner on the machine against the setup's placement */}
-        {doc === undefined ? null : <StockCornerLine units={units} />}
+        {doc === undefined || !panels.notes ? null : <StockCornerLine units={units} />}
         {/* DF78 (Q107): the alignment step docked beside the DRO */}
         {doc === undefined ? null : <AlignmentPanel doc={doc} />}
 

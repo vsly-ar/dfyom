@@ -204,7 +204,7 @@ The DF215 key `run.tools` is dropped; its remembered tab seeds the first pane's 
 
 ### 3.8 Auto-reveal and run-time behaviour
 
-- **The dock never switches tabs or expands by itself during a run.** A run start does not select gCode; the tab the user is working in stays. gCode's Follow keeps running while the tab is hidden.
+- **The dock never expands by itself during a run.** Since [DF1674](#the-active-run-df1674) the active run shows gCode alone (with Simulation or Laser where the program needs it); the tab the user was working in is back afterwards. gCode's Follow keeps running while the tab is hidden.
 - **The gCode summary in the strip:** while gCode is not visible in any pane, the strip's end shows its header phrase (DF84/DF225 U1, held 400 ms, the executing line "Line 27 / 537" and "Cutting Pocket 1"), so the run's place is always visible. A click on it reveals gCode. **Room (hardening DF717):** while a run streams, waits or was interrupted, the count ("Line 27 / 537") is never cut: one tab more goes into "More tabs" for it, since a tab there is one click away and the run's place is nowhere else in the strip. The phrase after it takes what is left and ends in "…". With no run ("537 lines") the line takes only what the tabs leave. A line with no room to be read is left out, not squeezed, and no tab lies over it at any width.
 - **Reveal (user-initiated only):** an operation row's click (RO2 `revealLine`), a "Start at" preview (RC3), a loaded external file (DF93) and "Show in gCode" on how the last run ended reveal gCode: if it is visible, it scrolls; else its pane selects it, and a collapsed dock expands. They replace today's `gcode.open = true` writes in `run-store.ts`. The interrupted-run marks (RC6) are drawn but not revealed until asked.
 - **Probe and spindle:** an in-flight probe or a confirmation keeps its state across tab switches and pane moves ([§ 3.11](#311-implementation-notes)).
@@ -346,9 +346,23 @@ Status: implemented (RS3 of [proposal-run-screen.md](../plans/proposal-run-scree
 - **A pass marks its tool** in Tools: under the pointer or the focus while it is there, chosen for as long as it is chosen.
 - **Hotkeys** of a control in a folded section unfold it and press it; one that may not act says why and stays folded. The jog pad's keys change its step and feed without unfolding it.
 
+## The active run (DF1674)
+
+Status: implemented (RS4 of [proposal-run-screen.md](../plans/proposal-run-screen.md#2-run-states)). The table is `RUN_PANELS` ([Run states](#run-states-df1674)).
+
+While gCode streams:
+
+- **Homing and Jog** are folded and locked, **Overrides** is open. In a hold Homing and Jog stay folded but can be opened (GRBL doesn't jog in a hold); at a tool change Jog is open again, after an alarm Homing.
+- **Position** keeps the numbers, the inputs and the G54 line. =0, →0, Go to and Quick slots are hidden, and so are the workholding and stock corner lines and a clearance chip that warns of nothing. The guard switched off, and an amber or red clearance, always show.
+- **The dock** shows gCode, Simulation in a simulation and Laser in laser mode. The other tabs are `away` ([`ViewportDock`](../../src/renderer/src/shell/ViewportDock.tsx)): not shown, their content still mounted, so a calibration's steps and fields wait for the end of its cut. A closed dock stays closed, and the saved layout isn't touched. A reveal of a tab that is away does nothing.
+- **The setup select** is off as long as a run goes, while homing and while probing. This follows the live status, as every gate.
+- **Always there, whatever the layout or its delays:** Stop and Feed hold in the toolbar, Reset (immediate) in the Connection row, the alarm, door and lost-connection panels.
+
+Outside the active run Overrides is folded until the user opens it.
+
 ## Run states (DF1674)
 
-Status: implemented (RS2 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices); the panels follow it from RS4)
+Status: implemented (RS2 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices))
 
 `runView()` in [`run-view.ts`](../../src/renderer/src/modes/run/run-view.ts) names the run's one state from the machine's status; the states and their order are in [the proposal](../plans/proposal-run-screen.md#2-run-states). `RUN_PANELS` beside it says what each panel does in each state. No panel reads the job's phase to decide whether it shows.
 
@@ -365,7 +379,7 @@ The navigator begins with the **Connection** row. It lies above the part that sc
 - **Connected to a machine:** they fold away and the row has the green chip "OK". A click on "Connection" opens them, to disconnect. The next connection folds them again; a lost one opens them.
 - **A simulation** stays open: its time scale, Restart and Stop simulation are in use while it runs.
 - **Never folded:** a settings check that differs, a library machine that differs and the laser's notices.
-- **Reset (immediate)** ([`RunReset`](../../src/renderer/src/modes/run/RunReset.tsx)) is in the row, "Reset" on the button. While the navigator is closed it is in the main toolbar beside Stop.
+- **Reset (immediate)** ([`RunReset`](../../src/renderer/src/modes/run/RunReset.tsx)) is in the row, "Reset" on the button, above every window like Stop. While the navigator is closed it is in the main toolbar beside Stop.
 
 ## 5. Agent API
 

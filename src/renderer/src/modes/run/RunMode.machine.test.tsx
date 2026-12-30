@@ -726,6 +726,7 @@ describe('Run mode', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
     const section = within(within(t.nav()).getByRole('region', { name: 'Overrides' }))
+    await t.user.click(section.getByRole('button', { name: /^Overrides/ }))
     // DF228 RL8: Machine settings is a dock tab; DF1674: tools and overrides are in the navigator
     expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Run',

@@ -89,7 +89,7 @@ import { RunOperations } from './RunOperations'
 import { RunOverrides } from './RunOverrides'
 import { RunReset } from './RunReset'
 import { SetupTools } from './RunTools'
-import { useFold } from './run-view'
+import { useFold, useRunPanels, useRunView } from './run-view'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
@@ -355,6 +355,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }, [homingFocus, store])
   // alpha UXR7: homing is the next step once connected (or after a lost position): in view
   const homingNext = isConnected(status) && !status.homed
+  // DF1674 RS4: by the live state, not the layout's: a gate
+  const view = useRunView()
+  const setupFixed = activeJob(status) !== undefined || view === 'homing' || view === 'probing'
   useEffect(() => {
     if (homingNext)
       panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
@@ -471,10 +474,16 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const units = useRunUnits(doc)
   // DF228 RL5: the Homing section's active (i): the homing cycle and the corner in the 3D view
   const homingViews = useHomingViews(doc)
-  // DF1674 RS3: not homed, Homing is open (the next step); else as the user left each section
-  const homingFold = useFold('run.homing', homingNext ? 'open' : 'own', true)
-  const jogFold = useFold('run.jog', 'own', true)
-  const overridesFold = useFold('run.overrides', 'own', true)
+  // DF1674 RS4: folded, opened and locked by the run's state; else as the user left each section.
+  // Not homed, Homing is open (the next step)
+  const panels = useRunPanels()
+  const homingFold = useFold(
+    'run.homing',
+    homingNext && panels.homing === 'own' ? 'open' : panels.homing,
+    true,
+  )
+  const jogFold = useFold('run.jog', panels.jog, true)
+  const overridesFold = useFold('run.overrides', panels.overrides, false)
   const busy = (name: string) => pending.includes(name)
   // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
   const simulating = connected && isSimulating(status)
@@ -823,6 +832,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 </span>
                 <Select
                   aria-label={m.setup}
+                  disabled={connected && setupFixed}
                   options={setups.map((x, i) => ({ value: x.id, label: `${i + 1}. ${x.name}` }))}
                   {...(setupChosen === undefined ? {} : { value: setupChosen })}
                   onValueChange={(v) => a.setSetup(v)}

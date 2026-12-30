@@ -26,7 +26,9 @@ export function RunReset({ large = false }: { large?: boolean }): React.JSX.Elem
         <Button
           size={large ? 'lg' : 'sm'}
           variant="danger"
-          className={styles['resetButton']}
+          // above every overlay like Stop: a tool change's window never takes it out of reach
+          className={`${styles['resetButton']} ${styles['aboveOverlays']}`}
+          data-safety=""
           aria-label={c.reset}
           aria-describedby={why}
           onClick={() => void store.getState().reset()}

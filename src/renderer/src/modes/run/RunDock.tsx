@@ -7,7 +7,10 @@
 // (an operation row's click, Start at, a loaded file, a stop's resume, the recovery start, the
 // first Simulate). DF215's remembered tab (`run.tools`) seeds a first layout's selection. RL8: the
 // Machine settings group of the inspector is the last tab (configuration, not run-time state).
-// Doc: docs/modes/run-layout.md#32-what-goes-into-the-dock, #38-auto-reveal-and-run-time-behaviour,
+// DF1674 RS4: in the active run only gCode, Simulation and a laser run's Laser show (`away`: the
+// others stay mounted).
+// Doc: docs/modes/run-layout.md#the-active-run-df1674, #32-what-goes-into-the-dock,
+// #38-auto-reveal-and-run-time-behaviour,
 // docs/modes/run-layout.md#implementation-rl2, #implementation-rl8
 import { useEffect } from 'react'
 import { consoleMessages } from '../../messages/console'
@@ -24,6 +27,7 @@ import { MachineSettingsTab } from './MachineSettingsGroup'
 import { isConnected } from './machine-state'
 import { RunInfoScope } from './RunInfoScope'
 import { useRun, useRunStore, useRunUnits } from './run-store'
+import { useRunPanels } from './run-view'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
 import { isSimulating, SimDialogTag } from './Simulation'
 import { SimulationPanel } from './SimulationPanel'
@@ -57,6 +61,9 @@ export const RUN_DOCK_TABS = [
 
 export type RunDockTab = (typeof RUN_DOCK_TABS)[number]['id']
 
+/** The active run's tabs (Simulation shows only while simulating: it holds the speed). */
+const ALWAYS: ReadonlySet<RunDockTab> = new Set(['gcode', 'simulation'])
+
 /** DF215's remembered tool tab (app settings, `inspectorTabs`): seeds a first dock layout once. */
 export const RUN_TOOLS_KEY = 'run.tools'
 
@@ -70,6 +77,8 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
   const laserMode = useRun((s) => isConnected(s.status) && s.status.laserMode === true)
   const hasLaser = useLaserMachine().present
   const simShown = useRun((s) => isSimulating(s.status) && s.status.simulation !== undefined)
+  // DF1674 RS4: in the active run gCode, and what this program needs; the saved layout stays
+  const running = useRunPanels().tabs === 'run'
   const seed = useSettings((s) => s.settings.inspectorTabs[RUN_TOOLS_KEY])
   // the first simulation with a stock in this window shows its tab (Simulate is the user's action)
   useEffect(() => {
@@ -114,6 +123,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     ...(spec.id === 'laser' && laserMode ? { active: runMessages.laserTab.active } : {}),
     ...(spec.id === 'laser' && !hasLaser ? { hidden: true } : {}),
     ...(spec.id === 'simulation' && !simShown ? { hidden: true } : {}),
+    ...(running && !(spec.id === 'laser' ? laserMode : ALWAYS.has(spec.id)) ? { away: true } : {}),
   }))
   return (
     // DF228 RL6: another plan or setup closes the open (i) views in the dock's tabs

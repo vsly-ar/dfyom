@@ -18,12 +18,20 @@ import styles from './Run.module.css'
 
 const g = runMessages.guard
 
-export function ClearanceChip({ units }: { units: UnitSystem }): React.JSX.Element | null {
+export function ClearanceChip({
+  units,
+  warnOnly = false,
+}: {
+  units: UnitSystem
+  /** DF1674: in the active run only a clearance to look at (amber, red) shows. */
+  warnOnly?: boolean
+}): React.JSX.Element | null {
   const live = useLiveClearance()
   const store = useRunStore()
   const hintId = useId()
   if (live === undefined) return null
   const n = live.clearance.nearest
+  if (warnOnly && n.tone === 'clear') return null
   // to 0.1 mm: the status reports 0.001 mm, the chip is a glance
   const gap = lengthSource(Math.round(n.gap * 10) / 10, units)
   const part = g.part[n.part]

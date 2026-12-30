@@ -45,9 +45,12 @@ export function Dro({
   zero,
   goTo,
   goZero,
+  g54,
 }: {
   status: RunStatus
   units: UnitSystem
+  /** DF1674: the G54 line also without the zero buttons (the active run). */
+  g54?: boolean
   /** The per-axis zero buttons: the work-zero gate and the action (`run.workZero.set`). */
   zero?: {
     gate: string | null
@@ -268,7 +271,7 @@ export function Dro({
           </ul>
         </div>
       ) : null}
-      {zero === undefined ? null : (
+      {g54 !== true && zero === undefined ? null : (
         <p className={styles['droG54']}>
           {connected ? (
             <>

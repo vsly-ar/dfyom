@@ -225,9 +225,13 @@ describe('Run mode', () => {
     expect(now()!.querySelector('strong')).toHaveTextContent('IR 2 W')
     t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
     expect(now()).toHaveTextContent('Current tool Laser: IR 2 W')
-    selectTab(await dock.findByRole('tab', { name: 'Spindle' }))
+    // DF1674: the Spindle tab and the jog pad are back in a hold
+    t.machine.push({ state: 'Hold:0', ...t.machine.job('held') })
+    selectTab(await dock.findByRole('tab', { name: 'Spindle' }, { timeout: 5000 }))
     await waitFor(() => expect(t.dock().querySelector('[data-planned-tool]')).toBeNull())
-    expect(within(t.nav()).getByRole('radio', { name: '1 D: no tool known' })).toBeDisabled()
+    expect(
+      within(t.nav()).getByRole('radio', { name: '1 D: no tool known', hidden: true }),
+    ).toBeDisabled()
     // … until a tool change puts one in
     t.machine.push({
       state: 'Idle',

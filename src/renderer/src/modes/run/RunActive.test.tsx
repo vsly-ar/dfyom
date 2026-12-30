@@ -1,0 +1,242 @@
+// @module-tag heavy
+// Hardening DF1674 RS4: the active run's layout: what folds, hides and comes back, what is never
+// written, and that safety and gates follow the live status, not the layout and its delays.
+// Doc: docs/modes/run-layout.md#the-active-run-df1674
+import { act, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RunStatus } from '../../../../core/run/service'
+import { renderRun } from './run-mode.fixture'
+import { INTO_ACTIVE_MS, OUT_OF_ACTIVE_MS } from './run-view'
+
+type T = Awaited<ReturnType<typeof renderRun>>
+type Phase = NonNullable<RunStatus['job']>['phase']
+const OPEN = {
+  state: 'open',
+  target: 'serial',
+  timeScale: 1,
+  port: { path: '/dev/ttyTEST', baud: 115200 },
+} as const
+
+const nav = (t: T) => within(t.nav())
+const inspector = () => within(screen.getByRole('complementary', { name: 'Inspector' }))
+const toggle = (t: T, name: string) =>
+  nav(t).getByRole('region', { name }).querySelector<HTMLButtonElement>('h3 button')!
+const open = (t: T, name: string) => toggle(t, name).getAttribute('aria-expanded') === 'true'
+const machine = () => within(screen.getAllByRole('group', { name: 'Machine' })[0]!)
+const tabs = (t: T) =>
+  within(t.dock())
+    .queryAllByRole('tab')
+    .map((x) => x.textContent)
+const pass = (ms: number) =>
+  act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+const saved = (t: T) => {
+  const { inspectorGroups, dockLayouts } = t.shell.settings.getState().settings
+  return JSON.stringify({ inspectorGroups, dockLayouts })
+}
+
+/** Connected to a machine, homed, idle, the inspector open; then the clock is the test's. */
+async function start(): Promise<T> {
+  const t = await renderRun({ bottom: true })
+  await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  t.machine.push({ connection: OPEN, state: 'Idle', homed: true, workZero: [10, 10, -5] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  return t
+}
+const to = (t: T, state: string, phase?: Phase, over: object = {}) =>
+  t.machine.push({
+    state,
+    ...(phase === undefined ? { job: undefined } : t.machine.job(phase as 'streaming')),
+    ...over,
+  } as Partial<RunStatus>)
+const active = (t: T) => {
+  to(t, 'Run', 'streaming')
+  pass(INTO_ACTIVE_MS)
+}
+
+/** Reset and Stop, and Feed hold while it streams: there, enabled, under nothing folded. */
+function safe(streaming: boolean): void {
+  // a tool change's window hides what is under it from the accessibility tree: by the text
+  const machine = document.querySelector<HTMLElement>('[role="group"][aria-label="Machine"]')!
+  const button = (name: string) => within(machine).getByText(name, { selector: 'button' })
+  const all = [
+    document.querySelector('[data-run-connection-bar] [aria-label="Reset (immediate)"]')!,
+    button('Stop'),
+    ...(streaming ? [button('Feed hold')] : []),
+  ]
+  for (const b of all) {
+    expect(b).toBeEnabled()
+    expect(b).toBeVisible()
+    // lifted over every window (Run.module.css .aboveOverlays, StopControl.module.css)
+    expect(b).toHaveAttribute('data-safety')
+    expect(b.closest('[data-run-panel], [data-dock-tab]')).toBeNull()
+  }
+}
+
+afterEach(() => void vi.useRealTimers())
+
+describe('Run: the active run (DF1674 RS4)', () => {
+  it('folds and locks Homing and Jog, opens Overrides, hides zeroing and the other tabs', async () => {
+    const t = await start()
+    const before = saved(t)
+    const all = tabs(t)
+    expect([open(t, 'Homing'), open(t, 'Jog'), open(t, 'Overrides')]).toEqual([true, true, false])
+    to(t, 'Run', 'streaming')
+    // a program of a few lines moves nothing
+    pass(INTO_ACTIVE_MS - 50)
+    expect(open(t, 'Jog')).toBe(true)
+    pass(50)
+    expect([open(t, 'Homing'), open(t, 'Jog'), open(t, 'Overrides')]).toEqual([false, false, true])
+    expect(toggle(t, 'Homing')).toBeDisabled()
+    expect(toggle(t, 'Jog')).toBeDisabled()
+    expect(nav(t).getByRole('region', { name: 'Jog' })).not.toHaveAttribute('data-pinned')
+    expect(tabs(t)).toEqual([expect.stringMatching(/^gCode/)])
+    expect(inspector().queryByRole('button', { name: /work zero to here|^Go to/ })).toBeNull()
+    expect(inspector().queryByRole('region', { name: /slots/i })).toBeNull()
+    // the numbers and the G54 line stay
+    expect(inspector().getByRole('table', { name: 'Position' })).toBeVisible()
+    expect(inspector().getByText(/^G54/)).toBeVisible()
+
+    // the end: at once, as it was
+    to(t, 'Idle')
+    expect([open(t, 'Homing'), open(t, 'Jog'), open(t, 'Overrides')]).toEqual([true, true, false])
+    expect(tabs(t)).toEqual(all)
+    expect(saved(t)).toBe(before)
+  })
+
+  it('a fold made in a run is not written; a short hold moves nothing, a long one unlocks', async () => {
+    const t = await start()
+    const before = saved(t)
+    active(t)
+    act(() => toggle(t, 'Overrides').click())
+    expect(open(t, 'Overrides')).toBe(false)
+    to(t, 'Hold:0', 'held')
+    pass(OUT_OF_ACTIVE_MS - 100)
+    expect(toggle(t, 'Jog')).toBeDisabled()
+    expect(tabs(t)).toHaveLength(1)
+    pass(100)
+    // GRBL cannot jog in a hold: folded, but may be opened
+    expect(open(t, 'Jog')).toBe(false)
+    expect(toggle(t, 'Jog')).toBeEnabled()
+    expect(tabs(t).length).toBeGreaterThan(1)
+    act(() => toggle(t, 'Homing').click())
+    expect(open(t, 'Homing')).toBe(true)
+    // the pad is back at a tool change, at once
+    active(t)
+    to(t, 'Idle', 'toolChange')
+    expect(open(t, 'Jog')).toBe(true)
+    expect(saved(t)).toBe(before)
+  })
+
+  it('a tab that is away keeps its content mounted', async () => {
+    const t = await start()
+    const panel = () => t.dock().querySelector('[data-run-tab="probing"]')
+    const before = panel()
+    expect(before).not.toBeNull()
+    active(t)
+    expect(tabs(t)).toHaveLength(1)
+    to(t, 'Idle')
+    expect(panel()).toBe(before)
+  })
+
+  it('Stop, Feed hold and Reset are in reach in every state and all through the delays', async () => {
+    const t = await start()
+    const states: [string, Phase][] = [
+      ['Run', 'streaming'],
+      ['Hold:0', 'held'],
+      ['Run', 'streaming'],
+      ['Idle', 'toolChange'],
+      ['Jog', 'toolChange'],
+      ['Run', 'streaming'],
+      ['Hold:0', 'programPause'],
+      ['Run', 'streaming'],
+      ['Hold:0', 'stopping'],
+      ['Run', 'streaming'],
+      ['Door:1', 'held'],
+      ['Run', 'streaming'],
+      ['Idle', 'headChange'],
+    ]
+    for (const [state, phase] of states) {
+      to(t, state, phase)
+      safe(phase === 'streaming')
+      for (let ms = 0; ms < 1200; ms += 200) {
+        pass(200)
+        safe(phase === 'streaming')
+      }
+    }
+    // with the layout still the active run's
+    for (const [state, phase] of states) {
+      active(t)
+      to(t, state, phase)
+      safe(phase === 'streaming')
+    }
+  })
+
+  it('gates follow the status, never the layout', async () => {
+    const t = await start()
+    const setup = () => nav(t).getByRole('combobox', { name: 'Setup' })
+    const home = () => t.nav().querySelector('button[data-hotkey="home"]')
+    expect(setup()).toBeEnabled()
+    expect(home()).toBeEnabled()
+    // streaming, the layout not there yet: refused already
+    to(t, 'Run', 'streaming')
+    expect(open(t, 'Homing')).toBe(true)
+    expect(home()).toBeDisabled()
+    expect(setup()).toBeDisabled()
+    pass(INTO_ACTIVE_MS)
+    // held, the layout still the active run's: Resume at once
+    to(t, 'Hold:0', 'held')
+    expect(toggle(t, 'Jog')).toBeDisabled()
+    expect(machine().getByRole('button', { name: 'Resume' })).toBeEnabled()
+    expect(setup()).toBeDisabled()
+    to(t, 'Idle')
+    expect(setup()).toBeEnabled()
+    expect(home()).toBeEnabled()
+  })
+
+  it('alarm, door and lost connection show at once over the active run’s layout', async () => {
+    const t = await start()
+    const above = () => t.nav().querySelector<HTMLElement>('[data-run-alerts]')!
+    const urgent: [string, () => void, string][] = [
+      [
+        'alarm',
+        () => to(t, 'Alarm', 'streaming', { alarm: { code: 1, text: 'Hard limit' }, homed: true }),
+        '[class*="alarmPanel"]',
+      ],
+      ['door', () => to(t, 'Door:1'), '[class*="alarmPanel"]'],
+      [
+        'lost',
+        () =>
+          t.machine.push({
+            connection: {
+              state: 'closed',
+              target: 'serial',
+              timeScale: 1,
+              lost: { target: 'serial' },
+            },
+            job: undefined,
+          } as unknown as Partial<RunStatus>),
+        '[data-lost]',
+      ],
+    ]
+    for (const [name, happen, panel] of urgent) {
+      to(t, 'Idle', undefined, { connection: OPEN, homed: true, alarm: undefined })
+      active(t)
+      expect(toggle(t, 'Jog'), name).toBeDisabled()
+      expect(above().querySelector(panel), name).toBeNull()
+      // no timer runs between
+      happen()
+      expect(above().querySelector(panel), name).toBeVisible()
+      expect(open(t, 'Homing'), name).toBe(true)
+    }
+    // and in the wait after a hold
+    to(t, 'Idle', undefined, { connection: OPEN, homed: true, alarm: undefined })
+    active(t)
+    to(t, 'Hold:0', 'held')
+    pass(300)
+    urgent[0]![1]()
+    expect(above().querySelector('[class*="alarmPanel"]')).toBeVisible()
+    expect(open(t, 'Homing')).toBe(true)
+  })
+})

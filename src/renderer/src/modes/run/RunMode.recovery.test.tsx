@@ -115,6 +115,7 @@ describe('Run mode without a project (DF80)', () => {
     )
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
     const overrides = within(within(t.nav()).getByRole('region', { name: 'Overrides' }))
+    await t.user.click(overrides.getByRole('button', { name: /^Overrides/ }))
     await t.user.click(
       within(overrides.getByRole('group', { name: 'Feed' })).getByRole('button', {
         name: 'Increase feed override by 10 %',

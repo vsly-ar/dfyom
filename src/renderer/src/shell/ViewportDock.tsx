@@ -124,6 +124,11 @@ export interface DockTab extends DockTabSpec {
    * not rendered; its place and a remembered selection are kept for when it shows again.
    */
   readonly hidden?: boolean | undefined
+  /**
+   * DF1674: like `hidden`, but its content stays mounted (Run's tabs during a run: a calibration's
+   * steps and fields wait for the end of its cut), and a reveal doesn't show it.
+   */
+  readonly away?: boolean | undefined
 }
 
 export interface ViewportDockProps {
@@ -315,7 +320,7 @@ export function ViewportDock({
   const layout = kept ?? remembered()
   // what shows: the layout without the hidden tabs (their selection kept for later)
   const shownKey = tabs
-    .filter((t) => t.hidden !== true)
+    .filter(isOffered)
     .map((t) => t.id)
     .join('|')
   const shown = useMemo(() => new Set(shownKey.split('|')), [shownKey])
@@ -633,11 +638,16 @@ export function ViewportDock({
   // a user-initiated reveal (an operation row's click, Start at, a loaded file)
   const revealSeq = reveal?.seq
   const revealTabId = reveal?.tab
+  const awayRef = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    awayRef.current = new Set(tabs.filter((t) => t.away === true).map((t) => t.id))
+  })
   const handledReveal = useRef(revealOnMount ? undefined : revealSeq)
   useEffect(() => {
     if (revealSeq === undefined || revealTabId === undefined) return
     if (revealSeq === handledReveal.current) return
     handledReveal.current = revealSeq
+    if (awayRef.current.has(revealTabId)) return
     setFront(revealTabId)
     changeRef.current((l) => revealTab(l, revealTabId))
   }, [revealSeq, revealTabId])
@@ -663,7 +673,7 @@ export function ViewportDock({
   const collapsed = layout.state === 'collapsed'
   const maximised = layout.state === 'maximised'
   const hidden = tabs.filter(
-    (t) => t.hidden !== true && t.summary !== undefined && !isTabVisible(shownView.layout, t.id),
+    (t) => isOffered(t) && t.summary !== undefined && !isTabVisible(shownView.layout, t.id),
   )
 
   // RL6: the pane operations, each on the whole layout (folding is only a view of it)
@@ -701,7 +711,7 @@ export function ViewportDock({
     setSaid(m.panes(next.panes.length))
   }
   const visible = new Set(panes.map((p) => p.selected))
-  const offstage = tabs.filter((t) => t.hidden !== true && !visible.has(t.id))
+  const offstage = tabs.filter((t) => isOffered(t) && !visible.has(t.id))
   const refusalText = (r: DockDropRefusal): string => (r === 'maxPanes' ? m.maxPanes : m.noRoom)
   const full = layout.panes.length >= DOCK_MAX_PANES
   const refusal = (ok: boolean): string | undefined =>
@@ -1224,6 +1234,9 @@ export function ViewportDock({
     </section>
   )
 }
+
+/** A tab the dock shows now. */
+const isOffered = (t: DockTab): boolean => t.hidden !== true && t.away !== true
 
 /** The tab the focus is in (its tab or its panel) inside the dock `root`, if any. */
 function focusedTab(root: HTMLElement | null): string | undefined {

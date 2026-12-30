@@ -182,18 +182,7 @@ Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### DF1674
 
-User, 2026-12-29 (TG #1476, #1477):
-
-- **Active run** = gCode is running: not paused, stopped, changing tool or setup, probing or homing. Jog and Homing collapse and can't be opened, and come back by themselves; of the bottom tabs only gCode stays; hidden: Quick slots, =0 and go to 0 in Position, the workholding and stock corner text under it (also "planned anywhere", "comparison only"); the Setup dropdown is inactive.
-- **Connection** collapses once connected, with a green check chip "OK"; it can be opened to disconnect. Reset (immediate) moves into it.
-- **Left sidebar:** Overrides, collapsed outside the active run but can be opened; Current tool, from above the plan progress; Tools, right below a taller list of passes. Hovering or selecting a pass highlights its tool.
-- **Progress:** the pass progress (PASS 3 of 24) goes below the plan's, probably as one.
-- The =0 buttons in Position are yellow.
-- **Tool change window:** the tool's name in the larger font, stickout and diameter in the smaller.
-
-One design with DF1665 and DF1675. Stop, feed hold and Reset stay in reach in every state.
-
-Design: [proposal-run-screen.md](../proposal-run-screen.md).
+Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). Left: the e2e files changed for it, a new e2e for the active run (short hold, long hold, tool change, stop, alarm) and a look at the screenshots, light and dark, at 1280 × 720 and wide. The user's machine was connected when it was built.
 
 ### DF1675
 

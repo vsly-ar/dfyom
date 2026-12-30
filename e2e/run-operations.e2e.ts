@@ -637,7 +637,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
       ).toBeVisible()
     },
   )
-  // while the run streams (past the start's waits): the Spindle tab with its dot
+  // while the run streams (past the start's waits)
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const card = page.getByRole('region', { name: 'Current operation' })
   await expect
@@ -653,13 +653,13 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
       { timeout: 120_000 },
     )
     .toBe(true)
-  const spindle = dock.getByRole('tab', { name: /^Spindle\s*, on$/ })
-  await expect(spindle).toBeVisible()
-  await spindle.click()
-  await expect(
-    dock.getByRole('tabpanel', { name: /^Spindle\s*, on$/ }).getByText('Run in progress'),
-  ).toBeVisible()
-  await captureDock(page, 'running', /^Spindle/)
+  // DF1674: in the active run only Simulation and gCode; Homing and Jog locked
+  await expect(dock.getByRole('tab')).toHaveText(['Simulation', 'gCode'])
+  for (const name of ['Homing', 'Jog'])
+    await expect(
+      navigator.getByRole('region', { name }).locator('h3 button[aria-expanded="false"]'),
+    ).toBeDisabled()
+  await expect(navigator.getByRole('button', { name: 'Reset (immediate)' })).toBeVisible()
   // the Simulation tab with the stock being cut
   await expect
     .poll(
@@ -673,6 +673,9 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
   await expect(navigator.getByRole('button', { name: 'Stop simulation' })).toBeEnabled({
     timeout: 30_000,
   })
+  // and back, as it was
+  await expect(dock.getByRole('tab', { name: /^Probing/ })).toBeVisible()
+  await expect(navigator.getByRole('region', { name: 'Jog' })).toHaveAttribute('data-open', 'true')
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })
