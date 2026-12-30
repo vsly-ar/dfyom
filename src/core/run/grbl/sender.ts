@@ -1018,7 +1018,8 @@ export class GrblSender {
 
   /**
    * A status report requested after this call (e.g. after `$H`, so the state is not stale);
-   * undefined if none comes within the status timeout (wall).
+   * undefined if none comes within the status timeout (wall). The answer to a `?` already out may be
+   * older than this call: it does not count, and the next `?` goes out with it (DF1658).
    */
   freshStatus(): Promise<SenderStatus | undefined> {
     const mark = this.pollsWritten
@@ -1029,6 +1030,7 @@ export class GrblSender {
         resolve(undefined)
       }, this.opts.statusTimeoutMs ?? 2000)
       const off = this.onStatus((s) => {
+        if (this.reportsSeen <= mark) this.requestStatus()
         if (this.reportsSeen <= mark || this.wcoPending) return
         off()
         cancel()

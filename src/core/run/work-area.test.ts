@@ -13,6 +13,7 @@ import {
   seekRapidMargin,
   seekTravels,
   seekFeeds,
+  seekLeashMm,
   seekMarks,
   seekOrder,
   seekSuggestions,
@@ -175,6 +176,18 @@ describe('work area calibration (DF221)', () => {
     // no $12n: the stock 10 mm/s²; a stiff machine: 3 × pull-off
     expect(seekBackOffMm({}, 1, 500, 1)).toBeCloseTo(5.31, 2)
     expect(seekBackOffMm({ '122': 500 }, 2, 500, 1)).toBe(3)
+  })
+
+  it('leash: v²/2a + 100 ms; the back-off covers it, a rapid keeps it within half its margin (DF1658)', () => {
+    expect(seekLeashMm({ '120': 10 }, 0, 500)).toBeCloseTo(3.472 + 0.833, 2)
+    // the fastest fast feed on a stiff and on a stock machine
+    expect(seekLeashMm({ '120': 200 }, 0, 1000)).toBeCloseTo(0.694 + 1.667, 2)
+    expect(seekLeashMm({}, 0, 1000)).toBeCloseTo(13.89 + 1.667, 2)
+    const settings = { '110': 6000, '120': 200, '25': 500 }
+    const rapid = seekRapidFeed(settings, 0, 40)
+    expect(seekLeashMm(settings, 0, rapid)).toBeCloseTo(20, 6)
+    for (const feed of [60, 500, 1000, rapid])
+      expect(seekBackOffMm(settings, 0, feed, 1)).toBeGreaterThan(seekLeashMm(settings, 0, feed))
   })
 
   it('takes Z first, then X and Y', () => {

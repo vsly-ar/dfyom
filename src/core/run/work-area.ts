@@ -330,15 +330,39 @@ export function seekFeeds(
 
 /** GRBL's stock acceleration (`$120–$122`, mm/s²) when the `$$` lacks it. */
 export const SEEK_DEFAULT_ACCEL = 10
-/** The seek sees a switch at most this late (ms): a poll interval plus the link and report latency. */
+/**
+ * The time the seek's leash (`seekLeashMm`) leaves for the next report and jog (ms). It sets how
+ * smoothly a seek runs, not how safely: a later answer makes the axis slow down, never go further.
+ */
 export const SEEK_LATENCY_MS = 100
+/**
+ * A watched jog is extended by at least this share of its leash: GRBL queues 15 moves, and an `ok`
+ * waits while they are all taken (GRBL 1.1 Jogging: a jog's queue must hold the stopping distance).
+ */
+export const SEEK_LEASH_STEP = 0.1
+
+/**
+ * DF1658: how far (mm) past the last position reported with its switch open axis `i` is ever sent
+ * at `feed` (mm/min): the distance to stop from it (v²/2a at `$120–$122`) and to travel in
+ * `SEEK_LATENCY_MS`. So the axis goes no further than this past its switch, whatever becomes of
+ * the reports, the jog cancel or the computer: GRBL stops at the end of what it was sent.
+ * Doc: docs/modes/run.md#how-far-past-a-switch-df1658
+ */
+export function seekLeashMm(
+  settings: Readonly<Record<string, number>>,
+  i: number,
+  feed: number,
+): number {
+  const a = settings[`12${i}`]
+  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
+  const v = feed / 60
+  return (v * v) / (2 * accel) + (v * SEEK_LATENCY_MS) / 1000
+}
 
 /**
  * Hardening DF237 follow-up: how far (mm) the seek may back off a switch it hit on axis `i` at
- * `feed` (mm/min) before it calls the switch stuck: max(3 × pull-off, overshoot + pull-off). A jog
- * cancel decelerates at the axis's acceleration (`$120–$122`), so the machine stops v²/2a past
- * the point the report showed the pin, which itself comes up to `SEEK_LATENCY_MS` late (at stock
- * GRBL `$25=500`, `$120=10`: ≈ 3.6 mm, more than 3 × a 1 mm pull-off).
+ * `feed` (mm/min) before it calls the switch stuck: max(3 × pull-off, `seekLeashMm` + pull-off)
+ * (at stock GRBL `$25=500`, `$120=10` the leash is 4.3 mm, more than 3 × a 1 mm pull-off).
  */
 export function seekBackOffMm(
   settings: Readonly<Record<string, number>>,
@@ -346,11 +370,7 @@ export function seekBackOffMm(
   feed: number,
   pullOff: number,
 ): number {
-  const a = settings[`12${i}`]
-  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
-  const v = feed / 60
-  const overshoot = (v * v) / (2 * accel) + (v * SEEK_LATENCY_MS) / 1000
-  return Math.max(3 * pullOff, overshoot + pullOff)
+  return Math.max(3 * pullOff, seekLeashMm(settings, i, feed) + pullOff)
 }
 
 /**
@@ -379,8 +399,8 @@ export function seekTravels(
 }
 
 /**
- * DF267: the rapid feed of axis `i` (mm/min): its maximum rate (`$110–$112`), lowered so that a
- * stop from it (v²/2a at `$120–$122`, plus `SEEK_LATENCY_MS` of reporting) takes at most half of
+ * DF267: the rapid feed of axis `i` (mm/min): its maximum rate (`$110–$112`), lowered so that its
+ * leash (`seekLeashMm`: v²/2a at `$120–$122`, plus `SEEK_LATENCY_MS`) is at most half of
  * `margin`; never below the fast feed; without `$11n` the fast feed (no rapid).
  */
 export function seekRapidFeed(

@@ -3060,7 +3060,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           ...(s.pins === undefined ? {} : { pins: s.pins }),
         })
       },
-      command: (line) => (conn !== c ? Promise.resolve(notConnected()) : c.sender.command(line)),
+      command: (line) =>
+        conn !== c
+          ? Promise.resolve(notConnected())
+          : c.sender.command(line, { jog: line.startsWith('$J=') }),
       jogCancel: () => c.sender.realtime(REALTIME.jogCancel),
       resetCritical: () => resetAfterLimit(c),
       onAlarm: (listener) =>

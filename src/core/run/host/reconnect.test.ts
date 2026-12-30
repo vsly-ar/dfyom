@@ -660,6 +660,16 @@ describe('the pending settings restore (DF221)', () => {
     return client
   }
   const serial = { kind: 'serial' as const, path: '/dev/cu.usbmodem1101', baud: 115_200 }
+  /** `p` with the fake wall time running `ms` per event loop turn until it settles. */
+  async function pump<T>(w: FakeTimers, p: Promise<T>, ms: number): Promise<T> {
+    let done = false
+    void p.finally(() => (done = true))
+    while (!done) {
+      await new Promise((r) => setImmediate(r))
+      if (!done) w.advance(ms)
+    }
+    return p
+  }
 
   it('the next connect for the same machine writes them back; another machine leaves them', async () => {
     const m = memoryStore(pending)
@@ -722,28 +732,35 @@ describe('the pending settings restore (DF221)', () => {
     // a real calibration was interrupted on this library machine, then it is simulated
     const real = { ...pending, libraryMachineId: 'lib-1' }
     const m = memoryStore(real)
+    // fake wall timers (DF1658): the calibration runs at 5x, so 1 ms here is 5 ms of the machine
+    const w = new FakeTimers()
+    const pumped = <T>(p: Promise<T>) => pump(w, p, 1)
     const client = new MachineClient({
-      factory: inProcessHostFactory({ timers: systemTimerHost }),
+      factory: inProcessHostFactory({ timers: w }),
       logLevel: 'warn',
       settingsRestore: m.store,
       now: () => Date.parse('2026-12-02T10:00:00.000Z'),
     })
     clients.push(client)
     expectOk(
-      await client.connect(
-        {
-          kind: 'virtual',
-          settings: settings({ 20: 1, 21: 1 }),
-          homing: true,
-          timeScale: 'max',
-          machineKey: 'k',
-          limitSwitches: 'travelEnds',
-        },
-        { libraryMachineId: 'lib-1' },
+      await pumped(
+        client.connect(
+          {
+            kind: 'virtual',
+            settings: settings({ 20: 1, 21: 1 }),
+            homing: true,
+            timeScale: 'max',
+            machineKey: 'k',
+            limitSwitches: 'travelEnds',
+          },
+          { libraryMachineId: 'lib-1' },
+        ),
       ),
     )
-    expectOk(await client.machine({ kind: 'home' }))
-    const r = expectOk(await client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })) as {
+    expectOk(await pumped(client.machine({ kind: 'home' })))
+    const r = expectOk(
+      await pumped(client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })),
+    ) as {
       axes: { travel: number }[]
     }
     expect(r.axes[0]!.travel).toBeCloseTo(66, 0)
@@ -809,16 +826,7 @@ describe('the pending settings restore (DF221)', () => {
       now: () => Date.parse(pending.at),
     })
     clients.push(client)
-    /** `p` with the fake wall time running 10 ms per event loop turn until it settles. */
-    const pumped = async <T>(p: Promise<T>): Promise<T> => {
-      let done = false
-      void p.finally(() => (done = true))
-      while (!done) {
-        await new Promise((r) => setImmediate(r))
-        if (!done) w.advance(10)
-      }
-      return p
-    }
+    const pumped = <T>(p: Promise<T>) => pump(w, p, 10)
     expectOk(
       await pumped(client.connect({ ...serial, machineKey: 'k' }, { libraryMachineId: 'lib-1' })),
     )

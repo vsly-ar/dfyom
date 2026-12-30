@@ -15,15 +15,18 @@ import { BACK_OFF_FEED } from './back-off'
 import { machineTopZ } from './goto'
 import { homedPosition, homesNegative, travelRange, type Envelope } from './grbl/envelope'
 import { alarmText, limitSwitches } from './grbl/status'
+import { isJogUnconfirmed } from './jog-unconfirmed'
 import {
   SEEK_APPROACH_EXTRA_MM,
   SEEK_BOUND_EXTRA_MM,
   SEEK_BOUND_FACTOR,
   SEEK_HOME_EXTRA_MM,
+  SEEK_LEASH_STEP,
   SEEK_POLL_MS,
   seekAxisResult,
   seekBackOffMm,
   seekFeeds,
+  seekLeashMm,
   seekOrder,
   seekRapidFeed,
   seekRapidMargin,
@@ -45,7 +48,10 @@ export interface SeekPortStatus {
 export interface SeekPort {
   /** A status report requested now. */
   status(): Promise<AppResult<SeekPortStatus>>
-  /** One line to its `ok` (`$J=`, `$20=0`). */
+  /**
+   * One line to its `ok` (`$J=`, `$20=0`). A `$J=` whose `ok` was lost while the connection still
+   * works fails with `isJogUnconfirmed`, the machine standing (DF1660).
+   */
   command(line: string): Promise<AppResult<readonly string[]>>
   /** After a critical alarm (1, 2): the reset GRBL needs before it answers again, and its restart. */
   resetCritical(): Promise<AppResult<void>>
@@ -152,6 +158,12 @@ export async function runWorkAreaSeek(
     })
   }
 
+  /** The axis of `watch` whose switch a report shows closed. */
+  const closed = (s: SeekPortStatus, watch: readonly number[]) => {
+    const pins = limitSwitches(s.pins)
+    return watch.find((i) => pins.includes('XYZ'[i] as 'X' | 'Y' | 'Z'))
+  }
+
   /** Polls until the machine stands (Idle or Alarm), at most `ms`. */
   async function stopped(ms = 10_000): Promise<AppResult<SeekPortStatus>> {
     const deadline = port.now() + ms
@@ -166,9 +178,13 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * One jog of the axes of `targets` (`[axis, machine target]`, one or two) at `feed`, watching
+   * A move of the axes of `targets` (`[axis, machine target]`, one or two) at `feed`, watching
    * the pins of `watch` in a fresh report every `SEEK_POLL_MS`; the first report with one cancels
-   * the jog (DF267: the next axis rides along on a rapid, both pins watched).
+   * it (DF267: the next axis rides along on a rapid, both pins watched).
+   * DF1658: a watched move is sent as jogs that GRBL joins, each to at most the leash
+   * (`seekLeashMm`) past the last position reported with the switches open. A switch is never
+   * nearer than such a position, so without a report the axis stops by itself within the leash of
+   * it. A late report is an older position: it only makes the leash shorter.
    */
   async function moveAxes(
     targets: readonly (readonly [number, number])[],
@@ -178,14 +194,48 @@ export async function runWorkAreaSeek(
     const before = await port.status()
     if (before.isErr()) return Err(before.unwrapErr())
     const from = before.unwrap().mpos
-    const words = targets.map(([i, t]) => `${'XYZ'[i]!}${fmt(t)}`).join(' ')
-    const jog = await port.command(`$J=G21 G53 ${words} F${fmt(feed)}`)
-    // a jog refused in Alarm (error:8): the alarm is the reason
-    if (jog.isErr()) return alarm === undefined ? Err(jog.unwrapErr()) : alarmFail()
+    const pressed = closed(before.unwrap(), watch)
+    if (pressed !== undefined) return Ok({ hitAxis: pressed, hit: from[pressed]!, at: from })
     const length = Math.hypot(...targets.map(([i, t]) => t - from[i]!))
     const deadline = port.now() + (length / feed) * 60_000 * 2 + 10_000
+    /** At most this far past a position with the switches open, along the move. */
+    const leash = Math.min(...watch.map((i) => seekLeashMm(spec.settings, i, feed)))
+    /** How far along the move the jogs sent so far go. */
+    let sent = 0
     let moving = false
     let polls = 0
+
+    /** Extends the move to the leash past `at` (switches open there), when that is worth a jog. */
+    const extend = async (at: Vec3): Promise<AppResult<void>> => {
+      // how far along the move `at` is: the axis least far on counts
+      const done = Math.min(
+        ...targets.map(([i, t]) =>
+          t === from[i] ? length : ((at[i]! - from[i]!) / (t - from[i]!)) * length,
+        ),
+      )
+      const next = Math.min(length, done + leash)
+      if (next <= sent || (next < length && next - sent < leash * SEEK_LEASH_STEP))
+        return Ok(undefined)
+      const words = targets
+        .map(
+          ([i, t]) =>
+            `${'XYZ'[i]!}${fmt(next === length ? t : from[i]! + ((t - from[i]!) * next) / length)}`,
+        )
+        .join(' ')
+      const jog = await port.command(`$J=G21 G53 ${words} F${fmt(feed)}`)
+      // a jog refused in Alarm (error:8): the alarm is the reason
+      if (jog.isErr() && alarm !== undefined) return alarmFail()
+      // its `ok` was lost and the machine stands (DF1660): the next report decides, then sent again
+      const unconfirmed = jog.isErr() && isJogUnconfirmed(jog.unwrapErr())
+      if (jog.isErr() && !unconfirmed) return Err(jog.unwrapErr())
+      sent = unconfirmed ? 0 : next
+      moving = false
+      polls = 0
+      return Ok(undefined)
+    }
+
+    const first = await extend(from)
+    if (first.isErr()) return Err(first.unwrapErr())
     for (;;) {
       if (spec.cancelled?.() === true) {
         port.jogCancel()
@@ -203,8 +253,7 @@ export async function runWorkAreaSeek(
         await stopped()
         return stateFail('the safety door opened: the calibration stopped', 'door')
       }
-      const pins = limitSwitches(s.pins)
-      const hitAxis = watch.find((i) => pins.includes('XYZ'[i] as 'X' | 'Y' | 'Z'))
+      const hitAxis = closed(s, watch)
       if (hitAxis !== undefined) {
         const hit = s.mpos[hitAxis]!
         const c = port.jogCancel()
@@ -216,13 +265,16 @@ export async function runWorkAreaSeek(
         return Ok({ hitAxis, hit, at: st.unwrap().mpos })
       }
       if (s.state.startsWith('Jog')) moving = true
-      else if (s.state === 'Idle' && (moving || polls >= 2)) return Ok({ at: s.mpos })
+      else if (s.state === 'Idle' && sent >= length && (moving || polls >= 2))
+        return Ok({ at: s.mpos })
       if (port.now() >= deadline) {
         port.jogCancel()
         await stopped()
         const letters = targets.map(([i]) => 'XYZ'[i]!).join('')
         return stateFail(`the ${letters} jog did not end in time`, 'seekTimeout')
       }
+      const more = await extend(s.mpos)
+      if (more.isErr()) return Err(more.unwrapErr())
       await port.pause(SEEK_POLL_MS)
     }
   }
