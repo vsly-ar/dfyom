@@ -337,8 +337,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1678](backlog/toolpaths.md#df1678) · S2 · Toolpaths · alpha 6, design first · Metal: open the profile right through beside each tab before the break-through
 
-- [DF1683](backlog/toolpaths.md#df1683) · S2 · Toolpaths · alpha 6 · Other pointed tips may still touch a finished floor
-
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
 - [KI2](backlog/toolpaths.md#ki2) · S? · Toolpaths · later · `dwell` strategy for plunged chamfers

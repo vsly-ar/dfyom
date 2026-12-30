@@ -1,7 +1,7 @@
 // A chamfer's tip offset (hardening DF886): the V-bit's point below the bevel, in air already cut,
 // clamped by each limit in turn. Spec: docs/modes/edge-chamfers.md#tip-offset-df886
 import { describe, expect, it } from 'vitest'
-import { tipOffsetOf, type Cone, type TipRoom } from './chamfer-recess'
+import { tipFloorGap, tipOffsetOf, type Cone, type TipRoom } from './chamfer-recess'
 
 // a 1 mm × 90° bevel (1 mm deep) with a pointed 90° V-bit Ø6.35 (cutting edge 3.175 mm)
 const bevel = { width: 1, angle: 90 }
@@ -35,6 +35,10 @@ describe('tipOffsetOf', () => {
     expect(over(1.2).offset).toBeCloseTo(0.1, 9)
     // a bevel down to the floor itself
     expect(over(1)).toEqual({ offset: 0, limit: 'air' })
+  })
+
+  it('the gap over a finished floor: 0.2 mm, or half of what the cut leaves (DF1683)', () => {
+    expect([1, 0.4, 0.3, 0, -1].map(tipFloorGap)).toEqual([0.2, 0.2, 0.15, 0, 0])
   })
 
   it('air: a through hole keeps its breakthrough limit (DF678)', () => {
