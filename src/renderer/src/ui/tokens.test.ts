@@ -100,7 +100,6 @@ const SEMANTIC = [
   '--aid',
   // DF1519: "set zero" beside "go to zero"
   '--set-zero',
-  '--set-zero-subtle',
   '--set-zero-off',
   '--laser',
   '--shadow-1',
@@ -253,7 +252,6 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--set-zero', '--bg-app', 'label', 'the =0 buttons (DF1519)'],
   ['--set-zero', '--bg-chrome', 'label', 'the =0 buttons'],
   ['--set-zero', '--bg-control', 'label', 'set zero in the change dialogs'],
-  ['--set-zero', '--set-zero-subtle', 'label', 'a set zero button, hovered or pressed'],
   ['--set-zero-off', '--bg-app', 'spot', 'a disabled =0 button'],
   ['--set-zero-off', '--bg-chrome', 'spot', 'a disabled =0 button'],
   ['--set-zero-off', '--bg-control', 'spot', 'a disabled set zero button'],

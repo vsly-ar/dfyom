@@ -1,6 +1,6 @@
 # Proposal: the Run screen by run state
 
-Status: accepted (2026-12-29, by delegation; RSQ1–RSQ3 and RNQ1–RNQ3 as recommended, the user can still change them; hardening [DF1665, DF1673–DF1676, DF992](hardening.md#open-items), user TG #1473, #1476, #1477; slices RS1–RS9; RS1–RS4 built 2026-12-29, RS5, RS6 and RS7 2026-12-30) · Stage: [alpha 6](alpha.md) · Today: [run-layout.md](../modes/run-layout.md), [run.md](../modes/run.md) · Rules: [ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)
+Status: accepted (2026-12-29, by delegation; RSQ1 decided by the user on 2026-12-30, the rest as recommended, the user can still change them; hardening [DF1665, DF1673–DF1676, DF992](hardening.md#open-items), user TG #1473, #1476, #1477; slices RS1–RS9; RS1–RS4 built 2026-12-29, RS5, RS6 and RS7 2026-12-30) · Stage: [alpha 6](alpha.md) · Today: [run-layout.md](../modes/run-layout.md), [run.md](../modes/run.md) · Rules: [ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)
 
 One state of the run decides what the Run screen shows. While the program cuts, only what matters then is there. The tool in the spindle and its Z zero become something the user can see, set and confirm.
 
@@ -220,6 +220,6 @@ Each one ships alone, with its docs. Tests are unit and component tests unless n
 
 ## 10. Questions for the user
 
-- **RSQ1 – colour of =0.** (a) Keep the orange that is already built. (b) Yellow, the same as the accent and close to warnings. _Recommendation: (a), decided on seeing it._
+- **RSQ1 – colour of =0.** (a) Keep the orange that is already built. (b) Yellow, the same as the accent and close to warnings. _Recommendation: (a), decided on seeing it._ **Decided: (b), yellow** (the user, 2026-12-30, TG #1500, Q250; [ui.md](../conventions/ui.md#colour)).
 - **RSQ2 – a feed hold.** (a) Jog and Homing stay collapsed and can be opened; GRBL can't jog in a hold anyway. (b) They open by themselves, greyed out. _Recommendation: (a)._
 - **RSQ3 – "Run this alone" in a tool change ends the waiting run.** (a) Yes, after one confirmation; Resume from… stays. (b) Offer it only once stopped. _Recommendation: (a)._

@@ -88,7 +88,6 @@
   --aid: #237a75;
   /* set zero here (DF1519), apart from "go to zero": yellow (the user), a label and an edge, never a fill */
   --set-zero: oklch(54.8% 0.158 var(--set-zero-hue));
-  --set-zero-subtle: oklch(94.3% 0.035 var(--set-zero-hue));
   --set-zero-off: oklch(70.5% 0.115 var(--set-zero-hue));
   /* what the laser burns (DF234 LZ4): plan and run scene */
   --laser: #b8176f;
@@ -199,7 +198,6 @@
     --vp-tool: #e9edf3;
     --aid: #5fc2b9;
     --set-zero: oklch(82.2% 0.116 var(--set-zero-hue));
-    --set-zero-subtle: oklch(32.5% 0.038 var(--set-zero-hue));
     --set-zero-off: oklch(63.5% 0.096 var(--set-zero-hue));
     --laser: #ff7dbd;
     --vp-axis-x: #e07574;
@@ -308,7 +306,6 @@
   --vp-tool: #e9edf3;
   --aid: #5fc2b9;
   --set-zero: oklch(82.2% 0.116 var(--set-zero-hue));
-  --set-zero-subtle: oklch(32.5% 0.038 var(--set-zero-hue));
   --set-zero-off: oklch(63.5% 0.096 var(--set-zero-hue));
   --laser: #ff7dbd;
   --vp-axis-x: #e07574;
@@ -350,7 +347,7 @@
 
 /* Theme-independent tokens: type, space, radii, sizes, icons, z-order, motion. */
 :root {
-  /* the colour of =0 and Set Z zero in both themes, this one line (DF1519): orange 50, yellow 95 */
+  /* the colour of =0 and Set Z zero in both themes, this one line (DF1519): yellow */
   --set-zero-hue: 95;
   /* type: system fonts (decision 8) */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
