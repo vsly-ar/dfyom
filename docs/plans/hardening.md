@@ -417,8 +417,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1667](backlog/run.md#df1667) · S4 · Run · alpha 6 · G and Ctrl/Cmd+G don't open Go to while the floating Jog panel is open
 
-- [DF1668](backlog/run.md#df1668) · S1 · Run · alpha 6, being built · A sleep key puts the computer to sleep during a run
-
 - [DF1669](backlog/run.md#df1669) · S2 · Run · alpha 6, being built · Resuming after an alarm is held up by the alignment
 
 - [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design first · Anchor mark: a shallow mark to find X and Y zero again

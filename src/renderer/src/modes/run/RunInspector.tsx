@@ -37,6 +37,7 @@ import {
   IconButton,
   Info,
   InspectorGroup,
+  LabelInfo,
   Menu,
   PanelHeader,
   Progress,
@@ -510,6 +511,14 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </p>
           )}
           {showProgress ? <LiveProgress /> : null}
+          {/* DF1668: no lock on sleep keys and menus for this real run (Linux) */}
+          {job?.canSleep === true ? (
+            <div role="status" data-can-sleep="">
+              <LabelInfo label={m.canSleep.info} info={runTip('lost', m.canSleep.hint)}>
+                <StatusChip tone="warning">{m.canSleep.label}</StatusChip>
+              </LabelInfo>
+            </div>
+          ) : null}
           {job === undefined && ended && endShown ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (

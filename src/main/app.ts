@@ -27,6 +27,7 @@ import {
 import type { DamageNotice } from '../shared/preload-api'
 import { createDamageNotices } from './persistence/damaged'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
+import type { MachineClient } from '../core/run/host/client'
 import { createMachineClient } from './machine/spawn'
 import { createHeadRestoreStore } from './persistence/head-restore'
 import { createSettingsRestoreStore } from './persistence/settings-restore'
@@ -393,7 +394,7 @@ void app.whenReady().then(async () => {
   let trustSetup = (): boolean => false
   // DF1532: the setting "Experimental"
   let experimental = (): boolean => false
-  const machine = createMachineClient({
+  const machine: MachineClient = createMachineClient({
     factory: utilityHostFactory(MACHINE_UTILITY_ENTRY_PATH),
     log,
     logLevel: level,
@@ -414,7 +415,10 @@ void app.whenReady().then(async () => {
       log: log.child({ scope: 'run.headRestore' }),
       onDamage,
     }),
-    keepAwake: keepAwake(),
+    keepAwake: keepAwake({
+      log: log.child({ scope: 'run.keepAwake' }),
+      onHeld: (held) => machine.sleepLockHeld(held),
+    }),
     autoReconnect: () => autoReconnect(),
     simPreset: () => simPreset(),
     simPractice: () => simPractice(),

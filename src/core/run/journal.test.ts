@@ -450,6 +450,23 @@ describe('the run journal of a real run (loopback)', () => {
     expect(r.awake).toEqual([true, false])
   })
 
+  // docs/modes/run-recovery.md#sleep-keys-and-menus-df1668
+  it('DF1668: a run without the sleep lock says so, until it has it or ends', async () => {
+    const r = await realRun(changeProgram)
+    r.port.setTimeScale('max')
+    expect(await waitFor(() => r.client.status().job?.phase === 'toolChange')).toBe(true)
+    expect(r.client.status().job).not.toHaveProperty('canSleep')
+    r.client.sleepLockHeld(false)
+    expect(r.client.status().job?.canSleep).toBe(true)
+    r.client.sleepLockHeld(true)
+    expect(r.client.status().job).not.toHaveProperty('canSleep')
+    r.client.sleepLockHeld(false)
+    r.port.unplug()
+    await r.ended
+    expect(r.awake).toEqual([true, false])
+    expect(r.client.status().job).toBeUndefined()
+  })
+
   it('DF209: quitting while it waits at a tool change ends the journal appClosed', async () => {
     const r = await realRun(changeProgram)
     r.port.setTimeScale('max')

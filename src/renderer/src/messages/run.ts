@@ -2520,6 +2520,12 @@ export const runMessages = {
       return h > 0 ? `${h}:${pad(mm)}:${pad(s % 60)}` : `${pad(mm)}:${pad(s % 60)}`
     },
     elapsedLabel: 'Elapsed',
+    /** DF1668: a real run without the system's lock on sleep. */
+    canSleep: {
+      label: 'Sleep key not blocked',
+      info: 'About sleep during a run',
+      hint: 'The system did not let DFYOM block sleep for this run. A sleep key or menu still puts the computer to sleep and stops the run.',
+    },
     /** Start run's description before a run (DF228 RL4: the readiness chips show it). */
     idleHint: 'No run yet. Connect, home, set the work zero, then start the run.',
     /** DF228 RL4: the readiness chips before a run, each ticked when done. */
@@ -4126,7 +4132,7 @@ export const runMessages = {
     /** A disclosure the user opens (an explanation asked for): its causes keep their sentences. */
     why: 'Why does this happen?',
     causes: [
-      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it).',
+      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it, and on macOS and Windows a sleep key or menu does too).',
       'The USB cable runs next to the spindle or VFD wires; a shielded cable with a ferrite helps.',
       'An unpowered USB hub, or a loose connector.',
       'Electrical noise from the spindle through a shared ground.',

@@ -7,10 +7,12 @@ import {
   utilityProcess,
   type WebContents,
 } from 'electron'
+import { spawn } from 'node:child_process'
 import type { MachineClient, MachineHostFactory } from '../../core/run/host/client'
 import type { RunProgram, RunStatus } from '../../core/run/service'
 import type { RunJournal } from '../../core/run/journal'
 import { SIMULATED_INPUTS, type SimulatedInput } from '../../core/run/host/protocol'
+import type { Logger } from '../../shared/logging'
 import type { AppErrorData } from '../../shared/errors/app-error'
 import type { SimTiles } from '../../core/run/sim/tiles'
 import type { AppLine } from '../../core/run/host/protocol'
@@ -20,6 +22,7 @@ import {
   RUN_SIM_TILES_IPC_CHANNEL,
   RUN_STATUS_IPC_CHANNEL,
 } from '../../shared/preload-api'
+import { createSleepLock } from './sleep-lock'
 import { createWindowLeases } from './window-leases'
 
 /** Forks `entryPath` (the bundled utility.ts) per connection. */
@@ -147,11 +150,21 @@ export function registerJogLeaseIpc(
  * its start to its end through every wait (a tool change, a pause): system sleep suspends USB, a
  * classic cause of mid-job disconnects. DF203: `prevent-display-sleep` keeps the display awake too
  * (the operator reads the tool-change dialog; a sleeping display can power down a monitor's or
- * dock's USB hub). Doc: docs/modes/run-recovery.md#waiting-at-a-change-hardening-df203
+ * dock's USB hub). DF1668: that stops only idle sleep; on Linux a logind lock stops the sleep keys and menus too,
+ * and `onHeld` says whether it is had (elsewhere the app can't stop those, and `onHeld` is silent).
+ * Doc: docs/modes/run-recovery.md#waiting-at-a-change-hardening-df203, #sleep-keys-and-menus-df1668
  */
-export function keepAwake(): (on: boolean) => void {
+export function keepAwake(o: {
+  readonly log: Logger
+  readonly onHeld: (held: boolean) => void
+}): (on: boolean) => void {
   let id: number | undefined
+  const lock =
+    process.platform === 'linux'
+      ? createSleepLock({ spawn: (c, args, opts) => spawn(c, [...args], opts), ...o })
+      : undefined
   return (on) => {
+    lock?.(on)
     if (on && id === undefined) id = powerSaveBlocker.start('prevent-display-sleep')
     else if (!on && id !== undefined) {
       powerSaveBlocker.stop(id)

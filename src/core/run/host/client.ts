@@ -186,7 +186,7 @@ export interface MachineClientOptions {
   /**
    * DF129: keeps the computer awake while a job is active on a real connection (`true` at the
    * start, `false` only at its end: every wait in between, a tool change or a pause, keeps it,
-   * DF203; Electron `powerSaveBlocker` in the app).
+   * DF203; Electron `powerSaveBlocker` in the app, on Linux a logind lock too, DF1668).
    */
   readonly keepAwake?: (on: boolean) => void
   /**
@@ -611,6 +611,8 @@ export class MachineClient implements MachineService {
   private journalKept = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
   private plannerCapacity: number = PLANNER_BLOCKS
+  /** DF1668: a real run without the lock on sleep keys and menus. */
+  private canSleep = false
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
   private step: AlignmentStep | undefined
   /**
@@ -755,6 +757,7 @@ export class MachineClient implements MachineService {
               ...this.aboutJob(this.job, job.line),
               ...programmedAt(this.job, job.line),
               ...(executing === undefined ? {} : { executing }),
+              ...(this.canSleep ? { canSleep: true as const } : {}),
               ...this.operationNow(this.job),
             },
           }),
@@ -1247,6 +1250,19 @@ export class MachineClient implements MachineService {
       action: { kind: 'simulateInput', input, pressed },
     })
     return r.map(() => undefined)
+  }
+
+  /** The computer stays awake for a real run (`true`) or no longer (`false`). */
+  private awake(on: boolean): void {
+    if (!on) this.canSleep = false
+    this.opts.keepAwake?.(on)
+  }
+
+  /** DF1668: whether the lock on sleep keys and menus was had for the real run under way. */
+  sleepLockHeld(held: boolean): void {
+    if (this.canSleep === !held) return
+    this.canSleep = !held
+    this.notify()
   }
 
   alignmentStep(): AlignmentStep | undefined {
@@ -1813,7 +1829,7 @@ export class MachineClient implements MachineService {
     )
     if (this.record?.journaled === true) {
       this.journal(due)
-      this.opts.keepAwake?.(false)
+      this.awake(false)
     }
   }
 
@@ -2358,7 +2374,7 @@ export class MachineClient implements MachineService {
         if (untraced) {
           // no record of its own: the last cut's program and records are still the last
           this.lastProgram = before.lastProgram
-          if (serial) this.opts.keepAwake?.(false)
+          if (serial) this.awake(false)
           resolveEnd(r)
           return
         }
@@ -2526,7 +2542,7 @@ export class MachineClient implements MachineService {
     }
     if (untraced) {
       this.untracedSince = true
-      if (serial && this.job === job) this.opts.keepAwake?.(true)
+      if (serial && this.job === job) this.awake(true)
       return Ok({ ended })
     }
     this.untracedSince = false
@@ -2534,7 +2550,7 @@ export class MachineClient implements MachineService {
     // computer awake until it ends (docs/modes/run-recovery.md#what-dfyom-keeps)
     if (serial && this.record?.jobId === jobId && this.record.recorder.state === 'running') {
       this.record.journaled = true
-      this.opts.keepAwake?.(true)
+      this.awake(true)
       // RC6: the original program first, so the start's journal finds it after a crash
       const original = about?.origin?.resumed?.lines ?? program.lines
       this.opts.journal?.saveProgram?.(original)
