@@ -10,6 +10,14 @@ The work zero tells the machine where the stock is: the point of the stock that 
 
 In the [[dro|Position]] table, **=0** beside an axis makes the current position work 0 for that axis. Nothing moves. **→0** after a work value goes to that axis's zero: X and Y raise Z to the [[safe-height|safe height]] first; Z moves only Z.
 
+## Confirming Z0
+
+Under the current tool, **Confirm Z0** says that you have checked it: the tip of this tool is at Z 0. The button then reads **Z0 confirmed**; click it again to take it back. It is a note of what you checked. A run asks the same questions as before.
+
+It is cleared by itself as soon as it may no longer hold: another tool or stickout, a tool change, any new zero (also the same one again), homing, an alarm, a Reset, a new connection, another plan or setup, a change of the plan, a program file, or a console line that does more than read. Jogging, a hold and Stop keep it.
+
+DFYOM cannot see a tool that slipped, broke or was swapped by hand. Check again after that.
+
 ## By probing
 
 - Z: [[probe-z|Probe Z]] touches the bit on a [[touch-plate|touch plate]] on the stock.

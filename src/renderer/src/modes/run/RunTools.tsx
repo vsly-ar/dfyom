@@ -20,6 +20,7 @@ import { useRun } from './run-store'
 import { useSettledStatus, type SettledStatus } from './settled-status'
 import { withToolName } from './ToolName'
 import { useRunWorkholding } from './useRunWorkholding'
+import { ZConfirm } from './ZConfirm'
 import styles from './Run.module.css'
 
 const m = runMessages.toolList
@@ -153,6 +154,9 @@ export function SetupTools({ units }: { units: UnitSystem }): React.JSX.Element 
         <p className={styles['currentTool']} data-current-tool="">
           {line}
         </p>
+      )}
+      {line === undefined || tool === undefined || toolOut || setupChange !== undefined ? null : (
+        <ZConfirm plan={plan} setup={setup} tool={tool} />
       )}
     </>
   )

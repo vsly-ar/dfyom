@@ -60,6 +60,7 @@ import {
 } from '../../core/project/storage'
 import { checkNoRunJob } from '../../core/run/commands'
 import { followLibrary } from '../../core/run/live-machine'
+import { followPlans } from '../../core/run/z-confirmed'
 import type { MachineService } from '../../core/run/service'
 import { createKeptPrograms } from '../../core/post/kept-programs'
 import { createToolpathCache } from '../../core/toolpath/cache'
@@ -737,11 +738,15 @@ class Host implements AppHost {
       detach: () => {
         detachSession()
         stopSaves()
+        unfollow?.()
       },
       inProcessStocks: new InProcessStockCache(),
       services,
       clean: session.dirty ? -1 : dispatcher.revision,
     }
+    // DF1675: a confirmed Z0 is of the plan as it was
+    const unfollow =
+      this.o.machine === undefined ? undefined : followPlans(dispatcher, this.o.machine)
     const stopSaves = dispatcher.log.subscribe({ names: ['project.save'] }, (e) => {
       if (e.type !== 'command' || !e.outcome.ok) return
       rt.clean = e.revision

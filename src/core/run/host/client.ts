@@ -34,6 +34,14 @@ import {
 } from '../service'
 import type { ConnectProfile } from '../live-machine'
 import {
+  confirmZ,
+  keptByAction,
+  keptByJob,
+  zStands,
+  type ZConfirmAsk,
+  type ZRecord,
+} from '../z-confirmed'
+import {
   pendingRestoreFor,
   restoreNeeded,
   seekErrorFlags,
@@ -273,6 +281,10 @@ interface Host {
   /** Exit expected (after `disconnect` or `close`): not logged as a crash. */
   expectExit: boolean
 }
+
+/** DF1675: a reset DFYOM sent itself, with the position kept. */
+const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
+  d['expected'] === true && d['positionLost'] === false
 
 interface Job {
   readonly jobId: string
@@ -646,6 +658,11 @@ export class MachineClient implements MachineService {
   private zeroLevelSent = false
   /** DF1628: a status of this connection was followed. */
   private zeroToolSeen = false
+  /**
+   * DF1675: the operator confirmed Z0; in memory only, and dropped in doubt
+   * (docs/modes/run.md#z0-confirmed-df1675).
+   */
+  private zConfirmed: ZRecord | undefined
   /** DF1571: the newest record of its Z zero in any copy of the app, when it was connected. */
   private zeroSeen: string | undefined
   private timeScale: TimeScale = 1
@@ -762,6 +779,7 @@ export class MachineClient implements MachineService {
       ...(this.step === undefined ? {} : { alignment: structuredClone(this.step) }),
       ...this.inSpindle(),
       ...(zeroSetWith === undefined ? {} : { zeroSetWith }),
+      ...this.zConfirmedNow(),
       ...this.keptOffer(conn.machineKey, h),
       ...(this.restoreOffer === undefined
         ? {}
@@ -775,6 +793,71 @@ export class MachineClient implements MachineService {
       ...this.laserHead(),
       ...(this.heads.offer === undefined ? {} : { pendingHeadRestore: this.heads.offer }),
     }
+  }
+
+  // ── Z0 confirmed, DF1675 (docs/modes/run.md#z0-confirmed-df1675) ──
+
+  /** The tool Z0 is of: the one in the spindle, at a tool change's wait the one asked for. */
+  private zTool(): SpindleTool | undefined {
+    const { job } = this
+    return job?.waiting === undefined ? this.inSpindle().toolInSpindle?.tool : job.asked?.tool
+  }
+
+  /** The confirmation, when every value it was given for is still the live one. */
+  private zStanding(): ZRecord | undefined {
+    if (this.zConfirmed === undefined || this.conn?.state !== 'open') return undefined
+    return zStands(this.zConfirmed, this.hostStatus, this.zTool())
+  }
+
+  private zConfirmedNow(): Pick<RunStatus, 'zConfirmed'> {
+    const z = this.zStanding()
+    if (z === undefined) return {}
+    return { zConfirmed: { tool: z.tool, planId: z.of.planId, setupId: z.of.setupId } }
+  }
+
+  /** Drops it for good once a value differs: one that comes back does not bring it back. */
+  private checkZConfirmed(): void {
+    this.zConfirmed = this.zStanding()
+  }
+
+  confirmZ(ask: ZConfirmAsk): AppResult<void> {
+    const where = `${WHERE}.confirmZ`
+    const host = this.hostStatus
+    if (this.conn?.state !== 'open' || host === undefined) return this.notConnected()
+    const { job } = this
+    const r = confirmZ(
+      {
+        host,
+        tool: this.zTool(),
+        busy: this.reserved !== undefined || this.acting > 0,
+        ...(job === undefined
+          ? {}
+          : {
+              job: {
+                about: job.about,
+                waits: job.waiting !== undefined && host.job?.phase === 'toolChange',
+                zUnset: host.job?.zUnset !== undefined,
+              },
+            }),
+      },
+      ask,
+      where,
+    )
+    if (r.isErr()) return Err(r.unwrapErr())
+    this.zConfirmed = r.unwrap()
+    this.notify()
+    return Ok(undefined)
+  }
+
+  unconfirmZ(): void {
+    if (this.zConfirmed === undefined) return
+    this.zConfirmed = undefined
+    this.notify()
+  }
+
+  planNow(planId: string, planHash: string | undefined): void {
+    const of = this.zConfirmed?.of
+    if (of?.planId === planId && of.planHash !== planHash) this.unconfirmZ()
   }
 
   /** DF712: the open connection's machine, as the spindle record names it. */
@@ -808,6 +891,7 @@ export class MachineClient implements MachineService {
       at: new Date(this.now()).toISOString(),
     }
     this.spindles[o.target] = record
+    this.checkZConfirmed()
     if (o.target === 'serial') this.opts.spindleTool?.save(record)
   }
 
@@ -1416,6 +1500,7 @@ export class MachineClient implements MachineService {
     const rec = this.record
     if (this.job !== undefined)
       return fail('run.state', 'not while a run is going', { where, data: { state: 'run' } })
+    this.unconfirmZ()
     // the DRO menu while idle (no ended run to recover): only the position is lost
     // (an untraced job ran since: the power was not lost in the recorded run)
     if (rec === undefined || this.untracedSince || !rec.recorder.markPowerLost(this.now())) {
@@ -1845,6 +1930,8 @@ export class MachineClient implements MachineService {
     const machineKey = target.machineKey
     if (this.conn !== undefined)
       return fail('run.busy', 'a machine connection is already open', { where: `${WHERE}.connect` })
+    // DF1675: nobody confirmed anything on this connection
+    this.zConfirmed = undefined
     // the kind is known from the start, so a connection lost while opening is reported too
     this.conn = {
       state: 'connecting',
@@ -1991,6 +2078,7 @@ export class MachineClient implements MachineService {
 
   /** The record's values through the host; kept and offered when they are not confirmed. */
   private async writeHeadBack(): AsyncAppResult<void> {
+    this.unconfirmZ()
     const pending = this.heads.pending
     if (pending === undefined) return Ok(undefined)
     const r = await this.request({
@@ -2007,6 +2095,7 @@ export class MachineClient implements MachineService {
   }
 
   async headRestore(restore: boolean): AsyncAppResult<void> {
+    this.unconfirmZ()
     if (this.conn?.state !== 'open') return this.notConnected()
     if (this.heads.offer === undefined)
       return fail('run.state', 'no laser run left settings to restore', {
@@ -2214,6 +2303,8 @@ export class MachineClient implements MachineService {
   private async act(action: MachineAction): AsyncAppResult<unknown> {
     if (action.kind === 'jogCancel' || action.kind === 'feedHold' || action.kind === 'reset')
       this.stopsAsked++
+    // DF1675: before it is sent, whether or not the values come out the same
+    if (!keptByAction(action)) this.unconfirmZ()
     if (this.conn?.state !== 'open') return this.notConnected()
     // the emergency paths and overrides (real-time bytes) always pass; anything else waits while
     // a job checks its program
@@ -2325,6 +2416,10 @@ export class MachineClient implements MachineService {
         where: `${WHERE}.startJob`,
       })
     if (this.heads.pending !== undefined) return this.headPending()
+    // DF1675: also when the start is refused after this
+    const fires = expect.laserSafety === true || expect.laserTest !== undefined
+    if (this.zConfirmed !== undefined && !keptByJob(this.zConfirmed, about, fires))
+      this.unconfirmZ()
     // DF1558: a quick cut checks its own (`startQuickCut`); a calibration waits at its tool
     if (about !== undefined && expect.laserTest === undefined) {
       const right = zeroRightFor(startZero(program), this.hostStatus ?? {}, `${WHERE}.startJob`)
@@ -2618,6 +2713,7 @@ export class MachineClient implements MachineService {
     step: LaserStep,
     fire?: LaserFire,
   ): AsyncAppResult<LaserReading | undefined> {
+    this.unconfirmZ()
     if (this.conn?.state !== 'open') return this.notConnected()
     const r = await this.request({
       type: 'laserStep',
@@ -2868,7 +2964,10 @@ export class MachineClient implements MachineService {
         if (this.job?.jobId === m.jobId && (m.phase === 'toolChange' || m.phase === 'headChange'))
           this.job.idleAt = this.job.done + 1
         if (this.job?.jobId === m.jobId) this.job.headTo = m.headChange?.to
+        // DF1675: from the start of a wait on another tool or head may be in
+        if (m.phase === 'toolChange' || m.phase === 'headChange') this.unconfirmZ()
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
+        this.checkZConfirmed()
         // DF234 LZ4: the pause that asks for the tool out before the laser: not known any more
         if (
           this.job?.jobId === m.jobId &&
@@ -2952,6 +3051,8 @@ export class MachineClient implements MachineService {
         // DF129: a restart DFYOM did not cause while a job streams ends it as interrupted
         if (m.kind === 'reset' && m.data['expected'] === false)
           this.recorder(this.job?.jobId)?.flag('controllerReset')
+        // DF1675: a clean Stop's own reset keeps the position; an alarm and a restart may not
+        if (m.kind === 'alarm' || (m.kind === 'reset' && !cleanReset(m.data))) this.unconfirmZ()
         if (m.kind === 'alarm') this.log.warn({ kind: m.kind, ...m.data }, 'machine event')
         else this.log.debug({ kind: m.kind, ...m.data }, 'machine event')
         return
@@ -3043,6 +3144,7 @@ export class MachineClient implements MachineService {
   }
 
   private notify(): void {
+    this.checkZConfirmed()
     if (this.listeners.size === 0) return
     const s = this.status()
     for (const l of [...this.listeners]) l(s)

@@ -182,15 +182,11 @@ Design: [proposal-run-screen.md](../proposal-run-screen.md).
 
 ### DF1674
 
-Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). Left: to run the e2e files changed for it and the new `e2e/run-active.e2e.ts` (short hold, long hold, tool change, stop, alarm; never run yet), and a look at the screenshots, light and dark, at 1280 × 720 and wide. The user's machine was connected when it was built.
+Built in RS1 to RS4 of [proposal-run-screen.md](../proposal-run-screen.md#9-slices) ([log](../archive/log-2026-12.md#df1674-part)). `e2e/run-active.e2e.ts` passes, and the screenshots at 1280 × 720 and 1920 × 1080 were looked at (2026-12-30). Left: the full e2e run with the other branches.
 
 ### DF1675
 
-User, 2026-12-29 (TG #1476, #1477): a button below Current tool confirms that Z0 is right for this tool. It is cleared when the current tool changes, when homing starts or is lost, and by hand. It replaces some Z0 questions at start, resume and continue; when it stands and the tool is the one needed, the app offers to skip the tool change by confirming both. In a tool or setup change and when stopped, a right click on a tool sets it as current.
-
-A wrong Z0 cuts too deep: the design names every event that clears it, a new Z zero and another reference surface included ([z-reference.md](../../modes/z-reference.md)).
-
-Design: [proposal-run-screen.md](../proposal-run-screen.md).
+Built: the confirmation and its button, RS7 ([Z0 confirmed](../../modes/run.md#z0-confirmed-df1675), [log](../archive/log-2026-12.md#df1675-part)). Left, RS8: set a tool as current, offer to skip the tool change, and the questions it replaces ([proposal-run-screen.md](../proposal-run-screen.md#4-the-current-tool-and-its-z-zero)). RS8 changes when a real cut starts without a wait: a review of its own and a try on scrap first.
 
 ### X1
 

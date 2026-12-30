@@ -52,6 +52,7 @@ export const RUN_ARTICLES = {
   workholding: { article: 'dro', anchor: 'workholding-and-clearance' },
   powerLost: { article: 'dro', anchor: 'position-options' },
   workZero: { article: 'work-zero' },
+  zConfirm: { article: 'work-zero', anchor: 'confirming-z0' },
   goToWorkZero: { article: 'work-zero', anchor: 'go-to-work-zero' },
   zeroAtHome: { article: 'work-zero', anchor: 'zero-at-home-corner' },
   stockCorner: { article: 'work-zero', anchor: 'stock-on-the-machine' },
@@ -139,6 +140,11 @@ export const runTips = {
   toolList: {
     what: 'The setup’s tools in the order the program first uses them, with the stickout to set. Exact: no longer, no shorter; the laser’s focus counts from the tip.',
     more: RUN_ARTICLES.stickout,
+  },
+  zConfirm: {
+    what: 'You checked that this tool’s tip is at Z 0. A change of the tool, zero, plan or connection clears it.',
+    why: 'Unseen: a tool that slipped, broke or was swapped.',
+    more: RUN_ARTICLES.zConfirm,
   },
   overrides: {
     what: 'Scale the running program’s feed, spindle speed and rapids without changing it, until reset or the program ends.',
@@ -1912,6 +1918,23 @@ export const runMessages = {
     diameter: (mm: number, units: UnitSystem) =>
       units === 'mm' ? `Ø${formatNumber(mm, 3)} mm` : `Ø${formatNumber(mm / 25.4, 4)}"`,
     inSpindle: 'In spindle',
+  },
+
+  /** DF1675: Z0 confirmed for the current tool (docs/modes/run.md#z0-confirmed-df1675). */
+  zConfirm: {
+    confirm: 'Confirm Z0',
+    confirmed: 'Z0 confirmed',
+    takeBack: 'Take back Z0 confirmed',
+    /** What is missing first, by `zRefusal`. */
+    why: {
+      busy: 'When idle or at a tool change',
+      home: 'Home first',
+      toolUnknown: 'This tool is not known to be in the spindle',
+      zeroUnset: 'Set Z zero first',
+      surfaceUnknown: 'Set Z zero again: its surface is not known',
+      workOffset: 'The controller counts from another zero',
+      laser: 'The laser is in use',
+    },
   },
 
   /** Feed, spindle and rapid overrides (docs/modes/run-machine.md#overrides-m6). */

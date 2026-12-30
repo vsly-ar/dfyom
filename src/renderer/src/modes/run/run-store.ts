@@ -1344,6 +1344,9 @@ export interface RunState {
   showHoming(on: boolean): void
   /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
   resetUnlock(): Promise<void>
+  /** DF1675: Z0 confirmed for this tool, with the zero on the screen; and taken back. */
+  confirmZ(of: { planId: string; setupId: string; tool: string }): Promise<void>
+  unconfirmZ(): Promise<void>
   /** DF1205: clears a leftover `G92` or tool length offset (`run.workOffset.clear`). */
   clearWorkOffset(): Promise<void>
   /** DF143: "Unlock and back off" `distance` mm (`run.machine.backOff`, a job). */
@@ -1668,6 +1671,19 @@ function zeroSetFor(
     return { planId: undefined, setupId: undefined }
   if (s.setupChange !== undefined) return { planId: s.planId, setupId: s.setupChange }
   return s.shownSetup
+}
+
+/**
+ * DF1675: another plan, setup or program file was just chosen here, or a setup change began: what
+ * was confirmed is of another reference (docs/modes/run.md#z0-confirmed-df1675).
+ */
+export function otherChosen(s: RunState, was: RunState): boolean {
+  const z = s.status.zConfirmed
+  if (z === undefined) return false
+  if (s.setupChange !== undefined && s.setupChange !== was.setupChange) return true
+  if (s.file !== undefined && was.file === undefined) return true
+  if (s.planId !== was.planId && s.planId !== z.planId) return true
+  return s.setupId !== was.setupId && s.setupId !== z.setupId
 }
 
 export function createRunStore(
@@ -2597,6 +2613,9 @@ export function createRunStore(
         }),
       unlock: async () => void (await call('run.machine.unlock')),
       resetUnlock: async () => void (await call('run.machine.resetUnlock')),
+      confirmZ: async (of) =>
+        void (await call('run.workZero.confirm', { ...of, workZero: get().status.workZero })),
+      unconfirmZ: async () => void (await call('run.workZero.unconfirm')),
       clearWorkOffset: async () => void (await call('run.workOffset.clear')),
       backOff: (distance) => job('run.machine.backOff', { distance }),
       async jog(axis, mm, feed) {
@@ -3706,6 +3725,9 @@ export function createRunStore(
         machine(() => onStatus(s))
       })
       const offLibrary = bridge.library.onChanged(() => void recheckSettings())
+      const offChosen = store.subscribe((s, was) => {
+        if (otherChosen(s, was)) void s.unconfirmZ()
+      })
       // the mirror as it is now (a push that arrived meanwhile is newer)
       void bridge.call('run.status.get', {}).then((r) => {
         if (live && !pushed && r.ok) machine(() => onStatus(r.value as RunStatus))
@@ -3721,6 +3743,7 @@ export function createRunStore(
         clearTimeout(poll)
         off()
         offLibrary()
+        offChosen()
       }
     },
   })

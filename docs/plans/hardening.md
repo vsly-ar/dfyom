@@ -423,9 +423,9 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1673](backlog/run.md#df1673) · S3 · Run · alpha 6, design accepted · Anchor mark: a shallow mark to find X and Y zero again
 
-- [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, RS1–RS4 built, e2e and screenshots to run · Active run state, and the panels of Run in a better order
+- [DF1674](backlog/run.md#df1674) · S3 · Run · alpha 6, RS1–RS4 built, full e2e run to do · Active run state, and the panels of Run in a better order
 
-- [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, design accepted · Set the current tool and confirm its Z0, to skip a needless tool change
+- [DF1675](backlog/run.md#df1675) · S2 · Run · alpha 6, confirming built (RS7), RS8 left · Set the current tool and confirm its Z0, to skip a needless tool change
 
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 

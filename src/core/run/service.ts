@@ -47,6 +47,7 @@ import type { OperationCutEdges } from '../plan/cut-edges'
 import type { OperationFeature } from './places'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
 import { SpindleToolSchema, ToolInSpindleSchema } from './spindle-tool'
+import { ZConfirmedSchema, type ZConfirmAsk } from './z-confirmed'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -270,6 +271,11 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
   toolInSpindle: ToolInSpindleSchema.exactOptional(),
   /** DF1628: the tool the live Z zero was set with; absent: not known. */
   zeroSetWith: SpindleToolSchema.exactOptional(),
+  /**
+   * DF1675: the operator confirmed that this tool's tip is at the live Z zero, for this plan and
+   * setup; gone as soon as any of it may have changed (docs/modes/run.md#z0-confirmed-df1675).
+   */
+  zConfirmed: ZConfirmedSchema.exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */
   lastRun: LastRunSchema.exactOptional(),
   /**
@@ -571,6 +577,15 @@ export interface MachineService {
    * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229
    */
   machineEdited?(profile: ConnectProfile): void
+  /**
+   * DF1675: the operator's word that the tool's tip is at the live Z zero, refused when what was
+   * seen is not live any more; `unconfirmZ` takes it back. `planNow`: the plan's hash as it is now
+   * (`followPlans`), undefined when it is gone. Optional: test fakes.
+   * Doc: docs/modes/run.md#z0-confirmed-df1675
+   */
+  confirmZ?(ask: ZConfirmAsk): AppResult<void>
+  unconfirmZ?(): void
+  planNow?(planId: string, planHash: string | undefined): void
   /**
    * DF234 LZ3: the offered `pendingHeadRestore` written back (`restore`), or forgotten with the
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.

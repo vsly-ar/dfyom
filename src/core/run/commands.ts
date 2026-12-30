@@ -59,6 +59,7 @@ import { runScratchOutlineCheck } from './scratch-outline-check'
 import { machineOf, runJobCheck, runJobStart, runOperationsChanged } from './job'
 import { connectProfile } from './live-machine'
 import { machineKeyOf } from './machine-key'
+import { runPlanHash } from './plan-hash'
 import { machineWorkArea, WORK_AREA_AXES, type WorkAreaMarks } from './work-area'
 import { Machine, type WorkArea, type WorkAreaSide } from '../library/machine'
 import { collectFields, ItemIdSchema } from '../library/item'
@@ -794,6 +795,69 @@ export const runWorkZeroSet = defineCommand({
     if (r.isErr()) return r
     return Ok({ workZero: r.unwrap() as Vec3 })
   },
+})
+
+/**
+ * DF1675: the operator's word that the tool's tip is at the live Z zero, for the plan and setup and
+ * the values the window shows. The app window's only: an agent, the CLI or a script cannot see the
+ * tool. It is no tool either. Doc: docs/modes/run.md#z0-confirmed-df1675
+ */
+export const runWorkZeroConfirm = defineCommand({
+  kind: 'effect',
+  name: 'run.workZero.confirm',
+  summary: 'The tip of the tool in the spindle is at the live Z zero (the app window only).',
+  title: () => 'Confirm Z0',
+  machine: true,
+  agentTool: false,
+  args: z.object({
+    planId: PlanIdSchema,
+    setupId: PlanRecordIdSchema,
+    tool: z.string().min(1).max(400).describe('Key of the tool shown'),
+    workZero: Vec3Schema.describe('G54 shown, in machine coordinates (mm)'),
+  }),
+  result: Done,
+  run: async (doc, args, ctx) => {
+    const where = 'run.workZero.confirm'
+    const machine = machineOf(ctx.services, where)
+    if (machine.isErr()) return machine
+    const m = machine.unwrap()
+    if (m.target !== 'virtual' && ctx.source.kind !== 'ui')
+      return fail('permission.denied', 'only the user can confirm Z0, in the app window', { where })
+    const loaded = loadPlan(doc, args.planId, where)
+    if (loaded.isErr()) return loaded
+    const plan = loaded.unwrap().dto
+    if (!plan.setups.some((s) => s.id === args.setupId))
+      return fail('input.malformed', `plan ${args.planId} has no setup ${args.setupId}`, {
+        where,
+        issues: [{ path: ['setupId'], rule: 'unknownSetup', message: 'no such setup' }],
+      })
+    if (m.confirmZ === undefined) return fail('run.state', 'not on this machine port', { where })
+    const ask = {
+      planId: args.planId,
+      setupId: args.setupId,
+      planHash: runPlanHash(plan, args.setupId),
+      toolKey: args.tool,
+      workZero: args.workZero,
+    }
+    return m.confirmZ(ask).map(() => ({}))
+  },
+})
+
+/** DF1675: takes the confirmation back; without one it does nothing. */
+export const runWorkZeroUnconfirm = defineCommand({
+  kind: 'effect',
+  name: 'run.workZero.unconfirm',
+  summary: 'Take Confirm Z0 back.',
+  title: () => 'Z0 not confirmed',
+  machine: true,
+  agentTool: false,
+  args: Empty,
+  result: Done,
+  run: async (_doc, _args, ctx) =>
+    machineOf(ctx.services, 'run.workZero.unconfirm').map((m) => {
+      m.unconfirmZ?.()
+      return {}
+    }),
 })
 
 /**
@@ -2240,6 +2304,8 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJog,
   runMachineJogCancel,
   runWorkZeroSet,
+  runWorkZeroConfirm,
+  runWorkZeroUnconfirm,
   runWorkOffsetClear,
   runConsoleSend,
   runMachineReset,

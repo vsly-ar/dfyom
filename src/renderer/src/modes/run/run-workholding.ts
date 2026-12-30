@@ -86,6 +86,8 @@ export interface GuardTool {
    * in from the setup before that this one does not use (DF1621).
    */
   readonly n?: number
+  /** Its copy in the plan. */
+  readonly toolId: string
   readonly tool: Tool
   /** The planned stickout of its first operation in the setup (mm). */
   readonly stickout: number
@@ -190,6 +192,7 @@ export function guardTool(
     asPlanned && planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
   return {
     ...(at.n === undefined ? {} : { n: at.n }),
+    toolId,
     tool,
     stickout: asPlanned ? planned.mapOr(0, (s) => s.stickout) : set,
     ...(exact ? { exact: true as const } : {}),
