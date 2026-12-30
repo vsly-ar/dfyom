@@ -3532,7 +3532,11 @@ export const runMessages = {
       handover: (n: number, zeroPoint?: string) =>
         `${zeroPoint === undefined ? 'Set the work zero, then line' : `Set the work zero on ${zeroPoint}, then line`} up the stock in the Alignment panel beside the DRO (${n === 1 ? '1 point' : `${n} points`}): the jog pad and the position stay in view while you nudge it. Come back here to start.`,
       openPanel: 'Align in the Run panel',
-      /** DF1656: confirms the step from the setup-change window, without a move. */
+      /** DF1669: going on with a run that stopped: a check is worth it, the start does not wait. */
+      suggested: 'Not checked since the run stopped',
+      suggestedHint:
+        'The run can go on without it. If the stock or the position may have moved, check the alignment first.',
+      /** DF1656: confirms the step from the window that starts, without a move. */
       skip: 'Skip alignment',
       backToChange: (n: number) => `Back to the setup change (start setup ${n})`,
       setupFor: (n: number, name: string) => `Setup ${n}, ${name}`,

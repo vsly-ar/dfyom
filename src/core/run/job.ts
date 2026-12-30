@@ -94,7 +94,7 @@ import {
   type ResumedProgram,
 } from './recovery'
 import { nearStop } from './near-stop'
-import { alignmentGate } from './alignment'
+import { alignmentGate, goesOnWithRun } from './alignment'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import { recordKey, type OperationRecord } from './operation-record'
 import { cutPassNewPiece } from '../plan/passes/cut-pass'
@@ -1374,8 +1374,10 @@ async function runJobSteps(
   const changed = watchChanges(doc, planId, m, ctx)
   // DF78: a setup with alignment points runs after its step was confirmed at this G54
   // (docs/modes/alignment.md#ticks-and-the-confirm-gate); not part of run.job.check
+  // DF1669: going on with a run that stopped needs none
   const aligned = alignmentGate(m.alignmentStep(), planId, setup, m.status(), where)
-  if (aligned.isErr()) return aligned
+  if (aligned.isErr() && !goesOnWithRun(m.status(), planId, setup.id, { ...at, from }))
+    return aligned
   // DF227 SM6: a setup started by hand (not after its setup change) is laid first
   const loaded = loadPlanDTO(p, doc.unitSystem, where)
   if (loaded.isOk()) await layForSetup(m, loaded.unwrap(), setup, ctx.services)

@@ -32,7 +32,7 @@
 import { startZeroGate, startZeroOf } from './StartZero'
 import { OvercutCheck, useOvercutAnswer } from './OvercutCheck'
 import { isOvercut } from '../../../../core/plan/checks'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -48,16 +48,7 @@ import { runMessages, runTip, topPlaceText, type SetupZero } from '../../message
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
-import {
-  Icon,
-  Button,
-  Checkbox,
-  ConfirmDialog,
-  Dialog,
-  focusMinimized,
-  Info,
-  LabelInfo,
-} from '../../ui'
+import { Icon, Button, Checkbox, Dialog, focusMinimized, Info, LabelInfo } from '../../ui'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { BeamZeroRow } from './LaserAim'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
@@ -93,6 +84,7 @@ import { TouchOffFact } from './TouchOffFact'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
+import { AlignmentWait, useAligned } from './AlignmentWait'
 import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
 import {
@@ -166,12 +158,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       ? []
       : setupErrors(allFindings, plan, setupId).filter((w) => !isOvercut(w))
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
-  const points = plan?.setups.find((s) => s.id === setupId)?.alignment?.length ?? 0
+  const { points, aligned } = useAligned(plan, setupId)
   const step = setupId === undefined ? undefined : stepOf(status.alignment, planId, setupId)
-  const aligned = points === 0 || step?.confirmed === true
-  // DF1656: the work zero is an entry too
-  const unticked = step?.entries.filter((e) => !e.ticked).length ?? points + 1
-  const [askSkip, setAskSkip] = useState(false)
   const alignSection = useRef<HTMLElement>(null)
   // DF694: the setup counts on the ones before it: run.job.check says whether the piece matters
   const piece = useRun((s) => s.piece)
@@ -560,51 +548,16 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   <Icon name="success" /> {scratchedNote}
                 </p>
               )}
-              {points === 0 ? null : (
-                // Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad
-                <section
-                  ref={alignSection}
-                  tabIndex={-1}
-                  className={styles['alignHandover']}
-                  aria-label={m.align.title}
-                >
-                  <h3 className={styles['alignTitle']}>
-                    <Icon name="pick" /> {m.align.title}
-                  </h3>
-                  {aligned ? (
-                    <p className={styles['alignDone']} role="status">
-                      <Icon name="success" /> {m.align.confirmed(step?.skipped.length ?? 0)}
-                    </p>
-                  ) : (
-                    <>
-                      <p className={styles['hint']}>
-                        {m.align.handover(points, placed?.zeroPoint)}
-                      </p>
-                      <div className={styles['buttons']}>
-                        <Button icon={<Icon name="pick" />} onClick={() => a.showAlignPanel()}>
-                          {m.align.openPanel}
-                        </Button>
-                        <Button
-                          disabled={gates.start !== null || pending.includes('run.align.skip')}
-                          {...(gates.start === null ? {} : { 'aria-describedby': ids.start })}
-                          onClick={() => setAskSkip(true)}
-                        >
-                          {m.align.skip}
-                        </Button>
-                      </div>
-                      <ConfirmDialog
-                        open={askSkip}
-                        onOpenChange={setAskSkip}
-                        title={m.align.skipTitle(unticked, step?.entries.length ?? points + 1)}
-                        description={m.align.skipDescription}
-                        confirmLabel={m.align.skip}
-                        destructive={false}
-                        onConfirm={() => void a.alignSkip(info.setup.id)}
-                      />
-                    </>
-                  )}
-                </section>
-              )}
+              {/* Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad */}
+              <AlignmentWait
+                ref={alignSection}
+                planId={plan.id}
+                setupId={info.setup.id}
+                points={points}
+                zeroPoint={placed?.zeroPoint}
+                reasonId={ids.start}
+                onAlign={() => a.showAlignPanel()}
+              />
               {unset.length === 0 ? null : (
                 <div
                   className={styles['notice']}
