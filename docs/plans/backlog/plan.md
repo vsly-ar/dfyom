@@ -212,6 +212,10 @@ When several operations share the card, it has no "Split in Design" and "Tile th
 
 User, 2026-12-29 (TG #1476): still very slow, and the app often freezes until the system offers to close it. Wish: heavy work in the background, an activity indicator, and if needed some actions blocked meanwhile. Goes on from [DF1219](app.md#df1219) ([proposal](../proposal-plan-worker.md)). First measure the user's S05M project: what blocks the main process and the window, and for how long.
 
+### DF1687
+
+`PlanChecks.tsx` in Run has its own re-read once a second, beside the one in the plan store that DF1672 made cheaper. Goal: one source for both.
+
 ### U6
 
 Defaults reviewed against the first real cuts: pocket `finishStepdown`, tab height, wood feeds (F9 `u`, `kPlunge`), chamfer feeds F10

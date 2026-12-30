@@ -256,6 +256,10 @@ User, 2026-12-29 (TG #1477): Z rises and returns at a slope at a tab instead of 
 
 User, 2026-12-29 (TG #1477): with straight tabs in metal, the thin strip left beside a tab can be caught when the tool breaks through; it overloaded the spindle once. Wish: at about half of the tab's height cut short pockets beside each tab all the way through. For metals, when sloped tabs (DF1677) are off.
 
+### DF1683
+
+Since DF1670 a chamfer's tip offset keeps the point 0.2 mm above a blind floor. By reading, these may still run exactly on one: a countersink plunged in a blind hole or pocket; a ring moved deeper off a recess wall (DF429), which can also use up the 0.2 mm; a slope finish with a ball or V-bit over an earlier cut's floor. A bevel designed to reach the floor (DF183) is meant to. Goal: one rule for every pointed tip, checked where the final depth is known.
+
 ### KI1
 
 Feeds F10 has no published chart; power check over-estimates cone cuts (v0.4 C1)

@@ -129,6 +129,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1648](backlog/design.md#df1648) · S4 · Design · later · Tab positions of a split part are dropped on its pieces
 
+- [DF1685](backlog/design.md#df1685) · S3 · Design · alpha 6 · The edge picker shows a shared edge too short
+
 - [U8](backlog/design.md#u8) · S? · Design · open · Grid row end (zigzag-last cell): keep or change
 
 - [KI4](backlog/design.md#ki4) · S? · Design · later · Align a named shape to the reference; rotation and fillet handles; point-to-edge measure
@@ -224,6 +226,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1646](backlog/plan.md#df1646) · S4 · Plan · later · A grouped "Past the travel" card has no ways out
 
 - [DF1672](backlog/plan.md#df1672) · S2 · Plan · alpha 6, being built · Applying plan changes and rebuilding toolpaths freezes the app
+
+- [DF1687](backlog/plan.md#df1687) · S3 · Plan · alpha 6 · Run asks for the plan's findings every second while a comparison runs
 
 - [U6](backlog/plan.md#u6) · S? · Plan · machine, after a wood cut · Defaults reviewed against the first real cuts: wood feeds, stepdown, tabs, chamfer feeds
 
@@ -332,6 +336,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1677](backlog/toolpaths.md#df1677) · S3 · Toolpaths · alpha 6, design first · Sloped tabs, on by default
 
 - [DF1678](backlog/toolpaths.md#df1678) · S2 · Toolpaths · alpha 6, design first · Metal: open the profile right through beside each tab before the break-through
+
+- [DF1683](backlog/toolpaths.md#df1683) · S2 · Toolpaths · alpha 6 · Other pointed tips may still touch a finished floor
 
 - [KI1](backlog/toolpaths.md#ki1) · S? · Toolpaths · machine, watched in real cuts · Chamfer feeds have no published chart; the power check over-estimates cone cuts
 
@@ -513,6 +519,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1655](backlog/app.md#df1655) · S4 · App · alpha 6 · Some refusals still show hints meant for agents
 
+- [DF1684](backlog/app.md#df1684) · S3 · App · alpha 6 · The log does not say which operation had no toolpath
+
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 
 - [KI6](backlog/app.md#ki6) · S? · App · later · Rotated reference's conservative box; ghost mesh copy and edges on the renderer
@@ -542,6 +550,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 - [DF1657](backlog/tests.md#df1657) · S4 · Tests · alpha 6 · A joints test comes close to its time limit
 
 - [DF1666](backlog/tests.md#df1666) · S4 · Tests · alpha 6 · The test windows run outside the memory and CPU limits of the test jobs
+
+- [DF1686](backlog/tests.md#df1686) · S3 · Tests · alpha 6 · The "E2 exit" enclosure test is near its time limit
 
 - [1.3](backlog/tests.md#13) · S? · Tests · check, waits on the user's review · Real-machine row and section of testing.md drafted, not reviewed
 

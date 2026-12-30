@@ -192,6 +192,10 @@ The split preview shows straight edges with Puzzle; "Split to fit" only says the
 
 The split drops the tab positions set by hand on the source part. Should they carry over where they still fit?
 
+### DF1685
+
+Where two operations share one outline the picker still marks only the pieces named after one of them, and gives their length; the chamfer itself takes the whole edge since DF1671. Goal: the picker shows and measures what is cut.
+
 ### U8
 
 Grid row end (zigzag-last cell, D46): keep or change after dogfood
