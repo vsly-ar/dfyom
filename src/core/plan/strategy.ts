@@ -25,6 +25,8 @@ import { chamferTipLimit } from '../design/chamfer-tip-limit'
 import {
   recessDrop,
   recessShift,
+  TIP_FLOOR_GAP,
+  tipFloorGap,
   tipOffsetOf,
   tipWithin,
   type ChamferRecess,
@@ -1099,7 +1101,8 @@ export function resolveStrategy(
           cut !== undefined &&
           cut.plungeFits &&
           cut.plungeDepth <= cut.edgeDepth + EPS &&
-          tipWithin(cut, cut.plungeDepth)
+          tipWithin(cut, cut.plungeDepth) &&
+          !contourOffFloor(op, c, tool, cut)
         )
       })
       // DF1168: a round mouth no plunge or level ring follows
@@ -1315,6 +1318,59 @@ export function roundChamferFit(
   return cut === undefined ? undefined : chamferFit(fitTool(tool), cut, entry)
 }
 
+/**
+ * DF1683: whether a plunge's point would end on the edge's finished floor (within `TIP_FLOOR_GAP`)
+ * and a contour cuts the same countersink with its point higher.
+ * Doc: docs/modes/edge-chamfers.md#a-pointed-tip-over-a-finished-floor-df1683
+ */
+function contourOffFloor(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  c: StrategyContext,
+  tool: Tool,
+  cut: ChamferCuts,
+): boolean {
+  const { floor } = cut
+  return (
+    floor !== undefined &&
+    floor - cut.plungeDepth < TIP_FLOOR_GAP - EPS &&
+    cut.contourDepth < cut.plungeDepth - EPS &&
+    roundChamferFit(op, c, tool, 'contour') === undefined
+  )
+}
+
+/**
+ * DF1683: what would keep the point of a chamfer's V-bit off a finished floor it comes within `gap`
+ * mm of, `near` being too near and `below` how far the point runs below the bevel.
+ * Doc: docs/modes/edge-chamfers.md#the-warning-point-on-a-finished-floor
+ */
+export function tipAdvice(
+  s: Extract<ResolvedStrategy, { kind: 'chamfer' }>,
+  c: StrategyRoom & Pick<StrategyContext, 'ops'>,
+  tool: Tool,
+  { gap, below }: { readonly gap: number; readonly below: number },
+  near: number,
+): 'contour' | 'tipOffset' | 'wall' | 'depth' {
+  const chamfers = c.ops.flatMap((o) => (o.kind === 'chamfer' ? [o] : []))
+  if (s.entry === 'plunge') {
+    const helps = chamfers.every((op) => {
+      const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes, c.recesses)
+      if (cut === undefined || roundChamferFit(op, c, tool, 'contour') !== undefined) return false
+      const under = gap + cut.plungeDepth - cut.contourDepth
+      return tipFloorGap(under) >= near
+    })
+    return helps && chamfers.length > 0 ? 'contour' : 'depth'
+  }
+  const used = s.tipOffsetUsed ?? 0
+  // what a wall asks for, whatever is entered
+  const least = Math.max(0, ...chamfers.map((op) => chamferTipOffset(op, c, tool, 1e-6).offset))
+  if (used > least + EPS && gap + used - least >= near) return 'tipOffset'
+  // a bevel up to a wall is deeper than that (a mesh is off by up to 0.01 mm)
+  return least > 1e-6 + EPS || below > used + 0.02 ? 'wall' : 'depth'
+}
+
+/** What the fit of a chamfer's tool reads of its context. */
+type StrategyRoom = Pick<StrategyContext, 'allOps' | 'stock' | 'planes' | 'recesses' | 'tipRooms'>
+
 /** A contoured chamfer's bevel depth below its face (mm): width / tan(α/2) of the bevel or mouth. */
 function bevelDepth(op: Operation | undefined, c: StrategyContext): number {
   if (op?.kind !== 'chamfer') return 0
@@ -1447,6 +1503,8 @@ export interface ChamferCuts extends ToolRoom {
   readonly contourDepth: number
   /** The edge's bottom (a pocket's or blind hole's depth; Infinity through). */
   readonly edgeDepth: number
+  /** The edge's flat floor (mm below the face); absent: a drill point or a cut through. */
+  readonly floor?: number
 }
 
 export function chamferCuts(
@@ -1470,6 +1528,10 @@ export function chamferCuts(
       : edgeOp.kind === 'pocket'
         ? flatDepth(edgeOp)
         : Infinity // an inside circle profile cuts through
+  const flat =
+    edgeOp.kind === 'drilling'
+      ? edgeOp.bottom === 'flat'
+      : edgeOp.kind === 'pocket' && edgeOp.through !== true
   const room = toolRoom(op, allOps, stock, planes, recesses)
   return {
     edgeDiameter: edge.diameter,
@@ -1481,6 +1543,7 @@ export function chamferCuts(
       contourDrop({ width: (D - edge.diameter) / 2, angle }, room, tool),
     ...room,
     edgeDepth,
+    ...(flat ? { floor: edgeDepth } : {}),
   }
 }
 

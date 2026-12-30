@@ -6,7 +6,7 @@ import { AppError } from '../../shared/errors/app-error'
 import { Err, fail, Ok, toWire, type AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import type { PauseState, Timers } from '../commands/context'
-import type { Lane, WorkerTask } from '../commands/jobs'
+import type { Lane, WorkerControl, WorkerTask } from '../commands/jobs'
 import { createWorkerPool, type PoolOptions, type WorkerEvents } from './pool'
 import { PROTOCOL_VERSION, type HostMessage } from './protocol'
 
@@ -106,7 +106,7 @@ function setup(over: Partial<PoolOptions> = {}) {
   const start = <I, O>(
     t: WorkerTask<I, O>,
     input: I,
-    ctl: { signal?: AbortSignal; pause?: PauseState; background?: true } = {},
+    ctl: Partial<Omit<WorkerControl, 'progress'>> = {},
   ) => {
     let out: AppResult<O> | undefined
     const ac = new AbortController()
@@ -116,6 +116,7 @@ function setup(over: Partial<PoolOptions> = {}) {
         progress: () => {},
         ...(ctl.pause === undefined ? {} : { pause: ctl.pause }),
         ...(ctl.background === undefined ? {} : { background: ctl.background }),
+        ...(ctl.about === undefined ? {} : { about: ctl.about }),
       })
       .then((r) => (out = r))
     return { promise, abort: () => ac.abort(), settled: () => out }
@@ -232,6 +233,15 @@ describe('worker pool', () => {
     expect(expectOk(await b.promise)).toBe(2)
     w.events.exit(1) // the terminated worker's exit is ignored
     expect(s.workers).toHaveLength(2)
+  })
+
+  it('sends what the task is about, for its log lines (DF1684)', () => {
+    const s = setup()
+    const about = { operation: 'planOp-1', cuts: 'pocket1', setup: 'setup-1', trial: false }
+    s.start(tp, 1, { about })
+    const w = s.workers[0]!
+    s.ready(w)
+    expect(s.lastRun(w)).toMatchObject({ about })
   })
 
   // docs/architecture/workers.md#background-tasks

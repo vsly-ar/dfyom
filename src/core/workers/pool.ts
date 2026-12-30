@@ -530,6 +530,7 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
           task: p.task.name,
           input: p.input,
           control: control.buffer as SharedArrayBuffer,
+          ...(p.ctl.about === undefined ? {} : { about: p.ctl.about }),
         }),
       'internal.unexpected',
       `${p.task.name}: input could not be posted`,

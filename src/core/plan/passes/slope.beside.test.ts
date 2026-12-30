@@ -14,7 +14,7 @@ import {
   GeneratorRequestSchema,
   type GeneratorRequest,
 } from '../../toolpath/request'
-import { Field, port, sloped, vbit } from './slope.fixture'
+import { ball, Field, port, sloped, vbit } from './slope.fixture'
 
 const CELL = 0.1
 
@@ -153,6 +153,8 @@ describe('two slopes into a channel across the stock (DF1110, TG #1143)', () => 
 
 /** A flat pocket `floor` deep behind (v > 24) a slope from v = 24 − `run`, and the plan of both. */
 async function pair(o: {
+  /** The slope's tool; absent: the V-bit whose flank lies on it. */
+  readonly tool?: object
   readonly angle: number
   readonly run: number
   readonly floor: number
@@ -173,7 +175,9 @@ async function pair(o: {
     depth: String(o.floor),
   }
   const pockets = o.alone === true ? [slope] : o.slopeFirst === true ? [slope, flat] : [flat, slope]
-  const x = await sloped(pockets, [vbit('6', String(180 - 2 * o.angle))])
+  const x = await sloped(pockets, [o.tool ?? vbit('6', String(180 - 2 * o.angle))])
+  if (o.tool !== undefined)
+    await x.update(x.ops()[1]!.id, { passes: [{ type: 'slope', feeds: x.feeds }] })
   return { x, id: o.slopeFirst === true || o.alone === true ? 0 : 1 }
 }
 
@@ -258,6 +262,45 @@ describe('a slope into an earlier pocket, inside the stock (DF1110)', () => {
         expect(field.at(u, v) + (v - 16)).toBeLessThanOrEqual(stepdown + 0.3 + CELL)
     }
   }, 300_000)
+
+  // its lowest tip: the V-bit's at the slope's end, 8 mm deep; the Ø3 ball's 0.44 lower
+  it.each([
+    ['a V-bit, floor 1 mm below the end', undefined, 9, 0.2],
+    ['a V-bit, floor 0.3 mm below it: halfway', undefined, 8.3, 0.15],
+    ['a ball', ball('3'), 9, 0.2],
+    ['a ball that needs the floor’s height', ball('3'), 8.5, 0.03],
+  ] as const)(
+    'the slope pass keeps its point off the flat floor (DF1683): %s',
+    async (_name, tool, floor, gap) => {
+      const { x } = await pair({
+        angle: 45,
+        run: 8,
+        floor,
+        ...(tool === undefined ? {} : { tool }),
+      })
+      const all = x.chain(true)
+      const field = new Field(CELL, [80, 50])
+      for (const o of all) {
+        if (o !== all.at(-1)) {
+          field.sweep(o.tp, o.cutter)
+          continue
+        }
+        let least = Infinity
+        field.sweep(o.tp, o.cutter, ([u, v, z], m) => {
+          if (m.kind !== 'rapid' && u! > 8.2 && u! < 71.8 && v! > 24.05 && v! < 43.8)
+            least = Math.min(least, z! + floor)
+        })
+        expect(least).toBeGreaterThanOrEqual(gap - 1e-6)
+        expect(least).toBeLessThan(gap + 0.05)
+      }
+      // the slope is finished to its low end all the same
+      let left = 0
+      for (let u = 27.05; u < 53; u += CELL)
+        for (let v = 19.05; v < 24; v += CELL) left = Math.max(left, field.at(u, v) + (v - 16))
+      expect(left).toBeLessThanOrEqual(0.05)
+    },
+    300_000,
+  )
 
   it('the slope before the flat pocket: cut as if it stood alone', async () => {
     const o = { angle: 45, run: 8, floor: 9 }

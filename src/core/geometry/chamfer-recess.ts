@@ -650,11 +650,19 @@ export interface TipOffset {
 }
 
 /**
- * A V-bit's point stays this far above a finished floor (mm): zeroed on it or a little deeper, as
- * real machines are, it would draw a line there. Where the bevel leaves less than twice this, it
- * stays halfway between the bevel's bottom and the floor.
+ * A pointed tip stays this far above a floor an earlier cut finished (mm): zeroed on it or a little
+ * deeper, as real machines are, it would draw a line there.
+ * Doc: docs/modes/edge-chamfers.md#a-pointed-tip-over-a-finished-floor-df1683
  */
-const TIP_FLOOR_GAP = 0.2
+export const TIP_FLOOR_GAP = 0.2
+
+/**
+ * DF1683: the gap a pointed tip keeps over a finished floor that lies `under` (mm) the lowest tip
+ * its own cut needs: `TIP_FLOOR_GAP`, or half of `under` where that is less, so the cut itself
+ * never gets shallower.
+ */
+export const tipFloorGap = (under: number): number =>
+  Math.min(TIP_FLOOR_GAP, Math.max(0, under) / 2)
 
 /** What the tabs leave a bottom chamfer's cone: half the 1 mm tab clearance (mm, E4b). */
 const TAB_KEEP = 0.5
@@ -688,7 +696,7 @@ export function tipOffsetOf(
   const above = levels === undefined ? 0 : (levels[levels.length - 2]?.depth ?? 0)
   const under = Math.min(room?.air ?? 0, op.tipLimit ?? Infinity) - h
   const limits: [TipOffsetLimit, number][] = [
-    ['air', room?.floor === true ? Math.max(under / 2, under - TIP_FLOOR_GAP) : under],
+    ['air', room?.floor === true ? under - tipFloorGap(under) : under],
     ['edge', c / t - (h - above)],
   ]
   if (room?.corner !== undefined) limits.push(['corner', (room.corner - LEAST_RING - r0) / t])

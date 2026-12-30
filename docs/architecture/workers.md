@@ -423,7 +423,7 @@ Commands run between the slices, so a program, its header, its warnings and what
 
 Per [logging.md](../conventions/logging.md#forwarding):
 
-- The worker creates `createEntryLogger({ level, bindings: { proc: 'worker', worker: workerId, lane } })` with the level from `init`, and a `createLogForwarder` whose `send` posts `{ type: 'log', batch }`. Each task gets `log.child({ task, run: id })`.
+- The worker creates `createEntryLogger({ level, bindings: { proc: 'worker', worker: workerId, lane } })` with the level from `init`, and a `createLogForwarder` whose `send` posts `{ type: 'log', batch }`. Each task gets `log.child({ task, run: id })`; a toolpath generation's lines also name its plan operation (`operation`), the design operations it machines (`cuts`), its `setup`, and whether it is a `trial` ([in the background](#the-trials-after-the-toolpaths-df1352), DF1684). They come beside the task's input (`about`), so no cache key knows them.
 - The host passes each batch to `createForwardReceiver` with origin `{ proc: 'worker' }`; `ForwardOrigin` gains an optional `worker` id so drop summaries name the worker. The host treats workers as untrusted senders like renderers (same limits).
 - Uncaught errors inside the worker are logged at `error` and the worker keeps running (logging.md rule); the host logs worker exits, recycles, timeouts and crash loops itself, in `scope: 'workers'`.
 
