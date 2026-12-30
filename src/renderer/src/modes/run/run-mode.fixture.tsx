@@ -4,7 +4,7 @@
 // as main does. Not app code. Doc: docs/conventions/ui.md#run-mode-safety-ui, #testing
 import type { StartZero } from '../../../../core/run/zero-level'
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { expect } from 'vitest'
+import { expect, onTestFinished, vi } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { cutPassNewPiece } from '../../../../core/plan/passes/cut-pass'
@@ -541,6 +541,17 @@ export async function connectAndHome(t: Awaited<ReturnType<typeof renderRun>>) {
 }
 
 /** DF143: the probe check: the input reads touching, then open (the plate touched to the bit). */
+/**
+ * `performance.now()` stands still for the rest of the test, but for `pass`: a dialog's first moment
+ * (`PRIMARY_KEY_ARM_MS`) then lasts as long as the test says, however busy the computer is.
+ */
+export function holdClock(): { pass: (ms: number) => void } {
+  let at = performance.now()
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => at)
+  onTestFinished(() => now.mockRestore())
+  return { pass: (ms) => void (at += ms) }
+}
+
 export function touchProbe(t: { machine: Machine }) {
   t.machine.push({ pins: 'P' })
   t.machine.push({ pins: '' })

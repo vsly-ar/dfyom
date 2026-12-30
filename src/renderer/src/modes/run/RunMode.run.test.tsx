@@ -20,6 +20,7 @@ import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/qu
 import type { CallReply } from '../../../../shared/preload-api'
 import {
   connectAndHome,
+  holdClock,
   infoText,
   machineGroup,
   ok,
@@ -501,6 +502,7 @@ describe('Run mode', () => {
     // DF674: Z set (the work zero's Z moved), the dialog shown again: focused on itself; Enter
     // continues, but only once the dialog has been open PRIMARY_KEY_ARM_MS
     t.machine.push({ state: 'Idle', workZero: [0, 0, -3] })
+    const clock = holdClock()
     await t.user.click(within(again).getByRole('button', { name: 'Minimize' }))
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const set = screen.getByRole('dialog', { name: 'Tool change 2' })
@@ -511,7 +513,7 @@ describe('Run mode', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(t.callsOf('run.job.continue')).toEqual([])
     // a focused button keeps its Enter: Set Z zero here sets Z, never continues too
-    await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    clock.pass(PRIMARY_KEY_ARM_MS)
     act(() => within(set).getByRole('button', { name: 'Set Z zero here' }).focus())
     await t.user.keyboard('{Enter}')
     await waitFor(() => expect(t.callsOf('run.workZero.set')).toHaveLength(1))

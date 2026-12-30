@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runStoreOf } from '../modes/run/run-store'
-import { connectAndHome, renderRun, touchProbe } from '../modes/run/run-mode.fixture'
+import { connectAndHome, holdClock, renderRun, touchProbe } from '../modes/run/run-mode.fixture'
 import { PRIMARY_KEY_ARM_MS } from '../ui/Dialog/primary-key'
 import { CUSTOM_HOLD_MS } from './app-hotkeys'
 
@@ -341,10 +341,11 @@ describe('the axes’ zeros (DF1518)', () => {
 
   it('at a tool change: only the zero the dialog shows, and not in its first moment', async () => {
     const t = await ready()
+    const clock = holdClock()
     await toolChange(t)
     press('Z', 'KeyZ', ALT_SHIFT)
     expect(notice(t)).toBe('The dialog just opened: press again')
-    await armed()
+    clock.pass(PRIMARY_KEY_ARM_MS)
     press('X', 'KeyX', ALT_SHIFT)
     press('Z', 'KeyZ', CTRL_SHIFT)
     press(')', 'Digit0', CTRL_SHIFT)
@@ -458,13 +459,14 @@ describe('probing (DF1518)', () => {
   it('at a tool change Alt+P goes to the inline Probe Z; Ctrl+Shift+P presses it, once armed', async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
+    const clock = holdClock()
     const dialog = await toolChange(t)
     touchProbe(t)
     // meant for the window below
     probeKey()
     expect(probes(t)).toEqual([])
     expect(notice(t)).toBe('The dialog just opened: press again')
-    await armed()
+    clock.pass(PRIMARY_KEY_ARM_MS)
     press('p', 'KeyP', ALT)
     expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toHaveFocus()
     expect(probes(t)).toEqual([])
@@ -567,10 +569,11 @@ describe('Ctrl/Cmd+G: Go to in Run, Generate toolpaths in Plan (DF1661)', () => 
   it('at a tool change it presses the dialog’s own Go to…, once armed', async () => {
     const t = await renderRun()
     await connectAndHome(t)
+    const clock = holdClock()
     const dialog = await toolChange(t)
     ctrlG({}, dialog)
     expect(goTo()).toBeNull()
-    await armed()
+    clock.pass(PRIMARY_KEY_ARM_MS)
     const button = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Go to…' })
     expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+G')
     act(() => customField(dialog).focus())
