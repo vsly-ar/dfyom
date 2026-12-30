@@ -38,8 +38,7 @@ export function zeroMoved(
 /**
  * The X/Y zero moved since the last run cut, for a start that goes on with its piece. `zeroAt`:
  * where the plan has the zero on the setup's stock now: a plan whose zero was put elsewhere and
- * set there leaves the stock where it was. Nothing when the run cut nothing or finished: the next
- * start is another piece.
+ * set there leaves the stock where it was. Nothing when the run cut nothing.
  */
 export function zeroMovedSince(
   record: OperationRecord | undefined,
@@ -51,7 +50,7 @@ export function zeroMovedSince(
   const cut = record.operations.some((e) =>
     ['done', 'stopped', 'completedStopped'].includes(e.status),
   )
-  if (!cut || record.operations.every((e) => e.status === 'done')) return undefined
+  if (!cut) return undefined
   const [x, y, z] = record.workZero
   const [ax, ay] = record.zeroAt ?? zeroAt
   return zeroMoved(now, [x + zeroAt[0] - ax, y + zeroAt[1] - ay, z], ['x', 'y'])

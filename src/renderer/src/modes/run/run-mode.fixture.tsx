@@ -67,6 +67,13 @@ const PIECE_UNKNOWN: AppErrorData = {
   ],
   frames: [],
 }
+const pieceUnknown = (ended: true | undefined): AppErrorData =>
+  ended === undefined
+    ? PIECE_UNKNOWN
+    : {
+        ...PIECE_UNKNOWN,
+        issues: PIECE_UNKNOWN.issues.map((i) => ({ ...i, params: { ...i.params, ended } })),
+      }
 const ADVICE: AppErrorData = {
   code: 'plan.check',
   message: 'Facing 1 is not known to be finished: start at Facing 1, or mark it as already cut',
@@ -114,6 +121,8 @@ export interface Machine {
    * record: refused without `piece`, and with a new one ("start at Facing 1").
    */
   pieceStarts?: readonly (string | number)[]
+  /** DF1692: the last run finished (`PieceFacts.ended`). */
+  pieceEnded?: true
   /** DF1222: the point near the last run's stop the check's program names. */
   near?: { line: number; pass: number; programHash: string }
   /** DF1238: the plan as it is now, for its pass marks on a new piece. */
@@ -237,7 +246,11 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       piece !== 'cut' &&
       m.pieceStarts?.includes(from ?? fromLine ?? '') === true
     )
-      return { ok: false, error: piece === 'new' ? ADVICE : PIECE_UNKNOWN, retryable: false }
+      return {
+        ok: false,
+        error: piece === 'new' ? ADVICE : pieceUnknown(m.pieceEnded),
+        retryable: false,
+      }
     const lines = (file === undefined ? m.planLines : m.fileLines) ?? TWO_PASSES
     const points =
       m.placeOps === undefined

@@ -17,6 +17,7 @@ import type { PieceFacts } from './piece'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import type { RanMoves, SameMoves } from './ran-moves'
 import type { MachineService } from './service'
+import { zeroMovedSince } from './zero-moved'
 
 /** One cut the record has, finished or not. */
 export interface MadeCut {
@@ -63,6 +64,8 @@ export function cutHere(o: {
   /** Compares toolpaths; undefined: the plan has the work zero elsewhere, so none can be. */
   readonly sameMoves: SameMoves | undefined
   readonly edited: ReadonlySet<string>
+  /** The X/Y zero is not where it was: no place the plan names is the one cut. */
+  readonly moved: boolean
 }): CutHere & { readonly changed: boolean } {
   const { plan, setupId, record } = o
   const order = plan.setups.map((s) => s.id)
@@ -89,7 +92,7 @@ export function cutHere(o: {
     if (asNow && marked.has(id)) continue
     // a later setup's cuts, from any side, are not in the plan's stock of this one
     const before = at !== undefined && order.indexOf(at.s.id) <= order.indexOf(setupId)
-    if (asNow && before) same.set(id, name)
+    if (asNow && before && !o.moved) same.set(id, name)
     else other.push(name)
   }
   return { same, other: [...new Set(other)], changed }
@@ -99,6 +102,9 @@ export function cutHere(o: {
 const unchanged = (plan: PlanDTO, record: OperationRecord): boolean =>
   record.plan !== undefined &&
   record.key.endsWith(`:${runPlanHash(plan, record.plan.setupId)}`) &&
+  ranToEnd(record)
+
+export const ranToEnd = (record: OperationRecord): boolean =>
   record.operations.every((e) => e.status === 'done' || e.status === 'skipped')
 
 /**
@@ -115,39 +121,31 @@ export const sameAgain = (
 /**
  * Names of what the real machine cut otherwise than `plan` has it, as far as its record says at
  * once (the plan changed since its last run, or something else ran): for windows before a start,
- * which know no piece yet and so name no place on the stock top.
+ * which know no piece yet and so name no place on the stock top. Per setup; empty: no place either
+ * (no record of the plan, or the X/Y zero moved since); undefined: nothing against the plan's.
  */
-export function cutSincePlan(plan: PlanDTO, machine: MachineService | undefined): string[] {
+export function cutSincePlan(
+  plan: PlanDTO,
+  machine: MachineService | undefined,
+): (setupId: string) => readonly string[] | undefined {
   const ledger = machine?.cutLedger?.()
-  if (ledger === undefined || machine?.status().connection.target !== 'serial') return []
+  const status = machine?.status()
+  if (ledger === undefined || status?.connection.target !== 'serial') return () => undefined
   const record = recordFor(ledger, plan)
-  const made = madeCuts(plan, record, true) ?? []
-  if (record === undefined || made.length === 0 || unchanged(plan, record)) return []
-  return [...new Set([...(record.since ?? []), ...made.map((c) => c.label ?? UNKNOWN_OPERATION)])]
+  const made = madeCuts(plan, record, true)
+  if (record === undefined || made === undefined) return () => []
+  const moved = zeroMovedSince(record, status.workZero, true, record.zeroAt) !== undefined
+  if (made.length === 0 || unchanged(plan, record))
+    return (setupId) => (moved && record.plan?.setupId === setupId ? [] : undefined)
+  const names = [
+    ...new Set([...(record.since ?? []), ...made.map((c) => c.label ?? UNKNOWN_OPERATION)]),
+  ]
+  return () => names
 }
 
-/**
- * Whether a wait of the program names another place on the stock top than it would on a new piece;
- * `past`: a start past the beginning, where one nothing proves to be uncut counts too.
- */
-export const placeRecut = (
-  changes: SenderProgram['toolChanges'],
-  past: boolean,
-  lines?: { readonly fromLine: number; readonly until?: number | undefined },
-): boolean => {
-  const all = changes ?? []
-  const asks = (c: (typeof all)[number]) =>
-    c.place?.recut === true || (past && c.place?.ifUncut === true)
-  if (lines === undefined) return all.some((c) => c.pauses && asks(c))
-  // the lead-in waits at the tool of the line
-  const held = all.findLast((c) => c.line <= lines.fromLine)
-  return all.some(
-    (c) =>
-      asks(c) &&
-      (c === held ||
-        (c.pauses && c.line > lines.fromLine && c.line <= (lines.until ?? Number.MAX_VALUE))),
-  )
-}
+/** Whether a wait of the program names another place on the stock top than it would on a new piece. */
+export const placeRecut = (changes: SenderProgram['toolChanges']): boolean =>
+  (changes ?? []).some((c) => c.pauses && c.place?.recut === true)
 
 /** The piece question of such a start, where nothing else asks it. */
 export const recutFacts = (

@@ -62,7 +62,16 @@ import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhil
 import type { AppError } from '../../shared/errors/app-error'
 import { NOT_STARTED } from './not-started'
 import { startZero, type StartZero } from './zero-level'
-import { cutHere, lostCuts, madeCuts, placeRecut, recutFacts, sameAgain } from './cut-here'
+import type { CutHere } from '../plan/earlier-cuts'
+import {
+  cutHere,
+  lostCuts,
+  madeCuts,
+  placeRecut,
+  ranToEnd,
+  recutFacts,
+  sameAgain,
+} from './cut-here'
 import { recordFor } from './cut-ledger'
 import { FirstToolSchema, firstToolOf } from './zero-tool'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
@@ -1372,6 +1381,8 @@ async function runJobSteps(
   const checked = startChecks(doc, planId, setupId, ctx.services, where)
   if (checked.isErr()) return checked
   const { m, workZero, plan: p, setup, next, machineKey } = checked.unwrap()
+  // DF1692: said is said, also when the start is refused below
+  if (at.piece === 'new' && at.airPass === undefined) m.newPiece?.()
   // before the first wait: the mode of now for all of the program, and what changes from here on
   const services = inOneMode(ctx.services)
   const changed = watchChanges(doc, planId, m, ctx)
@@ -1455,6 +1466,9 @@ function lastPlanRecord(m: MachineService, plan: PlanDTO | undefined): Operation
   return recordFor(ledger, plan)
 }
 
+/** DF1692: a piece of which nothing says what cut it. */
+const NOTHING_KNOWN: CutHere = { same: new Map(), other: [], unknown: true }
+
 /** DF1692: whether the start leaves out the setup's beginning. */
 const pastBeginning = (
   plan: PlanDTO | undefined,
@@ -1506,7 +1520,11 @@ async function startCuts(
   const record = piece === 'new' ? undefined : lastPlanRecord(m, plan)
   const serial = m.target === 'serial'
   const past = pastBeginning(plan, setupId, start)
-  const { sure, last } = m.cutLedger?.() ?? {}
+  const last = m.cutLedger?.().last
+  const zeroAt = zeroOnStock(doc, planId, setupId, services)
+  const moved =
+    record?.plan?.setupId === setupId &&
+    zeroMovedSince(record, m.status().workZero, serial, zeroAt) !== undefined
   const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
   const comparable = zeroStands(doc, plan, record, services)
   const finished = comparable
@@ -1535,28 +1553,28 @@ async function startCuts(
             keys,
             sameMoves: comparable ? sameMoves : undefined,
             edited,
+            moved,
           })
         : // another plan or file ran last: that may be the clamped piece
-          serial && piece !== 'new' && last !== undefined
-          ? { same: new Map<string, string>(), other: [last.name], changed: false }
+          serial && piece !== 'new'
+          ? { ...NOTHING_KNOWN, other: last === undefined ? [] : [last.name], changed: false }
           : undefined
     return {
       ...cuts,
       ...(edited.size === 0 ? {} : { edited }),
-      ...(here === undefined ||
-      (piece === undefined && !past && sameAgain(plan, record, here.changed))
+      ...(here === undefined
         ? {}
-        : { here }),
-      // a new piece, or the one on which since then only this plan ran
-      ...(piece === 'new' ||
-      (sure === planId && (piece === 'same' || (piece === undefined && past)))
-        ? { sure: true as const }
-        : {}),
+        : piece !== undefined || past || !sameAgain(plan, record, here.changed)
+          ? { here }
+          : made === undefined || moved
+            ? { here: NOTHING_KNOWN }
+            : {}),
+      ...(piece === 'new' ? { newPiece: true as const } : {}),
       past,
       ...(record?.since === undefined ? {} : { since: record.since }),
       ...(piece === 'cut' ? { all: true as const } : {}),
       keys: Object.fromEntries(keys),
-      zeroAt: zeroOnStock(doc, planId, setupId, services),
+      zeroAt,
     }
   })
 }
@@ -1773,20 +1791,20 @@ function editedKnown(found: ReturnType<typeof editedBefore>, where: string): App
 /**
  * DF694: refuses a start that counts on the last run's record without the piece it runs on
  * (`pieceUnknown`). `program`: as streamed, with its operations; `inside`: a start at a line its
- * operation cuts something before. `recut`: a wait touches off beside what the last run cut
- * (`placeRecut`, DF1692): that alone asks too, unless the start asks about uncut stock (SF6), which
- * "same" does not answer.
+ * operation cuts something before. DF1692, on a real machine: a start past the beginning always asks,
+ * and one with a wait beside what the last run cut (`placeRecut`), unless it asks of the piece in
+ * another way (`asked`: SF6, DF1629).
  */
 function pieceKnown(
   plan: PlanDTO,
   setupId: string,
   piece: Piece | undefined,
-  cuts: ProvenCuts,
+  cuts: ProvenCuts & { readonly past: boolean },
   m: MachineService,
   program: SenderProgram,
   operations: readonly { readonly planOperationId: string }[],
   inside: LineResume | undefined,
-  recut: boolean,
+  asked: boolean,
   where: string,
 ): AppResult<void> {
   if (piece !== undefined) return Ok(undefined)
@@ -1808,8 +1826,11 @@ function pieceKnown(
         ? undefined
         : stoppedAt(record, key, inside.preview.programHash, inside.resumed.fromLine, serial),
   })
-  if (facts !== undefined) return pieceUnknown(facts, where)
-  return recut && serial ? pieceUnknown(recutFacts(cuts.here, record), where) : Ok(undefined)
+  const ended = record === undefined || ranToEnd(record)
+  if (facts !== undefined) return pieceUnknown({ ...facts, ended }, where)
+  return serial && !asked && (cuts.past || placeRecut(program.toolChanges))
+    ? pieceUnknown({ ...recutFacts(cuts.here, record), ended }, where)
+    : Ok(undefined)
 }
 
 /**
@@ -2054,7 +2075,8 @@ async function checkAndStart(
       // the record does not know what an air pass, another program or a restart left in (DF712),
       // nor the Z zero a quick or calibration cut left (DF1232)
       holdsTool(toolInSpindle, first?.key) && toolInSpindle?.cutSince !== true
-        ? lastPlanRecord(m, plan)
+        ? // (a new piece ends the plan's record, not what is in the spindle)
+          (lastPlanRecord(m, plan) ?? m.status().operationRecord)
         : undefined,
       recordKey({ plan: { planId, setupId }, planHash }) ?? '',
       first,
@@ -2140,11 +2162,6 @@ async function checkAndStart(
   // DF694: a start that counts on the last run says which piece it runs on
   // (an air pass counts on nothing: it cuts nothing)
   if (plan !== undefined && run.at.airPass === undefined) {
-    // whoever answers DF1629's question has answered this one
-    const recut =
-      uncut === undefined &&
-      edited.length === 0 &&
-      placeRecut(programToolChanges(e), cuts.past, origin.resumed)
     const known = pieceKnown(
       plan,
       setupId,
@@ -2154,7 +2171,7 @@ async function checkAndStart(
       program,
       operations,
       inside,
-      recut,
+      uncut !== undefined || edited.length > 0,
       where,
     )
     if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
@@ -2234,7 +2251,6 @@ async function checkAndStart(
       ...(partial ? { partial } : {}),
     },
     ...(piece === 'new' ? { newPiece: true as const } : {}),
-    ...(piece !== 'new' && cuts.sure === true ? { samePiece: true as const } : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),
@@ -2704,7 +2720,7 @@ export const runJobCheck = defineCommand({
               senderProgram(e),
               e.operationLines,
               undefined,
-              edited.length === 0 && placeRecut(programToolChanges(e), cuts.past),
+              edited.length > 0,
               where,
             )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
@@ -2758,9 +2774,7 @@ export const runJobCheck = defineCommand({
         line.resumed.program,
         shiftOperations(e.operationLines, line.resumed),
         proven.unwrap().inside ? line : undefined,
-        proven.unwrap().uncut === undefined &&
-          edited.length === 0 &&
-          placeRecut(programToolChanges(e), true, line.resumed),
+        proven.unwrap().uncut !== undefined || edited.length > 0,
         where,
       )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))

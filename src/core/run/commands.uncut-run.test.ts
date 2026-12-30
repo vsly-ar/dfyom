@@ -249,12 +249,13 @@ describe('a run that ended before it cut (DF1644)', () => {
     expect(rows(t)[2]).not.toEqual(was.rows[2])
   })
 
-  it('a new piece: as long as it cuts nothing, the last one is still the one known (DF1692)', async () => {
-    const { t, k, was } = await stopped()
+  it('a new piece: nothing of it is cut, whatever the last one had', async () => {
+    const { t, k } = await stopped()
     await abort(t, await toFirstWait(t, { piece: 'new', toolChangeFirst: true }))
-    expect(rows(t)).toEqual(was.rows)
-    expect(t.status().lastRun).toEqual(was.last)
+    const none = () => rows(t).every(([, status]) => status === 'pending' || status === 'skipped')
+    expect(none()).toBe(true)
+    expect(t.status().lastRun?.finished).toBeUndefined()
     relaunch(t, k.journal.at(-1)!)
-    expect(rows(t)).toEqual(was.rows)
+    expect(none()).toBe(true)
   })
 })

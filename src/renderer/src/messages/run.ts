@@ -210,6 +210,8 @@ const zeroPlace = (surface: string | undefined, spot: string | undefined): strin
 export interface TopPlace {
   readonly uncut: boolean
   readonly check?: true
+  /** DF1692: no spot is known to be uncut; what cut the piece (empty: not known). */
+  readonly cutSince?: readonly string[]
   readonly faced?: { readonly label: string; readonly lower?: string }
   /** DF1132: an uneven stock's raw top: how far it may be off ("0.5 mm"), or more (`over`). */
   readonly raw?: { readonly off: string; readonly over: boolean }
@@ -232,6 +234,11 @@ export const unevenText = ({ off, over }: NonNullable<TopPlace['raw']>): string 
 
 /** What to know of the stock top besides its spot (DF978, DF1132). */
 const topNotes = (top: TopPlace): string[] => [
+  ...(top.cutSince === undefined
+    ? []
+    : [
+        `find a spot that is still uncut${top.cutSince.length === 0 ? '' : `, cut since: ${top.cutSince.join(', ')}`}`,
+      ]),
   ...(top.blocked === true ? ['no spot clear of the workholding'] : []),
   ...(top.faced === undefined ? [] : [notFaced(top)]),
   ...(top.raw === undefined ? [] : [unevenText(top.raw)]),
@@ -240,15 +247,22 @@ const topNotes = (top: TopPlace): string[] => [
 
 /** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
 export const topPlaceText = (top: TopPlace, spot: string | undefined): string => {
-  const notes = topNotes(top)
-  return `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${notes.length === 0 ? '' : ` (${notes.join('; ')})`}`
+  const { cutSince, ...rest } = top
+  const notes = [
+    ...(cutSince === undefined || cutSince.length === 0
+      ? []
+      : [`cut since: ${cutSince.join(', ')}`]),
+    ...topNotes(rest),
+  ]
+  const find = cutSince === undefined ? '' : ': find a spot that is still uncut'
+  return `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${find}${notes.length === 0 ? '' : ` (${notes.join('; ')})`}`
 }
 
 /** DF978, DF1132: the (i) of a touch-off on the stock top; empty when there is nothing to say. */
 const topInfo = (top: TopPlace, spot: string | undefined): string =>
   [
     facedInfo(top, spot),
-    top.check === undefined
+    top.check === undefined && top.cutSince === undefined
       ? ''
       : 'Nobody said that this is a new piece, so look first: if an earlier run cut there, Z0 comes out too low.',
     top.raw === undefined
@@ -2847,6 +2861,8 @@ export const runMessages = {
     uncut: (operation: string, from: number, to: number, z: string | undefined, unit: string) =>
       `Not known to be cut: ${operation}, lines ${from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}` +
       (z === undefined ? '' : ` · the tool goes down to Z ${z} ${unit}`),
+    /** DF1692: neither is chosen: the last run finished, or the plan never ran. */
+    pieceGate: 'Say which piece is clamped',
     uncutGate: 'Say that it is cut, or start at the operation',
     /** DF1121: what the last run finished by a toolpath the plan no longer has. */
     cutChanged: (names: string) => `${names} counts as not cut: its toolpath changed with the app`,

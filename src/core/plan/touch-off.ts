@@ -38,6 +38,8 @@ export interface TouchOffPlace {
   readonly uncut?: true
   /** DF1692: so by the plan, but nothing proves it on the clamped piece (`unproven`). */
   readonly ifUncut?: true
+  /** DF1692: there is no `at`: find an uncut spot; what cut the piece (empty: not known). */
+  readonly cutSince?: readonly string[]
   /** The faced surface beside it and how much lower it is (mm): Z0 there cuts that much too deep. */
   readonly faced?: { readonly label: string; readonly lower?: number }
   /** DF1132: an uneven stock's raw top: how much it may be off (mm). */
@@ -188,7 +190,8 @@ export function touchOffPlaces(
   const run: TouchOffPlaces['run'] = (start, end, exported) => {
     const fresh = runAfter(start, end, exported, lastCut)
     if (fresh === undefined || here === undefined) return fresh
-    if (here.other.length > 0) return { ...placeAfter(placeNow(fresh), here.other), recut: true }
+    if (here.other.length > 0) return { ...noSpot(fresh, here.other), recut: true }
+    if (here.unknown === true) return noSpot(fresh, [])
     if (lastHere <= lastCut) return fresh
     const now = runAfter(start, end, exported, lastHere)
     if (now === undefined || JSON.stringify(now) === JSON.stringify(fresh)) return fresh
@@ -273,15 +276,16 @@ export function unproven<P extends RunPlace | undefined>(place: P): P {
   } as P
 }
 
-/** DF1692: `place` once `names` cut the piece, nobody knows where: no spot, only what it is not. */
-export function placeAfter<P extends TouchOffPlace | undefined>(
-  place: P,
-  names: readonly string[],
-): P | TouchOffPlace {
-  if (place === undefined || names.length === 0) return place
-  const all = [...(place.faced === undefined ? [] : [place.faced.label]), ...names]
+/**
+ * DF1692: `place` where no spot can be named: `names` cut the piece, nobody knows where, or (none)
+ * nothing is known of it.
+ */
+export function noSpot(place: TouchOffPlace, names: readonly string[]): TouchOffPlace {
+  const { faced } = place
+  const label = faced === undefined ? [] : [faced.label]
   return {
-    faced: { label: [...new Set(all)].join(', ') },
+    cutSince: names.length === 0 ? [] : [...new Set([...label, ...names])],
+    ...(names.length > 0 || faced === undefined ? {} : { faced }),
     ...(place.raw === undefined ? {} : { raw: place.raw }),
   }
 }
@@ -292,6 +296,7 @@ export function placeNow(place: RunPlace): TouchOffPlace {
     ...(place.at === undefined ? {} : { at: place.at }),
     ...(place.uncut === undefined ? {} : { uncut: place.uncut }),
     ...(place.ifUncut === undefined ? {} : { ifUncut: place.ifUncut }),
+    ...(place.cutSince === undefined ? {} : { cutSince: place.cutSince }),
     ...(place.faced === undefined ? {} : { faced: place.faced }),
     ...(place.raw === undefined ? {} : { raw: place.raw }),
     ...(place.blocked === undefined ? {} : { blocked: place.blocked }),

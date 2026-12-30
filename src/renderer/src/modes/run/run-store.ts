@@ -532,10 +532,12 @@ export interface PieceAsk {
   readonly stopped: string
   /** When the last run ended (epoch ms). */
   readonly at?: number | undefined
+  /** DF1692: the last run finished, or the plan never ran: the user says which piece it is. */
+  readonly ended?: true | undefined
 }
 
 /** The `PieceAsk` of a refusal by rule `pieceUnknown`; undefined: another error. */
-function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
+export function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
   const p = error.issues.find((i) => i.rule === 'pieceUnknown')?.params
   if (p === undefined) return undefined
   const text = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -544,6 +546,7 @@ function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
     finished: text(p['finished']),
     stopped: text(p['stopped']),
     ...(Number.isNaN(at) ? {} : { at }),
+    ...(p['ended'] === true ? { ended: true } : {}),
   }
 }
 
@@ -3261,14 +3264,16 @@ export function createRunStore(
           }
           // "Start at" can be changed before the answer
           if (from === undefined && readProgram) await readWhole()
-          // DF1223: not asked: the piece chosen here, else the last run's; `piece` is in the key, so
+          // DF1223: not asked: the piece chosen here, else that of a last run that did not finish; `piece` is in the key, so
           // the start is checked again with it
-          if (!closed())
-            set({
-              preflightCheck: { state: 'idle' },
-              pieceAsk,
-              piece: get().newPiece ? 'new' : 'same',
-            })
+          if (closed()) return
+          const chosen = get().newPiece ? 'new' : pieceAsk.ended === true ? undefined : 'same'
+          set({
+            preflightCheck:
+              chosen === undefined ? { state: 'failed', key, error: r.error } : { state: 'idle' },
+            pieceAsk,
+            piece: chosen,
+          })
           return
         }
         const value = r.value as {

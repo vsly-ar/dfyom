@@ -76,7 +76,7 @@ import {
 } from './plan-info'
 import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
-import { useRun, useRunStore } from './run-store'
+import { pieceAskOf, useRun, useRunStore } from './run-store'
 import { MarkedCutCheck, useMarkedCut } from './CutMarks'
 import { PieceChoice, pieceAskOfCheck, pieceGate } from './PieceChoice'
 import { LaterTools, SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
@@ -229,6 +229,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const refusing =
     told !== null ||
     checked === undefined ||
+    (checked.state === 'failed' && pieceAskOf(checked.error) !== undefined) ||
     (lastZero !== null && !(checked.state === 'failed' && piece === 'new'))
       ? undefined
       : checked.state === 'failed' ||

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { TouchOffPlace } from '../../../../core/plan/touch-off'
+import { topPlaceText } from '../../messages/run'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { jogUnconfirmed } from '../../../../core/run/jog-unconfirmed'
 import {
@@ -25,6 +27,7 @@ import {
   toMm,
   surfaceName,
   touchOffMoves,
+  topPlace,
 } from './machine-state'
 
 const open = (patch: Partial<RunStatus> = {}): RunStatus => ({
@@ -382,4 +385,15 @@ describe('holdSpindleView and holdSpindleAutoDue (hardening DF243)', () => {
     expect(holdSpindleAutoDue(held({ laserMode: true }))).toBe(false)
     expect(holdSpindleAutoDue(held({ ...job('programPause') }))).toBe(false)
   })
+})
+
+it('a touch-off place without a spot says what to do, and what cut since (DF1692)', () => {
+  const text = (place: TouchOffPlace) => topPlaceText(topPlace(place, 'mm'), undefined)
+  expect(text({ cutSince: ['Facing 1', 'clean-up.nc'] })).toBe(
+    'the stock top: find a spot that is still uncut (cut since: Facing 1, clean-up.nc)',
+  )
+  expect(text({ cutSince: [], faced: { label: 'Facing 1' } })).toBe(
+    'the stock top: find a spot that is still uncut (not Facing 1)',
+  )
+  expect(text({ cutSince: [] })).toBe('the stock top: find a spot that is still uncut')
 })

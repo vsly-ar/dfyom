@@ -48,6 +48,7 @@ import {
   type OutlinePreview,
   type OutlineView,
   type PreflightCheck,
+  pieceAskOf,
 } from './run-store'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
@@ -108,15 +109,16 @@ export function OutlineRow({
     return publishOutline(store, { points, height: h })
   }, [previewKey, store])
   // the pre-flight says its own gate once, under its facts; the row waits for the check
-  const why =
-    check?.state === 'failed'
-      ? p.outlineFailed
-      : gate !== null || check?.state !== 'done'
-        ? p.outlineWait
-        : empty
-          ? p.outlineNone
-          : traceGate(status)
-  if (check?.state === 'failed')
+  // (one that asks for the piece waits for the answer)
+  const failed = check?.state === 'failed' && pieceAskOf(check.error) === undefined
+  const why = failed
+    ? p.outlineFailed
+    : gate !== null || check?.state !== 'done'
+      ? p.outlineWait
+      : empty
+        ? p.outlineNone
+        : traceGate(status)
+  if (failed)
     return (
       <>
         <dt>{p.outline}</dt>

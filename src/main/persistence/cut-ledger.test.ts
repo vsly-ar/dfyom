@@ -1,6 +1,6 @@
 // What the real machine cut, on disk (hardening DF1692): kept beside the run journal, never in it.
 // Doc: docs/modes/run-operations.md#what-else-ran-df1692
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import {
@@ -61,11 +61,37 @@ it('one that cannot be written leaves no older one', async () => {
   expect(await readdir(tmp.dir)).not.toContain(CUT_LEDGER_FILE)
 })
 
-it('never says that a spot is proven uncut', async () => {
+it('two apps that write at once: one is there, and no other file', async () => {
+  const other = await open({
+    ...testFs,
+    // the other's comes in between
+    async rename(from, to) {
+      const mine = await open()
+      mine.save(ledger)
+      await mine.flush()
+      await testFs.rename(from, to)
+    },
+  })
+  other.save(ledger)
+  await other.flush()
+  expect(await readdir(tmp.dir)).toEqual([CUT_LEDGER_FILE])
+  expect((await open()).found).toEqual(ledger)
+})
+
+it('a folder that cannot be written: said once, and nothing is known', async () => {
   const store = await open()
-  store.save({ ...ledger, sure: 'a' } as CutLedger)
+  store.save(ledger)
   await store.flush()
-  expect(await readFile(join(tmp.dir, CUT_LEDGER_FILE), 'utf8')).not.toContain('"sure"')
+  const log = createTestLogger()
+  const no = () => Promise.reject(Object.assign(new Error('EROFS'), { code: 'EROFS' }))
+  const fs = { ...testFs, writeFile: no, unlink: no }
+  const full = await openCutLedgerStore({ appData: tmp.dir, log, fs })
+  expect(full.found).toBeUndefined()
+  full.save(ledger)
+  await full.flush()
+  full.save(NO_CUTS)
+  await full.flush()
+  expect(log.at('warn')).toHaveLength(1)
 })
 
 it('a run only the journal knows (an older version of the app) cut after all others', () => {

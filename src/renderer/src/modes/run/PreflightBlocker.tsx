@@ -11,7 +11,7 @@ import { errorTitle, Icon } from '../../ui'
 import { startZeroGate, StartZeroNotice, startZeroOf } from './StartZero'
 import { shortReason } from './machine-state'
 import { checkFailure, SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
-import type { PreflightCheck } from './run-store'
+import { pieceAskOf, type PreflightCheck } from './run-store'
 import type { StartRefusal } from './start-status'
 import styles from './Run.module.css'
 
@@ -53,7 +53,7 @@ export function PreflightBlocker({
 }): React.JSX.Element | null {
   const zero = startZeroOf(check, status)
   if (blocker === null)
-    return check?.state === 'failed' ? (
+    return check?.state === 'failed' && pieceAskOf(check.error) === undefined ? (
       <div id={id} data-preflight-blocker="">
         <SoftLimitResult check={check} units={units} />
       </div>
@@ -85,7 +85,8 @@ export function startRefusal(
   units: UnitSystem,
 ): StartRefusal | null {
   if (blocker !== null) return shortReason(blocker)
-  if (check?.state !== 'failed') return null
+  // (`pieceGate` asks: an answer is wanted, nothing is wrong)
+  if (check?.state !== 'failed' || pieceAskOf(check.error) !== undefined) return null
   return {
     label: checkFailure(check.error, units)?.title ?? errorTitle(check.error),
     tone: 'danger',

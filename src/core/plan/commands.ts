@@ -142,7 +142,7 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
-import { placeAfter, setupTouchOffs, unproven, type TouchOffPlace } from './touch-off'
+import { noSpot, setupTouchOffs, unproven, type TouchOffPlace } from './touch-off'
 import { cutSincePlan } from '../run/cut-here'
 import {
   findPlanDTO,
@@ -3621,6 +3621,10 @@ const ZRefRunSchema = z.object({
       at: ZRefPoint.optional(),
       uncut: z.literal(true).optional(),
       ifUncut: z.literal(true).optional().describe('Uncut by the plan: check it on the piece'),
+      cutSince: z
+        .array(z.string())
+        .optional()
+        .describe('No spot known: find an uncut one; what cut the piece'),
       faced: z.object({ label: z.string(), lower: z.number().optional() }).optional(),
       raw: z
         .object({ off: z.number(), over: z.literal(true).optional() })
@@ -3672,6 +3676,10 @@ const ZRefRunSchema = z.object({
     .describe("The reference's outline for the viewport (left out of agents' results)"),
 })
 
+/** DF1692: a place before a start, once `cut` (`cutSincePlan`): never called uncut. */
+const placeBefore = (p: TouchOffPlace | undefined, cut: readonly string[] | undefined) =>
+  p === undefined || cut === undefined ? unproven(p) : noSpot(p, cut)
+
 const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSchema>, 'place'> =>
   p === undefined
     ? {}
@@ -3680,6 +3688,7 @@ const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSch
           ...(p.at === undefined ? {} : { at: [p.at[0], p.at[1]] as [number, number] }),
           ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
           ...(p.ifUncut === undefined ? {} : { ifUncut: p.ifUncut }),
+          ...(p.cutSince === undefined ? {} : { cutSince: [...p.cutSince] }),
           ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
           ...(p.raw === undefined ? {} : { raw: { ...p.raw } }),
           ...(p.blocked === undefined ? {} : { blocked: p.blocked }),
@@ -4122,10 +4131,10 @@ export const warningList = defineQuery({
                 },
           ...(r.onPlane === undefined
             ? {}
-            : { onPlane: cutBefore.length > 0 ? {} : { ...r.onPlane } }),
+            : { onPlane: (cutBefore(r.setupId)?.length ?? 0) > 0 ? {} : { ...r.onPlane } }),
           ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
           ...placeDTO(
-            unproven(placeAfter(places.get(r.setupId)?.get(r.planOperationId), cutBefore)),
+            placeBefore(places.get(r.setupId)?.get(r.planOperationId), cutBefore(r.setupId)),
           ),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({

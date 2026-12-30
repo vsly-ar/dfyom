@@ -529,7 +529,7 @@ Implemented 2026-12-23. After a plain Stop there is no recovery panel, so nothin
 - **X and Y only.** Z is set anew at every tool, and the resume waits at its tool, so another Z is normal.
 - **More than 0.01 mm**, as for the surface map. Less is a rounding. A second touch-off of the same edge that comes out 0.03 mm away is said: it is a step in the wall.
 - **Compared on the stock.** When the plan's own zero was put elsewhere since (`zeroAt` differs), the same stock has another G54: only the rest of the difference is said.
-- **When.** A start that goes on with the last run's piece: at an operation, a pass or a line, or one that counts on what the run cut ("Same as the last run", "Everything before this start is cut"); of the same setup, or the file at a line, on the same kind of connection. Not with "New piece", not for a run from the beginning, not for an air pass, and not when the last run cut nothing or finished everything: the next start is another piece then.
+- **When.** A start that goes on with the last run's piece: at an operation, a pass or a line, or one that counts on what the run cut ("Same as the last run", "Everything before this start is cut"); of the same setup, or the file at a line, on the same kind of connection. Not with "New piece", not for a run from the beginning, not for an air pass, and not when the last run cut nothing. A finished run counts too (DF1692): "Same" is its piece.
 - **Agents** get it from `run.job.check` (`zeroMoved`: mm per axis, and the zero of the run).
 
 **Limit.** The record has one zero, the last one cut at. An operation cut before an earlier move is not compared.

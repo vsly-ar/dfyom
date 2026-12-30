@@ -1,7 +1,7 @@
 // Hardening DF694: "Piece: Same as the last run · New piece" in the pre-flight and the setup-change
 // prompt. Shown when `run.job.check` refused the start for want of it (rule `pieceUnknown`), with
-// what the last run's record holds under it. DF1223: "Same as the last run" is chosen at first
-// (run-store `checkRun`); "New piece" stays chosen until the dialog closes (`newPiece`). The
+// what the last run's record holds under it. DF1223: "Same as the last run" is chosen at first after
+// a run that did not finish, else neither (DF1692, run-store `checkRun`); "New piece" stays chosen until the dialog closes (`newPiece`). The
 // explanation is behind the (i).
 // Doc: docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694,
 // docs/conventions/ui.md#run-mode-safety-ui
@@ -10,7 +10,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
 import { Button, Checkbox, Icon, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
 import { formatLength, hhmm, withMinus } from './machine-state'
-import { useRun, useRunStore, type PreflightCheck } from './run-store'
+import { pieceAskOf, useRun, useRunStore, type PreflightCheck } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.piece
@@ -25,6 +25,7 @@ function endedAt(ms: number, now = new Date()): string {
 
 /** What Start waits for here: the word on cuts not known to be made (SF6), or changed (DF1629). */
 export function pieceGate(check: PreflightCheck | undefined): string | null {
+  if (check?.state === 'failed' && pieceAskOf(check.error) !== undefined) return m.pieceGate
   if (check?.state !== 'done') return null
   if (check.uncut !== undefined) return m.uncutGate
   return (check.edited?.length ?? 0) > 0 ? m.editedGate : null
@@ -190,11 +191,13 @@ function Piece(): React.JSX.Element | null {
         aria-describedby={factsId}
         className={styles['startAtThenChoice']}
       />
-      <p id={factsId} className={`${styles['hint']} ${styles['startAtHint']}`}>
-        <TruncatedText>
-          {m.facts(ask.finished, ask.stopped, ask.at === undefined ? undefined : endedAt(ask.at))}
-        </TruncatedText>
-      </p>
+      {ask.finished === '' && ask.stopped === '' ? null : (
+        <p id={factsId} className={`${styles['hint']} ${styles['startAtHint']}`}>
+          <TruncatedText>
+            {m.facts(ask.finished, ask.stopped, ask.at === undefined ? undefined : endedAt(ask.at))}
+          </TruncatedText>
+        </p>
+      )}
     </div>
   )
 }

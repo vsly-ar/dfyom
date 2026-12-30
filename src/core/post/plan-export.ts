@@ -1154,7 +1154,7 @@ async function exportedPlan(
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
     const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)
     if (place === undefined) return {}
-    return { place: opts.earlier?.sure === true ? place : unproven(place) }
+    return { place: opts.earlier?.newPiece === true ? place : unproven(place) }
   }
   // DF996: the pause names the stock top beside a faced surface
   const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {

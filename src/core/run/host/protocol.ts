@@ -76,6 +76,8 @@ export const TouchOffPlaceSchema = z.object({
   uncut: z.literal(true).exactOptional(),
   /** DF1692: nothing proves the spot uncut on the clamped piece. */
   ifUncut: z.literal(true).exactOptional(),
+  /** DF1692: no spot is known to be uncut: what cut the piece. */
+  cutSince: z.array(z.string().max(500)).readonly().exactOptional(),
   faced: z.object({ label: z.string().max(500), lower: Num.exactOptional() }).exactOptional(),
   raw: z.object({ off: Num, over: z.literal(true).exactOptional() }).exactOptional(),
   blocked: z.literal(true).exactOptional(),

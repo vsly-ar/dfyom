@@ -210,7 +210,6 @@ describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s',
       expect(advice.message).toContain('start at Facing 1')
       // the pre-flight names the cause by it
       expect(advice.issues[0]?.params).toMatchObject({ after: 'Facing 1' })
-      expectErrCode(await start(t, { ...from, piece: 'new' }), 'plan.check')
       expectOk(await check(t, { ...from, piece: 'same' }))
 
       // a start at the stop line
@@ -226,10 +225,9 @@ describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s',
       const refused = expectErrCode(await check(t, { ...line, piece: 'new' }), 'plan.check')
       expect(refused.issues[0]?.rule).toBe('earlierUnfinished')
       expect(refused.message).toContain('start at Facing 1')
-      expectErrCode(await start(t, { ...line, piece: 'new' }), 'plan.check')
       expectOk(await check(t, { ...line, piece: 'same' }))
 
-      // none of the refused starts touched the record
+      // none of the refused starts touched the record (one of a new piece ends it, DF1692)
       expect(t.status().operationRecord).toEqual(record)
 
       // a duplicate of the plan inherits the proof, and the question

@@ -25,6 +25,7 @@ import {
   type PreflightCheck,
   type ResumePreviewView,
   type StartAt,
+  pieceAskOf,
 } from './run-store'
 import { leadInSteps, startAtOptions, stepText, type StartAtValue } from './start-at'
 import styles from './Run.module.css'
@@ -469,6 +470,8 @@ function StartPreview({
         {m.checking}
       </p>
     )
+  // the piece is asked for above
+  if (current.state === 'failed' && pieceAskOf(current.error) !== undefined) return <></>
   if (current.state === 'failed')
     // DF228: one banner titled by the refusal, no frame around it (a dialog: its sentence shows)
     return <ErrorMessage error={current.error} title={m.failed} />

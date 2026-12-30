@@ -73,6 +73,23 @@ describe('the same piece or a new one (DF694)', () => {
     })
   })
 
+  it('after a finished run neither is chosen: Start waits for the answer (DF1692)', async () => {
+    const t = await renderRun()
+    t.machine.pieceEnded = true
+    const { d } = await resume(t)
+    await piece(d)
+    expect(chosen(d)).toEqual([])
+    const start = d.getByRole('button', { name: 'Resume run' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/^Say which piece is clamped/)
+    expect(d.queryByRole('alert')).toBeNull()
+    expect(t.callsOf('run.job.check').filter((c) => !('piece' in (c as object)))).toHaveLength(1)
+    await expectNoAxeViolations()
+    await t.user.click(option(d, 'Same as the last run'))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ piece: 'same' })
+  })
+
   it('the work zero moved since the stop (DF1234): how far, and the start stays enabled', async () => {
     const t = await renderRun()
     t.machine.zeroMoved = { x: 2.5, y: -0.4, run: [-292.5, -179.6, -20] }

@@ -1,12 +1,8 @@
 /**
  * What a machine cut (hardening DF1692): the operation record of the last run of each plan, each
  * with the names of what cut after it (`OperationRecord.since`), and what cut last. A record is
- * replaced once a run of its plan cuts, never by a start alone. Kept in a file of its own
- * (`CutLedgerPort`): the run journal can be dismissed, and holds one run.
- *
- * `sure` is the proof that a spot is uncut: the plan whose runs alone cut since the user said "new
- * piece". It lasts while the connection is open and is never written: what a machine did meanwhile
- * nobody knows. Headless.
+ * replaced once a run of its plan cuts, never by a start alone; "new piece" ends them all. Kept in
+ * a file of its own (`CutLedgerPort`): the run journal can be dismissed, and holds one run. Headless.
  * Doc: docs/modes/run-operations.md#what-else-ran-df1692
  */
 import { z } from 'zod'
@@ -24,6 +20,8 @@ export const CutLedgerSchema = z.object({
   records: z.array(OperationRecordSchema).max(MOST_PLANS).readonly(),
   /** The job that cut last, with a plan or without. */
   last: z.object({ jobId: z.string().max(200), name: z.string().max(500) }).exactOptional(),
+  /** The run the journal was of when a new piece was clamped: it says nothing of this one. */
+  ended: z.string().max(200).exactOptional(),
 })
 export type CutLedger = Readonly<z.output<typeof CutLedgerSchema>>
 
@@ -34,12 +32,14 @@ export interface CutLedgerPort {
   save(ledger: CutLedger): void
 }
 
-/** What the machine service tells of it (`MachineService.cutLedger`). */
-export interface CutsMade extends CutLedger {
-  readonly sure?: string | undefined
-}
-
 export const NO_CUTS: CutLedger = { format: CUT_LEDGER_FORMAT, records: [] }
+
+/**
+ * The user said "new piece": what was known is of another one. `jobId`: the run in the journal,
+ * which stays there while the start is refused.
+ */
+export const newPieceLedger = (jobId: string | undefined): CutLedger =>
+  jobId === undefined ? NO_CUTS : { ...NO_CUTS, ended: jobId.slice(0, 200) }
 
 /** The record of `plan`, or of the plan it is a changed copy of. */
 export const recordFor = (ledger: CutLedger, plan: PlanDTO): OperationRecord | undefined =>
@@ -78,6 +78,7 @@ export function withJournal(
   job: { readonly jobId: string; readonly name: string },
   record: OperationRecord | undefined,
 ): CutLedger {
+  if (ledger.ended === job.jobId) return ledger
   const known = ledger.last?.jobId === job.jobId
   const own = record?.plan === undefined ? undefined : recordOfPlan(ledger, record.plan.planId)
   // the plan's older record stays with what it holds, as far as the newer one has no place for it

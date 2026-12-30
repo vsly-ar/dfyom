@@ -32,6 +32,8 @@ export interface PieceFacts {
   readonly stopped: readonly { readonly label: string; readonly line: number }[]
   /** ISO time the record's last job ended. */
   readonly at?: string
+  /** DF1692: the plan's last run ended by itself, or it never ran: likely another piece now. */
+  readonly ended?: boolean
 }
 
 /** The plan operations and passes a program cuts itself, by id. */
@@ -163,6 +165,7 @@ export function pieceUnknown(facts: PieceFacts, where: string): AppResult<never>
           finished: facts.finished.join(', '),
           stopped: facts.stopped.map((s) => s.label).join(', '),
           ...(facts.at === undefined ? {} : { at: facts.at }),
+          ...(facts.ended === true ? { ended: true } : {}),
         },
       },
     ],

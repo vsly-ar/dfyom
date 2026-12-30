@@ -186,8 +186,8 @@ export async function writeFileAtomicRaw(
   fs: PersistFs,
   path: string,
   data: Uint8Array | string,
+  tmp = `${path}.tmp`,
 ): Promise<void> {
-  const tmp = `${path}.tmp`
   await fs.writeFile(tmp, data)
   await fs.fsync(tmp)
   await renameWithRetry(fs, tmp, path)
@@ -199,6 +199,12 @@ export function writeFileAtomic(
   fs: PersistFs,
   path: string,
   data: Uint8Array | string,
+  /** Written first, then renamed: one's own where another process may write the same file. */
+  tmp?: string,
 ): AsyncAppResult<void> {
-  return tryAsync(() => writeFileAtomicRaw(fs, path, data), 'persist.io', 'atomic write failed')
+  return tryAsync(
+    () => writeFileAtomicRaw(fs, path, data, tmp),
+    'persist.io',
+    'atomic write failed',
+  )
 }

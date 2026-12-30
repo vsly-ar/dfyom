@@ -17,7 +17,8 @@ import {
 } from '../../../shared/result'
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
-import { placeNow } from '../../plan/touch-off'
+import { zeroMoved } from '../zero-moved'
+import { noSpot, placeNow } from '../../plan/touch-off'
 import { zeroLevels } from '../air-pass-file'
 import { type RunSummary, type SenderProgram } from '../grbl/sender'
 import {
@@ -100,13 +101,13 @@ import { firstToolOf, namedTool, otherZeroTool } from '../zero-tool'
 import { fileNameOf } from '../gcode-file'
 import {
   cutBy,
+  newPieceLedger,
   NO_CUTS,
   recordOfPlan,
   withJournal,
   withRecord,
   type CutLedger,
   type CutLedgerPort,
-  type CutsMade,
 } from '../cut-ledger'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
@@ -305,6 +306,8 @@ interface Job {
   readonly jobId: string
   readonly listener: JobListener
   readonly startedAt: string
+  /** The work zero it started at (DF1692). */
+  readonly startZero: Vec3
   readonly end: (r: AppResult<RunSummary>) => void
   readonly about: JobAbout | FileJobAbout | undefined
   /** Plan workbench PW7: the setup's pass at a 1-based line of the program (none for files). */
@@ -739,8 +742,6 @@ export class MachineClient implements MachineService {
    * a file or a quick cut replaces no record (docs/modes/run-operations.md#what-else-ran-df1692).
    */
   private readonly ledgers: { [K in TargetKind]: CutLedger }
-  /** DF1692: the plan whose runs alone cut the piece since it was new, on this connection. */
-  private sure: { readonly target: TargetKind; readonly planId: string } | undefined
   /**
    * Hardening DF712: the tool in the spindle of the real machine (kept on disk) and of the virtual
    * one (this session's), apart (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
@@ -912,6 +913,11 @@ export class MachineClient implements MachineService {
         : {
             job: {
               ...job,
+              // DF1692: with the X/Y zero moved in the run its coordinates are another spot's
+              ...(job.toolChange?.place !== undefined &&
+              zeroMoved(h.workZero, this.job.startZero, ['x', 'y']) !== undefined
+                ? { toolChange: { ...job.toolChange, place: noSpot(job.toolChange.place, []) } }
+                : {}),
               startedAt: this.job.startedAt,
               ...(job.zeroOther !== undefined && this.sameTool(this.job)
                 ? { zeroOther: { ...job.zeroOther, sameTool: true as const } }
@@ -1712,7 +1718,6 @@ export class MachineClient implements MachineService {
       }
     }
     if (record === undefined) return
-    this.sure = undefined
     this.opRecord = record
     const kept = recordOfPlan(
       this.ledgers[record.real === true ? 'serial' : 'virtual'],
@@ -1955,10 +1960,17 @@ export class MachineClient implements MachineService {
   }
 
   /** DF1692: what cut on the connection there is; without one: on the real machine. */
-  cutLedger(): CutsMade {
+  cutLedger(): CutLedger {
     const target = this.conn?.target ?? 'serial'
-    const { sure } = this
-    return { ...this.ledgers[target], ...(sure?.target === target ? { sure: sure.planId } : {}) }
+    return this.ledgers[target]
+  }
+
+  /** DF1692: see `MachineService.newPiece`. */
+  newPiece(): void {
+    const target = this.conn?.target
+    if (target === undefined || this.job !== undefined) return
+    const journal = this.onDisk?.journal.job.jobId ?? this.record?.jobId
+    this.setLedger(target, newPieceLedger(target === 'serial' ? journal : undefined))
   }
 
   private setLedger(target: TargetKind, ledger: CutLedger): void {
@@ -1984,13 +1996,6 @@ export class MachineClient implements MachineService {
     const { about } = job
     if (job.laserTest || airPassOf(about) !== undefined) return
     const target = job.serial ? 'serial' : 'virtual'
-    const of = about !== undefined && 'plan' in about ? about : undefined
-    const sure =
-      of?.newPiece === true ||
-      (of?.samePiece === true &&
-        this.sure?.target === target &&
-        this.sure.planId === of.plan.planId)
-    this.sure = sure && of !== undefined ? { target, planId: of.plan.planId } : undefined
     this.setLedger(target, cutBy(this.ledgers[target], { jobId: job.jobId, name: jobName(about) }))
   }
 
@@ -2316,8 +2321,6 @@ export class MachineClient implements MachineService {
     // DF1680: nothing moves until the limits an interrupted calibration left off are looked at
     this.limitsBusy = 'connecting'
     const epoch = this.limitsEpoch
-    // DF1692: what the machine did without this app nobody knows
-    this.sure = undefined
     this.conn = {
       state: 'open',
       machineKey,
@@ -2671,8 +2674,6 @@ export class MachineClient implements MachineService {
       this.stopsAsked++
     // DF1675: before it is sent, whether or not the values come out the same
     if (!keptByAction(action)) this.unconfirmZ()
-    // DF1692: a line of the console may cut
-    if (action.kind === 'console') this.sure = undefined
     if (this.conn?.state !== 'open') return this.notConnected()
     // the emergency paths and overrides (real-time bytes) always pass; anything else waits while
     // a job checks its program
@@ -2826,6 +2827,7 @@ export class MachineClient implements MachineService {
       jobId,
       listener,
       startedAt: new Date(this.now()).toISOString(),
+      startZero: expect.workZero,
       end: (r) => {
         this.zeroCutWith(job)
         // DF1692: a lost link hides the last lines sent: they may have cut
@@ -2885,7 +2887,7 @@ export class MachineClient implements MachineService {
       recordKey: untraced ? undefined : recordKey(about),
       firstCut: firstCutLine(program.lines),
       before:
-        untraced || about === undefined
+        untraced || about === undefined || newPiece
           ? undefined
           : {
               ...before,
