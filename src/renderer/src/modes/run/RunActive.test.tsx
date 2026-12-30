@@ -2,9 +2,10 @@
 // Hardening DF1674 RS4: the active run's layout: what folds, hides and comes back, what is never
 // written, and that safety and gates follow the live status, not the layout and its delays.
 // Doc: docs/modes/run-layout.md#the-active-run-df1674
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunStatus } from '../../../../core/run/service'
+import { ALERT_CLICK_MS } from './alert-room'
 import { renderRun } from './run-mode.fixture'
 import { INTO_ACTIVE_MS, OUT_OF_ACTIVE_MS } from './run-view'
 
@@ -238,5 +239,75 @@ describe('Run: the active run (DF1674 RS4)', () => {
     urgent[0]![1]()
     expect(above().querySelector('[class*="alarmPanel"]')).toBeVisible()
     expect(open(t, 'Homing')).toBe(true)
+  })
+
+  it('an alarm moves nothing under the pointer: the panel lies over, the folds wait', async () => {
+    const t = await start()
+    const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!
+    const alerts = t.nav().querySelector<HTMLElement>('[data-run-alerts]')!
+    const room = alerts.parentElement!
+    const alarm = () =>
+      to(t, 'Alarm', undefined, { alarm: { code: 1, text: 'Hard limit' }, homed: false })
+    const height = (px: number) =>
+      Object.defineProperty(alerts, 'offsetHeight', { configurable: true, value: px })
+    const shown = () => alerts.querySelector('[class*="alarmPanel"]')
+
+    // pressing Feed − in the run as the alarm comes
+    active(t)
+    height(120)
+    fireEvent.pointerEnter(panel)
+    alarm()
+    expect(shown()).toBeVisible()
+    expect([open(t, 'Homing'), open(t, 'Jog'), open(t, 'Overrides')]).toEqual([false, false, true])
+    expect(room.style.height).not.toBe('120px')
+    // the waiting layout is no gate
+    expect(toggle(t, 'Homing')).toBeEnabled()
+    pass(5000)
+    expect(open(t, 'Homing')).toBe(false)
+    // the pointer leaves: the room and the folds follow
+    fireEvent.pointerLeave(panel)
+    expect(open(t, 'Homing')).toBe(true)
+    expect(open(t, 'Overrides')).toBe(false)
+    expect(room.style.height).toBe('120px')
+
+    // idle, Jog open: it stays where it is, also when the connection is lost
+    to(t, 'Idle', undefined, { homed: true, alarm: undefined })
+    fireEvent.pointerEnter(panel)
+    t.machine.push({
+      connection: { state: 'closed', target: 'serial', timeScale: 1, lost: { target: 'serial' } },
+    } as unknown as Partial<RunStatus>)
+    expect(alerts.querySelector('[data-lost]')).toBeVisible()
+    const connection = panel.querySelector('[data-run-connection]')
+    expect(connection).not.toBeVisible()
+    expect(nav(t).getByRole('region', { name: 'Overrides' })).toBeVisible()
+    fireEvent.pointerLeave(panel)
+    expect(connection).toBeVisible()
+    expect(nav(t).queryByRole('region', { name: 'Overrides' })).toBeNull()
+
+    // without the pointer there: at once
+    to(t, 'Idle', undefined, { connection: OPEN, homed: true, alarm: undefined })
+    active(t)
+    alarm()
+    expect(open(t, 'Homing')).toBe(true)
+  })
+
+  it('a click meant for what the alarm covered presses nothing in it; Reset takes every click', async () => {
+    const t = await start()
+    const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!
+    fireEvent.pointerEnter(panel)
+    to(t, 'Alarm', undefined, {
+      alarm: { code: 1, text: 'Hard limit', jog: [1, 0, 0] },
+      homed: true,
+    })
+    const backOff = nav(t).getByRole('button', { name: 'Unlock and back off' })
+    fireEvent.click(backOff, { detail: 1 })
+    expect(t.callsOf('run.machine.backOff')).toHaveLength(0)
+    fireEvent.click(nav(t).getByRole('button', { name: 'Reset (immediate)' }), { detail: 1 })
+    expect(t.callsOf('run.machine.reset')).toHaveLength(1)
+    const now = performance.now()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now + ALERT_CLICK_MS + 1)
+    fireEvent.click(backOff, { detail: 1 })
+    clock.mockRestore()
+    expect(t.callsOf('run.machine.backOff')).toHaveLength(1)
   })
 })

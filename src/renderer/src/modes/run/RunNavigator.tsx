@@ -89,6 +89,7 @@ import { RunOperations } from './RunOperations'
 import { RunOverrides } from './RunOverrides'
 import { RunReset } from './RunReset'
 import { SetupTools } from './RunTools'
+import { alertKey, useAlertRoom } from './alert-room'
 import { useFold, useRunPanels, useRunView } from './run-view'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -353,15 +354,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     else queueMicrotask(show)
     store.getState().showHoming(false)
   }, [homingFocus, store])
-  // alpha UXR7: homing is the next step once connected (or after a lost position): in view
-  const homingNext = isConnected(status) && !status.homed
   // DF1674 RS4: by the live state, not the layout's: a gate
   const view = useRunView()
   const setupFixed = activeJob(status) !== undefined || view === 'homing' || view === 'probing'
-  useEffect(() => {
-    if (homingNext)
-      panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [homingNext])
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
   const timeScale = useRun((s) => s.timeScale)
@@ -459,6 +454,23 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const connected = isConnected(status)
   const [connectionOpen, setConnectionOpen] = useState<boolean | undefined>(undefined)
   if (!connected && connectionOpen !== undefined) setConnectionOpen(undefined)
+  // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
+  const simulating = connected && isSimulating(status)
+  // an alert moves nothing under the pointer (alert-room.ts)
+  const { layout, scroller, roomRef, alertsRef, onAlertClick } = useAlertRoom(alertKey(status), {
+    panels: useRunPanels(),
+    homingNext: connected && !status.homed,
+    // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its
+    // time scale and Restart: open); the user's own choice lasts until the connection changes
+    connectionShown: !connected || (connectionOpen ?? simulating),
+    overrides: connected,
+  })
+  const { panels, homingNext, connectionShown } = layout
+  // alpha UXR7: homing is the next step once connected (or after a lost position): in view
+  useEffect(() => {
+    if (homingNext)
+      panelRef.current?.querySelector('[data-run-homing]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [homingNext])
   // the serial port is the default choice (DF101): list the ports once, as choosing it does
   const closed = status.connection.state === 'closed'
   useEffect(() => {
@@ -476,7 +488,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const homingViews = useHomingViews(doc)
   // DF1674 RS4: folded, opened and locked by the run's state; else as the user left each section.
   // Not homed, Homing is open (the next step)
-  const panels = useRunPanels()
   const homingFold = useFold(
     'run.homing',
     homingNext && panels.homing === 'own' ? 'open' : panels.homing,
@@ -485,12 +496,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const jogFold = useFold('run.jog', panels.jog, true)
   const overridesFold = useFold('run.overrides', panels.overrides, false)
   const busy = (name: string) => pending.includes(name)
-  // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
-  const simulating = connected && isSimulating(status)
   const s = m.sim
-  // DF1674 RS1: connected to a machine the section folds to its row (a simulation's holds its time
-  // scale and Restart: open); the user's own choice lasts until the connection changes
-  const connectionShown = !connected || (connectionOpen ?? simulating)
   const canOpen =
     (manual ? machineChosen !== undefined : chosen !== undefined) &&
     status.connection.state === 'closed' &&
@@ -559,28 +565,37 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         <RunReset />
       </div>
       {/* DF1674 RS3: what must be seen at once is above the scroller, by the live status: no fold,
-          no scroll position and no layout state hides it */}
-      <div className={styles['alerts']} data-run-alerts="">
-        {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
+          no scroll position and no layout state hides it. Over the content while the pointer is
+          there, so nothing moves under it (alert-room.ts) */}
+      <div className={styles['alertRoom']} ref={roomRef}>
+        <div
+          className={styles['alerts']}
+          data-run-alerts=""
+          ref={alertsRef}
+          onClickCapture={onAlertClick}
+        >
+          {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
           DF344: not GRBL's start-up lock, which the badge and the Homing section say already */}
-        {needsHoming(status) ? null : (
-          <AlarmPanel
-            status={status}
-            backOff={{
-              distance: backOffMm,
-              units,
-              busy: busy('run.machine.backOff'),
-              onBackOff: () => void a.backOff(backOffMm),
-            }}
-          />
-        )}
-        <DoorPanel status={status} />
-        <LostConnectionWarning status={status} />
-        <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
+          {needsHoming(status) ? null : (
+            <AlarmPanel
+              status={status}
+              backOff={{
+                distance: backOffMm,
+                units,
+                busy: busy('run.machine.backOff'),
+                onBackOff: () => void a.backOff(backOffMm),
+              }}
+            />
+          )}
+          <DoorPanel status={status} />
+          <LostConnectionWarning status={status} />
+          <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
+        </div>
       </div>
       <div
         className={styles['panel']}
         data-run-panel=""
+        {...scroller}
         ref={(el) => {
           panelRef.current = el
           pinJog(el)
@@ -879,7 +894,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
         <SetupTools units={units} />
 
-        {connected ? <RunOverrides doc={doc} fold={overridesFold} /> : null}
+        {layout.overrides ? <RunOverrides doc={doc} fold={overridesFold} /> : null}
 
         <ReasonChip reasons={reasons} next={next} />
 

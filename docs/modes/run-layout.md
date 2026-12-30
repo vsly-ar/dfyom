@@ -360,6 +360,15 @@ While gCode streams:
 
 Outside the active run Overrides is folded until the user opens it.
 
+Tests: `RunActive.test.tsx`, in the built app `e2e/run-active.e2e.ts`.
+
+### An alarm moves nothing under the pointer (DF1674)
+
+The alarm, door and lost-connection panels show at once. While the pointer is in the part that scrolls, they lie over its content instead of pushing it down (`useAlertRoom` in [`alert-room.ts`](../../src/renderer/src/modes/run/alert-room.ts)), and the folds, the Connection section and Homing coming into view wait too. All of it follows when the pointer leaves that part; with a held jog button, when it is released. So Home and the jog pad never come to lie under a finger that was pressing something else.
+
+- What waits is only the layout: the controls are on or off by the live status, and a section locked by the run can be opened at once.
+- A click on the alert's own buttons ("Unlock and back off") in the first second after it came up over the pointer is dropped. Reset in the Connection row and in the toolbar takes every click.
+
 ## Run states (DF1674)
 
 Status: implemented (RS2 of [proposal-run-screen.md](../plans/proposal-run-screen.md#9-slices))
