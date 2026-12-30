@@ -209,7 +209,8 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(p0)
   // DF248: the levels: the operation over both passes, the first copy, each with its bar
   const levels = card.locator('[aria-label="Levels"]')
-  await expect(levels).toContainText('Pocket 1 × 2')
+  // its name is in the pass's (DF1674)
+  await expect(levels).toContainText(/^Operation\d+ %/)
   await expect(levels).toContainText(/Copy1\/2 · /)
   await expect(card.getByRole('progressbar', { name: 'Operation level progress' })).toBeVisible()
   await expect(card.getByRole('progressbar', { name: 'Copy level progress' })).toBeVisible()

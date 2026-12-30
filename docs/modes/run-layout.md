@@ -392,7 +392,7 @@ The navigator begins with the **Connection** row. It lies above the part that sc
 
 - **Not connected:** the port picker, Connect and Simulate show under it.
 - **Connected to a machine:** they fold away. A click on "Connection" opens them, to disconnect. The next connection folds them again; a lost one opens them.
-- **The chip** (`connectionChip`) says what is true now: the green "OK" only while the machine is connected and takes commands, else "Alarm 1", "Door open", "Needs homing" (GRBL's lock), "Connecting…" or "Lost". It follows the live status, never the layout's delays.
+- **The chip** (`connectionChip`) says what is true now: the green "OK" only while the machine is connected and takes commands, else "Alarm", "Door", "Locked" (GRBL's lock at switch-on), "Connecting…" or "Lost". The words are short so the row doesn't wrap and Reset stays where it is; the toolbar's badge and the panel under the row say it in full. It follows the live status, never the layout's delays.
 - **A simulation** stays open: its time scale, Restart and Stop simulation. In a run it [folds](#the-active-run-df1674).
 - **Never folded:** a settings check that differs, a library machine that differs and the laser's notices.
 - **Reset (immediate)** ([`RunReset`](../../src/renderer/src/modes/run/RunReset.tsx)) is in the row, "Reset" on the button, above every window like Stop. While the navigator is closed it is in the main toolbar beside Stop.

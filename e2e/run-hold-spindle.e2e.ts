@@ -226,7 +226,11 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
     )
     .toBe(true)
   await expect(spindleOff).toHaveCount(0)
-  await expect(dock.getByRole('status', { name: /^Spindle: \d+ rpm/ })).toBeVisible()
+  // the Spindle tab is away while gCode streams (DF1674): Position says it
+  await expect(dock.getByRole('tab', { name: 'Spindle' })).toHaveCount(0)
+  await expect(
+    page.getByRole('complementary', { name: 'Inspector' }).getByText(/^[1-9]\d* rpm$/),
+  ).toBeVisible()
 
   // Escape holds with a dialog open (it closes it too), and Stop stops at the first click
   await openSettings()

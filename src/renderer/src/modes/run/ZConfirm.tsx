@@ -73,7 +73,7 @@ export function ZConfirm({
           </Button>
         </Tooltip>
         {reason === undefined ? null : (
-          <span id={reasonId} className={styles['srOnly']}>
+          <span id={reasonId} hidden>
             {reason}
           </span>
         )}

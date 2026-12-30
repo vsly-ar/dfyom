@@ -593,7 +593,11 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
   return (
     <>
-      <div className={styles['connectionBar']} data-run-connection-bar="">
+      <div
+        className={styles['connectionBar']}
+        data-run-connection-bar=""
+        data-folded={connectionShown ? undefined : ''}
+      >
         <h3 id={ids.connection} className={styles['sectionTitle']}>
           {connected ? (
             <button
@@ -609,7 +613,11 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             m.connection
           )}
         </h3>
-        {chip === undefined ? null : <StatusChip tone={chip.tone}>{chip.label}</StatusChip>}
+        {chip === undefined ? null : (
+          <StatusChip tone={chip.tone} className={styles['connectionChip']}>
+            {chip.label}
+          </StatusChip>
+        )}
         {connectionShown ? (
           <Info
             id={ids.connectionInfo}

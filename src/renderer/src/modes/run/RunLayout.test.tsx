@@ -180,14 +180,15 @@ describe('Run: the Connection chip says what is true (DF1674)', () => {
   it.each([
     ['usable', { state: 'Idle' }, 'OK'],
     ['running', { state: 'Run' }, 'OK'],
-    ['an alarm', { state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } }, 'Alarm 1'],
+    ['an alarm', { state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } }, 'Alarm'],
     [
       'an alarm while GRBL keeps its last state',
       { state: 'Idle', alarm: { code: 1, text: 'x' } },
-      'Alarm 1',
+      'Alarm',
     ],
-    ['an open door', { state: 'Door:1' }, 'Door open'],
-    ['a closed door, still held', { state: 'Door:0' }, 'Held (door closed)'],
+    ['GRBL’s lock at switch-on', { state: 'Alarm', homed: false }, 'Locked'],
+    ['an open door', { state: 'Door:1' }, 'Door'],
+    ['a closed door, still held', { state: 'Door:0' }, 'Door'],
     [
       'a lost connection',
       { connection: { state: 'closed', timeScale: 1, lost: { target: 'serial' } } },

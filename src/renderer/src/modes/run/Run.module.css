@@ -25,6 +25,12 @@
   padding: var(--space-3);
 }
 
+/* a row is as high as what is in it: a notice's fixed min-height let its row shrink to that once the
+   sections overflowed, its text and buttons over the sections below (DF1674, before it DF1205) */
+.panel[data-run-panel] {
+  grid-auto-rows: max-content;
+}
+
 /* DF895 (since DF383's 44 px machine rows the navigator outgrew an ~870 px window and the jog
    pad began below the fold): the Jog section sticks to the panel's bottom edge while the sections
    above it scroll under it, on the panel's background with a hairline above; scrolled to the end
@@ -91,6 +97,22 @@
 
 .panel[data-run-panel] > section[data-collapsible]::before {
   content: none;
+}
+
+/* folded, as in a run: one row whatever the chip says, so Reset is in the same place in an alarm; a
+   font too wide for it cuts the chip */
+.connectionBar[data-folded] {
+  flex-wrap: nowrap;
+  column-gap: var(--space-1);
+}
+
+.connectionBar[data-folded] > .connectionChip {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.connectionBar[data-folded] .resetButton {
+  flex: none;
 }
 
 .connectionBar > .sectionTitle {

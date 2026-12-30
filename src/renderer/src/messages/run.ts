@@ -583,8 +583,12 @@ export const runMessages = {
     connectionChip: {
       ok: 'OK',
       lost: 'Lost',
-      /** The alarm's name is in the panel under it. */
-      alarm: (code: number | undefined) => (code === undefined ? 'Alarm' : `Alarm ${code}`),
+      // short: the row must not wrap, or Reset moves. What it is in full is in the toolbar's badge
+      // and the panel under the row
+      alarm: 'Alarm',
+      door: 'Door',
+      /** GRBL's lock at switch-on. */
+      locked: 'Locked',
     },
     timeScale: 'Time scale',
     /** One label for both targets: the "Connect to" select above names the target. */

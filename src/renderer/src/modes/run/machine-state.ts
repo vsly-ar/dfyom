@@ -121,10 +121,10 @@ export function connectionChip(
   if (s.connection.state === 'connecting') return { tone: 'neutral', label: m.state.connecting }
   if (s.connection.state !== 'open') return undefined
   // GRBL's lock at switch-on: homing is the next step, nothing went wrong
-  if (needsHoming(s)) return { tone: 'warning', label: m.state.needsHoming }
+  if (needsHoming(s)) return { tone: 'warning', label: c.locked }
   if (s.state.startsWith('Alarm') || s.alarm !== undefined)
-    return { tone: 'danger', label: c.alarm(s.alarm?.code) }
-  if (s.state.startsWith('Door')) return { tone: 'warning', label: machineView(s).label }
+    return { tone: 'danger', label: c.alarm }
+  if (s.state.startsWith('Door')) return { tone: 'warning', label: c.door }
   return { tone: 'success', label: c.ok }
 }
 

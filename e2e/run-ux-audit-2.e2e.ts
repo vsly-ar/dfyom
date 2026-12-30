@@ -497,13 +497,18 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   await bridgeCall(page, 'run.override.set', { feed: 10 })
   await wait.getByRole('button', { name: GO_ON }).click()
   await expect(wait).toBeHidden()
-  // DF345: the commanded 12000 rpm pressed while it runs
+  // DF345: the commanded 12000 rpm pressed in the run, in a feed hold: the Spindle tab is away
+  // while gCode streams (DF1674)
   await expect
     .poll(async () => {
       const s = await status()
       return s.state === 'Run' && s.spindle > 0 && (s.simulation?.removedVolume ?? 0) > 200
     })
     .toBe(true)
+  await machine.getByRole('button', { name: 'Feed hold' }).click()
+  await expect(machine.getByRole('button', { name: 'Resume' })).toBeEnabled({ timeout: 15_000 })
+  // the other tabs come back after a moment of holding
+  await expect.poll(() => dock.getByRole('tab').count()).toBeGreaterThan(2)
   // mid-run the strip keeps the gCode line count whole (DF717), so with the 24 rem inspector
   // (DF893 PRQ4) the Spindle tab may sit in "More tabs" (CI 50267978460)
   await selectDockTab(page, /^Spindle/)
@@ -511,6 +516,9 @@ test('run: findings on screen, the stock kept across a lost connection, one card
     'aria-pressed',
     'true',
   )
+
+  await machine.getByRole('button', { name: 'Resume' }).click()
+  await expect.poll(async () => (await status()).state).toBe('Run')
 
   // DF342: the cable pulled mid-run; after the reconnect the stock keeps its cuts
   const lostAt = (await status()).simulation!.removedVolume
