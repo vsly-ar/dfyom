@@ -1,3 +1,5 @@
+// @module-tag heavy
+// (tagged for its mocks: T1 runs without module isolation)
 // DF1670, DF1671: the two faults of 2026-12-29 put back at their source. The bevel in the design and
 // the toolpath came from the same wrong pick or the same wrong height, so comparing them found
 // nothing: each chamfer is also checked against its own outline.

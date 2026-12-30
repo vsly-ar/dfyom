@@ -232,43 +232,47 @@ describe('fingers and half laps: findings (4d)', () => {
 })
 
 describe('Detach (4d)', () => {
-  it('turns a piece into a plain part; the source no longer makes it; undo brings it back', async () => {
-    const s = await panel()
-    await split(s, { lines: [PANEL_LINE], joint: 'finger' })
-    const [first, second] = pieces(s)
-    await s.run('plan.create', { partId: second!.id })
-    await s.run('design.part.update', { partId: second!.id, detach: true })
-    const part = s.d.doc.parts[second!.id]!
-    expect(part.derivedFrom).toBeUndefined()
-    expect(part.offset).toBeUndefined()
-    expect(part.name).toBe(second!.name)
-    expect(part.operations.map((o) => o.id)).toEqual(second!.operations.map((o) => o.id))
-    expect(s.part().split!.detached).toEqual([2])
-    expect(pieces(s).map((p) => p.id)).toEqual([first!.id])
-    // its plan stays; it is editable like any part
-    expect(Object.values(s.d.doc.plans).some((p) => p.design.partId === second!.id)).toBe(true)
-    await s.run('design.part.update', { partId: second!.id, name: 'Right half' })
-    // a source edit regenerates the remaining piece only
-    await s.run('design.drilling.add', {
-      partId: s.partId,
-      center: ['100', '100'],
-      diameter: '8',
-      bottom: 'through',
-    })
-    expect(pieces(s).map((p) => p.id)).toEqual([first!.id])
-    expect(s.d.doc.parts[second!.id]!.derivedFrom).toBeUndefined()
-    // the margin keeps it detached; new lines drop it and the cell makes a piece again
-    await split(s, { lines: [PANEL_LINE], joint: 'finger', margin: '6' })
-    expect(s.part().split!.detached).toEqual([2])
-    await split(s, { lines: [{ axis: 'x', at: '300' }], joint: 'finger' })
-    expect(s.part().split!.detached).toBeUndefined()
-    expect(pieces(s)).toHaveLength(2)
-    expect(s.d.doc.parts[second!.id]!.name).toBe('Right half')
-    // undo back to before the detach: the piece again
-    for (let i = 0; i < 5; i++) await s.undo()
-    expect(s.d.doc.parts[second!.id]!.derivedFrom?.index).toBe(2)
-    expect(s.part().split!.detached).toBeUndefined()
-  })
+  it(
+    'turns a piece into a plain part; the source no longer makes it; undo brings it back',
+    { tags: ['heavy'] },
+    async () => {
+      const s = await panel()
+      await split(s, { lines: [PANEL_LINE], joint: 'finger' })
+      const [first, second] = pieces(s)
+      await s.run('plan.create', { partId: second!.id })
+      await s.run('design.part.update', { partId: second!.id, detach: true })
+      const part = s.d.doc.parts[second!.id]!
+      expect(part.derivedFrom).toBeUndefined()
+      expect(part.offset).toBeUndefined()
+      expect(part.name).toBe(second!.name)
+      expect(part.operations.map((o) => o.id)).toEqual(second!.operations.map((o) => o.id))
+      expect(s.part().split!.detached).toEqual([2])
+      expect(pieces(s).map((p) => p.id)).toEqual([first!.id])
+      // its plan stays; it is editable like any part
+      expect(Object.values(s.d.doc.plans).some((p) => p.design.partId === second!.id)).toBe(true)
+      await s.run('design.part.update', { partId: second!.id, name: 'Right half' })
+      // a source edit regenerates the remaining piece only
+      await s.run('design.drilling.add', {
+        partId: s.partId,
+        center: ['100', '100'],
+        diameter: '8',
+        bottom: 'through',
+      })
+      expect(pieces(s).map((p) => p.id)).toEqual([first!.id])
+      expect(s.d.doc.parts[second!.id]!.derivedFrom).toBeUndefined()
+      // the margin keeps it detached; new lines drop it and the cell makes a piece again
+      await split(s, { lines: [PANEL_LINE], joint: 'finger', margin: '6' })
+      expect(s.part().split!.detached).toEqual([2])
+      await split(s, { lines: [{ axis: 'x', at: '300' }], joint: 'finger' })
+      expect(s.part().split!.detached).toBeUndefined()
+      expect(pieces(s)).toHaveLength(2)
+      expect(s.d.doc.parts[second!.id]!.name).toBe('Right half')
+      // undo back to before the detach: the piece again
+      for (let i = 0; i < 5; i++) await s.undo()
+      expect(s.d.doc.parts[second!.id]!.derivedFrom?.index).toBe(2)
+      expect(s.part().split!.detached).toBeUndefined()
+    },
+  )
 
   it('a plain part refuses Detach (pieceOnly)', async () => {
     const s = await panel()
