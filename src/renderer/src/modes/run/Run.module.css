@@ -1268,7 +1268,21 @@ button.setZero:disabled {
   color: var(--text);
 }
 
-/* DF1675: Confirm Z0 under it */
+/* DF1675: Confirm Z0 under it, a small button in a row as high as its 44 px hit area (DF383) */
+.zConfirm {
+  min-height: var(--target-run);
+}
+
+.zConfirm [data-run-target] button {
+  position: relative;
+}
+
+.zConfirm [data-run-target] button::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target-run)) / 2)) 0;
+}
+
 .zConfirm [data-z-confirmed] svg {
   color: var(--success);
 }
@@ -3463,6 +3477,15 @@ p.endNote {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  min-height: var(--target-run);
+}
+
+/* the Machine/Work switch: 44 px tall hit areas (decision 9) in its own row's height, so they
+   reach no slot below */
+.quickSlotsHead [role='radio']::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target-run)) / 2)) 0;
 }
 
 .quickSlotsTitle {

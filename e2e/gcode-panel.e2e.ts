@@ -221,6 +221,9 @@ function stripBoxes(dock: Locator): Promise<{
   })
 }
 
+/** The first width of each window size class in the walk below (extra wide, wide, narrow). */
+const SIZE_CLASS_STARTS = [1920, 1600, 1240]
+
 test('run: the gCode panel follows the executing line and stops following on a scroll (DF84) @run', async ({
   dfyom,
 }) => {
@@ -387,10 +390,20 @@ test('run: the gCode panel follows the executing line and stops following on a s
     )
     .toBeGreaterThan(hiddenAt + 2)
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-  // DF717: the line count is whole at every width, and no tab lies over it
+  // DF717: the line count is whole at every width, and no tab lies over it. Each window size class
+  // keeps its own dock (run-layout.md#36-persistence): in one not collapsed yet the active run shows
+  // the gCode tab alone in its pane, with the line in its header (DF1674), or the strip's summary
   const size = page.viewportSize() ?? { width: 1280, height: 800 }
   for (const width of [1920, 1600, 1440, 1360, 1320, 1280, 1240, 1080, 1024, 900, 800]) {
     await page.setViewportSize({ width, height: 800 })
+    if (SIZE_CLASS_STARTS.includes(width)) {
+      await expect(dock.getByText(/^Line [\d,]+ \/ [\d,]+/).filter({ visible: true })).toHaveCount(
+        1,
+      )
+      if ((await disclosure.getAttribute('aria-expanded')) === 'true')
+        await page.keyboard.press('ControlOrMeta+Shift+J')
+    }
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     await expect
       .poll(async () => {
         const b = await stripBoxes(dock)
