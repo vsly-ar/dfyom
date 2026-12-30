@@ -421,9 +421,9 @@ export interface LastCutEdges {
 /** What `run.job.start` tells the machine port about a plan run (M5, M7). */
 export interface JobAbout {
   readonly plan: RunPlan
-  /** DF1692: the X/Y zero moved since the run it goes on with: its waits name no coordinates. */
-  readonly zeroMoved?: true
-  /** DF1692: the work zero its piece was cut at; until this run cuts, its own is compared. */
+  /** DF1692: its waits may name the plan's spots (`namesSpots`); absent: none does. */
+  readonly spots?: true
+  /** DF1692: the work zero its piece was cut at: cut at another, the record says that it moved. */
   readonly cutZero?: Vec3
   /** The first line (1-based) of each plan operation in the program streamed. */
   readonly operations: readonly { readonly planOperationId: string; readonly fromLine: number }[]
@@ -482,7 +482,6 @@ export interface AirPassAbout {
 export interface FileJobAbout {
   readonly file: RunFile
   /** As a plan's (`JobAbout`). */
-  readonly zeroMoved?: true
   readonly cutZero?: Vec3
   /** DF129 RC5: what the run's lines refer to (the original program of a start at a line). */
   readonly origin?: RunOrigin

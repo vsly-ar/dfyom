@@ -10,7 +10,7 @@
 import type { Machine } from '../library/machine'
 import type { PlanWarning } from '../plan/checks'
 import type { PlacementDTO } from '../plan/plan.dto'
-import type { RunPlace } from '../plan/touch-off'
+import type { TouchOffPlace } from '../plan/touch-off'
 import { headroomTools, lowestZ, moveFeedFindings } from '../plan/program-checks'
 import { toolpathReachFindings } from '../plan/placement'
 import {
@@ -86,7 +86,7 @@ export interface ExportOperation {
   /** DF1562: its tool run takes Z0 on the tilted setup's plane, `below` the highest point left. */
   readonly onPlane?: { readonly below?: number }
   /** DF978: where its tool is touched off on the up face, for Run (not in the text). */
-  readonly place?: RunPlace
+  readonly place?: TouchOffPlace
   /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
   readonly facing?: FacingRows
   /**
@@ -774,7 +774,7 @@ export interface ProgramToolChange {
   /** DF712: the tool's identity (`spindleToolKey`); absent: none known (a file, a lead-in's). */
   readonly key?: string
   /** DF978: where to touch off on the stock top; absent: another surface, or not known. */
-  readonly place?: RunPlace
+  readonly place?: TouchOffPlace
   /** DF1552: its Z0 surface's level (mm, setup frame, < 0); absent: the stock top, or not known. */
   readonly level?: number
 }

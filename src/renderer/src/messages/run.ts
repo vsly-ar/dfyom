@@ -197,21 +197,17 @@ const andList = (items: readonly string[]): string =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
 /** DF718: " on Facing 1 floor, 0.50 below the stock top, at X20 Y15", "" when nothing is said. */
-const zeroPlace = (surface: string | undefined, spot: string | undefined): string => {
-  if (surface !== undefined) return ` on ${surface}${spot === undefined ? '' : `, at ${spot}`}`
-  return spot === undefined ? '' : ` on the stock top at ${spot}`
-}
+const zeroPlace = (surface: string | undefined): string =>
+  surface === undefined ? '' : ` on ${surface}`
 
 /**
  * Hardening DF978: the stock top as a touch-off place: `uncut` nothing has cut the spot; `faced`
- * the faced surface beside it and how much lower it is ("0.40 mm"); DF1692: `check` nothing proves
- * the spot uncut on the clamped piece.
+ * the faced surface beside it and how much lower it is ("0.40 mm").
  */
 export interface TopPlace {
   readonly uncut: boolean
-  readonly check?: true
-  /** DF1692: no spot is known to be uncut; what cut the piece (empty: not known). */
-  readonly cutSince?: readonly string[]
+  /** DF1692: no spot is named: the operator finds one that is still uncut. */
+  readonly find?: true
   readonly faced?: { readonly label: string; readonly lower?: string }
   /** DF1132: an uneven stock's raw top: how far it may be off ("0.5 mm"), or more (`over`). */
   readonly raw?: { readonly off: string; readonly over: boolean }
@@ -232,39 +228,33 @@ const notFaced = ({ faced }: TopPlace): string =>
 export const unevenText = ({ off, over }: NonNullable<TopPlace['raw']>): string =>
   `uneven ${over ? 'over' : 'up to'} ${off}`
 
-/** What to know of the stock top besides its spot (DF978, DF1132). */
+const FIND = 'find a spot that is still uncut'
+
+/** What to know of the stock top besides its spot (DF978, DF1132, DF1692). */
 const topNotes = (top: TopPlace): string[] => [
-  ...(top.cutSince === undefined
-    ? []
-    : [
-        `find a spot that is still uncut${top.cutSince.length === 0 ? '' : `, cut since: ${top.cutSince.join(', ')}`}`,
-      ]),
-  ...(top.blocked === true ? ['no spot clear of the workholding'] : []),
+  ...(top.blocked === true
+    ? ['no spot clear of the workholding', ...(top.find === true ? ['must still be uncut'] : [])]
+    : top.find === true
+      ? [FIND]
+      : []),
   ...(top.faced === undefined ? [] : [notFaced(top)]),
   ...(top.raw === undefined ? [] : [unevenText(top.raw)]),
-  ...(top.check === undefined ? [] : ['must still be uncut']),
 ]
 
 /** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
 export const topPlaceText = (top: TopPlace, spot: string | undefined): string => {
-  const { cutSince, ...rest } = top
-  const notes = [
-    ...(cutSince === undefined || cutSince.length === 0
-      ? []
-      : [`cut since: ${cutSince.join(', ')}`]),
-    ...topNotes(rest),
-  ]
-  const find = cutSince === undefined ? '' : ': find a spot that is still uncut'
-  return `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${find}${notes.length === 0 ? '' : ` (${notes.join('; ')})`}`
+  const find = top.find === true && top.blocked !== true
+  const notes = topNotes(top).filter((n) => n !== FIND)
+  return `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${find ? `: ${FIND}` : ''}${notes.length === 0 ? '' : ` (${notes.join('; ')})`}`
 }
 
 /** DF978, DF1132: the (i) of a touch-off on the stock top; empty when there is nothing to say. */
 const topInfo = (top: TopPlace, spot: string | undefined): string =>
   [
     facedInfo(top, spot),
-    top.check === undefined && top.cutSince === undefined
+    top.find === undefined
       ? ''
-      : 'Nobody said that this is a new piece, so look first: if an earlier run cut there, Z0 comes out too low.',
+      : 'Look first: if anything cut there before, Z0 comes out too low. A spot is named only in a run started as a new piece, from its beginning.',
     top.raw === undefined
       ? ''
       : `Z0 is the raw top at this one spot. Elsewhere the stock may be ${top.raw.over ? 'more than' : 'up to'} ${top.raw.off} higher or lower, and the first cut that much deeper or shallower.`,
@@ -1888,12 +1878,12 @@ export const runMessages = {
     leadInCode: 'Show the lead-in gCode',
     /** Q167: every lead-in waits at the tool. */
     toolWaitTitle: (n: number, name: string) => `The run first waits at tool ${n}: ${name}`,
-    toolWaitText: (surface: string | undefined, spot: string | undefined) =>
-      `Nothing cuts before you continue: check or change the bit, set Z zero${zeroPlace(surface, spot)} (Probe Z or Set Z zero here), then Continue.`,
+    toolWaitText: (surface: string | undefined) =>
+      `Nothing cuts before you continue: check or change the bit, set Z zero${zeroPlace(surface)} (Probe Z or Set Z zero here), then Continue.`,
     steps: {
       retract: 'Spindle and coolant off, then straight up to the tool-change height.',
-      toolWait: (n: number, surface: string | undefined, spot: string | undefined) => {
-        const on = zeroPlace(surface, spot)
+      toolWait: (n: number, surface: string | undefined) => {
+        const on = zeroPlace(surface)
         return `Waits at tool ${n} (the tool-change dialog)${on === '' ? '' : `: set Z zero${on}`}.`
       },
       coolant: (flood: boolean) => (flood ? 'Coolant on (flood).' : 'Coolant on (mist).'),
@@ -3450,16 +3440,14 @@ export const runMessages = {
             : `X0 Y0 ${zeroSpot(z)} · Z0 on the ${z.up} face`,
     /** DF978: where the setup's first tool touches off Z. */
     touchOff: 'Touch off Z',
-    touchOffValue: (top: TopPlace, spot: string | undefined) =>
-      [
-        topName(top).replace(/^the (.)/, (_, c: string) => c.toUpperCase()),
-        ...(spot === undefined ? [] : [spot]),
-        ...topNotes(top),
-      ].join(' · '),
+    touchOffValue: (top: TopPlace) =>
+      [topName(top).replace(/^the (.)/, (_, c: string) => c.toUpperCase()), ...topNotes(top)].join(
+        ' · ',
+      ),
     touchOffInfo: topInfo,
     /** DF978: the first tool zeroes on another surface: the run waits for it (DF69). */
-    touchOffLater: (surface: string, spot: string | undefined) =>
-      `${surface} · ${spot ?? 'no spot clear of the workholding'} · at tool change 1`,
+    touchOffLater: (surface: string, blocked: boolean) =>
+      `${surface}${blocked ? ' · no spot clear of the workholding' : ''} · at tool change 1`,
     stockOnMachine: 'Stock on the machine',
     /** SM-10e: a tilted setup's fixture, tilt and height. */
     fixture: 'Fixture',

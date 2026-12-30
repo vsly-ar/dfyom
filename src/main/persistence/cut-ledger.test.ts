@@ -30,17 +30,15 @@ const ledger: CutLedger = withRecord(
   record('b', 'j2'),
 )
 
-it('comes back as saved, the latest of several; a record names what cut after it', async () => {
+it('comes back as saved, the latest of several, and what cut last', async () => {
   const store = await open()
   expect(store.found).toBeUndefined()
   store.save(NO_CUTS)
   store.save(ledger)
   await store.flush()
   expect((await open()).found).toEqual(ledger)
-  expect(ledger.records.map((r) => [r.plan?.planId, r.since])).toEqual([
-    ['b', undefined],
-    ['a', ['Plan B']],
-  ])
+  expect(ledger.records.map((r) => r.plan?.planId)).toEqual(['b', 'a'])
+  expect(ledger.last).toEqual({ jobId: 'j2', name: 'Plan B' })
 })
 
 it.each(['', '{', '{"format":2,"records":[]}'])(
@@ -97,11 +95,11 @@ it('a folder that cannot be written: said once, and nothing is known', async () 
 it('a run only the journal knows (an older version of the app) cut after all others', () => {
   const run = { jobId: 'j3', name: 'Plan A' }
   const found = withJournal(ledger, run, record('a', 'j3', 'edited'))
-  expect(recordOfPlan(found, 'b')?.since).toEqual(['Plan A'])
-  expect(recordOfPlan(found, 'a')).toMatchObject({ jobId: 'j3', since: ['Plan B', 'Facing 1'] })
-  // the ledger's own last run: nothing cut after it
+  expect(found.last?.jobId).toBe('j3')
+  expect(recordOfPlan(found, 'a')?.jobId).toBe('j3')
+  // the ledger's own last run
   const same = withJournal(ledger, { jobId: 'j2', name: 'Plan B' }, record('b', 'j2'))
   expect(same.records).toEqual(ledger.records)
   // a file's
-  expect(recordOfPlan(withJournal(ledger, run, undefined), 'b')?.since).toEqual(['Plan A'])
+  expect(withJournal(ledger, run, undefined)).toEqual({ ...ledger, last: run })
 })

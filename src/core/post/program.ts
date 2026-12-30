@@ -14,7 +14,7 @@ import {
   type ToolpathToolType,
   type Vec3,
 } from '../toolpath/model'
-import type { RunPlace } from '../plan/touch-off'
+import type { TouchOffPlace } from '../plan/touch-off'
 import type { Overreach } from '../toolpath/overreach'
 import { expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
 
@@ -107,7 +107,7 @@ export type Block = (
        * DF978: where to touch off on the up face, for Run; the post does not write it
        * (docs/modes/z-reference.md#the-place-on-the-stock-top-df978).
        */
-      readonly place?: RunPlace
+      readonly place?: TouchOffPlace
       readonly op?: number
     }
   | { readonly kind: 'spindle'; readonly rpm: number | 'off'; readonly op?: number }

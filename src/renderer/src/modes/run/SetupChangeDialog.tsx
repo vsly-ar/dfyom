@@ -61,7 +61,6 @@ import {
   hhmm,
   runGates,
   shortReason,
-  spotText,
   topPlace,
 } from './machine-state'
 import { useRunPlan } from './run-plan'
@@ -279,8 +278,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     touchOff?.place === undefined || info.legZero === true
       ? undefined
       : topPlace(touchOff.place, units)
-  const topAt = touchOff?.place?.at
-  const spot = topAt === undefined ? undefined : spotText(topAt, units)
   // DF78 (N7), DF291: the zero to set as the export's header says it (its numbers as written)
   const tilt = header?.tilt
   const words =
@@ -433,7 +430,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 busy={pending.includes('run.machine.probeZ')}
                 hint={false}
                 inline
-                {...(top === undefined ? {} : { surface: topPlaceText(top, spot) })}
+                {...(top === undefined ? {} : { surface: topPlaceText(top, undefined) })}
                 onProbe={(t) => void a.probeZ(t)}
               />
             </div>
@@ -491,17 +488,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <dt>{m.zeroToSet}</dt>
           <dd data-zero-to-set="">{m.zeroFact(zero)}</dd>
           {top !== undefined ? (
-            <TouchOffFact top={top} spot={spot} />
+            <TouchOffFact top={top} />
           ) : touchOff?.zRef != null && !touchOff.zRef.top ? (
             <>
               <dt>{m.touchOff}</dt>
               <dd data-touch-off="">
-                {m.touchOffLater(
-                  touchOff.zRef.label,
-                  touchOff.zRef.blocked === true || touchOff.noSpot === true
-                    ? undefined
-                    : spotText(touchOff.zRef.at, units),
-                )}
+                {m.touchOffLater(touchOff.zRef.label, touchOff.zRef.blocked === true)}
               </dd>
             </>
           ) : null}

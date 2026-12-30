@@ -1,7 +1,7 @@
 // @module-tag heavy
 // The X/Y zero moved once a run has cut (hardening DF1692), also when it was moved back: from then on
-// neither that run nor a later one on the same piece names coordinates or calls a spot uncut, in
-// any field. Loopback serial connection.
+// that run names no coordinates and calls no spot uncut, in any field, and a later start on the piece
+// warns. Which waits name a spot at all: commands.spots.test.ts. Loopback serial connection.
 // Doc: docs/modes/run-operations.md#what-else-ran-df1692
 import { afterEach, describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -11,57 +11,23 @@ import {
   check,
   connect,
   finish,
+  goOn,
   home,
   kept,
+  next,
+  noSpot,
   part,
-  waits,
-  zRight,
+  restart,
+  shift,
   type Run,
   type T,
 } from './commands.run.fixture'
-import { CutLedgerSchema, NO_CUTS } from './cut-ledger'
-import { RunJournalSchema, type RunJournal } from './journal'
-import { launchRecord } from './launch'
 
 afterEach(closeClients)
 
 const wait = (t: T) => t.status().job!.toolChange!
-/** The next wait for a tool of the run; false: it is over. */
-async function next(t: T, r: Run): Promise<boolean> {
-  for (;;) {
-    expect(await waitFor(() => r.over() || waits(t))).toBe(true)
-    if (r.over()) return false
-    if (t.status().job?.phase === 'toolChange') return true
-    await goOn(t, r)
-  }
-}
-async function goOn(t: T, r: Run) {
-  expectOk(await t.run('run.job.continue', zRight(t), ui))
-  await waitFor(() => r.over() || !waits(t))
-}
-/** The zero `by` mm further along Y, as the operator sets it at a wait. */
-async function shift(t: T, by: number) {
-  const { mpos, workZero } = t.status()
-  const values = [0, mpos[1] - workZero[1] - by, 0]
-  expectOk(await t.run('run.workZero.set', { axes: ['y'], values }, ui))
-  expect(await waitFor(() => Math.abs(t.status().workZero[1] - workZero[1] - by) < 0.01)).toBe(true)
-}
-/** No coordinates and no "uncut", in any field of the wait and in no text made of it. */
-const silent = (t: T) => {
-  const tc = wait(t)
-  expect(tc.at).toBeUndefined()
-  expect(tc.spot).toBeUndefined()
-  expect(tc.place?.at).toBeUndefined()
-  expect(tc.place?.uncut).toBeUndefined()
-  expect(tc.place?.ifUncut).toBeUndefined()
-  expect(JSON.stringify(tc)).not.toMatch(/X-?\d|Y-?\d/)
-}
-
-/** Says to find a spot when it is on the stock top. */
-const toFind = (t: T) => {
-  silent(t)
-  if (wait(t).surface === undefined) expect(wait(t).place?.cutSince).toBeDefined()
-}
+/** No coordinates and no "uncut", in any field of the wait. */
+const silent = (t: T) => noSpot(wait(t))
 const ran = async (r: Run) => expectOk((await r.result) as never)
 const recordOf = (t: T) => t.client.cutLedger().records.find((x) => x.plan?.planId === t.planId)
 
@@ -111,7 +77,6 @@ describe('the X/Y zero before the first cut of a run (DF1692)', () => {
     expect(recordOf(t)?.zeroMoved).toBeUndefined()
     expectOk(await check(t, {}))
     expect(await movedBefore(t)).toBeUndefined()
-    expect(await spots(t, await begin(t, same))).toEqual(said)
   }, 120_000)
 
   it('the same piece, set at the first wait elsewhere than it was cut: moved', async () => {
@@ -120,9 +85,7 @@ describe('the X/Y zero before the first cut of a run (DF1692)', () => {
     await ran(r)
     const again = await begin(t, same)
     expect(await next(t, again)).toBe(true)
-    expect(wait(t).at).toBeDefined()
     await shift(t, 5)
-    toFind(t)
     expect((await spots(t, again)).every((x) => x === undefined)).toBe(true)
     expect(recordOf(t)?.zeroMoved).toBe(true)
     expect((await movedBefore(t))?.inRun).toBe(true)
@@ -136,7 +99,7 @@ describe('the X/Y zero before the first cut of a run (DF1692)', () => {
     expect(await next(t, again)).toBe(true)
     await shift(t, 5)
     await shift(t, -5)
-    expect((await spots(t, again)).every((x) => x !== undefined)).toBe(true)
+    await spots(t, again)
     expect(recordOf(t)?.zeroMoved).toBeUndefined()
     expect(await movedBefore(t)).toBeUndefined()
   }, 120_000)
@@ -146,7 +109,7 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
   it('moved at a wait and back at the next: the rest of the run names no spot', async () => {
     const { t, r } = await movedAndBack()
     do {
-      toFind(t)
+      silent(t)
       await goOn(t, r)
     } while (await next(t, r))
     await ran(r)
@@ -158,7 +121,7 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
     expect(await next(t, r)).toBe(true)
     expect(wait(t).at).toBeDefined()
     await shift(t, -25)
-    toFind(t)
+    silent(t)
     expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
     await r.result
   }, 120_000)
@@ -174,7 +137,7 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
       expect(k.journal.at(-1)!.operations).not.toHaveProperty('zeroMoved')
       if (how !== 'in this session') {
         const crash = how === 'over a crash'
-        relaunch(t, crash ? ledger : t.client.cutLedger(), crash ? crashed : k.journal.at(-1)!)
+        restart(t, crash ? crashed : k.journal.at(-1)!, crash ? ledger : undefined)
       }
       expect(recordOf(t)?.zeroMoved).toBe(true)
       const e = expectErrCode(await check(t, {}), 'run.state')
@@ -186,7 +149,7 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
         const again = await begin(t, { piece: 'same', toolChangeFirst: true })
         let n = 0
         for (; await next(t, again); n++) {
-          toFind(t)
+          silent(t)
           await goOn(t, again)
         }
         await ran(again)
@@ -209,11 +172,11 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
     await finish(t, r)
     await ran(r)
     const { zRefs } = expectOk(await t.d.queryAsync('plan.warning.list', { planId: t.planId }, ui))
-      .value as { zRefs: { noSpot?: true; place?: { at?: unknown } }[] }
+      .value as { zRefs: { place?: { at?: unknown; uncut?: true } }[] }
     expect(zRefs.length).toBeGreaterThan(0)
     for (const z of zRefs) {
-      expect(z.noSpot).toBe(true)
       expect(z.place?.at).toBeUndefined()
+      expect(z.place?.uncut).toBeUndefined()
     }
   }, 120_000)
 
@@ -234,14 +197,14 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
     await connect(t, 'serial')
     const r = await begin(t, { file: path })
     expect(await next(t, r)).toBe(true)
-    expect(wait(t)).toMatchObject({ spot: 'X50 Y40', at: [50, 40] })
+    silent(t)
     await shift(t, 5)
-    expect(wait(t).at).toEqual([50, 40])
+    silent(t)
     await goOn(t, r)
     expect(await next(t, r)).toBe(true)
-    expect(wait(t).at).toEqual([60, 45])
+    silent(t)
     await shift(t, -5)
-    toFind(t)
+    silent(t)
     await goOn(t, r)
     expect(await waitFor(() => (t.status().job?.line ?? 0) > lines.length - 6)).toBe(true)
     expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
@@ -262,17 +225,3 @@ describe('the X/Y zero moved during a run (DF1692)', () => {
     await ran(again)
   }, 120_000)
 })
-
-/** The app closed and opened with what is on disk; a running journal: it crashed. */
-function relaunch(t: T, ledger: unknown, saved: RunJournal) {
-  const read = <X>(x: X): unknown => JSON.parse(JSON.stringify(x))
-  Object.assign(t.client, {
-    ...{ lastRun: undefined, record: undefined, opRecord: undefined, onDisk: undefined },
-    ...{ lastAbout: undefined, lastProgram: undefined },
-    ledgers: { serial: CutLedgerSchema.parse(read(ledger)), virtual: NO_CUTS },
-  })
-  const crashed = { state: 'interrupted', reason: 'appCrashed' } as const
-  const journal = saved.state === 'running' ? { ...saved, ...crashed } : saved
-  const found = launchRecord({ journal: RunJournalSchema.parse(read(journal)) })
-  if (found !== undefined) t.client.restoreLaunch(found)
-}

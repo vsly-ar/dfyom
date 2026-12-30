@@ -69,8 +69,6 @@ export interface ZRefPickableView {
 
 /** A tool run's Z reference (DF69): docs/modes/z-reference.md#implementation-notes-df69. */
 export interface ZRefRunView {
-  /** DF1692: the coordinates of `zRef` do not count. */
-  readonly noSpot?: true
   readonly setupId: string
   readonly planOperationId: string
   readonly toolNumber: number

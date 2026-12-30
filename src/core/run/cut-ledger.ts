@@ -1,13 +1,13 @@
 /**
- * What a machine cut (hardening DF1692): the operation record of the last run of each plan, each
- * with the names of what cut after it (`OperationRecord.since`), and what cut last. A record is
+ * What a machine cut (hardening DF1692): the operation record of the last run of each plan, and
+ * what cut last. A record is
  * replaced once a run of its plan cuts, never by a start alone; "new piece" ends them all. Kept in
  * a file of its own (`CutLedgerPort`): the run journal can be dismissed, and holds one run. Headless.
  * Doc: docs/modes/run-operations.md#what-else-ran-df1692
  */
 import { z } from 'zod'
 import type { PlanDTO } from '../plan/plan.dto'
-import { cutSince, OperationRecordSchema, type OperationRecord } from './operation-record'
+import { OperationRecordSchema, type OperationRecord } from './operation-record'
 import { isRunPlan } from './plan-hash'
 
 export const CUT_LEDGER_FORMAT = 1
@@ -50,18 +50,14 @@ export const recordOfPlan = (
   planId: string | undefined,
 ): OperationRecord | undefined => ledger.records.find((r) => r.plan?.planId === planId)
 
-/** `job` cuts: every record says so from now on; its own replaces its plan's (`withRecord`). */
-export function cutBy(
+/** `job` cuts: it is what cut last; its own record replaces its plan's (`withRecord`). */
+export const cutBy = (
   ledger: CutLedger,
   job: { readonly jobId: string; readonly name: string },
-): CutLedger {
-  const name = job.name.slice(0, 500)
-  return {
-    ...ledger,
-    records: ledger.records.map((r) => cutSince(r, [name])),
-    last: { jobId: job.jobId.slice(0, 200), name },
-  }
-}
+): CutLedger => ({
+  ...ledger,
+  last: { jobId: job.jobId.slice(0, 200), name: job.name.slice(0, 500) },
+})
 
 /** `record`, a plan's, as the one of its plan. */
 export function withRecord(ledger: CutLedger, record: OperationRecord): CutLedger {
@@ -81,23 +77,8 @@ export function withJournal(
   if (ledger.ended === job.jobId) return ledger
   const known = ledger.last?.jobId === job.jobId
   const own = record?.plan === undefined ? undefined : recordOfPlan(ledger, record.plan.planId)
-  // the plan's older record stays with what it holds, as far as the newer one has no place for it
-  const before =
-    own === undefined
-      ? []
-      : [
-          ...(own.since ?? []),
-          ...(own.key === record?.key
-            ? []
-            : own.operations.flatMap((e) =>
-                e.progress > 0 || e.status === 'done' ? [e.label] : [],
-              )),
-        ]
   const all = known ? ledger : cutBy(ledger, job)
   return record?.plan === undefined || record.real !== true
     ? all
-    : withRecord(
-        all,
-        cutSince(own?.zeroMoved === true ? { ...record, zeroMoved: true } : record, before),
-      )
+    : withRecord(all, own?.zeroMoved === true ? { ...record, zeroMoved: true } : record)
 }

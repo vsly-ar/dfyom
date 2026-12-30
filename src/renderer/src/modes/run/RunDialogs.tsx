@@ -51,7 +51,6 @@ import {
   isCriticalAlarm,
   runGates,
   shortReason,
-  spotText,
   surfaceName,
   topPlace,
   withMinus,
@@ -956,12 +955,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             <dd data-zero-where="">{zeroWhere}</dd>
           </>
         )}
-        {firstPlace?.raw === undefined ? null : (
-          <TouchOffFact
-            top={topPlace(firstPlace, units)}
-            spot={firstPlace.at === undefined ? undefined : spotText(firstPlace.at, units)}
-          />
-        )}
+        {firstPlace?.raw === undefined ? null : <TouchOffFact top={topPlace(firstPlace, units)} />}
         <dt>{m.tools}</dt>
         <dd>
           {info?.legZero === true ? (

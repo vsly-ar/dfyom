@@ -142,8 +142,8 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
-import { noSpot, setupTouchOffs, unproven, type TouchOffPlace } from './touch-off'
-import { cutSincePlan } from '../run/cut-here'
+import { noSpot, setupTouchOffs, type TouchOffPlace } from './touch-off'
+import { cutOtherwiseSince } from '../run/cut-here'
 import {
   findPlanDTO,
   findPlanOperation,
@@ -3616,17 +3616,8 @@ const ZRefRunSchema = z.object({
       rule: z.enum(['notLevel', 'missing', 'notFlat', 'notYetCut', 'cutAway']),
     })
     .optional(),
-  // DF1692, output only: the last run cut otherwise, or its X/Y zero moved: zRef.at is another place
-  noSpot: z.literal(true).optional(),
   place: z
     .object({
-      at: ZRefPoint.optional(),
-      uncut: z.literal(true).optional(),
-      ifUncut: z.literal(true).optional().describe('Uncut by the plan: check it on the piece'),
-      cutSince: z
-        .array(z.string())
-        .optional()
-        .describe('No spot known: find an uncut one; what cut the piece'),
       faced: z.object({ label: z.string(), lower: z.number().optional() }).optional(),
       raw: z
         .object({ off: z.number(), over: z.literal(true).optional() })
@@ -3635,7 +3626,7 @@ const ZRefRunSchema = z.object({
       blocked: z.literal(true).optional().describe('DF1592: no place clear of the workholding'),
     })
     .optional()
-    .describe('DF978: the place on the stock top, with the faced surface that is not the one'),
+    .describe('On the stock top, where it is still uncut (DF1692); faced: the surface it is not'),
   candidates: z.array(ZRefCandidateSchema),
   pickable: z
     .array(
@@ -3678,24 +3669,9 @@ const ZRefRunSchema = z.object({
     .describe("The reference's outline for the viewport (left out of agents' results)"),
 })
 
-/** DF1692: a place before a start, once `cut` (`cutSincePlan`): never called uncut. */
-const placeBefore = (p: TouchOffPlace | undefined, cut: readonly string[] | undefined) =>
-  p === undefined || cut === undefined ? unproven(p) : noSpot(p, cut)
-
+/** DF1692: outside the run of a new piece no spot is named. */
 const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSchema>, 'place'> =>
-  p === undefined
-    ? {}
-    : {
-        place: {
-          ...(p.at === undefined ? {} : { at: [p.at[0], p.at[1]] as [number, number] }),
-          ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
-          ...(p.ifUncut === undefined ? {} : { ifUncut: p.ifUncut }),
-          ...(p.cutSince === undefined ? {} : { cutSince: [...p.cutSince] }),
-          ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
-          ...(p.raw === undefined ? {} : { raw: { ...p.raw } }),
-          ...(p.blocked === undefined ? {} : { blocked: p.blocked }),
-        },
-      }
+  p === undefined ? {} : { place: noSpot(p) }
 
 const candidateDTO = (c: ZRefCandidate): z.output<typeof ZRefCandidateSchema> => ({
   surface: c.surface,
@@ -3932,8 +3908,8 @@ export const warningList = defineQuery({
             .setups.map((s) => [s.id, setupTouchOffs(loaded.unwrap(), s, ctx.services.region2d)])
         : [],
     )
-    // DF1692: the last run cut the piece otherwise: no place on it is known to be uncut
-    const cutBefore = cutSincePlan(dto.unwrap(), ctx.services.machine)
+    // DF1692: the last run cut the piece otherwise: how high it left the stock is not known
+    const cutBefore = cutOtherwiseSince(dto.unwrap(), ctx.services.machine)
     // DF64: the links of every setup whose toolpaths are current, and their findings
     const links: z.output<typeof SetupLinksSchema>[] = []
     if (loaded.isOk()) {
@@ -4131,14 +4107,9 @@ export const warningList = defineQuery({
                   rule: r.zRef.rule,
                   manual: r.zRef.manual,
                 },
-          ...(r.onPlane === undefined
-            ? {}
-            : { onPlane: (cutBefore(r.setupId)?.length ?? 0) > 0 ? {} : { ...r.onPlane } }),
+          ...(r.onPlane === undefined ? {} : { onPlane: cutBefore ? {} : { ...r.onPlane } }),
           ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
-          ...(cutBefore(r.setupId) === undefined ? {} : { noSpot: true as const }),
-          ...placeDTO(
-            placeBefore(places.get(r.setupId)?.get(r.planOperationId), cutBefore(r.setupId)),
-          ),
+          ...placeDTO(places.get(r.setupId)?.get(r.planOperationId)),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({
             surface: p.surface,

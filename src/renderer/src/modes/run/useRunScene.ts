@@ -831,7 +831,7 @@ function useWaitZRef(
       const at = waitRef.current?.at
       const faced = waitRef.current?.place?.faced?.label
       const near = own.filter((v) => {
-        const spot = v.place?.at ?? v.zRef?.at
+        const spot = v.zRef?.at
         return (
           at !== undefined &&
           spot !== undefined &&

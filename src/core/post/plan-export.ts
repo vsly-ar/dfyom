@@ -58,7 +58,7 @@ import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
 import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
-import { touchOffPlaces, unproven, type RunPlace } from '../plan/touch-off'
+import { touchOffPlaces, type TouchOffPlace } from '../plan/touch-off'
 import {
   setupZReferences,
   zRefText,
@@ -781,14 +781,17 @@ async function exportedPlan(
   const finishedOtherwise = (names: readonly string[]): string =>
     changedToolpath(names.filter((n) => changed.has(n))) +
     editedSince(names.filter((n) => edited.has(n)))
-  // DF1692: why an operation does not count as cut, not that it is unfinished when it was finished
-  const otherwise = new Set([...changed, ...edited, ...(opts.earlier?.here?.other ?? [])])
+  // DF1692: why an operation does not count as cut: the last run may well have finished it, on
+  // another piece or at another zero for all the app knows
+  const otherwise = new Set([...changed, ...edited])
   const notCounted = (name: string): string =>
     opts.earlier?.newPiece === true
       ? 'not cut on the new piece'
       : otherwise.has(name)
         ? 'not cut as the plan has it now'
-        : 'not known to be finished'
+        : opts.earlier === undefined
+          ? 'not known to be finished'
+          : 'not known to be cut on this piece, at this X/Y zero'
   // (in Run the operator can say it is cut, in the words of the tick there)
   const ticked = opts.earlier !== undefined && opts.earlier.newPiece !== true
   const whereUnfinished = (names: readonly string[]): string =>
@@ -1146,7 +1149,7 @@ async function exportedPlan(
     exportedFrom,
   )
   // DF978: where Run says to touch off on the stock top, per tool run of this program
-  const places = touchOffPlaces(plan, setup, services.region2d, opts.earlier?.here)
+  const places = touchOffPlaces(plan, setup, services.region2d)
   const steps = machiningSections(setup)
   const stepOf = (i: number) => {
     const s = units.sections[program[i]!]!
@@ -1156,19 +1159,14 @@ async function exportedPlan(
   }
   const startsRun = (i: number): boolean =>
     i === (exportedFrom ?? 0) || inProgram[i - 1]?.toolSnapshotId !== inProgram[i]!.toolSnapshotId
-  const runPlace = (i: number): { place?: RunPlace } => {
+  const runPlace = (i: number): { place?: TouchOffPlace } => {
     const tool = inProgram[i]!.toolSnapshotId
     const z = zRefs.get(inProgram[runStart(i)]!.planOperationId)?.zRef
-    if (!startsRun(i) || places === undefined || z === undefined) return {}
-    if (!z.top) {
-      const floor = places.floor(stepOf(i), z.surface, z.at)
-      return floor === undefined ? {} : { place: floor }
-    }
+    if (!startsRun(i) || places === undefined || z?.top !== true) return {}
     let end = i
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
     const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)
-    if (place === undefined) return {}
-    return { place: opts.earlier?.newPiece === true ? place : unproven(place) }
+    return place === undefined ? {} : { place }
   }
   // DF996: the pause names the stock top beside a faced surface
   const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {

@@ -1,7 +1,7 @@
 // @module-tag heavy
 // What the last run cut in the clamped piece, whatever ran or changed since (hardening DF1692): a
-// practice run, a file or a restart does not lose it, and a wait names a place on the stock top
-// only where the record says it is uncut, or on a new piece. Loopback serial connection.
+// practice run, a file or a restart does not lose it, and the starts it makes doubtful ask which
+// piece is clamped. No wait names a spot from it (commands.spots.test.ts). Loopback serial connection.
 // Doc: docs/modes/run-operations.md#what-else-ran-df1692
 import { afterEach, describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -16,17 +16,19 @@ import {
   home,
   kept,
   part,
+  restart,
   run,
+  runsB,
+  stop,
   stopInPocket,
   waits,
   zRight,
-  type Run,
+  noSpot,
   type T,
 } from './commands.run.fixture'
 import type { ToolChangeInfo } from './grbl/sender'
-import { JOURNAL_FORMAT, RunJournalSchema, type RunJournal } from './journal'
-import { CutLedgerSchema, NO_CUTS, type CutLedger } from './cut-ledger'
-import { launchRecord } from './launch'
+import { JOURNAL_FORMAT } from './journal'
+import { NO_CUTS } from './cut-ledger'
 
 afterEach(closeClients)
 
@@ -75,30 +77,6 @@ async function beside() {
 const ops = (t: T, planId = t.planId) =>
   t.d.doc.plans[planId]!.setups.at(-1)!.operations.map((o) => o.id)
 
-/**
- * The app closed and opened again: only what is on disk is left, the ledger and the run journal
- * (none: dismissed). `ledger` undefined: an older version ran.
- */
-function restart(t: T, journal: RunJournal | undefined, ledger: CutLedger | undefined = disk(t)) {
-  Object.assign(t.client, {
-    lastRun: undefined,
-    record: undefined,
-    opRecord: undefined,
-    ledgers: {
-      serial:
-        ledger === undefined ? NO_CUTS : CutLedgerSchema.parse(JSON.parse(JSON.stringify(ledger))),
-      virtual: NO_CUTS,
-    },
-    onDisk: undefined,
-    lastAbout: undefined,
-    lastProgram: undefined,
-  })
-  if (journal === undefined) return
-  const read = RunJournalSchema.parse(JSON.parse(JSON.stringify(journal)))
-  const found = launchRecord({ journal: read })
-  if (found !== undefined) t.client.restoreLaunch(found)
-}
-const disk = (t: T): CutLedger => t.client.cutLedger()
 const recordOf = (t: T, planId = t.planId) =>
   t.client.cutLedger().records.find((x) => x.plan?.planId === planId)
 
@@ -155,11 +133,6 @@ async function changed(t: T, how: Change, marked = false) {
   return { planId, setupId: t.d.doc.plans[planId]!.setups.at(-1)!.id }
 }
 
-async function stop(t: T, r: Run) {
-  expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
-  await r.result
-  await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')
-}
 /** What each wait of the start says of the place, to its end. */
 async function places(t: T, args: object): Promise<ToolChangeInfo[]> {
   const out: ToolChangeInfo[] = []
@@ -176,31 +149,6 @@ async function places(t: T, args: object): Promise<ToolChangeInfo[]> {
   await waitFor(() => t.status().job === undefined)
   return out
 }
-const noSpot = (tc: ToolChangeInfo) => {
-  expect(tc.at).toBeUndefined()
-  expect(tc.spot).toBeUndefined()
-  if (tc.surface !== undefined) return
-  expect(tc.place?.at).toBeUndefined()
-  expect(tc.place?.uncut).toBeUndefined()
-  expect(tc.place?.cutSince).toBeDefined()
-}
-/** A spot with no word that it is uncut: the operator looks. */
-const looks = (tc: ToolChangeInfo) => {
-  expect(tc.place?.uncut).toBeUndefined()
-  expect(tc.place?.ifUncut).toBe(true)
-}
-/** Another plan of the same part, run once on the same machine. */
-async function runsB(t: T): Promise<string> {
-  const { machineId: machineLibraryItemId, partId } = t.s
-  const { planId } = expectOk(await t.run('plan.create', { partId, machineLibraryItemId }, ui)) as {
-    planId: string
-  }
-  for (const status of ['settledDesign', 'finalized'])
-    expectOk(await t.run('plan.status.set', { planId, status }, ui))
-  expectOk((await run(t, { planId })) as never)
-  return planId
-}
-
 /** `checked` false: with arguments the check does not take. */
 async function asks(t: T, args: object, rule: string, checked = true) {
   if (checked) expect(expectErrOrWarning(await check(t, args), rule)).toBe(true)
@@ -222,7 +170,7 @@ const expectErrOrWarning = (r: Awaited<ReturnType<typeof check>>, rule: string):
 
 describe('the last plan run stays known (DF1692)', () => {
   it.each<Between>(['practice', 'file', 'restart'])(
-    '%s between: the record of the real plan run is the same, and says what cut since',
+    '%s between: the record of the real plan run is the same',
     async (how) => {
       const { t, k } = await made()
       expectOk((await run(t)) as never)
@@ -230,7 +178,6 @@ describe('the last plan run stays known (DF1692)', () => {
       await between(t, k, how)
       const now = recordOf(t)!
       expect(now.operations).toEqual(was.operations)
-      expect(now.since).toEqual(how === 'practice' ? undefined : ['clean-up.nc'])
     },
     120_000,
   )
@@ -260,8 +207,8 @@ describe('the last plan run stays known (DF1692)', () => {
       await asks(t, at, 'pieceUnknown')
       for (const tc of await places(t, { ...at, piece: 'same' })) noSpot(tc)
       // after that run the plan is as it ran, so the next is likely a new blank: nothing is asked
-      for (const tc of await places(t, at)) expect(tc.place?.uncut).toBeUndefined()
-      // but a start past the beginning goes on with a piece, and what cut it is still known
+      for (const tc of await places(t, at)) noSpot(tc)
+      // but a start past the beginning goes on with a piece
       const last = ops(t, at.planId).at(-1)
       await home(t)
       for (const tc of await places(t, { ...at, from: last, piece: 'cut' })) noSpot(tc)
@@ -271,19 +218,17 @@ describe('the last plan run stays known (DF1692)', () => {
     120_000,
   )
 
-  it('the same part again: nothing is asked, and the wait says to look', async () => {
+  it('the same part again: nothing is asked, and no spot is named', async () => {
     const { t } = await made()
     expectOk((await run(t, { piece: 'new' })) as never)
     const first = await places(t, {})
-    const top = first.filter((tc) => tc.place?.at !== undefined)
-    expect(top.length).toBeGreaterThan(0)
-    top.forEach(looks)
+    expect(first.length).toBeGreaterThan(0)
+    first.forEach(noSpot)
     expectOk(await check(t))
     expect(await places(t, {})).toEqual(first)
-    for (const tc of await places(t, { piece: 'same' })) expect(tc.place?.uncut).toBeUndefined()
+    for (const tc of await places(t, { piece: 'same' })) noSpot(tc)
     const fresh = await places(t, { piece: 'new' })
     expect(fresh.some((tc) => tc.place?.uncut === true)).toBe(true)
-    expect(fresh.map((tc) => tc.place?.at)).toEqual(first.map((tc) => tc.place?.at))
   }, 120_000)
 
   it('stopped, then from the beginning: asks', async () => {
@@ -298,8 +243,7 @@ describe('the last plan run stays known (DF1692)', () => {
       const { t } = await made()
       expectOk((await run(t, { piece: 'new' })) as never)
       const b = await runsB(t)
-      expect(recordOf(t)?.since).toHaveLength(1)
-      expect(recordOf(t, b)?.since).toBeUndefined()
+      expect(recordOf(t, b)).toBeDefined()
       const at = await changed(t, how)
       const drilling = ops(t, at.planId).at(-1)
       await asks(t, at, 'pieceUnknown')
@@ -312,7 +256,7 @@ describe('the last plan run stays known (DF1692)', () => {
     120_000,
   )
 
-  it('another project ran between: the plan’s record is there still, and says so', async () => {
+  it('another project ran between: the plan’s record is there still', async () => {
     const { t } = await made()
     expectOk((await run(t, { piece: 'new' })) as never)
     const was = recordOf(t)!.operations
@@ -343,12 +287,7 @@ describe('the last plan run stays known (DF1692)', () => {
     await connect(t, 'serial')
     const known = await places(t, { piece: 'new' })
     expect(known.some((tc) => tc.place?.uncut === true)).toBe(true)
-    // the zero is where it was, so the plan's spots are named still
-    for (const args of [{}, { piece: 'same' }]) {
-      const after = await places(t, args)
-      after.filter((tc) => tc.place?.at !== undefined).forEach(looks)
-      expect(after.map((tc) => tc.place?.at)).toEqual(known.map((tc) => tc.place?.at))
-    }
+    for (const args of [{}, { piece: 'same' }]) (await places(t, args)).forEach(noSpot)
   }, 120_000)
 
   it.each([{ piece: 'same' }, {}])(
@@ -363,19 +302,18 @@ describe('the last plan run stays known (DF1692)', () => {
       else expect(v.zeroMoved).toBeUndefined()
       const said = await places(t, { ...args, toolChangeFirst: true })
       expect(said.length).toBeGreaterThan(0)
-      said.filter((tc) => tc.surface === undefined).forEach(noSpot)
+      said.forEach(noSpot)
     },
     120_000,
   )
 
-  it('past the beginning after a finished run: asks, and calls nothing uncut', async () => {
+  it('past the beginning after a finished run: asks, and names no spot', async () => {
     const t = await beside()
     expectOk((await run(t, { piece: 'new' })) as never)
     await asks(t, { from: ops(t).at(-1) }, 'pieceUnknown')
     const e = expectErrCode(await check(t, { from: ops(t).at(-1) }), 'run.state')
     expect(e.issues[0]?.params).toMatchObject({ ended: true })
-    for (const tc of await places(t, { from: ops(t).at(-1), piece: 'same' }))
-      expect(tc.place?.uncut).toBeUndefined()
+    for (const tc of await places(t, { from: ops(t).at(-1), piece: 'same' })) noSpot(tc)
   }, 120_000)
 
   it('a hard limit, reset and homed again: nothing is called uncut', async () => {
@@ -391,8 +329,7 @@ describe('the last plan run stays known (DF1692)', () => {
     await asks(t, { from: ops(t).at(-1) }, 'pieceUnknown')
     const e = expectErrCode(await check(t, { from: ops(t).at(-1) }), 'run.state')
     expect(e.issues[0]?.params).toMatchObject({ ended: true })
-    for (const tc of await places(t, { piece: 'same', toolChangeFirst: true }))
-      expect(tc.place?.uncut).toBeUndefined()
+    for (const tc of await places(t, { piece: 'same', toolChangeFirst: true })) noSpot(tc)
   }, 120_000)
 
   it('a setup change: the same piece is chosen at first, only right after the setup before', async () => {
@@ -424,7 +361,6 @@ describe('the last plan run stays known (DF1692)', () => {
     const first = { toolChangeFirst: true }
     const [wait] = await places(t, first)
     noSpot(wait!)
-    expect(wait!.place?.cutSince).toEqual([])
     const [fresh] = await places(t, { ...first, piece: 'new' })
     expect(fresh!.place).toMatchObject({ uncut: true })
   }, 120_000)
@@ -508,7 +444,7 @@ describe('the last plan run stays known (DF1692)', () => {
     for (const tc of await places(t, { ...at, piece: 'same' })) noSpot(tc)
   }, 120_000)
 
-  it('a quick cut between says so in the record', async () => {
+  it('a quick cut between: the record is there still, and no spot is named', async () => {
     const { t } = await made()
     expectOk((await run(t, { piece: 'new' })) as never)
     await home(t)
@@ -519,7 +455,7 @@ describe('the last plan run stays known (DF1692)', () => {
     let over = false
     void result.then(() => (over = true))
     expectOk((await finish(t, { jobId, result, over: () => over })) as never)
-    expect(recordOf(t)?.since).toEqual(['a quick or calibration cut'])
+    expect(recordOf(t)).toBeDefined()
     for (const tc of await places(t, { piece: 'same' })) noSpot(tc)
   }, 120_000)
 
@@ -604,7 +540,7 @@ describe('the last plan run stays known (DF1692)', () => {
     const setupId = t.s.plan(t.planId).setups.at(-1)!.id
     await asks(t, { setupId, fromLine: line }, 'pieceUnknown')
     const said = await places(t, { setupId, fromLine: line, piece: 'same' })
-    for (const tc of said) expect(tc.place?.uncut).toBeUndefined()
+    for (const tc of said) noSpot(tc)
   }, 120_000)
 
   it('a crash in the pocket, then the facing narrowed', async () => {
@@ -632,12 +568,11 @@ describe('the last plan run stays known (DF1692)', () => {
     expectOk((await run(t)) as never)
     expectOk((await run(t, { file: FILE })) as never)
     expectOk((await run(t, { piece: 'same' })) as never)
-    expect(recordOf(t)?.since).toContain('clean-up.nc')
     const old = k.journal.at(-1)!
     expect(old).toMatchObject({ format: JOURNAL_FORMAT, state: 'done' })
     expect(old).not.toHaveProperty('planRecord')
     expect(old.operations).toBeDefined()
-    expect(old.operations).not.toHaveProperty('since')
+    expect(old.operations).not.toHaveProperty('zeroMoved')
     restart(t, old, undefined)
     expect(recordOf(t)?.operations).toEqual(old.operations!.operations)
     const at = await changed(t, 'narrowed')
@@ -731,8 +666,7 @@ it('a tiled setup: the second tile claims nothing, and a changed facing leaves n
   await zeroed(20)
   const second = { planId: t.planId, setupId: tiles[1]!.id }
   expectOk(await t.run('run.align.skip', second, ui))
-  for (const tc of await places(t, { ...second, piece: 'same' }))
-    expect(tc.place?.uncut).toBeUndefined()
+  for (const tc of await places(t, { ...second, piece: 'same' })) noSpot(tc)
   const { planId } = await changed(t, 'narrowed')
   const again = { planId, setupId: t.d.doc.plans[planId]!.setups[0]!.id, toolChangeFirst: true }
   await zeroed()

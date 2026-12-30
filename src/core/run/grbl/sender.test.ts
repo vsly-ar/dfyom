@@ -352,7 +352,7 @@ describe('tool changes and pauses', () => {
     const faced = { label: 'Facing 1 floor', lower: 0.4 }
     const place = { at: [50.8, 25.4] as const, uncut: true as const, faced }
     const change = { line: 2, n: 2, name: '3 mm flat', pauses: true }
-    const toolChanges = [{ ...change, place: { ...place, again: { faced } } }]
+    const toolChanges = [{ ...change, place }]
     // the spot in the program's units
     expect(withPlace(tc, { lines, toolChanges }, 1)).toEqual({
       n: 2,

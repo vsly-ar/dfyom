@@ -78,9 +78,8 @@ export type LeadInStep =
       readonly kind: 'toolWait'
       readonly n: number
       readonly name: string
-      /** DF718: the surface Z is zeroed on, when not the stock top, and where (program units). */
+      /** DF718: the surface Z is zeroed on, when not the stock top. */
       readonly surface?: string | undefined
-      readonly spot?: string | undefined
     }
   | { readonly kind: 'coolant'; readonly flood: boolean }
   | {
@@ -114,8 +113,8 @@ export function leadInSteps(lines: readonly string[]): {
     const l = lines[i]!.trim()
     const tool = toolChangeOnLine(lines, i + 1)
     if (tool) {
-      const { n, name, surface, spot } = tool
-      steps.push({ kind: 'toolWait', n, name: name.trim(), surface, spot })
+      const { n, name, surface } = tool
+      steps.push({ kind: 'toolWait', n, name: name.trim(), surface })
       continue
     }
     if (/^G53 G0 Z/.test(l)) {
@@ -160,7 +159,7 @@ export function stepText(s: LeadInStep, unit: 'mm' | 'in'): string {
     case 'retract':
       return m.steps.retract
     case 'toolWait':
-      return m.steps.toolWait(s.n, s.surface, s.spot)
+      return m.steps.toolWait(s.n, s.surface)
     case 'coolant':
       return m.steps.coolant(s.flood)
     case 'spindle':

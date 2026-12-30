@@ -484,7 +484,7 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: the later tool touches off on the faced floor, moves to its spot and probes there (DF69, M4) @run @plan', async ({
+test('run: the later tool touches off on the faced floor and probes there (DF69, M4) @run @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -546,10 +546,11 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   }
   // DF206: the steps as cards, the important part bold; DF635: labels, not sentences
   await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
-    /Touch off the new tool · on Facing 2 floor, 0\.50 below the stock top at X\S+ Y\S+ · set Z zero/,
+    /Touch off the new tool · on Facing 2 floor, 0\.50 below the stock top · set Z zero/,
   )
-  // the run scene shows the surface's spot; the program's rapid already put the tool over it
-  await expect(page.locator('[data-zref-spot]')).toBeAttached()
+  // DF1692: a second setup run on its own names the surface, not a spot; the program's rapid
+  // already put the tool over it
+  await expect(page.locator('[data-zref-spot]')).toHaveCount(0)
   const moveTo = change.getByRole('button', { name: 'Move to touch-off spot' })
   await expect(moveTo).toHaveCount(0)
   // DF1199: gone away to coordinates (to change the tool): Go to takes the dialog's place, the
@@ -575,16 +576,18 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   }
   const low = await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')
   expect(low.mpos[2]).toBeCloseTo(-11, 3)
-  // jogged up again, then back over the spot, confirmed
+  // back over the floor, and up again
+  await change.getByRole('button', { name: 'Go to…' }).click()
+  await goTo.getByRole('radio', { name: 'Relative' }).click()
+  await goTo.getByRole('textbox', { name: 'X' }).fill('-20')
+  await goTo.getByRole('button', { name: 'Go', exact: true }).click()
+  await expect(goTo).toBeHidden()
+  await expect(change).toBeVisible()
   await change.getByRole('button', { name: 'Go to…' }).click()
   await goTo.getByRole('button', { name: 'Machine top Z' }).click()
   await goTo.getByRole('button', { name: 'Go', exact: true }).click()
   await expect(goTo).toBeHidden()
-  await expect(moveTo).toBeVisible()
-  await moveTo.click()
-  const move = page.getByRole('alertdialog', { name: 'Move to the touch-off spot?' })
-  await expect(move.getByText(/over Facing 2 floor\./)).toBeVisible()
-  await move.getByRole('button', { name: 'Move' }).click()
+  await expect(change).toBeVisible()
   await expect(moveTo).toHaveCount(0)
   // the touch plate on the faced floor: Z0 there, 0.5 mm below the stock top
   // DF169: the tool change waits at the machine's tool-change height (machine Z −1 here), far

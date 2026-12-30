@@ -11,7 +11,7 @@ import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { loadMachiningPlan } from './plan'
 import { planSetup, type PlanSetup } from './plan.fixture'
-import { setupTouchOffs, unproven } from './touch-off'
+import { setupTouchOffs, noSpot } from './touch-off'
 import { setupZReferences } from './z-reference'
 
 const region2d = nodeRegion2d()
@@ -106,8 +106,7 @@ describe('the place on the stock top (DF978)', () => {
     // the pocket at X 50 is 16 mm wide: the spot stays clear of it, also for a second start
     expect(Math.abs(refs[0]![0] - 50) > 8 || Math.abs(refs[0]![1] - 30) > 10).toBe(true)
     for (const p of places) {
-      expect(p.ifUncut).toBe(true)
-      expect(p.again).toBeUndefined()
+      expect(p.uncut).toBe(true)
     }
     // the program goes there before its own tool change
     expect(e.text).toContain(`X${refs[1]![0].toFixed(3).replace(/\.?0+$/, '')} Y`)
@@ -122,10 +121,9 @@ describe('the place on the stock top (DF978)', () => {
     // before the facing nothing is faced; its own cut stays off the spot, for a start inside it
     expect(changes[0]!.place).toEqual({
       at: expect.any(Array) as unknown,
-      ifUncut: true,
-      again: { at: changes[0]!.place!.at, ifUncut: true, faced },
+      uncut: true,
     })
-    for (const c of changes.slice(1)) expect(c.place).toMatchObject({ ifUncut: true, faced })
+    for (const c of changes.slice(1)) expect(c.place).toMatchObject({ uncut: true, faced })
     // past the facing (its edge at X 60 and the tool) with room for the bit
     for (const c of changes) expect(c.place!.at![0]).toBeGreaterThan(63)
     // DF996: both pauses after the facing say it, with the spot the program goes to
@@ -165,13 +163,11 @@ describe('the place on the stock top (DF978)', () => {
     for (const l of pauses.slice(1)) expect(l).toMatch(/zero Z on stock top if uncut$/)
   })
 
-  it('a wholly faced stock: the first tool has no lasting spot, the next none on the top', async () => {
+  it('a wholly faced stock: the first tool has a spot, the next none on the top', async () => {
     const { s, planId } = await partlyFaced(null)
     const changes = programToolChanges(await exported(s, planId))
-    expect(changes[0]!.place?.ifUncut).toBe(true)
+    expect(changes[0]!.place?.uncut).toBe(true)
     expect(changes[0]!.place?.faced).toBeUndefined()
-    // a start inside the facing: no uncut spot is left to name
-    expect(changes[0]!.place?.again?.at).toBeUndefined()
     // the other runs zero on the floor, which the program itself names (DF69)
     expect(changes.slice(1).map((c) => c.place)).toEqual([undefined, undefined])
     const { text } = await exported(s, planId)
@@ -184,15 +180,10 @@ describe('the place on the stock top (DF978)', () => {
   it('the plan says the same places before there is a program', async () => {
     const { s, planId } = await partlyFaced()
     const plan = expectOk(loadMachiningPlan(s.plan(planId), 'mm', 'test'))
-    const places = [...setupTouchOffs(plan, plan.setups[0]!, region2d).values()].map(unproven)
+    const places = [...setupTouchOffs(plan, plan.setups[0]!, region2d).values()]
     const changes = programToolChanges(await exported(s, planId))
-    expect(places).toEqual(
-      changes.map(({ place }) => {
-        const { again: _, ...now } = place!
-        return now
-      }),
-    )
+    expect(places).toEqual(changes.map((c) => c.place))
     const list = s.query('plan.warning.list', { planId }) as { zRefs: { place?: unknown }[] }
-    expect(list.zRefs.slice(0, 3).map((r) => r.place)).toEqual(places)
+    expect(list.zRefs.slice(0, 3).map((r) => r.place)).toEqual(places.map(noSpot))
   })
 })

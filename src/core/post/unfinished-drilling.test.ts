@@ -90,7 +90,7 @@ describe('a drilling cycle past an operation that was not cut (DF696)', () => {
         'plan.check',
       )
       expect(e.message).toBe(
-        `Drilling 1 would cut ${deep} mm deep (planned ${planned} mm) where ${name} is not known to be finished: start at ${name}, or tick “Everything before this start is cut”`,
+        `Drilling 1 would cut ${deep} mm deep (planned ${planned} mm) where ${name} is not known to be cut on this piece, at this X/Y zero: start at ${name}, or tick “Everything before this start is cut”`,
       )
       expect(e.issues[0]).toMatchObject({ rule: 'earlierUnfinished', params: { after: name } })
       // the same at a line inside the cycle
@@ -110,7 +110,8 @@ describe('a drilling cycle past an operation that was not cut (DF696)', () => {
     const [before, drill] = ids(b)
     const proven = expectOk(await exported(b, { resumeFrom: drill!, earlier: cuts(before!) }))
     expect(walk(proven.lines).hits.length).toBeGreaterThan(0)
-    const advice = 'where Pocket 1 is not known to be finished: start at Pocket 1'
+    const advice =
+      'where Pocket 1 is not known to be cut on this piece, at this X/Y zero: start at Pocket 1'
     // guard: the travel check refused it before DF696 too
     const e = expectErrCode(
       await exported(b, { resumeFrom: drill!, earlier: cuts() }),
@@ -182,7 +183,7 @@ describe('a drilling cycle past an operation that was not cut (DF696)', () => {
         if (i === 0) continue
         expectOk(await exported(b, { resumeFrom: id, earlier: cuts(...all.slice(0, i)) }))
         const e = await exported(b, { resumeFrom: id, earlier: cuts() })
-        expect(e.isErr() && e.unwrapErr().message).toContain('not known to be finished')
+        expect(e.isErr() && e.unwrapErr().message).toContain('not known to be cut on this piece')
       }
     },
   )

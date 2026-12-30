@@ -1217,17 +1217,21 @@ export function withoutCutsOf(
   const where = 'withoutCutsOf'
   if (absent.size === 0) return Ok(undefined)
   if (input.bevelRough?.role === 'finish' && absent.has(`${input.planOperationId}_rough`))
-    return fail('plan.check', 'its roughing is not known to be finished: start at the roughing', {
-      where,
-      data: { planOperationId: input.planOperationId },
-      issues: [
-        {
-          path: [input.planOperationId],
-          rule: 'earlierUnfinished',
-          message: 'its roughing is not known to be finished',
-        },
-      ],
-    })
+    return fail(
+      'plan.check',
+      'its roughing is not known to be cut on this piece: start at the roughing',
+      {
+        where,
+        data: { planOperationId: input.planOperationId },
+        issues: [
+          {
+            path: [input.planOperationId],
+            rule: 'earlierUnfinished',
+            message: 'its roughing is not known to be cut on this piece',
+          },
+        ],
+      },
+    )
   return planOperationInputs(doc, input.planId, [input.planOperationId], region2d, absent).map(
     (got) => {
       const own = got[0]!

@@ -6,19 +6,13 @@ import { Info } from '../../ui'
 
 const m = runMessages.setupChange
 
-export function TouchOffFact({
-  top,
-  spot,
-}: {
-  top: TopPlace
-  spot: string | undefined
-}): React.JSX.Element {
-  const info = m.touchOffInfo(top, spot)
+export function TouchOffFact({ top }: { top: TopPlace }): React.JSX.Element {
+  const info = m.touchOffInfo(top, undefined)
   return (
     <>
       <dt>{m.touchOff}</dt>
       <dd data-touch-off="">
-        {m.touchOffValue(top, spot)}
+        {m.touchOffValue(top)}
         {info === '' ? null : (
           <>
             {' '}

@@ -137,10 +137,10 @@ describe('a program of an earlier version', () => {
         expect(unreadZeroLevels({ lines })).toEqual([])
         if (!cut) continue
         read++
-        // a lead-in repeats it whole
+        // a lead-in repeats it whole, without the spot (DF1692)
         const again = touchOffLines(lines, marker)
         expect(again[0]).toMatch(new RegExp(`, ${depth} below the stock top\\)$`))
-        expect(again[1]).toMatch(/^\(Touch off Z here, /)
+        expect(again.join()).not.toContain('Touch off Z here')
       }
     expect(read).toBeGreaterThan(20)
     expect(unread).toBeGreaterThan(20)

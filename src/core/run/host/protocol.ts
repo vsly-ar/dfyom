@@ -74,10 +74,6 @@ export const KeptSetterSchema = z.object({
 export const TouchOffPlaceSchema = z.object({
   at: z.tuple([Num, Num]).readonly().exactOptional(),
   uncut: z.literal(true).exactOptional(),
-  /** DF1692: nothing proves the spot uncut on the clamped piece. */
-  ifUncut: z.literal(true).exactOptional(),
-  /** DF1692: no spot is known to be uncut: what cut the piece. */
-  cutSince: z.array(z.string().max(500)).readonly().exactOptional(),
   faced: z.object({ label: z.string().max(500), lower: Num.exactOptional() }).exactOptional(),
   raw: z.object({ off: Num, over: z.literal(true).exactOptional() }).exactOptional(),
   blocked: z.literal(true).exactOptional(),
@@ -95,10 +91,7 @@ export const SenderProgramSchema = z.object({
         n: z.number().int(),
         name: z.string().max(500),
         pauses: z.boolean(),
-        /** DF1692 `recut`: the program's own spot does not count (`RunPlace`). */
-        place: TouchOffPlaceSchema.extend({
-          recut: z.literal(true).exactOptional(),
-        }).exactOptional(),
+        place: TouchOffPlaceSchema.exactOptional(),
         /** DF1552: the level of its Z0 surface (mm, < 0). */
         level: Num.exactOptional(),
       }),

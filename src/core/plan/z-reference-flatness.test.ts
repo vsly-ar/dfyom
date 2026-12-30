@@ -287,6 +287,5 @@ describe('the program and the operator (DF1132)', () => {
     expect(place?.raw).toEqual(raw)
     const changes = programToolChanges(await exported(s, planId))
     expect(changes[0]!.place?.raw).toEqual(raw)
-    expect(changes[0]!.place?.again?.raw).toEqual(raw)
   })
 })

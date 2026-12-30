@@ -751,8 +751,7 @@ export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
   const { faced, raw } = place
   return {
     uncut: place.uncut === true,
-    ...(place.ifUncut === true ? { check: true as const } : {}),
-    ...(place.cutSince === undefined ? {} : { cutSince: place.cutSince }),
+    ...(place.at === undefined ? { find: true as const } : {}),
     ...(place.blocked === true ? { blocked: true as const } : {}),
     ...(faced === undefined
       ? {}

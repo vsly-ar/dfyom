@@ -107,6 +107,6 @@ describe.each(['serial', 'virtual'] as const)('a feed changed after a stop: %s',
     expectOk(await check(again))
     // the facing itself changed: not known to be the facing that was cut
     const refused = expectErrCode(await check(await edited(t, copy, facing, '450')), 'plan.check')
-    expect(refused.message).toContain('not known to be finished')
+    expect(refused.message).toContain('not known to be cut on this piece')
   })
 })

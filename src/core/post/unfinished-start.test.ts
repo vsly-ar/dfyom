@@ -212,14 +212,14 @@ describe('a start past an unfinished operation (DF691)', () => {
       'plan.travel.collision',
     )
     expect(e.message).toContain(
-      'where Facing 1 is not known to be finished: start at Facing 1, or tick “Everything before this start is cut”',
+      'where Facing 1 is not known to be cut on this piece, at this X/Y zero: start at Facing 1, or tick “Everything before this start is cut”',
     )
     // DF1692: why, when it was finished: changed since, or another piece
     const said = async (earlier: EarlierCuts) =>
       expectErrCode(await exported(b, { resumeFrom: pocket!, earlier }), 'plan.travel.collision')
         .message
-    const here = { same: new Map<string, string>(), other: ['Facing 1'] }
-    expect(await said({ ...cuts([]), here })).toContain(
+    const edited = new Set([ids(b)[0]!])
+    expect(await said({ ...cuts([]), edited })).toContain(
       'where Facing 1 is not cut as the plan has it now: start at Facing 1, or tick “Everything before this start is cut”',
     )
     expect(await said({ ...cuts([]), newPiece: true })).toContain(

@@ -11,7 +11,7 @@
  * #resume-points-by-role-hardening-df225-u3
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
-import { placeAgain } from '../plan/touch-off'
+import { noSpot } from '../plan/touch-off'
 import type { ProgramToolChange } from '../post/export'
 import { commentLine, fitName, formatNumber, pauseLine } from '../post/grbl/format'
 import { splitStickout } from '../post/grbl/stickout-text'
@@ -635,8 +635,6 @@ export interface LeadInOptions {
   readonly until?: number | undefined
   /** An air pass: spindle and coolant off again after the wait (docs/modes/run-air-pass.md). */
   readonly airPass?: boolean | undefined
-  /** DF1692: the X/Y zero moved since what is cut was cut: the lead-in names no spot. */
-  readonly zeroMoved?: boolean | undefined
 }
 
 /** A program resumed at a line: the lead-in, then the program's lines from the line on. */
@@ -690,9 +688,8 @@ export function resumeProgram(
   if (opts.until !== undefined && !Number.isInteger(opts.until))
     return bad('range', `the last line ${opts.until} is not a line`)
   const until = opts.until === undefined ? undefined : Math.min(n, Math.max(from, opts.until))
-  // DF718: the surface and spot the line's tool is zeroed on, as its own tool change names them
-  const touchOff =
-    at.tool === undefined ? [] : touchOffLines(program.lines, at.tool.line, opts.zeroMoved !== true)
+  // DF718: the surface the line's tool is zeroed on, as its own tool change names them
+  const touchOff = at.tool === undefined ? [] : touchOffLines(program.lines, at.tool.line)
   // DF1222: inside a level the zero may have moved since the stop: down and across at a feed
   const inside = insideStart(scan, from, program.lineOps)
   const leadIn = leadInLines(at, opts, touchOff, inside)
@@ -784,8 +781,8 @@ function shiftLineMap(
         line: i + 1,
         ...m,
         ...(key === undefined ? {} : { key }),
-        // DF978: part of the run is cut: a place it has left uncut
-        ...(last?.place === undefined ? {} : { place: placeAgain(last.place) }),
+        // DF1692: a start inside a run names no spot
+        ...(last?.place === undefined ? {} : { place: noSpot(last.place) }),
         ...(last?.level === undefined ? {} : { level: last.level }),
       })
     })

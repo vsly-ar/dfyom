@@ -387,13 +387,13 @@ describe('holdSpindleView and holdSpindleAutoDue (hardening DF243)', () => {
   })
 })
 
-it('a touch-off place without a spot says what to do, and what cut since (DF1692)', () => {
+it('a touch-off place without a spot says what to do (DF1692)', () => {
   const text = (place: TouchOffPlace) => topPlaceText(topPlace(place, 'mm'), undefined)
-  expect(text({ cutSince: ['Facing 1', 'clean-up.nc'] })).toBe(
-    'the stock top: find a spot that is still uncut (cut since: Facing 1, clean-up.nc)',
+  expect(text({ blocked: true })).toBe(
+    'the stock top (no spot clear of the workholding; must still be uncut)',
   )
-  expect(text({ cutSince: [], faced: { label: 'Facing 1' } })).toBe(
+  expect(text({ faced: { label: 'Facing 1' } })).toBe(
     'the stock top: find a spot that is still uncut (not Facing 1)',
   )
-  expect(text({ cutSince: [] })).toBe('the stock top: find a spot that is still uncut')
+  expect(text({})).toBe('the stock top: find a spot that is still uncut')
 })

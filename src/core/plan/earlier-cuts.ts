@@ -21,20 +21,8 @@ export interface EarlierCuts {
    * `proven`; the refusal says so.
    */
   readonly edited?: ReadonlySet<string>
-  /** DF1692: what the piece may have been cut by, for the place where Z is touched off. */
-  readonly here?: CutHere
-  /** DF1692: the user says at this start that the piece is new: a spot can be called uncut. */
+  /** DF1692: the user says at this start that the piece is new. */
   readonly newPiece?: true
-}
-
-/** What a real machine's record says the piece's up face was cut by (`run/cut-here.ts`). */
-export interface CutHere {
-  /** Operations cut as the plan has them, by id with their names. */
-  readonly same: ReadonlyMap<string, string>
-  /** Names of what cut it otherwise: where is not known. */
-  readonly other: readonly string[]
-  /** No record says anything of it, or the X/Y zero moved since: no spot can be named. */
-  readonly unknown?: true
 }
 
 /** Whether a plan operation of an earlier setup is proven finished, or said to be. */

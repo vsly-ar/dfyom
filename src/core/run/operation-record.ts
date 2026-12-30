@@ -44,8 +44,6 @@ export type StoppedBy = (typeof STOPPED_BY)[number]
 export const COMPLETED_ABOVE = 0.9
 
 const Line = z.number().int().min(0)
-/** Names kept in `since`; the first ones stay. */
-const SINCE_MOST = 20
 
 export const RecordEntrySchema = z.object({
   /** The origin program's operation index (a plan's export index; a file's place). */
@@ -134,12 +132,6 @@ export const OperationRecordSchema = z.object({
   zeroMoved: z.literal(true).exactOptional(),
   /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
   real: z.literal(true).exactOptional(),
-  /**
-   * DF1692: what also cut this piece, by name, and is not in `operations` as the plan has it now: a
-   * file or a quick cut run after it, an operation cut before it was changed in the plan. No place
-   * on the stock top is known to stand.
-   */
-  since: z.array(z.string().max(500)).max(SINCE_MOST).readonly().exactOptional(),
 })
 export type OperationRecord = z.output<typeof OperationRecordSchema>
 
@@ -179,13 +171,6 @@ export const planRecordOf = (
   [status.operationRecord, status.planRecord].find(
     (r) => r?.plan !== undefined && (r.real === true) === serial,
   )
-
-/** DF1692: `record` after `names` cut the same piece; itself when it says so already. */
-export function cutSince(record: OperationRecord, names: readonly string[]): OperationRecord {
-  const was = record.since ?? []
-  const since = [...new Set([...was, ...names.map((n) => n.slice(0, 500))])].slice(0, SINCE_MOST)
-  return since.length === was.length ? record : { ...record, since }
-}
 
 /** Whether the record with `key` is of the setup or file `about` runs, whatever was edited since. */
 export function sameWork(
@@ -379,9 +364,6 @@ export function startRecord(
     ...(cuts?.partial === true && first !== undefined ? { partial: first } : {}),
     ...(cuts?.zeroAt === undefined ? {} : { zeroAt: [...cuts.zeroAt] as [number, number] }),
     ...(cuts?.real === true ? { real: true as const } : {}),
-    ...(cuts?.since === undefined || cuts.since.length === 0
-      ? {}
-      : { since: cuts.since.slice(0, SINCE_MOST) }),
   }
 }
 
@@ -447,8 +429,6 @@ export interface StartCuts {
   readonly partial?: boolean
   /** DF1234: where the plan has the work zero on the setup's stock (mm from its corner). */
   readonly zeroAt?: readonly [number, number]
-  /** DF1692: what cut the piece besides (`OperationRecord.since`). */
-  readonly since?: readonly string[]
   /** DF1692: `OperationRecord.zeroMoved` of the record it goes on with. */
   readonly zeroMoved?: true
   readonly real: boolean

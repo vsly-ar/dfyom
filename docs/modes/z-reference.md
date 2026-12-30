@@ -192,12 +192,12 @@ Status: implemented (hardening DF978, user TG #1123, 2026-12-20) · Code: `src/c
 
 A part faced inside a larger stock keeps the **uncut stock top** as its reference: the facing's floor is the reference only when it qualifies by the [default rule](#default-rule). The program said nothing for the stock top (until DF996), so the dialog named no place, and zeroing on the faced surface cuts the facing's depth too deep. Run now names the place for the stock top too, from the plan:
 
-- **The spot** is one no cut reaches before or during the tool run, with room for the tool, so a run stopped and started again still finds it uncut. The usual spot is kept when it passes that test; else the default spot rule is applied to what the run leaves of the stock top (`lastingSpot`), unless only a worse place is left (no room for the plate).
+- **The spot** is one no cut reaches before or during the tool run, with room for the tool, so it is still there when the run is stopped. The usual spot is kept when it passes that test; else the default spot rule is applied to what the run leaves of the stock top (`lastingSpot`), unless only a worse place is left (no room for the plate).
 - **One spot everywhere (DF1607):** that choice is made with the Z reference itself, so the program's rapid and pause, Plan and Run name the same place. Until then only Run looked at the run's own cuts: the file went to X13 Y12 on the edge the outline cuts, while the window said X17 Y16.
-- **Where none lasts** (the run cuts the whole face), and for a spot chosen by hand that the run cuts: the program's spot counts until the run starts; a start inside the run names what is left, if anything.
+- **Where none lasts** (the run cuts the whole face), and for a spot chosen by hand that the run cuts: the program's spot counts until the run starts.
 - **The faced surface** is the latest facing of that face with some floor left (region facings included), with its depth: "on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower". "Uncut" is written only when the spot passed the test and there is a faced surface to mix it up with; else "on the stock top at X100 Y20".
 - **Where:** the tool-change card, its (i), Probe Z's plate text, the tool setter's re-zero, "Move to touch-off spot", the spot in the run scene (a tool that comes back shows its own run's), and in the setup-change prompt the fact **Touch off Z** and Probe Z's text for the setup's first tool run. A first tool that zeroes on another surface reads "_surface_ · _spot_ · at tool change 1" there, since the program waits for it.
-- **What earlier runs cut (DF1692):** a spot is called uncut only in the run at whose start the user said the piece is new; otherwise the wait says it must still be uncut. On the same piece, what was cut is left out, and where that is not known no spot is named ([run-operations.md](run-operations.md#what-else-ran-df1692)).
+- **Only in the run of a new piece (DF1692):** in every other run, and in the windows before a start, the spot is left out: "find a spot that is still uncut" ([run-operations.md](run-operations.md#where-a-wait-names-a-spot)).
 - **No claim without a plan:** an external file, a program without the plan's geometry, and a tilted setup (its Z0 is on the plane, not on the stock) name no place.
 - **Operations cut in sections** (passes apart) count by the section, as the program cuts them.
 - **In the program (DF996),** for other senders: a pause after a facing whose run zeroes on the stock top says `zero Z on stock top if uncut` on its `M0` line, and before the marker:
@@ -209,7 +209,7 @@ A part faced inside a larger stock keeps the **uncut stock top** as its referenc
 
   It is the plan's state at that pause: "if uncut" needs the program's own spot (where it has moved to) uncut then, else "stock top". What an earlier run cut in the piece the program cannot know, so it does not claim the spot is uncut (DF1692). A facing that comes later, or none, adds nothing. Motion is unchanged. Words and room: [grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63).
 
-- **DFYOM's Run does not read that text.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait takes the place left uncut inside its run (`again`).
+- **DFYOM's Run does not read that text.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait names no spot (DF1692).
 
 Tests: `touch-off.test.ts`, `sender.test.ts`, `recovery.test.ts`, `RunMode.run.test.tsx`.
 

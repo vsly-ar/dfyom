@@ -18,7 +18,6 @@ import {
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
 import { zeroMoved } from '../zero-moved'
-import { placeNow } from '../../plan/touch-off'
 import { zeroLevels } from '../air-pass-file'
 import {
   withoutSpot,
@@ -308,11 +307,16 @@ const cleanReset = (d: Readonly<Record<string, unknown>>): boolean =>
   d['expected'] === true && d['positionLost'] === false
 
 /**
- * A tool change as every reader of the job gets it (DF1692): without coordinates once the X/Y zero
- * moved, in this run or since the one it goes on with.
+ * A tool change as every reader of the job gets it, and the one way its coordinates get out
+ * (DF1692): in a run whose start said "New piece" (`JobAbout.spots`), while its X/Y zero is where
+ * its first cut had it. No record is asked.
+ * Doc: docs/modes/run-operations.md#where-a-wait-names-a-spot
  */
-const waitNow = (job: Job, tc: ToolChangeInfo): ToolChangeInfo =>
-  job.zeroMoved || job.about?.zeroMoved === true ? withoutSpot(tc) : tc
+const waitNow = (job: Job, tc: ToolChangeInfo): ToolChangeInfo => {
+  const { about } = job
+  const named = about !== undefined && 'spots' in about && about.spots === true && !job.zeroMoved
+  return named ? tc : withoutSpot(tc)
+}
 
 const movedFrom = (then: Vec3 | undefined, now: Vec3): boolean =>
   then !== undefined && zeroMoved(now, then, ['x', 'y']) !== undefined
@@ -331,7 +335,8 @@ interface Job {
   zero: Vec3
   /**
    * DF1692: the X/Y zero moved after a cut, in this job or in the piece before it: the record says
-   * so, and no wait names coordinates (`waitNow`). For good once the job cuts, moved back or not.
+   * so for the next start's warning, and no wait names coordinates (`waitNow`). For good once the
+   * job cuts, moved back or not.
    */
   zeroMoved: boolean
   readonly end: (r: AppResult<RunSummary>) => void
@@ -589,9 +594,7 @@ function hostToolChange(
     n: c.n,
     name: c.name,
     pauses: c.pauses,
-    ...(c.place === undefined
-      ? {}
-      : { place: { ...placeNow(c.place), ...(c.place.recut === true ? { recut: true } : {}) } }),
+    ...(c.place === undefined ? {} : { place: c.place }),
     ...(c.level === undefined ? {} : { level: c.level }),
   }
 }
@@ -2042,8 +2045,8 @@ export class MachineClient implements MachineService {
   }
 
   /**
-   * DF1692: `job` cut (or may have, when the link was lost): the records of all plans say so from
-   * now on. Its own plan's is replaced by its own as that is updated (`keepRecord`).
+   * DF1692: `job` cut (or may have, when the link was lost): it is what cut last. Its own plan's
+   * record is replaced by its own as that is updated (`keepRecord`).
    */
   private tellCut(job: Job): void {
     const { about } = job
@@ -3421,9 +3424,11 @@ export class MachineClient implements MachineService {
         // DF1675: from the start of a wait on another tool or head may be in
         if (m.phase === 'toolChange' || m.phase === 'headChange') this.unconfirmZ()
         const asked =
-          this.job?.jobId === m.jobId && m.toolChange !== undefined
-            ? waitNow(this.job, m.toolChange)
-            : m.toolChange
+          m.toolChange === undefined
+            ? undefined
+            : this.job?.jobId === m.jobId
+              ? waitNow(this.job, m.toolChange)
+              : withoutSpot(m.toolChange)
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, asked)
         this.checkZConfirmed()
         // DF234 LZ4: the pause that asks for the tool out before the laser: not known any more
