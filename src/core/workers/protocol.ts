@@ -43,6 +43,10 @@ export const RunMessage = z.object({
   input: z.unknown(),
   /** `Int32Array[0]`: 0 run, 1 pause, 2 abort (steps.ts). */
   control: z.instanceof(SharedArrayBuffer),
+  /** What its log lines name (`TaskAbout`). */
+  about: z
+    .object({ operation: z.string(), cuts: z.string(), setup: z.string(), trial: z.boolean() })
+    .exactOptional(),
 })
 
 export const HostMessage = z.discriminatedUnion('type', [InitMessage, RunMessage])

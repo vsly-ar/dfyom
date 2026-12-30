@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { Err, fail, Ok } from '../../shared/result'
-import type { AnyWorkerTask, WorkerTask } from '../commands/jobs'
+import type { AnyWorkerTask, TaskAbout, WorkerTask } from '../commands/jobs'
 import { line, regionArea } from '../geometry/2d/model'
 import { nodeCavalierWasm } from '../geometry/2d/testing/node-wasm'
 import { trappingRegion2d } from '../geometry/2d/testing/trapping'
@@ -176,8 +176,15 @@ function setup(
       ...(region2dWasm === undefined ? {} : { region2dWasm }),
     })
   let n = 0
-  const run = (task: string, input: unknown) =>
-    send({ type: 'run', id: `r${++n}`, task, input, control: new SharedArrayBuffer(4) })
+  const run = (task: string, input: unknown, about?: TaskAbout) =>
+    send({
+      type: 'run',
+      id: `r${++n}`,
+      task,
+      input,
+      control: new SharedArrayBuffer(4),
+      ...(about === undefined ? {} : { about }),
+    })
   const of = <T extends WorkerMessage['type']>(type: T) =>
     posted.map((p) => p.m).filter((m): m is Extract<WorkerMessage, { type: T }> => m.type === type)
   const lastResult = () => of('result').at(-1)!
@@ -272,6 +279,11 @@ describe('worker loop', () => {
       run: 'r1',
       x: 1,
     })
+    // DF1684: what the run is about
+    const about = { operation: 'planOp-1', cuts: 'pocket1', setup: 'setup-1', trial: true }
+    await w.run('test.log', null, about)
+    const last = w.of('log').flatMap((l) => l.batch as Record<string, unknown>[])
+    expect(last.filter((e) => e['msg'] === 'hello').at(-1)).toMatchObject(about)
   })
 
   it('prewarms the 2D port at init from the bytes in init; tasks use it', async () => {

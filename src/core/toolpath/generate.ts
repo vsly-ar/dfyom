@@ -15,7 +15,7 @@ import {
   type JobProgress,
   type QueryContext,
 } from '../commands/context'
-import type { WorkerControl, WorkerPort } from '../commands/jobs'
+import type { TaskAbout, WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isRegion2dTrap } from '../geometry/2d/traps'
 import type { PlanOperationInput } from '../plan/inputs'
@@ -111,6 +111,14 @@ const quietly = (ctl: WorkerControl): WorkerControl => ({
   signal: ctl.signal,
   progress: () => undefined,
   ...(ctl.background === undefined ? {} : { background: ctl.background }),
+})
+
+/** DF1684: what the log says of a generation; only trials run in the background. */
+const aboutOf = (input: PlanOperationInput, ctl: WorkerControl): TaskAbout => ({
+  operation: input.planOperationId,
+  cuts: input.operations.map((o) => o.id).join(', '),
+  setup: input.setup.id,
+  trial: ctl.background === true,
 })
 
 /** The project's toolpath cache, pinned to the mode of the moment (DF1157) for the caller's job. */
@@ -663,7 +671,7 @@ async function cachedOrGenerated(
   let toolpath: Toolpath
   if (known !== undefined) toolpath = known
   else {
-    const tp = await workers.run(toolpathGenerate, req, ctl)
+    const tp = await workers.run(toolpathGenerate, req, { ...ctl, about: aboutOf(input, ctl) })
     if (tp.isErr()) return tp
     // each pass names the plan pass that cut it (PW2)
     toolpath = tagPasses(tp.unwrap(), passes, input.strategy.kind)
