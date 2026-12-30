@@ -80,7 +80,7 @@ Status: **built** (2026-12-30). A practice run on the virtual machine, or a file
   - An operation marked as already cut, then changed: the record has what ran, so it counts as changed.
   - What such a run cuts again, or its list no longer shows, goes on in `since`, until a new piece.
 - **Windows before a start** know no piece yet, so they never call a spot uncut. Once the plan has changed since its last real run, or that one did not finish, `plan.warning.list` gives no spot and, for a tilted setup, no height below the stock's highest point.
-- **Neither piece is chosen at first** when the plan's last run finished or it never ran here: Start waits for the answer. After a run that did not finish it is the same piece (DF1223).
+- **Which piece is chosen at first** (DF1223, `likelySamePiece`): the same one after a run the user stopped, and at a setup change right after the setup before it finished on this connection. Neither, so Start waits for the answer: the same setup again past its beginning, a plan that never ran here, a run that an alarm or a crash ended, or anything else that ran since.
 - **Not covered:**
   - Ledger and journal both lost, or the folder read-only: nothing is known, and only the neutral wording says so.
   - The program's own lines still name the spot as exported, "if uncut": a resume needs the same lines.
@@ -297,7 +297,7 @@ Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the
 
 ### The same piece or a new one (hardening DF694)
 
-**Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto. **NPQ2 decided by the user (2026-12-22, DF1223): b, the same piece is chosen at first.** Since DF1692 only after a run that did not finish ([rule](#what-else-ran-df1692)).
+**Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto. **NPQ2 decided by the user (2026-12-22, DF1223): b, the same piece is chosen at first.** Since DF1692 only where that is likely ([rule](#what-else-ran-df1692)).
 
 **The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
 
@@ -310,7 +310,7 @@ Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the
 
 So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing (on a real machine it may, once the plan changed or its last run did not finish: [DF1692](#what-else-ran-df1692)), and neither do a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut. Operations marked as already cut in Design are asked about apart, at every start ([UXR2](cut-state.md#design-marks-at-a-start-uxr2)).
 
-**What it shows.** One choice in the pre-flight, above Start, with the same piece chosen at first after a run that did not finish (DF1223, DF1692): **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). "New piece" is one click away and stays chosen while the dialog is open, also at another start point, so the default never takes it back; the next dialog starts with the same piece again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal, which the store answers with the choice and checks again (`checkRun`, `newPiece`); a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
+**What it shows.** One choice in the pre-flight, above Start, with the same piece chosen at first where that is likely (DF1223, [DF1692](#what-else-ran-df1692)): **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). "New piece" is one click away and stays chosen while the dialog is open, also at another start point, so the default never takes it back; the next dialog starts with the same piece again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal, which the store answers with the choice and checks again (`checkRun`, `newPiece`); a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
 
 - **Same piece:** as before DF694.
 - **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.

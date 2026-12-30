@@ -1555,6 +1555,9 @@ export class MachineClient implements MachineService {
     return higher < -1e-6 ? undefined : Math.max(0, higher)
   }
 
+  /** The plan run that last finished on this connection. */
+  private doneHere: string | undefined
+
   /** Records how a job ended (M5); an interrupted run with its interruption (DF129 RC5). */
   private ended(job: Job, r: AppResult<RunSummary>): void {
     const about = job.about
@@ -1580,6 +1583,7 @@ export class MachineClient implements MachineService {
     const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange, job.idleAt)
     const op = section?.planOperationId
     const outcome = r.isOk() ? 'done' : r.unwrapErr().code === 'op.aborted' ? 'stopped' : 'failed'
+    if (outcome === 'done') this.doneHere = job.jobId
     // DF135 C2: what the run finished, with what the run it resumed had (cut-state.md#marking)
     // DF1644: lost before it cut: what the run before finished stands, also of what this one was to
     // cut again
@@ -1965,6 +1969,11 @@ export class MachineClient implements MachineService {
     return this.ledgers[target]
   }
 
+  /** DF1692: see `MachineService.finishedHere`. */
+  finishedHere(): string | undefined {
+    return this.doneHere
+  }
+
   /** DF1692: see `MachineService.newPiece`. */
   newPiece(): void {
     const target = this.conn?.target
@@ -2244,6 +2253,7 @@ export class MachineClient implements MachineService {
       return fail('run.busy', 'a machine connection is already open', { where: `${WHERE}.connect` })
     // DF1675: nobody confirmed anything on this connection
     this.zConfirmed = undefined
+    this.doneHere = undefined
     // the kind is known from the start, so a connection lost while opening is reported too
     this.conn = {
       state: 'connecting',

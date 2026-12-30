@@ -1789,6 +1789,31 @@ function editedKnown(found: ReturnType<typeof editedBefore>, where: string): App
 }
 
 /**
+ * Whether "Same as the last run" is chosen at first (DF1223, narrowed by DF1692): its record is of
+ * the last thing that ran, which the user stopped, or which finished the setup before this one on
+ * the open connection.
+ */
+function likelySamePiece(
+  m: MachineService,
+  plan: PlanDTO,
+  setupId: string,
+  record: OperationRecord | undefined,
+): boolean {
+  if (record === undefined || m.cutLedger?.().last?.jobId !== record.jobId) return false
+  if (!ranToEnd(record))
+    return record.operations.every(
+      (e) =>
+        e.jobId !== record.jobId || (e.stoppedBy !== 'failure' && e.stoppedBy !== 'interruption'),
+    )
+  const at = plan.setups.findIndex((s) => s.id === setupId)
+  return (
+    at > 0 &&
+    plan.setups[at - 1]!.id === record.plan?.setupId &&
+    m.finishedHere?.() === record.jobId
+  )
+}
+
+/**
  * DF694: refuses a start that counts on the last run's record without the piece it runs on
  * (`pieceUnknown`). `program`: as streamed, with its operations; `inside`: a start at a line its
  * operation cuts something before. DF1692, on a real machine: a start past the beginning always asks,
@@ -1826,7 +1851,7 @@ function pieceKnown(
         ? undefined
         : stoppedAt(record, key, inside.preview.programHash, inside.resumed.fromLine, serial),
   })
-  const ended = record === undefined || ranToEnd(record)
+  const ended = !likelySamePiece(m, plan, setupId, record)
   if (facts !== undefined) return pieceUnknown({ ...facts, ended }, where)
   return serial && !asked && (cuts.past || placeRecut(program.toolChanges))
     ? pieceUnknown({ ...recutFacts(cuts.here, record), ended }, where)

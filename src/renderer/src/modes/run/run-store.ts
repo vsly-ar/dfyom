@@ -3264,8 +3264,8 @@ export function createRunStore(
           }
           // "Start at" can be changed before the answer
           if (from === undefined && readProgram) await readWhole()
-          // DF1223: not asked: the piece chosen here, else that of a last run that did not finish; `piece` is in the key, so
-          // the start is checked again with it
+          // DF1223: not asked: the piece chosen here, else the last run's where it is likely still
+          // clamped (DF1692); `piece` is in the key, so the start is checked again with it
           if (closed()) return
           const chosen = get().newPiece ? 'new' : pieceAsk.ended === true ? undefined : 'same'
           set({

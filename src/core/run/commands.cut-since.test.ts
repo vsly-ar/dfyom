@@ -403,8 +403,32 @@ describe('the last plan run stays known (DF1692)', () => {
     expectOk(await t.run('run.machine.reset', {}, ui))
     await home(t)
     await asks(t, { from: ops(t).at(-1) }, 'pieceUnknown')
+    const e = expectErrCode(await check(t, { from: ops(t).at(-1) }), 'run.state')
+    expect(e.issues[0]?.params).toMatchObject({ ended: true })
     for (const tc of await places(t, { piece: 'same', toolChangeFirst: true }))
       expect(tc.place?.uncut).toBeUndefined()
+  }, 120_000)
+
+  it('a setup change: the same piece is chosen at first, only right after the setup before', async () => {
+    const { t, k } = await made(true)
+    const [first, second] = t.s.plan(t.planId).setups.map((x) => ({ setupId: x.id }))
+    /** Whether the question comes with neither piece chosen. */
+    const neither = async (args: object) => {
+      const [issue] = expectErrCode(await check(t, args), 'run.state').issues
+      expect(issue).toMatchObject({ rule: 'pieceUnknown' })
+      return issue!.params?.['ended'] === true
+    }
+    expectOk((await run(t, { ...first, piece: 'new' })) as never)
+    expect(await neither(second!)).toBe(false)
+    // the machine connected again, a file since, and the app started again
+    expectOk(await t.run('run.connection.close', {}, ui))
+    await waitFor(() => t.status().connection.state !== 'open')
+    await connectAgain(t)
+    expect(await neither(second!)).toBe(true)
+    expectOk((await run(t, { ...first, piece: 'new' })) as never)
+    expect(await neither(second!)).toBe(false)
+    await between(t, k, 'file')
+    expect(await neither(second!)).toBe(true)
   }, 120_000)
 
   it('nothing known of the plan: no spot from the beginning, but on a new piece', async () => {

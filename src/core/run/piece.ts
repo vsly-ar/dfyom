@@ -32,7 +32,7 @@ export interface PieceFacts {
   readonly stopped: readonly { readonly label: string; readonly line: number }[]
   /** ISO time the record's last job ended. */
   readonly at?: string
-  /** DF1692: the plan's last run ended by itself, or it never ran: likely another piece now. */
+  /** DF1692: maybe another piece now (`likelySamePiece`): neither is chosen at first. */
   readonly ended?: boolean
 }
 

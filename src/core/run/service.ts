@@ -521,6 +521,8 @@ export interface MachineService {
    * knew ends there, whether or not the start goes on.
    */
   newPiece?(): void
+  /** DF1692: the plan run that last finished on the open connection, by job. Optional: test fakes. */
+  finishedHere?(): string | undefined
   onStatus(listener: (s: RunStatus) => void): () => void
   /**
    * The usable minimum spindle speed (rpm, the profile's `spindle.minSpeed`) of the machine the

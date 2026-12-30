@@ -121,7 +121,7 @@ export interface Machine {
    * record: refused without `piece`, and with a new one ("start at Facing 1").
    */
   pieceStarts?: readonly (string | number)[]
-  /** DF1692: the last run finished (`PieceFacts.ended`). */
+  /** DF1692: maybe another piece now (`PieceFacts.ended`). */
   pieceEnded?: true
   /** DF1222: the point near the last run's stop the check's program names. */
   near?: { line: number; pass: number; programHash: string }
