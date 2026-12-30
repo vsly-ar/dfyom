@@ -19,11 +19,22 @@ describe('tipOffsetOf', () => {
     expect(tipOffsetOf(bevel, vbit, 0.5, undefined)).toEqual({ offset: 0, limit: 'air' })
   })
 
-  it('air: a blind floor 0.2 mm under the bevel gives 0.2 mm; one at the bevel 0', () => {
+  it('air ending 0.2 mm under the bevel gives 0.2 mm; at the bevel 0', () => {
     expect(tipOffsetOf(bevel, vbit, 0.5, { air: 1.2 }).offset).toBeCloseTo(0.2, 9)
     expect(tipOffsetOf(bevel, vbit, 0.5, { air: 1.2 }).limit).toBe('air')
     expect(tipOffsetOf(bevel, vbit, 0.5, { air: 1 })).toEqual({ offset: 0, limit: 'air' })
     expect(tipOffsetOf(bevel, vbit, 0.5, { air: 0.5 })).toEqual({ offset: 0, limit: 'air' })
+  })
+
+  it('a blind floor: the tip stays 0.2 mm above it, or halfway where the bevel leaves less', () => {
+    const over = (air: number) => tipOffsetOf(bevel, vbit, 0.5, { air, floor: true })
+    expect(over(1.7)).toEqual({ offset: 0.5 })
+    // 0.5 mm under the bevel, as the offset asked: it stood on the floor
+    expect(over(1.5).offset).toBeCloseTo(0.3, 9)
+    expect(over(1.5).limit).toBe('air')
+    expect(over(1.2).offset).toBeCloseTo(0.1, 9)
+    // a bevel down to the floor itself
+    expect(over(1)).toEqual({ offset: 0, limit: 'air' })
   })
 
   it('air: a through hole keeps its breakthrough limit (DF678)', () => {

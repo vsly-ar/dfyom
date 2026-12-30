@@ -613,6 +613,8 @@ export const plungeHit = (
 export interface TipRoom {
   /** How deep below the chamfer's face the air earlier cuts left under the edge reaches (mm). */
   readonly air: number
+  /** The air ends at a blind cut's floor, which the point stays above (`TIP_FLOOR_GAP`). */
+  readonly floor?: true
   /**
    * The smallest radius the air turns round at the chamfered loops (a pocket's corner, a hole's
    * radius; 0: a sharp corner); absent = none (an outside edge's convex corners only).
@@ -647,12 +649,19 @@ export interface TipOffset {
   readonly limit?: TipOffsetLimit
 }
 
+/**
+ * A V-bit's point stays this far above a finished floor (mm): zeroed on it or a little deeper, as
+ * real machines are, it would draw a line there. Where the bevel leaves less than twice this, it
+ * stays halfway between the bevel's bottom and the floor.
+ */
+const TIP_FLOOR_GAP = 0.2
+
 /** What the tabs leave a bottom chamfer's cone: half the 1 mm tab clearance (mm, E4b). */
 const TAB_KEEP = 0.5
 
 /**
  * DF886: the tip offset a contoured bevel runs with: `wanted` (mm below the bevel's bottom), no
- * more than the air under the edge (and the through limit, DF678), the cutting edge (one ring:
+ * more than the air under the edge (less a gap over a blind floor; the through limit, DF678), the cutting edge (one ring:
  * (DC − dt) / 2 ≥ width + o·t; in levels the last ring's edge still reaches the level above), the
  * air's corners (dt/2 + o·t ≤ R − 0.1 mm), the air's narrowest width (the cone's far side
  * reaches 2·o·t farther), a slot's width (the cone's far side reaches no farther
@@ -677,8 +686,9 @@ export function tipOffsetOf(
   const levels = n === 1 ? undefined : levelDepths(op, tool)
   if (n > 1 && levels === undefined) return { offset: 0 }
   const above = levels === undefined ? 0 : (levels[levels.length - 2]?.depth ?? 0)
+  const under = Math.min(room?.air ?? 0, op.tipLimit ?? Infinity) - h
   const limits: [TipOffsetLimit, number][] = [
-    ['air', Math.min(room?.air ?? 0, op.tipLimit ?? Infinity) - h],
+    ['air', room?.floor === true ? Math.max(under / 2, under - TIP_FLOOR_GAP) : under],
     ['edge', c / t - (h - above)],
   ]
   if (room?.corner !== undefined) limits.push(['corner', (room.corner - LEAST_RING - r0) / t])
