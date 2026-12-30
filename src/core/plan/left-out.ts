@@ -343,6 +343,7 @@ export function leftOutFindings(
   return breaks.flatMap((r) => {
     const unmade = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakPartly')
     const beside = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakBeside')
+    const left = said.find((w) => w.operation === r.operation && w.code === 'dfm.edgeBreakLeft')
     const own = said.find(
       (w) =>
         w.operation === r.operation &&
@@ -367,6 +368,13 @@ export function leftOutFindings(
             sharp: Number(unmade.params['sharp']),
             of: Number(unmade.params['of']),
           })),
+      // DF1671: an edge on its outline that its toolpath does not follow
+      ...(left === undefined
+        ? []
+        : finding(r, 'left', left.message, {
+            sharp: Number(left.params['sharp']),
+            of: Number(left.params['of']),
+          })),
       // DF1342: the bevel ends at a wall, in the design too; a finding of a plan has no lists
       ...(beside === undefined
         ? []
@@ -375,6 +383,38 @@ export function leftOutFindings(
             severity: 'info' as const,
           }))),
     ]
+  })
+}
+
+/**
+ * DF1670: the chamfers of setup `setup` whose bevel goes into the part beside or below its edge. The
+ * overcut comparison cannot see it, the design has the same bevel: so they stop the program as an
+ * overcut does.
+ */
+export function bevelOvercutFindings(
+  doc: ProjectDoc,
+  planId: string,
+  setup: Pick<SetupDTO, 'id' | 'name'>,
+  services: Evaluations,
+): PlanWarning[] {
+  const plan = planOf(doc, planId)
+  const evaluation = evaluationOf(doc, planId, services)
+  const operations = plan?.setups.find((s) => s.id === setup.id)?.operations
+  if (plan === undefined || operations === undefined || evaluation === undefined) return []
+  const isCut = cutTest(plan.design.part)
+  return evaluation.warnings.flatMap((w) => {
+    if (w.code !== 'dfm.edgeBreakInto') return []
+    const [x, y, z] = w.params['at'] as readonly number[]
+    return operations
+      .filter((o) => o.designOperationIds.includes(w.operation) && !isCut(o))
+      .map((o): PlanWarning => ({
+        code: 'plan.overcut',
+        severity: 'error',
+        message: `${setup.name}: ${w.message}`,
+        planOperationId: o.id,
+        rule: 'bevel',
+        params: { setupId: setup.id, by: Number(w.params['by']), x: x!, y: y!, z: z! },
+      }))
   })
 }
 

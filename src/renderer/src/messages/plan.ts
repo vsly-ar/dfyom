@@ -3236,6 +3236,9 @@ export function findingText(
             : 'In Design, select it and choose Place again, then update this plan.'
         }`
       const n = (k: string) => Number(p[k])
+      // DF1670: the design's own bevel is wrong; x, y, z in the frame of its face
+      if (w.rule === 'bevel')
+        return `This bevel cuts into the part ${n('by') > 0 ? `${lengthText(n('by'), units)} too deep` : 'away from its edge'}. In Design, pick the edge again or chamfer it another way, then update this plan.`
       if (typeof p['into'] !== 'number') return sentence(message)
       const what =
         w.rule === 'tab'

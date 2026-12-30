@@ -138,13 +138,15 @@ export const edgeBreakUncut = (
 ): string =>
   reason === 'beside'
     ? besideWall(p, L)
-    : reason === 'unmade'
-      ? `This edge stays sharp along ${L(p['sharp'])} of ${L(p['of'])}: the bevel cannot be made there. Try a smaller width.`
-      : reason === 'partly'
-        ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
-        : (EDGE_NOT_CUT[reason] ??
-          EDGE_STALE[reason] ??
-          'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
+    : reason === 'left'
+      ? `This edge is not cut along ${L(p['sharp'])} of ${L(p['of'])}: the toolpath does not go there. Chamfer the rest by the pocket or hole it belongs to.`
+      : reason === 'unmade'
+        ? `This edge stays sharp along ${L(p['sharp'])} of ${L(p['of'])}: the bevel cannot be made there. Try a smaller width.`
+        : reason === 'partly'
+          ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
+          : (EDGE_NOT_CUT[reason] ??
+            EDGE_STALE[reason] ??
+            'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
 
 /**
  * How a part differs from its model, in Design and in Plan.
@@ -496,6 +498,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.edgeBreakNotCut': (p, L) => edgeBreakUncut(String(p['reason']), p, L),
   'dfm.edgeBreakPartly': (p, L) => edgeBreakUncut('unmade', p, L),
   'dfm.edgeBreakBeside': (p, L) => edgeBreakUncut('beside', p, L),
+  'dfm.edgeBreakLeft': (p, L) => edgeBreakUncut('left', p, L),
+  'dfm.edgeBreakInto': (p, L) =>
+    `This bevel cuts into the part ${num(p['by']) > 0 ? `${L(p['by'])} too deep` : 'away from its edge'}: its program is stopped. Pick the edge again or chamfer it another way.`,
   'dfm.edgeBreakStale': (p, _L, name) => {
     const why = EDGE_STALE[String(p['reason'])]
     if (why !== undefined) return why
@@ -860,6 +865,8 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.edgeBreakNotCut': 'Not cut in Plan',
   'dfm.edgeBreakPartly': 'Edge partly sharp',
   'dfm.edgeBreakBeside': 'Bevel ends at a wall',
+  'dfm.edgeBreakLeft': 'Edge not cut whole',
+  'dfm.edgeBreakInto': 'Bevel cuts into the part',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

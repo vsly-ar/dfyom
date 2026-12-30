@@ -329,10 +329,6 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1496](backlog/toolpaths.md#df1496) · S3 · Toolpaths · later · A tapered ball stays its full shank radius off a wall that rises only a little over the slope
 
-- [DF1670](backlog/toolpaths.md#df1670) · S1 · Toolpaths · alpha 6, being built · A chamfer on several top edges cut into a pocket floor, with no finding
-
-- [DF1671](backlog/toolpaths.md#df1671) · S1 · Toolpaths · alpha 6, being built · A chamfer shown in the 3D model was mostly not cut
-
 - [DF1677](backlog/toolpaths.md#df1677) · S3 · Toolpaths · alpha 6, design first · Sloped tabs, on by default
 
 - [DF1678](backlog/toolpaths.md#df1678) · S2 · Toolpaths · alpha 6, design first · Metal: open the profile right through beside each tab before the break-through

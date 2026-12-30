@@ -9,8 +9,8 @@
  *
  * Pure, headless.
  */
-import { elementClosest } from './2d/measure'
-import { chainBounds, type Bounds2 } from './2d/model'
+import { closestOnChains, elementClosest } from './2d/measure'
+import { chainBounds, type Bounds2, type Element, type Loop } from './2d/model'
 import { boxesOverlap, boxHolds, type Box, type ComposedOperation } from './checks'
 import { adjacentStockFaces, DIRECTION, faceFrame, localStock } from './face'
 import {
@@ -60,12 +60,165 @@ function middle(e: PartEdge): Vec2 {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 }
 
-/** The runs along the walls the chamfer names, whatever their height. */
+/** Beside a round mouth a run of a shared wall is at the chamfer's height within this (mm). */
+const AT_MOUTH = 0.05
+/** An edge lies this far above the floor of the cut it belongs to (mm). */
+const OVER_FLOOR = 1e-3
+
+/** The way `e` runs at its point `p` (not normalized). */
+function heading(e: Element, p: Vec2): Vec2 {
+  if (e.kind === 'line') return [e.b[0] - e.a[0], e.b[1] - e.a[1]]
+  const r: Vec2 = [p[0] - e.centre[0], p[1] - e.centre[1]]
+  return e.ccw ? [-r[1], r[0]] : [r[1], -r[0]]
+}
+
+/**
+ * DF1671: the chamfer's own edge where it carries another operation's name. Where operations share
+ * a wall (a roughing and a finishing pocket on one outline, a slot drawn into it), the solid names
+ * each piece of it after one of them. Such a run, or the stretch of it that does, lies on the
+ * chamfer's outline with the air on the same side, above the floor of the cut the edge belongs to.
+ */
+function sharedRuns(
+  op: ChamferGeometry,
+  runs: readonly PartEdge[],
+  owner: string,
+  direction: string,
+): PartEdge[] {
+  if (isWallChamfer(op)) return []
+  const loops: readonly Loop[] = isLoopChamfer(op)
+    ? loopChamferEdgeLoops(op).map((l) => l.loop)
+    : [mouth(op.center, op.edgeDiameter / 2)]
+  const boxes = loops.flatMap((l) => chainBounds(l.elements) ?? [])
+  const corners = loops.flatMap((l) => l.elements.map((e) => e.a))
+  const floor =
+    isLoopChamfer(op) && op.edge.depth !== undefined
+      ? op.onZ - op.edge.depth + OVER_FLOOR
+      : -Infinity
+  const atHeight = (z: number) => (isLoopChamfer(op) ? z > floor : Math.abs(z - op.onZ) <= AT_MOUTH)
+  /** The place of a loop at `p`; undefined when `p` lies on none. */
+  const on = (p: Vec2) => {
+    if (!boxes.some((b) => inBounds(b, p))) return undefined
+    const c = closestOnChains(loops, p)
+    return c === undefined || Math.hypot(c.point[0] - p[0], c.point[1] - p[1]) > ON_RUN
+      ? undefined
+      : c
+  }
+  /** Whether the outline goes from `p` straight on to `q`. */
+  const along = (p: Vec3, q: Vec3): boolean => {
+    if (!atHeight(p[2]) || !atHeight(q[2])) return false
+    // a line across the opening has both its ends on the outline; at a corner the nearest element
+    // may be the other one: the way is read between the points
+    const between = on([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])
+    if (between === undefined || on([p[0], p[1]]) === undefined || on([q[0], q[1]]) === undefined)
+      return false
+    const way = heading(loops[between.chain]!.elements[between.element]!, between.point)
+    return way[0] * (q[0] - p[0]) + way[1] * (q[1] - p[1]) > 0
+  }
+  return runs.flatMap((r) => {
+    if (r.direction !== direction || surfaceParts(r.wall).owner === owner) return []
+    if (!r.points.some((p, i) => i > 0 && crossesBox(boxes, r.points[i - 1]!, p))) return []
+    const points = withCorners(r.points, corners)
+    const out: PartEdge[] = []
+    let from: number | undefined
+    points.forEach((p, i) => {
+      const next = points[i + 1]
+      const goesOn = next !== undefined && along(p, next)
+      if (goesOn) from ??= i
+      else if (from !== undefined) {
+        out.push(stretchOf(r, points, from, i))
+        from = undefined
+      }
+    })
+    return out
+  })
+}
+
+const crossesBox = (boxes: readonly Bounds2[], p: Vec3, q: Vec3): boolean =>
+  boxes.some((b) =>
+    ([0, 1] as const).every(
+      (k) => Math.max(p[k], q[k]) >= b.min[k] - ON_RUN && Math.min(p[k], q[k]) <= b.max[k] + ON_RUN,
+    ),
+  )
+
+/** A run's points with the corners of the outline that lie on it: there it may leave the outline. */
+function withCorners(points: readonly Vec3[], corners: readonly Vec2[]): readonly Vec3[] {
+  const out: Vec3[] = [points[0]!]
+  for (let i = 1; i < points.length; i++) {
+    const [p, q] = [points[i - 1]!, points[i]!]
+    const [dx, dy] = [q[0] - p[0], q[1] - p[1]]
+    const l = Math.hypot(dx, dy)
+    const at = corners.flatMap((c) => {
+      const s = ((c[0] - p[0]) * dx + (c[1] - p[1]) * dy) / l
+      const off = Math.abs((c[0] - p[0]) * dy - (c[1] - p[1]) * dx) / l
+      return off <= ON_RUN && s > ON_RUN && s < l - ON_RUN ? [s / l] : []
+    })
+    for (const f of at.sort((x, y) => x - y))
+      out.push([p[0] + f * dx, p[1] + f * dy, p[2] + f * (q[2] - p[2])])
+    out.push(q)
+  }
+  return out
+}
+
+/** The stretch of a run between two of its points; the run itself when that is all of it. */
+function stretchOf(r: PartEdge, points: readonly Vec3[], from: number, to: number): PartEdge {
+  const last = points.length - 1
+  if (from === 0 && to === last) return r
+  const own = points.slice(from, to + 1)
+  const [a, b] = [own[0]!, own.at(-1)!]
+  const { foot, ...rest } = r
+  // cut off, the wall goes on there: it ends at itself
+  return {
+    ...rest,
+    points: own,
+    ends: [
+      from === 0 ? (r.ends?.[0] ?? r.wall) : r.wall,
+      to === last ? (r.ends?.[1] ?? r.wall) : r.wall,
+    ],
+    open: [from === 0 && r.open[0], to === last && r.open[1]],
+    ...(foot === undefined
+      ? {}
+      : { foot: [from === 0 ? foot[0] : [], to === last ? foot[1] : []] as const }),
+    element:
+      r.element === null
+        ? null
+        : { ...r.element, a: [a[0], a[1]] as Vec2, b: [b[0], b[1]] as Vec2 },
+    length: own
+      .slice(1)
+      .reduce(
+        (n, q, i) => n + Math.hypot(...([0, 1, 2] as const).map((k) => q[k] - own[i]![k])),
+        0,
+      ),
+  }
+}
+
+const inBounds = (b: Bounds2, p: Vec2): boolean =>
+  p[0] >= b.min[0] - ON_RUN &&
+  p[0] <= b.max[0] + ON_RUN &&
+  p[1] >= b.min[1] - ON_RUN &&
+  p[1] <= b.max[1] + ON_RUN
+
+/** A round mouth as a loop, the air inside on its left. */
+const mouth = (centre: Vec2, r: number): Loop => {
+  const a: Vec2 = [centre[0] + r, centre[1]]
+  const b: Vec2 = [centre[0] - r, centre[1]]
+  return {
+    elements: [
+      { kind: 'arc', a, b, centre, ccw: true },
+      { kind: 'arc', a: b, b: a, centre, ccw: true },
+    ],
+  }
+}
+
+/** The runs along the walls the chamfer names or shares, whatever the height of its own. */
 export function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdge[] {
   const direction = op.direction ?? '+z'
   const stock = isLoopChamfer(op) ? op.edge.stock : undefined
   const owner = stock === undefined ? op.edgeOf : 'stock'
-  const own = runs.filter((r) => r.direction === direction && surfaceParts(r.wall).owner === owner)
+  const named = runs.filter(
+    (r) => r.direction === direction && surfaceParts(r.wall).owner === owner,
+  )
+  const shared = stock === undefined ? sharedRuns(op, runs, owner, direction) : []
+  const own = shared.length === 0 ? named : [...named, ...shared]
   if (stock !== undefined) {
     const faces = adjacentStockFaces(direction)
     const { sides } = stock
@@ -93,6 +246,26 @@ export function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdg
   return own
 }
 
+/** The runs that lie on the surface under On. */
+export function onLevel(
+  runs: readonly PartEdge[],
+  level: SurfaceId,
+  op: ChamferGeometry,
+  input: PartGeometryInput,
+): PartEdge[] {
+  const direction = op.direction ?? '+z'
+  const axis = DIRECTION[direction].n
+  const planes = surfaceShapes(input)(level).flatMap((s) =>
+    s.kind === 'plane' && Math.abs(dot(s.n, axis)) > 0.02 ? [s] : [],
+  )
+  if (planes.length === 0) return runs.filter((r) => r.face === level)
+  const frame = faceFrame(direction, input.stock)
+  // by place, not by name: two floors at one height are one face
+  return runs.filter((r) =>
+    planes.some((s) => r.points.every((p) => offShape(applyPlacement(frame, p), s) <= ON_RUN)),
+  )
+}
+
 /** The chamfer's runs among the part's edges before it. */
 export function chosenRuns(
   op: ChamferGeometry,
@@ -102,20 +275,8 @@ export function chosenRuns(
 ): Chosen {
   let left = onWalls(op, runs)
   if (left.length === 0) return { runs: [], why: 'gone' }
-  const direction = op.direction ?? '+z'
   if (edge.level !== undefined) {
-    const { level } = edge
-    const axis = DIRECTION[direction].n
-    const planes = surfaceShapes(input)(level).flatMap((s) =>
-      s.kind === 'plane' && Math.abs(dot(s.n, axis)) > 0.02 ? [s] : [],
-    )
-    if (planes.length > 0) {
-      const frame = faceFrame(direction, input.stock)
-      // by place, not by name: two floors at one height are one face
-      left = left.filter((r) =>
-        planes.some((s) => r.points.every((p) => offShape(applyPlacement(frame, p), s) <= ON_RUN)),
-      )
-    } else left = left.filter((r) => r.face === level)
+    left = onLevel(left, edge.level, op, input)
     if (left.length === 0) return { runs: [], why: 'level' }
   }
   if (edge.at !== undefined) {

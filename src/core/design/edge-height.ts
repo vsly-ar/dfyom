@@ -6,13 +6,13 @@
  * of the same direction whose region holds the sample (a facing, whole or a region, flat or
  * sloped; a pocket's floor, flat or sloped; a blind inside profile's floor, a blind outside
  * profile's step). A sample inside a through cut, or in one as deep as the edge's own cut, has
- * no edge: it is left out. Level within `EDGE_LEVEL_TOLERANCE`: one height; else the samples as an
+ * no edge: it is left out. At a sharp corner the sample steps back into the material. Level within `EDGE_LEVEL_TOLERANCE`: one height; else the samples as an
  * `EdgeTop` the bevel follows.
  * Doc: docs/modes/edge-chamfers.md#edge-height-df668
  *
  * Pure, headless.
  */
-import { elementLength, type Region } from '../geometry/2d/model'
+import { elementLength, type Element, type Region } from '../geometry/2d/model'
 import { elementPointAt } from '../geometry/2d/measure'
 import { regionContains } from '../geometry/2d/measure'
 import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
@@ -31,6 +31,9 @@ export const EDGE_HEIGHT_PROBE = 0.01
 
 /** Largest distance between two samples along the edge (mm). */
 export const EDGE_HEIGHT_STEP = 0.5
+
+/** At a corner the material may be narrower than the probe: it is looked for this far back (mm). */
+const EDGE_HEIGHT_BACK = [0.02, 0.05, 0.1, 0.2, 0.4]
 
 /** At most this many samples per edge: a longer edge is sampled further apart. */
 const MAX_SAMPLES = 4000
@@ -119,12 +122,17 @@ function ownFloor(built: readonly OperationGeometry[], edgeOf: string): (p: Vec2
 /**
  * The material's top just inside the material at `p`: the stock face lowered by every floor
  * holding it; undefined when a through cut holds it, or (DF709) a cut as deep as the edge's own
- * (`own`): no edge is left there.
+ * (`own`): no edge is left there. `material`: where to ask which floors hold it (at a corner).
  */
-function topAt(floors: readonly Floor[], own: (p: Vec2) => number, p: Vec2): number | undefined {
+function topAt(
+  floors: readonly Floor[],
+  own: (p: Vec2) => number,
+  p: Vec2,
+  material: Vec2,
+): number | undefined {
   let z = 0
   for (const f of floors) {
-    if (!f.contains(p)) continue
+    if (!f.contains(material)) continue
     const fz = f.z(p)
     if (fz === undefined || fz <= own(p) + EDGE_LEVEL_TOLERANCE) return undefined
     z = Math.min(z, fz)
@@ -133,7 +141,43 @@ function topAt(floors: readonly Floor[], own: (p: Vec2) => number, p: Vec2): num
   return own(p) > EDGE_LEVEL_TOLERANCE ? undefined : z
 }
 
+/** Whether a place is on the air side of the edge's own outline; undefined: it has no region. */
+function airOf(edge: LoopChamferGeometry['edge']): ((p: Vec2) => boolean) | undefined {
+  if (edge.stock !== undefined) return undefined
+  const o = shapeOutline(edge.shape)
+  if (o.kind !== 'region') return undefined
+  if (edge.side === 'inside') return (p) => regionContains(o.region, p)
+  const part: Region = { pieces: o.region.pieces.map(({ outer }) => ({ outer, holes: [] })) }
+  return (p) => !regionContains(part, p)
+}
+
 const round4 = (x: number): number => Math.round(x * 1e4) / 1e4
+
+/**
+ * DF1670: a place in the material beside share `t` of `e`. Beside the end of an element that is
+ * `probe`, unless the material's corner is square or sharper: the probe then lies in the edge's own
+ * opening, where a roughing cut on the same outline would be taken for the edge's height.
+ */
+function inMaterial(
+  e: Element,
+  t: number,
+  probe: Vec2,
+  air: ((p: Vec2) => boolean) | undefined,
+): Vec2 {
+  if (air === undefined || (t !== 0 && t !== 1)) return probe
+  const past = t === 0 ? -1 : 1
+  const { tangent } = elementPointAt(e, t)
+  const beyond = past * 1e-4
+  if (!air([probe[0] + tangent[0] * beyond, probe[1] + tangent[1] * beyond])) return probe
+  const length = elementLength(e)
+  for (const back of EDGE_HEIGHT_BACK) {
+    if (back >= length / 2) break
+    const { point, tangent: d } = elementPointAt(e, t === 0 ? back / length : 1 - back / length)
+    const p: Vec2 = [point[0] + d[1] * EDGE_HEIGHT_PROBE, point[1] - d[0] * EDGE_HEIGHT_PROBE]
+    if (!air(p)) return p
+  }
+  return probe
+}
 
 /**
  * The height of chamfer `op`'s edge (its chosen loops, EB3d its chosen sides) in its face frame,
@@ -153,6 +197,7 @@ export function edgeHeight(
   const floors = floorsOf(built, op.direction ?? '+z', op.edgeOf, op.edge.stock !== undefined)
   const own = ownFloor(built, op.edgeOf)
   const loops = loopChamferEdgeLoops(op).filter((l) => l.chosen)
+  const air = airOf(op.edge)
   const total = loops.reduce(
     (s, l) => s + l.loop.elements.reduce((t, e) => t + elementLength(e), 0),
     0,
@@ -180,7 +225,7 @@ export function edgeHeight(
           point[0] + tangent[1] * EDGE_HEIGHT_PROBE,
           point[1] - tangent[0] * EDGE_HEIGHT_PROBE,
         ]
-        const z = topAt(floors, own, probe)
+        const z = topAt(floors, own, probe, inMaterial(e, i / n, probe, air))
         if (z === undefined) {
           flush()
           continue
