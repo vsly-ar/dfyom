@@ -9,8 +9,8 @@
 import { Icon } from '../icons/Icon'
 import { useEffect, useState } from 'react'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { applyMessages as m } from '../../messages/apply'
+import { errorSentence } from '../../messages/refusal'
 import { Button } from '../Button/Button'
 import { INDICATOR_DELAY_MS } from '../JobIndicator/JobIndicator'
 import { useReducedMotion } from '../motion'
@@ -187,8 +187,7 @@ function TooltipBody({
       </p>
       {state.kind === 'failed' ? (
         <p className={styles['tipError']}>
-          {ERROR_CODES[state.error.code]?.userMessage ?? state.error.message}{' '}
-          {m.tooltip.failedRetry}
+          {errorSentence(state.error)} {m.tooltip.failedRetry}
         </p>
       ) : null}
       {state.kind === 'applying' ? <p>{m.tooltip.applying}</p> : null}

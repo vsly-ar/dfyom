@@ -114,6 +114,7 @@ import {
   firstCutLine,
   inOriginFile,
   liveRecord,
+  powerLostRecord,
   recordKey,
   standingRecord,
   startRecord,
@@ -1424,7 +1425,8 @@ export class MachineClient implements MachineService {
   /**
    * DF129 RC5 (Q171): "The machine lost power" after a run ended (stopped, failed, interrupted):
    * the record becomes `interrupted` / `machinePowerLost` with the operation start suggested, and
-   * the open connection forgets that it is homed (GRBL on USB power cannot know). Renderer only.
+   * the open connection forgets that it is homed (GRBL on USB power cannot know). DF1652: nothing
+   * the last run streamed counts as cut then, also when it ran to its end. Renderer only.
    * Doc: docs/modes/run-recovery.md#implementation-rc5
    */
   async markMachinePowerLost(): AsyncAppResult<void> {
@@ -1436,10 +1438,12 @@ export class MachineClient implements MachineService {
     // (an untraced job ran since: the power was not lost in the recorded run)
     if (rec === undefined || this.untracedSince || !rec.recorder.markPowerLost(this.now())) {
       if (this.conn?.state !== 'open') return this.notConnected()
+      if (!this.untracedSince) this.forgetCuts()
       await this.forgetHoming()
       this.notify()
       return Ok(undefined)
     }
+    this.forgetCuts()
     if (rec.journaled) this.saveJournal(rec.recorder.snapshot())
     const interruption = this.interruptionOf(rec.recorder.snapshot(), 'machinePowerLost', false)
     const about = this.lastAbout
@@ -1450,6 +1454,45 @@ export class MachineClient implements MachineService {
     if (this.conn?.state === 'open') await this.forgetHoming()
     this.notify()
     return Ok(undefined)
+  }
+
+  /**
+   * DF1652: the last run's operations count as cut no more (`powerLostRecord`), in its record, the
+   * already-cut offer and the edges it cut, and in the journal; marks already made stay.
+   */
+  private forgetCuts(): void {
+    const last = this.lastRun
+    const jobId = this.record?.jobId ?? last?.jobId ?? this.opRecord?.jobId
+    if (jobId === undefined) return
+    const record = this.opRecord === undefined ? undefined : powerLostRecord(this.opRecord, jobId)
+    if (last?.finished !== undefined) {
+      const { finished: _f, ...rest } = last
+      const { planId, setupId, planHash } = last
+      const own =
+        record !== undefined &&
+        planId !== undefined &&
+        setupId !== undefined &&
+        record.key === recordKey({ plan: { planId, setupId }, planHash })
+          ? record.operations
+          : []
+      const finished = last.finished.filter(
+        (id) =>
+          own.some((e) => e.id === id) && own.every((e) => e.id !== id || e.status === 'done'),
+      )
+      this.lastRun = { ...rest, ...(finished.length === 0 ? {} : { finished }) }
+      if (this.cutEdges !== undefined) {
+        const edges = this.cutEdges.edges.filter((c) => finished.includes(c.planOperationId))
+        this.cutEdges = { ...this.cutEdges, edges }
+      }
+    }
+    if (record === undefined) return
+    this.opRecord = record
+    const rec = this.record
+    if (rec !== undefined) {
+      const due = rec.recorder.setOperationRecord(record)
+      if (due && rec.journaled) this.saveJournal(rec.recorder.snapshot())
+    } else if (this.onDisk !== undefined)
+      this.saveJournal({ ...this.onDisk.journal, operations: record })
   }
 
   /** Q171: the host forgets that the machine is homed (the position is lost). */
@@ -2535,8 +2578,8 @@ export class MachineClient implements MachineService {
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }
-      // the last program too, unless another job's came since
-      if (untraced && this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
+      // the last program too (DF1649: of any run), unless another job's came since
+      if (this.lastProgram?.jobId === jobId) this.lastProgram = before.lastProgram
       this.takeEdits()
       return Err(r.unwrapErr())
     }

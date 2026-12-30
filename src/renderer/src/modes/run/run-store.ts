@@ -158,6 +158,8 @@ export type CutMarksState =
       readonly skins?: readonly string[]
       /** DF248: a run to the end whose project does not mark by itself ("Mark cut"). */
       readonly done?: true
+      /** DF1652: how many operations counted as cut then: fewer now, and it is decided again. */
+      readonly claimed: number
     }
   | { readonly jobId: string; readonly kind: 'waiting' | 'changed' | 'none' | 'closed' }
 

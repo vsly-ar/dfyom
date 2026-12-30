@@ -8,10 +8,10 @@ import { useId, useState } from 'react'
 import { isDisabled } from '../../../../core/design/disabled'
 import { surfaceOfReference } from '../../../../core/design/surfaces'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
+import { errorSentence } from '../../messages/refusal'
 import { useCancelGesture } from '../../shell/hooks'
 import { useUi } from '../../shell/ShellContext'
 import type { DesignMulti } from '../../state/ui-store'
@@ -68,7 +68,7 @@ export function removeRefusal(part: Pick<DesignPart, 'dto'>, error: AppErrorData
       : surfaceLabel(part.dto, surfaceOfReference(reference))
     return t.refused(t.usedBy(itemName(part.dto, user), used))
   }
-  return t.refused(ERROR_CODES[error.code]?.userMessage ?? error.message)
+  return t.refused(errorSentence(error))
 }
 
 /**

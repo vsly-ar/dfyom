@@ -93,6 +93,28 @@ describe('Run: already-cut marks (DF135 C2)', () => {
     expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
   })
 
+  it('DF1652: an offer on screen goes once the machine is said to have lost power', async () => {
+    const t = await renderRun()
+    t.ended({ outcome: 'stopped', finished: [t.ops[0]!] })
+    await screen.findByRole('group', { name: 'Already cut' })
+    act(() =>
+      t.bridge.emitRunStatus({
+        ...closedStatus(),
+        lastRun: {
+          real: true,
+          jobId: 'job-1',
+          planId: t.planId,
+          setupId: t.plan().setups[0]!.id,
+          outcome: 'stopped',
+          planHash: runPlanHash(t.plan(), t.plan().setups[0]!.id),
+          operations: t.ops,
+        },
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Already cut' })).toBeNull())
+    expect(t.updates()).toHaveLength(0)
+  })
+
   it('a real run to the end marks its operations in the window that started it, with Undo', async () => {
     const t = await renderRun()
     // DF248: only when the project says so (Project settings › Mark as cut after a run)

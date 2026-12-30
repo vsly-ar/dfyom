@@ -256,6 +256,130 @@ describe('launchRecord (DF129 RC6)', () => {
     expect(file.operations?.operations).toHaveLength(3)
   })
 
+  describe('DF1650: a crashed plan run has what it finished and where to resume', () => {
+    type Status = 'done' | 'running' | 'stopped' | 'pending'
+    const entry = (
+      index: number,
+      id: string,
+      status: Status,
+      jobId = 'job-r',
+      passId?: string,
+    ) => ({
+      index,
+      id,
+      label: id,
+      status,
+      progress: status === 'done' ? 1 : status === 'pending' ? 0 : 0.4,
+      jobId,
+      ...(passId === undefined ? {} : { passId }),
+    })
+    const last = (
+      acknowledged: number,
+      operations: ReturnType<typeof entry>[],
+      over: Partial<RunJournal> = {},
+      record: { key?: string; jobId?: string } = {},
+    ) =>
+      launchRecord({
+        journal: planJournal({
+          progress: { ...journal().progress, sent: 44, acknowledged, executing: acknowledged },
+          operations: { key: 'plan:p1:s1:h1', jobId: 'job-r', operations, ...record },
+          ...over,
+        }),
+        program: original,
+      })!.lastRun!
+    // op2 starts at line 26; GRBL may hold 16 lines behind the acknowledged one
+    const inSecond = [entry(0, 'op1', 'done'), entry(1, 'op2', 'running')]
+
+    it('finished once a full planner behind the acknowledged lines is past it, as after a lost connection', () => {
+      const past = last(42, inSecond)
+      expect(past).toMatchObject({ finished: ['op1'], planOperationId: 'op2', real: true })
+      expect(past.interruption?.reason).toBe('appCrashed')
+      // one line earlier its last move may not have run, whatever the record estimated
+      const early = last(41, inSecond)
+      expect(early).not.toHaveProperty('finished')
+      expect(early.planOperationId).toBe('op1')
+      // a larger planner holds more
+      const machine = { target: 'serial' as const, machineKey: 'k', plannerBlocks: 30 }
+      expect(last(42, inSecond, { machine })).not.toHaveProperty('finished')
+    })
+
+    it('at a tool change all before it has run', () => {
+      const waiting = { kind: 'toolChange' as const, line: 25, at: '2026-11-27T10:04:00.000Z' }
+      const ops = [entry(0, 'op1', 'done'), entry(1, 'op2', 'pending')]
+      expect(last(25, ops, { waiting })).toMatchObject({
+        finished: ['op1'],
+        planOperationId: 'op2',
+      })
+      // the message of a pause does not say so
+      expect(last(25, ops, { waiting: { ...waiting, kind: 'programPause' } })).not.toHaveProperty(
+        'finished',
+      )
+    })
+
+    it('never more than the operation record says', () => {
+      expect(last(44, [entry(0, 'op1', 'running'), entry(1, 'op2', 'pending')])).not.toHaveProperty(
+        'finished',
+      )
+      expect(last(44, inSecond, {}, { key: 'plan:p1:s1:other' })).not.toHaveProperty('finished')
+      const { operations: _o, ...none } = planJournal()
+      expect(launchRecord({ journal: none, program: original })!.lastRun).not.toHaveProperty(
+        'finished',
+      )
+      // the lines after the power went prove nothing
+      expect(last(44, inSecond, { reason: 'machinePowerLost' })).not.toHaveProperty('finished')
+      // DF1652: but what the run before it finished stays
+      const only2 = {
+        ...planJournal().job.plan!,
+        operations: [{ planOperationId: 'op2', fromLine: 1 }],
+      }
+      const lost = last(44, [entry(0, 'op1', 'done', 'job-q'), entry(1, 'op2', 'done')], {
+        reason: 'machinePowerLost',
+        job: { ...planJournal().job, plan: only2 },
+      })
+      expect(lost.finished).toEqual(['op1'])
+      // practice stays practice
+      const virtual = last(42, inSecond, { machine: { target: 'virtual', machineKey: 'k' } })
+      expect(virtual).not.toHaveProperty('real')
+    })
+
+    it('keeps what the run it resumed had finished', () => {
+      const only2 = { ...plan, operations: [{ planOperationId: 'op2', fromLine: 1 }] }
+      const job = { ...planJournal().job, plan: only2 }
+      const ops = [entry(0, 'op1', 'done', 'job-q'), entry(1, 'op2', 'running')]
+      expect(last(20, ops, { job })).toMatchObject({ finished: ['op1'], planOperationId: 'op2' })
+      // DF1644: crashed before it cut, with the record of the run before under its id
+      const only3 = { ...plan, operations: [{ planOperationId: 'op3', fromLine: 1 }] }
+      const stood = [
+        entry(0, 'op1', 'done'),
+        entry(1, 'op2', 'stopped'),
+        entry(2, 'op3', 'pending'),
+      ]
+      expect(last(3, stood, { job: { ...job, plan: only3 } })).toMatchObject({
+        finished: ['op1'],
+        planOperationId: 'op2',
+      })
+    })
+
+    it('an operation cut in sections: at its pass, finished with its last one', () => {
+      const operations = [
+        { planOperationId: 'op1', fromLine: 1 },
+        { planOperationId: 'op2', fromLine: 10 },
+        { planOperationId: 'op1', fromLine: 20 },
+      ]
+      const job = { ...planJournal().job, plan: { ...plan, operations } }
+      const ops = [
+        entry(0, 'op1', 'done', 'job-r', 'a'),
+        entry(1, 'op2', 'done', 'job-r', 'b'),
+        entry(2, 'op1', 'running', 'job-r', 'c'),
+      ]
+      expect(last(40, ops, { job })).toMatchObject({
+        finished: ['op2'],
+        planOperationId: 'op1',
+        passId: 'c',
+      })
+    })
+  })
+
   it('DF172 TS3: the journal’s kept setter reference comes back with its machine', () => {
     const kept = { height: -8, setupId: 's1', measuredAt: 1000, lowestContact: -58, workZeroZ: -50 }
     const r = launchRecord({ journal: { ...journal(), toolSetter: kept }, program: original })!

@@ -198,7 +198,7 @@ async function build(
   const tools = candidates(all)
   const first = tools[0]
   if (first === undefined)
-    return fail('plan.check', `${setup.name} has no flat end mill with its feeds resolved`, {
+    return fail('plan.check', `no flat end mill of ${setup.name} has all its cutting values set`, {
       where,
       data: { planId: args.planId, setupId: setup.id },
       issues: [{ path: ['toolId'], rule: 'noFlatEndMill', message: 'no flat end mill to test' }],
@@ -270,17 +270,21 @@ async function build(
   }
   const at = args.at ?? findFreeSpot(footprintSize(spec, tool.diameter), stockTop, keepOut)
   if (at === undefined)
-    return fail('plan.check', 'no free spot on the stock top fits the test', {
-      where,
-      data: { planId: args.planId, setupId: setup.id },
-      issues: [
-        {
-          path: ['at'],
-          rule: 'noFreeSpot',
-          message: 'make the test smaller or clear room on the stock',
-        },
-      ],
-    })
+    return fail(
+      'plan.check',
+      'no free spot on the stock top fits the test: make it smaller or clear room on the stock',
+      {
+        where,
+        data: { planId: args.planId, setupId: setup.id },
+        issues: [
+          {
+            path: ['at'],
+            rule: 'noFreeSpot',
+            message: 'make the test smaller or clear room on the stock',
+          },
+        ],
+      },
+    )
   const generated = calibrationToolpaths({ ...spec, at }, tooling, where)
   if (generated.isErr()) return generated
   const program = generated.unwrap()

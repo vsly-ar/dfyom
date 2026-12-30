@@ -25,7 +25,10 @@ import type { AppErrorData } from '../../../shared/errors/app-error'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
+import { sentence } from './refusal'
 import { lengthText, stockText } from './shape'
+
+export { sentence }
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
@@ -4196,14 +4199,6 @@ export function formatDuration(seconds: number): string {
   if (h > 0) return `${h} h ${m} min`
   if (m > 0) return r > 0 ? `${m} min ${r} s` : `${m} min`
   return `${r} s`
-}
-
-/** Sentence case of a core message (the core writes them lower case: "no tool assigned"). */
-export function sentence(text: string): string {
-  const t = text.trim()
-  if (t.length === 0) return t
-  const s = t[0]!.toUpperCase() + t.slice(1)
-  return /[.!?]$/.test(s) ? s : `${s}.`
 }
 
 /**

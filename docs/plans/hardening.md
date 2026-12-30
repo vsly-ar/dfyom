@@ -403,9 +403,13 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1645](backlog/run.md#df1645) · S4 · Run · later · Small things in the tool-change window
 
-- [DF1649](backlog/run.md#df1649) · S3 · Run · alpha 6 · A start the machine refuses drops the last run's program from the gCode panel
+- [DF1653](backlog/run.md#df1653) · S4 · Run · alpha 6 · A stopped run counts a little more as finished after a restart
 
-- [DF1650](backlog/run.md#df1650) · S3 · Run · alpha 6 · After a crash the last run lacks what it finished
+- [DF1654](backlog/run.md#df1654) · S4 · Run · alpha 6 · After a crash the resume may say "reordered" for nothing
+
+- [DF1658](backlog/run.md#df1658) · S2 · Run · alpha 6 · Work area calibration can see a limit switch later than its back-off allows
+
+- [DF1659](backlog/run.md#df1659) · S3 · Run · alpha 6 · After a power loss the marks that run made in Design are not listed
 
 - [DF1651](backlog/run.md#df1651) · S3 · Run · alpha 6 · Go to: pick X and Y in the view, snapping as the Coordinates tool does
 
@@ -519,7 +523,7 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1590](backlog/app.md#df1590) · S3 · App · later · No command compares two programs or plans
 
-- [DF1647](backlog/app.md#df1647) · S3 · App · alpha 6 · A failed check may still name the wrong reason outside the export
+- [DF1655](backlog/app.md#df1655) · S4 · App · alpha 6 · Some refusals still show hints meant for agents
 
 - [U9](backlog/app.md#u9) · S? · App · stage 6 · Design review in one batch for the S3 findings and U1–U8 visuals
 

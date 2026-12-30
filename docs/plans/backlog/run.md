@@ -126,13 +126,23 @@ Compare now checks both since DF1608. Seen 2026-12-28.
 
 The tool-change window covers the place of contact in the view (left open from DF1634).
 
-### DF1649
+### DF1653
 
-`startJob` in `src/core/run/host/client.ts` puts back the last run and its record when the host refuses a start, but the last program only for a run without a trace (air pass, laser test). After a refused normal start the program kept is the one that never ran. Found by reading the code in the review of DF1644, not reproduced. Put `lastProgram` back in both cases, with a test.
+`endedRecord` in `src/core/run/launch.ts` takes `finished` of a stopped run from its operation record (the executing estimate), not from the planner bound that [cut-state.md](../../modes/cut-state.md#implementation-c2) prescribes, so the offer may list one operation more after a restart. By reading, it cannot list uncut material: the estimate is a lower bound, at most a line off on the emulator, and an operation ends with its retract. The estimate is not measured on the real machine.
 
-### DF1650
+### DF1654
 
-After a crash `lastRun` has no finished operations and no operation to resume, although the operation record has both. Found by reading the code with DF1644, not reproduced; check first what the user sees of it.
+`interruptedLaunch` in `src/core/run/launch.ts` lists an operation cut in sections twice in `lastRun.operations`, so `resumeChanges` may say that the operations were reordered. Found by reading the code with DF1650, not reproduced.
+
+### DF1658
+
+Work area calibration can see a limit switch up to about 200 ms late; its back-off and its rapid feed allow 100 ms (`SEEK_LATENCY_MS`). Cause: when the regular status poll (every 200 ms) is still unanswered, `freshStatus` in `src/core/run/grbl/sender.ts` sends no `?` of its own, does not accept that poll's answer, and so waits for the next regular poll. The axis goes further onto the switch than planned, with hard limits off, and the calibration can end with "still pressed after backing off". Found by reading the code, not reproduced on its own. Recommended: ask again as soon as the outstanding answer is in; test it on fake timers with a poll outstanding.
+
+It probably also explains why the DF780 test in `src/core/run/host/reconnect.test.ts` ("leaves a real one alone") mostly fails when run alone (7 of 8 on 2026-12-28): at 5× on real timers it bears about 175 ms of machine time, 35 ms on the clock. A stall of the computer does the same (DF431), so move that test to fake timers too.
+
+### DF1659
+
+After "The machine lost power" the marks that run already made in Design stay: automatic ones of a run to its end, or accepted offers ([run-recovery.md](../../modes/run-recovery.md#what-a-run-cut-before-the-power-went-df1652)). The operator must find them alone. Recommended: the dialog lists that run's marks, with "Unmark".
 
 ### DF1651
 

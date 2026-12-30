@@ -86,7 +86,7 @@ export function cutting(
   if (missing.length > 0)
     return fail(
       'plan.check',
-      `unresolved feeds: ${missing.map((f) => FEED_FIELD_LABEL[f].toLowerCase()).join(', ')}`,
+      `no value for ${missing.map((f) => FEED_FIELD_LABEL[f].toLowerCase()).join(', ')}: enter one or pick a preset`,
       {
         issues: missing.map((f) => ({
           path: [planOperationId, f],

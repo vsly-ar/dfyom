@@ -10,11 +10,11 @@ import { frameRectOf } from '../../../../core/design/shared-stock'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { useRegion2d, useSettings, useShell, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { textMessages } from '../../messages/text'
+import { errorSentence } from '../../messages/refusal'
 import { addItemLabel, type AddItemId } from './add-items'
 import {
   addTarget,
@@ -85,7 +85,7 @@ export function borderProfileArgs(part: DesignPart): Record<string, unknown> | u
  */
 export function addRefusalText(error: AppErrorData): string {
   const issue = error.issues?.[0]
-  if (issue === undefined) return ERROR_CODES[error.code]?.userMessage ?? error.message
+  if (issue === undefined) return errorSentence(error)
   const [head] = issue.path
   const own = head === 'operations' || head === 'features' || head === 'planes'
   // the command's own `id` only names the item
