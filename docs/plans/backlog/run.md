@@ -195,10 +195,6 @@ User, 2026-12-29 (TG #1476): a toggle in the Quick slots header between machine 
 
 Until the reset the status keeps `homed` and the confirmed alignment step, though the position is no longer sure. Found with DF1669, by reading. Also check: "Align in the Run panel" may open another setup's panel while a setup change waits.
 
-### DF1688
-
-Found 2026-12-30 in the log of a real run: two operations finished before the app was restarted in the middle of the run never got their "Already cut" mark, though the resumed run completed. `interruptedLaunch` restores neither what had finished nor that the run was real, so the resume carries nothing on. A rebuild then offers those operations again. `cut-state.md` says both that this is so and that a resume marks everything. Goal: the resumed run marks what finished before and after the interruption, only for a real run, and the doc says one thing.
-
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note

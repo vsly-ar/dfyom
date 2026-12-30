@@ -77,6 +77,11 @@ export const RecordEntrySchema = z.object({
   cutKey: z.string().max(100).exactOptional(),
   /** Hardening DF1121: the toolpath it was cut by; absent in records of before. */
   moves: RanMovesSchema.exactOptional(),
+  /**
+   * Hardening DF1688: its already-cut mark was taken back after it was done: no run that takes it
+   * over marks it again. It is still proven cut (docs/modes/cut-state.md#over-a-crash-df1688).
+   */
+  unmarked: z.literal(true).exactOptional(),
 })
 export type RecordEntry = z.output<typeof RecordEntrySchema>
 
@@ -538,6 +543,27 @@ export function powerLostRecord(record: OperationRecord, jobId: string): Operati
     }),
   }
 }
+
+/**
+ * DF1688: the record after the already-cut marks of `ids` (plan operations) were taken back: those
+ * done by now keep that until a job streams them again (`startRecord`); the same record when none is.
+ */
+export function unmarkedRecord(record: OperationRecord, ids: ReadonlySet<string>): OperationRecord {
+  const done = (id: string) => record.operations.every((e) => e.id !== id || e.status === 'done')
+  const hit = (e: RecordEntry) =>
+    e.id !== undefined && e.unmarked !== true && ids.has(e.id) && done(e.id)
+  if (!record.operations.some(hit)) return record
+  return {
+    ...record,
+    operations: record.operations.map((e) => (hit(e) ? { ...e, unmarked: true as const } : e)),
+  }
+}
+
+/** DF1688: the plan operations of `record` whose mark was taken back since they were done. */
+export const unmarkedIds = (record: OperationRecord | undefined): ReadonlySet<string> =>
+  new Set(
+    record?.operations.flatMap((e) => (e.unmarked === true && e.id !== undefined ? [e.id] : [])),
+  )
 
 /** Whether two records say the same statuses (a journal write is due when they do not). */
 export function sameStatuses(a: OperationRecord | undefined, b: OperationRecord): boolean {
