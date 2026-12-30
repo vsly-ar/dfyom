@@ -339,6 +339,52 @@ describe('Run: the active run (DF1674 RS4)', () => {
     expect(open(t, 'Homing')).toBe(true)
   })
 
+  it('follows where the pointer is, also when the control under it was removed (DF1693)', async () => {
+    const t = await start()
+    const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!
+    const alerts = t.nav().querySelector<HTMLElement>('[data-run-alerts]')!
+    const room = alerts.parentElement!
+    Object.defineProperty(alerts, 'offsetHeight', { configurable: true, value: 120 })
+    const section = panel.querySelector('section')!
+    const outside = t.dock()
+    const alarm = () => to(t, 'Alarm', undefined, { alarm: { code: 1, text: 'Hard limit' } })
+    // Homing is folded in it, and an alarm opens it
+    const run = () => {
+      to(t, 'Idle', undefined, { homed: true, alarm: undefined })
+      active(t)
+      expect(open(t, 'Homing')).toBe(false)
+    }
+
+    // Chromium: the control under the pointer is removed as a window opens over it. No pointerout;
+    // the window's pointerover names what the control was in
+    run()
+    fireEvent.pointerEnter(panel)
+    alarm()
+    expect(room.style.height).not.toBe('120px')
+    expect(open(t, 'Homing')).toBe(false)
+    fireEvent.pointerOver(outside, { relatedTarget: section })
+    expect(room.style.height).toBe('120px')
+    expect(open(t, 'Homing')).toBe(true)
+
+    // the other way round: a window closed over the sidebar, and nothing may move there
+    run()
+    room.style.height = '0px'
+    fireEvent.pointerOver(section, { relatedTarget: outside })
+    alarm()
+    expect(room.style.height).toBe('0px')
+    expect(open(t, 'Homing')).toBe(false)
+
+    // what a control of the sidebar opened belongs to it: it would move with its control
+    fireEvent.click(within(panel).getAllByRole('button', { name: /^About / })[0]!)
+    const popup = document.querySelector('[data-radix-popper-content-wrapper]')!
+    expect(panel.contains(popup)).toBe(false)
+    fireEvent.pointerOver(popup, { relatedTarget: section })
+    expect(room.style.height).toBe('0px')
+    // out of the app's window
+    fireEvent.pointerOut(popup, { relatedTarget: null })
+    expect(room.style.height).toBe('120px')
+  })
+
   it('a click meant for what the alarm covered presses nothing in it; Reset takes every click', async () => {
     const t = await start()
     const panel = t.nav().querySelector<HTMLElement>('[data-run-panel]')!

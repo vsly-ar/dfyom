@@ -27,6 +27,7 @@ import { moveCap } from '../toolpath/tool-cap'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
+import { overTurnedArc } from './grbl/arc-turns'
 import { markerText } from './grbl/format'
 import { FOCUS_LEG_TEXT, focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
@@ -305,6 +306,10 @@ export interface ToolTravelFit {
 }
 
 const EPS = 1e-9
+/** An arc with its ends this close (mm) that reads as over half a circle is a sliver. */
+const SLIVER_CHORD = 0.002
+/** What rounding may add to a half circle of a toolpath, along the arc (mm). */
+const OVER_HALF = 0.005
 
 /**
  * The program of one setup, written by the GRBL post. Fails with `post.noMachine` without a
@@ -364,6 +369,13 @@ export function* exportingProgram(
     yield
   }
   const posted = postGrblMapped(program, opts)
+  if (posted.isErr()) return Err(posted.unwrapErr())
+  const turned = overTurnedArc(posted.unwrap().lines, program.units)
+  if (turned !== undefined)
+    return fail('model.invariant', 'an arc of the program is not the toolpath’s', {
+      where: 'exportProgram',
+      issues: [turned],
+    })
   yield
   const toolReach = toolReaches(input, program, loaded)
   return posted.map(({ lines, block, role }) => ({
@@ -471,6 +483,7 @@ export function toMachiningProgram(
   // PW7: and its pass (`ExportOperation.passes`), when the operation names them
   let op = 0
   let pass: number | undefined
+  let overTurned: Issue | undefined
   const tag = (): { pass?: number } => (pass === undefined ? {} : { pass })
   const push = (raw: Move) => {
     // DF860: the operation's tool caps, the program's last guard (the toolpath holds them already)
@@ -497,6 +510,22 @@ export function toMachiningProgram(
       // The post rejects an arc from an unknown position; toolpaths start with a rapid.
       const [x, y] = pos ?? [Number.NaN, Number.NaN]
       const [cx, cy] = m.center
+      // A toolpath's arc turns at most 180° (`ArcMove`). Ends on one point are a sliver, a line:
+      // as an arc GRBL would cut the full circle (docs/architecture/grbl.md#output-dialect).
+      const over =
+        pos === undefined ? 0 : (Math.abs(arcSweep(pos, m)) - Math.PI) * Math.hypot(cx - x, cy - y)
+      if (over > OVER_HALF) {
+        if (Math.hypot(m.to[0] - x, m.to[1] - y) < SLIVER_CHORD)
+          blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op, ...tag() })
+        else
+          overTurned ??= {
+            path: ['operations', op, 'toolpath'],
+            rule: 'arcSweep',
+            message: `${input.operations[op]?.label ?? ''}: an arc turns more than 180°`,
+          }
+        pos = m.to
+        return
+      }
       blocks.push({
         kind: 'arc',
         to: m.to,
@@ -613,6 +642,11 @@ export function toMachiningProgram(
           : {}),
       })
   }
+  if (overTurned !== undefined)
+    return fail('model.invariant', 'an arc no toolpath can have', {
+      where: 'toMachiningProgram',
+      issues: [overTurned],
+    })
   if (zeroOnly !== undefined && zeroOnly !== 'leg')
     blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)

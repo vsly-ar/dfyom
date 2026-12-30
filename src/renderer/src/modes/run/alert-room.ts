@@ -3,7 +3,7 @@
 // the panel lies over the content, and what the alert folds, unfolds or takes away waits. Both
 // follow when the pointer leaves (touch: when the finger is lifted).
 // Doc: docs/modes/run-layout.md#an-alarm-moves-nothing-under-the-pointer-df1674
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { connectionLost, isConnected, needsHoming } from './machine-state'
 import type { RunPanels } from './run-view'
 import type { SettledStatus } from './settled-status'
@@ -58,8 +58,7 @@ export interface AlertRoom {
   /** `live`, or what it was when an alert came with the pointer in the scroller. */
   readonly layout: AlertLayout
   readonly scroller: {
-    readonly onPointerEnter: () => void
-    readonly onPointerLeave: () => void
+    readonly onPointerOverCapture: (e: PointerEvent) => void
   }
   /** The alerts' place in the column: as high as they are, but for the pointer in the scroller. */
   readonly roomRef: (el: HTMLDivElement | null) => void
@@ -105,18 +104,39 @@ export function useAlertRoom(key: string, notice: string, live: AlertLayout): Al
     if (notice !== '' && pointer.current) cameAt.current = performance.now()
   }, [notice])
 
+  // DF1693: not React's enter and leave. When the control under the pointer is removed (the
+  // connection is lost) as a window opens there, Chromium sends no pointerout, only the window's
+  // pointerover with the control's old section as relatedTarget, and React then reports no leave.
+  // So every pointerover says where the pointer is. React's own passes the scroller also from what
+  // its controls opened (a select's list): that moves with its control, so it counts as inside.
+  const passed = useRef<Event | undefined>(undefined)
+  useEffect(() => {
+    const at = (now: boolean) => {
+      if (now === pointer.current) return
+      pointer.current = now
+      setInside(now)
+      if (now) return
+      setHeld(undefined)
+      follow()
+    }
+    const over = (e: Event) => at(passed.current === e)
+    // out of the app's window, or the finger is lifted
+    const out = (e: globalThis.PointerEvent) => {
+      if (e.relatedTarget === null) at(false)
+    }
+    window.addEventListener('pointerover', over)
+    window.addEventListener('pointerout', out)
+    return () => {
+      window.removeEventListener('pointerover', over)
+      window.removeEventListener('pointerout', out)
+    }
+  }, [follow])
+
   return {
     layout: held ?? live,
     scroller: {
-      onPointerEnter: () => {
-        pointer.current = true
-        setInside(true)
-      },
-      onPointerLeave: () => {
-        pointer.current = false
-        setInside(false)
-        setHeld(undefined)
-        follow()
+      onPointerOverCapture: (e) => {
+        passed.current = e.nativeEvent
       },
     },
     roomRef: useCallback((el: HTMLDivElement | null) => {
