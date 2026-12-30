@@ -1458,6 +1458,14 @@ export const runMessages = {
         'A work area calibration was cut short with soft and hard limits off. Nothing moves until they are written back; DFYOM does that itself when it knows the controller. Keep them off if this is another machine.',
       limitsRestore: 'Restore',
       limitsKeep: 'Keep off',
+      /** DF1682: off in the controller, on before; nothing waits for it. */
+      limitsFound: 'Limits are off',
+      limitsFoundHint:
+        'These limits are off in the controller. They were on at the last connection, or the machine in the library has them on. With soft limits off GRBL does not stop a move past the travel; with hard limits off the switches do not stop one. Turn on writes them to the controller. Keep off leaves it as it is and does not ask again for this controller.',
+      limitsFoundNames: { '20': 'Soft limits ($20)', '21': 'Hard limits ($21)' },
+      limitsTurnOn: 'Turn on',
+      limitsNotOn: (line: string, reason: string | undefined) =>
+        `${line} was not written${reason === undefined ? '' : `: ${reason}`}`,
       result: 'Calibration result',
       /** DF268: one line per axis: the travel between the switches. */
       resultLine: (axis: string, travel: string, unit: string) => `${axis} ${travel} ${unit}`,

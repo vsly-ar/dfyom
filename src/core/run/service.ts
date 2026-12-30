@@ -306,6 +306,20 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
     })
     .exactOptional(),
   /**
+   * DF1682: limits that are off in this real controller and were on before (in the library machine
+   * or at an earlier connection): the values that turn them on. A notice only, nothing waits for
+   * it; `run.settings.write` turns them on, `run.workArea.restoreSettings { keep }` ends it
+   * (docs/modes/run.md#limits-found-off-df1682).
+   */
+  limitsOff: z
+    .object({
+      settings: z.object({
+        '20': z.number().finite().exactOptional(),
+        '21': z.number().finite().exactOptional(),
+      }),
+    })
+    .exactOptional(),
+  /**
    * DF234 LZ3: the connected machine's laser head; `powerCheck`: the other device's supply must be
    * off before a run and at a head change (docs/modes/run-laser.md#the-dialog). `offset`: the beam
    * from the spindle axis (mm), when measured (docs/modes/run-laser.md#over-the-point).
@@ -582,7 +596,7 @@ export interface MachineService {
    */
   headRestore?(restore: boolean): AsyncAppResult<void>
   /**
-   * DF1680: the `pendingRestore` is not written: the controller stays as it is
+   * DF1680, DF1682: the `pendingRestore` or `limitsOff` is not written: the controller stays as it is
    * (docs/modes/run.md#limits-left-off-df1680). Optional: test fakes.
    */
   keepLimits?(): AsyncAppResult<void>

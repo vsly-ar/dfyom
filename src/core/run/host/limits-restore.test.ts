@@ -8,7 +8,13 @@ import { FakeTimers } from '../clock.fixture'
 import { FAST } from '../grbl/emulator.fixture'
 import { loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { MachineAction } from './protocol'
-import type { FoundRestore, PendingRestore, SettingsRestorePort } from '../work-area-seek'
+import {
+  sameRecordedController,
+  type FoundRestore,
+  type LimitsNote,
+  type PendingRestore,
+  type SettingsRestorePort,
+} from '../work-area-seek'
 import { MachineClient, type MachineHostHandle } from './client'
 import { inProcessHostFactory } from './in-process'
 
@@ -26,6 +32,7 @@ afterEach(() => {
 /** The store as main's: one list, also after the app's end. */
 function memoryStore(initial: readonly FoundRestore[] = []) {
   let records = [...initial]
+  let notes: LimitsNote[] = []
   const store: SettingsRestorePort = {
     load: () => Promise.resolve([...records]),
     save: (r) => {
@@ -36,8 +43,14 @@ function memoryStore(initial: readonly FoundRestore[] = []) {
       records = records.filter((x) => x.at !== r.at || x.machineKey !== r.machineKey)
       return Promise.resolve()
     },
+    notes: () => Promise.resolve([...notes]),
+    note: (n) => {
+      const says = Object.keys(n.on).length + n.keptOff.length > 0
+      notes = [...notes.filter((x) => !sameRecordedController(x, n)), ...(says ? [n] : [])]
+      return Promise.resolve()
+    },
   }
-  return { store, records: () => records }
+  return { store, records: () => records, notes: () => notes }
 }
 
 function rig(o: { settings?: object; records?: readonly FoundRestore[] } = {}) {
@@ -83,8 +96,8 @@ function rig(o: { settings?: object; records?: readonly FoundRestore[] } = {}) {
   const port = () => ports.opened.at(-1)!
   const limits = () => [port().emulator.setting(20), port().emulator.setting(21)]
   const client = app()
-  const connect = async (c = client, more: object = {}) =>
-    expectOk(await pumped(c.connect({ ...serial, ...more }, LIB)))
+  const connect = async (c = client, more: object = {}, profile: object = {}) =>
+    expectOk(await pumped(c.connect({ ...serial, ...more }, { ...LIB, ...profile })))
   /** Connected, homed, a calibration of X under way on its long move with the limits off. */
   const calibrating = async () => {
     await connect()
@@ -343,4 +356,100 @@ describe('limits found off at a connect (DF1680)', () => {
       expect(text).not.toMatch(/\$2[01]=/)
     },
   )
+})
+
+describe('limits found off (DF1682)', () => {
+  const last = (over: object) => ({ lastSettings: { '130': 60, '131': 60, ...ON, ...over } })
+  const softOn = { machine: { softLimits: true } }
+  const offOf = (c: MachineClient) => c.status().limitsOff?.settings
+  const wroteLimits = (t: ReturnType<typeof rig>) =>
+    /\$2[01]=/.test(String.fromCharCode(...t.port().written))
+
+  it.each([
+    ['the last connection, both', OFF, last({}), ON],
+    ['the last connection, soft', { 20: 0 }, last({}), { '20': 1 }],
+    ['the last connection, hard', { 21: 0 }, last({}), { '21': 1 }],
+    ['the library, soft', OFF, softOn, { '20': 1 }],
+    ['the library, though off at the last connection', OFF, { ...last({ '20': 0, '21': 0 }), ...softOn }, { '20': 1 }],
+  ])('on in %s: said, nothing written, nothing blocked', async (_, settings, profile, expected) => {
+    const t = rig({ settings })
+    await t.connect(t.client, {}, profile)
+    expect(offOf(t.client)).toEqual(expected)
+    expect(t.client.status().pendingRestore).toBeUndefined()
+    expectOk(await t.act({ kind: 'home' }))
+    expectOk(await t.act(jog))
+    expect(wroteLimits(t)).toBe(false)
+  }) // prettier-ignore
+
+  it.each([
+    ['nothing known', {}],
+    ['never on', last({ '20': 0, '21': 0 })],
+    ['the library leaves soft limits unset', { machine: {} }],
+    ['another controller at the last connection', last({ '130': 400 })],
+    ['a last connection that does not say which controller', { lastSettings: ON }],
+  ])('a machine without switches gets no notice: %s', async (_, profile) => {
+    const t = rig({ settings: OFF })
+    await t.connect(t.client, {}, profile)
+    expect(offOf(t.client)).toBeUndefined()
+    expect(t.m.notes()).toEqual([])
+  })
+
+  it('unanswered it comes again, though the library now has them off; kept off it does not', async () => {
+    const t = rig({ settings: OFF })
+    await t.connect(t.client, {}, last({}))
+    const now = last({ '20': 0, '21': 0 })
+    const second = t.app()
+    t.client.close()
+    await t.connect(second, {}, now)
+    expect(offOf(second)).toEqual(ON)
+    expectOk(await t.pumped(second.keepLimits()))
+    expect(offOf(second)).toBeUndefined()
+    expect(t.limits()).toEqual([0, 0])
+    second.close()
+    const third = t.app()
+    await t.connect(third, {}, { ...now, ...softOn })
+    expect(offOf(third)).toBeUndefined()
+    expect(wroteLimits(t)).toBe(false)
+  })
+
+  it('turned on by the user: gone; off again later: said again', async () => {
+    const t = rig({ settings: OFF })
+    await t.connect(t.client, {}, last({}))
+    const changes = [20, 21].map((n) => ({ n, value: 1 }))
+    expectOk(await t.act({ kind: 'writeSettings', changes }))
+    expect(offOf(t.client)).toBeUndefined()
+    expect(t.limits()).toEqual([1, 1])
+    expectOk(await t.pumped(t.client.disconnect()))
+    await t.connect()
+    expect(offOf(t.client)).toEqual(ON)
+  })
+
+  it('turned off by the user in the settings: meant, not asked', async () => {
+    const t = rig()
+    await t.connect()
+    expectOk(await t.act({ kind: 'writeSettings', changes: [{ n: 21, value: 0 }] }))
+    expect(offOf(t.client)).toBeUndefined()
+    expectOk(await t.pumped(t.client.disconnect()))
+    t.emulator.settings = { ...t.emulator.settings, 21: 0 }
+    await t.connect(t.client, {}, last({}))
+    expect(offOf(t.client)).toBeUndefined()
+  })
+
+  it('a readable record is written back as before, and nothing is left to say', async () => {
+    const t = rig({ settings: OFF, records: [left] })
+    await t.connect(t.client, {}, { ...last({}), ...softOn })
+    expect(t.limits()).toEqual([1, 1])
+    expect(offOf(t.client)).toBeUndefined()
+    expect(t.m.notes()).toEqual([])
+  })
+
+  it("another machine's record kept off: its limits are not asked for a second time", async () => {
+    const t = rig({ settings: OFF, records: [{ ...left, libraryMachineId: 'other' }] })
+    await t.connect(t.client, {}, last({}))
+    expect(t.client.status().pendingRestore).toBeDefined()
+    expect(offOf(t.client)).toBeUndefined()
+    expectOk(await t.pumped(t.client.keepLimits()))
+    expect(t.client.status().pendingRestore).toBeUndefined()
+    expect(offOf(t.client)).toBeUndefined()
+  })
 })

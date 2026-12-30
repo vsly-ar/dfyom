@@ -11,9 +11,12 @@ import {
   pendingRestoreFor,
   restoreNeeded,
   sameController,
+  sameRecordedController,
+  SEEK_SETTINGS,
   settingLines,
   type ControllerIdentity,
   type FoundRestore,
+  type LimitsNote,
   type PendingRestore,
   type SeekSetting,
   type SettingsRestorePort,
@@ -26,6 +29,18 @@ type Needed = Partial<Record<SeekSetting, number>>
 export interface LimitsMachine extends ControllerIdentity {
   readonly machineKey: string
   readonly libraryMachineId?: string | undefined
+}
+
+/** DF1682: what says a limit was on before: the library machine, the connection before this one. */
+export interface LimitsBefore {
+  readonly librarySoftLimits?: boolean | undefined
+  readonly lastSettings?: Settings | undefined
+}
+
+/** DF1682: the connected controller, its note and its `$$`. */
+interface Seen {
+  readonly note: LimitsNote
+  readonly settings: Settings
 }
 
 interface Held {
@@ -47,6 +62,9 @@ const idOf = (r: PendingRestore) => `${r.machineKey} ${r.at}`
 
 export class LimitsKeeper {
   private held: Held | undefined
+  private seen: Seen | undefined
+  /** The connection before this one, as this app last knew its `$$`. */
+  private previous: Seen | undefined
   /** Counts the drops: what waited across one is stale. */
   private connection = 0
   /** Records the user said are not about the connected machine, until the app ends. */
@@ -65,6 +83,20 @@ export class LimitsKeeper {
     return h === undefined
       ? undefined
       : { settings: { ...h.needed }, lines: settingLines(h.needed), at: h.record.at }
+  }
+
+  /** DF1682: limits off that were on before, and not kept off by the user. */
+  get foundOff(): Needed | undefined {
+    if (this.seen === undefined) return undefined
+    const { note, settings } = this.seen
+    const off: Needed = {}
+    for (const k of SEEK_SETTINGS) {
+      const on = note.on[k]
+      if (on === undefined || settings[k] !== 0 || note.keptOff.includes(k)) continue
+      // an interrupted calibration's is asked for as `pending`
+      if (this.held?.needed[k] === undefined) off[k] = on
+    }
+    return Object.keys(off).length === 0 ? undefined : off
   }
 
   /** Whether the values are written without asking. */
@@ -120,10 +152,15 @@ export class LimitsKeeper {
   }
 
   /** At a connect to a real controller: what is to write back, if anything. */
-  async connected(machine: LimitsMachine, settings: Settings): Promise<void> {
+  async connected(
+    machine: LimitsMachine,
+    settings: Settings,
+    before: LimitsBefore = {},
+  ): Promise<void> {
     this.drop()
     const { connection } = this
     const found = (await this.opts.store?.load()) ?? []
+    const notes = (await this.opts.store?.notes()) ?? []
     // the connection closed meanwhile, and another may be open: this one's result is dropped
     if (connection !== this.connection) return
     for (const record of found) {
@@ -138,21 +175,88 @@ export class LimitsKeeper {
         if (connection !== this.connection) return
       } else if (mine) {
         this.held = { record, needed, ours, mine, stored: true }
-        return
+        break
       } else if (!this.dismissed.has(this.dismissal(record, machine.machineKey)))
         this.held ??= { record, needed, ours, mine, stored: true }
     }
-    if (this.held === undefined) return
+    await this.look(machine, settings, before, notes)
+    if (connection !== this.connection || this.held === undefined || this.held.mine) return
     this.opts.log.warn(
       { ...this.pending, copy: this.held.record.copy },
       'limits an interrupted calibration left off, maybe of another machine: offered',
     )
   }
 
+  /**
+   * DF1682: which limits this controller had on before. Its note keeps them until the user answers:
+   * the library's kept `$$` have them off from this connection on.
+   */
+  private async look(
+    machine: LimitsMachine,
+    settings: Settings,
+    before: LimitsBefore,
+    notes: readonly LimitsNote[],
+  ): Promise<void> {
+    const controller = {
+      machineKey: machine.machineKey,
+      ...(machine.libraryMachineId === undefined
+        ? {}
+        : { libraryMachineId: machine.libraryMachineId }),
+      ...(machine.serialNumber === undefined ? {} : { serialNumber: machine.serialNumber }),
+      frame: frameSettings(settings),
+    }
+    const known = notes.find((n) => sameRecordedController(n, controller))
+    // the newest that is of this controller: this app's own, else the library's
+    const { previous } = this
+    const last = before.lastSettings ?? {}
+    const lastHere =
+      previous !== undefined && sameRecordedController(previous.note, controller)
+        ? previous.settings
+        : // without steps and travel nothing says whose they are
+          Object.keys(frameSettings(last)).length > 0 &&
+            sameController({ frame: frameSettings(last) }, { settings })
+          ? last
+          : {}
+    const on: Needed = {}
+    for (const k of SEEK_SETTINGS) {
+      if (settings[k] !== 0) continue
+      const inLibrary = k === '20' && before.librarySoftLimits === true ? 1 : undefined
+      const value = known?.on[k] ?? (lastHere[k] || inLibrary)
+      if (value !== undefined) on[k] = value
+    }
+    const keptOff = (known?.keptOff ?? []).filter((k) => settings[k] === 0)
+    this.seen = { note: { ...controller, on, keptOff }, settings }
+    if (this.foundOff !== undefined)
+      this.opts.log.warn({ lines: settingLines(this.foundOff) }, 'limits off that were on before')
+    await this.saveNote(known)
+  }
+
+  /** The note as it is now, when it says something else than `known`. */
+  private async saveNote(known: LimitsNote | undefined): Promise<void> {
+    const note = this.seen?.note
+    if (note === undefined) return
+    const says = (n: LimitsNote) => Object.keys(n.on).length > 0 || n.keptOff.length > 0
+    const text = (n: LimitsNote) => JSON.stringify([n.on, n.keptOff, n.frame])
+    const same = known === undefined ? !says(note) : text(note) === text(known)
+    if (!same) await this.opts.store?.note(note)
+  }
+
+  /** The user keeps `limits` off in this controller: not asked again until they were on. */
+  private async keepOff(limits: Needed): Promise<void> {
+    const seen = this.seen
+    if (seen === undefined) return
+    const { note } = seen
+    const keptOff = SEEK_SETTINGS.filter((k) => note.keptOff.includes(k) || limits[k] !== undefined)
+    this.seen = { ...seen, note: { ...note, keptOff } }
+    await this.saveNote(note)
+  }
+
   /** The values are written: the record goes. */
   async written(): Promise<void> {
     const h = this.held
-    this.drop()
+    this.held = undefined
+    if (h !== undefined && this.seen !== undefined)
+      await this.nowHas({ ...this.seen.settings, ...h.needed })
     if (h?.stored === true) await this.forget(h.record)
   }
 
@@ -171,19 +275,37 @@ export class LimitsKeeper {
   /** `$$` read after another write: limits on again need nothing more. */
   async readBack(settings: Settings): Promise<void> {
     const h = this.held
+    await this.nowHas(settings)
     if (h === undefined || Object.keys(restoreNeeded(h.record, settings)).length > 0) return
     if (h.ours) await this.written()
-    else this.drop()
+    else this.held = undefined
+  }
+
+  /** DF1682: the controller's `$$` after a write: a limit on again leaves the note. */
+  private async nowHas(settings: Settings): Promise<void> {
+    const seen = this.seen
+    if (seen === undefined) return
+    const { note } = seen
+    const on = { ...note.on }
+    for (const k of SEEK_SETTINGS) if (settings[k] !== 0) delete on[k]
+    // one the user has just turned off is meant to be off
+    const keptOff = SEEK_SETTINGS.filter(
+      (k) => settings[k] === 0 && (note.keptOff.includes(k) || (seen.settings[k] ?? 0) !== 0),
+    )
+    this.seen = { note: { ...note, on, keptOff, frame: frameSettings(settings) }, settings }
+    await this.saveNote(note)
   }
 
   /** The user keeps the controller as it is: another machine's record stays for that machine. */
   async keep(machineKey: string): Promise<void> {
     const h = this.held
-    if (h === undefined) return
-    this.opts.log.warn({ ...this.pending }, 'limits stay off: kept by the user')
-    if (h.ours) return this.written()
-    this.dismissed.add(this.dismissal(h.record, machineKey))
-    this.drop()
+    const limits = h?.needed ?? this.foundOff
+    if (limits === undefined) return
+    this.opts.log.warn({ lines: settingLines(limits) }, 'limits stay off: kept by the user')
+    this.held = undefined
+    if (h !== undefined && !h.ours) this.dismissed.add(this.dismissal(h.record, machineKey))
+    await this.keepOff(limits)
+    if (h?.ours === true && h.stored) await this.forget(h.record)
   }
 
   async forget(record: PendingRestore): Promise<void> {
@@ -193,6 +315,8 @@ export class LimitsKeeper {
   /** The connection is gone; the record stays. */
   drop(): void {
     this.held = undefined
+    this.previous = this.seen ?? this.previous
+    this.seen = undefined
     this.connection++
   }
 

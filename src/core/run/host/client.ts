@@ -46,7 +46,7 @@ import {
 } from '../laser-switch'
 import { classifyConsoleLine, consoleClasses } from '../console-line'
 import { HeadKeeper } from './head-keeper'
-import { LimitsKeeper, type LimitsMachine } from './limits-keeper'
+import { LimitsKeeper, type LimitsBefore, type LimitsMachine } from './limits-keeper'
 import type { SerialPortInfo } from '../serial'
 import { programmedRates, type ProgrammedRates } from '../override'
 import {
@@ -696,6 +696,8 @@ export class MachineClient implements MachineService {
   private cancelLimits: (() => void) | undefined
   /** Counts the connections begun and ended: what waited for the limits of an older one is dropped. */
   private limitsEpoch = 0
+  /** DF1682: what says the open connection's limits were on before. */
+  private limitsBefore: LimitsBefore = {}
   /**
    * DF1229: edits of library machines the connection has not taken yet, by machine
    * (`takeEdits`).
@@ -840,6 +842,9 @@ export class MachineClient implements MachineService {
       ...(zeroSetWith === undefined ? {} : { zeroSetWith }),
       ...this.keptOffer(conn.machineKey, h),
       ...(this.limits.pending === undefined ? {} : { pendingRestore: this.limits.pending }),
+      ...(this.limits.foundOff === undefined
+        ? {}
+        : { limitsOff: { settings: this.limits.foundOff } }),
       ...this.laserHead(),
       ...(this.heads.offer === undefined ? {} : { pendingHeadRestore: this.heads.offer }),
     }
@@ -2017,6 +2022,10 @@ export class MachineClient implements MachineService {
     const headRestored = await this.applyHeadRestore()
     // what the controller has now: the settings check and the library's snapshot go by it
     const settings = this.controllerSettings ?? connected.settings
+    this.limitsBefore = {
+      librarySoftLimits: profile?.machine?.softLimits,
+      lastSettings: profile?.lastSettings,
+    }
     await this.applyPendingRestore(settings, epoch)
     // else another connection's by now
     if (epoch === this.limitsEpoch) this.limitsBusy = undefined
@@ -2118,7 +2127,7 @@ export class MachineClient implements MachineService {
     if (epoch !== this.limitsEpoch) return
     const machine = this.limitsMachine()
     if (machine === undefined || this.conn?.target !== 'serial') return
-    await this.limits.connected(machine, settings)
+    await this.limits.connected(machine, settings, this.limitsBefore)
     if (epoch === this.limitsEpoch && this.limits.auto) await this.retryLimits()
   }
 
