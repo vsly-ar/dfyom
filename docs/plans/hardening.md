@@ -435,6 +435,8 @@ A new month gets a new file `archive/log-YYYY-MM.md`; add it to [the log](#the-l
 
 - [DF1681](backlog/run.md#df1681) · S2 · Run · alpha 6 · The calibration may go 20 mm past a switch by rapid
 
+- [DF1682](backlog/run.md#df1682) · S2 · Run · alpha 6 · Limits that are off are not mentioned at a connect
+
 - [X1](backlog/run.md#x1) · S? · Run · machine · The lid cut through DFYOM's serial sender, measured against the drawing
 
 ### Laser

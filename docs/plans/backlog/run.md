@@ -209,6 +209,10 @@ The work area calibration switches soft and hard limits off (`$20`, `$21`) and r
 
 The rapid part of the seek trusts the travel the controller states (`$130` to `$132`): a switch much nearer than that can be passed by up to 20 mm (DF267's design, measured with DF1658 on the emulator). Real machines have a few mm. Decide: a slower approach, or a first seek at a speed whose stopping distance is a few mm.
 
+### DF1682
+
+When the record of an interrupted calibration can't be read, a controller with `$20=0` or `$21=0` connects with a damage notice at most. `$21` is never compared, `$20` only when the machine in the library has soft limits set to on; else the "library differs" notice offers an Update that would store them as off. Jogs are free. Found with DF1680, by reading. Goal: a connect says plainly that limits are off when the library or the last connection had them on, and never stores off without saying so.
+
 ### X1
 
 The lid through DFYOM's serial sender ([Exit criteria](../archive/hardening-plan.md#exit-criteria)), measured against the drawing; dated note
