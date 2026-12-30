@@ -44,12 +44,15 @@ export const part = (
   files: ReadonlyMap<string, string> = new Map(),
   /** The facing's name, whose floor other tools touch off on. */
   facingName?: string,
+  /** The machine connection of another project's setup (the same app). */
+  client?: T['client'],
 ) =>
   setup({
     gcodeSpindle,
     files,
     region2d: true,
     client: k.client,
+    ...(client === undefined ? {} : { wrap: () => client }),
     serial: (settings) => ({ emulator: { settings, trace: true }, timeScale: 50 }),
     part: async (s) => {
       const band = two === 'band' ? { region: { band: { edge: 'front', width: '30' } } } : {}

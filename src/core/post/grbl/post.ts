@@ -833,11 +833,13 @@ class Writer {
       const { faced, lower } = z.stockTop
       if (spot === undefined) this.comment(noSpot('the stock top'))
       else {
-        const here = `Touch off Z here, ${spot}: `
-        const on = `Z0 on the ${stockTopName(z)!}`
-        // a spot metres from the zero: "set" goes, never the surface (DF1552)
-        const fits = here.length + 4 + on.length <= MAX_LINE_BYTES - 2
-        this.comment(`${here}${fits ? 'set ' : ''}${on}`)
+        // DF1692: whether this piece was cut there before is not known here
+        const here = `Touch off Z here, ${spot}${z.stockTop.uncut === true ? ', if uncut' : ''}: `
+        const on = 'Z0 on the stock top'
+        // a spot metres from the zero: "set", then "the" goes, never the surface (DF1552)
+        const texts = [`${here}set ${on}`, here + on]
+        const fits = texts.find((t) => t.length <= MAX_LINE_BYTES - 2)
+        this.comment(fits ?? `${here}Z0 on stock top`)
       }
       this.out(
         commentLine(
@@ -1187,9 +1189,12 @@ class Writer {
   }
 }
 
-/** DF996: the up face on a pause, named while a faced surface lies beside it; else undefined. */
+/**
+ * DF996: the up face on a pause, named while a faced surface lies beside it; else undefined. DF1692:
+ * "if uncut", since the program cannot know what else cut the clamped piece.
+ */
 const stockTopName = ({ stockTop }: ProgramZRef): string | undefined =>
-  stockTop === undefined ? undefined : stockTop.uncut === true ? 'uncut stock top' : 'stock top'
+  stockTop === undefined ? undefined : stockTop.uncut === true ? 'stock top if uncut' : 'stock top'
 
 /** DF1592: the pause's line for a surface the workholding leaves no spot on. */
 const noSpot = (on: string): string => `Touch off Z: the workholding leaves no free place on ${on}`

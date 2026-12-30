@@ -96,18 +96,6 @@ const traces = (t: T, d: Disk) =>
     writes: d.writes,
   })
 
-/** DF1692: the cut's record says that a small cut ran since, in one more write; the rest stands. */
-function withSmallCut(before: ReturnType<typeof traces>): ReturnType<typeof traces> {
-  const out = structuredClone(before)
-  const since = ['a quick or calibration cut']
-  if (out.journal?.operations !== undefined)
-    out.journal.operations = { ...out.journal.operations, since }
-  if (out.record?.operations !== undefined)
-    out.record.operations = { ...out.record.operations, since }
-  if (out.operations !== undefined) out.operations = { ...out.operations, since }
-  return { ...out, writes: out.writes + 1 }
-}
-
 const LINE = {
   kind: 'line',
   from: [2, 2],
@@ -162,16 +150,16 @@ describe('beside a stopped plan cut', () => {
 
     const quick = await quickCut(t)
     expectOk(await finish(t, quick))
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
     const stopped = await quickCut(t)
     await abort(t, stopped)
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
     expect(t.client.program(cut.jobId)).toBeDefined()
     expect(k.awake).toEqual([true, false, true, false])
 
     expect(t.status().homed).toBe(true)
     expectOk(await t.client.markMachinePowerLost())
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
     // but the position is lost
     expect(await waitFor(() => !t.status().homed)).toBe(true)
   }, 60_000)
@@ -185,9 +173,9 @@ describe('beside a stopped plan cut', () => {
     const before = traces(t, d)
     expect(before.lastRun).toMatchObject({ outcome: 'stopped' })
     expectOk(await finish(t, await calibrationCut(t)))
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
     await abort(t, await calibrationCut(t))
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
   }, 60_000)
 
   it('a cable pulled and an app quit during a quick cut are not the cut’s', async () => {
@@ -198,7 +186,7 @@ describe('beside a stopped plan cut', () => {
     expect(await waitFor(() => t.status().job?.phase === 'streaming')).toBe(true)
     t.serial!.opened.at(-1)!.unplug()
     expectErrCode(await quick.result, 'machine.connection')
-    expect(traces(t, d)).toEqual(withSmallCut(before))
+    expect(traces(t, d)).toEqual(before)
 
     const next = await session(d)
     const again = traces(next.t, d)
@@ -207,7 +195,7 @@ describe('beside a stopped plan cut', () => {
     await next.t.client.shutdown()
     await cut.result
     expect(traces(next.t, d)).toEqual(again)
-    expect(d.journal).toEqual(withSmallCut(before).journal)
+    expect(d.journal).toEqual(before.journal)
   }, 60_000)
 
   it('the resume asks for its tool: Keep this tool does not count on a small cut’s zero, also after a restart', async () => {
@@ -248,7 +236,7 @@ describe('beside a stopped plan cut', () => {
     )
     expect(r.isErr()).toBe(true)
     expect(traces(t, d)).toEqual(before)
-    const cut = await begin(t, { piece: 'new' })
+    const cut = await begin(t, { piece: 'same' })
     expect(await moving(t)).toBe(true)
     expect(d.journal).toMatchObject({ state: 'running', job: { jobId: cut.jobId } })
     await abort(t, cut)
@@ -280,7 +268,7 @@ describe('beside other cuts', () => {
     const before = traces(first.t, first.d)
     expect(before.lastRun?.interruption?.reason).toBe('connectionLost')
     expectOk(await finish(first.t, await quickCut(first.t)))
-    expect(traces(first.t, first.d)).toEqual(withSmallCut(before))
+    expect(traces(first.t, first.d)).toEqual(before)
 
     const next = await session(first.d)
     const at = traces(next.t, next.d)
@@ -290,7 +278,7 @@ describe('beside other cuts', () => {
     })
     expectOk(await finish(next.t, await quickCut(next.t)))
     expect(traces(next.t, next.d)).toEqual(at)
-    expect(next.d.journal).toEqual(withSmallCut(before).journal)
+    expect(next.d.journal).toEqual(before.journal)
     next.t.client.dismissInterruption()
     expectOk(await finish(next.t, await quickCut(next.t)))
     expect(next.d.journal).toBeUndefined()
@@ -314,10 +302,7 @@ describe('beside other cuts', () => {
     )
     await home(t)
     expectOk(await finish(t, await quickCut(t)))
-    expect(d.journal).toEqual({
-      ...journal,
-      operations: { ...journal!.operations, since: ['a quick or calibration cut'] },
-    })
+    expect(d.journal).toEqual(journal)
   }, 60_000)
 
   it('with nothing to resume a quick cut is recorded as before', async () => {

@@ -45,6 +45,11 @@ async function opened() {
               const now = target.status()
               return { ...now, operationRecord: now.operationRecord ?? old.record }
             }
+          if (name === 'cutLedger')
+            return () => {
+              const now = target.cutLedger()
+              return now.records.length > 0 ? now : { ...now, records: [old.record] }
+            }
           const value = Reflect.get(target, name) as unknown
           return typeof value === 'function' ? (value.bind(target) as unknown) : value
         },

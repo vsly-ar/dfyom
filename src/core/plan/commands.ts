@@ -142,7 +142,7 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
-import { placeAfter, setupTouchOffs, type TouchOffPlace } from './touch-off'
+import { placeAfter, setupTouchOffs, unproven, type TouchOffPlace } from './touch-off'
 import { cutSincePlan } from '../run/cut-here'
 import {
   findPlanDTO,
@@ -3620,6 +3620,7 @@ const ZRefRunSchema = z.object({
     .object({
       at: ZRefPoint.optional(),
       uncut: z.literal(true).optional(),
+      ifUncut: z.literal(true).optional().describe('Uncut by the plan: check it on the piece'),
       faced: z.object({ label: z.string(), lower: z.number().optional() }).optional(),
       raw: z
         .object({ off: z.number(), over: z.literal(true).optional() })
@@ -3678,6 +3679,7 @@ const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSch
         place: {
           ...(p.at === undefined ? {} : { at: [p.at[0], p.at[1]] as [number, number] }),
           ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
+          ...(p.ifUncut === undefined ? {} : { ifUncut: p.ifUncut }),
           ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
           ...(p.raw === undefined ? {} : { raw: { ...p.raw } }),
           ...(p.blocked === undefined ? {} : { blocked: p.blocked }),
@@ -3920,7 +3922,7 @@ export const warningList = defineQuery({
         : [],
     )
     // DF1692: the last run cut the piece otherwise: no place on it is known to be uncut
-    const cutBefore = cutSincePlan(dto.unwrap(), ctx.services.machine?.status())
+    const cutBefore = cutSincePlan(dto.unwrap(), ctx.services.machine)
     // DF64: the links of every setup whose toolpaths are current, and their findings
     const links: z.output<typeof SetupLinksSchema>[] = []
     if (loaded.isOk()) {
@@ -4122,7 +4124,9 @@ export const warningList = defineQuery({
             ? {}
             : { onPlane: cutBefore.length > 0 ? {} : { ...r.onPlane } }),
           ...(r.unusable === undefined ? {} : { unusable: { ...r.unusable } }),
-          ...placeDTO(placeAfter(places.get(r.setupId)?.get(r.planOperationId), cutBefore)),
+          ...placeDTO(
+            unproven(placeAfter(places.get(r.setupId)?.get(r.planOperationId), cutBefore)),
+          ),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({
             surface: p.surface,

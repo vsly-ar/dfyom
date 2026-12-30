@@ -58,7 +58,7 @@ import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
 import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
-import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
+import { touchOffPlaces, unproven, type RunPlace } from '../plan/touch-off'
 import {
   setupZReferences,
   zRefText,
@@ -1153,7 +1153,8 @@ async function exportedPlan(
     let end = i
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
     const place = places.run(stepOf(i), stepOf(end), z.blocked === true ? undefined : z.at)
-    return place === undefined ? {} : { place }
+    if (place === undefined) return {}
+    return { place: opts.earlier?.sure === true ? place : unproven(place) }
   }
   // DF996: the pause names the stock top beside a faced surface
   const pauseZRef = (i: number): Pick<ExportOperation, 'zRef' | 'onPlane'> => {

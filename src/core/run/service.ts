@@ -45,6 +45,7 @@ import type { ConnectProfile } from './live-machine'
 import type { RunOperation } from './operations'
 import type { OperationCutEdges } from '../plan/cut-edges'
 import type { OperationFeature } from './places'
+import type { CutsMade } from './cut-ledger'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
 import { SpindleToolSchema, ToolInSpindleSchema } from './spindle-tool'
 import { ZConfirmedSchema, type ZConfirmAsk } from './z-confirmed'
@@ -438,6 +439,8 @@ export interface JobAbout {
    * run before (docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694).
    */
   readonly newPiece?: true
+  /** DF1692: it runs on the piece the last run cut, as far as anyone can tell (`CutsMade.sure`). */
+  readonly samePiece?: true
   /**
    * DF1167: the stretches of chamfer edges the program cuts, of the operations it runs from their
    * start (docs/modes/cut-state.md#which-edges-a-run-cut-df1167).
@@ -510,6 +513,11 @@ export interface MachineService {
    * test fakes. Doc: docs/modes/cut-state.md#over-a-crash-df1688
    */
   cutMarksCleared?(planOperationIds: readonly string[]): void
+  /**
+   * DF1692: what cut on the kind of connection there is (without one: on the real machine).
+   * Optional: test fakes. Doc: docs/modes/run-operations.md#what-else-ran-df1692
+   */
+  cutLedger?(): CutsMade
   onStatus(listener: (s: RunStatus) => void): () => void
   /**
    * The usable minimum spindle speed (rpm, the profile's `spindle.minSpeed`) of the machine the

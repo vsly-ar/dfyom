@@ -56,12 +56,7 @@ const units = (t: T) => {
 function relaunch(t: T, saved: RunJournal) {
   const journal: RunJournal =
     saved.state === 'running' ? { ...saved, state: 'interrupted', reason: 'appCrashed' } : saved
-  Object.assign(t.client, {
-    lastRun: undefined,
-    record: undefined,
-    opRecord: undefined,
-    planRecords: {},
-  })
+  Object.assign(t.client, { lastRun: undefined, record: undefined, opRecord: undefined })
   t.client.restoreLaunch(launchRecord({ journal })!)
 }
 /** Runs on through every wait until the tool is well inside operation `id`. */

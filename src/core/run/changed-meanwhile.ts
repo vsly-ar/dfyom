@@ -54,8 +54,8 @@ export function watchChanges(
   ctx.onDocument((d) => (now = d))
   // (the export reads both: what counts as cut, and whether it waits at the first tool)
   const record = () => {
-    const { operationRecord, planRecord, toolInSpindle } = m.status()
-    return JSON.stringify([operationRecord, planRecord, toolInSpindle])
+    const { operationRecord, toolInSpindle } = m.status()
+    return JSON.stringify([operationRecord, m.cutLedger?.(), toolInSpindle])
   }
   const [mode, ran] = [ctx.services.toolpaths?.trustSetup, record()]
   return () =>

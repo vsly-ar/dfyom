@@ -34,6 +34,7 @@ The archive holds no undo history and no action log in v0.1.
 | Run journal       | `<appData>/run-journal.json`                         | The last real run's record, for recovery ([run-recovery.md](../modes/run-recovery.md#what-dfyom-keeps)).                                                                                                                                             |
 | Spindle tool      | `<appData>/spindle-tool.json`                        | The tool known to be in the last real machine's spindle ([run.md](../modes/run.md#the-tool-in-the-spindle-hardening-df712)); read by the [other copies of the app](../modes/run.md#two-copies-of-the-app-df1536) too.                                |
 | Zero level        | `<appData>/zero-level.json`                          | On which surface each machine's Z zero lies, with the G54 Z it belongs to; other copies of the app read it ([z-reference.md](../modes/z-reference.md#the-zero-level-over-connections-df1558))                                                        |
+| Cut ledger        | `<appData>/cut-ledger.json`                          | The last record of each plan a real machine cut, and what cut after it ([run-operations.md](../modes/run-operations.md#what-else-ran-df1692)).                                                                                                       |
 | Limits to restore | `<appData>/settings-restore.json`                    | `$20`/`$21` a work area calibration has turned off, per controller; other copies of the app read it ([run.md](../modes/run.md#limits-left-off-df1680)). Also limits found off and those kept off ([run.md](../modes/run.md#limits-found-off-df1682)) |
 | Run program       | `<appData>/run-program.nc`                           | The last real run's original program, for the suggestion after a crash ([run-recovery.md](../modes/run-recovery.md#implementation-rc6)).                                                                                                             |
 
@@ -167,7 +168,7 @@ Files of `<appData>` beside the projects (`src/main/persistence/damaged.ts`, alp
 - At most 10 are kept per file; the oldest go.
 - The user is told in the window ([ui.md](../conventions/ui.md#saved-data-that-cannot-be-read-ex5-ex12)); the headless CLI reads none of these files.
 
-`app-state.json` (window places, recent files) is remembered convenience: a bad field falls back alone, without a copy or a notice. So is `spindle-tool.json`: without it the next run waits at its first tool.
+`app-state.json` (window places, recent files) is remembered convenience: a bad field falls back alone, without a copy or a notice. So are `spindle-tool.json`: without it the next run waits at its first tool, and `cut-ledger.json`: without it a start past the beginning asks for the piece.
 
 ## Schema version (pre-alpha)
 

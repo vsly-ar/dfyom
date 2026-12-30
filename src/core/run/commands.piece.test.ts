@@ -4,6 +4,7 @@
 // refused until it says which piece it runs on; "new" uses no proof and begins a new record once
 // the job starts; "same" is the start as before. Entries: an operation, a line, the next setup, a
 // duplicate, after a crash; on a virtual and a real-type (loopback serial) connection.
+import { NO_CUTS } from './cut-ledger'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -493,7 +494,7 @@ describe('the same piece or a new one', () => {
       lastRun: undefined,
       record: undefined,
       opRecord: undefined,
-      planRecords: {},
+      ledgers: { serial: NO_CUTS, virtual: NO_CUTS },
     })
     expect(t.status().operationRecord).toBeUndefined()
     t.client.restoreLaunch(restored)
@@ -522,7 +523,7 @@ describe('starting past operations after a restart (DF1186)', () => {
       lastRun: undefined,
       record: undefined,
       opRecord: undefined,
-      planRecords: {},
+      ledgers: { serial: NO_CUTS, virtual: NO_CUTS },
     })
   /** The second operation's first line in the whole program. */
   const secondLine = async (t: T) => {
@@ -675,7 +676,7 @@ describe('the finished operations of the run before, for the already-cut offer',
     expect(t.status().lastRun?.finished).toEqual([first.id])
     await close(t)
     await connect(t, 'serial')
-    expectOk((await start(t, { from: second.id })) as never)
+    expectOk((await start(t, { from: second.id, piece: 'same' })) as never)
     expect(t.status().lastRun).toMatchObject({ real: true, finished: [second.id] })
     expect(marks(t)).toMatchObject({ kind: 'offer', units: second.designOperationIds })
   })
@@ -805,7 +806,9 @@ describe('a start in stock nobody said is cut (SF6)', () => {
       expect(refused.message).toMatch(/Pocket 2, lines \d+ to \d+, is not known to be cut.* Z -4 /)
       expect(t.status().job).toBeUndefined()
       // nothing of the operation lies before its own start
-      expect(expectOk(await check(t, { fromLine: second }))).not.toHaveProperty('uncut')
+      expect(expectOk(await check(t, { fromLine: second, piece: 'same' }))).not.toHaveProperty(
+        'uncut',
+      )
       // the operator's word
       expect(expectOk(await check(t, { fromLine: cut, piece: 'cut' }))).not.toHaveProperty('uncut')
       expectOk(await start(t, { fromLine: cut, piece: 'cut' }))

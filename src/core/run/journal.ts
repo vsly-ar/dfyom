@@ -213,8 +213,6 @@ export const RunJournalSchema = z.object({
    * `format: 1` (docs/modes/run-operations.md#the-run-record-across-jobs).
    */
   operations: OperationRecordSchema.exactOptional(),
-  /** DF1692: the last plan run's, in the journal of a file or a quick cut run after it. */
-  planRecord: OperationRecordSchema.exactOptional(),
   /**
    * Hardening DF172 TS3 (RQ5 (a)): the tool setter reference main keeps (from the host's, while
    * usable; carried over from an earlier connection until replaced or cleared), so recovery after
@@ -527,14 +525,10 @@ export class RunRecorder {
    */
   setOperationRecord(record: OperationRecord): boolean {
     const due = !sameStatuses(this.journal.operations, record)
-    this.journal = { ...this.journal, operations: structuredClone(record) }
+    // DF1692: what else cut is the ledger's to say (cut-ledger.ts); older versions refuse the field
+    const { since: _since, ...own } = record
+    this.journal = { ...this.journal, operations: structuredClone(own) }
     return due
-  }
-
-  /** DF1692: the last plan run's record beside a job that has none of its own. */
-  setPlanRecord(record: OperationRecord | undefined): void {
-    const { planRecord: _old, ...rest } = this.journal
-    this.journal = record === undefined ? rest : { ...rest, planRecord: structuredClone(record) }
   }
 
   /**

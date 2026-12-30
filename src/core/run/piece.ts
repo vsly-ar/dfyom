@@ -147,7 +147,11 @@ export function pieceUnknown(facts: PieceFacts, where: string): AppResult<never>
     ...(facts.finished.length === 0 ? [] : [`${facts.finished.join(', ')} finished`]),
     ...facts.stopped.map((s) => `${s.label} stopped at line ${s.line}`),
   ].join('; ')
-  const message = `this start counts on the last run (${holds}): pass piece "same" if that piece is still clamped, "new" for a new one`
+  const counts =
+    holds === ''
+      ? 'nothing is known of the piece this start goes on with'
+      : `this start counts on the last run (${holds})`
+  const message = `${counts}: pass piece "same" if that piece is still clamped, "new" for a new one`
   return fail('run.state', message, {
     where,
     issues: [

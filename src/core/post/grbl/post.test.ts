@@ -1106,17 +1106,17 @@ describe('postGrbl', () => {
           over,
         )
       expect(at(two('Flat 6', faced), 2, 2)).toEqual([
-        '(Touch off Z here, X80 Y30: set Z0 on the uncut stock top)',
+        '(Touch off Z here, X80 Y30, if uncut: set Z0 on the stock top)',
         '(Touch off Z: not on Facing 1 floor, 0.40 lower)',
         '(DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat)',
-        'M0 ;Install T2 Flat 6, 6 mm flat, then zero Z on uncut stock top',
+        'M0 ;Install T2 Flat 6, 6 mm flat, then zero Z on stock top if uncut',
       ])
       expect(at(two(long, faced), 2, 0)).toEqual([
         `(DFYOM TOOL CHANGE 2: ${long}, 6 mm flat)`,
-        'M0 ;Install T2 Wexme 1/4 inch single flute, zero Z on uncut stock top',
+        'M0 ;Install T2 Wexme 1/4 inch single, zero Z on stock top if uncut',
       ])
       expect(at(two(long, faced, { spindleControl: 'manual' }), 2, 0)[1]).toBe(
-        'M0 ;Stop spindle, install T2 Wexme 1/4 inch, zero Z on uncut stock top',
+        'M0 ;Stop spindle, install T2 Wexme 1/4, zero Z on stock top if uncut',
       )
       // a spot the plan does not know to be uncut: no claim
       const cut = at(two('Flat 6', top({ faced: 'Facing 1 floor' })), 2, 2)

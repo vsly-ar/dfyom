@@ -36,6 +36,8 @@ export interface TouchOffPlace {
   readonly at?: readonly [number, number]
   /** The spot lies on stock nothing has cut, with room for the tool. */
   readonly uncut?: true
+  /** DF1692: so by the plan, but nothing proves it on the clamped piece (`unproven`). */
+  readonly ifUncut?: true
   /** The faced surface beside it and how much lower it is (mm): Z0 there cuts that much too deep. */
   readonly faced?: { readonly label: string; readonly lower?: number }
   /** DF1132: an uneven stock's raw top: how much it may be off (mm). */
@@ -260,6 +262,17 @@ export function setupTouchOffs(
   return out
 }
 
+/** DF1692: `place` on a piece nobody has said is new, nor is its history known without a gap. */
+export function unproven<P extends RunPlace | undefined>(place: P): P {
+  if (place === undefined) return place
+  const { uncut, again, ...rest } = place
+  return {
+    ...rest,
+    ...(uncut === undefined ? {} : { ifUncut: true as const }),
+    ...(again === undefined ? {} : { again: unproven(again) }),
+  } as P
+}
+
 /** DF1692: `place` once `names` cut the piece, nobody knows where: no spot, only what it is not. */
 export function placeAfter<P extends TouchOffPlace | undefined>(
   place: P,
@@ -278,6 +291,7 @@ export function placeNow(place: RunPlace): TouchOffPlace {
   return {
     ...(place.at === undefined ? {} : { at: place.at }),
     ...(place.uncut === undefined ? {} : { uncut: place.uncut }),
+    ...(place.ifUncut === undefined ? {} : { ifUncut: place.ifUncut }),
     ...(place.faced === undefined ? {} : { faced: place.faced }),
     ...(place.raw === undefined ? {} : { raw: place.raw }),
     ...(place.blocked === undefined ? {} : { blocked: place.blocked }),

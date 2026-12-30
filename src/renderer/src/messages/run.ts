@@ -204,10 +204,12 @@ const zeroPlace = (surface: string | undefined, spot: string | undefined): strin
 
 /**
  * Hardening DF978: the stock top as a touch-off place: `uncut` nothing has cut the spot; `faced`
- * the faced surface beside it and how much lower it is ("0.40 mm").
+ * the faced surface beside it and how much lower it is ("0.40 mm"); DF1692: `check` nothing proves
+ * the spot uncut on the clamped piece.
  */
 export interface TopPlace {
   readonly uncut: boolean
+  readonly check?: true
   readonly faced?: { readonly label: string; readonly lower?: string }
   /** DF1132: an uneven stock's raw top: how far it may be off ("0.5 mm"), or more (`over`). */
   readonly raw?: { readonly off: string; readonly over: boolean }
@@ -233,6 +235,7 @@ const topNotes = (top: TopPlace): string[] => [
   ...(top.blocked === true ? ['no spot clear of the workholding'] : []),
   ...(top.faced === undefined ? [] : [notFaced(top)]),
   ...(top.raw === undefined ? [] : [unevenText(top.raw)]),
+  ...(top.check === undefined ? [] : ['must still be uncut']),
 ]
 
 /** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
@@ -245,6 +248,9 @@ export const topPlaceText = (top: TopPlace, spot: string | undefined): string =>
 const topInfo = (top: TopPlace, spot: string | undefined): string =>
   [
     facedInfo(top, spot),
+    top.check === undefined
+      ? ''
+      : 'Nobody said that this is a new piece, so look first: if an earlier run cut there, Z0 comes out too low.',
     top.raw === undefined
       ? ''
       : `Z0 is the raw top at this one spot. Elsewhere the stock may be ${top.raw.over ? 'more than' : 'up to'} ${top.raw.off} higher or lower, and the first cut that much deeper or shallower.`,

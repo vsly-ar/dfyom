@@ -62,7 +62,8 @@ import { changedMeanwhile, watchChanges, type Changed } from './changed-meanwhil
 import type { AppError } from '../../shared/errors/app-error'
 import { NOT_STARTED } from './not-started'
 import { startZero, type StartZero } from './zero-level'
-import { cutHere, lostCuts, madeCuts, placeRecut, recutFacts } from './cut-here'
+import { cutHere, lostCuts, madeCuts, placeRecut, recutFacts, sameAgain } from './cut-here'
+import { recordFor } from './cut-ledger'
 import { FirstToolSchema, firstToolOf } from './zero-tool'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, recordedMoves, stoppedAt, type ProvenCuts } from './earlier-cuts'
@@ -416,8 +417,8 @@ async function nearLastStop(
   program: SenderProgram,
   points: CheckedProgram['points'],
 ): Promise<CheckedProgram['near']> {
-  const { operationRecord, planRecord, lastRun } = m.status()
-  const record = [planRecord, operationRecord].find((r) => r !== undefined && r.key === key)
+  const { operationRecord, lastRun } = m.status()
+  const record = [...(m.cutLedger?.().records ?? []), operationRecord].find((r) => r?.key === key)
   if (record === undefined || record.programHash === undefined) return undefined
   if (lastRun?.jobId === record.jobId && lastRun.interruption?.reason === 'machinePowerLost')
     return undefined
@@ -1446,9 +1447,23 @@ async function runJobSteps(
   })
 }
 
-/** DF1692: the last plan run's record on the connection the machine has. */
-const lastPlanRecord = (m: MachineService): OperationRecord | undefined =>
-  planRecordOf(m.status(), m.target === 'serial')
+/** DF1692: the record of the plan's last run on the connection the machine has. */
+function lastPlanRecord(m: MachineService, plan: PlanDTO | undefined): OperationRecord | undefined {
+  const ledger = m.cutLedger?.()
+  if (ledger === undefined || plan === undefined)
+    return planRecordOf(m.status(), m.target === 'serial')
+  return recordFor(ledger, plan)
+}
+
+/** DF1692: whether the start leaves out the setup's beginning. */
+const pastBeginning = (
+  plan: PlanDTO | undefined,
+  setupId: string,
+  at: { readonly from?: string | undefined; readonly fromLine?: number | undefined },
+): boolean =>
+  at.fromLine !== undefined ||
+  (at.from !== undefined &&
+    at.from !== plan?.setups.find((s) => s.id === setupId)?.operations[0]?.id)
 
 /**
  * DF691: what a start of the setup may count on as cut, from the run's operation record
@@ -1462,11 +1477,16 @@ async function startCuts(
   m: MachineService,
   services: Services,
   piece: Piece | undefined,
+  start: { readonly from?: string | undefined; readonly fromLine?: number | undefined },
   signal: AbortSignal,
 ): AsyncAppResult<
   ProvenCuts & {
     keys: Readonly<Record<string, string>>
     zeroAt: readonly [number, number]
+    /** DF1692: the start is past the setup's beginning. */
+    past: boolean
+    /** DF1692: what cut before, as the record had it (`OperationRecord.since`). */
+    since?: readonly string[]
   }
 > {
   // RE4: a chamfer that is not cut is nothing to count on. Waited for: the first check after a
@@ -1475,15 +1495,18 @@ async function startCuts(
   if (machined.isErr()) return machined
   const doc = machined.unwrap()
   const plan = doc.plans[planId]
-  if (plan === undefined) return Ok({ ...NOTHING_PROVEN, stands: [], keys: {}, zeroAt: [0, 0] })
+  if (plan === undefined)
+    return Ok({ ...NOTHING_PROVEN, stands: [], keys: {}, zeroAt: [0, 0], past: false })
   // by the plan as stored: a chamfer left out since the run changes no other operation's cut
   const { keys: all, older } = allCutKeys(stored, planId, services.region2d)
   const has = new Set(
     loadPlan(doc, planId, 'startCuts').mapOr<string[]>([], (p) => p.operations.map((o) => o.id)),
   )
   const keys = new Map([...all].filter(([id]) => has.has(id)))
-  const record = piece === 'new' ? undefined : lastPlanRecord(m)
+  const record = piece === 'new' ? undefined : lastPlanRecord(m, plan)
   const serial = m.target === 'serial'
+  const past = pastBeginning(plan, setupId, start)
+  const { sure, last } = m.cutLedger?.() ?? {}
   const byInputs = earlierCuts(plan, setupId, record, serial, keys, older)
   const comparable = zeroStands(doc, plan, record, services)
   const finished = comparable
@@ -1502,22 +1525,35 @@ async function startCuts(
     const cuts = earlierCuts(plan, setupId, record, serial, keys, older, sameMoves)
     const known = new Set([...cuts.proven, ...(cuts.changed ?? [])])
     const edited = editedCuts(doc, planId, finished, sameMoves, known, services.region2d)
+    const here =
+      made !== undefined && record !== undefined
+        ? cutHere({
+            plan,
+            setupId,
+            record,
+            made,
+            keys,
+            sameMoves: comparable ? sameMoves : undefined,
+            edited,
+          })
+        : // another plan or file ran last: that may be the clamped piece
+          serial && piece !== 'new' && last !== undefined
+          ? { same: new Map<string, string>(), other: [last.name], changed: false }
+          : undefined
     return {
       ...cuts,
       ...(edited.size === 0 ? {} : { edited }),
-      ...(made === undefined || record === undefined
+      ...(here === undefined ||
+      (piece === undefined && !past && sameAgain(plan, record, here.changed))
         ? {}
-        : {
-            here: cutHere({
-              plan,
-              setupId,
-              record,
-              made,
-              keys,
-              sameMoves: comparable ? sameMoves : undefined,
-              edited,
-            }),
-          }),
+        : { here }),
+      // a new piece, or the one on which since then only this plan ran
+      ...(piece === 'new' ||
+      (sure === planId && (piece === 'same' || (piece === undefined && past)))
+        ? { sure: true as const }
+        : {}),
+      past,
+      ...(record?.since === undefined ? {} : { since: record.since }),
       ...(piece === 'cut' ? { all: true as const } : {}),
       keys: Object.fromEntries(keys),
       zeroAt: zeroOnStock(doc, planId, setupId, services),
@@ -1560,10 +1596,11 @@ export const runOperationsChanged = defineAsyncQuery({
   result: z.object({ operationIds: z.array(z.string()) }),
   async run(doc, args, ctx) {
     const m = ctx.services.machine
-    if (m === undefined || lastPlanRecord(m) === undefined) return Ok({ operationIds: [] })
+    if (m === undefined || lastPlanRecord(m, doc.plans[args.planId]) === undefined)
+      return Ok({ operationIds: [] })
     const { signal } = new AbortController()
     const services = inOneMode(ctx.services)
-    const cuts = await startCuts(doc, args.planId, args.setupId, m, services, undefined, signal)
+    const cuts = await startCuts(doc, args.planId, args.setupId, m, services, undefined, {}, signal)
     return cuts.map((c) => ({ operationIds: [...(c.edited ?? []), ...(c.changed ?? [])] }))
   },
 })
@@ -1599,7 +1636,7 @@ function zeroMovedFor(
   zeroAt: readonly [number, number],
 ): { zeroMoved?: ZeroMoved } {
   const { workZero, job } = m.status()
-  const record = lastPlanRecord(m)
+  const record = lastPlanRecord(m, plan)
   const goesOn = args.from !== undefined || args.fromLine !== undefined || args.piece !== undefined
   if (job !== undefined || args.airPass !== undefined || args.piece === 'new' || !goesOn) return {}
   if (record?.plan?.setupId !== setupId || !isRunPlan(plan, record.plan.planId)) return {}
@@ -1737,7 +1774,8 @@ function editedKnown(found: ReturnType<typeof editedBefore>, where: string): App
  * DF694: refuses a start that counts on the last run's record without the piece it runs on
  * (`pieceUnknown`). `program`: as streamed, with its operations; `inside`: a start at a line its
  * operation cuts something before. `recut`: a wait touches off beside what the last run cut
- * (`placeRecut`, DF1692): that alone asks too.
+ * (`placeRecut`, DF1692): that alone asks too, unless the start asks about uncut stock (SF6), which
+ * "same" does not answer.
  */
 function pieceKnown(
   plan: PlanDTO,
@@ -1752,7 +1790,7 @@ function pieceKnown(
   where: string,
 ): AppResult<void> {
   if (piece !== undefined) return Ok(undefined)
-  const record = lastPlanRecord(m)
+  const record = lastPlanRecord(m, plan)
   const key = recordKey({
     plan: { planId: plan.id, setupId },
     planHash: runPlanHash(plan, setupId),
@@ -1771,9 +1809,7 @@ function pieceKnown(
         : stoppedAt(record, key, inside.preview.programHash, inside.resumed.fromLine, serial),
   })
   if (facts !== undefined) return pieceUnknown(facts, where)
-  return recut && cuts.here !== undefined
-    ? pieceUnknown(recutFacts(cuts.here, record), where)
-    : Ok(undefined)
+  return recut && serial ? pieceUnknown(recutFacts(cuts.here, record), where) : Ok(undefined)
 }
 
 /**
@@ -1814,7 +1850,7 @@ function lineStart(
     })
   }
   // DF1186: the operator's word covers the operation's own cuts before the line
-  const record = piece === 'new' ? undefined : lastPlanRecord(m)
+  const record = piece === 'new' ? undefined : lastPlanRecord(m, plan)
   const key = recordKey({ plan: { planId, setupId }, planHash })
   const whole =
     piece === 'cut' ||
@@ -1923,7 +1959,7 @@ function lineProgram(
     const exported = await exportPlan(doc, planId, services, opts)
     const plan = doc.plans[planId]
     if (exported.isErr() || at.fromLine === undefined || plan === undefined) return exported
-    const record = lastPlanRecord(m)
+    const record = lastPlanRecord(m, plan)
     const key = recordKey({ plan: { planId, setupId }, planHash: runPlanHash(plan, setupId) })
     const meant = at.programHash ?? (record?.key === key ? record?.programHash : undefined)
     if (meant === undefined || (await programHash(exported.unwrap().lines)) === meant)
@@ -1974,7 +2010,16 @@ async function checkAndStart(
     const whole = cutPassNewPiece(stored, setupId, where)
     if (whole.isErr()) return whole
   }
-  const known = await startCuts(doc, planId, setupId, m, ctx.services, piece, ctx.signal)
+  const known = await startCuts(
+    doc,
+    planId,
+    setupId,
+    m,
+    ctx.services,
+    piece,
+    { from, fromLine },
+    ctx.signal,
+  )
   if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   const cuts = known.unwrap()
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
@@ -2009,7 +2054,7 @@ async function checkAndStart(
       // the record does not know what an air pass, another program or a restart left in (DF712),
       // nor the Z zero a quick or calibration cut left (DF1232)
       holdsTool(toolInSpindle, first?.key) && toolInSpindle?.cutSince !== true
-        ? lastPlanRecord(m)
+        ? lastPlanRecord(m, plan)
         : undefined,
       recordKey({ plan: { planId, setupId }, planHash }) ?? '',
       first,
@@ -2033,7 +2078,7 @@ async function checkAndStart(
     if (envelope.isErr()) return envelope
     // DF1157: a line without the hash of its program is the stopped run's, which the same plan no
     // longer gives after a switch of the app's mode (or a new version)
-    const last = lastPlanRecord(m)
+    const last = lastPlanRecord(m, plan)
     const lines =
       last?.key === recordKey({ plan: { planId, setupId }, planHash })
         ? last?.programHash
@@ -2096,7 +2141,10 @@ async function checkAndStart(
   // (an air pass counts on nothing: it cuts nothing)
   if (plan !== undefined && run.at.airPass === undefined) {
     // whoever answers DF1629's question has answered this one
-    const recut = edited.length === 0 && placeRecut(programToolChanges(e), origin.resumed)
+    const recut =
+      uncut === undefined &&
+      edited.length === 0 &&
+      placeRecut(programToolChanges(e), cuts.past, origin.resumed)
     const known = pieceKnown(
       plan,
       setupId,
@@ -2152,12 +2200,13 @@ async function checkAndStart(
   const counted = warnings.filter((w) => w.severity === 'warning').length
   const prefix = `${e.airPass === undefined ? '' : 'Air pass · '}${counted > 0 ? `${counted} warning(s) · ` : ''}`
   const stands = cuts.all === true ? saidCut(cuts, e.cutBeforeStart(fromLine)) : cuts.stands
-  const since = lostCuts(cuts.here, {
+  const lost = lostCuts(cuts.here, {
     said: piece !== undefined,
-    carried: lastPlanRecord(m)?.key === recordKey({ plan: { planId, setupId }, planHash }),
+    carried: lastPlanRecord(m, plan)?.key === recordKey({ plan: { planId, setupId }, planHash }),
     streamed: operations.map((o) => o.planOperationId),
     stands: new Set(stands.map((s) => s.operationId)),
   })
+  const since = [...new Set([...(cuts.since ?? []), ...lost])]
   // before the stream starts: the host's progress ticks may arrive before startJob resolves,
   // and this tick must not overwrite them (done never goes back)
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
@@ -2185,6 +2234,7 @@ async function checkAndStart(
       ...(partial ? { partial } : {}),
     },
     ...(piece === 'new' ? { newPiece: true as const } : {}),
+    ...(piece !== 'new' && cuts.sure === true ? { samePiece: true as const } : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),
@@ -2537,7 +2587,7 @@ export const runJobCheck = defineCommand({
       if (whole.isErr()) return whole
     }
     const { signal } = new AbortController()
-    const proof = await startCuts(doc, planId, setup.id, m, ctx.services, piece, signal)
+    const proof = await startCuts(doc, planId, setup.id, m, ctx.services, piece, args, signal)
     if (proof.isErr()) return Err(proof.unwrapErr().withContext(where, { planId }))
     const cuts = proof.unwrap()
     const zeroMoved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
@@ -2654,7 +2704,7 @@ export const runJobCheck = defineCommand({
               senderProgram(e),
               e.operationLines,
               undefined,
-              edited.length === 0 && placeRecut(programToolChanges(e)),
+              edited.length === 0 && placeRecut(programToolChanges(e), cuts.past),
               where,
             )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
@@ -2708,7 +2758,9 @@ export const runJobCheck = defineCommand({
         line.resumed.program,
         shiftOperations(e.operationLines, line.resumed),
         proven.unwrap().inside ? line : undefined,
-        edited.length === 0 && placeRecut(programToolChanges(e), line.resumed),
+        proven.unwrap().uncut === undefined &&
+          edited.length === 0 &&
+          placeRecut(programToolChanges(e), true, line.resumed),
         where,
       )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))

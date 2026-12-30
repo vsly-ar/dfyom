@@ -171,7 +171,7 @@ export const planRecordOf = (
   },
   serial: boolean,
 ): OperationRecord | undefined =>
-  [status.planRecord, status.operationRecord].find(
+  [status.operationRecord, status.planRecord].find(
     (r) => r?.plan !== undefined && (r.real === true) === serial,
   )
 

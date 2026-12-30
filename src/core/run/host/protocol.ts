@@ -74,6 +74,8 @@ export const KeptSetterSchema = z.object({
 export const TouchOffPlaceSchema = z.object({
   at: z.tuple([Num, Num]).readonly().exactOptional(),
   uncut: z.literal(true).exactOptional(),
+  /** DF1692: nothing proves the spot uncut on the clamped piece. */
+  ifUncut: z.literal(true).exactOptional(),
   faced: z.object({ label: z.string().max(500), lower: Num.exactOptional() }).exactOptional(),
   raw: z.object({ off: Num, over: z.literal(true).exactOptional() }).exactOptional(),
   blocked: z.literal(true).exactOptional(),

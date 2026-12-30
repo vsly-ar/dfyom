@@ -197,17 +197,17 @@ A part faced inside a larger stock keeps the **uncut stock top** as its referenc
 - **Where none lasts** (the run cuts the whole face), and for a spot chosen by hand that the run cuts: the program's spot counts until the run starts; a start inside the run names what is left, if anything.
 - **The faced surface** is the latest facing of that face with some floor left (region facings included), with its depth: "on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower". "Uncut" is written only when the spot passed the test and there is a faced surface to mix it up with; else "on the stock top at X100 Y20".
 - **Where:** the tool-change card, its (i), Probe Z's plate text, the tool setter's re-zero, "Move to touch-off spot", the spot in the run scene (a tool that comes back shows its own run's), and in the setup-change prompt the fact **Touch off Z** and Probe Z's text for the setup's first tool run. A first tool that zeroes on another surface reads "_surface_ · _spot_ · at tool change 1" there, since the program waits for it.
-- **What the last run cut (DF1692):** on a real machine an operation the last run cut in the clamped piece counts as cut from the start. Where it was cut otherwise than the plan has it now, or something else ran since, no spot is named; the start asks for the piece first ([run-operations.md](run-operations.md#what-else-ran-df1692)).
+- **What earlier runs cut (DF1692):** a spot is called uncut only on a piece the user said is new and that nothing else cut since; otherwise the wait says it must still be uncut. On the same piece, what was cut is left out, and where that is not known no spot is named ([run-operations.md](run-operations.md#what-else-ran-df1692)).
 - **No claim without a plan:** an external file, a program without the plan's geometry, and a tilted setup (its Z0 is on the plane, not on the stock) name no place.
 - **Operations cut in sections** (passes apart) count by the section, as the program cuts them.
-- **In the program (DF996),** for other senders: a pause after a facing whose run zeroes on the stock top says `zero Z on uncut stock top` on its `M0` line, and before the marker:
+- **In the program (DF996),** for other senders: a pause after a facing whose run zeroes on the stock top says `zero Z on stock top if uncut` on its `M0` line, and before the marker:
 
   ```text
-  (Touch off Z here, X80 Y30: set Z0 on the uncut stock top)
+  (Touch off Z here, X80 Y30, if uncut: set Z0 on the stock top)
   (Touch off Z: not on Facing 1 floor, 0.40 lower)
   ```
 
-  It is true at that pause: "uncut" needs the program's own spot (where it has moved to) uncut then, else "stock top"; a facing that comes later, or none, adds nothing. Motion is unchanged. Words and room: [grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63).
+  It is the plan's state at that pause: "if uncut" needs the program's own spot (where it has moved to) uncut then, else "stock top". What an earlier run cut in the piece the program cannot know, so it does not claim the spot is uncut (DF1692). A facing that comes later, or none, adds nothing. Motion is unchanged. Words and room: [grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63).
 
 - **DFYOM's Run does not read that text.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait takes the place left uncut inside its run (`again`).
 

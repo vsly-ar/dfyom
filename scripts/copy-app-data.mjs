@@ -35,6 +35,8 @@ export const DATA_FILES = {
   'spindle-tool.json': 'left',
   // the surface of the Z zero (DF1558): taken only while the controller's G54 Z is the one it names
   'zero-level.json': 'copied',
+  // what cut in each plan's piece (DF1692): it calls nothing uncut, it only makes a start ask
+  'cut-ledger.json': 'copied',
   // controller settings still to be written back: the app that changed them does it (refused)
   'head-restore.json': 'pending',
   'settings-restore.json': 'pending',

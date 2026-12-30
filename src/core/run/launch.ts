@@ -51,8 +51,6 @@ export interface LaunchRecord {
    * stopped (or completed (stopped)) at its last journaled line (docs/modes/run-operations.md#operation-status).
    */
   readonly operations?: OperationRecord | undefined
-  /** DF1692: the last plan run's record, of the journal of a file or a quick cut after it. */
-  readonly planRecord?: OperationRecord | undefined
   /**
    * Hardening DF172 TS3: the journal's kept tool setter reference and the machine it belongs to,
    * offered after the connect (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
@@ -77,10 +75,8 @@ export function originalProgramHash(j: RunJournal): string | undefined {
  * setup; a file's or a bare program's `done` run is nothing to come back to.
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
-  const { planRecord } = input.journal
-  const r = recordOf(input) ?? (planRecord === undefined ? undefined : {})
-  if (r === undefined) return undefined
-  return { ...r, ...(planRecord === undefined ? {} : { planRecord }), journal: input.journal }
+  const r = recordOf(input)
+  return r === undefined ? undefined : { ...r, journal: input.journal }
 }
 
 function recordOf(input: LaunchInput): LaunchRecord | undefined {

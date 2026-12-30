@@ -122,8 +122,8 @@ describe('a real machine', () => {
       expectOk(await run(t, args))
       const left = tool(on)
       // in the same session
-      expect(expectOk(await check(t, { piece: 'same' }))).toMatchObject({ waitsForTool: { n: 1 } })
-      const same = await begin(t, { piece: 'same' })
+      expect(expectOk(await check(t))).toMatchObject({ waitsForTool: { n: 1 } })
+      const same = await begin(t, {})
       expect(await firstWait(t, same)).toBe(1)
       await abort(t, same)
       // the wait was stopped: not known now
@@ -210,7 +210,7 @@ describe('a real machine', () => {
     await connectAgain(t)
     expect(on.d.recalls).toBe(2)
     expect(t.status().toolInSpindle).toEqual({})
-    const r = await begin(t, { piece: 'same' })
+    const r = await begin(t, {})
     expect(await firstWait(t, r)).toBe(1)
     await abort(t, r)
   })

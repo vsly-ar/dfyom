@@ -23,6 +23,8 @@ export interface EarlierCuts {
   readonly edited?: ReadonlySet<string>
   /** DF1692: what the piece may have been cut by, for the place where Z is touched off. */
   readonly here?: CutHere
+  /** DF1692: the clamped piece is new, or its record has no gap: a spot can be called uncut. */
+  readonly sure?: true
 }
 
 /** What a real machine's record says the piece's up face was cut by (`run/cut-here.ts`). */

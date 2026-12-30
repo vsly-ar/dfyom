@@ -37,7 +37,7 @@ The operations are computed once per job in main (with the program, where `Machi
 
 The user's flow spans several run jobs: the first run, a skip (a stop, then a new job from the next operation), a later resume. Today each job replaces `lastRun` and the journal, and only C2's `finished` is carried across a resume ([cut-state.md § Implementation (C2)](cut-state.md#implementation-c2)). DF226 generalises that carry into the **operation record** of a setup program:
 
-- **Key:** plan, setup and `planHash` (as M5 and C2); for a file, its path and SHA-256. A job of the same key carries the record of the job before it; any other run (another setup, plan or file, a changed plan) starts a new record, and so does a plan run on the other kind of connection (virtual or real) or of a [new piece](#the-same-piece-or-a-new-one-hardening-df694). The last plan run's record of each kind of connection is kept beside it ([DF1692](#what-else-ran-df1692)).
+- **Key:** plan, setup and `planHash` (as M5 and C2); for a file, its path and SHA-256. A job of the same key carries the record of the job before it; any other run (another setup, plan or file, a changed plan) starts a new record, and so does a plan run on the other kind of connection (virtual or real) or of a [new piece](#the-same-piece-or-a-new-one-hardening-df694). Each plan's last record is kept beside it ([DF1692](#what-else-ran-df1692)).
 - **Content:** per operation of the origin program: `status`, `progress` (0–1 at its end), `stopLine` and `stopAcknowledged` (origin numbering, [§ Stop line](#stop-line)), `startedAt`, `endedAt`, `jobId`. The record itself holds `endedAt`, when its last job ended (after a crash: the journal's last write), and the [work zero it cut at](run-recovery.md#a-work-zero-moved-since-the-stop-hardening-df1234).
 - **Mark taken back:** `unmarked` on an operation that was done when its already-cut mark was removed; it stays proven cut ([cut-state.md](cut-state.md#over-a-crash-df1688)).
 - **The machine lost power:** what the last run streamed is no longer done ([DF1652](run-recovery.md#what-a-run-cut-before-the-power-went-df1652)).
@@ -53,7 +53,7 @@ Status: **built** (2026-12-28). A resume stopped at its first tool wait put the 
 - **Connection lost, or a crash, at the wait:** the recovery panel is of the new job, as after any interruption, and suggests its wait again. The operation record is still the last run's (its entries of the last job now under the new job's id), and the new job's journal holds it until it cuts. The last run also keeps what was finished and the operation to resume, after a crash from the journal (hardening DF1650, [cut-state.md](cut-state.md#implementation-c2)).
 - **The machine had lost power in the last run** ([RC5](run-recovery.md#implementation-rc5)), and the next one is interrupted before it cuts: the record goes on without its stop lines. Where the tool really was is not known, and the new job's interruption no longer says so.
 - **While it runs** the list shows the job's own operations as pending, as before.
-- **A new piece** starts its own record at once and does not bring the old one back: a Resume in the middle of uncut stock would cut too deep.
+- **A new piece** (DF1692) follows the same rule: stopped before it cut, the last run is back. A Resume then asks for the piece again; "Same as the last run" is the piece that run cut, not the one just clamped.
 - **Not carried** into the interrupted job's journal: a record of the other kind of connection.
 - **An air pass, a laser test** and a small cut beside a stopped one keep no record, so they change nothing here.
 - **Tests:** `commands.uncut-run.test.ts` (virtual, serial, over a restart and a crash), `operation-record.test.ts`, `launch.test.ts`.
@@ -62,21 +62,28 @@ Status: **built** (2026-12-28). A resume stopped at its first tool wait put the 
 
 Status: **built** (2026-12-30). A practice run on the virtual machine, or a file, replaced the record of the real plan run. The next start then took the clamped piece for uncut: no question, and the wait at the tool named a spot on the "uncut stock top" that the first run had faced.
 
-- **A record per kind of connection.** `RunStatus.planRecord` is the last plan run's record on the connection there is (without one: the real machine's), given while `operationRecord` is another run's. What a start counts on is read from it (`planRecordOf`). A new piece starts it anew; a practice run never touches the real one.
-- **Something else ran since.** A file, a quick cut or a calibration cut that cuts on the same kind of connection leaves the plan's record and adds its name to `since`. An air pass, a laser test and a run that cut nothing add nothing.
-- **Over a restart:** the journal of a file or quick cut run holds the plan's record in `planRecord`. Journals and records without the new fields load as before.
-- **Where Z is touched off** (`src/core/run/cut-here.ts`, real machine only). The record says what cut the piece, not where: of a toolpath it keeps a hash. So:
+- **The rule:** a spot is called uncut only on proof. Proof is that the user said "New piece" for this clamping and since then only this plan ran, on a connection that stayed open. Another plan or project, a file, a quick or calibration cut, a console line, a crash, a power loss, a new connection or an older app version ends it. It lives in memory (`CutsMade.sure`) and is never written.
+- **Without proof** the wait still names a spot, but claims nothing: "must still be uncut" (`TouchOffPlace.ifUncut`).
+- **A record per plan.** The ledger (`src/core/run/cut-ledger.ts`, `MachineService.cutLedger`) keeps the operation record of the last run of each plan, 20 at most, apart for the real and the virtual machine, and which job cut last. A plan's copy (`plan.duplicate`) reads the record of the plan it was made from. `RunStatus.planRecord` is the newest one while `operationRecord` is another run's.
+- **Since:** whatever cuts adds its name to `since` of every other record. An air pass, a laser test and a run that cut nothing add nothing. When the link was lost before the first cut was confirmed, it counts as cut.
+- **A record is replaced at the first cutting move** of the next run of its plan, never by a start alone. So a new piece stopped at its first wait keeps the old one ([DF1644](#a-run-that-cut-nothing-df1644)).
+- **Over a restart** the real machine's ledger is in a file of its own, `<appData>/cut-ledger.json`. Dismissing an interrupted run removes the journal, not the ledger. The journal has nothing new in it, so an older version of the app reads it; a run it made, found in its journal at the next launch, counts as one that cut after all others. A ledger that is missing or cannot be read means that nothing is known.
+- **When the start asks for the [piece](#the-same-piece-or-a-new-one-hardening-df694)** (`pieceUnknown`), besides DF694's reasons, on a real machine:
+  - Past the setup's beginning: when a wait touches off where nothing proves the stock uncut.
+  - From the beginning: when a pause would name another place than on a new piece, and the plan changed since its last run or that run did not finish. The same part again, or a plan that never ran here, asks nothing: it is likely a new blank, and the wait says to look.
+- **Where Z is touched off** on the same piece (`src/core/run/cut-here.ts`). The record says what cut the piece, not where: of a toolpath it keeps a hash. So:
   - An operation cut as the plan has it now counts as cut from the start of the next run, in whatever order: no spot on it is named ([z-reference.md](z-reference.md#the-place-on-the-stock-top-df978)).
-  - One the plan has changed, moved, disabled or deleted since, or a name in `since`: no spot is known to be uncut. The wait names none, only what the stock top is not ("Stock top · not Facing 1"). A spot on a floor goes the same way: the wait names the floor alone.
-  - Where a pause of the program would name another place than on a new piece, the start asks for the [piece](#the-same-piece-or-a-new-one-hardening-df694) first (`pieceUnknown`), a run from the beginning too. "New" names the place as ever; "same" and "cut" go by the rules above.
+  - One the plan has changed, moved, disabled or deleted since, or a name in `since`: the wait names no spot, only what the stock top is not ("Stock top · not Facing 1"). A spot on a floor goes the same way: the wait names the floor alone. For a plan without a record, what cut last counts so.
+  - A cut from the other side counts too: it may go through. So does a later setup's, which the plan's stock of this setup does not have.
+  - An operation marked as already cut, then changed: the record has what ran, so it counts as changed.
   - What such a run cuts again, or its list no longer shows, goes on in `since`, until a new piece.
-- **Windows before a start** know no piece yet: once the plan has changed since the last real run, or something else ran, `plan.warning.list` gives no spot and, for a tilted setup, no height below the stock's highest point.
+- **Windows before a start** know no piece yet, so they never call a spot uncut. Once the plan has changed since its last real run, or that one did not finish, `plan.warning.list` gives no spot and, for a tilted setup, no height below the stock's highest point.
 - **Not covered:**
-  - The program's own lines still name the spot as exported: a resume needs the same lines.
+  - The program's own lines still name the spot as exported, "if uncut": a resume needs the same lines.
   - The area that ran is not kept, so after a change no spot is offered even where one is left.
-  - An operation marked as already cut and then changed counts as the plan has it now.
-  - A cut from the opposite side is not counted.
-- **Tests:** `commands.cut-since.test.ts` (practice run, file, restart, crash; the facing narrowed, moved, deleted; from the beginning, at an operation, at a line, a resume; the next setup; a tilted setup).
+  - An operation marked as already cut by hand that no record has: its mark says what is gone, as the plan has it now ([cut-state.md](cut-state.md#hand-marks-keep-no-as-cut-geometry-c4-follow-up)).
+  - Cutting by jogging does not end the proof.
+- **Tests:** `commands.cut-since.test.ts`, `src/main/persistence/cut-ledger.test.ts`.
 
 ### Operation status
 
@@ -298,7 +305,7 @@ Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the
 - **a finished operation** (or pass) the record proves: one before the start, one of an earlier setup, or a later one left out by "Stop after" (the new record would carry it on as proof for the start after this one);
 - **a stop line**: the start is a line inside an operation, at or before where the record says it stopped; or the record would carry on the stop line of an operation left out, so that a later resume would continue a cut of the old blank.
 
-So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing, and neither do a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut. Operations marked as already cut in Design are asked about apart, at every start ([UXR2](cut-state.md#design-marks-at-a-start-uxr2)).
+So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing (on a real machine it may, once the plan changed or its last run did not finish: [DF1692](#what-else-ran-df1692)), and neither do a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut. Operations marked as already cut in Design are asked about apart, at every start ([UXR2](cut-state.md#design-marks-at-a-start-uxr2)).
 
 **What it shows.** One choice in the pre-flight, above Start, with the same piece chosen at first (DF1223): **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). "New piece" is one click away and stays chosen while the dialog is open, also at another start point, so the default never takes it back; the next dialog starts with the same piece again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal, which the store answers with the choice and checks again (`checkRun`, `newPiece`); a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
 

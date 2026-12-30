@@ -98,6 +98,16 @@ import {
 } from '../zero-level'
 import { firstToolOf, namedTool, otherZeroTool } from '../zero-tool'
 import { fileNameOf } from '../gcode-file'
+import {
+  cutBy,
+  NO_CUTS,
+  recordOfPlan,
+  withJournal,
+  withRecord,
+  type CutLedger,
+  type CutLedgerPort,
+  type CutsMade,
+} from '../cut-ledger'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations, ofSameProgram } from '../cut-marks'
@@ -118,7 +128,6 @@ import {
   firstCutLine,
   inOriginFile,
   liveRecord,
-  cutSince,
   powerLostRecord,
   recordKey,
   standingRecord,
@@ -249,6 +258,11 @@ export interface MachineClientOptions {
    * tests): in memory only (docs/modes/z-reference.md#the-zero-level-over-connections-df1558).
    */
   readonly zeroLevel?: ZeroLevelPort
+  /**
+   * DF1692: keeps what a real machine cut across restarts; absent (headless, tests): in memory only
+   * (docs/modes/run-operations.md#what-else-ran-df1692).
+   */
+  readonly cutLedger?: CutLedgerPort
   /**
    * DF227 SM4b: the simulated stock's quality preset a new simulation lays (the app setting
    * `simQuality`, docs/modes/run-simulation.md#implementation-sm4b); absent: Balanced.
@@ -387,7 +401,6 @@ interface LastCut {
   readonly lastProgram: RunProgram | undefined
   readonly record: { recorder: RunRecorder; jobId: string; journaled: boolean } | undefined
   readonly opRecord: OperationRecord | undefined
-  readonly planRecord: OperationRecord | undefined
   readonly onDisk: KeptJournal | undefined
 }
 
@@ -429,6 +442,17 @@ const nextOf = (about: JobAbout) => ({
 
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
 const TRACE_SLICE = 5000
+
+/** DF1692: what a job without a plan or a file is called beside the plan's operations. */
+const SMALL_CUT = 'a quick or calibration cut'
+
+/** DF1692: what cut, in the records of the other plans. */
+const jobName = (about: JobAbout | FileJobAbout | undefined): string =>
+  about === undefined
+    ? SMALL_CUT
+    : 'plan' in about
+      ? about.plan.planName
+      : fileNameOf(about.file.path)
 
 /** What makes a job an air pass (docs/modes/run-air-pass.md#no-trace); undefined for a cut. */
 function airPassOf(about: JobAbout | FileJobAbout | undefined): AirPassAbout | undefined {
@@ -711,10 +735,12 @@ export class MachineClient implements MachineService {
    */
   private opRecord: OperationRecord | undefined
   /**
-   * DF1692: the record of the last plan run of each kind of connection: neither a run on the other
-   * kind nor a file or a quick cut replaces it (docs/modes/run-operations.md#what-else-ran-df1692).
+   * DF1692: what cut on each kind of connection, by plan: a run on the other kind, of another plan,
+   * a file or a quick cut replaces no record (docs/modes/run-operations.md#what-else-ran-df1692).
    */
-  private readonly planRecords: { [K in TargetKind]?: OperationRecord | undefined } = {}
+  private readonly ledgers: { [K in TargetKind]: CutLedger }
+  /** DF1692: the plan whose runs alone cut the piece since it was new, on this connection. */
+  private sure: { readonly target: TargetKind; readonly planId: string } | undefined
   /**
    * Hardening DF712: the tool in the spindle of the real machine (kept on disk) and of the virtual
    * one (this session's), apart (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
@@ -793,6 +819,7 @@ export class MachineClient implements MachineService {
     this.now = opts.now ?? (() => Date.now())
     this.spindles = { serial: undefined, virtual: undefined }
     this.zeroLevels = { serial: [], virtual: [] }
+    this.ledgers = { serial: opts.cutLedger?.found ?? NO_CUTS, virtual: NO_CUTS }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
     this.limits = new LimitsKeeper({
       store: opts.settingsRestore,
@@ -842,11 +869,11 @@ export class MachineClient implements MachineService {
   status(): RunStatus {
     const conn = this.conn
     const h = this.hostStatus
-    const plan = this.planRecords[conn?.target ?? 'serial']
+    const [plan] = this.ledgers[conn?.target ?? 'serial'].records
     const last = {
       ...(this.lastRun === undefined ? {} : { lastRun: { ...this.lastRun } }),
       ...(this.opRecord === undefined ? {} : { operationRecord: this.opRecord }),
-      ...(plan === undefined || plan === this.opRecord ? {} : { planRecord: plan }),
+      ...(plan === undefined || plan.jobId === this.opRecord?.jobId ? {} : { planRecord: plan }),
     }
     const reconnect = this.reconnectStatus()
     if (conn === undefined || h === undefined) {
@@ -1685,7 +1712,13 @@ export class MachineClient implements MachineService {
       }
     }
     if (record === undefined) return
-    this.keepRecord(record)
+    this.sure = undefined
+    this.opRecord = record
+    const kept = recordOfPlan(
+      this.ledgers[record.real === true ? 'serial' : 'virtual'],
+      record.plan?.planId,
+    )
+    if (kept?.jobId === jobId) this.keepRecord(powerLostRecord(kept, jobId))
     const rec = this.record
     if (rec !== undefined) {
       const due = rec.recorder.setOperationRecord(record)
@@ -1705,10 +1738,11 @@ export class MachineClient implements MachineService {
     const job = this.job
     const before = job?.before
     const was = before?.opRecord === undefined ? undefined : unmarkedRecord(before.opRecord, ids)
-    const aside = this.planRecords.serial
-    const plan = aside === undefined ? undefined : unmarkedRecord(aside, ids)
-    if (record === this.opRecord && was === before?.opRecord && plan === aside) return
-    this.planRecords.serial = aside === this.opRecord ? record : plan
+    const { serial } = this.ledgers
+    const records = serial.records.map((r) => unmarkedRecord(r, ids))
+    const kept = records.every((r, i) => r === serial.records[i])
+    if (record === this.opRecord && was === before?.opRecord && kept) return
+    if (!kept) this.setLedger('serial', { ...serial, records })
     this.opRecord = record
     // the live record of a job is made anew from this one at each update
     if (job?.record !== undefined && record !== undefined) job.record = record
@@ -1717,16 +1751,14 @@ export class MachineClient implements MachineService {
       job.before = {
         ...before,
         opRecord: was,
-        planRecord:
-          before.planRecord === undefined ? undefined : unmarkedRecord(before.planRecord, ids),
         lastRun: withoutUnmarked(before.lastRun, was),
         onDisk: unmarkedOnDisk(before.onDisk, ids),
       }
     if (before?.record !== undefined && was !== undefined)
       before.record.recorder.setOperationRecord(was)
     const rec = this.record
-    const kept = job === undefined ? record : (this.standing(job) ?? record)
-    if (kept !== undefined) rec?.recorder.setOperationRecord(kept)
+    const stands = job === undefined ? record : (this.standing(job) ?? record)
+    if (stands !== undefined) rec?.recorder.setOperationRecord(stands)
     // what is on disk, not the recorder's: a dismissed run's journal is gone and stays so
     const disk = unmarkedOnDisk(this.onDisk, ids)
     if (disk !== undefined && disk !== this.onDisk) this.saveJournal(disk.journal)
@@ -1756,9 +1788,20 @@ export class MachineClient implements MachineService {
     if (record.toolSetter !== undefined && this.keptSetter === undefined)
       this.keptSetter = { kept: record.toolSetter.kept, machineKey: record.toolSetter.machineKey }
     // DF226 RO3: the record's statuses and stop lines (the operation it ran: interrupted)
-    if (record.operations !== undefined) this.keepRecord(record.operations)
-    // DF1692: a file's or a quick cut's journal has the plan run's before it
-    if (record.planRecord !== undefined) this.planRecords.serial = record.planRecord
+    if (record.operations !== undefined) this.opRecord = record.operations
+    if (record.journal !== undefined) {
+      const { job } = record.journal
+      const name = job.plan?.planName ?? (job.file === undefined ? SMALL_CUT : job.file.name)
+      this.setLedger(
+        'serial',
+        withJournal(this.ledgers.serial, { jobId: job.jobId, name }, record.operations),
+      )
+    }
+    if (
+      record.operations !== undefined &&
+      (record.journal === undefined || record.operations.real !== true)
+    )
+      this.keepRecord(record.operations)
     if (record.journal !== undefined)
       this.onDisk = { journal: record.journal, lines: record.program?.lines }
     // DF1232: a record without a last run is of a run the operator stopped (or that failed)
@@ -1902,52 +1945,53 @@ export class MachineClient implements MachineService {
     if (h !== undefined && (job.record.workZero === undefined || h.job?.phase === 'streaming'))
       job.record = { ...job.record, workZero: h.workZero }
     const record = liveRecord(job.record, this.recordJob(job, timeline), job.executing?.line)
-    this.keepRecord(record)
+    this.opRecord = record
     // DF1644: a crash before it cuts leaves the record before it
     const kept = this.standing(job) ?? record
-    this.journal(this.recorder(job.jobId)?.setOperationRecord(kept) === true)
+    const due = this.recorder(job.jobId)?.setOperationRecord(kept) === true
+    // DF1692: as long as it cut nothing, its plan's record is the one before it
+    if (job.cuts === true) this.keepRecord(record, due)
+    this.journal(due)
   }
 
-  /** `record` as the current one; DF1692: a plan's also stays its connection's. */
-  private keepRecord(record: OperationRecord): void {
-    this.opRecord = record
-    if (record.plan !== undefined)
-      this.planRecords[record.real === true ? 'serial' : 'virtual'] = record
+  /** DF1692: what cut on the connection there is; without one: on the real machine. */
+  cutLedger(): CutsMade {
+    const target = this.conn?.target ?? 'serial'
+    const { sure } = this
+    return { ...this.ledgers[target], ...(sure?.target === target ? { sure: sure.planId } : {}) }
+  }
+
+  private setLedger(target: TargetKind, ledger: CutLedger): void {
+    if (ledger === this.ledgers[target]) return
+    this.ledgers[target] = ledger
+    if (target === 'serial') this.opts.cutLedger?.save(ledger)
+  }
+
+  /** DF1692: `record`, a plan's, in the ledger; written with `write` (a status changed). */
+  private keepRecord(record: OperationRecord, write = true): void {
+    if (record.plan === undefined) return
+    const target = record.real === true ? 'serial' : 'virtual'
+    const ledger = withRecord(this.ledgers[target], record)
+    if (write) this.setLedger(target, ledger)
+    else this.ledgers[target] = ledger
   }
 
   /**
-   * DF1692: `job` cut. One without a plan (a file, a quick or calibration cut) leaves the plan
-   * run's record, which says so from now on, also on disk.
+   * DF1692: `job` cut (or may have, when the link was lost): the records of all plans say so from
+   * now on. Its own plan's is replaced by its own as that is updated (`keepRecord`).
    */
-  private cutBesidePlan(job: Job): void {
+  private tellCut(job: Job): void {
     const { about } = job
-    const target = job.serial ? 'serial' : 'virtual'
-    const was = this.planRecords[target]
     if (job.laserTest || airPassOf(about) !== undefined) return
-    if (about !== undefined && 'plan' in about) {
-      // its own record goes in the place of the one before it
-      if (this.record?.jobId === job.jobId) this.record.recorder.setPlanRecord(undefined)
-      return
-    }
-    if (was === undefined) return
-    const record = cutSince(was, [
-      about === undefined ? 'a quick or calibration cut' : fileNameOf(about.file.path),
-    ])
-    if (record === was) return
-    this.planRecords[target] = record
-    const own = this.opRecord === was
-    if (own) this.opRecord = record
-    const rec = this.record
-    if (rec?.jobId === job.jobId) rec.recorder.setPlanRecord(record)
-    else if (own) rec?.recorder.setOperationRecord(record)
-    if (!job.serial) return
-    if (rec?.jobId === job.jobId) {
-      if (rec.journaled) this.saveJournal(rec.recorder.snapshot())
-    } else if (this.onDisk !== undefined) {
-      const { journal } = this.onDisk
-      const its = journal.operations?.jobId === record.jobId
-      this.saveJournal({ ...journal, ...(its ? { operations: record } : { planRecord: record }) })
-    }
+    const target = job.serial ? 'serial' : 'virtual'
+    const of = about !== undefined && 'plan' in about ? about : undefined
+    const sure =
+      of?.newPiece === true ||
+      (of?.samePiece === true &&
+        this.sure?.target === target &&
+        this.sure.planId === of.plan.planId)
+    this.sure = sure && of !== undefined ? { target, planId: of.plan.planId } : undefined
+    this.setLedger(target, cutBy(this.ledgers[target], { jobId: job.jobId, name: jobName(about) }))
   }
 
   /** DF1644: the operation record that stands while `job` has cut nothing (`standingRecord`). */
@@ -1965,7 +2009,9 @@ export class MachineClient implements MachineService {
     if (job.cuts === true || job.firstCut === undefined) return
     if (Math.max(sent, job.done) < job.firstCut) return
     job.cuts = true
-    this.cutBesidePlan(job)
+    this.tellCut(job)
+    this.updateRecord(job)
+    if (job.record !== undefined && this.opRecord !== undefined) this.keepRecord(this.opRecord)
   }
 
   /**
@@ -1977,7 +2023,6 @@ export class MachineClient implements MachineService {
     this.lastAbout = before.lastAbout
     this.lastProgram = before.lastProgram
     this.opRecord = before.opRecord
-    this.planRecords[job.serial ? 'serial' : 'virtual'] = before.planRecord
     const journaled = this.record?.jobId === job.jobId && this.record.journaled
     this.record = before.record
     // a power loss from now on is not the last run's
@@ -2033,7 +2078,8 @@ export class MachineClient implements MachineService {
       }),
       endedAt: new Date(this.now()).toISOString(),
     }
-    this.keepRecord(record)
+    this.opRecord = record
+    if (job.cuts === true) this.keepRecord(record)
     if (rec?.setOperationRecord(record) === true && this.record?.journaled === true)
       this.saveJournal(rec.snapshot())
   }
@@ -2270,6 +2316,8 @@ export class MachineClient implements MachineService {
     // DF1680: nothing moves until the limits an interrupted calibration left off are looked at
     this.limitsBusy = 'connecting'
     const epoch = this.limitsEpoch
+    // DF1692: what the machine did without this app nobody knows
+    this.sure = undefined
     this.conn = {
       state: 'open',
       machineKey,
@@ -2623,6 +2671,8 @@ export class MachineClient implements MachineService {
       this.stopsAsked++
     // DF1675: before it is sent, whether or not the values come out the same
     if (!keptByAction(action)) this.unconfirmZ()
+    // DF1692: a line of the console may cut
+    if (action.kind === 'console') this.sure = undefined
     if (this.conn?.state !== 'open') return this.notConnected()
     // the emergency paths and overrides (real-time bytes) always pass; anything else waits while
     // a job checks its program
@@ -2771,7 +2821,6 @@ export class MachineClient implements MachineService {
       lastProgram: this.lastProgram,
     }
     const newPiece = about !== undefined && 'newPiece' in about && about.newPiece === true
-    const planRecord = this.planRecords[this.conn.target]
     const real = this.conn.target === 'serial' || this.opts.virtualCutMarks === true
     const job: Job = {
       jobId,
@@ -2780,9 +2829,8 @@ export class MachineClient implements MachineService {
       end: (r) => {
         this.zeroCutWith(job)
         // DF1692: a lost link hides the last lines sent: they may have cut
-        const planless = about === undefined || !('plan' in about)
-        if (planless && r.isErr() && r.unwrapErr().code === 'machine.connection')
-          this.cutBesidePlan(job)
+        if (job.cuts !== true && r.isErr() && r.unwrapErr().code === 'machine.connection')
+          this.tellCut(job)
         if (untraced) {
           this.followCuts(job)
           // no record of its own: the last cut's program and records are still the last
@@ -2795,7 +2843,10 @@ export class MachineClient implements MachineService {
         this.recordEnd(jobId, r)
         this.followCuts(job)
         // one that ran to its end is the last run, whatever it held
-        if (r.isOk()) job.cuts = true
+        if (r.isOk() && job.cuts !== true) {
+          job.cuts = true
+          if (about !== undefined && 'plan' in about) this.tellCut(job)
+        }
         // DF226 RO3: the operation it was in stops with its line (after the end: interrupted?)
         this.endOperations(job, r)
         // DF1644: stopped (or failed) before it cut; an interruption keeps its own last run, with
@@ -2834,13 +2885,12 @@ export class MachineClient implements MachineService {
       recordKey: untraced ? undefined : recordKey(about),
       firstCut: firstCutLine(program.lines),
       before:
-        untraced || about === undefined || newPiece
+        untraced || about === undefined
           ? undefined
           : {
               ...before,
               record: this.record,
               opRecord: this.opRecord,
-              planRecord,
               onDisk: this.onDisk,
             },
       frame: frameOf(about),
@@ -2859,7 +2909,10 @@ export class MachineClient implements MachineService {
     // a new piece (back if refused)
     const beforeRecord = this.opRecord
     // DF1692: a plan's goes on with its own connection's, whatever ran since
-    const goesOn = about !== undefined && 'plan' in about ? planRecord : this.opRecord
+    const goesOn =
+      about !== undefined && 'plan' in about
+        ? recordOfPlan(this.ledgers[this.conn.target], about.plan.planId)
+        : this.opRecord
     if (!untraced) this.opRecord = newPiece || job.recordKey !== goesOn?.key ? undefined : goesOn
     // a new run: "Reconnected" has done its job (DF129 RC4)
     if (this.reconnecting?.r.active === false) this.reconnecting = undefined
@@ -2906,8 +2959,6 @@ export class MachineClient implements MachineService {
           now: this.now(),
         }),
       }
-    // DF1692: a crash before a plan's run cuts, or after a file's, still finds the plan's record
-    if (!untraced && !newPiece) this.record?.recorder.setPlanRecord(planRecord)
     // DF172 TS3: the kept setter reference goes into the new run's journal from its start
     if (!untraced)
       this.record?.recorder.setToolSetter(
@@ -2956,7 +3007,6 @@ export class MachineClient implements MachineService {
       if (this.record?.jobId === jobId) {
         this.record = previous
         this.opRecord = beforeRecord
-        this.planRecords[t] = planRecord
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }

@@ -11,6 +11,7 @@ import type { HeadRestorePort } from '../../core/run/laser-switch'
 import type { SettingsRestorePort } from '../../core/run/work-area-seek'
 import type { SpindleToolPort } from '../../core/run/spindle-tool'
 import type { ZeroLevelPort } from '../../core/run/zero-level'
+import type { CutLedgerPort } from '../../core/run/cut-ledger'
 import { sha256 } from '../persistence/run-journal'
 import { parseBuildOptions } from '../../core/run/grbl/status'
 
@@ -50,6 +51,8 @@ export interface MachineClientSetup {
   readonly spindleTool?: SpindleToolPort
   /** DF1558: on which surface a real machine's Z zero is, kept across restarts (docs/modes/z-reference.md#the-zero-level-over-connections-df1558). */
   readonly zeroLevel?: ZeroLevelPort
+  /** DF1692: what a real machine cut, kept across restarts (docs/modes/run-operations.md#what-else-ran-df1692). */
+  readonly cutLedger?: CutLedgerPort
   /** DF227 SM4b: the setting `simQuality`, the preset a new simulation lays (docs/modes/run-simulation.md#implementation-sm4b). */
   readonly simPreset?: () => SimPreset
   /** DF227 SM8: the setting `simPractice` (docs/modes/run-simulation.md#implementation-sm8). */
@@ -68,6 +71,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     ...(o.headRestore === undefined ? {} : { headRestore: o.headRestore }),
     ...(o.spindleTool === undefined ? {} : { spindleTool: o.spindleTool }),
     ...(o.zeroLevel === undefined ? {} : { zeroLevel: o.zeroLevel }),
+    ...(o.cutLedger === undefined ? {} : { cutLedger: o.cutLedger }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
     ...(o.simPreset === undefined ? {} : { simPreset: o.simPreset }),
     ...(o.simPractice === undefined ? {} : { simPractice: o.simPractice }),

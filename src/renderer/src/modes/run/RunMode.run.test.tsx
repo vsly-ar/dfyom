@@ -827,6 +827,13 @@ describe('Run mode', () => {
     expect(dialog).toHaveTextContent(
       /Put the touch plate on the stock top at X100 Y20 \(uneven up to 0\.2 mm\) under the bit/,
     )
+    // DF1692: nothing proves the spot uncut
+    push({ at, ifUncut: true, faced })
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'on the stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower · must still be uncut · set Z zero',
+      ),
+    )
     push({ at, uncut: true, faced, raw: { off: 0.5, over: true } })
     await waitFor(() =>
       expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(

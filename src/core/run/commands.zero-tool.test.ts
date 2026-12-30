@@ -153,7 +153,7 @@ describe('the first tool of a run and the zero of another tool (DF1628)', () => 
     // on the stock top, with the last tool still in
     await touchOff(t, 1)
     expect(t.status().zeroLevel).toBeUndefined()
-    const r = await begin(t, { piece: 'same' })
+    const r = await begin(t, {})
     const job = await firstWait(t, r)
     expect(job.zUnset).toBe('start')
     expect(job.toolChange!.name).not.toBe(last.name)
@@ -174,12 +174,12 @@ describe('the first tool of a run and the zero of another tool (DF1628)', () => 
     const t = await session()
     await connect(t, 'serial')
     expectOk(await run(t))
-    const r = await begin(t, { piece: 'same' })
+    const r = await begin(t, {})
     await firstWait(t, r)
     await touchOff(t, 1)
     expect(t.status().job?.zeroTool).toBeUndefined()
     await abort(t, r)
-    const again = await begin(t, { piece: 'same' })
+    const again = await begin(t, {})
     expect((await firstWait(t, again)).zeroTool).toBeUndefined()
     expectOk(await next(t, right))
     await waitFor(() => !waits(t))
@@ -191,12 +191,9 @@ describe('the first tool of a run and the zero of another tool (DF1628)', () => 
     await connect(t, 'serial')
     expectOk(await run(t))
     const last = t.status().toolInSpindle!.tool!
-    await abort(
-      t,
-      await (async (r) => (await firstWait(t, r), r))(await begin(t, { piece: 'same' })),
-    )
+    await abort(t, await (async (r) => (await firstWait(t, r), r))(await begin(t, {})))
     expect(t.status().toolInSpindle).toEqual({})
-    const r = await begin(t, { piece: 'same' })
+    const r = await begin(t, {})
     expect((await firstWait(t, r)).zeroTool).toMatchObject({ name: last.name })
     // its zero is on the facing's floor too: the word names both
     const level = { level: -1, needed: 0 }
