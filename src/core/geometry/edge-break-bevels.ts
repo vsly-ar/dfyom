@@ -152,10 +152,10 @@ export function edgeBreakResult(
     if (h.every((x) => x >= depth - EQUAL)) missed += r.length
     else wrong = true
   }
-  const taken = new Set(chosen.runs)
+  const taken = new Set(chosen.runs.map(runKey))
   // where an edge left out falls away from a chosen one, the toolpath runs out over it a little
   const more = onWalls(op, runs).some((r) => {
-    if (taken.has(r)) return false
+    if (taken.has(runKey(r))) return false
     const n = Math.min(400, Math.ceil(r.length / 0.1))
     const shares = Array.from({ length: n }, (_, i) => (i + 0.5) / n)
     const over = heightsOn(r, 0, shares).filter(
